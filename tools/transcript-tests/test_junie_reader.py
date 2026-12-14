@@ -12,12 +12,18 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_kiro_reader import load  # noqa: E402
+from test_kiro_reader import load as load_reader  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURE = os.path.join(HERE, "fixtures", "junie")
 PROJECT = "/home/user/project"
 OTHER = "/home/user/other"
+
+
+def load(home):
+    reader = load_reader(home)
+    reader._junie_proc_entries = lambda pids=None: []
+    return reader
 
 
 def copy_fixture(home):
@@ -167,6 +173,19 @@ class JunieReader(unittest.TestCase):
             self.assertEqual([s["title"] for s in listed], ["Explicit title", "older task", "first user fallback"])
             # An unrelated folder does not pick up another launcher's project.
             self.assertEqual(t.junie_sessions("/home/user/unrelated"), [])
+
+    def test_live_project_wins_over_newer_launcher_history(self):
+        with tempfile.TemporaryDirectory() as home:
+            copy_fixture(home)
+            os.environ["JUNIE_HOME"] = os.path.join(home, "home", ".junie")
+            t = load(home)
+            # OTHER has a newer session, but the running pane selected PROJECT.
+            t.pane_procs = lambda pane: ([], {42})
+            t._junie_proc_entries = lambda pids=None: [(OTHER, ["junie", "--project", PROJECT])]
+            self.assertEqual(t.live_session("junie", OTHER, "pane", "")["sid"], "session-2")
+            self.assertEqual(t.junie(OTHER, {})["title"], "Explicit title")
+            self.assertEqual([s["title"] for s in t.list_sessions("junie", OTHER)],
+                             ["Explicit title", "older task", "first user fallback"])
 
 
 if __name__ == "__main__":
