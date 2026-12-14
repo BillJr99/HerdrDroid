@@ -1,0 +1,47 @@
+[0m[38;2;141;148;163m│[0m [0m[38;2;156;163;176m .../test/java/com/billmongan/herdrdroid/SuccessiveCardAnswerTest.kt   | 4 ++++[0m                                                   [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m [0m[38;2;156;163;176m 1 file changed, 4 insertions(+)[0m                                                                                                  [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m╰───[0m [0m[38;2;141;148;163m⏱ 80ms/5m[0m [0m[38;2;141;148;163m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯[0m
+
+ Root cause is well-documented: a lingering poll from an earlier fixture test lists panes after teardown; the fixture threw
+ AssertionError, surfacing as UncaughtExceptionsBeforeTest on the next test in the JVM (shard-dependent victim). The fix returns a
+ quiet ExecResult(1) for [0m[38;2;0;255;136m'pane' 'list'[0m after teardown, mirroring the existing quiet-failure branch. Test-harness only, no assertion
+ weakened. The follow-up commit re-rolls the gate after a flake (empty).
+
+[0m[38;2;141;148;163m╭───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮[0m
+[0m[38;2;141;148;163m│[0m [0m[38;2;141;148;163m… 3 earlier lines[0m [0m[38;2;141;148;163m⟦Ctrl+O: Expand⟧[0m                                                                                                [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m       ✎ [0m[38;2;0;180;255m&& [0m[38;2;0;255;136mcat[0m[38;2;0;180;255m >"~/work/review.md" ⟵ text ↓[0m               [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m         text · heredoc «EOF»                                                                                                      [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m         SHIP                                                                                                                      [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m         card cheap [0m[38;2;0;255;136mreview[0m [0m[38;2;0;180;255m([0mtip abcdef123456 over abcdef123456[0m[38;2;0;180;255m;[0m lane commits df5dfd80f fix[0m[38;2;0;180;255m,[0m [0m[38;2;255;179;71m361cbfe5e[0m gate re-roll[0m[38;2;0;180;255m,[0m [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m         e02560dba release-base-[0m[38;2;255;179;71m23[0m merge[0m[38;2;0;180;255m):[0m                                                                                         [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m                                                                                                                                   [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m         - Root cause[0m[38;2;0;180;255m:[0m a poll left running by an earlier SuccessiveCardAnswerTest fixture test lists panes after that test ended[0m[38;2;0;180;255m;[0m  [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m         the fixture threw AssertionError[0m[38;2;0;180;255m,[0m which JUnit reported as UncaughtExceptionsBeforeTest on whichever test ran next in the  [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m         same JVM[0m[38;2;0;180;255m,[0m so the shard split decided which test failed[0m[38;2;0;180;255m.[0m The fix returns a quiet [0m[38;2;0;255;136mExecResult[0m[38;2;0;180;255m([0m[38;2;255;179;71m1[0m[38;2;0;180;255m,[0m [0m[38;2;220;190;115m"fixture: no pane list"[0m[38;2;0;180;255m)[0m    [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m         for the pane-list command after teardown[0m[38;2;0;180;255m,[0m mirroring the existing quiet-failure branch for core reads[0m[38;2;0;180;255m.[0m                     [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m         - Test-harness [0m[38;2;0;255;136monly[0m [0m[38;2;0;180;255m([0mSuccessiveCardAnswerTest[0m[38;2;0;180;255m.[0mkt[0m[38;2;0;180;255m,[0m [0m[38;2;0;180;255m+[0m[38;2;255;179;71m4[0m lines with an explanatory comment[0m[38;2;0;180;255m);[0m no assertion weakened[0m[38;2;0;180;255m,[0m           [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m         production behaviour unchanged[0m[38;2;0;180;255m.[0m The empty re-roll [0m[38;2;0;255;136mcommit[0m [0m[38;2;0;180;255m([0m[38;2;255;179;71m361cbfe5e[0m[38;2;0;180;255m)[0m only re-runs the Actions gate after a flake[0m[38;2;0;180;255m.[0m         [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m         - No leaks in the lane delta[0m[38;2;0;180;255m.[0m                                                                                             [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m                                                                                                                                   [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m         Findings[0m[38;2;0;180;255m:[0m none[0m[38;2;0;180;255m.[0m                                                                                                           [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m     [0m[38;2;0;255;136mhead[0m -1 "~/work/review.md"                            [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m     [0m[38;2;0;255;136mlane-event[0m [FROM:agent] REVIEW abcdef123456 card SHIP[0m[38;2;0;180;255m +err ⇣ last 1[0m  [0m[38;2;141;148;163m63ms[0m                                   [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m     [0m[38;2;0;255;136mpane-send.py[0m claude --text [FROM:agent] REVIEW abcdef123456 card SHIP[0m[38;2;0;180;255m +err ⇣ last 1[0m  [0m[38;2;141;148;163m1.72s[0m                  [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m     └                                                                                                                             [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m├───[0m Output [0m[38;2;141;148;163m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤[0m
+[0m[38;2;141;148;163m│[0m [0m[38;2;156;163;176mSHIP[0m                                                                                                                              [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m [0m[38;2;156;163;176mLANE_EVENT_OK[0m                                                                                                                     [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m│[0m [0m[38;2;156;163;176mPANE_SUBMITTED: claude: native input acknowledged; no reply awaited[0m                                                               [0m[38;2;141;148;163m│[0m
+[0m[38;2;141;148;163m╰───[0m [0m[38;2;141;148;163m⏱ 1.8s/5m[0m [0m[38;2;141;148;163m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯[0m
+
+ Fixture-leak review done: SHIP, findings in
+ [0m[38;2;0;255;136m~/work/review.md[0m, reply sent both ways.
+
+ [0m[38;2;141;148;163m1m12s · 7.8K tok this turn[0m
+
+ [0m[3m[38;2;141;148;163m※ recap: Overall goal: finish HerdrDroid 2.2.17 lanes and independent cheap reviews. Current task: standing by with[0m
+ [0m[3m[38;2;141;148;163mcard-one and card-two both doing and in review/train. Next action: none until the next dispatch arrives.[0m
+
+                                                                                                                               [0m[2m[3m<title[0m
+[0m[48;2;15;18;22m [0m[38;2;141;148;163m[48;2;15;18;22mπ[0m[48;2;15;18;22m [0m[38;2;42;48;56m[48;2;15;18;22m>[0m[48;2;15;18;22m [0m[38;2;136;247;102m[48;2;15;18;22m◑ model[0m[48;2;15;18;22m [0m[38;2;42;48;56m[48;2;15;18;22m>[0m[48;2;15;18;22m [0m[38;2;232;236;244m[48;2;15;18;22m📁 ~/work[0m[48;2;15;18;22m [0m[38;2;15;18;22m▶[0m[38;2;136;247;102m─────────────────────────30%[0m[38;2;42;48;56m─────────────────────────[0m[38;2;156;163;176m╎[0m[38;2;42;48;56m─[0m[38;2;127;185;109m┃[0m[38;2;42;48;56m────────────────────────────[0m[38;2;127;185;109m1M ×4[0m[38;2;42;48;56m─[0m
+[0m[38;2;136;247;102m╰─ [0m[1m[38;2;0;180;255m🫨 Shake ❄ <64k[0m 

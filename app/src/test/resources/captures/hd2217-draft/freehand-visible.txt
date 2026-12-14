@@ -1,0 +1,47 @@
+ ├─ Read 1 file
+ │
+ ├─ Adding the changelog entry, then running the tests.
+ │
+ ├─ Ran 1 shell command
+ │
+ ├─ Running the new tests via docker on buildhost.
+ │
+ ╰─ ✓ Worked for 53s
+
+ › [FROM:agent] Long message: read and follow /home/dev/.local/state/pane-send/spill/abcdef123456.txt
+ │
+ ├─ Read 1 file, ran 1 shell command
+ │
+ ├─ No gradlew in companion; let me find the correct test command from the recipe.
+ │
+ ╰─ ✓ Worked for 2m 38s
+
+ › [FROM:agent] Long message: read and follow /home/dev/.local/state/pane-send/spill/abcdef123456.txt
+ │
+ ├─ Read 1 file, ran 1 shell command
+ │
+ ├─ The tests use a system gradle in the build image. Let me run the companion test script directly.
+ │
+ ╰─ ✓ Worked for 34s
+
+ › [FROM:agent] Long message: read and follow /home/dev/.local/state/pane-send/spill/abcdef123456.txt
+ │
+ ├─ Read 1 file, ran 4 shell commands · 3 failed
+ │    $ sleep 115; tail -25 /tmp/roster2.log 2>&1; echo "=== exit ==="; cat /tmp/roster2.lo…  exit 1 · 115.1s
+ │      === exit ===
+ │      cat: /tmp/roster2.log.exit: No such file or directory
+ │    $ sleep 115; tail -30 /tmp/roster2.log 2>&1; echo "=== exit ==="; cat /tmp/roster2.lo…  exit 1 · 115.1s
+ │      === exit ===
+ │      cat: /tmp/roster2.log.exit: No such file or directory
+ │    $ sleep 115; tail -30 /tmp/roster2.log 2>&1; echo "=== exit ==="; cat /tmp/roster2.lo…  exit 1 · 115.2s
+ │      === exit ===
+ │      cat: /tmp/roster2.log.exit: No such file or directory
+ │
+ ├─ The companion tests are still running on buildhost. Waiting for the result.
+ │
+ ╰─ ✓ Worked for 9m 51s
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+› Ask anything · / commands · @ files
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  model · high   ? for shortcuts
