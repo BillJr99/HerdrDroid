@@ -62,7 +62,10 @@ class Freehand2217Test {
         assertTrue(composerFooterSaysWorking(noBanner, "freehand"))
         assertFalse(composerFooterSaysWorking(noBanner))
         assertNull(screenAgent(noBanner))
-        assertEquals("freehand", screenAgent("  llmproxy/flagship__free · high   ? for shortcuts"))
+        assertEquals(
+            "freehand",
+            screenAgent("  Ask anything · / commands · @ files\n  llmproxy/flagship__free · high   ? for shortcuts"),
+        )
         val unknown = freehandPane()
         val marked = markScreenNeedsYou(listOf(unknown), mapOf(unknown.id to idle)).single()
         assertTrue(marked.status != Status.UNKNOWN)
