@@ -4374,7 +4374,7 @@ class AppViewModel internal constructor(
                 try {
                     refreshHermesGatewayPrompts()
                     readHermesPrompts()
-                    checkTimedDefaults()
+                    checkTimedDefaultsForTest()
                 } catch (c: CancellationException) {
                     throw c
                 } catch (e: Exception) {
