@@ -124,6 +124,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import android.os.Build
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -574,6 +575,9 @@ class AppViewModel internal constructor(
     /** 2.2.15: panes whose input box holds unsent text, from the same reads (the list's Draft status). */
     var paneDrafts by mutableStateOf<Set<String>>(emptySet())
         internal set
+    /** 2.2.17: panes herdr calls working whose screen has not changed for 10 minutes. */
+    var stalePanes by mutableStateOf<Set<String>>(emptySet())
+        private set
     /** 2.2.16: per-server panes with a stuck unsent composer draft for server-list attention state. */
     var serverPaneDrafts by mutableStateOf<Map<String, Set<String>>>(emptyMap())
         internal set
@@ -2935,6 +2939,13 @@ class AppViewModel internal constructor(
         }
     }
 
+    /**
+     * 2.2.17: the occupant digest [com.billmongan.herdrdroid.herdr.StaleStatus] keys a pane's wait on, the
+     * same fields as the card occupant check, so a reused pane id with a new occupant starts fresh.
+     */
+    private fun staleOccupant(p: Pane) =
+        listOf(p.agent, p.sessionId, p.terminalId, p.tabId, p.workspaceId, p.cwd).joinToString("|")
+
     suspend fun refreshPreviews() {
         val server = current?.id ?: return
         val client = herdr ?: return
@@ -2947,12 +2958,25 @@ class AppViewModel internal constructor(
             if (!currentRead()) return
             // The last line of real output on each card, looking back past status chrome.
             previews = peeks.mapValues { (id, peek) ->
-                val agent = panes.firstOrNull { it.id == id }?.agent
+                val agent = snapshot[id]?.agent
                 // Skip the agent's own footer too (the line its model is read from).
                 peek.tail.lines().asReversed()
                     .filter { footerModel(agent, it) == null }
                     .map { com.billmongan.herdrdroid.ui.cardLine(it) }.firstOrNull { it.isNotBlank() } ?: ""
             }
+            // 2.2.17: a working pane whose preview tail has not changed for 10 minutes is stale.
+            // Keyed per server and per occupant, and pruned to the panes present, so a reused id (or a
+            // reused id with a new occupant) cannot inherit an old mark.
+            val stale = HashSet<String>()
+            val keys = HashSet<String>()
+            peeks.forEach { (id, peek) ->
+                val p = snapshot[id] ?: return@forEach
+                val occupant = staleOccupant(p)
+                keys += "$server|$id|$occupant"
+                if (staleStatus.offer(server, id, occupant, p.status, peek.tail)) stale.add("$server|$id")
+            }
+            staleStatus.retain(keys)
+            stalePanes = stale
             val detected = com.billmongan.herdrdroid.herdr.draftPanes(peeks) { pane(it)?.agent }
             paneDrafts = detected
             serverPaneDrafts = serverPaneDrafts + (server to detected)
@@ -9465,6 +9489,8 @@ class AppViewModel internal constructor(
     private var pushJob: Job? = null
     private val statusPush = com.billmongan.herdrdroid.herdr.StatusPush { android.os.SystemClock.elapsedRealtime() }
     private val backgroundPush = com.billmongan.herdrdroid.herdr.StatusPush { android.os.SystemClock.elapsedRealtime() }
+    internal var staleClock: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+    private val staleStatus = com.billmongan.herdrdroid.herdr.StaleStatus { staleClock() }
 
     /**
      * 2.1.4 (Bill: "maybe you can pull in the background a little more often or something like that
@@ -10095,7 +10121,7 @@ class AppViewModel internal constructor(
         val out = mutableListOf<Session>()
         val cur = current
         if (cur != null) panes.filter { it.agent != null }.forEach { p ->
-            val shown = if (link == Link.CONNECTED) p else p.copy(quotaReading = null)
+            val shown = (if (link == Link.CONNECTED) p else p.copy(quotaReading = null)).copy(stale = "${cur.id}|${p.id}" in stalePanes)
             out += Session(cur, shown, shownStatus(p), Pins.isPinned(pins, cur.id, p), true)
         }
         for (s in servers) {
