@@ -465,6 +465,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // for a dialog really on screen.
             // 2.2.15: the opening preview no longer holds it (up to 15 s): a card read from the preview is not
             // confirmed, and the ordinary send reads the pane first and holds only for a live dialog.
+            if (!fullTerminal && questionCard == null && com.billmongan.herdrdroid.herdr.isTypedBangCommand(pane.agent, text)) {
+                val snapshot = normalMessage
+                com.billmongan.herdrdroid.questions.runTypedBangCommand(vm, pane, text) {
+                    if (draftServer == vm.current?.id && vm.composerDraft(paneId) == snapshot) vm.clearComposerDraft(paneId)
+                }
+                return
+            }
             val route = vm.sendComposerText(pane, text, questionCard, shownTarget, terminalView = fullTerminal,
                 holdForAgent = waitingForHermes, displayedServer = draftServer, terminal = terminalFrame,
                 preview = openingPreview != null)
@@ -757,6 +764,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             pane?.let { vm.warningFor(it) }?.let {
                 PaneWarningBadge(it, Modifier.padding(start = 6.dp), onClick = { vm.openPaneWarnings(paneId) })
             }
+            if ("${vm.current?.id}|$paneId" in vm.stalePanes) StaleBadge(Modifier.padding(start = 6.dp).testTag("pane-title-stale"))
             PaneTitleLines(
                 name = if (isHermes) (if (live) hermesChat?.title?.takeIf { hermesChat?.externalSourceLabel != null } ?: "Hermes · live chat"
                     else "Hermes · this pane") + "  ▾"
@@ -1019,6 +1027,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     onQuote = quote,
                     onLoadEarlier = if (vm.canLoadEarlier) ({ vm.loadEarlier(paneId) }) else null, loadingEarlier = vm.loadingEarlier,
                     queuedNote = "Queued in ${pane?.agentName ?: "the agent"} · it reads these when its current step ends",
+                    heldNote = vm.heldNoteFor(paneId),
                     onOpen = { t -> opened = t },
                     focusKey = matches.getOrNull(findAt)?.second,
                     // 2.2.8: long-press a greyed message for Send immediately (Ctrl+B until it goes).
@@ -1263,6 +1272,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 commands = SlashCommands.forAgent(pane?.agent),
                 // One row: Keys, Snippets and When idle live in the "⋯" menu with attach and dictate.
                 compact = true,
+                sendLabel = composerBangSendLabel(fullTerminal, typingAnswer, questionCard, pane?.agent, normalMessage),
                 menuItems = buildList {
                     if (typingAnswer && !vm.answerInFlight(paneId)) add("Discard answer draft" to { setAnswerDraft(null) })
                     add((if (vm.showKeys) "Hide keys" else "Show keys") to { vm.setKeysShown(!vm.showKeys) })
@@ -1980,6 +1990,17 @@ private fun QuestionBacktrackRow(
         ) { Text("Previous question", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
     }
 }
+
+/** 2.2.17: composer send button label when a typed "! command" routes through [runTypedBangCommand]. */
+internal fun composerBangSendLabel(
+    fullTerminal: Boolean,
+    typingAnswer: Boolean,
+    questionCard: Prompt?,
+    agent: String?,
+    message: String,
+): String? = if (!fullTerminal && !typingAnswer && questionCard == null &&
+    com.billmongan.herdrdroid.herdr.isTypedBangCommand(agent, message)
+) "Run as command" else null
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
