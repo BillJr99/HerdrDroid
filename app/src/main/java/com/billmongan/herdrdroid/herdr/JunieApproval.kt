@@ -64,13 +64,29 @@ internal fun detectJunieTrust(plain: String): Prompt? {
     if (question < 0) return null
     data class Row(val at: Int, val marker: Boolean, val text: String)
     val found = mutableListOf<Row>()
+    var skippedPath = false
     for (i in question + 1 until rows.size) {
         if (found.size >= 3) break
-        val m = JUNIE_TRUST_ROW.matchEntire(rows[i]) ?: return null // anything else is not the prompt
+        val trimmed = rows[i].trim()
+        if (trimmed.isEmpty()) continue
+        val m = JUNIE_TRUST_ROW.matchEntire(rows[i])
+        if (m == null) {
+            if (found.isEmpty() && !skippedPath && (trimmed.startsWith("/") || trimmed.startsWith("~"))) {
+                skippedPath = true
+                continue
+            }
+            return null
+        }
         found.add(Row(i, m.groupValues[1].isNotEmpty(), m.groupValues[2].trim()))
     }
     if (found.size < 3) return null
-    if (!liveAtBottom(rows, found.last().at)) return null
+    val trailing = rows.drop(found.last().at + 1).map { it.trim() }.filter { it.isNotEmpty() }
+    val onlyTrustNote = trailing.isEmpty() || (
+        trailing.size <= 2 &&
+            trailing.first().startsWith("! Trusting a project ") &&
+            (trailing.size == 1 || trailing[1].startsWith("If it is not trusted,"))
+        )
+    if (!onlyTrustNote) return null
     val choices = mutableListOf<Choice>()
     var selected: String? = null
     for ((n, r) in found.withIndex()) {
