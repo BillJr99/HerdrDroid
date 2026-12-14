@@ -36,7 +36,7 @@ internal fun cogloadInstallConfirmation(
     }
     return "$action\n\n" +
         "This writes only cogload.py, herdr-plugin.toml, and README.md into $COGLOAD_INSTALL_DIR, " +
-        "runs `herdr plugin link --enabled` (and `herdr plugin enable` / `herdr plugin action invoke initialize --plugin $COGLOAD_PLUGIN_ID` if needed), " +
+        "runs `herdr plugin link` (and `herdr plugin enable` / `herdr plugin action invoke initialize --plugin $COGLOAD_PLUGIN_ID` if needed), " +
         "and verifies with `herdr plugin list --json`.\n\n" +
         "No sudo is used, nothing is deleted, and only its own plugin folder is overwritten."
 }
@@ -115,15 +115,9 @@ internal suspend fun installCogloadPlugin(
 
     if (!alreadyAtTarget) {
         onProgress("Linking coordinator plugin in Herdr...")
-        var link = exec("${herdr.herdr} plugin link --enabled $COGLOAD_INSTALL_SHELL_DIR")
-        if (link.exit != 0) {
-            val combined = link.err + "\n" + link.out
-            if (combined.contains("--enabled", ignoreCase = true) ||
-                combined.contains("unexpected argument", ignoreCase = true)
-            ) {
-                link = exec("${herdr.herdr} plugin link $COGLOAD_INSTALL_SHELL_DIR")
-            }
-        }
+        // No option before the path: herdr 0.9.5 rejects it ("unknown option: PATH"). Linking enables
+        // the plugin by default, and the step below enables it if herdr left it disabled.
+        val link = exec("${herdr.herdr} plugin link $COGLOAD_INSTALL_SHELL_DIR")
         if (link.exit != 0) {
             val checkAfter = herdr.cogloadPluginInfo(connection)
             val linkedAfter = checkAfter?.installed == true &&

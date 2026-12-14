@@ -1,0 +1,2 @@
+     ~ demo-worktree (feature/example)   ⚑ Brave on ctrl + b   ⌘ Junie Lite JetBrains AI
+     13% context used

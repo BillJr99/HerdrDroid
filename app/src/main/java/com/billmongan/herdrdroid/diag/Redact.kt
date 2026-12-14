@@ -21,6 +21,8 @@ object Redact {
         Regex("""\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}""") to "[token redacted]",
         Regex("""\b(?:wss?|https?)://\S+""", RegexOption.IGNORE_CASE) to "",
         Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}""") to "[e-mail redacted]",
+        // A bare IPv4 address or host:port, which a server label or a message can hold (hd2217 review L1).
+        Regex("""\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b""") to "[address redacted]",
         // A long unbroken run of base64 or hex, as a stray key or token would be.
         Regex("""\b[A-Za-z0-9+/]{40,}={0,2}""") to "[long value redacted]",
     )

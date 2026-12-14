@@ -136,9 +136,13 @@ class ClaudeCorpusCensus2212Test {
             "",
             "Enter to select · Tab/Arrow keys to navigate · Esc to cancel",
         ).joinToString("\n")
-        // Plain path hits the wrap-width heuristic because "Lazy." fits inside the 56..60 threshold:
+        // Plain path (2.2.17): a capitalised row is a description, not a wrapped label, so the
+        // plain read now agrees with the styled read's grey-ANSI ground truth below.
         val plainPrompt = detectPrompt(sanitizeLivePaneText(stripUntrustedAnsi(raw)), true, "claude")!!.forCard()
-        org.junit.Assert.assertTrue(plainPrompt.choices[0].label.endsWith("Lazy."))
+        org.junit.Assert.assertEquals(label1, plainPrompt.choices[0].label)
+        org.junit.Assert.assertEquals("Lazy.", plainPrompt.choices[0].description)
+        org.junit.Assert.assertEquals("Keep existing settings", plainPrompt.choices[1].label)
+        org.junit.Assert.assertEquals("Stay put.", plainPrompt.choices[1].description)
         // Sanitized styled path uses grey ANSI styling and keeps the description separate:
         val styled = sanitizeStyledLivePaneText(raw)
         val styledPrompt = detectPrompt(styled, true, "claude")!!.forCard()

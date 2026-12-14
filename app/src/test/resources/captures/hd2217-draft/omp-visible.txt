@@ -1,0 +1,47 @@
+│  .../test/java/com/billmongan/herdrdroid/SuccessiveCardAnswerTest.kt   | 4 ++++                                                   │
+│  1 file changed, 4 insertions(+)                                                                                                  │
+╰─── ⏱ 80ms/5m ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ Root cause is well-documented: a lingering poll from an earlier fixture test lists panes after teardown; the fixture threw
+ AssertionError, surfacing as UncaughtExceptionsBeforeTest on the next test in the JVM (shard-dependent victim). The fix returns a
+ quiet ExecResult(1) for 'pane' 'list' after teardown, mirroring the existing quiet-failure branch. Test-harness only, no assertion
+ weakened. The follow-up commit re-rolls the gate after a flake (empty).
+
+╭───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ … 3 earlier lines ⟦Ctrl+O: Expand⟧                                                                                                │
+│       ✎ && cat >"~/work/review.md" ⟵ text ↓               │
+│         text · heredoc «EOF»                                                                                                      │
+│         SHIP                                                                                                                      │
+│         card cheap review (tip abcdef123456 over abcdef123456; lane commits df5dfd80f fix, 361cbfe5e gate re-roll, │
+│         e02560dba release-base-23 merge):                                                                                         │
+│                                                                                                                                   │
+│         - Root cause: a poll left running by an earlier SuccessiveCardAnswerTest fixture test lists panes after that test ended;  │
+│         the fixture threw AssertionError, which JUnit reported as UncaughtExceptionsBeforeTest on whichever test ran next in the  │
+│         same JVM, so the shard split decided which test failed. The fix returns a quiet ExecResult(1, "fixture: no pane list")    │
+│         for the pane-list command after teardown, mirroring the existing quiet-failure branch for core reads.                     │
+│         - Test-harness only (SuccessiveCardAnswerTest.kt, +4 lines with an explanatory comment); no assertion weakened,           │
+│         production behaviour unchanged. The empty re-roll commit (361cbfe5e) only re-runs the Actions gate after a flake.         │
+│         - No leaks in the lane delta.                                                                                             │
+│                                                                                                                                   │
+│         Findings: none.                                                                                                           │
+│     head -1 "~/work/review.md"                            │
+│     lane-event [FROM:agent] REVIEW abcdef123456 card SHIP +err ⇣ last 1  63ms                                   │
+│     pane-send.py claude --text [FROM:agent] REVIEW abcdef123456 card SHIP +err ⇣ last 1  1.72s                  │
+│     └                                                                                                                             │
+├─── Output ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ SHIP                                                                                                                              │
+│ LANE_EVENT_OK                                                                                                                     │
+│ PANE_SUBMITTED: claude: native input acknowledged; no reply awaited                                                               │
+╰─── ⏱ 1.8s/5m ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ Fixture-leak review done: SHIP, findings in
+ ~/work/review.md, reply sent both ways.
+
+ 1m12s · 7.8K tok this turn
+
+ ※ recap: Overall goal: finish HerdrDroid 2.2.17 lanes and independent cheap reviews. Current task: standing by with
+ card-one and card-two both doing and in review/train. Next action: none until the next dispatch arrives.
+
+                                                                                                                               <title
+ π > ◑ model > 📁 ~/work ▶─────────────────────────30%─────────────────────────╎─┃────────────────────────────1M ×4─
+╰─ 🫨 Shake ❄ <64k

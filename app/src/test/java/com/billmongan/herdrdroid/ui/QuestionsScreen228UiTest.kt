@@ -79,10 +79,11 @@ class QuestionsScreen228UiTest {
         rule.onNodeWithText("No", substring = false).assertIsDisplayed()
         rule.onNodeWithText("No").performClick()
         rule.onNodeWithText("Esc").performClick()
-        rule.onNodeWithText("Type a different answer").performClick()
+        // 2.2.17 safe-answers: a choice prompt offers no unbound "Type a different answer".
+        rule.onNodeWithText("Type a different answer").assertDoesNotExist()
         rule.onNodeWithContentDescription("claude-1 on Laptop", substring = true).performClick()
         rule.runOnIdle {
-            assertEquals(listOf("choice:3", "key:esc", "type:null", "open:claude-1"), events)
+            assertEquals(listOf("choice:3", "key:esc", "open:claude-1"), events)
         }
     }
 
