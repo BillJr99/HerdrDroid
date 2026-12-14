@@ -6,8 +6,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.QuestionParts
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.CardGuard
 import com.billmongan.herdrdroid.herdr.CardInput
-import com.billmongan.herdrdroid.herdr.cardSendCommand
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.notify.NotifyAction
 import com.billmongan.herdrdroid.notify.alertIdentity
 import com.billmongan.herdrdroid.notify.alertOptionsSig
@@ -44,7 +48,10 @@ class NotifAnswers2217Test {
         // control characters in it; the guarded send then puts that text in ONE send-text
         // argument, never parsed as keys, so "yes; ls" arrives whole.
         val input = CardInput.Text("yes; ls", enter = true)
-        val command = cardSendCommand("p1", input, com.billmongan.herdrdroid.herdr.CardGuard("o", "s"))
+        // cardSendCommand is a Herdr member; build one the way HeldAcrossServersTest does (no I/O).
+        val herdr = Herdr(HerdrSsh("127.0.0.1", 3, "fake", Credentials(null, null), null, { null }),
+            "/fixture/herdr", Backend.TUI, null, null)
+        val command = herdr.cardSendCommand("p1", input, CardGuard("o", "s"))
         assertTrue("typed reply is literal text: $command", command.contains("'send-text' 'p1' 'yes; ls'"))
         assertFalse("typed reply must never go as keys: $command",
             command.contains("'send-keys' 'p1' 'yes; ls'"))
