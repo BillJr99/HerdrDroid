@@ -57,7 +57,7 @@ class BlockedOnPrompt2217Test {
         assertNull(detectPrompt(answered, blocked = false, agent = "junie")?.takeIf { it.claudeAsk })
     }
 
-    /** A marker that no row matches    /** A marker that no row matches (a redraw left it behind) falls back to the first row's key. */
+    /** A marker that no row matches (a redraw left it behind) falls back to the first row's key. */
     @Test fun theFreehandPickerFallsBackWhenItsMarkerMatchesNoRow() {
         val screen = res("/screens/freehand/captured-2.2.17/fixture-undo.txt")
             .replace("\n ❯ No, keep them", "\n ❯\n   No, keep them")
