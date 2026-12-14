@@ -357,19 +357,27 @@ private val CLAUDE_TYPE_SOMETHING_LABEL = Regex("""^type something(?:\.| else)?$
 internal fun isClaudeTypeSomethingLabel(label: String): Boolean = CLAUDE_TYPE_SOMETHING_LABEL.matches(label.trim())
 private val CLAUDE_PREVIEW_OPTION = Regex("""^\s*[❯›]?\s*\d{1,2}[.)]\s+(\S.*)$""")
 
-internal fun claudeAskFooter(row: String): Boolean = row.trim().let {
-    (it.startsWith("Enter to select · ") || it.startsWith("↑/↓ to navigate · ") ||
-        it.startsWith("Tab/Arrow keys to navigate · ")) &&
-        // 2.2.17: Claude Code 2.1.339 says "Enter to submit" while the focus is on the write-in row.
-        ("Enter to select" in it || "Enter to submit" in it) && "to navigate" in it &&
-        it.endsWith(" · Esc to cancel") && it.length <= 180
+// Opens a Claude Ask footer. 2.1.341 lowercases these hints. A narrow pane can drop "to navigate"
+// and can open the row with "←/→ to switch". "Enter to submit" is only the write-in row, and only
+// when "to navigate" is still there, so Copilot's "enter to confirm" and a prose "esc to cancel" stay out.
+private val CLAUDE_ASK_FOOTER_OPEN = Regex(
+    """^(?:enter to select|↑/↓ to navigate|tab/arrow keys to navigate|←/→ to switch) · """,
+    RegexOption.IGNORE_CASE,
+)
+
+internal fun claudeAskFooter(row: String): Boolean = row.trim().let { it ->
+    if (it.length > 180 || !CLAUDE_ASK_FOOTER_OPEN.containsMatchIn(it)) return false
+    val lower = it.lowercase()
+    if (!lower.endsWith(" · esc to cancel")) return false
+    val select = "enter to select" in lower
+    val submit = "enter to submit" in lower && "to navigate" in lower
+    select || submit
 }
 
 internal fun claudeAskFooterSpan(rows: List<String>, index: Int): Int {
     if (index !in rows.indices) return 0
     val first = rows[index].trim()
-    if (!first.startsWith("Enter to select · ") && !first.startsWith("↑/↓ to navigate · ") &&
-        !first.startsWith("Tab/Arrow keys to navigate · ")) return 0
+    if (!CLAUDE_ASK_FOOTER_OPEN.containsMatchIn(first)) return 0
     if (claudeAskFooter(first)) return 1
     var joined = first
     for (span in 2..3) {
@@ -383,12 +391,35 @@ internal fun claudeAskFooterSpan(rows: List<String>, index: Int): Int {
 
 internal fun claudeAskFooterAt(rows: List<String>, index: Int): Boolean = claudeAskFooterSpan(rows, index) > 0
 
+private fun claudeAskHasAskCue(rows: List<String>, before: Int): Boolean {
+    for (i in before - 1 downTo 0) {
+        val r = rows[i]
+        if (CLAUDE_DIALOG_TOP_RULE.matches(r)) break
+        if (claudeAskTab(r) ||
+            CLAUDE_TABBED_CHECKBOX.containsMatchIn(r) ||
+            CLAUDE_CARD_UNNUMBERED_CHAT.matches(r.trim()) ||
+            CLAUDE_PREVIEW_OPTION.matchEntire(r)?.groupValues?.get(1)?.let {
+                isClaudeTypeSomethingLabel(it) || it.equals("Chat about this", ignoreCase = true)
+            } == true
+        ) return true
+    }
+    return false
+}
+
 internal fun claudeAskFooterStart(rows: List<String>): Int {
     val last = rows.indexOfLast { it.isNotBlank() }
     if (last < 0) return -1
     for (start in last downTo maxOf(0, last - 2)) {
         val span = claudeAskFooterSpan(rows, start)
-        if (span > 0 && start + span - 1 == last) return start
+        if (span > 0 && start + span - 1 == last) {
+            val footer = rows.subList(start, last + 1).joinToString(" ").lowercase()
+            // Narrow Ask footers drop "to navigate" and look like a plain permission footer
+            // ("Enter to select · Esc to cancel"); require an Ask structural cue in that case.
+            if ("to navigate" in footer || "←/→ to switch" in footer || claudeAskHasAskCue(rows, start)) {
+                return start
+            }
+            return -1
+        }
     }
     return -1
 }
@@ -447,6 +478,9 @@ internal fun isClaudeLabelContinuation(
         (currentLabel.count { it == '(' } > currentLabel.count { it == ')' } || prevRowLen + 1 + firstWord.length >= wrapWidth)
     if (t.isEmpty()) return false
     if (currentLabel.count { it == '(' } > currentLabel.count { it == ')' }) return true
+    // 2.2.17: a capitalised row is a description, not a wrap. A 52-col label already fills the row,
+    // so the width check below cannot tell "Treat …" from the rest of the label.
+    if (t.first().isUpperCase()) return false
     return wrapWidth >= 20 && prevRowLen > 0 && prevRowLen + 1 + firstWord.length >= wrapWidth - 2
 }
 
