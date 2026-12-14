@@ -4805,7 +4805,7 @@ private fun stripOpenCodeDialogSidebar(rows: MutableList<String>) {
     } ?: return
     // Shared whitespace gap: no frame row may carry dialog text right up to the sidebar column.
     for (r in rows) {
-        if (!r.startsWith("┃")) continue
+        if (!r.trimStart().startsWith("┃")) continue
         val at = splitAtWidth(r, width)
         if (at >= r.length) continue
         if (r[at] == ' ' || r[at - 1] == ' ') continue
@@ -5146,19 +5146,18 @@ private fun openCodeQuestionRows(rows: List<String>): List<String> {
 
 private fun openCodeFrame(text: String): OpenCodeFrame? {
     val lines = text.lines()
-    val raw = openCodeQuestionRows(lines.takeLast(80))
+    // A dialog shown beside OpenCode's sidebar hides the composer, so [openCodeChatColumn] does
+    // not strip it. Strip the sidebar on raw rows before removing the frame inset so transcript
+    // rows above the dialog and framed dialog rows share the same terminal column coordinates.
+    val raw = openCodeQuestionRows(lines.takeLast(80)).toMutableList()
+    stripOpenCodeDialogSidebar(raw)
     var last = raw.indexOfLast { it.trim() != "┃" }
     if (last < 0) return null
     val inset = raw[last].indexOf('┃')
     if (inset < 0 || raw[last].substring(0, inset).isNotBlank()) return null
     val pad = " ".repeat(inset)
     // Rows of another column (the transcript beside it) are not the frame's: mark them unusable.
-    val framed = raw.map { if (it.startsWith("$pad┃")) it.substring(inset) else "\u0000$it" }
-    // A dialog shown beside OpenCode's sidebar hides the composer, so [openCodeChatColumn] does
-    // not strip it: fade everything right of the sidebar column out of the frame rows, or the
-    // sidebar text breaks the full-row footer and option matches.
-    val rows = framed.toMutableList()
-    stripOpenCodeDialogSidebar(rows)
+    val rows = raw.map { if (it.startsWith("$pad┃")) it.substring(inset) else "\u0000$it" }.toMutableList()
     // 2.2.15 (Bill: "It still doesn't render all questions"): on a narrow pane OpenCode wraps each footer
     // hint's word under its key ("↑↓ select  enter        esc dismiss" over "             submit"), so the
     // footer spans two rows and no footer matched. Put each wrapped word back after the key above it.
