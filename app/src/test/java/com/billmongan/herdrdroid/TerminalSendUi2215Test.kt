@@ -53,15 +53,19 @@ class TerminalSendUi2215Test {
     @After fun close() { vm?.let { v -> rule.runOnUiThread { v.clearForTest() } } }
 
     /** An idle Claude pane with an empty composer; every write is recorded. */
-    private inner class Idle : Herdr.Commands {
+    internal class Idle(private val app: Application) : Herdr.Commands {
         override val connection: Any? = Any()
         val writes = java.util.Collections.synchronizedList(mutableListOf<String>())
         private val pane = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"claude","agent_status":"idle","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
         override suspend fun bulk(command: String) = ExecResult(0, """{"result":{"panes":[$pane]}}
-            |@@herdrdroid-tabs@@
+            |@@herdrdroid-tabs@@ 0
             |{"result":{"tabs":[]}}
         """.trimMargin(), "")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult = when {
+            command.contains("@@herdrdroid-tabs@@") -> {
+                assertSame(connection, expectedConnection)
+                bulk(command)
+            }
             command.endsWith("'pane' 'get' 'p1'") -> ExecResult(0, """{"result":{"pane":$pane}}""", "")
             command.contains("'pane' 'read'") -> ExecResult(0, "──\n❯ \n──", "")
             command.contains("'agent' 'prompt'") || command.contains("'pane' 'send-text'") ||
@@ -72,13 +76,9 @@ class TerminalSendUi2215Test {
             else -> ExecResult(0, "", "")
         }
         val unexpectedInputs = java.util.Collections.synchronizedList(mutableListOf<String>())
-        // The chat menu's temporary-close probe sends tmp_pane.py status on stdin when the menu
-        // opens; this pane is not a registered temporary one, so the registry reads as unknown
-        // and no close item is offered. The pending send's transcript receipt read (never
-        // __workcounts__) also arrives here; its empty reply is what the send expects. Any other
-        // stdin command (including unrelated empty-stdin probes or __workcounts__) is recorded
-        // and failed so the test catches accidental extra calls.
+        // Both menu and send tests use this pane. Record unexpected calls even if the caller catches the error.
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            assertSame(connection, expectedConnection)
             // The new-pane menu reads launcher availability with the packaged helper.
             if (command.startsWith("HERDR_BIN_PATH=") && command.endsWith(" -I -B - probe") &&
                 input.contentEquals(app.assets.open("tmp_pane.py").use { it.readBytes() })) {
@@ -89,8 +89,11 @@ class TerminalSendUi2215Test {
                 !command.contains("__workcounts__") &&
                 command.contains(" 'claude' '/fixture'") &&
                 input.isNotEmpty()
-            return if (isTmpStatus || isTranscriptReceipt) ExecResult(0, "", "")
-            else { unexpectedInputs += command; error("Unexpected command with stdin") }
+            return when {
+                isTmpStatus -> ExecResult(0, """{"ok":true,"tmp":[]}""", "")
+                isTranscriptReceipt -> ExecResult(0, """{"ok":true,"cursor":"c1","items":[],"live":false}""", "")
+                else -> { unexpectedInputs += command; error("Unexpected command with stdin") }
+            }
         }
     }
 
@@ -99,7 +102,7 @@ class TerminalSendUi2215Test {
     private fun state(v: AppViewModel, name: String, value: Any?) { (field(v, "$name\$delegate").get(v) as MutableState<Any?>).value = value }
 
     @Test fun oneTapOfSendInTerminalViewSubmitsTheMessage() {
-        val idle = Idle()
+        val idle = Idle(app)
         val v = rule.runOnUiThread {
             AppViewModel(app).also { v ->
                 field(v, "herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, idle))
@@ -134,8 +137,28 @@ class TerminalSendUi2215Test {
         rule.onNode(hasSetTextAction() and hasText("hello")).assertDoesNotExist()
     }
 
+    @Test fun idleFakeServesPinnedReadsOnlyOnItsOwnConnection() = kotlinx.coroutines.runBlocking {
+        val idle = Idle(app)
+        val conn = checkNotNull(idle.connection)
+        val list = "'pane' 'list'; echo @@herdrdroid-tabs@@ 0"
+        val reply = idle.immediate(list, 5L, conn)
+        assertEquals(idle.bulk(list), reply)
+        assertTrue(reply.out.contains("@@herdrdroid-tabs@@ 0"))
+        val status = "python3 - status"
+        val script = app.assets.open("tmp_pane.py").use { it.readBytes() }
+        val registry = org.json.JSONObject(idle.input(status, script, conn).out)
+        assertTrue(registry.getBoolean("ok"))
+        assertEquals(0, registry.getJSONArray("tmp").length())
+        val read = "python3 \"transcript.py\" 'claude' '/fixture'"
+        val receipt = org.json.JSONObject(idle.input(read, byteArrayOf(1), conn).out)
+        assertEquals(0, receipt.getJSONArray("items").length())
+        assertFalse(receipt.getBoolean("live"))
+        assertTrue(runCatching { idle.input(status, script, Any()) }.exceptionOrNull() is AssertionError)
+        assertTrue(runCatching { idle.immediate(list, 5L, Any()) }.exceptionOrNull() is AssertionError)
+    }
+
     @Test fun idleFakeRejectsUnrelatedEmptyInputAndWorkcountsCommands() {
-        val idle = Idle()
+        val idle = Idle(app)
         val conn = checkNotNull(idle.connection)
         val boardProbe = "HERDR_BIN_PATH=herdr python3 -I -B -c 'pass' probe"
         val wrongScript = "HERDR_BIN_PATH=herdr python3 -I -B - probe"
@@ -155,7 +178,7 @@ class TerminalSendUi2215Test {
      * cleared. No live keys: every write lands in the fake's recorded list only.
      */
     @Test fun shiftThenLeftSendsOneGuardedShiftLeftThenPlainLeft() {
-        val idle = Idle()
+        val idle = Idle(app)
         val v = rule.runOnUiThread {
             AppViewModel(app).also { v ->
                 field(v, "herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, idle))

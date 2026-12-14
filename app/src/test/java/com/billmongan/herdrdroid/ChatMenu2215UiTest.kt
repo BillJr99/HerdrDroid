@@ -21,7 +21,6 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.WorkInfo
 import com.billmongan.herdrdroid.ssh.Credentials
-import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.ui.AgentScreen
@@ -149,32 +148,13 @@ class ChatMenu2215UiTest {
         rule.runOnIdle { assertEquals(listOf(ChatMenuKeys.SESSIONS), picked.map { it.key }) }
     }
 
-    /** An idle Claude pane on a connected server (no writes needed). */
-    private class Idle : Herdr.Commands {
-        override val connection: Any? = Any()
-        private val pane = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"claude","agent_status":"idle","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
-        override suspend fun bulk(command: String) = ExecResult(0, """{"result":{"panes":[$pane]}}
-            |@@herdrdroid-tabs@@
-            |{"result":{"tabs":[]}}
-        """.trimMargin(), "")
-        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult = when {
-            command.endsWith("'pane' 'get' 'p1'") -> ExecResult(0, """{"result":{"pane":$pane}}""", "")
-            command.contains("'pane' 'read'") -> ExecResult(0, "──\n❯ \n──", "")
-            else -> ExecResult(0, "", "")
-        }
-        // The menu's temporary-close probe sends tmp_pane.py on stdin; this pane is not a
-        // registered temporary one, so the registry reads as unknown and no item is offered.
-        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult =
-            ExecResult(0, "", "")
-    }
-
     private fun field(v: AppViewModel, name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
     @Suppress("UNCHECKED_CAST")
     private fun state(v: AppViewModel, name: String, value: Any?) { (field(v, "$name\$delegate").get(v) as MutableState<Any?>).value = value }
 
     private fun claudeVm(connected: Boolean = true): AppViewModel = rule.runOnUiThread {
         AppViewModel(app).also { v ->
-            if (connected) field(v, "herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, Idle()))
+            if (connected) field(v, "herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, TerminalSendUi2215Test.Idle(app)))
             state(v, "current", server)
             state(v, "link", if (connected) Link.CONNECTED else Link.OFFLINE)
             v.holdReconnectForTest()
