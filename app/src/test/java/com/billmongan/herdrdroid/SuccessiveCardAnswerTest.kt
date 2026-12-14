@@ -4209,6 +4209,10 @@ class SuccessiveCardAnswerTest {
                 // other command is recorded, so a test sees every key or text the app tried to send there.
                 onCore && (command.contains("'read' 'p1'") || command.contains("'ls' '--json'")) -> ExecResult(1, "", "fixture: no core pane")
                 onCore -> { sent += "core:$command"; ok("") }
+                // A poll left running by an earlier test lists panes after that test ended. It must fail quietly:
+                // a throw there reaches whichever test runs next in the same JVM as UncaughtExceptionsBeforeTest,
+                // so the shard split decided which test failed.
+                command.contains("'pane' 'list'") -> ExecResult(1, "", "fixture: no pane list")
                 else -> throw AssertionError("Unexpected fixture command: $command")
             }
         }
