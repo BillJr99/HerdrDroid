@@ -1697,8 +1697,8 @@ def junie_project_from_argv(argv, cwd):
     return os.path.normpath(resolved).rstrip("/") or "/"
 
 
-def _junie_proc_entries(pids=None):
-    """Return (proc_cwd, argv) pairs for running processes (or only [pids] when given)."""
+def _junie_proc_entries(cwd, pids=None):
+    """Read arguments only for processes in the pane or, without pane IDs, its folder."""
     out = []
     if pids is None:
         try:
@@ -1709,12 +1709,14 @@ def _junie_proc_entries(pids=None):
         cand = sorted(pids)
     for pid in cand:
         try:
+            pcwd = os.readlink("/proc/%d/cwd" % pid)
+            if pids is None and pcwd != cwd:
+                continue
             with open("/proc/%d/cmdline" % pid, "rb") as fh:
                 raw = fh.read()
             if not raw or b"junie" not in raw.lower():
                 continue
             argv = [p.decode("utf-8", "replace") for p in raw.split(b"\x00") if p]
-            pcwd = os.readlink("/proc/%d/cwd" % pid)
             out.append((pcwd, argv))
         except OSError:
             continue
@@ -1722,18 +1724,17 @@ def _junie_proc_entries(pids=None):
 
 
 def junie_project_dirs(cwd, pids=None):
-    """Target projectDir values for a Junie pane: [cwd] plus any --project dir passed by a live
-    Junie process in that pane (or running from [cwd] when [pids] is not known)."""
+    """Prefer explicit Junie projects. Use the launcher folder only without a project flag."""
     norm = (cwd or "/").rstrip("/") or "/"
-    targets = {norm}
-    for pcwd, argv in _junie_proc_entries(pids=pids):
+    targets = set()
+    for pcwd, argv in _junie_proc_entries(norm, pids=pids):
         pnorm = (pcwd or "/").rstrip("/") or "/"
         if pids is None and pnorm != norm:
             continue
         proj = junie_project_from_argv(argv, pnorm)
         if proj:
             targets.add(proj)
-    return targets
+    return targets or {norm}
 
 
 def junie_sessions(cwd, pids=None):

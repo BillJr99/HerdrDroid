@@ -22,7 +22,7 @@ OTHER = "/home/user/other"
 
 def load(home):
     reader = load_reader(home)
-    reader._junie_proc_entries = lambda pids=None: []
+    reader._junie_proc_entries = lambda cwd, pids=None: []
     return reader
 
 
@@ -162,7 +162,7 @@ class JunieReader(unittest.TestCase):
             self.assertIsNone(t.junie_project_from_argv(["python3", "--project", PROJECT], launcher_cwd))
 
             # Pane running in launcher_cwd with --project PROJECT finds PROJECT's sessions in chat and list.
-            t._junie_proc_entries = lambda pids=None: [(launcher_cwd, ["junie", "--project", PROJECT])]
+            t._junie_proc_entries = lambda cwd, pids=None: [(launcher_cwd, ["junie", "--project", PROJECT])]
             sess = t.junie_sessions(launcher_cwd)
             self.assertEqual([s[2] for s in sess], ["Explicit title", "older task", "first user fallback"])
             chat = t.junie(launcher_cwd, {})
@@ -181,7 +181,7 @@ class JunieReader(unittest.TestCase):
             t = load(home)
             # OTHER has a newer session, but the running pane selected PROJECT.
             t.pane_procs = lambda pane: ([], {42})
-            t._junie_proc_entries = lambda pids=None: [(OTHER, ["junie", "--project", PROJECT])]
+            t._junie_proc_entries = lambda cwd, pids=None: [(OTHER, ["junie", "--project", PROJECT])]
             self.assertEqual(t.live_session("junie", OTHER, "pane", "")["sid"], "session-2")
             self.assertEqual(t.junie(OTHER, {})["title"], "Explicit title")
             self.assertEqual([s["title"] for s in t.list_sessions("junie", OTHER)],
