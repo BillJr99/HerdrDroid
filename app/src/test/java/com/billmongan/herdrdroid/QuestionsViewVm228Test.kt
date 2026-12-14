@@ -231,6 +231,51 @@ class QuestionsViewVm228Test {
         assertTrue("a changed card is not picked by the timed default", sent.isEmpty())
     }
 
+    @Test fun timedDefaultFiresAtMostOncePerPromptAcrossTicks() = fixture("claude", longReversible()) {
+        val e = readEntry()
+        vm.changeTimedDefaultEnabled(true)
+        vm.changeTimedDefaultMinutes(1)
+        vm.questionsFeed.aggregator.backdateForTest(e.key, System.currentTimeMillis() - 60_000)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        vm.checkTimedDefaults()
+        settle()
+        assertFalse("first tick answers the due card", sent.isEmpty())
+        // Prompt is still READY on the next 15 s tick (e.g. refusal or slow clear): must not fire again.
+        sent.clear()
+        vm.checkTimedDefaults()
+        settle()
+        assertTrue("second tick must not re-fire the same prompt: sent=$sent", sent.isEmpty())
+    }
+
+    @Test fun timedDefaultVetoIsObservableAndScopedToCurrentPrompt() = fixture("claude", longReversible()) {
+        val e = readEntry()
+        vm.changeTimedDefaultEnabled(true)
+        vm.changeTimedDefaultMinutes(1)
+        val reads = mutableListOf<Any>()
+        val snap = androidx.compose.runtime.snapshots.Snapshot.takeSnapshot(readObserver = { reads += it })
+        val before = try { snap.enter { vm.timedDefaultRemainingMs(e) } } finally { snap.dispose() }
+        assertNotNull("eligible card has a countdown", before)
+
+        val changed = mutableSetOf<Any>()
+        val reg = androidx.compose.runtime.snapshots.Snapshot.registerApplyObserver { set, _ -> changed += set }
+        try {
+            vm.vetoTimedDefault(e.key)
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        } finally {
+            reg.dispose()
+        }
+        assertTrue("Keep waiting must notify a Compose state read by timedDefaultRemainingMs",
+            reads.any { it in changed })
+        assertNull("vetoed prompt hides its countdown", vm.timedDefaultRemainingMs(e))
+
+        // A new reversible question in the same pane is not permanently vetoed.
+        val nextPrompt = checkNotNull(e.prompt).copy(question = "Next reversible question?")
+        vm.questionsFeed.aggregator.applyRead(e.source, QuestionRead(nextPrompt, e.target))
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val nextEntry = vm.questionsFeed.entries.single()
+        assertNotNull("a new prompt on the same pane is eligible again", vm.timedDefaultRemainingMs(nextEntry))
+    }
+
     @Test fun takeAllRecommendedAnswersTheRecommendedChoiceAndSkipsAChangedCard() = fixture("claude", longRecommended()) {
         val e = readEntry()
         vm.takeAllRecommended(listOf(e))

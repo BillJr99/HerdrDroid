@@ -72,4 +72,11 @@ class TimedDefault2217Test {
         val e = entry("p1", since = now - 30 * 60_000L, prompt = reversiblePrompt(), state = EntryState.READING)
         assertTrue(dueDefaults(listOf(e), now, 10, true, emptySet()).isEmpty())
     }
+
+    @Test fun alwaysAllowRecommendedChoicePicksNothing() {
+        val p = prompt("Continue (reversible)?", "Yes, don't ask again (Recommended)", "No")
+        val e = entry("p1", since = now - 30 * 60_000L, prompt = p)
+        assertTrue(dueDefaults(listOf(e), now, 10, true, emptySet()).isEmpty())
+        assertEquals(null, timedDefaultRemainingMs(e, now, 10, true, emptySet()))
+    }
 }
