@@ -86,7 +86,7 @@ class TileLockscreen2217Test {
         add("p2", "Delete the tree?", "Yes, proceed", "No")
         val n = Notify.waitingSummary(app, agg)!!
         val wearable = NotificationCompat.WearableExtender(n).actions
-        assertEquals(n.actions!!.size, wearable.size)
+        assertEquals(n.actions.orEmpty().size, wearable.size)
     }
 
     @Test fun thePrivateTextKeepsThePaneAndCommand() {
@@ -100,14 +100,14 @@ class TileLockscreen2217Test {
     @Test fun aHighRiskItemGetsNoApproveAction() {
         add("p1", "Delete the tree?", "Yes, proceed", "No")
         val n = Notify.waitingSummary(app, agg)!!
-        assertEquals("HIGH items get no lock-screen approve action", 0, n.actions!!.size)
+        assertEquals("HIGH items get no lock-screen approve action", 0, n.actions.orEmpty().size)
         assertEquals(0, NotificationCompat.WearableExtender(n).actions.size)
     }
 
     @Test fun anApproveAllItemGetsNoApproveAction() {
         add("p1", "List files?", "Yes, allow all edits during this session", "No")
         val n = Notify.waitingSummary(app, agg)!!
-        assertEquals("approve-from-now-on items open the card, never a direct approve", 0, n.actions!!.size)
+        assertEquals("approve-from-now-on items open the card, never a direct approve", 0, n.actions.orEmpty().size)
     }
 
     @Test fun theApproveIntentCarriesItsOrigin() {
