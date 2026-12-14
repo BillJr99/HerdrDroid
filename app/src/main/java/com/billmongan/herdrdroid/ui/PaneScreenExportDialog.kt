@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
@@ -75,5 +77,51 @@ internal fun PaneScreenExportDialog(
             TextButton(onClick = { export?.let(onShare) }, enabled = export != null && problem == null) { Text("Share") }
         },
         dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
+    )
+}
+
+/** The drawer's report uses the selected server and a single connection for both reads. */
+@Composable
+internal fun ScreenFixtureDialog(vm: AppViewModel, session: AppViewModel.Session, onDone: () -> Unit) {
+    val context = LocalContext.current
+    var file by remember(session) { mutableStateOf<PaneScreenExport?>(null) }
+    var failed by remember(session) { mutableStateOf(false) }
+    LaunchedEffect(session) {
+        try {
+            val server = session.server
+            val client = checkNotNull(vm.clientFor(server.id))
+            val link = checkNotNull(client.connectionIdentity)
+            val (_, capture) = client.readTerminalFrame(session.pane, link) { live ->
+                val visible = client.readVisible(live.id, preserveGlyphs = false, expectedConnection = link)
+                val recent = client.read(live.id, lines = 200, expectedConnection = link)
+                com.billmongan.herdrdroid.diag.screenFixture(
+                    live.agent, visible, recent, listOfNotNull(server.user, server.host, server.name, live.tabLabel),
+                    System.currentTimeMillis(),
+                )
+            }
+            file = capture
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failed = true
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("Report a problem") },
+        text = {
+            Column {
+                Text("Check the attachment for personal details before sharing. Cancel if anything private remains.")
+                Text(file?.fileName ?: if (failed) "Could not read this session." else "Reading the screen…")
+                file?.let { Text(it.text, Modifier.verticalScroll(rememberScrollState())) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = file != null, onClick = {
+                file?.let { shareBytes(context, it.bytes, it.fileName, "text/plain", open = false) }
+                onDone()
+            }) { Text("Share report") }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } },
     )
 }

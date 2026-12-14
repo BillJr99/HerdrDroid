@@ -81,6 +81,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
     }
     var closing by remember { mutableStateOf<AppViewModel.Session?>(null) }
     var closingTmp by remember { mutableStateOf<AppViewModel.Session?>(null) }
+    var fixtureSession by remember { mutableStateOf<AppViewModel.Session?>(null) }
     var renaming by remember { mutableStateOf<AppViewModel.Session?>(null) }
     var relaying by remember { mutableStateOf<AppViewModel.Session?>(null) }
     @Suppress("UNUSED_VARIABLE") val pins = vm.pinVersion
@@ -157,6 +158,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                         onRelay = if (!s.current) ({ relaying = s }) else null,
                         onRename = if (vm.canRename(s.server.id)) ({ renaming = s }) else null, onPin = { vm.togglePin(s.server, s.pane) }, onClose = { closing = s },
                         onCloseTmp = { closingTmp = s },
+                        onCapture = { fixtureSession = s },
                     )
                 }
             }
@@ -272,6 +274,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
     if (creating) NewSessionDialog(vm) { creating = false }
     creatingTmp?.let { snap -> NewTmpPaneDialog(vm, snap.id, snap.label) { creatingTmp = null } }
     closing?.let { s -> CloseSessionDialog(s, onDismiss = { closing = null }) { closing = null; vm.closeSession(s.server.id, s.pane) } }
+    fixtureSession?.let { ScreenFixtureDialog(vm, it) { fixtureSession = null } }
     closingTmp?.let { s -> CloseSessionDialog(s, temporary = true, onDismiss = { closingTmp = null }) { closingTmp = null; vm.closeTmpSession(s.server.id, s.pane) } }
     renaming?.let { s -> RenameDialog(s, onDismiss = { renaming = null }) { name -> renaming = null; vm.renameSession(s.server.id, s.pane, name) } }
 }
@@ -317,7 +320,7 @@ internal fun sessionName(p: Pane): String {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 // Keeps both release-base lastActivity and guarded tmp-pane close (vm + onCloseTmp).
-private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean, model: String?, quota: QuotaReading? = null, warningCount: Int?, draft: Boolean, chatDraft: Boolean = false, lastActivity: String? = null, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit, onCloseTmp: (() -> Unit)?) {
+private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean, model: String?, quota: QuotaReading? = null, warningCount: Int?, draft: Boolean, chatDraft: Boolean = false, lastActivity: String? = null, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit, onCloseTmp: (() -> Unit)?, onCapture: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     // The temporary close is offered only after a fresh pinned status match on this row's exact
     // label and tab id; anything less (unknown registry, unregistered pair) offers nothing.
@@ -377,6 +380,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean,
             if (open) Text("open", color = Palette.Blue, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Capture screen as fixture") }, onClick = { menu = false; onCapture() })
             if (onRelay != null) DropdownMenuItem(text = { Text("Send prompt…") }, onClick = { menu = false; onRelay() })
             // herdr-core can't rename, so the item is only there where it works.
             if (onRename != null) DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; onRename() })
