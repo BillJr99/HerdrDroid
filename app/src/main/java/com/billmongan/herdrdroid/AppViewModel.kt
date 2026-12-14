@@ -9300,13 +9300,18 @@ class AppViewModel internal constructor(
         private set
     var timedDefaultMinutes by mutableStateOf(prefs.timedDefaultMinutes)
         private set
-    /** Keys the user chose to keep waiting ("Keep waiting"); the timed default never picks these. */
-    private val timedDefaultVetoed = mutableSetOf<String>()
+    /** (entry.key, prompt) pairs the user chose to keep waiting ("Keep waiting"); Compose-observable. */
+    private var timedDefaultVetoed by mutableStateOf(emptySet<Pair<String, Prompt>>())
+    /** (entry.key, prompt) pairs already attempted by a timed-default tick, so a refusal or slow clear never re-fires. */
+    private var timedDefaultAttempted by mutableStateOf(emptySet<Pair<String, Prompt>>())
 
     fun changeTimedDefaultEnabled(on: Boolean) {
         timedDefaultEnabled = on
         prefs.timedDefaultEnabled = on
-        if (!on) timedDefaultVetoed.clear()
+        if (!on) {
+            timedDefaultVetoed = emptySet()
+            timedDefaultAttempted = emptySet()
+        }
     }
 
     fun changeTimedDefaultMinutes(minutes: Long) {
@@ -9314,34 +9319,58 @@ class AppViewModel internal constructor(
         prefs.timedDefaultMinutes = timedDefaultMinutes
     }
 
-    /** Vetoes [key] from the timed default ("Keep waiting"). */
-    fun vetoTimedDefault(key: String) { timedDefaultVetoed += key }
+    /** Vetoes [key]'s current [prompt] from the timed default ("Keep waiting"). */
+    fun vetoTimedDefault(
+        key: String,
+        prompt: Prompt? = questionsFeed.aggregator.entry(key)?.prompt
+            ?: questionsFeed.entries.firstOrNull { it.key == key }?.prompt,
+    ) {
+        val p = prompt ?: return
+        timedDefaultVetoed = timedDefaultVetoed + (key to p)
+    }
 
-    /** Milliseconds until [entry] is due a timed pick, or null when it never is (including vetoed). */
+    private fun timedDefaultSuppressedKeys(entries: List<com.billmongan.herdrdroid.questions.QuestionEntry>): Set<String> {
+        val vetoed = timedDefaultVetoed
+        val attempted = timedDefaultAttempted
+        return entries.mapNotNull { e ->
+            val p = e.prompt ?: return@mapNotNull null
+            val id = e.key to p
+            if (id in vetoed || id in attempted) e.key else null
+        }.toSet()
+    }
+
+    /** Milliseconds until [entry] is due a timed pick, or null when it never is (including vetoed/attempted). */
     fun timedDefaultRemainingMs(entry: com.billmongan.herdrdroid.questions.QuestionEntry): Long? =
         com.billmongan.herdrdroid.questions.timedDefaultRemainingMs(
-            entry, System.currentTimeMillis(), timedDefaultMinutes, timedDefaultEnabled, timedDefaultVetoed)
+            entry, System.currentTimeMillis(), timedDefaultMinutes, timedDefaultEnabled,
+            timedDefaultSuppressedKeys(listOf(entry)))
 
     /**
      * The 15 s tick's timed-default pass: answer each due entry's recommended choice through the
      * same per-entry path a tap uses, re-checking it against the live feed first (a card that
-     * changed since the list was read is skipped). Only while the app is in front.
+     * changed since the list was read is skipped) and recording each attempted prompt so a
+     * refusal or slow clear never retries every 15 s. Only while the app is in front.
      */
     internal fun checkTimedDefaults() {
         if (!timedDefaultEnabled || !foreground) return
+        val entries = questionsFeed.entries
         val due = com.billmongan.herdrdroid.questions.dueDefaults(
-            questionsFeed.entries, System.currentTimeMillis(),
-            timedDefaultMinutes, timedDefaultEnabled, timedDefaultVetoed)
+            entries, System.currentTimeMillis(),
+            timedDefaultMinutes, timedDefaultEnabled, timedDefaultSuppressedKeys(entries))
+        var poked = false
         for (e in due) {
             val prompt = e.prompt ?: continue
             val choice = com.billmongan.herdrdroid.questions.recommendedChoice(prompt) ?: continue
             val target = e.target as? CardTarget ?: continue
+            if (answerInFlight(e.source.serverId, e.source.pane.id)) continue
             val current = questionsFeed.aggregator.entry(e.key) ?: continue
             if (current.prompt != prompt || current.state != e.state) continue
+            timedDefaultAttempted = timedDefaultAttempted + (e.key to prompt)
+            poked = true
             answerChoice(e.source.pane.id, prompt, choice, target = target,
                 feedback = { s -> questionsFeed.note(e.key, questionsRefusal(target, s)) })
         }
-        if (due.isNotEmpty()) questionsFeed.poke()
+        if (poked) questionsFeed.poke()
     }
 
     var alertUsage by mutableStateOf(prefs.alertUsage)

@@ -232,12 +232,12 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     "Off by default. When on, a menu whose recommended option is marked reversible is answered with that option after the wait below, unless you tap Keep waiting on its card. It never answers an approval or permission card, or anything risky, and it never guesses: a menu without the word reversible is left alone.",
                     color = Palette.Muted, fontSize = 13.sp,
                 )
-                var minutesText by remember(vm.timedDefaultMinutes) { mutableStateOf(vm.timedDefaultMinutes.toString()) }
+                var minutesText by remember { mutableStateOf(vm.timedDefaultMinutes.toString()) }
                 androidx.compose.material3.OutlinedTextField(
                     value = minutesText,
                     onValueChange = { text ->
                         minutesText = text.filter { it.isDigit() }.take(4)
-                        minutesText.toLongOrNull()?.let { vm.changeTimedDefaultMinutes(it) }
+                        minutesText.toLongOrNull()?.takeIf { it >= 1L }?.let { vm.changeTimedDefaultMinutes(it) }
                     },
                     label = { Text("Wait minutes") },
                     enabled = vm.timedDefaultEnabled,

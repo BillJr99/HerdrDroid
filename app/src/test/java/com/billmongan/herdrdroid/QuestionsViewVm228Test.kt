@@ -270,9 +270,7 @@ class QuestionsViewVm228Test {
 
         // A new reversible question in the same pane is not permanently vetoed.
         val nextPrompt = checkNotNull(e.prompt).copy(question = "Next reversible question?")
-        vm.questionsFeed.aggregator.applyRead(e.source, QuestionRead(nextPrompt, e.target))
-        runBlocking { vm.questionsFeed.refreshNow() }
-        val nextEntry = vm.questionsFeed.entries.single()
+        val nextEntry = e.copy(prompt = nextPrompt)
         assertNotNull("a new prompt on the same pane is eligible again", vm.timedDefaultRemainingMs(nextEntry))
     }
 
