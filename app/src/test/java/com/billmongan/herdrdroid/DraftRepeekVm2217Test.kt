@@ -73,6 +73,7 @@ class DraftRepeekVm2217Test {
         vm.viewModelScope.launch { runCatching { vm.refreshPanes() } }
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue("transition back to IDLE must re-peek dropped flag", fake.previewCalls > previewsBeforeIdle)
+        assertEquals(listOf("p1"), vm.panes.map { it.id })
         assertFalse("empty box after re-peek must stay cleared", "p1" in vm.paneDrafts)
         assertEquals(emptySet<String>(), vm.serverPaneDrafts[server.id])
     }
