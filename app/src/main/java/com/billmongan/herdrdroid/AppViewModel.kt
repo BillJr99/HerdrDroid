@@ -10736,10 +10736,10 @@ class AppViewModel internal constructor(
     fun sendImmediatelyBlock(paneId: String): String? {
         val p = pane(paneId) ?: return "That pane isn't open on the computer just now."
         // 2.2.17: Claude never presses Ctrl+B here ([backgroundSupport] says so), but its own
-        // Ctrl+Enter send-now takes queued messages at once. Enable Send immediately for that when
-        // connected, no question is pending, and the latest read offers QueuedOnly. Ready stays on
-        // the Background-button reason below: askClaudeSendNow only serves QueuedOnly, so enabling
-        // Ready would offer a tap that is always refused.
+        // Ctrl+Enter send-now takes queued messages at once. Scope is intentionally QueuedOnly
+        // (not Ready): when a foreground task is running (Ready), Claude Code has no safe
+        // queue-only key and Ctrl+Enter can move running work, so askClaudeSendNow only serves
+        // QueuedOnly and Ready stays disabled on the Background-button reason below.
         if (p.agent.equals("claude", true)) {
             if (link != Link.CONNECTED || herdr == null) return "Not connected."
             if (hasPendingQuestion(p)) return "Answer ${p.agentName}'s question first."
