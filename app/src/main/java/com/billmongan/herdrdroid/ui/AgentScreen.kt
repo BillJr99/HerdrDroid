@@ -807,17 +807,26 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             )
             // 2.2.17: which Claude Code view input goes to (main or a named helper), and a menu to switch.
             if (pane?.agent == "claude") {
-                val views = remember(screenText) { com.billmongan.herdrdroid.herdr.claudeViews(screenText) }
-                val active = remember(screenText) { com.billmongan.herdrdroid.herdr.claudeActiveView(screenText) }
-                val viewOwner = terminalFrame?.live ?: shownTarget?.pane
+                // Derive the chip's labels and owner from a single verified read so labels from one
+                // session can never be paired with another session's occupant (refuses unowned previews).
+                val viewSource: Pair<String, com.billmongan.herdrdroid.herdr.Pane>? = when {
+                    terminalFrame != null -> terminalFrame.text to terminalFrame.live
+                    openingPreview == null && shownTarget != null -> liveScreenText to shownTarget.pane
+                    else -> null
+                }
+                val viewText = viewSource?.first.orEmpty()
+                val viewOwner = viewSource?.second
+                val views = remember(viewText) { com.billmongan.herdrdroid.herdr.claudeViews(viewText) }
+                val active = remember(viewText) { com.billmongan.herdrdroid.herdr.claudeActiveView(viewText) }
                 val menuOwner = claudeViewMenuOwner
                 val menuValid = menuOwner != null &&
                     com.billmongan.herdrdroid.herdr.sameOccupant(menuOwner, pane) &&
-                    (viewOwner == null || com.billmongan.herdrdroid.herdr.sameOccupant(menuOwner, viewOwner))
+                    viewOwner != null &&
+                    com.billmongan.herdrdroid.herdr.sameOccupant(menuOwner, viewOwner)
                 LaunchedEffect(menuValid) {
                     if (!menuValid && claudeViewMenuOwner != null) claudeViewMenuOwner = null
                 }
-                if (views.isNotEmpty() && active != null) {
+                if (views.isNotEmpty() && active != null && viewOwner != null) {
                     Box {
                         TextButton(
                             onClick = {
