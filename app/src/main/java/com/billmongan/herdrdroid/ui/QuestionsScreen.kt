@@ -158,6 +158,8 @@ fun QuestionsScreen(vm: AppViewModel) {
             onScanTallAsk = { vm.scanTallClaudeAskForQuestion(it) },
             onOpen = { e -> vm.drawerOpen = false; vm.switchTo(e.source.serverId, e.source.pane.id) },
             onPress = { e, down -> if (down) feed.holdPress(e.key) else feed.releasePress(e.key) },
+            timedRemainingMs = { e -> vm.timedDefaultRemainingMs(e) },
+            onKeepWaiting = { e -> vm.vetoTimedDefault(e.key) },
             onChoice = { e, p, c ->
                 val t = e.target as? AppViewModel.CardTarget
                 vm.answerChoice(e.source.pane.id, p, c, target = t, feedback = { feed.note(e.key, vm.questionsRefusal(t, it)) })
@@ -327,6 +329,10 @@ internal fun QuestionsList(
     /** 2.2.15: "!" commands agents asked you to run on the open server, each drawn by [bangCard]. */
     bang: List<com.billmongan.herdrdroid.questions.BangCard> = emptyList(),
     bangCard: @Composable (com.billmongan.herdrdroid.questions.BangCard) -> Unit = {},
+    /** 2.2.17 timed default: ms until [entry] is due (null when never), for the countdown line. */
+    timedRemainingMs: (QuestionEntry) -> Long? = { null },
+    /** Vetoes [entry] from the timed default ("Keep waiting"). */
+    onKeepWaiting: (QuestionEntry) -> Unit = {},
 ) {
     if (entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && serverProblems.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -389,6 +395,8 @@ internal fun QuestionsList(
                     onOpen = { onOpen(e) }, onPress = { onPress(e, it) },
                     onChoice = { p, c -> onChoice(e, p, c) }, onKey = { p, k -> onKey(e, p, k) }, onType = { p, c -> onType(e, p, c) },
                     onSwipeRejected = { note -> onSwipeRejected(e, note) },
+                    timedRemainingMs = timedRemainingMs(e),
+                    onKeepWaiting = { onKeepWaiting(e) },
                     onStep = onStep?.let { step -> { i, t -> step(e, i, t) } },
                     onBack = onBack?.let { back -> { back(e) } })
             }
@@ -450,6 +458,8 @@ private fun QuestionEntryCard(
     onOpen: () -> Unit, onPress: (Boolean) -> Unit,
     onChoice: (Prompt, Choice) -> Unit, onKey: (Prompt, String) -> Unit, onType: (Prompt, Choice?) -> Unit,
     onSwipeRejected: (String) -> Unit = {},
+    timedRemainingMs: Long? = null,
+    onKeepWaiting: (() -> Unit)? = null,
     onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
 ) {
@@ -478,11 +488,11 @@ private fun QuestionEntryCard(
                 },
             )
             SwipeToDismissBox(state = state, backgroundContent = { Box(Modifier.fillMaxSize().background(Palette.Ground)) }) {
-                QuestionEntryCardContent(e, now, sending, carried, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack)
+                QuestionEntryCardContent(e, now, sending, carried, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting)
             }
         }
     } else {
-        QuestionEntryCardContent(e, now, sending, carried, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack)
+        QuestionEntryCardContent(e, now, sending, carried, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting)
     }
 }
 
@@ -497,6 +507,8 @@ private fun QuestionEntryCardContent(
     onChoice: (Prompt, Choice) -> Unit, onKey: (Prompt, String) -> Unit, onType: (Prompt, Choice?) -> Unit,
     onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
+    timedRemainingMs: Long? = null,
+    onKeepWaiting: (() -> Unit)? = null,
 ) {
     val pane = e.source.pane
     Surface(
@@ -530,6 +542,17 @@ private fun QuestionEntryCardContent(
                     modifier = Modifier.testTag("question-answered"))
             }
             e.note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("question-note")) }
+            timedRemainingMs?.let { remaining ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (remaining <= 0L) "Timed default picks the recommended option now."
+                        else "Timed default picks the recommended option in ${remaining / 60_000 + if (remaining % 60_000L > 0) 1 else 0}m.",
+                        color = Palette.Muted, fontSize = 12.sp,
+                        modifier = Modifier.weight(1f).testTag("timed-default-countdown"),
+                    )
+                    if (onKeepWaiting != null) TextButton(onClick = onKeepWaiting, modifier = Modifier.testTag("timed-default-keep-waiting")) { Text("Keep waiting") }
+                }
+            }
             val p = e.prompt
             when {
                 e.state == EntryState.ANSWERED -> Unit

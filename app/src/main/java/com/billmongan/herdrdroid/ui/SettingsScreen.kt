@@ -223,6 +223,29 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     color = Palette.Muted, fontSize = 13.sp,
                 )
             }
+            Section("Timed default") {
+                Row(Modifier.fillMaxWidth().clickable { vm.changeTimedDefaultEnabled(!vm.timedDefaultEnabled) }, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Pick a reversible recommended option after a wait", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    Switch(checked = vm.timedDefaultEnabled, onCheckedChange = { vm.changeTimedDefaultEnabled(it) })
+                }
+                Text(
+                    "Off by default. When on, a menu whose recommended option is marked reversible is answered with that option after the wait below, unless you tap Keep waiting on its card. It never answers an approval or permission card, or anything risky, and it never guesses: a menu without the word reversible is left alone.",
+                    color = Palette.Muted, fontSize = 13.sp,
+                )
+                var minutesText by remember(vm.timedDefaultMinutes) { mutableStateOf(vm.timedDefaultMinutes.toString()) }
+                androidx.compose.material3.OutlinedTextField(
+                    value = minutesText,
+                    onValueChange = { text ->
+                        minutesText = text.filter { it.isDigit() }.take(4)
+                        minutesText.toLongOrNull()?.let { vm.changeTimedDefaultMinutes(it) }
+                    },
+                    label = { Text("Wait minutes") },
+                    enabled = vm.timedDefaultEnabled,
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    singleLine = true,
+                )
+            }
             Section("Diagnostics") { PaneDiagnostics(vm, back); Diagnostics() }
             Section("Reading font") {
                 ReadingFont.entries.forEach { f ->

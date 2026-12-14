@@ -4374,6 +4374,7 @@ class AppViewModel internal constructor(
                 try {
                     refreshHermesGatewayPrompts()
                     readHermesPrompts()
+                    checkTimedDefaults()
                 } catch (c: CancellationException) {
                     throw c
                 } catch (e: Exception) {
@@ -9292,6 +9293,59 @@ class AppViewModel internal constructor(
     /** Keeps each agent's readings for eight days (at most 400) for the usage charts. */
     private fun recordQuota(serverId: String, agentKey: String, r: QuotaReading) =
         recordQuotaHistory(getApplication(), prefs, servers, alertUsage, serverId, agentKey, r)
+
+    var alertUsage by mutableStateOf(prefs.alertUsage)
+        private set
+
+    // ---- 2.2.17: timed defaults ------------------------------------------------------------
+
+    var timedDefaultEnabled by mutableStateOf(prefs.timedDefaultEnabled)
+        private set
+    var timedDefaultMinutes by mutableStateOf(prefs.timedDefaultMinutes)
+        private set
+    /** Keys the user chose to keep waiting ("Keep waiting"); the timed default never picks these. */
+    private val timedDefaultVetoed = mutableSetOf<String>()
+
+    fun changeTimedDefaultEnabled(on: Boolean) {
+        timedDefaultEnabled = on
+        prefs.timedDefaultEnabled = on
+        if (!on) timedDefaultVetoed.clear()
+    }
+
+    fun changeTimedDefaultMinutes(minutes: Long) {
+        timedDefaultMinutes = minutes.coerceAtLeast(1L)
+        prefs.timedDefaultMinutes = timedDefaultMinutes
+    }
+
+    /** Vetoes [key] from the timed default ("Keep waiting"). */
+    fun vetoTimedDefault(key: String) { timedDefaultVetoed += key }
+
+    /** Milliseconds until [entry] is due a timed pick, or null when it never is (including vetoed). */
+    fun timedDefaultRemainingMs(entry: com.billmongan.herdrdroid.questions.QuestionEntry): Long? =
+        com.billmongan.herdrdroid.questions.timedDefaultRemainingMs(
+            entry, System.currentTimeMillis(), timedDefaultMinutes, timedDefaultEnabled, timedDefaultVetoed)
+
+    /**
+     * The 15 s tick's timed-default pass: answer each due entry's recommended choice through the
+     * same per-entry path a tap uses, re-checking it against the live feed first (a card that
+     * changed since the list was read is skipped). Only while the app is in front.
+     */
+    private fun checkTimedDefaults() {
+        if (!timedDefaultEnabled || !foreground) return
+        val due = com.billmongan.herdrdroid.questions.dueDefaults(
+            questionsFeed.aggregator.inboxEntries(), System.currentTimeMillis(),
+            timedDefaultMinutes, timedDefaultEnabled, timedDefaultVetoed)
+        for (e in due) {
+            val prompt = e.prompt ?: continue
+            val choice = com.billmongan.herdrdroid.questions.recommendedChoice(prompt) ?: continue
+            val target = e.target as? CardTarget ?: continue
+            val current = questionsFeed.aggregator.entry(e.key) ?: continue
+            if (current.prompt != prompt || current.state != e.state) continue
+            answerChoice(e.source.pane.id, prompt, choice, target = target,
+                feedback = { s -> questionsFeed.note(e.key, questionsRefusal(target, s)) })
+        }
+        if (due.isNotEmpty()) questionsFeed.poke()
+    }
 
     var alertUsage by mutableStateOf(prefs.alertUsage)
         private set

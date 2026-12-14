@@ -310,6 +310,16 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("seenPanes", "{}") ?: "{}"
         set(v) = prefs.edit().putString("seenPanes", v).apply()
 
+    /** 2.2.17 timed default: pick a reversible recommended option after the wait, unless vetoed. Off by default. */
+    var timedDefaultEnabled: Boolean
+        get() = prefs.getBoolean("timedDefaultEnabled", false)
+        set(v) = prefs.edit().putBoolean("timedDefaultEnabled", v).apply()
+
+    /** Minutes a reversible recommended option waits before the timed default picks it. */
+    var timedDefaultMinutes: Long
+        get() = prefs.getLong("timedDefaultMinutes", 10L)
+        set(v) = prefs.edit().putLong("timedDefaultMinutes", v).apply()
+
     /** Alerts when a usage limit passes 80% or 95%, and when it resets. */
     var alertUsage: Boolean
         get() = prefs.getBoolean("alertUsage", true)
