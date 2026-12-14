@@ -56,11 +56,13 @@ class Freehand2217Test {
     @Test fun workingAndIdleFromTheScreen() {
         assertTrue(composerFooterSaysWorking(working))
         assertFalse(composerFooterSaysWorking(idle))
-        // The startup banner can scroll off the preview tail; the footer still identifies the agent.
-        val noBanner = "  llmproxy/flagship__free · high   ? for shortcuts\n  esc to interrupt"
+        // The startup banner can scroll off the preview tail; passing the pane's agent keeps the
+        // working-row check alive even when no footer line can identify Freehand.
+        val noBanner = "  ⡴⢋⡇  llmproxy/flagship__free · high · API key in the environment\n  ⢧⡼  ~/work/freehand\n ● Running a command…  esc to interrupt"
         assertTrue(composerFooterSaysWorking(noBanner, "freehand"))
         assertFalse(composerFooterSaysWorking(noBanner))
-        assertEquals("freehand", screenAgent(noBanner))
+        assertNull(screenAgent(noBanner))
+        assertEquals("freehand", screenAgent("  llmproxy/flagship__free · high   ? for shortcuts"))
         val unknown = freehandPane()
         val marked = markScreenNeedsYou(listOf(unknown), mapOf(unknown.id to idle)).single()
         assertTrue(marked.status != Status.UNKNOWN)
