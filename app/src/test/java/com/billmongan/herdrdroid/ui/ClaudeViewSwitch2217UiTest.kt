@@ -102,7 +102,7 @@ class ClaudeViewSwitch2217UiTest {
             command.endsWith("'pane' 'get' 'p1'") -> ExecResult(0, """{"result":{"pane":${paneJson()}}}""", "")
             command.contains("'pane' 'read' 'p1'") -> ExecResult(0, frame, "")
             command.contains("'pane' 'send-keys' 'p1' ") -> {
-                sentKeyCommands += command.substringAfter("'p1' ").replace("'", "").trim()
+                sentKeyCommands += command.substringAfter("'send-keys' 'p1' ").replace("'", "").trim()
                 ExecResult(0, "", "")
             }
             else -> ExecResult(0, "", "")
