@@ -82,5 +82,10 @@ Long questions and code (2.2.8, Bill: "improve the parsing of question boxes in 
 | Muse Code | proceed approval | captured | 2 | its letter shortcut, Esc | 0 | yes |
 | Muse Code | other approval kinds | from the program | 4 | its letter shortcut, Esc | 2 | yes |
 | Muse Code | workspace trust | from the program | 2 | ↑/↓ + Enter, Enter | 1 | no |
+| Junie | command and file permission | captured | 4 | ↑/↓ + Enter, Enter, typed reason | 1 | no |
+| Junie | ask user question | captured | 4 | ↑/↓ + Enter, Enter, typed answer | 0 | yes |
+| Junie | project trust | captured | 3 | ↑/↓ + Enter, Enter | 2 | no |
 
 Not verified on a live pane: every "from the program" row. Antigravity's layouts are inferred (its program gives the option text, not the row layout); OpenCode's and Vibe's button rows assume the first button has the focus when the prompt opens, since the focus is drawn only in colour.
+
+In Chat and Questions, HerdrDroid automatically expands a verified Grok approval when Grok shows only part of the command. The answer controls appear after the card reads the expanded command. If the card cannot expand it, open Terminal to inspect it.

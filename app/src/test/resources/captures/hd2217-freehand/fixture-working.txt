@@ -1,0 +1,18 @@
+  Freehand  v0.1.5
+
+   ⡴⢋⡇        llmproxy/flagship__free · high · API key in the environment
+   ⢧⡼         ~/work/freehand
+
+ › Summarize the README into five bullets.
+ │
+ ├─ I'll read the README first.
+ │
+ ├─ Ran 1 shell command
+ │
+ ● Running a command…  14s · ↓ 1.2k tokens · esc to interrupt
+   gh api repos/example/llmproxy/readme  3s
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+› Ask anything · / commands · @ files
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  llmproxy/flagship__free · high   ? for shortcuts

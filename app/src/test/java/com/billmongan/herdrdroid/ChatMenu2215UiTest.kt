@@ -30,6 +30,7 @@ import com.billmongan.herdrdroid.ui.ChatMenuKeys
 import com.billmongan.herdrdroid.ui.ChatMenuState
 import com.billmongan.herdrdroid.ui.ChatOverflowMenu
 import com.billmongan.herdrdroid.ui.SessionDrawer
+import com.billmongan.herdrdroid.ui.TmpCloseOffer
 import com.billmongan.herdrdroid.ui.WorkScreen
 import com.billmongan.herdrdroid.ui.chatMenuItems
 import org.junit.After
@@ -73,22 +74,59 @@ class ChatMenu2215UiTest {
     @Test fun itemsComeInThreeGroupsMostUsedFirst() {
         val items = chatMenuItems(full)
         assertEquals(listOf("Terminal view", "Find in chat", "History", "Files",
-            "Model…", "Sessions…", "Thinking…", "Permissions: auto…",
+            "Change model…", "Sessions…", "Thinking…", "Permissions: auto…",
             "Export as Markdown", "Warning details", "Usage history, all agents"), items.map { it.label })
         assertEquals(listOf(1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3), items.map { it.group })
         removed.forEach { r -> assertFalse(r, items.any { it.label.startsWith(r.removeSuffix("…")) }) }
         assertEquals("mode:Permissions", items.first { it.label.startsWith("Permissions") }.key)
     }
 
-    @Test fun modelIsLeftOutWhereTheHeaderShowsAModelToTap() {
-        assertFalse(chatMenuItems(full.copy(headerShowsModel = true)).any { it.key == ChatMenuKeys.MODEL })
+    // 2.2.17 (Bill: "model picker isn't in the three dot menu"): it is there with a model in the header too.
+    @Test fun changeModelIsInTheMenuAlsoWhereTheHeaderShowsAModel() {
+        assertTrue(chatMenuItems(full.copy(headerShowsModel = true)).any { it.key == ChatMenuKeys.MODEL && it.label == "Change model…" })
         assertTrue(chatMenuItems(full).any { it.key == ChatMenuKeys.MODEL })
+    }
+
+    // An agent with no model change says so, greyed; never nothing.
+    @Test fun anAgentWithNoModelChangeShowsItGreyedWithTheReason() {
+        val item = chatMenuItems(full.copy(noModelChange = "mystery")).single { it.key == ChatMenuKeys.MODEL }
+        assertFalse(item.enabled)
+        assertEquals("Change model: not available for mystery", item.label)
     }
 
     @Test fun liveChatKeepsOnlyWhatAppliesToIt() {
         val items = chatMenuItems(full.copy(live = true))
         assertEquals(listOf(ChatMenuKeys.FIND, ChatMenuKeys.HISTORY, ChatMenuKeys.FILES,
             ChatMenuKeys.EXPORT_MARKDOWN, ChatMenuKeys.WARNINGS, ChatMenuKeys.USAGE), items.map { it.key })
+    }
+
+    @Test fun temporaryCloseAppearsOnlyForARegisteredTemporaryPane() {
+        // S2 (PLAN 3.2): the top-right menu offers the guarded close only for a verified
+        // registered temporary pane, in group 3, and never as the generic close.
+        val pane = Pane("p1", "w2:t101", "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = "pi-tmp1", terminalId = "t1")
+        val offer = TmpCloseOffer("srv", "p1", "w2:t101", "pi-tmp1", com.billmongan.herdrdroid.herdr.Occupant.of(pane))
+        val items = chatMenuItems(full.copy(registeredTmp = offer))
+        assertEquals("Close temporary pane…", items.last().label)
+        assertEquals(ChatMenuKeys.TMP_CLOSE, items.last().key)
+        assertEquals(3, items.last().group)
+        assertFalse(chatMenuItems(full).any { it.key == ChatMenuKeys.TMP_CLOSE })
+        assertFalse(chatMenuItems(full.copy(live = true, registeredTmp = offer)).any { it.key == ChatMenuKeys.TMP_CLOSE })
+    }
+
+    @Test fun aStaleVerifiedOfferNeverMatchesANewSession() {
+        // The offer race: a verified offer for one server/pane/occupant must not render or be
+        // clickable for a different session, however similar its ids look.
+        val pane = Pane("p1", "w2:t101", "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = "pi-tmp1", terminalId = "t1", sessionId = "s1")
+        val offer = TmpCloseOffer("srv", "p1", "w2:t101", "pi-tmp1", com.billmongan.herdrdroid.herdr.Occupant.of(pane))
+        assertTrue(offer.matches("srv", pane))
+        assertFalse(offer.matches("other", pane))
+        assertFalse(offer.matches(null, pane))
+        assertFalse(offer.matches("srv", null))
+        assertFalse(offer.matches("srv", pane.copy(tabId = "w2:t999")))
+        assertFalse(offer.matches("srv", pane.copy(tabLabel = "pi-tmp2")))
+        assertFalse(offer.matches("srv", pane.copy(sessionId = "s2")))
+        assertFalse(offer.matches("srv", pane.copy(terminalId = "t2")))
+        assertFalse(offer.matches("srv", pane.copy(id = "p2")))
     }
 
     @Test fun readOnlyModeIsShownDisabledOnlyWithoutModeMenus() {
@@ -124,6 +162,10 @@ class ChatMenu2215UiTest {
             command.contains("'pane' 'read'") -> ExecResult(0, "──\n❯ \n──", "")
             else -> ExecResult(0, "", "")
         }
+        // The menu's temporary-close probe sends tmp_pane.py on stdin; this pane is not a
+        // registered temporary one, so the registry reads as unknown and no item is offered.
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult =
+            ExecResult(0, "", "")
     }
 
     private fun field(v: AppViewModel, name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
