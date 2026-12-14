@@ -257,7 +257,7 @@ class QuestionsViewVm228Test {
         assertNotNull("eligible card has a countdown", before)
 
         val changed = mutableSetOf<Any>()
-        val reg = androidx.compose.runtime.snapshots.Snapshot.registerApplyObserver { set, _ -> changed += set }
+        val reg = androidx.compose.runtime.snapshots.Snapshot.registerApplyObserver { set, _ -> changed.addAll(set) }
         try {
             vm.vetoTimedDefault(e.key)
             androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
