@@ -34,7 +34,11 @@ internal fun detectJuniePermission(plain: String): Prompt? {
         if (found.size >= 4) break
         if (rows[i].isBlank()) continue
         val m = JUNIE_PERMISSION_ROW.matchEntire(rows[i])
-        found.add(Row(i, m?.groupValues?.get(1).orEmpty(), (m?.groupValues?.get(2) ?: rows[i].trim()).trim()))
+        val rowText = (m?.groupValues?.get(2) ?: rows[i].trim()).trim()
+        // Only consume a fourth row when it is the recognized rejection input; an unrelated
+        // trailing row (receipt, idle prompt) stays outside `found` so liveAtBottom rejects it.
+        if (found.size == 3 && !rowText.startsWith(JUNIE_REJECT_LABEL)) break
+        found.add(Row(i, m?.groupValues?.get(1).orEmpty(), rowText))
     }
     if (found.size < 3) return null
     if (!liveAtBottom(rows, found.last().at)) return null

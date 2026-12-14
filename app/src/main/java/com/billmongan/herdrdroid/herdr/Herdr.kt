@@ -3910,7 +3910,7 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             if (open) com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: a Hermes Telegram prompt is open; showing it as needs you, sends unchanged")
             return@map if (open) p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status) else p
         }
-        val why = when {
+        val agentWhy = when {
             tail == null -> null
             p.agent == "claude" -> claudeNeedsYouReason(tail)
             p.agent == "codex" -> codexNeedsYouReason(tail)
@@ -3920,13 +3920,16 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             p.agent == "pi" -> activePiQuestion(tail, null)?.let { "a tool approval is open" }
                 ?: extraScreenNeedsYouReason(tail, p.agent)
             else -> extraScreenNeedsYouReason(tail, p.agent)
-            // 2.2.17 (hd2217): the shared rule, after every per-agent reason. Any askable pane whose screen
-            // tail holds a real choice prompt (two or more choices, no fallback region, not a picker the
-            // user opened) is shown as needs you whatever herdr says.
-        } ?: tail?.let { screenChoicePromptReason(it, p.agent) }
+        }
+        // 2.2.17 (hd2217): the shared rule, after every per-agent reason. Any askable pane whose screen
+        // tail holds a real choice prompt (two or more choices, no fallback region, not a picker the
+        // user opened) is shown as needs you whatever herdr says, preserving herdr's original status
+        // for the send route.
+        val sharedWhy = if (agentWhy == null) tail?.let { screenChoicePromptReason(it, p.agent) } else null
+        val why = agentWhy ?: sharedWhy
         when {
             why == null -> p
-            isOpenCode(p.agent) || p.agent == "codex" || extraScreenAskable(p.agent) -> {
+            sharedWhy != null || isOpenCode(p.agent) || p.agent == "codex" || extraScreenAskable(p.agent) -> {
                 com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: $why while herdr says ${p.status.name.lowercase()}; showing it as needs you, sends unchanged")
                 p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status, updatePrompt = why == UPDATE_PROMPT_OPEN)
             }
