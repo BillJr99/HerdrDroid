@@ -106,6 +106,15 @@ internal fun ScreenFixtureDialog(vm: AppViewModel, session: AppViewModel.Session
             failed = true
         }
     }
+    ScreenFixturePreview(file, failed, onDone) {
+        shareBytes(context, it.bytes, it.fileName, "text/plain", open = false)
+    }
+}
+
+@Composable
+internal fun ScreenFixturePreview(
+    file: PaneScreenExport?, failed: Boolean, onDone: () -> Unit, onShare: (PaneScreenExport) -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDone,
         title = { Text("Report a problem") },
@@ -118,7 +127,7 @@ internal fun ScreenFixtureDialog(vm: AppViewModel, session: AppViewModel.Session
         },
         confirmButton = {
             TextButton(enabled = file != null, onClick = {
-                file?.let { shareBytes(context, it.bytes, it.fileName, "text/plain", open = false) }
+                file?.let(onShare)
                 onDone()
             }) { Text("Share report") }
         },
