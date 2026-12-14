@@ -34,10 +34,11 @@ class DraftFalseAlarm2217Test {
 
     @Test fun piWorkingBoxIsNotADraft() {
         for (name in listOf("pi-visible.txt", "pi-ansi.txt")) {
-            val screen = res(name)
-            assertNull("$name: pi's working box must not be a draft", paneDraftOf(screen, "pi"))
-            assertTrue("$name: pi's working box must read empty", paneBoxEmpty(screen, "pi", display = true))
+            assertNull("$name: pi's working box must not be a draft", paneDraftOf(res(name), "pi"))
         }
+        // The styled read the app uses positively finds the box empty (the cursor cell at column 0).
+        // A plain read cannot show the cursor, so it leaves the box unknown rather than a draft.
+        assertTrue("pi-ansi: pi's working box must read empty", paneBoxEmpty(res("pi-ansi.txt"), "pi", display = true))
     }
 
     @Test fun aRealTypedDraftIsStillFound() {
