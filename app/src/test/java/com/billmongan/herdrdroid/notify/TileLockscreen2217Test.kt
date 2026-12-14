@@ -98,3 +98,39 @@ class TileLockscreen2217Test {
         assertTrue(text.contains("List files?") || text.contains("claude"))
     }
 }
+
+    @Test fun aHighRiskItemGetsNoApproveAction() {
+        add("p1", "Delete the tree?", "Yes, proceed", "No")
+        val n = Notify.waitingSummary(app, agg)!!
+        assertEquals("HIGH items get no lock-screen approve action", 0, n.actions!!.size)
+        assertEquals(0, NotificationCompat.WearableExtender(n).actions.size)
+    }
+
+    @Test fun anApproveAllItemGetsNoApproveAction() {
+        add("p1", "List files?", "Yes, allow all edits during this session", "No")
+        val n = Notify.waitingSummary(app, agg)!!
+        assertEquals("approve-from-now-on items open the card, never a direct approve", 0, n.actions!!.size)
+    }
+
+    @Test fun theApproveIntentCarriesItsOrigin() {
+        add("p1", "List files?", "Yes, proceed", "No")
+        val n = Notify.waitingSummary(app, agg)!!
+        assertEquals(1, n.actions!!.size)
+        // The intent extras ride on the action's PendingIntent; read them back via the shadow.
+        val shadow = Shadows.shadowOf(n.actions.single().actionIntent)
+        assertEquals("waiting-summary", shadow.savedIntent.getStringExtra("origin"))
+    }
+
+    @Test fun zeroCountPostsNothingAndClears() {
+        val n = Notify.waitingSummary(app, agg)
+        assertEquals(null, n)
+        assertFalse(Notify.postWaiting(app, agg))
+    }
+
+    @Test fun pendingIntentCarriesNewTaskFlag() {
+        val intent = WaitingTile.openQuestionsIntent(app)
+        assertTrue(
+            "tile click must carry NEW_TASK from a Service context",
+            intent.flags and android.content.Intent.FLAG_ACTIVITY_NEW_TASK != 0,
+        )
+    }
