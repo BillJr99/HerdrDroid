@@ -143,6 +143,31 @@ class JunieReader(unittest.TestCase):
             self.assertIn("subagent prompt", texts)
             self.assertIn("subagent reply", texts)
 
+    def test_9_launcher_cwd_matches_project_flag_sessions(self):
+        with tempfile.TemporaryDirectory() as home:
+            copy_fixture(home)
+            os.environ["JUNIE_HOME"] = os.path.join(home, "home", ".junie")
+            t = load(home)
+            launcher_cwd = "/home/user/agents/junie"
+            # Both --project <dir> and --project=<dir>, plus relative paths, resolve cleanly.
+            self.assertEqual(t.junie_project_from_argv(["junie", "--project", PROJECT], launcher_cwd), PROJECT)
+            self.assertEqual(t.junie_project_from_argv(["/usr/bin/junie", f"--project={PROJECT}/"], launcher_cwd), PROJECT)
+            self.assertEqual(t.junie_project_from_argv(["junie", "--project", "../../project"], launcher_cwd), PROJECT)
+            self.assertIsNone(t.junie_project_from_argv(["python3", "--project", PROJECT], launcher_cwd))
+
+            # Pane running in launcher_cwd with --project PROJECT finds PROJECT's sessions in chat and list.
+            t._junie_proc_entries = lambda pids=None: [(launcher_cwd, ["junie", "--project", PROJECT])]
+            sess = t.junie_sessions(launcher_cwd)
+            self.assertEqual([s[2] for s in sess], ["Explicit title", "older task", "first user fallback"])
+            chat = t.junie(launcher_cwd, {})
+            self.assertIsNotNone(chat)
+            self.assertEqual(chat["title"], "Explicit title")
+            self.assertIn("first prompt", [i.get("text") for i in chat["items"]])
+            listed = t.list_sessions("junie", launcher_cwd)
+            self.assertEqual([s["title"] for s in listed], ["Explicit title", "older task", "first user fallback"])
+            # An unrelated folder does not pick up another launcher's project.
+            self.assertEqual(t.junie_sessions("/home/user/unrelated"), [])
+
 
 if __name__ == "__main__":
     unittest.main()
