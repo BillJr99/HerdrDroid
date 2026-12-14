@@ -89,7 +89,7 @@ class NotifyGroupPosting2217Test {
         val intent = Intent(app, ActionReceiver::class.java)
             .putExtra(Notify.EXTRA_SERVER, "srv").putExtra(Notify.EXTRA_PANE, pane).putExtra("identity", identity)
             .putExtra("keys", "1").putExtra("question", "Continue?").putExtra("agent", "pi")
-            .putExtra("options", Notify.alertOptionsSig(choices))
+            .putExtra("options", alertOptionsSig(choices))
         ActionReceiver().onReceive(app, intent)
         assertEquals(0, AlertGrouping.pending("srv|$pane"))
     }

@@ -61,7 +61,7 @@ class NotifyGroup2217Test {
         val now = System.currentTimeMillis()
         AlertGrouping.offer("srv|p-m2b", "a", now)
         AlertGrouping.answered("srv|p-m2b", "a")
-        AlertGrouping.offerQuiet("srv|p-m2b", "a", now + 1)
+        AlertGrouping.quietUpdate("srv|p-m2b", "a")
         assertEquals(0, AlertGrouping.pending("srv|p-m2b"))
     }
 

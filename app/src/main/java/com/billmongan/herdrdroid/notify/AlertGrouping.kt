@@ -43,6 +43,7 @@ internal object AlertGrouping {
     @Synchronized
     fun offer(key: String, identity: String, now: Long): AlertDecision {
         val p = panes.getOrPut(key) { Pane() }
+        p.answered.remove(identity)
         p.waiting.add(identity)
         // A repeat of the card still showing leaves everything alone, including the rate-limit
         // clock: an answered card that comes back must be able to break through later.
