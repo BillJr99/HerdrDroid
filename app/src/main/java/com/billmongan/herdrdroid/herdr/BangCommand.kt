@@ -137,3 +137,7 @@ internal object BangCommands {
         text.startsWith("! ") && text.length > 2 && text.length <= MAX_SEND_CHARS + 2 && text.none { it.isISOControl() } &&
             text.substring(2).isNotBlank()
 }
+
+/** 2.2.17: true when a composer draft for [agent] is a single-line "! <cmd>" shell command. */
+internal fun isTypedBangCommand(agent: String?, text: String): Boolean =
+    BangCommands.runsInComposer(agent) && BangCommands.sendable(text.trim())

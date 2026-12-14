@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,8 +27,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -55,7 +59,15 @@ import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.HermesPromptActivity
 import com.billmongan.herdrdroid.questions.HermesPromptCard
 import com.billmongan.herdrdroid.questions.QuestionEntry
+import com.billmongan.herdrdroid.questions.Risk
+import com.billmongan.herdrdroid.questions.riskOf
+import com.billmongan.herdrdroid.questions.approvalChoices
 import com.billmongan.herdrdroid.questions.bangCardsShown
+import com.billmongan.herdrdroid.questions.PolicyProposer
+import com.billmongan.herdrdroid.questions.policyPaneLabel
+import com.billmongan.herdrdroid.questions.proposalFor
+import com.billmongan.herdrdroid.questions.recommendedChoice
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
 /*
@@ -121,18 +133,31 @@ fun QuestionsScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(15_000) } }
     BackHandler(enabled = !vm.drawerOpen) { vm.goHome() }
     var typing by remember { mutableStateOf<TypedAnswer?>(null) }
+    // 2.2.17: the READY inbox, for the top bar's Take all recommended and the confirm sheet.
+    val inbox = vm.questionsFeed.aggregator.inboxEntries()
+        .filterNot { vm.probePane(it.source.serverId, it.source.pane.id) }
+    // The dialog's snapshot of the inbox, taken when the button is tapped (H1): the confirm
+    // sends that snapshot, so cards that change while the sheet is open are skipped, not answered.
+    var takeAll by remember { mutableStateOf<List<QuestionEntry>?>(null) }
     // Hidden (the app went behind): the list, its targets and holds are forgotten, so the typed-answer box goes too.
-    LaunchedEffect(front) { if (!front) typing = null }
+    LaunchedEffect(front) { if (!front) { typing = null; takeAll = null } }
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.drawerOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "All agents", tint = Palette.Ink) }
             Text("Questions", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(start = 10.dp).weight(1f))
+            TextButton(
+                onClick = { takeAll = inbox },
+                enabled = inbox.any { e -> e.prompt != null && recommendedChoice(e.prompt) != null },
+                modifier = Modifier.testTag("questions-take-all"),
+            ) { Text("Take all recommended") }
             IconButton(onClick = { feed.poke() }) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh questions", tint = Palette.Ink) }
         }
         vm.notice?.let { ErrorBanner(it) { vm.notice = null } }
         QuestionsList(
-            entries = vm.visibleQuestions(), now = now,
+            entries = vm.visibleInboxQuestions(), now = now,
+            policyProposer = { sid -> vm.policyProposerFor(sid) },
+            policyCard = { sid, paneLabel -> vm.activeCardForPane(sid, paneLabel) },
             sending = { vm.answerInFlight(it.source.serverId, it.source.pane.id) },
             serverProblems = vm.serverProblems(), onReconnect = { vm.reconnectServer(it) },
             carriedAnswer = { vm.carriedAnswerFor(it) },
@@ -145,6 +170,7 @@ fun QuestionsScreen(vm: AppViewModel) {
                 vm.answerChoice(e.source.pane.id, p, c, target = t, feedback = { feed.note(e.key, vm.questionsRefusal(t, it)) })
                 feed.poke()
             },
+            onSwipeRejected = { e, note -> feed.note(e.key, note) },
             onKey = { e, p, k ->
                 val label = "Pressed " + when (k) { "esc" -> "Esc"; "tab" -> "Tab"; "shift+tab" -> "Shift+Tab"; "ctrl+c" -> "Ctrl+C"; else -> k }
                 val t = e.target as? AppViewModel.CardTarget
@@ -197,6 +223,29 @@ fun QuestionsScreen(vm: AppViewModel) {
                         modifier = Modifier.testTag("bang-open")) { Text("Open ${card.agentName}'s chat") }
                 }
             },
+        )
+    }
+    takeAll?.let { snapshot ->
+        val picks = snapshot.mapNotNull { e -> val p = e.prompt ?: return@mapNotNull null; recommendedChoice(p)?.let { Triple(e, p, it) } }
+        AlertDialog(
+            onDismissRequest = { takeAll = null },
+            title = { Text("Take all recommended?") },
+            text = {
+                Column {
+                    picks.forEach { (e, p, c) ->
+                        Text(
+                            "${e.source.serverLabel} ${sessionName(e.source.pane)}: ${c.label}" +
+                                (if (riskOf(p) == Risk.HIGH) " [HIGH]" else ""),
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(vertical = 2.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.takeAllRecommended(snapshot); takeAll = null }) { Text("Confirm") }
+            },
+            dismissButton = { TextButton(onClick = { takeAll = null }) { Text("Cancel") } },
         )
     }
     vm.approveAllPending?.takeIf {
@@ -265,6 +314,7 @@ internal fun QuestionsList(
     onType: (QuestionEntry, Prompt, Choice?) -> Unit,
     onStep: ((QuestionEntry, Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
     onBack: ((QuestionEntry) -> Unit)? = null,
+    onSwipeRejected: (QuestionEntry, String) -> Unit = { _, _ -> },
     /**
      * 2.2.12 (Bill: every agent's questions here too): the prompts Hermes's messaging conversations wait
      * on, one card each, answered as on the Hermes pane ([HermesGatewayCard]); gone once the gateway
@@ -284,6 +334,10 @@ internal fun QuestionsList(
     /** 2.2.15: "!" commands agents asked you to run on the open server, each drawn by [bangCard]. */
     bang: List<com.billmongan.herdrdroid.questions.BangCard> = emptyList(),
     bangCard: @Composable (com.billmongan.herdrdroid.questions.BangCard) -> Unit = {},
+    /** hd2217-always-allow: plugin proposer for the Always allow button; stays hidden until installed. */
+    policyProposer: (String) -> PolicyProposer? = { null },
+    /** Active board card id for (serverId, paneLabel), included in proposals when present. */
+    policyCard: (String, String) -> String = { _, _ -> "" },
 ) {
     if (entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && serverProblems.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -329,19 +383,23 @@ internal fun QuestionsList(
             }
             items(bang, key = { "bang:" + it.key }) { bangCard(it) }
         }
-        val groups = entries.groupBy { it.source.serverId }
-        for ((serverId, rows) in groups) {
-            item(key = "h:$serverId") {
-                Text(rows.first().source.serverLabel.uppercase(), color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+        var lastServerId: String? = null
+        entries.forEachIndexed { index, e ->
+            if (e.source.serverId != lastServerId) {
+                lastServerId = e.source.serverId
+                item(key = "h:${e.source.serverId}:$index") {
+                    Text(e.source.serverLabel.uppercase(), color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+                }
             }
-            items(rows, key = { it.key }) { e ->
-                QuestionEntryCard(e, now, sending(e), scanningTallAsk = scanningTallAsk(e),
+            item(key = e.key) {
+                QuestionEntryCard(e, now, sending(e), policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
                     carried = carriedAnswer(e),
                     onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
                     onReconnect = if (needsReconnect(e)) ({ onReconnect(e.source.serverId) }) else null,
                     onOpen = { onOpen(e) }, onPress = { onPress(e, it) },
                     onChoice = { p, c -> onChoice(e, p, c) }, onKey = { p, k -> onKey(e, p, k) }, onType = { p, c -> onType(e, p, c) },
+                    onSwipeRejected = { note -> onSwipeRejected(e, note) },
                     onStep = onStep?.let { step -> { i, t -> step(e, i, t) } },
                     onBack = onBack?.let { back -> { back(e) } })
             }
@@ -349,10 +407,173 @@ internal fun QuestionsList(
     }
 }
 
+/**
+ * hd2217-always-allow: propose an always-allow rule for this approval.
+ * Hidden until the server probe confirms `herdrdroid.policy` is installed and enabled.
+ * The confirm dialog shows the exact pattern and redacted sample; on success the text
+ * reads "Sent to Telegram for approval". The app only proposes; it never writes policy.
+ */
+@Composable
+internal fun AlwaysAllowButton(
+    proposer: PolicyProposer?,
+    prompt: Prompt,
+    pane: com.billmongan.herdrdroid.herdr.Pane,
+    card: String = "",
+) {
+    if (proposer == null) return
+    var visible by remember(proposer) { mutableStateOf(!proposer.hidden()) }
+    LaunchedEffect(proposer) { visible = proposer.probe() }
+    if (!visible) return
+    val proposal = proposalFor(prompt, agent = pane.agentName, paneLabel = policyPaneLabel(pane), card = card) ?: return
+    var confirm by remember(proposal) { mutableStateOf(false) }
+    var sending by remember(proposal) { mutableStateOf(false) }
+    var sent by remember(proposal) { mutableStateOf(false) }
+    var failed by remember(proposal) { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    OutlinedButton(
+        onClick = { confirm = true },
+        enabled = !sending && !sent,
+        modifier = Modifier.testTag("always-allow-button"),
+    ) { Text("Always allow this") }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Always allow this?") },
+            text = {
+                Column {
+                    Text("Pattern: ${proposal.pattern}", fontSize = 13.sp)
+                    Spacer(Modifier.padding(vertical = 2.dp))
+                    Text("Scope: this pane", fontSize = 13.sp)
+                    Text(
+                        "Sample: ${proposal.sample}",
+                        fontSize = 13.sp,
+                        color = Palette.Muted,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (sending || sent) return@TextButton
+                    confirm = false
+                    sending = true
+                    failed = false
+                    scope.launch {
+                        try {
+                            val r = proposer.propose(proposal)
+                            if (r.isSuccess) sent = true else failed = true
+                        } finally {
+                            sending = false
+                        }
+                    }
+                }, modifier = Modifier.testTag("always-allow-confirm")) { Text("Send proposal") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
+    }
+    if (sent) Text("Sent to Telegram for approval", color = Palette.Green, fontSize = 13.sp, modifier = Modifier.testTag("always-allow-sent"))
+    if (failed) Text("Could not send the proposal. Nothing was changed.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("always-allow-failed"))
+}
+
+/** The choice a swipe sends: right (start-to-end) is the allow answer, left (end-to-start) the deny answer. */
+internal fun swipeAnswer(value: SwipeToDismissBoxValue, prompt: Prompt): Choice? {
+    val choices = approvalChoices(prompt)
+    return when (value) {
+        SwipeToDismissBoxValue.StartToEnd -> choices.allow
+        SwipeToDismissBoxValue.EndToStart -> choices.deny
+        else -> null
+    }
+}
+
+/** Row note shown when a swipe direction has no matching choice on this card. */
+internal fun swipeRejectedNote(value: SwipeToDismissBoxValue): String = when (value) {
+    SwipeToDismissBoxValue.StartToEnd -> "Nothing sent: this card has no allow choice for swipe right."
+    SwipeToDismissBoxValue.EndToStart -> "Nothing sent: this card has no deny choice for swipe left."
+    else -> ""
+}
+
+/**
+ * Handles a [SwipeToDismissBox] value change on a question card. Always returns `false` so the card
+ * snaps back and the feed controls removal (keeping refused cards visible with their note).
+ */
+internal fun confirmSwipeChange(
+    value: SwipeToDismissBoxValue,
+    entry: QuestionEntry,
+    prompt: Prompt,
+    sending: Boolean,
+    onChoice: (Prompt, Choice) -> Unit,
+    onRejected: (String) -> Unit,
+    expectedPrompt: Prompt = prompt,
+    expectedTarget: Any? = entry.target,
+): Boolean {
+    if (!sending && entry.state == EntryState.READY && value != SwipeToDismissBoxValue.Settled &&
+        entry.prompt == expectedPrompt && entry.target == expectedTarget) {
+        val answer = swipeAnswer(value, prompt)
+        if (answer != null) {
+            onChoice(prompt, answer)
+        } else {
+            val note = swipeRejectedNote(value)
+            if (note.isNotEmpty()) onRejected(note)
+        }
+    }
+    return false
+}
+
 @Composable
 private fun QuestionEntryCard(
     e: QuestionEntry, now: Long, sending: Boolean,
     carried: String?,
+    policyProposer: (String) -> PolicyProposer? = { null },
+    policyCard: (String, String) -> String = { _, _ -> "" },
+    scanningTallAsk: Boolean = false,
+    onScanTallAsk: (() -> Unit)? = null,
+    onReconnect: (() -> Unit)? = null,
+    onOpen: () -> Unit, onPress: (Boolean) -> Unit,
+    onChoice: (Prompt, Choice) -> Unit, onKey: (Prompt, String) -> Unit, onType: (Prompt, Choice?) -> Unit,
+    onSwipeRejected: (String) -> Unit = {},
+    onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
+) {
+    val prompt = e.prompt
+    val choices = prompt?.let { approvalChoices(it) }
+    val allow = choices?.allow
+    val deny = choices?.deny
+    // The box exists when at least one swipe direction has a choice; a missing direction shows a
+    // row note explaining why nothing was sent. Keying on (e.key, prompt, e.target) resets the
+    // swipe state if the prompt or target changes mid-gesture, and pinnedPrompt/pinnedTarget guard
+    // confirmSwipeChange against a same-frame replacement between pointer-up and settlement.
+    if (prompt != null && (allow != null || deny != null)) {
+        val latestEntry by androidx.compose.runtime.rememberUpdatedState(e)
+        val latestSending by androidx.compose.runtime.rememberUpdatedState(sending)
+        val latestOnChoice by androidx.compose.runtime.rememberUpdatedState(onChoice)
+        val latestOnSwipeRejected by androidx.compose.runtime.rememberUpdatedState(onSwipeRejected)
+        androidx.compose.runtime.key(e.key, prompt, e.target) {
+            val pinnedPrompt = prompt
+            val pinnedTarget = e.target
+            val state = rememberSwipeToDismissBoxState(
+                confirmValueChange = { value ->
+                    confirmSwipeChange(
+                        value, latestEntry, pinnedPrompt, latestSending, latestOnChoice, latestOnSwipeRejected,
+                        expectedPrompt = pinnedPrompt, expectedTarget = pinnedTarget,
+                    )
+                },
+            )
+            SwipeToDismissBox(state = state, backgroundContent = { Box(Modifier.fillMaxSize().background(Palette.Ground)) }) {
+                QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack)
+            }
+        }
+    } else {
+        QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack)
+    }
+}
+
+@Composable
+private fun QuestionEntryCardContent(
+    e: QuestionEntry, now: Long, sending: Boolean,
+    carried: String?,
+    policyProposer: (String) -> PolicyProposer? = { null },
+    policyCard: (String, String) -> String = { _, _ -> "" },
     scanningTallAsk: Boolean = false,
     onScanTallAsk: (() -> Unit)? = null,
     onReconnect: (() -> Unit)? = null,
@@ -426,6 +647,7 @@ private fun QuestionEntryCard(
                         // The terminal is the pane's own: open it there.
                         onShowTerminal = onOpen,
                     )
+                    AlwaysAllowButton(policyProposer(e.source.serverId), p, pane, card = policyCard(e.source.serverId, policyPaneLabel(pane)))
                 }
             }
         }
