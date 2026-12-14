@@ -16,6 +16,7 @@ import com.billmongan.herdrdroid.questions.QuestionsAggregator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -116,13 +117,31 @@ class TileLockscreen2217Test {
         assertEquals(1, n.actions!!.size)
         // The intent extras ride on the action's PendingIntent; read them back via the shadow.
         val shadow = Shadows.shadowOf(n.actions.single().actionIntent)
-        assertEquals("waiting-summary", shadow.savedIntent.getStringExtra("origin"))
+        assertEquals(WAITING_SUMMARY_ORIGIN, shadow.savedIntent.getStringExtra("origin"))
     }
 
-    @Test fun zeroCountPostsNothingAndClears() {
-        val n = Notify.waitingSummary(app, agg)
-        assertEquals(null, n)
-        assertFalse(Notify.postWaiting(app, agg))
+    @Test fun zeroCountCancelsThePostedSummary() {
+        add("p1", "List files?", "Yes, proceed", "No")
+        assertTrue(Notify.postWaiting(app, agg))
+        val nm = app.getSystemService(android.app.NotificationManager::class.java)
+        fun summary() = nm.activeNotifications.firstOrNull {
+            it.notification.extras.getCharSequence(NotificationCompat.EXTRA_TITLE) == "1 waiting"
+        }
+        assertNotNull(summary())
+        sources.clear()
+        agg.update(sources)
+        assertEquals(null, Notify.waitingSummary(app, agg))
+        assertNull(summary())
+    }
+
+    @Test
+    @Config(shadows = [LockedVaultShadow::class])
+    fun aLockedVaultRedactsTheSummaryAndDropsItsActions() {
+        add("p1", "List files?", "Yes, proceed", "No")
+        val n = Notify.waitingSummary(app, agg)!!
+        assertEquals(0, n.actions.orEmpty().size)
+        assertEquals(Notify.LOCKED_TEXT, n.extras.getCharSequence(NotificationCompat.EXTRA_BIG_TEXT)?.toString())
+        assertEquals(Notify.LOCKED_TEXT, n.publicVersion!!.extras.getCharSequence(NotificationCompat.EXTRA_TEXT).toString())
     }
 
     @Test fun pendingIntentCarriesNewTaskFlag() {

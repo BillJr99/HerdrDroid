@@ -3589,6 +3589,13 @@ class SuccessiveCardAnswerTest {
         assertEquals(listOf("enter", "enter"), sent)
     }
 
+    @Test fun theWaitingSummaryOriginAnswersThroughThePaneOrigin() = fixture("claude", firstStep) {
+        // 2.2.17: the summary's approve action carries the waiting-summary marker, not the registered token;
+        // the tap must still answer through the pane's registered origin.
+        alert(shown(), originOverride = "waiting-summary")
+        assertEquals(listOf("enter"), sent)
+    }
+
     @Test fun answeredNotificationRefreshesASecondQuestionWithoutAStatusChange() = fixture("claude", firstStep) {
         watchAnsweredSuccessor(secondStep)
     }
@@ -3927,14 +3934,15 @@ class SuccessiveCardAnswerTest {
             drainUntil { !vm.answerInFlight("p1") }
         }
 
-        fun alert(prompt: Prompt) {
+        fun alert(prompt: Prompt, originOverride: String? = null) {
             val choice = prompt.choices.first()
             val reads = guardedVisibleReads
             val h = field("herdr").get(vm) as Herdr
-            assertTrue(AppBus.emit(vm.bindFixtureAlert(NotifyAction(server.id, "p1", choice.keys, choice.pressEnter, prompt.question,
+            val bound = vm.bindFixtureAlert(NotifyAction(server.id, "p1", choice.keys, choice.pressEnter, prompt.question,
                 label = choice.label, agent = agent,
                 options = com.billmongan.herdrdroid.notify.alertOptionsSig(prompt.choices),
-                identity = com.billmongan.herdrdroid.notify.alertIdentity(prompt)), h)))
+                identity = com.billmongan.herdrdroid.notify.alertIdentity(prompt)), h)
+            assertTrue(AppBus.emit(if (originOverride == null) bound else bound.copy(origin = originOverride)))
             drainUntil { guardedVisibleReads > reads && !vm.answerInFlight("p1") }
         }
 
