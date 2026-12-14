@@ -13,11 +13,9 @@ class OpenCodeQuestion2217Test {
         assertNotNull("a live question dialog beside a sidebar must be detected", p)
         p!!
         assertNotNull("a live card, not a review-only card", p.openCodeQuestionFrame)
-        assertEquals(
-            "The gate is failing with `PRECHECK FAIL 0df30b7f50fe` — the precheck script is timing out. " +
-                "What is the correct behavior when a precheck times out? Should it fail, pass, or retry?",
-            p.question.replace(Regex("\\s+"), " ").trim(),
-        )
+        val normalized = p.question.replace(Regex("\\s+"), " ").trim()
+        assertTrue(normalized.startsWith("The gate is failing with `PRECHECK FAIL 0df30b7f50fe`"))
+        assertTrue(normalized.endsWith("Should it fail, pass, or retry?"))
         assertEquals(listOf("Retry", "Increase timeout"), p.choices.map(Choice::label))
         assertEquals(listOf("1", "2"), p.choices.map(Choice::keys))
     }

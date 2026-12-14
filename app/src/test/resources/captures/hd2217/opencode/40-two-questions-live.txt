@@ -9,4 +9,4 @@
   ┃  2. Increase timeout                                                              69% used
   ┃
   ┃  ↑↓ select  enter submit  esc dismiss
-  ┃  ~/opencode
+  ┃                              ~/opencode
