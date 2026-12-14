@@ -255,7 +255,7 @@ class ClaudeViewSwitch2217UiTest {
             // Null terminalFrame (Chat view): only paneText + paneTextTarget pin session A (term-1).
             h.state("paneTextPane", "p1")
             h.state("paneText", sub)
-            h.vm.paneTextTarget = h.vm.cardTarget("p1")
+            h.state("paneTextTarget", h.vm.cardTarget("p1"))
             h.state("foreground", false)
             rule.setContent {
                 HerdrTheme(dark = false) {
