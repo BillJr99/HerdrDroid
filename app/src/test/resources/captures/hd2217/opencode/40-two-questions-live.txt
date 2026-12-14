@@ -1,0 +1,19 @@
+
+     + 1 command                                                                              S4 SSTV decoder upstream sync
+
+     ↳ Shell finished · grep -rln "scrubbed-name" /home/user/Documents/workspace/active -…    Context
+                                                                                              88,269 tokens
+     + 8 commands, 3 thoughts                                                                 69% used
+
+  ┃
+  ┃  # Questions
+  ┃
+  ┃  The gate is failing with `PRECHECK FAIL 0df30b7f50fe` — the precheck script is
+  ┃  timing out. What is the correct behavior when a precheck times out? Should it fail,
+  ┃  pass, or retry?                                                                          Context
+  ┃  Retry                                                                                    88,269 tokens
+  ┃                                                                                           69% used
+  ┃  Should the precheck be run with a longer timeout to allow it to complete
+  ┃  successfully?
+  ┃  Increase timeout
+  ┃  ⇆ tab  ↑↓ select  enter submit  esc dismiss

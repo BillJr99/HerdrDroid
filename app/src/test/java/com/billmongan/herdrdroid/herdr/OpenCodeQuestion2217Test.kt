@@ -3,37 +3,30 @@ package com.billmongan.herdrdroid.herdr
 import org.junit.Assert.*
 import org.junit.Test
 
-/** 2.2.17: an OpenCode question dialog beside a sidebar still becomes a card. */
+/** 2.2.17: an OpenCode two-question dialog beside a sidebar still becomes a card. */
 class OpenCodeQuestion2217Test {
-    // A live question dialog frame; the sidebar column sits right of every row.
-    private fun frameWithSidebar(): String {
-        val sidebar = listOf(
-            " " .repeat(60) + "Context",
-            " " .repeat(60) + "88,269 tokens",
-            " " .repeat(60) + "69% used",
-            " " .repeat(60) + "",
-            " " .repeat(60) + "MCP",
-            " " .repeat(60) + "• demo",
-        )
-        val rows = listOf(
-            "┃",
-            "┃  # Questions",
-            "┃",
-            "┃  The gate is failing with a timeout. What should happen?",
-            "┃",
-            "┃  1. Retry",
-            "┃  2. Increase timeout",
-            "┃",
-            "┃  enter submit  esc dismiss",
-        )
-        return rows.mapIndexed { i, r -> r.padEnd(60) + (sidebar.getOrElse(i % sidebar.size) { "" }) }.joinToString("\n")
+    private fun resource(name: String) =
+        checkNotNull(javaClass.getResource("/captures/hd2217/opencode/$name")).readText()
+
+    @Test fun twoQuestionFrameWithSidebarYieldsBothQuestionsAndOptions() {
+        val p = detectOpenCodeQuestion(resource("40-two-questions-live.txt"), resource("40-two-questions-live.txt"))
+        assertNotNull("a two-question dialog beside a sidebar must be detected", p)
+        p!!
+        val text = (p.question + " " + (p.parts?.blocks?.joinToString(" ") { it.text } ?: "")).replace(Regex("\\s+"), " ")
+        assertTrue("first question text must survive whole: $text", text.contains("The gate is failing with `PRECHECK FAIL"))
+        assertTrue("second question text must survive whole: $text", text.contains("Should the precheck be run with a longer timeout to allow it to complete successfully?"))
+        assertTrue("first answer must survive: $text", text.contains("Retry"))
+        assertTrue("second answer must survive: $text", text.contains("Increase timeout"))
     }
 
-    @Test fun questionWithSidebarIsDetected() {
-        val p = detectOpenCodeQuestion(frameWithSidebar(), frameWithSidebar())
-        assertNotNull("question beside a sidebar must be detected", p)
-        p!!
-        assertTrue(p.question.contains("gate is failing"))
-        assertEquals(listOf("1. Retry", "2. Increase timeout"), p.parts?.blocks?.map { it.text }?.filter { it.startsWith("1.") || it.startsWith("2.") } ?: p.choices.map(Choice::label))
+    @Test fun twoQuestionFrameWithoutSidebarStillWorks() {
+        val live = resource("40-two-questions-live.txt")
+        val noSidebar = live.lines().joinToString("\n") { it.substringBefore("Context").trimEnd() }
+            .replace("88,269 tokens", "").replace("69% used", "")
+        val p = detectOpenCodeQuestion(noSidebar, noSidebar)
+        assertNotNull("the same dialog without a sidebar must still be detected", p)
+        val text = (p!!.question + " " + (p.parts?.blocks?.joinToString(" ") { it.text } ?: "")).replace(Regex("\\s+"), " ")
+        assertTrue("first question text must survive whole: $text", text.contains("The gate is failing with `PRECHECK FAIL"))
+        assertTrue("second answer must survive: $text", text.contains("Increase timeout"))
     }
 }
