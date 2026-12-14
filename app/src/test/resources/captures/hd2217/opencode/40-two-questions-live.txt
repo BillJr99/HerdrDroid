@@ -2,8 +2,8 @@
   ┃  # Questions
   ┃
   ┃  The gate is failing with `PRECHECK FAIL 0df30b7f50fe` — the precheck script is
-  ┃  timing out. What is the correct behavior when a precheck times out? Should it fail,
-  ┃  pass, or retry?                                                                  Context
+  ┃  timing out. What is the correct behavior when a precheck times out?
+  ┃  Should it fail, pass, or retry?                                                  Context
   ┃
   ┃  1. Retry                                                                         88,269 tokens
   ┃  2. Increase timeout                                                              69% used
