@@ -53,10 +53,9 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
             else -> null
         }
         "kiro" -> "a workspace trust dialog is open".takeIf { hasCurrentKiroTrust(lower) }
-        "copilot" -> "a hook permission dialog is open".takeIf {
-            rows.any { it.contains("Hook permission request") } && "Do you want to allow this tool call?" in text &&
-                "esc to cancel" in text && detectPrompt(screen, blocked = false, agent = "copilot") != null
-        }
+        // The box must be live at the bottom ([copilotNeedsYouReason]); an answered dialog scrolled above
+        // newer output still names its question and "esc to cancel" in the tail and must not promote.
+        "copilot" -> "a hook permission dialog is open".takeIf { copilotNeedsYouReason(screen) != null }
         // 2.2.15: the box whole and live at the bottom of the screen ([ompToolApproval]), never a footer alone.
         "omp" -> "a tool approval is open".takeIf { ompToolApproval(stripAnsi(screen)) != null }
         "junie" -> when {
@@ -113,3 +112,54 @@ private val KIRO_TRUST_YES = Regex("""(?:❯\s*)?Trust, continue""")
 private val KIRO_TRUST_NO = Regex("""(?:❯\s*)?Don't trust, exit""")
 private val OPENCODE_TAB = Regex(""".+\s{2,}Submit""")
 private val OPENCODE_CHOICE = Regex("""[1-9][0-9]*\. \S.*""")
+
+/**
+ * 2.2.17 (hd2217): a real choice prompt any agent draws on its screen, whatever herdr says. Two or
+ * more choices and no fallback region, so a picker the user opened from the agent's own input (a
+ * slash menu, a model control) is left alone.
+ */
+internal fun screenChoicePromptReason(tail: String, agent: String?): String? {
+    if (isUserAgentPicker(tail, agent)) return null
+    // pi's old select footer above newer output is not a live dialog ([activePiQuestion] already
+    // requires it live); a screen with no select footer at all is left to the generic read below.
+    if (agent.equals("pi", true) && piSelectHintStale(stripAnsi(tail))) return null
+    // OpenCode's horizontal permission row ("Allow once   Always allow   Reject") is its own control;
+    // [detectButtonRow] reads that shape for any agent, but another agent's screen never waits on it.
+    if (!isOpenCode(agent) && isOpenCodePermissionRow(tail)) return null
+    // Copilot's hook permission box is [copilotNeedsYouReason]'s to read, live at the bottom only. An
+    // answered one scrolled above newer output still shows its numbered options, which the generic read
+    // below would take as a live choice prompt.
+    if (agent?.let(::canonicalAgent) == "copilot" && COPILOT_HOOK_PERMISSION_TITLE.containsMatchIn(stripAnsi(tail)) &&
+        copilotNeedsYouReason(tail) == null
+    ) return null
+    val p = detectPrompt(tail, blocked = false, agent = agent) ?: return null
+    if (p.choices.size < 2 || p.region != null) return null
+    if (p.claudeModelControl || p.claudeExitControl || p.copilotPermissionControl) return null
+    return "a choice prompt is open"
+}
+
+/** pi's select footer still on screen but no longer live under it; the old dialog is not waiting. */
+private fun piSelectHintStale(plain: String): Boolean =
+    plain.lines().any { PI_SELECT_FOOTER.matches(it.trim()) } && piLiveSelectHint(plain) < 0
+
+/** OpenCode's permission buttons, read as one row by [detectButtonRow]. */
+private val OPENCODE_PERMISSION_ROW = Regex("""Allow once\s{2,}Always allow\s{2,}Reject""")
+
+/** The title row of Copilot's hook permission box, the dialog [copilotNeedsYouReason] reads. */
+private val COPILOT_HOOK_PERMISSION_TITLE = Regex("""Hook permission request""")
+
+private fun isOpenCodePermissionRow(tail: String): Boolean =
+    OPENCODE_PERMISSION_ROW.containsMatchIn(stripAnsi(tail))
+
+/** A model picker the user opened from the agent's own input, not a question waiting on you. */
+private fun isUserAgentPicker(tail: String, agent: String?): Boolean {
+    val clean = { s: String -> s.trim().trim('│', '┃', '|', '╭', '╰', '╮', '╯', '─', ' ').trim() }
+    val lines = stripAnsi(tail).lines()
+    if (agent.equals("codex", true)) {
+        return lines.any { clean(it) == "Select Model and Effort" } &&
+            lines.takeLast(3).any { clean(it) == "enter select · esc back" }
+    }
+    // 2.2.17: Agy's "Switch Model" list is opened from its own input, not a question waiting on you.
+    if (agent.equals("agy", true)) return lines.any { clean(it) == "Switch Model" }
+    return false
+}

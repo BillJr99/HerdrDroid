@@ -3895,8 +3895,11 @@ internal fun screenAskable(list: List<Pane>): List<Pane> = list.filter {
     (it.agent == "claude" && it.status != Status.NEEDS_YOU) ||
         (it.agent == "codex" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
         (isOpenCode(it.agent) && it.status in setOf(Status.DONE, Status.IDLE)) ||
-        (!it.isProbe && (it.scrollOffset ?: 0) == 0 && it.status in setOf(Status.DONE, Status.IDLE, Status.WORKING) &&
-            extraScreenAskable(it.agent)) ||
+        // 2.2.17 review M1: any agent's pane, not only those with a wake regex. A pane without a
+        // wake regex is still read, so its screen can promote it; the wake regex only decides when
+        // the watcher is woken to read.
+        (!it.isProbe && !it.agent.isNullOrBlank() && !isOpenCode(it.agent) && (it.scrollOffset ?: 0) == 0 &&
+            it.status in setOf(Status.DONE, Status.IDLE, Status.WORKING)) ||
         (it.agent == "vibe" && !it.isProbe && it.status != Status.NEEDS_YOU) ||
         // Freehand 0.1.5: herdr reports unknown, so its screen decides working, idle or a picker.
         (it.agent.equals("freehand", true) && !it.isProbe && it.status != Status.NEEDS_YOU) ||
@@ -3937,21 +3940,24 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
         if (p.agent.equals("freehand", true)) {
             val t = tail ?: return@map p
             val picker = detectFreehandPicker(stripAnsi(t))
+            val sharedWhy = if (picker == null) screenChoicePromptReason(t, p.agent) else null
             return@map when {
-                picker != null -> p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status)
+                picker != null || sharedWhy != null -> p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status)
                 composerFooterSaysWorking(t, p.agent) -> p.copy(status = Status.WORKING)
-                else -> p.copy(status = Status.IDLE)
+                p.status == Status.UNKNOWN -> p.copy(status = Status.IDLE)
+                else -> p
             }
         }
         if (p.agent.equals("junie", true)) {
             val t = tail ?: return@map p
             val junieDialog = detectJuniePermission(stripAnsi(t)) != null || detectJunieTrust(stripAnsi(t)) != null ||
                 detectJunieQuestion(stripAnsi(t)) != null
-            if (junieDialog) {
+            val sharedWhy = if (!junieDialog) screenChoicePromptReason(t, p.agent) else null
+            if (junieDialog || sharedWhy != null) {
                 // A dialog is a live read: clear the stuck-working miss count here too, not only
                 // inside junieStuckWorking (which this branch returns before reaching).
                 junieNoteDialog(p.id)
-                com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: Junie shows a permission or trust dialog while herdr says ${p.status.name.lowercase()}; showing it as needs you")
+                com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: Junie shows ${sharedWhy ?: "a permission or trust dialog"} while herdr says ${p.status.name.lowercase()}; showing it as needs you")
                 return@map p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status)
             }
             // Herdr status is primary; the screen decides only when herdr does not know the pane, and
@@ -3970,7 +3976,7 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             if (open) com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: a Hermes Telegram prompt is open; showing it as needs you, sends unchanged")
             return@map if (open) p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status) else p
         }
-        val why = when {
+        val agentWhy = when {
             tail == null -> null
             p.agent == "claude" -> claudeNeedsYouReason(tail)
             p.agent == "codex" -> codexNeedsYouReason(tail)
@@ -3981,9 +3987,15 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
                 ?: extraScreenNeedsYouReason(tail, p.agent)
             else -> extraScreenNeedsYouReason(tail, p.agent)
         }
+        // 2.2.17 (hd2217): the shared rule, after every per-agent reason. Any askable pane whose screen
+        // tail holds a real choice prompt (two or more choices, no fallback region, not a picker the
+        // user opened) is shown as needs you whatever herdr says, preserving herdr's original status
+        // for the send route.
+        val sharedWhy = if (agentWhy == null) tail?.let { screenChoicePromptReason(it, p.agent) } else null
+        val why = agentWhy ?: sharedWhy
         when {
             why == null -> p
-            isOpenCode(p.agent) || p.agent == "codex" || extraScreenAskable(p.agent) -> {
+            sharedWhy != null || isOpenCode(p.agent) || p.agent == "codex" || extraScreenAskable(p.agent) -> {
                 com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: $why while herdr says ${p.status.name.lowercase()}; showing it as needs you, sends unchanged")
                 p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status, updatePrompt = why == UPDATE_PROMPT_OPEN)
             }
@@ -4053,6 +4065,9 @@ internal fun claudeNeedsYouReason(tail: String): String? {
     val plain = withoutClaudeChromeUnderDialog(stripAnsi(tail))
     return when {
         claudeExitDialog(plain) != null -> "a background-work exit dialog is open"
+        // Claude's own /model picker and its switch confirmation are opened from its input, not a
+        // question waiting on you; its footer ("↑/↓ to navigate · ...") would otherwise read as one.
+        claudeModelCard(plain) != null -> null
         showsQuestionDialog(plain) -> "a question dialog is open"
         claudePermissionFooterAtBottom(tail) -> "a permission dialog is open"
         plain.contains("Quick safety check:") &&
@@ -4078,8 +4093,17 @@ private val COPILOT_BOTTOM_BORDER = Regex("""^╰─{3,}╯$""")
 internal fun copilotNeedsYouReason(tail: String): String? {
     val rows = stripAnsi(tail).lines().map { it.trim().trim('│').trim() }.filter { it.isNotBlank() }
     if (rows.size < 5 || !COPILOT_BOTTOM_BORDER.matches(rows.last())) return null
-    if (!COPILOT_NAV_HINT.matches(rows[rows.size - 2])) return null
-    val body = rows.dropLast(2)
+    // Narrow widths wrap the hint onto a second row ("... enter to" / "select · esc to cancel"), so read
+    // the last two rows above the border as one line, starting at the row that opens with the arrows.
+    // Only those two rows are considered: an answered box scrolled above newer output still shows its
+    // hint, but a row of the newer screen (the input box's ">") sits between it and the bottom border.
+    var hintStart = -1
+    for (i in maxOf(0, rows.size - 3) until rows.size - 1) {
+        if (rows[i].startsWith("↑/↓")) hintStart = i
+    }
+    if (hintStart < 0) return null
+    if (!COPILOT_NAV_HINT.matches(rows.subList(hintStart, rows.size - 1).joinToString(" "))) return null
+    val body = rows.subList(0, hintStart)
     var start = body.size
     while (start > 0 && COPILOT_CHOICE_ROW.matches(body[start - 1])) start--
     val choices = body.subList(start, body.size)
@@ -4142,7 +4166,7 @@ internal fun codexNeedsYouReason(tail: String): String? {
     }
 }
 
-private val PI_SELECT_FOOTER = Regex("""↑↓\s+navigate\s+enter select\s+escape/ctrl\+c cancel""", RegexOption.IGNORE_CASE)
+internal val PI_SELECT_FOOTER = Regex("""↑↓\s+navigate\s+enter select\s+escape/ctrl\+c cancel""", RegexOption.IGNORE_CASE)
 
 /** A row of pi's dialog border (its DynamicBorder): one run of "─" across the pane. */
 private val PI_DIALOG_RULE = Regex("""^\s*─{3,}\s*$""")
@@ -7210,6 +7234,8 @@ internal val TYPED_PROMPT_AGENTS = setOf("vibe")
 
 internal fun typedPromptFallback(agent: String?): Boolean = agent?.lowercase() in TYPED_PROMPT_AGENTS
 
+// Freehand and Junie are absent: herdr 0.9.5 rejects `--kind freehand` and `--kind junie`
+// ("unsupported interactive agent kind"), so both start as plain commands, the way Vibe does.
 val HERDR_KINDS = setOf("claude", "codex", "opencode", "omp", "pi", "hermes", "grok", "copilot", "agy", "gemini", "kiro", "muse")
 
 /**
@@ -7276,9 +7302,12 @@ internal fun detectFreehandPicker(text: String): Prompt? {
     }
     if (rows.size !in 2..20) return null
     val choices = rows.mapIndexed { n, (_, label) -> Choice(label, (n + 1).toString(), pressEnter = true) }
-    val question = (rows.first().first - 1 downTo 0).map { lines[it].trim() }
-        .firstOrNull { it.isNotEmpty() && !it.startsWith("├") && !it.startsWith("│") && !it.startsWith("╰") }
-        ?: "Choose"
+    // The question is the nearest line above the options that ends in a question mark, so a long
+    // warning line between the question and the list ("Either way, commands run with your
+    // permissions...") does not replace it. Without a question mark the nearest plain line is used.
+    val above = (rows.first().first - 1 downTo 0).map { lines[it].trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("├") && !it.startsWith("│") && !it.startsWith("╰") }
+    val question = above.firstOrNull { it.endsWith("?") } ?: above.firstOrNull() ?: "Choose"
     val markedIndex = rows.indexOfFirst { it.first == marked }
     return Prompt(question, choices, selected = if (markedIndex >= 0) (markedIndex + 1).toString() else "1")
 }
