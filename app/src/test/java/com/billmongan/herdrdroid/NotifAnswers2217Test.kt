@@ -1,28 +1,36 @@
 package com.billmongan.herdrdroid
 
 import android.app.Application
+import android.os.Looper
+import androidx.compose.runtime.MutableState
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.QuestionParts
-import com.billmongan.herdrdroid.herdr.Backend
-import com.billmongan.herdrdroid.herdr.CardGuard
-import com.billmongan.herdrdroid.herdr.CardInput
-import com.billmongan.herdrdroid.herdr.Herdr
-import com.billmongan.herdrdroid.ssh.Credentials
-import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.detectPrompt
+import com.billmongan.herdrdroid.notify.AppBus
 import com.billmongan.herdrdroid.notify.NotifyAction
 import com.billmongan.herdrdroid.notify.alertIdentity
 import com.billmongan.herdrdroid.notify.alertOptionsSig
 import com.billmongan.herdrdroid.notify.alertPlan
 import com.billmongan.herdrdroid.notify.notificationAnswerStillFits
 import com.billmongan.herdrdroid.notify.notificationOffersReply
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.Server
+import java.time.Duration
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 
 /**
  * hd2217-notif-answers: a question notification offers Allow, Deny and the
@@ -42,21 +50,105 @@ class NotifAnswers2217Test {
         assertTrue(controls.any { it.reply })
     }
 
+    private val server = Server("s1", "Fixture", "127.0.0.1", 22, "fake", "/fixture/herdr")
+
     @Test fun aTypedReplyIsDeliveredAsLiteralTextNotKeys() {
-        // First review High: the isReply path must end in literal text. The VM builds
-        // CardInput.Text for a reply (AppViewModel answerFromNotificationNow) and refuses
-        // control characters in it; the guarded send then puts that text in ONE send-text
-        // argument, never parsed as keys, so "yes; ls" arrives whole.
-        val input = CardInput.Text("yes; ls", enter = true)
-        // cardSendCommand is a Herdr member; build one the way HeldAcrossServersTest does (no I/O).
-        val herdr = Herdr(HerdrSsh("127.0.0.1", 3, "fake", Credentials(null, null), null, { null }),
-            "/fixture/herdr", Backend.TUI, null, null)
-        val command = herdr.cardSendCommand("p1", input, CardGuard("o", "s"))
-        assertTrue("typed reply is literal text: $command", command.contains("'send-text' 'p1' 'yes; ls'"))
-        assertFalse("typed reply must never go as keys: $command",
-            command.contains("'send-keys' 'p1' 'yes; ls'"))
-        // A control character in the reply is refused before any send (the VM checks ISOControl).
-        assertTrue("control chars refused", "yes\nls".any(Char::isISOControl))
+        // Delta review High: dispatch a real NotifyAction(isReply = true) through AppViewModel's
+        // notification handler with a fake transport; assert "yes; ls" arrives intact in one
+        // send-text argument and never as send-keys.
+        val fake = FakeTransport("Which file should I edit?")
+        open(fake)
+        val p = checkNotNull(detectPrompt(fake.screen, true, "claude"))
+        pump()
+        assertTrue(AppBus.emit(vm.bindFixtureAlert(
+            NotifyAction(server.id, fake.pane.id, "yes; ls", true, p.question, agent = "claude",
+                isReply = true, options = alertOptionsSig(p.choices), identity = alertIdentity(p)),
+            fake.client,
+        )))
+        pump()
+        assertEquals("expected one send-text write: ${fake.sendTexts}",
+            listOf("'send-text' 'w1:p1' 'yes; ls'"), fake.sendTexts)
+        assertTrue("typed reply must never go as send-keys: ${fake.sendKeys}",
+            fake.sendKeys.none { "yes" in it || "ls" in it })
+    }
+
+    @Test fun aTypedReplyWithInternalNewlineWritesNothing() {
+        // Delta review High: a typed reply containing an internal newline must be refused by
+        // AppViewModel's notification handler with zero writes to the transport.
+        val fake = FakeTransport("Which file should I edit?")
+        open(fake)
+        val p = checkNotNull(detectPrompt(fake.screen, true, "claude"))
+        pump()
+        assertTrue(AppBus.emit(vm.bindFixtureAlert(
+            NotifyAction(server.id, fake.pane.id, "yes\nls", true, p.question, agent = "claude",
+                isReply = true, options = alertOptionsSig(p.choices), identity = alertIdentity(p)),
+            fake.client,
+        )))
+        pump()
+        assertTrue("newline reply must produce no writes: ${fake.writes}", fake.writes.isEmpty())
+    }
+
+    private fun open(fake: FakeTransport) {
+        field("herdr").set(vm, fake.client)
+        state("servers", listOf(server))
+        state("current", server)
+        state("link", Link.CONNECTED)
+        state("panes", listOf(fake.pane))
+    }
+
+    private fun pump() {
+        repeat(8) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250)); Thread.sleep(15) }
+    }
+
+    private fun field(name: String) = vm.javaClass.getDeclaredField(name).apply { isAccessible = true }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun state(name: String, value: Any?) {
+        (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value
+    }
+
+    /** Fake Herdr transport for a single Claude pane waiting on [screen]'s free-text prompt. */
+    private inner class FakeTransport(val screen: String) : Herdr.Commands {
+        val ssh = HerdrSsh("127.0.0.1", 3, "fake", Credentials(null, null), null, { null })
+        val client = Herdr(ssh, "/fixture/herdr", Backend.TUI, null, this)
+        override var connection: Any? = Any()
+        val pane = Pane("w1:p1", "w1:t1", "w1", "claude", Status.NEEDS_YOU, "", "/fixture", scrollOffset = 0, terminalId = "t1")
+        private val paneJson = """{"pane_id":"w1:p1","workspace_id":"w1","tab_id":"w1:t1","agent":"claude","agent_status":"blocked","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
+        val writes = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val sendTexts = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val sendKeys = java.util.Collections.synchronizedList(mutableListOf<String>())
+
+        override suspend fun bulk(command: String): ExecResult = answer(command)
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult = answer(command)
+
+        @Synchronized private fun answer(command: String): ExecResult {
+            if ("boot_id" in command) return ok("")
+            runAlertFixtureGuard(command, "w1:p1", paneJson, screen, ::answer)?.let { return it }
+            return when {
+                "'pane' 'list'" in command -> ok("""{"result":{"panes":[$paneJson]}}
+@@herdrdroid-tabs@@
+{"result":{"tabs":[{"tab_id":"w1:t1","label":"claude"}]}}""")
+                "'pane' 'get' 'w1:p1'" in command -> ok("""{"result":{"pane":$paneJson}}""")
+                "'--source' 'recent'" in command || "'--source' 'visible'" in command -> ok(screen)
+                "'send-text'" in command -> {
+                    writes += command
+                    sendTexts += command.substringAfter("'pane' ")
+                    ok("")
+                }
+                "'send-keys'" in command -> {
+                    writes += command
+                    sendKeys += command.substringAfter("'pane' ")
+                    ok("")
+                }
+                "'agent' 'prompt'" in command -> {
+                    writes += command
+                    ok("")
+                }
+                else -> ExecResult(1, "", "not in the fake: $command")
+            }
+        }
+
+        private fun ok(out: String) = ExecResult(0, out, "")
     }
 
     @Test fun recommendedButtonTitleSaysRecommendedWithTheCleanLabel() {
