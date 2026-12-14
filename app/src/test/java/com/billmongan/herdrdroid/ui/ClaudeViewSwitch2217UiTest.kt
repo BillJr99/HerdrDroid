@@ -21,6 +21,7 @@ import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.claudeViews
+import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -109,7 +110,7 @@ class ClaudeViewSwitch2217UiTest {
 
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
-        private fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
+        fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
     }
 
     @Test fun chipDropdownSendsExactSwitchKeysThroughFakeTransport() {
@@ -118,6 +119,8 @@ class ClaudeViewSwitch2217UiTest {
         try {
             val shown = h.readFrame()
             assertNotNull(shown)
+            h.state("paneTextPane", "p1")
+            h.state("paneText", sub)
             rule.setContent {
                 HerdrTheme(dark = false) {
                     AgentScreen(h.vm, "p1", readScreen = {})
@@ -176,13 +179,14 @@ class ClaudeViewSwitch2217UiTest {
         }
 
         // 4. Detected dialog present on BOTH shown and fresh screens (matching non-null dialog) -> zero writes.
-        val withDialog = """
+        val withDialog = sub + "\n" + """
             Do you want to proceed?
             ❯ 1. Yes
               2. No
             Esc to cancel · Tab to amend
-        """.trimIndent() + "\n" + sub
+        """.trimIndent()
         assertTrue("fixture must still expose views", claudeViews(withDialog).isNotEmpty())
+        assertNotNull("fixture must parse as a dialog", detectPrompt(withDialog, blocked = false, "claude")?.forCard())
         Harness(withDialog).let { h ->
             try {
                 val shown = h.readFrame()
