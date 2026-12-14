@@ -11234,6 +11234,17 @@ class AppViewModel internal constructor(
     /** Why Send immediately is off for [paneId]'s greyed messages now, or null when it can run. */
     fun sendImmediatelyBlock(paneId: String): String? {
         val p = pane(paneId) ?: return "That pane isn't open on the computer just now."
+        // 2.2.17: Claude never presses Ctrl+B here ([backgroundSupport] says so), but its own
+        // Ctrl+Enter send-now takes queued messages at once. Scope is intentionally QueuedOnly
+        // (not Ready): when a foreground task is running (Ready), Claude Code has no safe
+        // queue-only key and Ctrl+Enter can move running work, so askClaudeSendNow only serves
+        // QueuedOnly and Ready stays disabled on the Background-button reason below.
+        if (p.agent.equals("claude", true)) {
+            if (link != Link.CONNECTED || herdr == null) return "Not connected."
+            if (hasPendingQuestion(p)) return "Answer ${p.agentName}'s question first."
+            val offer = claudeKeyOffer(paneId)
+            if (offer is ClaudeOffer.QueuedOnly) return null
+        }
         backgroundSupport(p.agent, p.agentName)?.let { return it }
         if (link != Link.CONNECTED || herdr == null) return "Not connected."
         if (hasPendingQuestion(p)) return "Answer ${p.agentName}'s question first."
@@ -11250,7 +11261,13 @@ class AppViewModel internal constructor(
     fun sendPendingImmediately(text: String, at: Long) {
         val ps = pendingSendsShown((screen as? Screen.Agent)?.paneId ?: return).firstOrNull { it.text == text && it.at == at } ?: return
         sendImmediatelyBlock(ps.paneId)?.let { flash(it); return }
-        pushUntilTaken(ps.paneId, ps.text, ps.id)
+        val target = pane(ps.paneId) ?: return
+        // For Claude, ask for confirmation instead of pushing until taken
+        if (target.agent.equals("claude", true)) {
+            askClaudeSendNow(ps.paneId)
+        } else {
+            pushUntilTaken(ps.paneId, ps.text, ps.id)
+        }
     }
 
     internal var pushLimits = Backgrounder.Limits()
