@@ -62,6 +62,7 @@ class ClaudeViewSwitch2217UiTest {
 
         init {
             field("herdr").set(vm, client)
+            field("lastContextTry").set(vm, System.currentTimeMillis())
             state("servers", listOf(server))
             state("current", server)
             state("link", Link.CONNECTED)
@@ -139,12 +140,16 @@ class ClaudeViewSwitch2217UiTest {
             assertNotNull(shown)
             h.state("paneTextPane", "p1")
             h.state("paneText", sub)
+            // Keep foreground false during initial AgentScreen composition so its background
+            // refreshWork LaunchedEffect enters delay(5_000) instead of calling real SSH.
+            h.state("foreground", false)
             rule.setContent {
                 HerdrTheme(dark = false) {
                     AgentScreen(h.vm, "p1", readScreen = {})
                 }
             }
             rule.onNodeWithText("Input: general-purpose").assertIsDisplayed().performClick()
+            h.state("foreground", true)
             rule.onNodeWithText("main").assertIsDisplayed().performClick()
             val deadline = System.currentTimeMillis() + 5_000L
             while (System.currentTimeMillis() < deadline && h.sentKeyCommands.isEmpty() && h.vm.error == null) {
