@@ -1,5 +1,12 @@
 package com.billmongan.herdrdroid.herdr
 
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.ui.ModeDialog
+import org.junit.Rule
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -33,5 +40,23 @@ class JunieModes2217Test {
         assertFalse(PaneControls.canSwitch(brave, brave.read("Brave auto ctrl + b")))
         assertFalse(PaneControls.canSwitch(brave, brave.read(idle + "\nnew output")))
         assertFalse(Backgrounding.supported("junie"))
+    }
+}
+
+@org.junit.runner.RunWith(androidx.test.ext.junit.runners.AndroidJUnit4::class)
+@org.robolectric.annotation.Config(qualifiers = "w420dp-h1200dp")
+class JunieBraveDialog2217Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    @Test fun enablingBraveWaitsForConfirmation() {
+        val picked = mutableListOf<String>()
+        val spec = checkNotNull(PaneControls.approvals("junie"))
+        rule.setContent { ModeDialog("Junie", spec, "off", idle = true, onPick = { picked += it }, onDismiss = {}) }
+        rule.onNodeWithText("Brave auto (approves every tool)").performClick()
+        rule.runOnIdle { assertTrue(picked.isEmpty()) }
+        rule.onNodeWithText("Turn it on").performClick()
+        rule.runOnIdle { assertEquals(listOf("auto"), picked) }
+        assertTrue(spec.how.contains("once"))
     }
 }
