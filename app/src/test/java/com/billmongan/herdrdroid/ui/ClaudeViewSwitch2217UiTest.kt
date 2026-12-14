@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.viewModelScope
@@ -244,6 +245,40 @@ class ClaudeViewSwitch2217UiTest {
             } finally {
                 h.close()
             }
+        }
+    }
+
+    @Test fun nullFrameChatRefusesWhenInventoryOccupantChangesBeforeTap() {
+        val sub = screen("subagent-view.txt")
+        val h = Harness(sub)
+        try {
+            // Null terminalFrame (Chat view): only paneText + paneTextTarget pin session A (term-1).
+            h.state("paneTextPane", "p1")
+            h.state("paneText", sub)
+            h.vm.paneTextTarget = h.vm.cardTarget("p1")
+            h.state("foreground", false)
+            rule.setContent {
+                HerdrTheme(dark = false) {
+                    AgentScreen(h.vm, "p1", readScreen = {})
+                }
+            }
+            rule.onNodeWithText("Input: general-purpose").assertIsDisplayed().performClick()
+            // Inventory and transport both switch to session B (term-2) before the user taps main.
+            h.terminalId = "term-2"
+            h.state("panes", listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", terminalId = "term-2")))
+            h.state("foreground", true)
+            rule.waitForIdle()
+            if (rule.onAllNodesWithText("main").fetchSemanticsNodes().isNotEmpty()) {
+                rule.onNodeWithText("main").performClick()
+            }
+            h.drain()
+            assertTrue("occupant change in null-frame chat must send zero keys: ${h.sentKeyCommands}", h.sentKeyCommands.isEmpty())
+            // Direct call with null shown and no explicit occupant must also refuse with zero writes.
+            h.vm.sendClaudeViewSwitch("p1", null, "main")
+            h.drain()
+            assertTrue("null shown without pinned occupant must send zero keys: ${h.sentKeyCommands}", h.sentKeyCommands.isEmpty())
+        } finally {
+            rule.runOnUiThread { h.close() }
         }
     }
 }
