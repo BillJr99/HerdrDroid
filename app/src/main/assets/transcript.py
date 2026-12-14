@@ -1679,7 +1679,7 @@ def freehand_live(path):
     except ImportError:
         return False
     try:
-        with open(lock, "a+") as fh:
+        with open(lock, "r") as fh:
             try:
                 fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError:
@@ -1718,17 +1718,31 @@ def freehand_title(path):
 
 
 def freehand_output(journal, r):
-    """A tool_result's output body: the file it names (absolute in 0.1.5, else read against the
-    session dir), without the "$ command" header line. "" when it is gone."""
+    """Read one regular Freehand output file without following links or loading the whole file."""
     out = str(r.get("output") or "")
-    if not out:
+    session = os.path.dirname(os.path.dirname(journal))
+    leaf = os.path.basename(out)
+    relative = os.path.join("log", "outputs", leaf)
+    if not leaf or leaf in (".", "..") or out not in (relative, os.path.join(session, relative)):
         return ""
-    p = out if os.path.isabs(out) else os.path.join(os.path.dirname(os.path.dirname(journal)), out)
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    parent = None
     try:
-        with open(p, encoding="utf-8", errors="replace") as fh:
-            text = fh.read()
-    except OSError:
+        parent = os.open(session, flags)
+        for part in ("log", "outputs"):
+            child = os.open(part, flags, dir_fd=parent)
+            os.close(parent)
+            parent = child
+        fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        with os.fdopen(fd, encoding="utf-8", errors="replace") as fh:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return ""
+            text = fh.read(OUT_CHARS + 512)
+    except (OSError, ValueError):
         return ""
+    finally:
+        if parent is not None:
+            os.close(parent)
     lines = text.split("\n", 1)
     return lines[1] if len(lines) == 2 and lines[0].startswith("$ ") else text
 
@@ -1746,7 +1760,7 @@ def freehand(cwd, cur):
     title = next((f[2] for f in found if f[0] == path), None) or freehand_title(path)
     recs, ncur, reset, more = read_jsonl(path, cur)
     items = []
-    pending = cur.get("ftool") if isinstance(cur.get("ftool"), str) else None
+    pending = cur.get("ftool") if not reset and isinstance(cur.get("ftool"), str) else None
     for off, r in stamped(recs, items):
         k = "f%d" % off
         kind = r.get("kind")

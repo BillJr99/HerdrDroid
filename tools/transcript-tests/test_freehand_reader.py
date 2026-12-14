@@ -48,7 +48,8 @@ def copy_fixture(home, sid, cwd=None, title=None):
     """The committed fixture session, copied under <home>/sessions/<sid>."""
     d = os.path.join(home, "sessions", sid)
     shutil.copytree(FIXTURE, d)
-    info = json.load(open(os.path.join(d, "session.json")))
+    with open(os.path.join(d, "session.json")) as fh:
+        info = json.load(fh)
     if cwd is not None:
         info["cwd"] = cwd
         info["project"] = cwd
@@ -64,11 +65,16 @@ def ev(ts, kind, **fields):
 
 class FreehandReader(unittest.TestCase):
     def setUp(self):
+        self.previous_home = os.environ.get("FREEHAND_HOME")
         self.home = tempfile.TemporaryDirectory()
         os.environ["FREEHAND_HOME"] = os.path.join(self.home.name, "fh")
         os.makedirs(os.environ["FREEHAND_HOME"])
 
     def tearDown(self):
+        if self.previous_home is None:
+            os.environ.pop("FREEHAND_HOME", None)
+        else:
+            os.environ["FREEHAND_HOME"] = self.previous_home
         self.home.cleanup()
 
     def fh(self):
