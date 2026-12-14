@@ -3656,13 +3656,13 @@ class SuccessiveCardAnswerTest {
         vm.questionsFeed.aggregator.applyRead(src, com.billmongan.herdrdroid.questions.QuestionRead(lowPrompt, Any()))
         val updateWidget = AppViewModel::class.java.getDeclaredMethod("updateWidget", List::class.java).apply { isAccessible = true }
         updateWidget.invoke(vm, listOf(pane))
-        val before = nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.WAITING_NOTIFICATION_ID }?.notification
+        val before = nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID }?.notification
         assertNotNull("unlocked waiting summary posted", before)
         assertEquals(1, before!!.actions.orEmpty().size)
 
         // Lock without changing panes or counts: refreshAppLock must immediately redact the posted summary.
         vm.refreshAppLock(needsUnlock = true)
-        val after = nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.WAITING_NOTIFICATION_ID }?.notification
+        val after = nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID }?.notification
         assertNotNull("redacted waiting summary remains posted", after)
         assertEquals(0, after!!.actions.orEmpty().size)
         assertEquals(0, androidx.core.app.NotificationCompat.WearableExtender(after).actions.size)
@@ -3679,7 +3679,7 @@ class SuccessiveCardAnswerTest {
         val serverId = vm.current!!.id
         // Refreshing transitions the pane from READING to READY (count stays 1, pane status unchanged).
         kotlinx.coroutines.runBlocking { vm.questionsFeed.refreshNow() }
-        val afterReady = nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.WAITING_NOTIFICATION_ID }?.notification
+        val afterReady = nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID }?.notification
         assertNotNull("summary posted when entry becomes READY", afterReady)
         assertEquals("READY LOW entry publishes its approve action", 1, afterReady!!.actions.orEmpty().size)
 
@@ -3687,7 +3687,7 @@ class SuccessiveCardAnswerTest {
         frame = command("hello").replace("echo hello", "rm -rf /tmp/sample")
         vm.questionsFeed.reread("$serverId|p1")
         kotlinx.coroutines.runBlocking { vm.questionsFeed.refreshNow() }
-        val afterHigh = nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.WAITING_NOTIFICATION_ID }?.notification
+        val afterHigh = nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID }?.notification
         assertNotNull("summary stays posted for HIGH question", afterHigh)
         assertEquals("HIGH replacement drops the approve action", 0, afterHigh!!.actions.orEmpty().size)
     }

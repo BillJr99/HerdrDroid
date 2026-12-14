@@ -294,7 +294,7 @@ object Notify {
     /** 2.2.17: open the Questions screen (the tile and the summary notification). */
     const val EXTRA_QUESTIONS = "herdrdroid.questions"
     const val KEY_REPLY = "herdrdroid.reply"
-    private const val WAITING_NOTIFICATION_ID = 91
+    internal const val WAITING_NOTIFICATION_ID = 91
 
     /** A Reply action with a text box: what you type goes to the agent (Android's inline reply). */
     private fun replyAction(
