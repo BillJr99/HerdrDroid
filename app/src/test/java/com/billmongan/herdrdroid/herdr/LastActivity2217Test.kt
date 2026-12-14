@@ -179,5 +179,6 @@ class LastActivity2217Test {
         // A later hash change stamps the real change time.
         now = 100_000L
         assertEquals(100_000L, tracker.lastActivity("s1", pane("p1", Status.IDLE), "h2"))
+        assertEquals(100_000L, tracker.at("s1", "p1"))
     }
 }
