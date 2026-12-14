@@ -445,6 +445,14 @@ class QuestionsViewVm228Test {
         assertTrue("attempted card must not fire again after failed-read hide/show: sent=$sent", sent.isEmpty())
     }
 
+    @Test fun timedDefaultCoexistsWithMergedPolicyProposer() = fixture("claude", longReversible()) {
+        val e = readEntry()
+        vm.changeTimedDefaultEnabled(true)
+        vm.changeTimedDefaultMinutes(1)
+        assertNull("policy proposer stays null when plugin is absent", vm.policyProposerFor(e.source.serverId))
+        assertNotNull("timed default countdown stays active alongside policy proposer wiring", vm.timedDefaultRemainingMs(e))
+    }
+
     @Test fun takeAllRecommendedAnswersTheRecommendedChoiceAndSkipsAChangedCard() = fixture("claude", longRecommended()) {
         val e = readEntry()
         vm.takeAllRecommended(listOf(e))
