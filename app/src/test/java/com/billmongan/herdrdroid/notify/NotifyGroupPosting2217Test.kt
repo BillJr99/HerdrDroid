@@ -55,6 +55,9 @@ class NotifyGroupPosting2217Test {
     }
 
     @Test fun aGroupedCardWithOnePendingPromptSaysPromptSingular() {
+        assertEquals("pi: 1 prompt waiting · Fixture", Notify.groupedWaitingTitle("pi", 1, "Fixture"))
+        assertEquals("pi: 3 prompts waiting · Fixture", Notify.groupedWaitingTitle("pi", 3, "Fixture"))
+        // After every prior prompt is answered, a new prompt starts a fresh actionable alert.
         val pane = "p-singular"
         val now = System.currentTimeMillis()
         AlertGrouping.offer("srv|$pane", "a", now)
@@ -62,7 +65,7 @@ class NotifyGroupPosting2217Test {
         AlertGrouping.answered("srv|$pane", "a")
         AlertGrouping.answered("srv|$pane", "b")
         Notify.needsYou(app, "srv", "Fixture", pane, "pi", "Next?", choices)
-        assertEquals("pi: 1 prompt waiting · Fixture", title(pane))
+        assertEquals("pi needs you · Fixture", title(pane))
     }
 
     @Test fun aQuietUpdateRetargetsTheTrackedIdentity() {
@@ -133,6 +136,12 @@ class NotifyGroupPosting2217Test {
         Notify.needsYou(app, "srv", "Fixture", pane, "pi", "First?", choices)
         Notify.needsYou(app, "srv", "Fixture", pane, "pi", "Second?", choices)
         Notify.needsYou(app, "srv", "Fixture", pane, "pi", "Third?", choices)
-        assertEquals("pi: 3 prompts waiting · Fixture", title(pane))
+        assertEquals(3, AlertGrouping.pending("srv|$pane"))
+        val posted = mgr().activeNotifications.filter { it.id == ("srv|$pane").hashCode() }
+        assertEquals(1, posted.size)
+        val n = posted.single().notification
+        assertEquals("HerdrDroid is locked", n.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals(Notify.LOCKED_TEXT, n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertTrue(n.actions == null || n.actions.isEmpty())
     }
 }

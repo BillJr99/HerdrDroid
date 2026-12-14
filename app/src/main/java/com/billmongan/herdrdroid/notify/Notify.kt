@@ -418,7 +418,7 @@ object Notify {
                 val grouped = NotificationCompat.Builder(ctx, ATTENTION)
                     .setSmallIcon(R.drawable.ic_notify)
                     .setColor(Palette.Orange.toArgb())
-                    .setContentTitle("$agent: ${decision.pending} prompt${if (decision.pending == 1) "" else "s"} waiting · $serverLabel")
+                    .setContentTitle(groupedWaitingTitle(agent, decision.pending, serverLabel))
                     .setContentText("Open HerdrDroid to read and answer.")
                     .setStyle(NotificationCompat.BigTextStyle().bigText("Open HerdrDroid to read and answer."))
                     .setContentIntent(openIntent(ctx, serverId, paneId))
@@ -518,6 +518,9 @@ object Notify {
     }
 
     /** What an alert says instead of its text once the fingerprint window has passed (1.3.1). */
+    internal fun groupedWaitingTitle(agent: String, pending: Int, serverLabel: String): String =
+        "$agent: $pending prompt${if (pending == 1) "" else "s"} waiting · $serverLabel"
+
     const val LOCKED_TEXT = "Unlock HerdrDroid to read"
 
     /** A watched server can't be reached because its saved password or key is locked (1.3.1). Once per server per unlock. */

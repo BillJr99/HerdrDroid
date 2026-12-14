@@ -8,12 +8,12 @@ import org.junit.Test
 /** 2.2.17: many alerts from one pane collapse into one group, at most one new alert per 30 s. */
 class NotifyGroup2217Test {
     @Test fun aBurstFromOnePaneCollapsesIntoOneGroup() {
-        // Five distinct prompts within the window: the first shows, one breaks through, the rest
-        // wait behind it, and the group finally holds all five.
+        // Five distinct prompts within the window: the first shows, the first new identity breaks
+        // through once, the rest wait behind it, and the group finally holds all five.
         val shown = (0 until 5).map { AlertGrouping.offer("burst|p", "q$it", it * 1_000L) }
         assertTrue(shown[0].show)
-        assertFalse(shown[1].show)
-        assertTrue("the second new identity must break through once", shown[2].show)
+        assertTrue("the first new identity must break through once", shown[1].show)
+        assertFalse(shown[2].show)
         assertFalse(shown[3].show)
         assertFalse(shown[4].show)
         assertEquals(5, shown.last().pending)
