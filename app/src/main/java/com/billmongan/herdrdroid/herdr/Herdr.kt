@@ -5333,7 +5333,7 @@ internal fun detectOpenCodeQuestion(text: String, styled: String = text): Prompt
     } ?: -1
     fun fullReview(fallback: String = "OpenCode has a question"): Prompt {
         val parts = if (multiTitle >= 0 && multiTitle + 2 < end) openCodeQuestionParts(panel.subList(multiTitle + 2, end)) else null
-        return if (parts != null) Prompt(parts.heading, emptyList(), terminalReview = true, openCodeForm = true, parts = parts)
+        return if (parts != null) Prompt(parts.heading ?: fallback, emptyList(), terminalReview = true, openCodeForm = true, parts = parts)
         else review(fallback)
     }
     if (end == 0 || end == panel.size) return fullReview()
