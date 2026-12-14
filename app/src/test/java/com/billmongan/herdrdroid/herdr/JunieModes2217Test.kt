@@ -22,6 +22,18 @@ class JunieModes2217Test {
         assertNull(footerContext("junie", "Someone said 92% context used", 42))
     }
 
+    @Test fun footerTracksTheProjectDirectoryAndJunieAliases() {
+        for (folder in listOf("~ sample project", "/tmp/demo")) {
+            val footer = screen("working-thinking").replace("~ junie", folder)
+            for (name in listOf("junie", "junie-cli", "jetbrains-junie", "junie_cli")) {
+                assertEquals("auto", PaneControls.approvals(name)?.read(footer))
+                assertEquals("default", PaneControls.modes(name)?.read(footer))
+                assertEquals(3.0, footerContext(name, footer, 42)?.percent)
+            }
+        }
+        assertNull(PaneControls.approvals("junie")?.read("quoted text ⚑ Brave auto ctrl + b   ⌘ Junie Lite"))
+    }
+
     @Test fun planAndBraveUseSeparateKeysAndUnknownStateCannotToggle() {
         val plan = checkNotNull(PaneControls.modes("junie"))
         val brave = checkNotNull(PaneControls.approvals("junie"))
