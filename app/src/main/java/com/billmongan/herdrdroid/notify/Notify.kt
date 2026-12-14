@@ -380,6 +380,36 @@ object Notify {
         /** 2.2.2: this replaces the neutral alert for the same question (same id), so it doesn't sound again. */
         quietUpdate: Boolean = false, origin: String = "") {
         if (!allowed(ctx)) return
+        val card = prompt?.takeIf { it.question == question } ?: com.billmongan.herdrdroid.herdr.Prompt(question, choices)
+        val identity = alertIdentity(card)
+        val groupKey = "$serverId|$paneId"
+        // 2.2.17: many alerts from one pane collapse into one group, and at most one new alert per
+        // pane per AlertGrouping.RATE_LIMIT_MS. A quiet update replaces the alert already showing
+        // (2.2.2), so it only retargets the group's identity and does not pass through the limit.
+        if (quietUpdate) {
+            AlertGrouping.quietUpdate(groupKey, identity)
+        } else {
+            val decision = AlertGrouping.offer(groupKey, identity, System.currentTimeMillis())
+            // A repeat of the prompt already showing leaves its actionable notification alone; a
+            // rate-limited new prompt collapses into the grouped card.
+            if (decision.duplicate) return
+            if (!decision.show) {
+                val grouped = NotificationCompat.Builder(ctx, ATTENTION)
+                    .setSmallIcon(R.drawable.ic_notify)
+                    .setColor(Palette.Orange.toArgb())
+                    .setContentTitle("$agent: ${decision.pending} prompt${if (decision.pending == 1) "" else "s"} waiting · $serverLabel")
+                    .setContentText("Open HerdrDroid to read and answer.")
+                    .setStyle(NotificationCompat.BigTextStyle().bigText("Open HerdrDroid to read and answer."))
+                    .setContentIntent(openIntent(ctx, serverId, paneId))
+                    .setAutoCancel(true)
+                    .setOnlyAlertOnce(true)
+                    .setSilent(true)
+                    .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                    .build()
+                runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), grouped) }
+                return
+            }
+        }
         // Past the fingerprint window (1.3.1): the alert still comes, without the question or the
         // answer buttons; opening it asks for the fingerprint first.
         if (com.billmongan.herdrdroid.store.Vaults.locked()) {
@@ -394,30 +424,6 @@ object Notify {
                 .build()
             runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), n) }
             return
-        }
-        val card = prompt?.takeIf { it.question == question } ?: com.billmongan.herdrdroid.herdr.Prompt(question, choices)
-        val identity = alertIdentity(card)
-        // 2.2.17: many alerts from one pane collapse into one group, and at most one new alert per
-        // pane per AlertGrouping.RATE_LIMIT_MS. A quiet update replaces the alert already showing
-        // (2.2.2), so it does not pass through the group.
-        if (!quietUpdate) {
-            val decision = AlertGrouping.offer("$serverId|$paneId", identity, System.currentTimeMillis())
-            if (!decision.show) {
-                val grouped = NotificationCompat.Builder(ctx, ATTENTION)
-                    .setSmallIcon(R.drawable.ic_notify)
-                    .setColor(Palette.Orange.toArgb())
-                    .setContentTitle("$agent: ${decision.pending} prompts waiting")
-                    .setContentText("Open HerdrDroid to read and answer.")
-                    .setStyle(NotificationCompat.BigTextStyle().bigText("Open HerdrDroid to read and answer."))
-                    .setContentIntent(openIntent(ctx, serverId, paneId))
-                    .setAutoCancel(true)
-                    .setOnlyAlertOnce(true)
-                    .setSilent(true)
-                    .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                    .build()
-                runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), grouped) }
-                return
-            }
         }
         val plan = alertPlan(card, terminalReview, reply)
         // The options with no button of their own (2.1.2): named here, chosen on the question card the alert opens.

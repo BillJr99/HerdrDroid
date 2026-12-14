@@ -23,6 +23,27 @@ class NotifyGroup2217Test {
         assertEquals(0, AlertGrouping.pending("dup|p"))
     }
 
+    @Test fun aRepeatOfTheShownPromptIsADuplicate() {
+        assertTrue(AlertGrouping.offer("dup2|p", "q1", 0).show)
+        val repeat = AlertGrouping.offer("dup2|p", "q1", 1_000L)
+        assertFalse(repeat.show)
+        assertTrue(repeat.duplicate)
+        assertEquals(1, repeat.pending)
+    }
+
+    @Test fun quietUpdateRetargetsTheShownIdentity() {
+        assertTrue(AlertGrouping.offer("quiet|p", "neutral", 0).show)
+        AlertGrouping.quietUpdate("quiet|p", "confirmed")
+        assertEquals(1, AlertGrouping.pending("quiet|p"))
+        // The confirmed prompt is now the shown one: a repeat is a duplicate, not a break-through.
+        val repeat = AlertGrouping.offer("quiet|p", "confirmed", 1_000L)
+        assertTrue(repeat.duplicate)
+        assertFalse(repeat.show)
+        // Answering the confirmed identity removes it; the neutral one is already gone.
+        AlertGrouping.answered("quiet|p", "confirmed")
+        assertEquals(0, AlertGrouping.pending("quiet|p"))
+    }
+
     @Test fun differentPanesAreLimitedOnTheirOwn() {
         assertTrue(AlertGrouping.offer("panes|a", "qa", 0).show)
         assertTrue(AlertGrouping.offer("panes|b", "qb", 1_000L).show)

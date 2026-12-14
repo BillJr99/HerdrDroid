@@ -4,12 +4,24 @@ package com.billmongan.herdrdroid.notify
  * 2.2.17: notification grouping and rate limit per pane (Bill: many alerts from one pane collapse
  * into one grouped notification, and at most one new alert per pane per [RATE_LIMIT_MS]).
  *
- * The watcher re-announces a question it has already alerted, so the repeats join the group and only
- * raise its count. An alert whose prompt identity ([alertIdentity]) is new breaks through once per
- * window, so a genuinely different question is not hidden behind the older one. A prompt that is
- * answered or cleared leaves the group through [answered] and [clear].
+ * The watcher re-announces a question it has already alerted, so a repeat of the prompt already
+ * showing is a no-op for the caller ([AlertDecision.duplicate]) and never inflates the group: the
+ * waiting set holds each prompt identity once. An alert whose prompt identity ([alertIdentity]) is
+ * new breaks through once per window, so a genuinely different question is not hidden behind the
+ * older one. A prompt that is answered or cleared leaves the group through [answered] and [clear].
+ * [quietUpdate] retargets the shown identity when a neutral alert is replaced by the confirmed
+ * prompt (2.2.2), without consuming the rate-limit window.
+ *
+ * All entry points are synchronized: the watcher coroutines, the Android main thread (the action
+ * receiver) and the UI all call in.
  */
-internal data class AlertDecision(val show: Boolean, val pending: Int)
+internal data class AlertDecision(
+    val show: Boolean,
+    val pending: Int,
+    /** True when [offer] saw the identity already showing: the caller must leave its actionable
+     *  notification alone rather than replace it with the grouped card. */
+    val duplicate: Boolean = false,
+)
 
 internal object AlertGrouping {
     /** At most one new alert per pane per this many milliseconds, except one new-identity break-through. */
@@ -19,12 +31,13 @@ internal object AlertGrouping {
         var shownAt: Long? = null
         var shownIdentity: String? = null
         var brokeThrough = false
-        val waiting = ArrayList<String>()
+        val waiting = LinkedHashSet<String>()
     }
 
     private val panes = HashMap<String, Pane>()
 
     /** Offers one alert for [key] ("server|pane") at [now], and says whether to show it fully. */
+    @Synchronized
     fun offer(key: String, identity: String, now: Long): AlertDecision {
         val p = panes.getOrPut(key) { Pane() }
         p.waiting.add(identity)
@@ -37,18 +50,39 @@ internal object AlertGrouping {
             p.shownAt = now
             p.shownIdentity = identity
         }
-        return AlertDecision(show, p.waiting.size)
+        return AlertDecision(show, p.waiting.size, duplicate = !newIdentity)
     }
 
-    /** How many alerts are in [key]'s current group. */
+    /**
+     * Retargets [key]'s shown identity to [identity] (a quiet update replaces the alert already
+     * showing), swapping the prior shown identity out of the waiting set. The rate-limit window is
+     * left untouched, so the replacement does not spend or extend it.
+     */
+    @Synchronized
+    fun quietUpdate(key: String, identity: String) {
+        val p = panes.getOrPut(key) { Pane() }
+        val old = p.shownIdentity
+        if (old != null && old != identity) {
+            p.waiting.remove(old)
+            p.waiting.add(identity)
+        } else {
+            p.waiting.add(identity)
+        }
+        p.shownIdentity = identity
+    }
+
+    /** How many distinct alerts are in [key]'s current group. */
+    @Synchronized
     fun pending(key: String): Int = panes[key]?.waiting?.size ?: 0
 
     /** One prompt was answered or dismissed, so it leaves the group. */
+    @Synchronized
     fun answered(key: String, identity: String) {
         panes[key]?.waiting?.remove(identity)
     }
 
     /** The pane has nothing showing any more (status changed, probe, disconnect). */
+    @Synchronized
     fun clear(key: String) {
         panes.remove(key)
     }
