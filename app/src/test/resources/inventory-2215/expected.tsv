@@ -427,4 +427,19 @@ captures/hd2217/claude/tabbar-q2	CARD	Pick a shape?	Round | Square | Type someth
 captures/hd2217/claude/multi-q1	CARD	Pick a colour?	Red | Blue | Type something else	
 captures/hd2217/claude/multi-q1-on-type-row	CARD	Pick a colour?	Red | Blue | Type something else	
 captures/hd2217/claude/multi-q1-typed	CARD	Pick a colour?	Red | Blue | Type something.	
+captures/hd2217-junie/fixture-idle	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217-junie/fixture-permission	CARD	Allow running this command?	Allow once | Always allow | Deny | Or reject with a reason	
+captures/hd2217-junie/fixture-question-single	CARD	Which color do you prefer?	Red (recommended) | Green | Blue | Or type your own answer…	
+captures/hd2217-junie/fixture-task-result	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217-junie/fixture-trust	CARD	Do you trust the contents of this project?	Trust this project | Trust all projects in /home/user/Documents/workspace/active | Keep untrusted	
+captures/hd2217-junie/fixture-working-sending	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217-junie/fixture-working-thinking	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217-junie/fixture-working-tool	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-codex-update/dir-picker	NONE			a Codex resume-directory picker, not a Claude dialog: the Codex parser reads it in CodexUpdate2217Test, and this generic card path shows no question
+captures/hd2217-stale/claude-a	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217-stale/claude-b	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217-stale/codex-a	REVIEW	Pick a size?		
+captures/hd2217-stale/codex-b	REVIEW	Pick a size?		
+captures/hd2217-stale/opencode-a	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217-stale/opencode-b	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2217-stale/reworded-hint	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15

@@ -11,9 +11,9 @@ internal fun extraScreenWakeRegex(agent: String?): String? = when (agent?.let(::
     // 2.2.17: herdr calls Muse done while its quota warning or trust dialog is up.
     "muse" -> """(?i)You.re using your quota fast|Do you trust this workspace"""
     "omp" -> """(?m)↑/↓ choose · ⏎ select\b.*⎋ deny"""
-    // 2.2.17 (hd2217): Freehand's picker footer and Junie's trust and permission dialogs, which no herdr hook reports.
+    // 2.2.17 (hd2217): Freehand's picker footer and Junie's dialogs, which no herdr hook reports.
     "freehand" -> """(?m)^\s*↑↓ move · enter select · esc cancel\s*$"""
-    "junie" -> """(?i)Do you trust the contents of this project\?|Allow (?:running this command|viewing files)\?"""
+    "junie" -> """(?m)^\s*(?:Allow (?:running this command|viewing files)\?|Do you trust the contents of this project\?|Or reject with a reason|Or type your own answer…)"""
     else -> null
 }
 
@@ -57,6 +57,12 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
         "copilot" -> "a hook permission dialog is open".takeIf { copilotNeedsYouReason(screen) != null }
         // 2.2.15: the box whole and live at the bottom of the screen ([ompToolApproval]), never a footer alone.
         "omp" -> "a tool approval is open".takeIf { ompToolApproval(stripAnsi(screen)) != null }
+        "junie" -> when {
+            detectJuniePermission(stripAnsi(screen)) != null -> "a permission dialog is open"
+            detectJunieTrust(stripAnsi(screen)) != null -> "a trust dialog is open"
+            detectJunieQuestion(stripAnsi(screen)) != null -> "a question is open"
+            else -> null
+        }
         "pi" -> "a command approval is open".takeIf {
             "Run this shell command?" in text && hasPiDirectoryFooter(lower) &&
                 detectPrompt(screen, blocked = false, agent = agent) != null
