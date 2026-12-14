@@ -117,7 +117,7 @@ private val OMP_CTX_GAUGE = Regex("""▶[─━╶╴╎┃.\u2026\s]*?(\d+(?:\.
 private val PI_CTX_USAGE = Regex("""(?<!CH)\b(\d+(?:\.\d+)?)%/(\d+(?:\.\d+)?[KkMm])\b""")
 private val VIBE_CTX_TOKENS = Regex("""·\s*ctx\s+[▏▎▍▌▋▊▉█░▓▒\s]*(\d+(?:\.\d+)?[KkMm]?)/(\d+(?:\.\d+)?[KkMm])\b""", RegexOption.IGNORE_CASE)
 private val VIBE_CTX_COMPACT = Regex("""·\s*ctx\s+[▏▎▍▌▋▊▉█░▓▒\s]*(\d+(?:\.\d+)?)%(?:\s|$)""", RegexOption.IGNORE_CASE)
-private val JUNIE_CTX_GAUGE = Regex("""^\s*~\s+junie\s+.*⌘.+\s+(\d+)% context used\s*$""")
+private val JUNIE_CTX_GAUGE = Regex("""^\s*[~/].*?\s+⌘.+\s+(\d+)% context used\s*$""")
 private val KIRO_CTX_GAUGE = Regex("""·\s*[◔◕◑◐○●]\s*(\d+(?:\.\d+)?)%(?:\s|$)""")
 private val OPENCODE_CTX_USAGE = Regex("""\b\d+(?:\.\d+)?[KkMm]?\s*\((\d+(?:\.\d+)?)%\)\s+ctrl\+p\s+commands\b""", RegexOption.IGNORE_CASE)
 
@@ -127,7 +127,7 @@ private val OPENCODE_CTX_USAGE = Regex("""\b\d+(?:\.\d+)?[KkMm]?\s*\((\d+(?:\.\d
  * or stale or while connecting to a server without a snapshot file.
  */
 internal fun footerContext(agent: String?, screen: String, now: Long): ContextReading? {
-    val kind = ruleAgent(agent) ?: return null
+    val kind = footerAgent(agent) ?: return null
     val lines = stripAnsi(screen).lines().map { it.trimEnd() }.filter { it.isNotBlank() }.takeLast(10)
     if (lines.isEmpty()) return null
     for (line in lines.asReversed()) {

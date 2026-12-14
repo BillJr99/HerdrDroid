@@ -1,5 +1,9 @@
 package com.billmongan.herdrdroid.herdr
 
+// Keep other agents' existing rules for which launchers support these controls.
+internal fun footerAgent(agent: String?): String? =
+    if (agent != null && canonicalAgent(agent) == "junie") "junie" else ruleAgent(agent)
+
 /**
  * 2.2.0 (Bill, 2026-11-22: "make sure all panes can change the mode like I can in Claude and also let
  * all panes change the thinking mode (omit any menus where not supported)"): the permission mode and
@@ -90,12 +94,12 @@ object PaneControls {
     fun keyLabel(key: String) = when (key) { "shift+tab" -> "Shift+Tab"; else -> key }
 
     // Only the last nonblank row can authorize a toggle. A pasted footer higher up is history.
-    private val junieFlag = Regex("""^~\s+junie\s+⚑\s+(Brave auto|Brave off|Plan)\s+ctrl \+ b\s+⌘\s+.+$""")
+    private val junieFlag = Regex("""^[~/].*?\s+⚑\s+(Brave auto|Brave off|Plan)\s+ctrl \+ b\s+⌘\s+.+$""")
     private fun junieMode(screen: String): String? = stripAnsi(screen).trimEnd().lineSequence()
         .lastOrNull()?.trim()?.let { junieFlag.matchEntire(it)?.groupValues?.get(1) }
 
     /** The mode menu for [agent], or null when it has none. */
-    fun modes(agent: String?): ModeSpec? = when (ruleAgent(agent)) {
+    fun modes(agent: String?): ModeSpec? = when (footerAgent(agent)) {
         // Claude Code: Shift+Tab cycles default, accept edits, plan, and (when turned on) auto and
         // bypass; the footer says "accept edits on", "plan mode on", "auto mode on" or "bypass
         // permissions on", and nothing in the default mode. The app's menu has cycled it since 1.2,
@@ -267,7 +271,7 @@ object PaneControls {
      * its footer ("Manual Approval", "Assisted Permissions", "Allow All"), set with "/permissions". Allow
      * All approves every request and is never offered.
      */
-    fun approvals(agent: String?): ModeSpec? = when (agent?.lowercase()) {
+    fun approvals(agent: String?): ModeSpec? = when (footerAgent(agent)) {
         "junie" -> ModeSpec(
             "junie", "ctrl+b", listOf("off", "auto"),
             listOf(ModeOption("off", "Off"), ModeOption("auto", "Brave auto (approves every tool)", approvesAll = true)),
