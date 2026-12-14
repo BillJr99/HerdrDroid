@@ -143,8 +143,11 @@ class ClaudeViewSwitch2217UiTest {
             rule.onNodeWithText("main").assertIsDisplayed().performClick()
             rule.waitForIdle()
             h.drainUntil { h.sentKeyCommands.isNotEmpty() || h.vm.error != null }
+            val liveAfter = h.vm.terminalFrame("p1")
+            val promptAfter = liveAfter?.let { com.billmongan.herdrdroid.herdr.detectPrompt(it.text, blocked = false, it.live.agent, null)?.forCard() }
+            val keysAfter = liveAfter?.let { com.billmongan.herdrdroid.herdr.claudeViewSwitchKeys(it.text, "main") }
             assertEquals(
-                "error=${h.vm.error} cmds=${h.observedCommands}",
+                "error=${h.vm.error} live=${liveAfter != null} prompt=$promptAfter keys=$keysAfter cmds=${h.observedCommands}",
                 listOf("up", "up", "enter"),
                 h.sentKeyCommands.flatMap { it.split(" ") }.filter { it.isNotEmpty() },
             )
