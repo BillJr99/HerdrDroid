@@ -407,10 +407,13 @@ object Notify {
             val decision = AlertGrouping.offer(groupKey, identity, System.currentTimeMillis())
             // A repeat of the prompt already showing leaves its actionable notification alone; a
             // rate-limited new prompt collapses into the grouped card.
+            // A vault that locked after an actionable alert was posted must replace it: checking
+            // before the duplicate return means the exposed question and buttons never survive.
+            if (com.billmongan.herdrdroid.store.Vaults.locked()) {
+                postLockedCard(ctx, serverId, paneId)
+                return
+            }
             if (decision.duplicate) return
-            // A vault that locked after an actionable alert was posted must replace it: the
-            // duplicate return above would otherwise leave the question and buttons visible.
-            if (com.billmongan.herdrdroid.store.Vaults.locked()) postLockedCard(ctx, serverId, paneId)
             if (!decision.show) {
                 val grouped = NotificationCompat.Builder(ctx, ATTENTION)
                     .setSmallIcon(R.drawable.ic_notify)
@@ -434,6 +437,7 @@ object Notify {
             postLockedCard(ctx, serverId, paneId)
             return
         }
+
         val plan = alertPlan(card, agent, terminalReview, reply)
         // The options with no button of their own (2.1.2): named here, chosen on the question card the alert opens.
         // 2.2.2: the text as the card reads it (no markers, gutters or hints; wrapped lines joined).
