@@ -3937,8 +3937,9 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
         if (p.agent.equals("freehand", true)) {
             val t = tail ?: return@map p
             val picker = detectFreehandPicker(stripAnsi(t))
+            val sharedWhy = if (picker == null) screenChoicePromptReason(t, p.agent) else null
             return@map when {
-                picker != null -> p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status)
+                picker != null || sharedWhy != null -> p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status)
                 composerFooterSaysWorking(t, p.agent) -> p.copy(status = Status.WORKING)
                 p.status == Status.UNKNOWN -> p.copy(status = Status.IDLE)
                 else -> p
@@ -3948,11 +3949,12 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             val t = tail ?: return@map p
             val junieDialog = detectJuniePermission(stripAnsi(t)) != null || detectJunieTrust(stripAnsi(t)) != null ||
                 detectJunieQuestion(stripAnsi(t)) != null
-            if (junieDialog) {
+            val sharedWhy = if (!junieDialog) screenChoicePromptReason(t, p.agent) else null
+            if (junieDialog || sharedWhy != null) {
                 // A dialog is a live read: clear the stuck-working miss count here too, not only
                 // inside junieStuckWorking (which this branch returns before reaching).
                 junieNoteDialog(p.id)
-                com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: Junie shows a permission or trust dialog while herdr says ${p.status.name.lowercase()}; showing it as needs you")
+                com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: Junie shows ${sharedWhy ?: "a permission or trust dialog"} while herdr says ${p.status.name.lowercase()}; showing it as needs you")
                 return@map p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status)
             }
             // Herdr status is primary; the screen decides only when herdr does not know the pane, and
@@ -7131,7 +7133,6 @@ private fun canonicalKind(n: String): String = when (n) {
     "muse-code", "meta-muse", "muse-cli" -> "muse"
     "freehand-ai", "free-hand", "microsoft-freehand" -> "freehand"
     "junie-cli", "jetbrains-junie", "junie_cli" -> "junie"
-    "freehand-ai", "free-hand", "microsoft-freehand" -> "freehand"
     else -> n
 }
 
