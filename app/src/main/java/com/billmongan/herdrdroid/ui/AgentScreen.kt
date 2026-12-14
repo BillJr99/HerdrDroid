@@ -199,7 +199,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var choosingMode by remember { mutableStateOf<String?>(null) }
     var choosingThinking by remember { mutableStateOf(false) }
     var choosingSession by remember { mutableStateOf(false) }
-    var claudeViewMenuOwner by remember(vm.current?.id, paneId) { mutableStateOf<Pane?>(null) }
+    var claudeViewMenuOwner by remember(vm.current?.id, paneId) { mutableStateOf<com.billmongan.herdrdroid.herdr.Pane?>(null) }
     /** Find in chat: what to look for, and which match is showing. */
     var finding by rememberSaveable(paneId) { mutableStateOf(false) }
     var findText by rememberSaveable(paneId) { mutableStateOf("") }
