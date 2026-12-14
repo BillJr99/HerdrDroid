@@ -1,0 +1,47 @@
+ [0m[2m0e55155 test(clk-utils-tests): cover text_extract, activity_log and logging_utils helpers[0m                                            
+ [0m[2mclk-tests/tui-theme-launcher[0m                                                                                                         
+ [0m[2morigin   https://github.com/example/repo.git (fetch)[0m                                                                     
+ [0m[2morigin   https://github.com/example/repo.git (push)[0m                                                                      
+                                                                                                                                      
+ [0m[2mTook 0.1s[0m                                                                                                                            
+                                                                                                                                      
+
+                                                                                                                                      
+ [0m[1mread[0m [0m[38;5;5m~/work/clk_harness/tui/theme.py[0m                                   
+                                                                                                                                      
+
+                                                                                                                                      
+ [0m[1mread[0m [0m[38;5;5m~/work/clk_harness/_api_launcher.py[0m                               
+                                                                                                                                      
+
+ [0m[2m[3mNow let me check the existing test files for theme/api launcher (maybe they exist already). [0m[38;5;5mtests/test_tui_theme.py[0m[2m[3m and              [0m
+ [0m[38;5;5mtests/test_api_launcher.py[0m[2m[3m are new. Let me check if they exist. Also check for existing tests of [0m[38;5;5m_format_tokens[0m[2m[3m / [0m[38;5;5m_word_wrap[0m[2m[3m /       [0m
+ [0m[38;5;5m_truthy[0m[2m[3m elsewhere.[0m                                                                                                                   
+                                                                                                                                      
+ [0m[2m[3mLet me grep.[0m                                                                                                                         
+
+                                                                                                                                      
+ [0m[1m$ cd /home/dev/work && ls tests/test_tui_theme.py                     [0m
+ [0m[1mtests/test_api_launcher.py 2>&1; echo "=== grep ==="; grep -rn                                                                       [0m
+ [0m[1m"_format_tokens\|_word_wrap\|api_disabled_by_env\|start_api_in_background\|_truthy" tests/ clk_harness/ | grep -v                    [0m
+ [0m[1m"tui/theme.py\|_api_launcher.py" | head -20[0m                                                                                          
+                                                                                                                                      
+ [0m[2m... (18 earlier lines,[0m [0m[2mctrl+o to expand)[0m                                                                                             
+ [0m[2mclk_harness/tui/app.py:640:            wrapped = _word_wrap(head, inner_w)[0m                                                           
+ [0m[2mclk_harness/tui/app.py:662:            f" totals :: agents={agents} :: tokens={_format_tokens(tot)} "[0m                                
+ [0m[2mclk_harness/tui/app.py:663:            f"(in={_format_tokens(tin)} / out={_format_tokens(tout)}) "[0m                                   
+ [0m[2mclk_harness/tui/app.py:664:            f":: peak_run={_format_tokens(peak)} :: files={files} "[0m                                       
+ [0m[2mclk_harness/tui/commands.py:50:from .theme import _format_tokens[0m                                                                     
+                                                                                                                                      
+ [0m[2mTook 0.1s[0m                                                                                                                            
+                                                                                                                                      
+
+                                                                                                                                      
+ [0m[1mread[0m [0m[38;5;5m~/work/tests/test_env_file.py[0m                                     
+                                                                                                                                      
+
+[0m[2m── ⠴[0m [0m[2mWorking ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[7m [0m                                                                                                                                     
+[0m[2m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[2m~/work (branch)[0m
+[0m[2m↑453k ↓61k R20M CH99.2% 21.6%/1.0M (auto)                                                                  (llmproxy) model[0m
