@@ -85,6 +85,40 @@ class NotifyGroupPosting2217Test {
         assertEquals(0, AlertGrouping.pending("srv|$pane"))
     }
 
+    // Fix round 2 review findings (High): a vault that locks after an actionable alert is posted
+    // must replace the visible notification body, not keep the old one.
+
+    @Test fun lockingAfterAnActionableAlertReplacesTheNotificationBody() {
+        val pane = "p-lock-after"
+        Notify.needsYou(app, "srv", "Fixture", pane, "pi", "Continue?", choices)
+        assertTrue(title(pane).contains("pi needs you"))
+        com.billmongan.herdrdroid.store.Vaults.setLockedOverrideForTest(true)
+        try {
+            Notify.needsYou(app, "srv", "Fixture", pane, "pi", "Continue?", choices)
+            val n = mgr().activeNotifications.single { it.id == ("srv|$pane".hashCode()) }.notification
+            assertEquals("HerdrDroid is locked", n.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+            assertEquals("Passwords and tabs are locked; unlock them to see this prompt.",
+                n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+            assertTrue(n.actions == null || n.actions.isEmpty())
+        } finally {
+            com.billmongan.herdrdroid.store.Vaults.setLockedOverrideForTest(null)
+        }
+    }
+
+    @Test fun relockingOnADuplicateKeepsTheCardClearAndUnactionable() {
+        val pane = "p-relock"
+        com.billmongan.herdrdroid.store.Vaults.setLockedOverrideForTest(true)
+        try {
+            Notify.needsYou(app, "srv", "Fixture", pane, "pi", "First?", choices)
+            Notify.needsYou(app, "srv", "Fixture", pane, "pi", "First?", choices)
+            val n = mgr().activeNotifications.single { it.id == ("srv|$pane".hashCode()) }.notification
+            assertTrue(n.actions == null || n.actions.isEmpty())
+            assertTrue("HerdrDroid is locked" == n.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        } finally {
+            com.billmongan.herdrdroid.store.Vaults.setLockedOverrideForTest(null)
+        }
+    }
+
     @Test fun lockedBurstsStillCollapseIntoTheGroup() {
         val pane = "p-locked"
         com.billmongan.herdrdroid.store.Vaults.setLockedOverrideForTest(true)

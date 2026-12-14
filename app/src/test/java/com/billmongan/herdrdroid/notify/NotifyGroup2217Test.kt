@@ -23,6 +23,39 @@ class NotifyGroup2217Test {
         assertEquals(0, AlertGrouping.pending("dup|p"))
     }
 
+    // Fix round 2 review findings (M1/M2): a duplicate is only a duplicate when an actionable
+    // identity is actually shown for that pane.
+
+    @Test fun aLaterQuestionIsANewDecisionWhenTheEarlierOneWasNotYetAnswered() {
+        val now = System.currentTimeMillis()
+        AlertGrouping.offer("srv|p-m1", "a", now)
+        assertTrue(AlertGrouping.offer("srv|p-m1", "b", now + 1).show)
+    }
+
+    @Test fun aRepeatStillKeepsADuplicatePendingUntilSomethingIsShown() {
+        val now = System.currentTimeMillis()
+        AlertGrouping.offer("srv|p-m1b", "a", now)
+        assertFalse(AlertGrouping.offer("srv|p-m1b", "a", now + 1).show)
+    }
+
+    @Test fun aFreshAnswerTurnsARepeatIntoANewDecision() {
+        val now = System.currentTimeMillis()
+        AlertGrouping.offer("srv|p-m2", "a", now)
+        AlertGrouping.offer("srv|p-m2", "a", now + 1)
+        AlertGrouping.answered("srv|p-m2", "a")
+        assertEquals(0, AlertGrouping.pending("srv|p-m2"))
+        assertTrue(AlertGrouping.offer("srv|p-m2", "a", now + 2).show)
+        assertEquals(1, AlertGrouping.pending("srv|p-m2"))
+    }
+
+    @Test fun aQuietUpdateThatWasAlreadyAnsweredLeavesNothingNew() {
+        val now = System.currentTimeMillis()
+        AlertGrouping.offer("srv|p-m2b", "a", now)
+        AlertGrouping.answered("srv|p-m2b", "a")
+        AlertGrouping.offerQuiet("srv|p-m2b", "a", now + 1)
+        assertEquals(0, AlertGrouping.pending("srv|p-m2b"))
+    }
+
     @Test fun aRepeatOfTheShownPromptIsADuplicate() {
         assertTrue(AlertGrouping.offer("dup2|p", "q1", 0).show)
         val repeat = AlertGrouping.offer("dup2|p", "q1", 1_000L)
