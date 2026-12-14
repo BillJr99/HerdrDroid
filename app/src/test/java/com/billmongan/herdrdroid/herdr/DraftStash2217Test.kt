@@ -35,6 +35,8 @@ class DraftStash2217Test {
         "agy" to "/screens/agy/live-2026-11-25-probe/agy-draft.ansi",
         "kiro" to "/screens/kiro/live-2026-11-25-probe/kiro-draft.ansi",
         "omp" to "/screens/omp/live-2026-11-25-probe/omp-draft.ansi",
+        "junie" to "/screens/junie/captured-2.2.17/fixture-idle.txt",
+        "freehand" to "/screens/freehand/captured-2.2.17/fixture-idle.txt",
         "muse" to "/screens/muse/live-2026-11-25-probe/muse-draft.ansi",
     )
 
@@ -90,6 +92,28 @@ class DraftStash2217Test {
             assertEquals("$agent: box empty then draft back", draft.text, port.text)
             assertEquals("$agent: typed back exactly", listOf(draft.text), port.typed)
             assertTrue("$agent: cleared the box", port.keys.any { it == "backspace" || it == "ctrl+u" })
+        }
+    }
+
+    @Test fun stabilityStartsWithTheFirstReadAndResetsOnChangeOrReconnect() {
+        val watch = DraftStash.Observation()
+        val connection = Any()
+        assertEquals(0L, watch.observe("alpha", connection, 500_000L))
+        assertEquals(20_000L, watch.observe("alpha", connection, 520_000L))
+        assertEquals(0L, watch.observe("alpha\nbeta", connection, 520_001L))
+        assertEquals(0L, watch.observe("alpha\nbeta", Any(), 550_001L))
+        watch.observe(null, connection, 580_000L)
+        assertEquals(0L, watch.observe("alpha", connection, 610_000L))
+    }
+
+    @Test fun lineClearNeverTouchesMultipleRows() = runBlocking {
+        for (agent in listOf("omp", "copilot")) {
+            val draft = ComposerDraft("alpha\nbeta", true)
+            val port = FakePort(draft.text)
+            val result = DraftStash.stashAround(agent, draft, DraftStash.STABLE_MS, port) { error("sent") }
+            assertEquals(DraftStash.Outcome.Failed(null), result)
+            assertNull(port.saved)
+            assertTrue(port.keys.isEmpty())
         }
     }
 
@@ -224,10 +248,17 @@ class DraftStash2217Test {
     }
 
     @Test fun theRealCapturesReadAsADraftAndStashBackByteEqual() = runBlocking {
+        assertEquals(agents.toSet(), captures.keys)
         for ((agent, path) in captures) {
-            val frame = if (agent == "claude") claudeDraft() else screen(path)
+            val frame = when (agent) {
+                "claude" -> claudeDraft()
+                "freehand" -> screen(path).replace("Ask anything · / commands · @ files", "alpha beta gamma")
+                "junie" -> screen(path).replace("What can I do?", "alpha beta gamma")
+                else -> screen(path)
+            }
             val draft = checkNotNull(paneDraftOf(frame, agent)) { "$agent: the capture reads as a draft" }
             val text = draft.text
+            if (agent == "junie" || agent == "freehand") assertEquals(agent, "alpha beta gamma", text)
             assertTrue("$agent: bounded", draft.bounded)
             val port = FakePort(text)
             val outcome = DraftStash.stashAround(agent, draft, DraftStash.STABLE_MS, port) {}
