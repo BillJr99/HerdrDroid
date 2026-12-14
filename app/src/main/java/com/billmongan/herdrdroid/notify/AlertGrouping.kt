@@ -41,6 +41,11 @@ internal object AlertGrouping {
     fun offer(key: String, identity: String, now: Long): AlertDecision {
         val p = panes.getOrPut(key) { Pane() }
         p.waiting.add(identity)
+        // A repeat of the card still showing leaves everything alone, including the rate-limit
+        // clock: an answered card that comes back must be able to break through later.
+        if (identity == p.shownIdentity) {
+            return AlertDecision(false, p.waiting.size, duplicate = true)
+        }
         val within = p.shownAt?.let { now - it < RATE_LIMIT_MS } == true
         if (!within) p.brokeThrough = false
         val newIdentity = identity != p.shownIdentity
@@ -50,7 +55,7 @@ internal object AlertGrouping {
             p.shownAt = now
             p.shownIdentity = identity
         }
-        return AlertDecision(show, p.waiting.size, duplicate = !newIdentity)
+        return AlertDecision(show, p.waiting.size, duplicate = false)
     }
 
     /**
@@ -78,7 +83,17 @@ internal object AlertGrouping {
     /** One prompt was answered or dismissed, so it leaves the group. */
     @Synchronized
     fun answered(key: String, identity: String) {
-        panes[key]?.waiting?.remove(identity)
+        val p = panes[key] ?: return
+        p.waiting.remove(identity)
+        // The card is gone, so a prompt with this identity returning is a new decision, not a
+        // repeat of what is still showing (review M).
+        if (p.waiting.isEmpty()) {
+            p.shownIdentity = null
+            p.shownAt = null
+            p.brokeThrough = false
+        } else if (p.shownIdentity == identity) {
+            p.shownIdentity = p.waiting.lastOrNull()
+        }
     }
 
     /** The pane has nothing showing any more (status changed, probe, disconnect). */

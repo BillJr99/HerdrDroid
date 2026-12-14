@@ -408,6 +408,9 @@ object Notify {
             // A repeat of the prompt already showing leaves its actionable notification alone; a
             // rate-limited new prompt collapses into the grouped card.
             if (decision.duplicate) return
+            // A vault that locked after an actionable alert was posted must replace it: the
+            // duplicate return above would otherwise leave the question and buttons visible.
+            if (com.billmongan.herdrdroid.store.Vaults.locked()) postLockedCard(ctx, serverId, paneId)
             if (!decision.show) {
                 val grouped = NotificationCompat.Builder(ctx, ATTENTION)
                     .setSmallIcon(R.drawable.ic_notify)
@@ -428,16 +431,7 @@ object Notify {
         // Past the fingerprint window (1.3.1): the alert still comes, without the question or the
         // answer buttons; opening it asks for the fingerprint first.
         if (com.billmongan.herdrdroid.store.Vaults.locked()) {
-            val n = NotificationCompat.Builder(ctx, ATTENTION)
-                .setSmallIcon(R.drawable.ic_notify)
-                .setColor(Palette.Orange.toArgb())
-                .setContentTitle("$agent needs you · $serverLabel")
-                .setContentText(LOCKED_TEXT)
-                .setContentIntent(openIntent(ctx, serverId, paneId))
-                .setAutoCancel(true)
-                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .build()
-            runCatching { post(ctx, id(serverId, paneId), n) }
+            postLockedCard(ctx, serverId, paneId)
             return
         }
         val plan = alertPlan(card, agent, terminalReview, reply)
@@ -499,6 +493,24 @@ object Notify {
             }
         }
         runCatching { post(ctx, id(serverId, paneId), b.build()) }
+    }
+
+
+    /** The silent card that replaces an actionable alert when the vault locks (review H). */
+    private fun postLockedCard(ctx: Context, serverId: String, paneId: String) {
+        val n = NotificationCompat.Builder(ctx, ATTENTION)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setColor(Palette.Orange.toArgb())
+            .setContentTitle("HerdrDroid is locked")
+            .setContentText(LOCKED_TEXT)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(LOCKED_TEXT))
+            .setContentIntent(openIntent(ctx, serverId, paneId))
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .build()
+        runCatching { post(ctx, id(serverId, paneId), n) }
     }
 
     /** What an alert says instead of its text once the fingerprint window has passed (1.3.1). */

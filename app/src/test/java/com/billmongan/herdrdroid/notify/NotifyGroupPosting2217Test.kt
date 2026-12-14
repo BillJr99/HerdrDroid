@@ -80,10 +80,19 @@ class NotifyGroupPosting2217Test {
         Notify.needsYou(app, "srv", "Fixture", pane, "pi", "Continue?", choices)
         val identity = alertIdentity(Prompt("Continue?", choices))
         assertEquals(1, AlertGrouping.pending("srv|$pane"))
+        // The posted card really carries the question body and an answer action; answering from it
+        // removes the prompt and clears the notification.
+        val posted = mgr().activeNotifications.single { it.id == ("srv|$pane".hashCode()) }.notification
+        assertEquals("pi needs you · Fixture", posted.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals("Continue?", posted.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertTrue(posted.actions != null && posted.actions.isNotEmpty())
         val intent = Intent(app, ActionReceiver::class.java)
             .putExtra(Notify.EXTRA_SERVER, "srv").putExtra(Notify.EXTRA_PANE, pane).putExtra("identity", identity)
+            .putExtra("keys", "1").putExtra("question", "Continue?").putExtra("agent", "pi")
+            .putExtra("options", Notify.alertOptionsSig(choices))
         ActionReceiver().onReceive(app, intent)
         assertEquals(0, AlertGrouping.pending("srv|$pane"))
+        assertEquals(0, mgr().activeNotifications.count { it.id == ("srv|$pane".hashCode()) })
     }
 
     // Fix round 2 review findings (High): a vault that locks after an actionable alert is posted

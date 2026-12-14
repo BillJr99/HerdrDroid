@@ -8,12 +8,21 @@ import org.junit.Test
 /** 2.2.17: many alerts from one pane collapse into one group, at most one new alert per 30 s. */
 class NotifyGroup2217Test {
     @Test fun aBurstFromOnePaneCollapsesIntoOneGroup() {
-        val shown = (0 until 5).map { AlertGrouping.offer("burst|p", "q1", it * 1_000L) }
-        assertTrue(shown.first().show)
-        assertEquals(1, shown.first().pending)
-        assertFalse(shown.drop(1).any { it.show })
-        // A repeat of the prompt already showing is one pending prompt, not a new group member.
-        assertEquals(1, shown.last().pending)
+        // Five distinct prompts within the window: the first shows, one breaks through, the rest
+        // wait behind it, and the group finally holds all five.
+        val shown = (0 until 5).map { AlertGrouping.offer("burst|p", "q$it", it * 1_000L) }
+        assertTrue(shown[0].show)
+        assertFalse(shown[1].show)
+        assertTrue("the second new identity must break through once", shown[2].show)
+        assertFalse(shown[3].show)
+        assertFalse(shown[4].show)
+        assertEquals(5, shown.last().pending)
+    }
+
+    @Test fun repeatsOfTheShownIdentityDoNotGrowTheGroup() {
+        assertTrue(AlertGrouping.offer("dedup|p", "q1", 0).show)
+        assertFalse(AlertGrouping.offer("dedup|p", "q1", 1_000L).show)
+        assertEquals(1, AlertGrouping.pending("dedup|p"))
     }
 
     @Test fun answeringTheOnlyCopyLeavesNothing() {
