@@ -307,6 +307,9 @@ class AgentUpdates2215Test {
             assertNull("$h must ignore captured Vibe offer", AgentUpdates.offer(h, vibeCard))
             assertFalse("$h must not approve captured Codex choice", AgentUpdates.isApproval(h, codexCard, codexCard.choices[0]))
             assertFalse("$h must not approve captured Vibe choice", AgentUpdates.isApproval(h, vibeCard, vibeCard.choices[0]))
+            for ((owner, row) in syntheticNoticeRows) {
+                assertNull("$h must ignore synthetic $owner notice", AgentUpdates.notice(h, screenWith(row)))
+            }
             assertNull("$h must ignore generic update text", AgentUpdates.notice(h, screenWith("Update available: v9.9.9")))
         }
     }
