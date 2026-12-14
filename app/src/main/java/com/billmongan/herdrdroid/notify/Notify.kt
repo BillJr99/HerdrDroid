@@ -196,7 +196,12 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
         if (c == merged && reply) return@map AlertButton(TYPED_ANSWER_LABEL, choice = c, typed = true)
         // 2.2.2: the button reads the label as the card shows it (no marker, gutter or hint); its answer keeps c.label.
         val display = com.billmongan.herdrdroid.ui.QuestionText.label(if (c == merged) c.label else com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, c, prompt.copilotAsk), c.keys)
-        val title = if (c == escChoice && !c.label.contains("esc", ignoreCase = true)) "${com.billmongan.herdrdroid.ui.QuestionText.label(c.label, c.keys).take(18).trimEnd()} (Esc)" else
+        // First review Med (hd2217-notif-answers): the recommended button reads "Recommended: <label>".
+        // The marker comes off the display before the 24-char slice, so a long recommended label
+        // keeps its start and the marker never survives into the title as a sliced fragment.
+        val recommendedTitle = if (c == com.billmongan.herdrdroid.questions.recommendedChoice(prompt))
+            "Recommended: " + display.replace(Regex("""\s*\(Recommended\)\s*""", RegexOption.IGNORE_CASE), " ").trim().take(24 - "Recommended: ".length).trimEnd() else null
+        val title = recommendedTitle ?: if (c == escChoice && !c.label.contains("esc", ignoreCase = true)) "${com.billmongan.herdrdroid.ui.QuestionText.label(c.label, c.keys).take(18).trimEnd()} (Esc)" else
             display.take(24).trimEnd()
         AlertButton(title, choice = c)
     } + listOfNotNull(
@@ -211,9 +216,22 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
     if (prompt.choices.isEmpty()) return AlertPlan(listOfNotNull(esc) + answers, emptyList())
     if (answers.size + (if (esc != null) 1 else 0) <= MAX_ALERT_BUTTONS) return AlertPlan(answers + listOfNotNull(esc), emptyList())
     val escSlot = esc ?: answers.firstOrNull { escChoice != null && it.choice == escChoice }
-    val rest = answers.filter { it !== escSlot }
-    val shown = rest.take(MAX_ALERT_BUTTONS - (if (escSlot != null) 1 else 0))
-    return AlertPlan(shown + listOfNotNull(escSlot), rest.drop(shown.size).map { if (it.reply || it.typed) "Type your own answer" else com.billmongan.herdrdroid.ui.QuestionText.label(com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, it.choice!!, prompt.copilotAsk), it.choice.keys) })
+    // hd2217-notif-answers: Allow, Deny and the recommended option keep their own buttons
+    // even under overflow, ahead of plain fills; duplicates of a kept slot do not repeat.
+    val picks = com.billmongan.herdrdroid.questions.approvalChoices(prompt)
+    val recommended = com.billmongan.herdrdroid.questions.recommendedChoice(prompt)
+    // Only real choice buttons can be kept: the typed/reply row staying in its overflow place.
+    // Equality, not identity: a copied choices list must not lose the guaranteed slots.
+    fun keptButton(c: Choice?) = answers.firstOrNull { it.choice == c && !it.reply && !it.typed }
+    // The Esc-choice button is already the esc slot: keeping it too would post it twice.
+    val kept = listOfNotNull(keptButton(picks.allow), keptButton(picks.deny), keptButton(recommended))
+        .filter { it !== escSlot }.distinct()
+    val rest = answers.filter { it !== escSlot && it !in kept }
+    // All three guaranteed buttons outrank the Esc slot; otherwise Esc keeps its place.
+    val escShown = if (kept.size >= MAX_ALERT_BUTTONS) null else escSlot
+    val shown = (kept + rest).take(MAX_ALERT_BUTTONS - (if (escShown != null) 1 else 0))
+    val leftover = answers.filter { it !in shown && it !== escShown }
+    return AlertPlan(shown + listOfNotNull(escShown), leftover.map { if (it.reply || it.typed) "Type your own answer" else com.billmongan.herdrdroid.ui.QuestionText.label(com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, it.choice!!, prompt.copilotAsk), it.choice.keys) })
 }
 
 /**
