@@ -64,10 +64,11 @@ class ClaudeViewSwitch2217UiTest {
             state("servers", listOf(server))
             state("current", server)
             state("link", Link.CONNECTED)
+            vm.holdReconnectForTest()
             state("foreground", true)
             state("locked", false)
-            vm.screen = Screen.Agent("p1")
             state("panes", listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", terminalId = terminalId)))
+            vm.openPane("p1")
         }
 
         fun readFrame(): AppViewModel.TerminalFrame {
@@ -121,6 +122,9 @@ class ClaudeViewSwitch2217UiTest {
             }
         }
 
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult =
+            ExecResult(0, "", "")
+
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
         fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
@@ -141,13 +145,17 @@ class ClaudeViewSwitch2217UiTest {
             }
             rule.onNodeWithText("Input: general-purpose").assertIsDisplayed().performClick()
             rule.onNodeWithText("main").assertIsDisplayed().performClick()
-            rule.waitForIdle()
-            h.drainUntil { h.sentKeyCommands.isNotEmpty() || h.vm.error != null }
+            val deadline = System.currentTimeMillis() + 5_000L
+            while (System.currentTimeMillis() < deadline && h.sentKeyCommands.isEmpty() && h.vm.error == null) {
+                rule.mainClock.advanceTimeBy(50)
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
+                Thread.sleep(10)
+            }
             val liveAfter = h.vm.terminalFrame("p1")
             val promptAfter = liveAfter?.let { com.billmongan.herdrdroid.herdr.detectPrompt(it.text, blocked = false, it.live.agent, null)?.forCard() }
             val keysAfter = liveAfter?.let { com.billmongan.herdrdroid.herdr.claudeViewSwitchKeys(it.text, "main") }
             assertEquals(
-                "error=${h.vm.error} live=${liveAfter != null} prompt=$promptAfter keys=$keysAfter cmds=${h.observedCommands}",
+                "error=${h.vm.error} link=${h.vm.link} screen=${h.vm.screen} readProb=${h.vm.terminalReadProblem} live=${liveAfter != null} prompt=$promptAfter keys=$keysAfter cmds=${h.observedCommands}",
                 listOf("up", "up", "enter"),
                 h.sentKeyCommands.flatMap { it.split(" ") }.filter { it.isNotEmpty() },
             )
