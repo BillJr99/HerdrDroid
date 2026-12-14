@@ -2769,9 +2769,10 @@ internal fun offersUnboundTypedAnswer(p: com.billmongan.herdrdroid.herdr.Prompt)
  */
 internal fun keysLabel(nav: List<String>?, c: com.billmongan.herdrdroid.herdr.Choice): String {
     if (c.keys.startsWith("grok-privacy:")) return "types /privacy in Grok and picks it there"
-    if (nav == null) return if (c.pressEnter) "Send: ${c.keys} + Enter -> ${c.label}" else "Send: ${c.keys} -> ${c.label}"
+    val label = QuestionText.label(c.label, c.keys)
+    if (nav == null) return if (c.pressEnter) "Send: ${c.keys} + Enter -> $label" else "Send: ${c.keys} -> $label"
     val names = nav.map { when (it) { "up" -> "↑"; "down" -> "↓"; "left" -> "←"; "right" -> "→"; "enter" -> "Enter"; "esc" -> "Esc"; else -> it } }
-    return "Send: " + names.joinToString(" ") + " -> ${c.label}"
+    return "Send: " + names.joinToString(" ") + " -> $label"
 }
 
 /** The header pill; a tap opens what runs under the pane. */

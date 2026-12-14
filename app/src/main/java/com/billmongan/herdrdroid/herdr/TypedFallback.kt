@@ -35,6 +35,6 @@ object TypedFallback {
                 else -> it.replaceFirstChar { c -> c.uppercaseChar() }
             }
         }
-        return "Send: ${names.joinToString(", ")} -> ${choice.label}"
+        return "Send: ${names.joinToString(", ")} -> ${shownChoiceLabel(prompt.choices, choice, prompt.copilotAsk)}"
     }
 }

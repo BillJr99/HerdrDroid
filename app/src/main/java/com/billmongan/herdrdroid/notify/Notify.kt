@@ -222,7 +222,7 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
  * gets Esc only.
  */
 internal fun notificationOffersReply(prompt: com.billmongan.herdrdroid.herdr.Prompt?): Boolean =
-    prompt?.choices?.isEmpty() != false && prompt?.guardedShortcutApproval != true &&
+    prompt?.guardedShortcutApproval != true &&
         prompt?.claudeBackground != true && prompt?.openCodePermission != true && prompt?.museQuota != true && prompt?.hermesClarify != true
 
 /**
