@@ -120,10 +120,10 @@ internal fun AppViewModel.noteVoiceComposerDraftImpl(server: String, pane: Strin
     if (hasDraft) voiceComposerDrafts.add(server to pane) else voiceComposerDrafts.remove(server to pane)
 }
 
-internal fun AppViewModel.promptLaneClear(serverId: String, paneId: String): Boolean =
+internal fun AppViewModel.promptLaneClear(serverId: String, paneId: String, allowComposerDraft: Boolean = false): Boolean =
     (serverId to paneId) !in answeringCards &&
         queued.none { it.serverId == serverId && it.paneId == paneId } &&
-        (serverId to paneId) !in voiceComposerDrafts &&
+        (allowComposerDraft || (serverId to paneId) !in voiceComposerDrafts) &&
         // Pending sends belong to the foreground server; pane IDs alone are not global.
         pendingSends.none { it.isFor(serverId, paneId) && (it.waiting || it.awaitingLink) } &&
         prefills[prefillKey(serverId, paneId)].isNullOrBlank()
@@ -276,8 +276,9 @@ internal fun AppViewModel.readyBoardEndpointImpl(server: String): BoardEndpoint?
     }
 }
 
-internal fun AppViewModel.terminalLaneClear(server: String, pane: String): Boolean =
-    promptLaneClear(server, pane) && composerDrafts[draftKey(server, pane)].isNullOrEmpty() &&
+internal fun AppViewModel.terminalLaneClear(server: String, pane: String, expectedDraft: String = ""): Boolean =
+    promptLaneClear(server, pane, allowComposerDraft = expectedDraft.isNotEmpty()) &&
+        composerDrafts[draftKey(server, pane)].orEmpty() == expectedDraft &&
         draftsInFlight[draftKey(server, pane)].isNullOrEmpty()
 
 /** Revalidate when pulled or reconnected. Only a successful inventory can confirm absence. */
@@ -905,10 +906,8 @@ else relayPort(s.server.id)?.connectionIdentity != null
 private fun AppViewModel.noticeRecipients(): List<Session> =
     sessions().filter { !it.pane.isProbe && noticeReachable(it) }
 
-private fun AppViewModel.noticeQuota(s: Session): QuotaReading? {
-    val key = QuotaProfiles.key(s.pane.agent) ?: return null
-    return (if (s.current) quotas else serverQuotas[s.server.id].orEmpty())[key]
-}
+private fun AppViewModel.noticeQuota(s: Session): QuotaReading? =
+    quotaFor(s.server.id, s.pane, s.current)
 
 internal fun AppViewModel.agentFacingNameImpl(s: Session): String =
     "${com.billmongan.herdrdroid.ui.sessionName(s.pane)} on ${com.billmongan.herdrdroid.store.agentServerLabel(s.server, servers)}"
