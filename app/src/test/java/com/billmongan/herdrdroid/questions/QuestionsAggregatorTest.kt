@@ -353,4 +353,31 @@ class QuestionsAggregatorTest {
         assertTrue("next prompt after confirmed empty does not reuse initial generation", next.generation != initialGen)
         assertEquals("next prompt after confirmed empty starts a fresh wait", now, next.since)
     }
+
+    @Test fun restoreThenConfirmedEmptyThenDelayedPromptStartsFreshWait() {
+        val s = src("open", "p1")
+        val q1 = prompt("First?", "Yes", "No")
+        var gen = 0L
+        val agg1 = QuestionsAggregator({ now }, { ++gen }, emptyMap())
+        agg1.update(listOf(s))
+        agg1.applyRead(s, QuestionRead(q1, "t1"))
+        val initialGen = agg1.entry(s.key)!!.generation
+
+        // Hide Questions (snapshot), reopen on a fresh aggregator with the pane still listed and no dialog.
+        val saved = agg1.snapshotForRestore()
+        val agg2 = QuestionsAggregator({ now }, { ++gen }, saved)
+        now += 10_000
+        agg2.update(listOf(s))
+        agg2.applyRead(s, QuestionRead(null, null))
+        assertEquals(EntryState.UNREAD, agg2.entry(s.key)?.state)
+
+        // Pane stays listed for 75 s before Q2 appears: Q2 must start a fresh wait at its own read time.
+        now += 75_000
+        val q2 = prompt("Second?", "Allow", "Deny")
+        agg2.applyRead(s, QuestionRead(q2, "t2"))
+        val next = agg2.entry(s.key)!!
+        assertEquals(EntryState.READY, next.state)
+        assertTrue("delayed Q2 after restored empty gets a new generation", next.generation != initialGen)
+        assertEquals("delayed Q2 after restored empty starts a fresh wait at its read time", now, next.since)
+    }
 }
