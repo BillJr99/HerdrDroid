@@ -422,6 +422,12 @@ captures/hd2215-cards/vibe/trust-134x47	CARD	Trust this folder?	Trust folder | D
 captures/hd2215-cards/vibe/trust-44x22	CARD	Trust this folder?	Trust folder | Don't trust	
 captures/hd2215-cards/vibe/trust-after-esc	CARD	Trust this folder?	Trust folder | Don't trust	
 captures/hd2216/claude/passage2-single-question-capture-1207	CARD	CIE100 handout, Passage 2: its last sentence matches the pub	Keep it, marked unverified | Cut it | Type something else	
+captures/hd2217-draft/freehand-ansi	NONE			not a live question: an empty composer with its placeholder, pinned in DraftFalseAlarm2217Test
+captures/hd2217-draft/freehand-visible	NONE			not a live question: an empty composer with its placeholder, pinned in DraftFalseAlarm2217Test
+captures/hd2217-draft/omp-ansi	NONE			not a live question: an empty composer with its status hint, pinned in DraftFalseAlarm2217Test
+captures/hd2217-draft/omp-visible	NONE			not a live question: an empty composer with its status hint, pinned in DraftFalseAlarm2217Test
+captures/hd2217-draft/pi-ansi	NONE			not a live question: an empty working composer, pinned in DraftFalseAlarm2217Test
+captures/hd2217-draft/pi-visible	NONE			not a live question: an empty working composer, pinned in DraftFalseAlarm2217Test
 captures/hd2217-freehand/fixture-idle	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-freehand/fixture-idle-placeholder-1210	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-freehand/fixture-trust	CARD	Either way, commands run with your permissions: Freehand has	Yes, I trust this folder · its AGENTS.md and project skills are loaded | No · its AGENTS.md and project skills are left out	
