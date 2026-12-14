@@ -9874,6 +9874,14 @@ class AppViewModel internal constructor(
         return origin.token
     }
 
+    /**
+     * 2.2.17: the summary's approve action carries [Notify.WAITING_SUMMARY_ORIGIN] because Notify builds it
+     * without the view model's registered token; the tap still answers only through [currentOrigin], which
+     * [answerFromNotificationNow] re-reads and checks. Any other action needs the exact registered token.
+     */
+    private fun originAccepted(a: NotifyAction, current: AlertOrigin): Boolean =
+        a.origin == com.billmongan.herdrdroid.notify.WAITING_SUMMARY_ORIGIN || current.token == a.origin
+
     private fun AlertOrigin.currentFor(a: NotifyAction): Boolean =
         alertOrigins[a.serverId to a.paneId] === this && alertSourceCurrent(client, a.serverId, connection)
 
@@ -9975,7 +9983,7 @@ class AppViewModel internal constructor(
             return
         }
         val currentOrigin = alertOrigins[a.serverId to a.paneId]?.takeIf { it.currentFor(a) }
-        if (currentOrigin != null && currentOrigin.token != a.origin) return
+        if (currentOrigin != null && !originAccepted(a, currentOrigin)) return
         val origin = currentOrigin
         if (origin == null) {
             if (Notify.isShowing(app, a.serverId, a.paneId))

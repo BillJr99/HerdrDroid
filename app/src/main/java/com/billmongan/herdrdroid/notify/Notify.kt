@@ -156,6 +156,9 @@ internal const val ALERT_COMMAND_LINES = 8
 /** How many action buttons Android shows on a notification. */
 internal const val MAX_ALERT_BUTTONS = 3
 
+/** 2.2.17: the summary notification's approve action; the view model maps it to the pane's registered origin. */
+internal const val WAITING_SUMMARY_ORIGIN = "waiting-summary"
+
 /** One button of a "needs you" alert (2.1.2): an option, Esc, or Reply. */
 internal data class AlertButton(val title: String, val choice: Choice? = null, val esc: Boolean = false, val reply: Boolean = false,
     /** 2.1.4: the merged "Type your answer" button, a reply typed through [choice]'s row. */
@@ -680,25 +683,22 @@ object Notify {
             val allow = approvalChoices(prompt).allow ?: return@mapNotNull null
             if (riskOf(prompt) != com.billmongan.herdrdroid.questions.Risk.LOW) return@mapNotNull null
             if (com.billmongan.herdrdroid.herdr.approvesFromNowOn(allow)) return@mapNotNull null
-            val high = false
             val pane = e.source.pane
             val agent = pane.agentName ?: "agent"
             val i = Intent(ctx, ActionReceiver::class.java)
-                .forButton(e.source.serverId, pane.id, 10, alertIdentity(prompt), "waiting-summary")
+                .forButton(e.source.serverId, pane.id, 10, alertIdentity(prompt), WAITING_SUMMARY_ORIGIN)
                 .putExtra(EXTRA_SERVER, e.source.serverId).putExtra(EXTRA_PANE, pane.id)
                 .putExtra("keys", allow.keys).putExtra("enter", allow.pressEnter)
                 .putExtra("question", prompt.question).putExtra("label", allow.label)
                 .putExtra("agent", pane.agent)
                 .putExtra("options", alertOptionsSig(prompt.choices))
                 .putExtra("identity", alertIdentity(prompt))
-                .putExtra("origin", "waiting-summary")
+                .putExtra("origin", WAITING_SUMMARY_ORIGIN)
             val pi = PendingIntent.getBroadcast(
                 ctx, code(e.source.serverId, pane.id, 10), i,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            NotificationCompat.Action.Builder(0, "Approve $agent", pi)
-                .setAuthenticationRequired(high)
-                .build()
+            NotificationCompat.Action.Builder(0, "Approve $agent", pi).build()
         }
         val privateText = if (locked) LOCKED_TEXT else entries.joinToString("\n") { e ->
             val pane = e.source.pane
