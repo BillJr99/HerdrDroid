@@ -449,7 +449,7 @@ class QuestionsViewVm228Test {
         val e = readEntry()
         vm.changeTimedDefaultEnabled(true)
         vm.changeTimedDefaultMinutes(1)
-        assertNull("policy proposer stays null when plugin is absent", vm.policyProposerFor(e.source.serverId))
+        assertNotNull("policy proposer is wired for the connected server", vm.policyProposerFor(e.source.serverId))
         assertNotNull("timed default countdown stays active alongside policy proposer wiring", vm.timedDefaultRemainingMs(e))
     }
 
