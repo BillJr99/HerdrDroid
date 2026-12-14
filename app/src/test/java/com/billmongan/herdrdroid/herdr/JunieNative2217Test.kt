@@ -43,6 +43,7 @@ class JunieNative2217Test {
     private val tool = res("fixture-working-tool.txt")
     private val result = res("fixture-task-result.txt")
     private val permission = res("fixture-permission.txt")
+    private val sessionPermission = res("fixture-permission-session.txt")
 
     private fun statusOf(status: String) = when (status) {
         "blocked" -> Status.NEEDS_YOU
@@ -159,6 +160,17 @@ class JunieNative2217Test {
         assertEquals(Status.NEEDS_YOU, markScreenNeedsYou(listOf(working), mapOf(working.id to permission)).single().status)
         val idlePane = pane("idle")
         assertEquals(Status.NEEDS_YOU, markScreenNeedsYou(listOf(idlePane), mapOf(idlePane.id to permission)).single().status)
+    }
+
+    @Test fun allowForSessionPermissionBecomesQuestionCard() {
+        val prompt = detectPrompt(sessionPermission, blocked = true, agent = "junie")
+        assertNotNull(prompt)
+        assertEquals("Allow running this command?", prompt!!.question)
+        assertEquals(listOf("Allow once", "Allow for session", "Deny", "Or reject with a reason"), prompt.choices.map { it.label })
+        assertEquals(listOf("1", "2", "3", "4"), prompt.choices.map { it.keys })
+        assertEquals("1", prompt.selected)
+        val working = pane("working")
+        assertEquals(Status.NEEDS_YOU, markScreenNeedsYou(listOf(working), mapOf(working.id to sessionPermission)).single().status)
     }
 
     @Test fun keysAndCommands() {
