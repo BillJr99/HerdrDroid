@@ -34,7 +34,7 @@ of the report). Exit 0 clean, 1 findings, 2 usage or config error.
 | `em-dash` | The U+2014 character. |
 | `readme-path` | Relative links and backticked paths in `README*.md` and `docs/*.md` that are not in the tree (fenced code is skipped). |
 | `size-budget` | Files over their budget: `size_budget_kb` (default 500), or the first matching `size_budgets` entry (0 means no budget). |
-| `test-idle-rule` | Like `ComposeRuleGuardTest`, this check scans Kotlin files under `app/src/test/java` and `app/src/sharedTest/java`. Robolectric tests need `IdleMainLooperRule()` or `idleMainLooperRule()` with no arguments. Compose tests must put `@get:Rule(order = OUTERMOST_RULE)` on the idle rule. |
+| `test-idle-rule` | Like `ComposeRuleGuardTest`, this check scans Kotlin files under `app/src/test/java` and `app/src/sharedTest/java`. Robolectric tests need `IdleMainLooperRule()` or `idleMainLooperRule()` with no arguments. Compose tests must put `@get:Rule(order = OUTERMOST_RULE)` on the idle rule. Full scans require at least 40 Robolectric and 15 Compose test classes. Staged and range scans check individual files only. |
 
 Matched values print masked (two characters, stars, length). Env-style files (a dot, then `env`, except
 the `.example` one) are never read. Binary files and files over 2 MB are not text-scanned; the size budget
