@@ -1104,7 +1104,9 @@ Robolectric downloads its `android-all` jars from Maven Central at test time, an
 
     bash scripts/prefetch-robolectric.sh
 
-`scripts/check-robolectric-prefetch.sh`, run in the `repo-checks` job of both workflows, fails when a workflow drops the prefetch call, keys the cache without the version, saves without `if: always()`, or has two cache steps for the same path.
+`scripts/check-robolectric-prefetch.sh`, run in the `repo-checks` job of both workflows, fails when a workflow drops the prefetch call, keys the cache without the `steps.robolectric.outputs.version` expression, saves without `if: always()`, or has two cache steps for the same path.
+
+A prefetch that cannot download a jar (Maven Central unreachable, a truncated jar, a checksum mismatch) is a warning, not a failed run: the tests still run, and the Gradle retry and the restored cache still apply. Only a Robolectric version this script does not know how to map is a hard error.
 
 When you change the Robolectric version in `app/build.gradle.kts`, the cache key changes with it (the workflows read the version into `steps.robolectric.outputs.version`). Update the preinstrumented-jar suffix in `scripts/prefetch-robolectric.sh` (`4.13` downloads `-i6` jars) to the new version's `PREINSTRUMENTED_VERSION`, or the prefetch looks for the wrong artifact.
 

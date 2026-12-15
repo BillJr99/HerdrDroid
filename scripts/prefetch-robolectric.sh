@@ -8,6 +8,10 @@
 # lane-gate.yml before the Tests step, and the workflows cache the result keyed by the
 # Robolectric version (saved even when the tests fail).
 #
+# A jar that will not download is a warning, not a failed run: the tests still run, and the
+# Gradle retry plus the restored cache still apply. Only a version this script cannot map,
+# or a missing Robolectric version, is a hard error.
+#
 # Usage: bash scripts/prefetch-robolectric.sh
 #   M2_REPOSITORY  local Maven repository (default ~/.m2/repository)
 #   ROBOLECTRIC_REPO_URL  Maven base URL (default https://repo.maven.apache.org/maven2)
@@ -29,12 +33,15 @@ fi
 case "$ROBO_VERSION" in
   4.13*) SUFFIX="i6" ;;
   4.14*) SUFFIX="i7" ;;
-  *) SUFFIX="i6" ;;
+  *)
+    echo "prefetch-robolectric: unknown Robolectric version $ROBO_VERSION; add its PREINSTRUMENTED_VERSION suffix" >&2
+    exit 1
+    ;;
 esac
 
 # The SDK levels the tests use, from @Config(sdk = [N]) in the unit and shared tests.
 SDKS=$(grep -rhoE '@Config\(sdk = \[[0-9]+' app/src/test app/src/sharedTest 2>/dev/null \
-  | grep -oE '[0-9]+' | sort -un)
+  | grep -oE '[0-9]+' | sort -un || true)
 if [ -z "$SDKS" ]; then
   echo "prefetch-robolectric: no @Config(sdk = [N]) found; defaulting to 34" >&2
   SDKS=34
@@ -72,7 +79,7 @@ fi
 
 fetch() { # fetch URL DEST
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL --retry 2 --connect-timeout 20 -o "$2" "$1"
+    curl -fsSL --connect-timeout 20 -o "$2" "$1"
   elif command -v wget >/dev/null 2>&1; then
     wget -q -O "$2" "$1"
   else
@@ -81,71 +88,116 @@ fetch() { # fetch URL DEST
   fi
 }
 
-META_URL="$BASE_URL/org/robolectric/android-all-instrumented/maven-metadata.xml"
-if command -v curl >/dev/null 2>&1; then
-  META=$(curl -fsSL --retry 2 --connect-timeout 20 "$META_URL")
-elif command -v wget >/dev/null 2>&1; then
-  META=$(wget -q -O - "$META_URL")
-else
-  echo "prefetch-robolectric: neither curl nor wget is available" >&2
-  exit 1
-fi
+# fetch URL DEST with the same 5 attempts and growing sleep as the jars; DEST is removed on
+# every failed attempt so a partial file is never left behind.
+fetch_retry() { # URL DEST
+  local url=$1 dest=$2 attempt
+  for attempt in 1 2 3 4 5; do
+    if fetch "$url" "$dest"; then return 0; fi
+    rm -f "$dest"
+    [ "$attempt" -lt 5 ] && sleep $((attempt * 5))
+  done
+  return 1
+}
+
+# The sha512 of FILE, or empty when no tool can read it.
+sha512_of() { # FILE
+  if command -v sha512sum >/dev/null 2>&1; then sha512sum "$1" 2>/dev/null | cut -d' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 512 "$1" 2>/dev/null | cut -d' ' -f1
+  else echo ""; fi
+}
+
+# True when FILE's sha512 matches the published SHA_FILE (a bare hex digest). A truncated or
+# corrupted jar fails here, so it is never left where the tests will find it.
+digest_ok() { # FILE SHA_FILE
+  local file=$1 sha=$2 expected actual
+  [ -f "$file" ] || return 1
+  [ -s "$sha" ] || return 1
+  expected=$(tr -d '\r\n' < "$sha" | awk '{print $1}')
+  [ -n "$expected" ] || return 1
+  actual=$(sha512_of "$file" || true)
+  [ -n "$actual" ] && [ "$expected" = "$actual" ]
+}
 
 failed=0
+warn() { echo "::warning::prefetch-robolectric: $*" >&2; failed=1; }
+
+META_URL="$BASE_URL/org/robolectric/android-all-instrumented/maven-metadata.xml"
+META_TMP=$(mktemp)
+if ! fetch_retry "$META_URL" "$META_TMP"; then
+  rm -f "$META_TMP"
+  warn "cannot read $META_URL; the tests will download the jars themselves"
+  exit 0
+fi
+META=$(cat "$META_TMP")
+rm -f "$META_TMP"
+
 for sdk in $SDKS; do
   prefix=$(android_version "$sdk")
   if [ -z "$prefix" ]; then
-    echo "prefetch-robolectric: no android-all mapping for SDK $sdk" >&2
-    failed=1
+    warn "no android-all mapping for SDK $sdk"
     continue
   fi
   version=$(printf '%s\n' "$META" | grep -oE '<version>[^<]+</version>' \
     | sed -E 's/<\/?version>//g' \
     | grep -E "^${prefix}-robolectric-.*-${SUFFIX}$" \
-    | sort -V | tail -1)
+    | sort -V | tail -1 || true)
   if [ -z "$version" ]; then
-    echo "prefetch-robolectric: no android-all-instrumented $prefix-*-$SUFFIX for SDK $sdk" >&2
-    failed=1
+    warn "no android-all-instrumented $prefix-*-$SUFFIX for SDK $sdk"
     continue
   fi
 
   dir="$M2/org/robolectric/android-all-instrumented/$version"
   jar="$dir/android-all-instrumented-$version.jar"
-  if [ -f "$jar" ]; then
-    echo "prefetch-robolectric: $version already present"
+  sha="$dir/android-all-instrumented-$version.jar.sha512"
+  mkdir -p "$dir"
+  base="$BASE_URL/org/robolectric/android-all-instrumented/$version/android-all-instrumented-$version"
+
+  if ! fetch_retry "$base.jar.sha512" "$sha.tmp"; then
+    rm -f "$sha.tmp"
+    warn "cannot fetch the checksum for $version"
     continue
   fi
-  mkdir -p "$dir"
+  mv "$sha.tmp" "$sha"
 
-  ok=0
-  for attempt in 1 2 3 4 5; do
-    rm -f "$jar.tmp" "$jar.sha512.tmp" \
-      "$dir/android-all-instrumented-$version.pom.tmp" \
-      "$dir/android-all-instrumented-$version.pom.sha512.tmp"
-    base="$BASE_URL/org/robolectric/android-all-instrumented/$version/android-all-instrumented-$version"
-    if fetch "$base.jar" "$jar.tmp" \
-       && fetch "$base.jar.sha512" "$jar.sha512.tmp" \
-       && fetch "$base.pom" "$dir/android-all-instrumented-$version.pom.tmp" \
-       && fetch "$base.pom.sha512" "$dir/android-all-instrumented-$version.pom.sha512.tmp"; then
-      mv "$jar.tmp" "$jar"
-      mv "$jar.sha512.tmp" "$jar.sha512"
-      mv "$dir/android-all-instrumented-$version.pom.tmp" "$dir/android-all-instrumented-$version.pom"
-      mv "$dir/android-all-instrumented-$version.pom.sha512.tmp" "$dir/android-all-instrumented-$version.pom.sha512"
-      echo "prefetch-robolectric: fetched $version"
-      ok=1
-      break
+  if [ -f "$jar" ] && digest_ok "$jar" "$sha"; then
+    echo "prefetch-robolectric: $version already present"
+  else
+    rm -f "$jar"
+    ok=0
+    for attempt in 1 2 3 4 5; do
+      if fetch_retry "$base.jar" "$jar.tmp" && digest_ok "$jar.tmp" "$sha"; then
+        mv "$jar.tmp" "$jar"
+        ok=1
+        break
+      fi
+      echo "prefetch-robolectric: checksum mismatch for $version (attempt $attempt)" >&2
+      rm -f "$jar.tmp"
+    done
+    if [ "$ok" -ne 1 ]; then
+      warn "giving up on $version after 5 attempts"
+      rm -f "$jar"
+      continue
     fi
-    rm -f "$jar.tmp" "$jar.sha512.tmp" \
-      "$dir/android-all-instrumented-$version.pom.tmp" \
-      "$dir/android-all-instrumented-$version.pom.sha512.tmp"
-    if [ "$attempt" -lt 5 ]; then
-      sleep $((attempt * 5))
-    fi
-  done
-  if [ "$ok" -ne 1 ]; then
-    echo "prefetch-robolectric: giving up on $version after 5 attempts" >&2
-    failed=1
+    echo "prefetch-robolectric: fetched $version"
+  fi
+
+  # The pom (and its checksum) so the local repository is complete.
+  if fetch_retry "$base.pom" "$dir/android-all-instrumented-$version.pom.tmp"; then
+    mv "$dir/android-all-instrumented-$version.pom.tmp" "$dir/android-all-instrumented-$version.pom"
+  else
+    rm -f "$dir/android-all-instrumented-$version.pom.tmp"
+    warn "cannot fetch the pom for $version"
+  fi
+  if fetch_retry "$base.pom.sha512" "$dir/android-all-instrumented-$version.pom.sha512.tmp"; then
+    mv "$dir/android-all-instrumented-$version.pom.sha512.tmp" "$dir/android-all-instrumented-$version.pom.sha512"
+  else
+    rm -f "$dir/android-all-instrumented-$version.pom.sha512.tmp"
+    warn "cannot fetch the pom checksum for $version"
   fi
 done
 
-exit "$failed"
+if [ "$failed" -ne 0 ]; then
+  echo "::warning::prefetch-robolectric: some jars were not prefetched; the tests will download them" >&2
+fi
+exit 0

@@ -40,7 +40,7 @@ check_workflow() {
     problems=$((problems + 1))
   else
     while IFS= read -r line; do
-      if ! printf '%s\n' "$line" | grep -qE 'outputs\.version|robolectric-version|[0-9]+\.[0-9]+'; then
+      if ! printf '%s\n' "$line" | grep -qE 'steps\.robolectric\.outputs\.version'; then
         echo "$wf: Robolectric cache key does not contain the version: $line"
         problems=$((problems + 1))
       fi
