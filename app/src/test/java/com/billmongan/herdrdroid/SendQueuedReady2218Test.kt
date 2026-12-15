@@ -80,6 +80,22 @@ class SendQueuedReady2218Test {
         assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("input box has text"))
     }
 
+    @Test fun replacingAQueuedMessageOrEndingTheTurnStopsTheNextPaste() {
+        for (changed in listOf(twoMessages.replace(secondRow, "replacement"),
+                               twoMessages.replace("esc to interrupt", "idle"))) {
+            fixture(twoMessages) {
+                status(Status.WORKING)
+                readSelectedPane()
+                readTerminal()
+                afterSend = changed
+                vm.sendClaudeQueuedByTyping("p1")
+                drainUntil { vm.notice != null }
+                assertEquals(listOf("text:❯ $queuedRow", "enter"), sent)
+                assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("queue or running turn changed"))
+            }
+        }
+    }
+
     @Test fun readyWithoutAQueueSendsNothing() = fixture(javaClass.getResource("/captures/claude-2214-composer/ordinary-after-cancel.txt")!!.readText().trimEnd()) {
         status(Status.WORKING)
         readSelectedPane()
