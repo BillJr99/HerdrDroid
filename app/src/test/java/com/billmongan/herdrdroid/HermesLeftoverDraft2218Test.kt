@@ -1,0 +1,198 @@
+package com.billmongan.herdrdroid
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.LostEnter
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.composerDraftOf
+import com.billmongan.herdrdroid.herdr.inputLineOf
+import com.billmongan.herdrdroid.herdr.paneBoxEmpty
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * 2.2.18 (card hd2218-hermes-leftover-draft, Bill 2026-12-15: "Hermes left a draft in pane after
+ * sending a message"): after a confirmed send the composer must end empty. The fixture is the
+ * observed end state: send-text then Enter while Hermes was still finishing a turn, and the full
+ * sent text still sitting in the composer once Hermes looks idle.
+ */
+@RunWith(AndroidJUnit4::class)
+class HermesLeftoverDraft2218Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+
+    private val sentText = "Please check the board status and then continue the card"
+
+    private fun leftover() = javaClass.getResource("/screens/hermes/leftover-draft-2218/screen.txt")!!
+        .readText().lines().filterNot { it.startsWith("#") }.joinToString("\n")
+
+    private fun emptyBox() = leftover().lines().joinToString("\n") {
+        if (it.trimStart().startsWith("❯ ")) "❯ Type / to browse commands, or Ctrl+P for the palette" else it
+    }
+
+    private fun leftoverWith(text: String) = leftover().lines().joinToString("\n") {
+        if (it.trimStart().startsWith("❯ ")) "❯ $text" else it
+    }
+
+    @Test fun leftoverScreenReadsAsTheSentTextWhenHermesLooksIdle() {
+        assertEquals(
+            LostEnter.Verdict.SUBMIT,
+            LostEnter.verdict(sentText, leftover(), "hermes", Status.IDLE),
+        )
+    }
+
+    @Test fun hermesEmptyComposerReadsEmpty() {
+        val s = emptyBox()
+        assertEquals("", inputLineOf(s, "hermes"))
+        assertEquals(null, composerDraftOf(s, "hermes"))
+        assertTrue(paneBoxEmpty(s, "hermes", display = true))
+    }
+
+    @Test fun busyHermesLeftoverWaits() {
+        assertEquals(
+            LostEnter.Verdict.WAIT,
+            LostEnter.verdict(sentText, leftover(), "hermes", Status.WORKING),
+        )
+    }
+
+    private fun hermesFixture(initial: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture("hermes", initial)
+        try {
+            f.test()
+        } finally {
+            f.vm.clearForTest()
+        }
+    }
+
+    @Test fun hermesLeftoverAfterConfirmedSendIsCleared() = hermesFixture(emptyBox()) {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        var box = sentText
+        afterKeys = { keys ->
+            if (keys == "enter") leftoverWith(box)
+            else if ("backspace" in keys) {
+                box = box.dropLast(keys.split(' ').count { it == "backspace" })
+                if (box.isBlank()) emptyBox() else leftoverWith(box)
+            } else null
+        }
+        vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
+        drainWithTime { sent.isNotEmpty() }
+        // Confirmed send; Hermes kept the whole text in the composer and now looks idle.
+        frame = leftoverWith(sentText)
+        drainWithTime { sent.any { it.contains("backspace") } && !vm.lostEnterWatching("p1") }
+        assertEquals("one recovery Enter, then a clear", 1, sent.count { it == "enter" })
+        assertTrue(vm.recoveryNoteFor("p1")?.contains("cleared") == true)
+        assertEquals(null, vm.sendNoticeFor("p1"))
+    }
+
+    private val rule = "─".repeat(72)
+    private val ompHint = "╰─" + " ".repeat(40) + "shift+tab to change thinking effort"
+
+    /** The box of each non-Hermes kind on the shared send path, empty or holding [text]; same fixture shape as the Hermes one. */
+    private fun boxFrame(agent: String, text: String?): String = when (agent) {
+        "omp" -> "Verifier fixed. No publication or policy changes.\n π > ⬢ sample-model > 📁 demo ▶──────────────────\n" +
+            (if (text == null) ompHint else "╰─ $text")
+        "copilot" -> "Verifier fixed. No publication or policy changes.\n ~/demo\n$rule\n❯ ${text ?: ""}\n$rule\n⇠ open sidebar · Interactive · Manual Approval"
+        // Claude draws no Hermes placeholder: its empty box is a bare prompt glyph. Used only by the leftover case below.
+        "claude" -> leftover().lines().joinToString("\n") { if (it.trimStart().startsWith("❯ ")) "❯ ${text ?: ""}" else it }
+        else -> error("no leftover fixture for $agent")
+    }
+
+    /** A confirmed send that leaves the whole text in an idle agent's box ends with one clear, one Enter, and no second send. */
+    private fun leftoverAfterSendIsCleared(agent: String, expectedWrite: String) {
+        val f = SuccessiveCardAnswerTest.Fixture(agent, boxFrame(agent, null))
+        try {
+            with(f) {
+                acceptAgentPrompt = true
+                status(Status.IDLE)
+                readSelectedPane()
+                // Hard-coded per agent kind (not read from the code under test): the key write each kind must send.
+                val clearKey = if (expectedWrite == "backspace") "backspace" else "ctrl+u"
+                var box = sentText
+                afterKeys = { keys ->
+                    if (keys == "enter") boxFrame(agent, box)
+                    else if (clearKey in keys) {
+                        box = if (clearKey == "backspace") box.dropLast(keys.split(' ').count { it == "backspace" }) else ""
+                        boxFrame(agent, box.ifBlank { null })
+                    } else null
+                }
+                vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
+                drainWithTime { sent.isNotEmpty() }
+                frame = boxFrame(agent, sentText)
+                drainWithTime { sent.any { clearKey in it } && !vm.lostEnterWatching("p1") }
+                assertEquals("$agent: one recovery Enter, then a clear", 1, sent.count { it == "enter" })
+                assertTrue("$agent: cleared note", vm.recoveryNoteFor("p1")?.contains("cleared") == true)
+                assertEquals(null, vm.sendNoticeFor("p1"))
+                // Each kind presses its own clear key and never the other kind's.
+                if (clearKey == "ctrl+u") {
+                    // One port call: a single write holding both keys, never two separate writes.
+                    assertEquals("$agent: $expectedWrite in one write", 1, sent.count { it == expectedWrite })
+                    assertTrue("$agent: no split key writes", sent.none { it == "ctrl+e" || it == "ctrl+u" })
+                    assertTrue("$agent: no backspace", sent.none { "backspace" in it })
+                } else {
+                    assertTrue("$agent: backspace clear", sent.any { "backspace" in it })
+                    assertTrue("$agent: no ctrl+u", sent.none { "ctrl+u" in it })
+                }
+            }
+        } finally {
+            f.vm.clearForTest()
+        }
+    }
+
+    // DRAFT_CLEARABLE (Backspace) kind other than Hermes.
+    @Test fun claudeLeftoverAfterConfirmedSendIsCleared() = leftoverAfterSendIsCleared("claude", "backspace")
+
+    // Ctrl+E Ctrl+U kinds.
+    @Test fun ompLeftoverAfterConfirmedSendIsCleared() = leftoverAfterSendIsCleared("omp", "ctrl+e ctrl+u")
+    @Test fun copilotLeftoverAfterConfirmedSendIsCleared() = leftoverAfterSendIsCleared("copilot", "ctrl+e ctrl+u")
+
+    @Test fun hermesBusySendIsRecorded() = hermesFixture(emptyBox()) {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
+        drainWithTime { sent.isNotEmpty() }
+        assertTrue(sent.any { it.startsWith("prompt:") })
+    }
+
+    @Test fun hermesIdleWatchPressesEnterOnce() = hermesFixture(emptyBox()) {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
+        drainWithTime { sent.isNotEmpty() }
+        // Hermes kept the whole text although the send was confirmed.
+        frame = leftoverWith(sentText)
+        drainWithTime { sent.any { it == "enter" } }
+        assertEquals(1, sent.count { it == "enter" })
+    }
+
+    @Test fun hermesBusyWatchEnds() = hermesFixture(emptyBox()) {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
+        drainWithTime { sent.isNotEmpty() }
+        // Hermes is still finishing its turn with the whole text in the box.
+        frame = leftoverWith(sentText)
+        status(Status.WORKING)
+        drainWithTime { !vm.lostEnterWatching("p1") }
+        assertTrue(vm.sendNoticeFor("p1") != null)
+    }
+
+    @Test fun hermesBusyLeftoverIsReportedNotCleared() = hermesFixture(emptyBox()) {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
+        drainWithTime { sent.isNotEmpty() }
+        // Hermes stays busy the whole watch: nothing is pressed or cleared, Bill is told why.
+        frame = leftoverWith(sentText)
+        status(Status.WORKING)
+        drainWithTime { !vm.lostEnterWatching("p1") }
+        assertTrue("no keys into a working agent", sent.none { it == "enter" || it.contains("backspace") })
+        assertTrue(vm.sendNoticeFor("p1")?.contains("still not settled") == true)
+    }
+}

@@ -118,6 +118,23 @@ internal object LostEnter {
 
     fun exhausted(agentName: String, why: String) =
         "Your message is still in $agentName's input box ($why). Send draft sends it."
+
+    fun cleared(agentName: String) =
+        "Recovered: your message to $agentName stayed in the input box, so HerdrDroid cleared it."
+
+    fun partiallyCleared(agentName: String) =
+        "Recovered: your message to $agentName stayed in the input box; HerdrDroid cleared what it could. Clear the rest in Terminal."
+
+    /**
+     * The box still holds the sent text or its leading remainder (Backspace deletes from the
+     * end): a guarded clear may take it. Anything else in the box is not this send's leftover.
+     */
+    fun leftoverOf(sent: String, box: String?): Boolean {
+        if (box.isNullOrBlank()) return false
+        val a = squash(sent)
+        val b = squash(box)
+        return b.isNotEmpty() && (a == b || a.startsWith(b))
+    }
 }
 
 /**
