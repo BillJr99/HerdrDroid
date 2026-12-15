@@ -1,0 +1,43 @@
+{
+  "agent": "omp",
+  "kind": "idle",
+  "card": "none",
+  "blocked": false,
+  "draft_null": true,
+  "status": "idle",
+  "scrollback_phantom": false,
+  "context_pct": 8.0,
+  "actions": [
+    {
+      "do": "key",
+      "key": "esc",
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "key",
+      "key": "enter",
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "send",
+      "text": "hello there",
+      "keys": [
+        "hello there",
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "send-now",
+      "ui": {
+        "send_now_route": "WAIT_FOR_IDLE"
+      }
+    }
+  ]
+}

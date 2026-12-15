@@ -1,29 +1,25 @@
 {
   "agent": "pi",
   "kind": "approval",
-  "blocked": true,
   "card": "card",
+  "blocked": true,
   "options": [
     "Yes",
     "No"
   ],
   "question_contains": "Run this shell command?",
+  "status": "idle",
+  "scrollback_phantom": false,
   "actions": [
     {
-      "do": "ask-single",
-      "ui": {
-        "card": "card"
-      }
-    },
-    {
-      "do": "allow",
+      "do": "answer",
       "option": "Yes",
       "keys": [
         "enter"
       ]
     },
     {
-      "do": "deny",
+      "do": "answer",
       "option": "No",
       "keys": [
         "down",
@@ -31,29 +27,13 @@
       ]
     },
     {
-      "do": "keys-down",
-      "key": "down"
-    },
-    {
-      "do": "keys-esc",
+      "do": "key",
       "key": "esc"
     },
     {
-      "do": "queue",
+      "do": "send",
       "text": "go ahead anyway",
       "keys": []
-    },
-    {
-      "do": "notif",
-      "ui": {
-        "card": "card"
-      }
-    },
-    {
-      "do": "status-idle",
-      "ui": {
-        "status": "idle"
-      }
     }
   ]
 }

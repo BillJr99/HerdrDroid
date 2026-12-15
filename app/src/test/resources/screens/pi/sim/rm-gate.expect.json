@@ -1,29 +1,25 @@
 {
   "agent": "pi",
   "kind": "approval",
-  "blocked": true,
   "card": "card",
+  "blocked": true,
   "options": [
     "Yes",
     "No"
   ],
   "question_contains": "rm needs your OK",
+  "status": "needs_you",
+  "scrollback_phantom": false,
   "actions": [
     {
-      "do": "ask-single",
-      "ui": {
-        "card": "card"
-      }
-    },
-    {
-      "do": "allow",
+      "do": "answer",
       "option": "Yes",
       "keys": [
         "enter"
       ]
     },
     {
-      "do": "deny",
+      "do": "answer",
       "option": "No",
       "keys": [
         "down",
@@ -31,22 +27,16 @@
       ]
     },
     {
-      "do": "keys-esc",
-      "key": "esc"
-    },
-    {
-      "do": "status-blocked",
+      "do": "key",
+      "key": "esc",
       "ui": {
-        "status": "needs_you"
+        "card": "card"
       }
     },
     {
-      "do": "queue",
+      "do": "send",
       "text": "yes, remove it",
-      "keys": []
-    },
-    {
-      "do": "notif",
+      "keys": [],
       "ui": {
         "card": "card"
       }

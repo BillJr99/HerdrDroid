@@ -1,0 +1,52 @@
+{
+  "agent": "freehand",
+  "kind": "question",
+  "card": "card",
+  "blocked": true,
+  "options": [
+    "No, keep them",
+    "Yes, restore these files"
+  ],
+  "question_contains": "Undo these changes?",
+  "status": "needs_you",
+  "scrollback_phantom": false,
+  "context_pct": null,
+  "actions": [
+    {
+      "do": "answer",
+      "option": "No, keep them",
+      "keys": [
+        "enter"
+      ]
+    },
+    {
+      "do": "answer",
+      "option": "Yes, restore these files",
+      "keys": [
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "key",
+      "key": "esc",
+      "ui": {
+        "card": "card"
+      }
+    },
+    {
+      "do": "send",
+      "text": "restore them",
+      "keys": [],
+      "ui": {
+        "card": "card"
+      }
+    },
+    {
+      "do": "send-now",
+      "ui": {
+        "send_now_route": "WAIT_FOR_IDLE"
+      }
+    }
+  ]
+}

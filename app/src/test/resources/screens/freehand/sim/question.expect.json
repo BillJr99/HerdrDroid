@@ -1,0 +1,52 @@
+{
+  "agent": "freehand",
+  "kind": "question",
+  "card": "card",
+  "blocked": true,
+  "options": [
+    "Yes, I trust this folder",
+    "No"
+  ],
+  "question_contains": "Do you trust the files in this folder?",
+  "status": "needs_you",
+  "scrollback_phantom": false,
+  "context_pct": null,
+  "actions": [
+    {
+      "do": "answer",
+      "option": "No",
+      "keys": [
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "answer",
+      "option": "Yes, I trust this folder",
+      "keys": [
+        "enter"
+      ]
+    },
+    {
+      "do": "key",
+      "key": "esc",
+      "ui": {
+        "card": "card"
+      }
+    },
+    {
+      "do": "send",
+      "text": "trust it",
+      "keys": [],
+      "ui": {
+        "card": "card"
+      }
+    },
+    {
+      "do": "send-now",
+      "ui": {
+        "send_now_route": "WAIT_FOR_IDLE"
+      }
+    }
+  ]
+}

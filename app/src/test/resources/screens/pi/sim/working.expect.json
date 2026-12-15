@@ -1,0 +1,29 @@
+{
+  "agent": "pi",
+  "kind": "working",
+  "card": "none",
+  "blocked": false,
+  "draft_null": true,
+  "status": "idle",
+  "scrollback_phantom": false,
+  "actions": [
+    {
+      "do": "key",
+      "key": "esc"
+    },
+    {
+      "do": "send",
+      "text": "SAMPLE_STEERING",
+      "keys": [
+        "SAMPLE_STEERING",
+        "enter"
+      ]
+    },
+    {
+      "do": "send-now",
+      "ui": {
+        "send_now_route": "WAIT_FOR_IDLE"
+      }
+    }
+  ]
+}

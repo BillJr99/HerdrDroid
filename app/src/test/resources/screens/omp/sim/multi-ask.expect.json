@@ -1,8 +1,8 @@
 {
   "agent": "omp",
   "kind": "question",
-  "blocked": true,
   "card": "card",
+  "blocked": true,
   "options": [
     "Red Description of Red for the lab.",
     "Blue Description of Blue for the lab.",
@@ -10,15 +10,11 @@
     "Cancel the questions (Esc)"
   ],
   "question_contains": "Which color should the lab use?",
+  "status": "needs_you",
+  "scrollback_phantom": false,
   "actions": [
     {
-      "do": "ask-multi",
-      "ui": {
-        "card": "card"
-      }
-    },
-    {
-      "do": "answer-opt",
+      "do": "answer",
       "option": "Blue Description of Blue for the lab.",
       "keys": [
         "down",
@@ -26,33 +22,36 @@
       ]
     },
     {
-      "do": "keys-down",
-      "key": "down"
-    },
-    {
-      "do": "keys-esc",
-      "key": "esc"
-    },
-    {
-      "do": "status-blocked",
+      "do": "key",
+      "key": "down",
       "ui": {
-        "status": "needs_you"
+        "card": "card"
       }
     },
     {
-      "do": "queue",
+      "do": "key",
+      "key": "esc",
+      "ui": {
+        "card": "card"
+      }
+    },
+    {
+      "do": "send",
       "text": "ship it",
       "keys": [
         "down",
         "down",
-        "TEXT:ship it",
+        "ship it",
         "enter"
-      ]
-    },
-    {
-      "do": "notif",
+      ],
       "ui": {
         "card": "card"
+      }
+    },
+    {
+      "do": "send-now",
+      "ui": {
+        "send_now_route": "WAIT_FOR_IDLE"
       }
     }
   ]

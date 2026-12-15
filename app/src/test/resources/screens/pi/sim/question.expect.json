@@ -1,23 +1,19 @@
 {
   "agent": "pi",
   "kind": "question",
-  "blocked": true,
   "card": "card",
+  "blocked": true,
   "options": [
     "Summarize the branch",
     "Keep it as is",
     "Cancel the switch"
   ],
   "question_contains": "Summarize branch?",
+  "status": "needs_you",
+  "scrollback_phantom": false,
   "actions": [
     {
-      "do": "ask-single",
-      "ui": {
-        "card": "card"
-      }
-    },
-    {
-      "do": "answer-opt",
+      "do": "answer",
       "option": "Summarize the branch",
       "keys": [
         "up",
@@ -25,7 +21,7 @@
       ]
     },
     {
-      "do": "answer-opt",
+      "do": "answer",
       "option": "Cancel the switch",
       "keys": [
         "down",
@@ -33,27 +29,16 @@
       ]
     },
     {
-      "do": "keys-down",
-      "key": "down"
-    },
-    {
-      "do": "keys-esc",
+      "do": "key",
       "key": "esc"
     },
     {
-      "do": "keys-enter",
+      "do": "key",
       "key": "enter"
     },
     {
-      "do": "status-blocked",
-      "ui": {
-        "status": "idle"
-      }
-    },
-    {
-      "do": "queue",
-      "text": "and also open the report",
-      "keys": []
+      "do": "key",
+      "key": "down"
     },
     {
       "do": "send",
@@ -61,9 +46,9 @@
       "keys": []
     },
     {
-      "do": "notif",
+      "do": "send-now",
       "ui": {
-        "card": "card"
+        "send_now_route": "WAIT_FOR_IDLE"
       }
     }
   ]

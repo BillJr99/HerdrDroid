@@ -1,0 +1,30 @@
+{
+  "agent": "omp",
+  "kind": "idle",
+  "card": "none",
+  "blocked": false,
+  "draft": "alpha beta gamma",
+  "status": "idle",
+  "scrollback_phantom": false,
+  "actions": [
+    {
+      "do": "send",
+      "text": "alpha beta gamma",
+      "keys": [
+        "alpha beta gamma",
+        "enter"
+      ],
+      "ui": {
+        "card": "none",
+        "draft": "alpha beta gamma"
+      }
+    },
+    {
+      "do": "key",
+      "key": "enter",
+      "ui": {
+        "card": "none"
+      }
+    }
+  ]
+}

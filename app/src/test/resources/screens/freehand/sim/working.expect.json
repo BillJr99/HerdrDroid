@@ -1,0 +1,35 @@
+{
+  "agent": "freehand",
+  "kind": "working",
+  "card": "none",
+  "blocked": false,
+  "draft_null": true,
+  "status": "working",
+  "scrollback_phantom": false,
+  "actions": [
+    {
+      "do": "key",
+      "key": "esc",
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "send",
+      "text": "stop that",
+      "keys": [
+        "stop that",
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "send-now",
+      "ui": {
+        "send_now_route": "WAIT_FOR_IDLE"
+      }
+    }
+  ]
+}

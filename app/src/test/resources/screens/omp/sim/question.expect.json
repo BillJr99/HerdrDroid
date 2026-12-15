@@ -1,8 +1,8 @@
 {
   "agent": "omp",
   "kind": "question",
-  "blocked": true,
   "card": "card",
+  "blocked": true,
   "options": [
     "Leave as CHECK-FIRST",
     "List the 7 commits and check whether the work landed on a pushed branch under other hashes (read-only)",
@@ -12,64 +12,65 @@
     "Cancel the questions (Esc)"
   ],
   "question_contains": "project-x builds",
+  "status": "needs_you",
+  "scrollback_phantom": false,
   "actions": [
     {
-      "do": "ask-multi",
-      "ui": {
-        "card": "card"
-      }
-    },
-    {
-      "do": "answer-opt",
+      "do": "answer",
       "option": "The commits are throwaway, so treat them as SAFE-TO-MOVE",
       "keys": [
+        "up",
         "up",
         "enter"
       ]
     },
     {
-      "do": "answer-other",
+      "do": "answer",
       "option": "Other: type your own",
       "text": "keep them, they are reproducible",
       "keys": [
-        "TEXT:keep them, they are reproducible",
+        "enter",
+        "keep them, they are reproducible",
         "enter"
       ]
     },
     {
-      "do": "submit",
-      "option": "Submit all answers"
+      "do": "answer",
+      "option": "Submit all answers",
+      "keys": [
+        "down",
+        "enter"
+      ]
     },
     {
-      "do": "keys-down",
-      "key": "down"
-    },
-    {
-      "do": "keys-esc",
-      "key": "esc"
-    },
-    {
-      "do": "keys-enter",
-      "key": "enter"
-    },
-    {
-      "do": "status-blocked",
+      "do": "key",
+      "key": "esc",
       "ui": {
-        "status": "needs_you"
+        "card": "card"
       }
     },
     {
-      "do": "queue",
-      "text": "ship it",
-      "keys": [
-        "TEXT:ship it",
-        "enter"
-      ]
-    },
-    {
-      "do": "notif",
+      "do": "key",
+      "key": "enter",
       "ui": {
         "card": "card"
+      }
+    },
+    {
+      "do": "send",
+      "text": "ship it",
+      "keys": [
+        "ship it",
+        "enter"
+      ],
+      "ui": {
+        "card": "card"
+      }
+    },
+    {
+      "do": "send-now",
+      "ui": {
+        "send_now_route": "WAIT_FOR_IDLE"
       }
     }
   ]
