@@ -36,11 +36,26 @@ internal object HermesTelegramPrompt {
     private val ANSWER_END = Regex("""^\(/answer @(\d+) TEXT or #K, /skip @(\d+)\)$""")
     private const val MULTI = "(several choices allowed: #1,#3 picks more than one)"
     private val PROMPT_ROW = Regex("""^[^>]{0,20}>$""")
+    private val HEADER_WORD = Regex("""^[\w .-]{1,20}>$""")
     private const val WHOLE = "command (redacted by Hermes, shown in full):"
 
-    /** Empty input prompt row (never a bare "user>" or "hermes>" message header). */
+    /**
+     * Empty input prompt row. Never a bot message header: a header is any "word>" row, and the two
+     * headers the plugin prints for the pane's own turns ("user>" and "hermes>") are the ones that
+     * mean a new turn started. A header for any other bot ("agent>", a pane named in the prompt)
+     * also means the block ended, so a two-name denylist would silently drop the card for a renamed
+     * bot. Cheap review of 7ccbfcfdc82c.
+     */
     private fun isInputPromptRow(row: String): Boolean =
-        PROMPT_ROW.matches(row) && row != "user>" && row != "hermes>"
+        PROMPT_ROW.matches(row) && !isBotHeader(row)
+
+    /**
+     * "word>" with no other text, trailing blanks allowed: the plugin's turn headers
+     * ("user>", "hermes>") and any other bot's, but not the bare ">" or "❯" input prompt,
+     * which carries no name.
+     */
+    private fun isBotHeader(row: String): Boolean =
+        HEADER_WORD.matches(row.trimEnd()) && row.trimEnd() != ">"
 
     /** Live read-only notes printed by hermes_telegram.py immediately under a still-pending prompt. */
     private fun isLivePromptNote(note: String): Boolean {
@@ -77,6 +92,13 @@ internal object HermesTelegramPrompt {
     private fun endMarker(n: String) = "-- end of command #$n --"
 
     /** The first row of the several-choices note, however the pane wrapped it. */
+    /**
+     * How many rows a wrapped refusal may span. The plugin's longest live refusal is the
+     * no-generation row, which wraps to four rows on a 40-column pane; five leaves one row of slack
+     * for a pane with a wider prompt prefix. Cheap review of 7ccbfcfdc82c.
+     */
+    private const val MAX_REFUSAL_ROWS = 5
+
     private fun isMultiStart(r: String) = r.startsWith("(") && squash(MULTI).startsWith(squash(r))
 
     /**
@@ -174,7 +196,7 @@ internal object HermesTelegramPrompt {
      * when none is, or when a blank row ends the note first.
      */
     private fun joinRefusal(rows: List<String>, number: String, width: Int): Pair<String, Int>? {
-        for (used in 1..minOf(4, rows.size)) {
+        for (used in 1..minOf(MAX_REFUSAL_ROWS, rows.size)) {
             val parts = rows.take(used)
             if (parts.drop(1).any { it.isBlank() }) return null
             val whole = glue(parts, width)

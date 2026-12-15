@@ -24,6 +24,17 @@ class HermesTelegramFalseQuestion2218Test {
 
     private val pane = Pane("p1", "w1:t1", "w1", null, Status.UNKNOWN, "Hermes Telegram", "/fixture")
 
+    /**
+     * Cheap review of 7ccbfcfdc82c: a bot header that is neither "user>" nor "hermes>" must be
+     * treated as a moved-on tail, not as the empty input row.
+     */
+    @Test fun anotherBotHeaderIsAMovedOnTail() {
+        assertNull(
+            "a non-user/hermes bot header must end the card",
+            HermesTelegramPrompt.detect(baseScreen() + "\nagent>\n"),
+        )
+    }
+
     @Test fun liveQuestionBlockWithNothingAfterIsDetected() {
         val screen = baseScreen()
         val prompt = checkNotNull(HermesTelegramPrompt.detect(screen))
