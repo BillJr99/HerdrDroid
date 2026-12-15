@@ -20,6 +20,7 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.AppPrefs
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.ui.AgentScreen
 import com.billmongan.herdrdroid.ui.PendingMessageRow
@@ -101,6 +102,20 @@ class SendNowMenu227Test {
             test(vm, commands) { link -> rule.runOnUiThread { state<Link>("link").value = link } }
         } finally {
             rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun savedWatchingDoesNotEnablePollingInTheSendFixture() {
+        val prefs = AppPrefs(ApplicationProvider.getApplicationContext<Application>())
+        val previous = prefs.watching
+        try {
+            prefs.watching = true
+            withClaudeScreen(setup = { vm, _ ->
+                assertEquals(Link.CONNECTED, vm.link)
+                assertFalse(vm.canPoll)
+            }) { _, _, _ -> }
+        } finally {
+            prefs.watching = previous
         }
     }
 
