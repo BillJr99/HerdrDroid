@@ -3983,7 +3983,9 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
         }
         if (p.agent == "hermes") return@map if (tail == null) p else markHermesScreen(p, tail)
         if (p.agent.isNullOrBlank() && HermesTelegramScreen.identified(p)) {
-            val open = tail != null && HermesTelegramPrompt.detect(tail)?.choices?.isNotEmpty() == true
+            // 2.2.18: a live block with a read-only note (Telegram only, no generation, no real terminal) is
+            // still a prompt waiting on the user, so it marks the pane too, not only one with buttons.
+            val open = tail != null && HermesTelegramPrompt.detect(tail) != null
             if (open) com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: a Hermes Telegram prompt is open; showing it as needs you, sends unchanged")
             return@map if (open) p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status) else p
         }
