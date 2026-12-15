@@ -52,6 +52,34 @@ class SendQueuedReady2218Test {
         assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("queued"))
     }
 
+    private val secondRow = "queued: list the changes"
+    private val twoMessages = readyWithQueue.lines().let { lines ->
+        val first = lines.indexOfFirst { it.contains(queuedRow) }
+        val second = lines.subList(first, first + 2).map { it.replace(queuedRow, secondRow) }
+        (lines.take(first + 2) + second + lines.drop(first + 2)).joinToString("\n")
+    }
+
+    @Test fun twoMessagesAreTypedInOrderAndCountedAfterBothEnters() = fixture(twoMessages) {
+        status(Status.WORKING)
+        readSelectedPane()
+        readTerminal()
+        vm.sendClaudeQueuedByTyping("p1")
+        drainUntil { vm.notice != null }
+        assertEquals(listOf("text:❯ $queuedRow", "enter", "text:❯ $secondRow", "enter"), sent)
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("Typed 2 queued messages"))
+    }
+
+    @Test fun aDraftAfterTheFirstEnterStopsTheSecondPaste() = fixture(twoMessages) {
+        status(Status.WORKING)
+        readSelectedPane()
+        readTerminal()
+        afterSend = frame.replace("Press up to edit queued messages", "local draft")
+        vm.sendClaudeQueuedByTyping("p1")
+        drainUntil { vm.notice != null }
+        assertEquals(listOf("text:❯ $queuedRow", "enter"), sent)
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("input box has text"))
+    }
+
     @Test fun readyWithoutAQueueSendsNothing() = fixture(javaClass.getResource("/captures/claude-2214-composer/ordinary-after-cancel.txt")!!.readText().trimEnd()) {
         status(Status.WORKING)
         readSelectedPane()
