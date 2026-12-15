@@ -1,0 +1,13 @@
+{
+  "agent": "hermes",
+  "kind": "approval",
+  "blocked": true,
+  "card": "card",
+  "options": [
+    "Allow once",
+    "Allow for this session",
+    "Add to permanent allowlist",
+    "Deny"
+  ],
+  "question_contains": "Dangerous Command"
+}

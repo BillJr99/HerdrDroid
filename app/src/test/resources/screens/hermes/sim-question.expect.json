@@ -1,0 +1,13 @@
+{
+  "agent": "hermes",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "options": [
+    "Red",
+    "Green",
+    "Blue",
+    "Other"
+  ],
+  "question_contains": "Which color do you pick?"
+}
