@@ -1,0 +1,54 @@
+{
+  "agent": "claude",
+  "kind": "question",
+  "card": "card",
+  "blocked": true,
+  "question_contains": "Which checks should run before code is merged",
+  "options": [
+    "[ ] Linting",
+    "[ ] Unit tests",
+    "[ ] Security scan",
+    "[ ] Manual review only",
+    "[ ] Type something",
+    "Next",
+    "Chat about this"
+  ],
+  "draft_null": true,
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "answer",
+      "option": 2,
+      "keys": [
+        "down",
+        "space"
+      ]
+    },
+    {
+      "do": "answer-other",
+      "text": "Docs coverage",
+      "keys": [
+        "down",
+        "down",
+        "down",
+        "down"
+      ]
+    },
+    {
+      "do": "next",
+      "keys": [
+        "down",
+        "down",
+        "down",
+        "down",
+        "down",
+        "enter"
+      ]
+    }
+  ],
+  "sequence": [
+    "claude/sim/multiselect-q1",
+    "claude/sim/multiselect-q2",
+    "claude/sim/multiselect-submit"
+  ]
+}

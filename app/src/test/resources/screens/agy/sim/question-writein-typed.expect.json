@@ -1,0 +1,40 @@
+{
+  "agent": "agy",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "options": [
+    "Cat - Quiet and independent.",
+    "Dog - Loyal and loud.",
+    "Fish - Calm, needs a tank.",
+    "Write-in..."
+  ],
+  "question_contains": "Which pet should the mascot be?",
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "answer",
+      "option": 1,
+      "keys": [
+        "up",
+        "up",
+        "up",
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "answer",
+      "option": 3,
+      "keys": [
+        "up",
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    }
+  ]
+}

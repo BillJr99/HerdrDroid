@@ -1,0 +1,24 @@
+{
+  "agent": "codex",
+  "kind": "idle",
+  "card": "none",
+  "blocked": false,
+  "draft_null": false,
+  "draft": "Ask Codex to do anything",
+  "status": "working",
+  "scrollback_phantom": false,
+  "actions": [
+    {
+      "do": "key",
+      "key": "Down",
+      "keys": [
+        "down"
+      ]
+    }
+  ],
+  "notif": {
+    "actions": [],
+    "lockscreen": "hidden-body",
+    "no_card_ok": true
+  }
+}

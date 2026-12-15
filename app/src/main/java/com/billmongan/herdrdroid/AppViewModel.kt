@@ -500,7 +500,7 @@ class AppViewModel internal constructor(
             val at = serverHealth[serverId]?.at ?: 0L
             if (link != Link.CONNECTED) return ServerHealth(
                 if (link == Link.RECONNECTING) Health.CHECKING else Health.DOWN,
-                if (link == Link.RECONNECTING) "Reconnecting" else "Can't reach it", at,
+                if (link == Link.RECONNECTING) linkProblem.orEmpty() else "Can't reach it", at,
             )
             val list = panes
             val need = list.count { it.status == Status.NEEDS_YOU && it.id !in paneDrafts }
@@ -1833,10 +1833,10 @@ class AppViewModel internal constructor(
             reconnectReason = reason ?: if (fellBack) "small-packets-fallback" else if (e == null) "read-timeout" else "link-lost"
             clearCrossServerCards()
             clearPanePrefetch()
+            linkProblem = null
             linkTo(Link.RECONNECTING, "link-lost:${com.billmongan.herdrdroid.diag.LinkDiag.errorClass(e)}")
             downSince = System.currentTimeMillis()
         }
-        e?.let { linkProblem = friendly(it) }
         startReconnect()
     }
 
@@ -1913,6 +1913,7 @@ class AppViewModel internal constructor(
         reconnectReason = "retry-pressed"
         clearPanePrefetch()
         reconnectJob?.cancel()
+        linkProblem = null
         linkTo(Link.RECONNECTING, "retry-pressed")
         downSince = System.currentTimeMillis()
         startReconnect()
@@ -10591,7 +10592,7 @@ class AppViewModel internal constructor(
         when {
             cur != null && s.id == cur.id -> when (link) {
                 Link.CONNECTED -> null
-                Link.RECONNECTING -> ServerProblem(s.id, s.label, "The connection dropped and the app is reconnecting.")
+                Link.RECONNECTING -> linkProblem?.let { ServerProblem(s.id, s.label, it) }
                 Link.OFFLINE -> ServerProblem(s.id, s.label, "The connection is down.")
             }
             else -> fleetStates[s.id]?.error?.let { ServerProblem(s.id, s.label, it) }
