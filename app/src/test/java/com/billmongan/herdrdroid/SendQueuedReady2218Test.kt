@@ -1,0 +1,73 @@
+package com.billmongan.herdrdroid
+
+import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import com.billmongan.herdrdroid.AppViewModel.ComposerRoute
+import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.Prompt
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.robolectric.Shadows.shadowOf
+
+/**
+ * 2.2.18 (Bill): on a Claude pane that shows a task it can move *and* holds messages behind its turn,
+ * "Send queued" types those messages into Claude's composer and presses Enter, so Claude queues them.
+ * It never sends Ctrl+Enter or Ctrl+B: neither may move or interrupt the running work.
+ */
+@RunWith(AndroidJUnit4::class)
+class SendQueuedReady2218Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+
+    private val readyWithQueue =
+        java.io.File("src/test/resources/screens/claude/ready-2.1.334/ready-with-queue.ansi")
+            .readText()
+    private val queuedRow = "queued: then summarize it in one line"
+
+    private fun fixture(frame: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture("claude", frame)
+        try { f.test() } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test fun readyTypesTheHeldMessagesAndPressesEnterNeverCtrlEnterOrCtrlB() = fixture(readyWithQueue) {
+        status(Status.WORKING)
+        readSelectedPane()
+        vm.sendClaudeQueuedByTyping("p1")
+        drainUntil { sent.any { it.startsWith("text:") } }
+        // The held message went in as typed text, followed by Enter ...
+        assertTrue("typed the held message: $sent", sent.contains("text:$queuedRow"))
+        assertEquals("one Enter after the text", sent.count { it == "enter" }, 1)
+        // ... and no key that moves or interrupts running work was ever sent.
+        assertFalse("no ctrl+enter: $sent", sent.any { it.equals("ctrl+enter", true) })
+        assertFalse("no ctrl+b: $sent", sent.any { it.equals("ctrl+b", true) })
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("queued"))
+    }
+
+    @Test fun readyWithoutAQueueSendsNothing() = fixture(capture("ordinary-after-cancel.txt")) {
+        status(Status.WORKING)
+        readSelectedPane()
+        vm.sendClaudeQueuedByTyping("p1")
+        drainUntil { vm.notice != null }
+        assertTrue(sent.none { it.startsWith("text:") })
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("Nothing queued"))
+    }
+
+    @Test fun aDraftInTheBoxBlocksTheTypedSend() = fixture(readyWithQueue) {
+        status(Status.WORKING)
+        readSelectedPane()
+        val withDraft = frame.replace("\u276f ", "\u276f meanwhile ")
+        frame = withDraft
+        readSelectedPane()
+        vm.sendClaudeQueuedByTyping("p1")
+        drainUntil { vm.notice != null || sent.isNotEmpty() }
+        assertTrue("nothing typed over a draft: $sent", sent.none { it.startsWith("text:") })
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("input box has text"))
+    }
+}
