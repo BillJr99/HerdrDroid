@@ -425,6 +425,13 @@ class ThisRepository(unittest.TestCase):
         self.assertIn("persist-credentials: false", job)
 
 
+class TestIdleRuleDiscovery(unittest.TestCase):
+    def test_ci_entry_point_discovers_idle_rule_tests(self):
+        case = "TestIdleRule.test_reports_a_compose_class_whose_idle_rule_is_not_outermost"
+        r = sh(ROOT, sys.executable, "-I", os.path.abspath(__file__), "-v", case)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -453,6 +460,7 @@ class TestIdleRule(Base):
         "package x\n"
         "import androidx.compose.ui.test.junit4.createComposeRule\n"
         "class BadCompose {\n"
+        "  @get:Rule val idleMainLooper = IdleMainLooperRule()\n"
         "  @get:Rule val compose = createComposeRule()\n"
         "}\n"
     )
@@ -475,7 +483,33 @@ class TestIdleRule(Base):
         d = self.repo({"app/src/test/java/x/BadCompose.kt": self.BAD_COMPOSE})
         r = self.kit(d, "--staged", "--generic-only")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("compose-idle-rule-not-outermost", r.stdout)
+        self.assertIn("BadCompose.kt: [test-idle-rule/compose-idle-rule-not-outermost]", r.stdout)
+
+    def test_reports_a_compose_class_with_no_idle_rule(self):
+        missing = self.BAD_COMPOSE.replace("  @get:Rule val idleMainLooper = IdleMainLooperRule()\n", "")
+        d = self.repo({"app/src/test/java/x/Missing.kt": missing})
+        r = self.kit(d, "--staged", "--generic-only")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Missing.kt: [test-idle-rule/compose-idle-rule-not-outermost]", r.stdout)
+
+    def test_requires_empty_parentheses_for_both_idle_rules(self):
+        d = self.repo({
+            "app/src/test/java/x/Arg.kt": self.GOOD_ROBO.replace("IdleMainLooperRule()", "IdleMainLooperRule(arg)"),
+            "app/src/sharedTest/java/x/Helper.kt": self.GOOD_COMPOSE.replace("IdleMainLooperRule()", "idleMainLooperRule(arg)"),
+        })
+        r = self.kit(d, "--staged", "--generic-only")
+        self.assertIn("Arg.kt: [test-idle-rule/robolectric-without-idle-rule]", r.stdout)
+        self.assertIn("Helper.kt: [test-idle-rule/compose-idle-rule-not-outermost]", r.stdout)
+        self.assertEqual(r.returncode, 1)
+
+    def test_ignores_sources_outside_the_guard_roots(self):
+        d = self.repo({
+            "app/src/test/resources/Example.kt": self.BAD_ROBO,
+            "app/src/sharedTest/kotlin/Example.kt": self.BAD_COMPOSE,
+            "other/src/test/java/Example.kt": self.BAD_ROBO,
+        })
+        r = self.kit(d, "--staged", "--generic-only")
+        self.assertEqual(r.returncode, 0, r.stdout)
 
     def test_passes_a_good_class_and_ignores_non_kotlin(self):
         d = self.repo({
