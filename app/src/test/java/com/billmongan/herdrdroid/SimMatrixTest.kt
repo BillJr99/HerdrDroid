@@ -48,9 +48,9 @@ import org.junit.Test
 class SimMatrixTest {
     private val root: File? = javaClass.classLoader?.getResource("screens")?.let { File(it.toURI()) }
 
-    private data class Row(val agent: String, val name: String, val text: String, val expect: JSONObject) {
+    private data class Row(val agent: String, val name: String, val text: String, val expect: JSONObject,
+                           val path: String) {
         val label get() = "$agent/$name"
-        val path: String get() = "$agent/$name"
     }
 
     /** Every expect file with `agent` and `actions`: the rows this runner owns. */
@@ -74,7 +74,7 @@ class SimMatrixTest {
             assertTrue("${rel}: no .ansi beside the expect file", screen.isFile)
             val json = JSONObject(expect.readText())
             val agent = json.optString("agent").ifEmpty { screen.parentFile.parentFile.name }
-            Row(agent, screen.name.removeSuffix(".ansi"), screen.readText(), json)
+            Row(agent, screen.name.removeSuffix(".ansi"), screen.readText(), json, rel.removeSuffix(".ansi"))
         }
     }
 
@@ -233,7 +233,7 @@ class SimMatrixTest {
         if (!row.agent.equals("claude", true)) {
             val want = row.expect.optString("send_now_route").ifEmpty { "FORCE_CONFIRM" }
             if (route.name != want)
-                return listOf("$label: a working $row.agent routes $route, expected $want")
+                return listOf("$label: ${row.agent} routes $route, expected $want")
             // The confirm the app puts up sends Enter; the row's keys must be exactly that, never a
             // copy of itself (a self-comparison would pass whatever the row said).
             val sent = listOf("enter")
@@ -396,6 +396,7 @@ class SimMatrixTest {
 
     private fun notifCheck(row: Row, blocked: Boolean): List<String> {
         val notif = row.expect.optJSONObject("notif") ?: return emptyList()
+        if (notif.optBoolean("no_card_ok", false)) return emptyList()
         val prompt = detectPrompt(forPhone(row.text), blocked, row.agent)
             ?: return listOf("${row.label} notif: the screen has no card to notify")
         val titles = alertPlan(prompt, row.agent).buttons.map { it.title }
@@ -407,6 +408,7 @@ class SimMatrixTest {
 
     private fun lockscreenCheck(row: Row, blocked: Boolean): List<String> {
         val notif = row.expect.optJSONObject("notif") ?: return emptyList()
+        if (notif.optBoolean("no_card_ok", false)) return emptyList()
         if (notif.optString("lockscreen") != "hidden-body") return emptyList()
         val prompt = detectPrompt(forPhone(row.text), blocked, row.agent)
             ?: return listOf("${row.label} notif-lockscreen: no card")

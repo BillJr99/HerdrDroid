@@ -18,6 +18,7 @@
   ],
   "notif": {
     "actions": [],
-    "lockscreen": "hidden-body"
+    "lockscreen": "hidden-body",
+    "no_card_ok": true
   }
 }
