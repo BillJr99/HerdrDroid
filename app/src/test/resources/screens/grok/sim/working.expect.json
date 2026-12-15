@@ -1,0 +1,31 @@
+{
+  "agent": "grok",
+  "kind": "working",
+  "blocked": false,
+  "card": "none",
+  "draft_null": true,
+  "status": "working",
+  "actions": [
+    {
+      "do": "send",
+      "text": "go on",
+      "keys": [
+        "go on",
+        "enter"
+      ],
+      "ui": {
+        "card": "held"
+      }
+    },
+    {
+      "do": "send-now",
+      "keys": [
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    }
+  ],
+  "send_now_route": "WAIT_FOR_IDLE"
+}

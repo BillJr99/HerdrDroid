@@ -1,0 +1,41 @@
+{
+  "agent": "codex",
+  "kind": "approval",
+  "card": "card",
+  "blocked": true,
+  "question_contains": "Would you like to run the following command",
+  "options": [
+    "Yes, proceed (y)",
+    "Yes, and don't ask again for commands that start with `tool-pane-send.py --list` (p)",
+    "No, and tell Codex what to do differently (esc)"
+  ],
+  "draft_null": true,
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "allow",
+      "keys": [
+        "y"
+      ]
+    },
+    {
+      "do": "always",
+      "keys": [
+        "p"
+      ]
+    },
+    {
+      "do": "deny",
+      "keys": [
+        "esc"
+      ]
+    }
+  ],
+  "notif": {
+    "actions": [
+      "Yes, proceed",
+      "No, and tell"
+    ],
+    "lockscreen": "hidden-body"
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "agent": "claude",
+  "kind": "idle",
+  "card": "none",
+  "blocked": false,
+  "draft_null": true,
+  "status": "idle",
+  "scrollback_phantom": false,
+  "actions": [
+    {
+      "do": "send",
+      "text": "review the plan",
+      "keys": [
+        "review the plan",
+        "enter"
+      ],
+      "ui": {
+        "draft": "none"
+      }
+    },
+    {
+      "do": "key",
+      "key": "Down",
+      "keys": [
+        "down"
+      ]
+    },
+    {
+      "do": "key",
+      "key": "Esc",
+      "keys": [
+        "esc"
+      ]
+    }
+  ]
+}

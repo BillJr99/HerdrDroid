@@ -1,0 +1,23 @@
+{
+  "agent": "copilot",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "options": [
+    "Cat",
+    "Dog",
+    "Fox",
+    "Other (type your answer)"
+  ],
+  "question_contains": "Which animal do you prefer?",
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "ask-single",
+      "ui": {
+        "card": "card"
+      }
+    }
+  ],
+  "typed_note": "the typed answer is sent by AppViewModel.answerTyped, covered by FreeText2215Test; menuKeys never taps the write-in row"
+}
