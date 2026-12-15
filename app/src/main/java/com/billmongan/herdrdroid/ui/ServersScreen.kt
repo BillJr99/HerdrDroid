@@ -71,8 +71,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
-import com.billmongan.herdrdroid.herdr.quotaHeldLabel
 import com.billmongan.herdrdroid.herdr.planPercent
+import com.billmongan.herdrdroid.herdr.quotaHeldLabel
 import com.billmongan.herdrdroid.store.PasswordVault
 import com.billmongan.herdrdroid.store.Server
 import java.util.UUID
@@ -244,13 +244,12 @@ fun ServersScreen(vm: AppViewModel) {
                                         modifier = Modifier.testTag("server-stuck-draft-${s.id}"),
                                     )
                                 }
-                                // Its agents, each with its tightest usage limit when there is one.
+                                // Its agents, each with the percent of its highest real usage window.
                                 vm.serverPanes[s.id]?.filter { it.agent != null }?.takeIf { it.isNotEmpty() }?.let { list ->
                                     Text(
                                         list.joinToString(" · ") { p ->
                                             val r = vm.quotaFor(s.id, p, s.id == vm.current?.id)
                                             val held = quotaHeldLabel(r, quotasNow)
-                                            // The plan-level percent (highest real window), not a session or context figure.
                                             p.agentName + (planPercent(r)?.let { " $it%" } ?: "") +
                                                 (held?.let { " · $it" } ?: "")
                                         },

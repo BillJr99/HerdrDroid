@@ -28,11 +28,7 @@ private inline fun <T, R : Any> List<T>.lastNotNullOfOrNull(f: (T) -> R?): R? {
     return null
 }
 
-/**
- * A reading of one agent's usage limits.
- *
- * @param items every window the screen showed; [plan] picks the one the server list displays.
- */
+/** What one agent reported, and when. */
 data class QuotaReading(val at: Long, val items: List<QuotaItem>) {
     /** The limit closest to running out, which is the one worth showing on a card. */
     val tightest: QuotaItem? get() = items.maxByOrNull { it.usedPercent }
@@ -42,18 +38,17 @@ data class QuotaReading(val at: Long, val items: List<QuotaItem>) {
      * daily, hourly, per-model, credits), never a session or context figure (Bill, 2026-12-15).
      * "Current session" is this session's spend, not a plan limit, and a per-pane context gauge is
      * not the account's quota at all; both would make two panes of one account disagree.
+     *
+     * The filter is English-label and known-shape only: a row whose label carries "session" or
+     * "context", or a token gauge ("9.8k/202k"), is dropped. Any other real window, whatever it is
+     * called, is kept and the highest wins; a window worded in another language is therefore read
+     * as-is rather than silently dropped.
      */
     val plan: QuotaItem?
-        get() {
-            val windows = items.filterNot { item ->
-                val label = item.label.lowercase()
-                label.contains("session") || label.contains("context") ||
-                    TOKEN_GAUGE.containsMatchIn(item.label)
-            }
-            // With no real window at all there is nothing to show: a context or session figure alone
-            // is never presented as the agent's quota.
-            return windows.maxByOrNull { it.usedPercent }
-        }
+        get() = items.filterNot { item ->
+            val label = item.label.lowercase()
+            label.contains("session") || label.contains("context") || TOKEN_GAUGE.containsMatchIn(item.label)
+        }.maxByOrNull { it.usedPercent }
 }
 
 /** The percent text the server list shows for one reading ("70"), or null when nothing was read. */
