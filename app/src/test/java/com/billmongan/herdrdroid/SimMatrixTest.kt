@@ -234,7 +234,11 @@ class SimMatrixTest {
             val want = row.expect.optString("send_now_route").ifEmpty { "FORCE_CONFIRM" }
             if (route.name != want)
                 return listOf("$label: a working $row.agent routes $route, expected $want")
-            return expectKeys(label, arrayKeys(action), action)
+            // The confirm the app puts up sends Enter; the row's keys must be exactly that, never a
+            // copy of itself (a self-comparison would pass whatever the row said).
+            val sent = listOf("enter")
+            return if (arrayKeys(action) == sent) emptyList()
+            else listOf("$label: the send-now confirm sends $sent, expected ${arrayKeys(action)}")
         }
         val want = when (verb) {
             "sendnow-queued" -> "QueuedOnly"
