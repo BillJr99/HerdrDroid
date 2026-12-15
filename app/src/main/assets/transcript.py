@@ -1639,6 +1639,15 @@ def junie_home():
     return os.environ.get("JUNIE_HOME") or os.path.join(HOME, ".junie")
 
 
+def junie_sid_ok(sid):
+    """A sessionId is one directory name. Reject a path separator, a dot segment or ".." before it
+    is joined into the sessions path, so index.jsonl cannot make the reader open a transcript outside
+    <home>/sessions (L1, hd2218-lows-1). ".." anywhere is over-broad (a legitimate id with two dots in a
+    row is rejected), but that fails closed."""
+    return (isinstance(sid, str) and sid not in ("", ".", "..") and "\x00" not in sid and "/" not in sid
+            and "\\" not in sid and ".." not in sid and os.path.basename(sid) == sid)
+
+
 def junie_first_user(path):
     """The first ## User prompt in a Junie transcript.md (the history list's fallback title)."""
     try:
@@ -1660,6 +1669,9 @@ def junie_first_user(path):
 def junie_title(sid, row):
     """A session's title: session_metadata.json explicitTitle, else the index taskName, else the
     first ## User prompt in its transcript."""
+    if not junie_sid_ok(sid):
+        t = row.get("taskName")
+        return t.strip() if isinstance(t, str) and t.strip() else None
     d = os.path.join(junie_home(), "sessions", sid)
     try:
         with open(os.path.join(d, "session_metadata.json"), encoding="utf-8") as fh:
@@ -1816,7 +1828,7 @@ def junie_sessions(cwd, pids=None):
                 if not isinstance(pdir, str) or (pdir.rstrip("/") or "/") not in targets:
                     continue
                 sid = o.get("sessionId")
-                if not isinstance(sid, str) or not sid:
+                if not junie_sid_ok(sid):
                     continue
                 path = os.path.join(junie_home(), "sessions", sid, "transcript.md")
                 if not os.path.isfile(path):
@@ -1993,6 +2005,7 @@ def junie_subagents(path):
             continue
         for it in junie_items(list(enumerate(lines))):
             it["k"] = "s%d-%s" % (len(out), it["k"])
+            redact_item(it)
             out.append(it)
     return out
 
@@ -2006,7 +2019,9 @@ def junie(cwd, cur):
         return None
     title = next((f[2] for f in found if f[0] == pick), None)
     recs, ncur, reset, more = junie_read_text(pick, cur)
-    items = junie_items(recs)
+    # Redact the main transcript too, not just the folded subagent items: a ## User or ## Assistant
+    # line can carry a secret (release audit L2's parenthetical).
+    items = [redact_item(it) for it in junie_items(recs)]
     if reset:
         items.extend(junie_subagents(pick))
     return {"cur": ncur, "reset": reset, "more": more, "items": items, "title": title}
