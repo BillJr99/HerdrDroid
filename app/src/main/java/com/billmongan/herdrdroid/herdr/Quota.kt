@@ -44,6 +44,7 @@ data class QuotaReading(val at: Long, val items: List<QuotaItem>) {
      * called, is kept and the highest wins; a window worded in another language is therefore read
      * as-is rather than silently dropped.
      */
+    // Any label containing "session" is dropped on purpose (Bill, 2026-12-15); no real plan label in the fixtures contains it.
     val plan: QuotaItem?
         get() = items.filterNot { it.isContextGauge() || it.label.contains("session", true) }.maxByOrNull { it.usedPercent }
 }
