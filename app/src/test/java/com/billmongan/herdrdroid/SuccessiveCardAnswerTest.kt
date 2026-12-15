@@ -3625,7 +3625,7 @@ class SuccessiveCardAnswerTest {
         updateWidget.invoke(vm, listOf(pane))
         val before = nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID }?.notification
         assertNotNull("unlocked waiting summary posted", before)
-        assertEquals("read-only summary has zero actions even when unlocked", 0, before!!.actions.orEmpty().size)
+        assertEquals("verified low risk summary", 1, before!!.actions.orEmpty().size)
         assertTrue(before.extras.getCharSequence(androidx.core.app.NotificationCompat.EXTRA_BIG_TEXT).toString().contains("List files?"))
 
         // Lock without changing panes or counts: refreshAppLock must immediately redact the posted summary.
@@ -3650,7 +3650,7 @@ class SuccessiveCardAnswerTest {
         kotlinx.coroutines.runBlocking { vm.questionsFeed.refreshNow() }
         val afterReady = nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID }?.notification
         assertNotNull("summary posted when entry becomes READY", afterReady)
-        assertEquals("read-only summary has zero actions for LOW question", 0, afterReady!!.actions.orEmpty().size)
+        assertEquals("verified low risk summary", 1, afterReady!!.actions.orEmpty().size)
         assertTrue(afterReady.extras.getCharSequence(androidx.core.app.NotificationCompat.EXTRA_BIG_TEXT).toString().contains("echo hello"))
 
         // Replace with a HIGH-risk prompt at the same count and unchanged pane status: private text updates, zero actions.
@@ -3901,6 +3901,85 @@ class SuccessiveCardAnswerTest {
             assertNull(vm.cardParse("p1", vm.paneText))
             assertNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Kiro"))
         }
+
+    private fun Fixture.postSummaryApproval(): android.content.Intent {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        vm.screen = Screen.Questions
+        val pane = checkNotNull(vm.pane("p1"))
+        val src = com.billmongan.herdrdroid.questions.QuestionSource(vm.current!!.id, "Server", true, pane, connection = connection)
+        val agg = vm.questionsFeed.aggregator
+        agg.update(listOf(src))
+        agg.applyRead(src, com.billmongan.herdrdroid.questions.QuestionRead(shown(), checkNotNull(vm.questionsCardTarget("p1"))))
+        vm.refreshWaitingSummaryAndTile()
+        val n = app.getSystemService(android.app.NotificationManager::class.java).activeNotifications
+            .single { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID }.notification
+        return android.content.Intent(shadowOf(n.actions.single().actionIntent).savedIntent)
+    }
+
+    private fun Fixture.tapSummary(intent: android.content.Intent) {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        com.billmongan.herdrdroid.notify.ActionReceiver().onReceive(app, intent)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun Fixture.expectSummaryRefusal(intent: android.content.Intent) {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val nm = app.getSystemService(android.app.NotificationManager::class.java)
+        tapSummary(intent)
+        drainUntil { nm.activeNotifications.any {
+            it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() == "Open HerdrDroid to answer"
+        } }
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun theWaitingSummaryActionAnswersThroughItsExactOrigin() = fixture("codex", command("hello")) {
+        tapSummary(postSummaryApproval())
+        drainUntil { sent.isNotEmpty() && !vm.answerInFlight("p1") }
+        assertEquals(listOf("y"), sent)
+    }
+
+    @Test fun aWaitingSummaryActionForAChangedQuestionSendsNothing() = fixture("codex", command("hello")) {
+        val intent = postSummaryApproval()
+        frame = command("different")
+        expectSummaryRefusal(intent)
+    }
+
+    @Test fun aGoneQuestionCannotBeApprovedFromTheSummary() = fixture("codex", command("hello")) {
+        val intent = postSummaryApproval()
+        frame = "Done"
+        expectSummaryRefusal(intent)
+    }
+
+    @Test fun aWaitingSummaryActionForAnotherPaneSendsNothing() = fixture("codex", command("hello")) {
+        expectSummaryRefusal(postSummaryApproval().putExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_PANE, "p2"))
+    }
+
+    @Test fun aWaitingSummaryActionForAnotherServerSendsNothing() = fixture("codex", command("hello")) {
+        expectSummaryRefusal(postSummaryApproval().putExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_SERVER, "other"))
+    }
+
+    @Test fun anIdenticalQuestionAfterReconnectCannotUseThePreviousSummary() = fixture("codex", command("hello")) {
+        val intent = postSummaryApproval()
+        connection = Any()
+        expectSummaryRefusal(intent)
+    }
+
+    @Test fun aReplayedWaitingSummaryTapSendsOnce() = fixture("codex", command("hello")) {
+        val intent = postSummaryApproval()
+        tapSummary(intent)
+        drainUntil { sent.isNotEmpty() && !vm.answerInFlight("p1") }
+        tapSummary(intent)
+        assertEquals(listOf("y"), sent)
+    }
+
+    @Test fun replacingTheSummaryInvalidatesTheEarlierQuestionEvenIfItReturns() = fixture("codex", command("hello")) {
+        val intent = postSummaryApproval()
+        frame = command("other")
+        postSummaryApproval()
+        frame = command("hello")
+        expectSummaryRefusal(intent)
+    }
 
     private fun fixture(agent: String, frame: String, test: Fixture.() -> Unit) {
         val f = Fixture(agent, frame)
