@@ -95,6 +95,32 @@ class HermesTelegramFalseQuestion2218Test {
     }
 
     /**
+     * Muse review L1 of ffc2bb45cfd2: a bare refusal row is hard-wrapped at the pane's edge, so the
+     * whole-row match missed it and the live prompt lost its card on a narrow pane. The whole
+     * logical row must be joined back before it is matched.
+     */
+    @Test fun aWrappedBareRefusalRowStillRendersTheReviewCard() {
+        val width = baseScreen().lines().maxOf { it.length }
+        val refusals = listOf(
+            "approve and answer need a real terminal on stdin and stdout; refused",
+            "the herdr-bridge Hermes plugin is not installed and enabled on this gateway; " +
+                "this pane is read and reply only",
+        )
+        for (refusal in refusals) {
+            assertTrue("fixture refusal must wrap at the pane width: $refusal", refusal.length > width)
+            val screen = baseScreen() + "\n" + refusal.take(width) + "\n" + refusal.drop(width) +
+                "\nList status of each >"
+            val prompt = HermesTelegramPrompt.detect(screen)
+            assertNotNull("a wrapped bare refusal should stay a review card: $refusal", prompt)
+            assertTrue(prompt!!.terminalReview)
+            assertTrue(prompt.choices.isEmpty())
+            assertTrue("the whole refusal is shown: $refusal", prompt.shownParts().details.any { it == refusal })
+            val marked = markScreenNeedsYou(listOf(pane), mapOf("p1" to screen)).single()
+            assertEquals("a wrapped bare refusal must mark NEEDS_YOU: $refusal", Status.NEEDS_YOU, marked.status)
+        }
+    }
+
+    /**
      * Cheap review of 130dd9b55eb1 (omp-tmp3 M1): the plugin's unparenthesised no-generation refusals
      * (`approval #N`/`question #N carries no execution generation; answer it in Telegram`, printed when a
      * refused action leaves the prompt pending) are live notes too, so the card must not disappear.
