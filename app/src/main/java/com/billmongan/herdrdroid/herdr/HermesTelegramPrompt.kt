@@ -129,11 +129,15 @@ internal object HermesTelegramPrompt {
                 if (!isLivePromptNote(noteText)) break
                 notes += noteText
                 after = after.drop(n + 1)
-            } else if (isLiveRefusal(first, number)) {
-                // An unparenthesised live note: the refused action left the prompt waiting.
-                notes += first
-                after = after.drop(1)
-            } else break
+            } else {
+                // An unparenthesised live note: the refused action left the prompt waiting. Muse review L1
+                // of ffc2bb45cfd2: the row is hard-wrapped at the pane's edge, so a single row does not
+                // match; the whole logical row is joined back before it is matched.
+                val refusal = joinRefusal(after, number, width)
+                if (refusal == null) break
+                notes += refusal.first
+                after = after.drop(refusal.second)
+            }
         }
         // Only the empty input line may follow. Any other row (an answer's receipt, a settled note, a message
         // including bare "user>"/"hermes>", a command or typed text on the input line) means the block is no
@@ -163,6 +167,21 @@ internal object HermesTelegramPrompt {
     /** Wrapped rows as one, for display: a full row ([width]) was cut mid-word, a shorter one at a space it trimmed. */
     private fun glue(parts: List<String>, width: Int): String =
         parts.drop(1).fold(parts[0] to parts[0]) { (acc, prev), r -> (if (prev.length >= width) acc + r else "$acc $r") to r }.first
+
+    /**
+     * Muse review L1: the whole logical refusal row, however the pane wrapped it. Tries one to four rows joined
+     * as [glue] joins a wrapped row and takes the first that is a live refusal for this prompt's number; null
+     * when none is, or when a blank row ends the note first.
+     */
+    private fun joinRefusal(rows: List<String>, number: String, width: Int): Pair<String, Int>? {
+        for (used in 1..minOf(4, rows.size)) {
+            val parts = rows.take(used)
+            if (parts.drop(1).any { it.isBlank() }) return null
+            val whole = glue(parts, width)
+            if (isLiveRefusal(whole, number)) return whole to used
+        }
+        return null
+    }
 
     /** [s] without any whitespace, to compare text however the pane wrapped it. */
     private fun squash(s: String) = s.filterNot { it.isWhitespace() }
