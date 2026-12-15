@@ -59,7 +59,8 @@ class WorkflowTest(unittest.TestCase):
 
     def test_contributing_names_every_python_test_job(self):
         """CONTRIBUTING must say which Python tests run in build and which in the shards."""
-        text = open(os.path.join(ROOT, "CONTRIBUTING.md"), encoding="utf-8").read()
+        with open(os.path.join(ROOT, "CONTRIBUTING.md"), encoding="utf-8") as f:
+            text = f.read()
         self.assertIn("tmp-pane", text)
         self.assertIn("transcript", text)
         self.assertIn("plugin", text)
