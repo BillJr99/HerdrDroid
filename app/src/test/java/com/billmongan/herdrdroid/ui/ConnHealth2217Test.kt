@@ -7,7 +7,7 @@ import org.junit.Test
 
 /**
  * 2.2.18 connection health banner: ordinary reconnects stay quiet; a failed try shows its error
- * and the queued-send count. The banner clears on recovery, and the waits between reconnect tries
+ * only (no queued-send count). The banner clears on recovery, and the waits between reconnect tries
  * follow the exact backoff the reconnect loop has always used (1 s, doubling to 8 s).
  */
 class ConnHealth2217Test {
@@ -27,7 +27,6 @@ class ConnHealth2217Test {
 
     @Test fun recoveryClearsTheBanner() {
         assertNull(connHealth(Link.CONNECTED).text)
-        assertNull(connHealth(Link.CONNECTED).text)
         assertNull(connHealth(Link.CONNECTED, reconnectError = "Connection refused").text)
     }
 
@@ -35,10 +34,6 @@ class ConnHealth2217Test {
         // ServerBanners owns the offline case (with its Retry and Disconnect actions); the
         // reconnecting banner must not stack a second message on top of it.
         assertNull(connHealth(Link.OFFLINE).text)
-    }
-
-    @Test fun aNegativeCountWithoutFailureHasNoBanner() {
-        assertNull(connHealth(Link.RECONNECTING).text)
     }
 
     @Test fun backoffScheduleIsExact() {

@@ -21,8 +21,8 @@ import org.robolectric.annotation.Config
 
 /**
  * 2.2.18: the connection health banner itself, rendered. Ordinary reconnect attempts have no
- * banner; a failed try shows its error, queued count and Retry now action. The view model is the
- * real one with only its link, error and queued-count state set; no send logic runs here.
+ * banner; a failed try shows its error and Retry now action, with no queued count. The view model is the
+ * real one with only its link and error state set; no send logic runs here.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w420dp-h1000dp")
@@ -43,12 +43,11 @@ class ConnHealthBanner2217UiTest {
         (field.get(v) as MutableState<Any?>).value = value
     }
 
-    private fun banner(link: Link, queued: Int, reconnectError: String? = null) {
+    private fun banner(link: Link, reconnectError: String? = null) {
         val v = rule.runOnUiThread {
             AppViewModel(app).also {
                 it.holdReconnectForTest()
                 state(it, "link", link)
-                state(it, "queuedCount", queued)
                 state(it, "linkProblem", reconnectError)
             }
         }.also { vm = it }
@@ -56,20 +55,20 @@ class ConnHealthBanner2217UiTest {
     }
 
     @Test fun reconnectingWithoutAFailedTryShowsNoBanner() {
-        banner(Link.RECONNECTING, queued = 2)
+        banner(Link.RECONNECTING)
         rule.onNodeWithText("Reconnecting", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Retry now").assertDoesNotExist()
     }
 
     @Test fun failedReconnectShowsErrorWithoutQueuedCountAndRetryNow() {
-        banner(Link.RECONNECTING, queued = 2, reconnectError = "Connection refused")
+        banner(Link.RECONNECTING, reconnectError = "Connection refused")
         rule.onNodeWithText("Reconnect failed: Connection refused").assertIsDisplayed()
         rule.onNodeWithText("sends queued", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Retry now").assertIsDisplayed()
     }
 
     @Test fun connectedShowsNoReconnectingBanner() {
-        banner(Link.CONNECTED, queued = 2)
+        banner(Link.CONNECTED)
         rule.onNodeWithText("Reconnecting", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Retry now").assertDoesNotExist()
     }
