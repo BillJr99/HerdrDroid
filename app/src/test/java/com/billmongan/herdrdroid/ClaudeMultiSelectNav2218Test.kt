@@ -19,6 +19,17 @@ import org.junit.Test
  * 3) Next below "Type something else" is detected across all cursor positions and widths,
  * 4) Tapping Next sends the exact key list (down, down, enter from option 4; enter from Next),
  * plus multi-select Submit/Cancel and the full phone action key map table.
+ *
+ * Red-first evidence: these tests were committed at 03ad071f9 against the base, where the
+ * QuestionPills members and Prompt.claudeCheckboxAction they call already exist, so they failed
+ * as behaviour failures (not compile errors); dad624713 is the fix.
+ *
+ * Fixture extensions: the five tab-bar captures carry ANSI reverse video and are `.ansi`; the two
+ * submit captures are plain text and keep `.txt`. Both are real captures, so the extension follows
+ * the content rather than one folder-wide convention.
+ *
+ * Tab done flags: a tab is done when its answers are complete, and that includes the current tab,
+ * so a checked middle tab reads [true, true, false, false] rather than marking only tabs before it.
  */
 class ClaudeMultiSelectNav2218Test {
     private val expectedTabs = listOf("Tab one", "Tab two", "Tab three", "Submit")
@@ -36,6 +47,7 @@ class ClaudeMultiSelectNav2218Test {
 
             val tabs = prompt.shownParts().tabs
             assertEquals("$file tab titles", expectedTabs, tabs.map { it.title })
+            // Done means the tab's answers are complete; the current tab can be done too.
             assertEquals("$file done flags", listOf(true, true, false, false), tabs.map { it.done })
             assertEquals("$file current tab", "Tab two", tabs.single { it.current }.title)
 
