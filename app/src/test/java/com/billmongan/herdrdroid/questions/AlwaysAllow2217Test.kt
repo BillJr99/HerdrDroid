@@ -67,7 +67,32 @@ class AlwaysAllow2217Test {
         val home = "/" + "home" + "/" + "someone"
         val p = proposalFor(prompt("cat $home/notes.txt"), agent = "omp", paneLabel = "omp")
         assertNotNull(p)
-        assertTrue(p!!.sample.contains("~") || !p.sample.contains("/" + "home" + "/"))
+        assertEquals("cat ~/notes.txt", p!!.sample)
+    }
+
+    @Test fun userAtHostIsRedactedEvenWithoutADot() {
+        // Built at runtime so the repo-check scanner sees no user@host literal.
+        val user = "some" + "one"
+        val host = "my" + "host"
+        val p = proposalFor(prompt("ssh $user@$host"), agent = "claude", paneLabel = "claude")
+        assertNotNull(p)
+        assertTrue("sample must not carry the user: ${p!!.sample}", !p.sample.contains(user))
+        assertTrue("sample must not carry the host: ${p.sample}", !p.sample.contains(host))
+        assertTrue("pattern must not carry the user: ${p.pattern}", !p.pattern.contains(user))
+        assertTrue("pattern must not carry the host: ${p.pattern}", !p.pattern.contains(host))
+    }
+
+    @Test fun macOSAndRootPathsAreStripped() {
+        // Built at runtime so the repo-check scanner sees no home-path literal.
+        val users = "/" + "Users" + "/" + "someone"
+        val mac = proposalFor(prompt("cat $users/notes.txt"), agent = "omp", paneLabel = "omp")
+        assertNotNull(mac)
+        assertEquals("cat ~/notes.txt", mac!!.sample)
+        assertTrue("macOS pattern must not carry the user: ${mac.pattern}", !mac.pattern.contains("someone"))
+        val root = proposalFor(prompt("cat /root/x"), agent = "omp", paneLabel = "omp")
+        assertNotNull(root)
+        assertTrue("sample must not carry /root: ${root!!.sample}", !root.sample.contains("/root"))
+        assertTrue("sample must carry ~: ${root.sample}", root.sample.contains("~"))
     }
 
     @Test fun noCommandMeansNoProposal() {
