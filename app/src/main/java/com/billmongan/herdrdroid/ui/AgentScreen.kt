@@ -350,13 +350,15 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             vm.sendTerminalKeys(paneId, terminalFrame, chorded)
         } else {
             // 2.2.18: a tall-Ask scan clears the painted frame while a dialog shows, so the
-            // key bar must not die with it. With the pane's open card known, go through the
-            // card's verified path (fresh read, same-dialog check), like its own key buttons;
-            // with no card, keep the frame-less send, which verifies a fresh read itself.
+            // key bar must not die with it. Both branches below check a fresh read before any key
+            // goes out. With the pane's open card known (in-memory: the last read's text and parse),
+            // the card's path also requires the same dialog and the occupant the card was read for,
+            // like the card's own key buttons; with no card, the frame-less send checks the pane.
             val card = vm.openCardText(paneId)?.let { vm.cardParse(paneId, it) }
-            // The card's own key buttons pass the occupant they were shown for, so a fresh read of a
-            // replaced pane (same id, another agent) is refused; the fallback must not skip that check.
-            if (card != null) vm.sendCardReviewKey(paneId, card, chorded, vm.pane(paneId))
+            // The occupant the card was read for (the card buttons' shownTarget), not whoever holds the
+            // pane id now: a pane replaced after the read (same id, another agent) is refused.
+            val shown = vm.paneTextTarget?.takeIf { vm.paneTextPane == paneId && vm.paneReadProblem == null }?.pane
+            if (card != null) vm.sendCardReviewKey(paneId, card, chorded, shown ?: vm.pane(paneId))
             else vm.sendTerminalKeys(paneId, null, chorded)
         }
         if (fullTerminal) follow.reopen() // an answer shows what the pane did next
