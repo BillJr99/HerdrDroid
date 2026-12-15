@@ -20,18 +20,8 @@ internal enum class ClaudeTaskKey(val key: String, val label: String) {
 }
 
 internal sealed interface ClaudeOffer {
-    /**
-     * The key may be sent: [shellsBefore] is the footer's background count on this read, null when it shows none.
-     * [queued] is what Claude already holds behind its turn; when it is not empty the app can put those messages
-     * in the composer itself (typed, then Enter), which queues them without moving or interrupting the running
-     * task (2.2.18, Bill).
-     */
-    data class Ready(
-        val task: String,
-        val composerRegion: String,
-        val shellsBefore: Int?,
-        val queued: List<String> = emptyList(),
-    ) : ClaudeOffer
+    /** The key may be sent: [shellsBefore] is the footer's background count on this read, null when it shows none. */
+    data class Ready(val task: String, val composerRegion: String, val shellsBefore: Int?) : ClaudeOffer
     /**
      * 2.2.13 (Bill, 2026-12-01: force send): no task Claude can move, but Claude is working and holds [queued]
      * messages under its own "Queued · ctrl+enter to send now" rows. Only "Send now (interrupt)", after a confirmation.
@@ -118,10 +108,7 @@ internal fun claudeKeyOffer(screen: String, draftHold: String?, dialogOpen: Bool
     }
     if (tasks.size > 1) return ClaudeOffer.Refused("Claude shows ${tasks.size} running tasks and the app can't tell which one a key would move. Use Terminal")
     val row = claudeComposerRegion(screen) ?: return ClaudeOffer.Refused("Claude's input box isn't on the screen")
-    return ClaudeOffer.Ready(
-        tasks.single(), row, claudeBackgroundShellCountShown(screen),
-        claudeQueuedMessages(screen).takeIf { claudeTurnRunning(screen) } ?: emptyList(),
-    )
+    return ClaudeOffer.Ready(tasks.single(), row, claudeBackgroundShellCountShown(screen))
 }
 
 /** What the app says right after the one key: no claim that anything moved. */

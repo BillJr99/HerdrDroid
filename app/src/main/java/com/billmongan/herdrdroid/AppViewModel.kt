@@ -11555,49 +11555,6 @@ class AppViewModel internal constructor(
 
     fun cancelClaudeSendNow() { claudeSendNowAsk = null }
 
-    /**
-     * 2.2.18 (Bill): for a Claude pane that shows a task it can move *and* holds queued messages, put those
-     * messages in Claude's own composer with the typing route and press Enter. Claude queues them behind its
-     * running turn; nothing moves, nothing is interrupted, and neither Ctrl+Enter nor Ctrl+B is ever sent here.
-     * Wait for each Enter before checking the next message. A changed queue, draft or dialog stops the rest.
-     */
-    internal fun sendClaudeQueuedByTyping(paneId: String) {
-        val p = pane(paneId) ?: return flash(PANE_NOT_LISTED)
-        if (!p.agent.equals("claude", true) || refuseUnconfirmedSend(paneId)) return
-        val original = terminalFrame(paneId)
-        act(paneId, "Couldn't send terminal input", input = true, ephemeral = true) { h ->
-            var previous = original
-            var queue = emptyList<String>()
-            var typed = 0
-            do {
-                val shown = reverifiedTerminalFrame(paneId, previous, typing = true, occupant = p)
-                    ?: return@act flash("Couldn't send terminal input: wait for a verified read and try again.")
-                val live = shown.live
-                if (!live.agent.equals("claude", true) || !sameOccupant(p, live))
-                    return@act flash("Not sent: Claude is no longer at this pane")
-                if (com.billmongan.herdrdroid.herdr.composerDraftOf(shown.text, live.agent) != null)
-                    return@act flash("Not sent: Claude's input box has text in it. Clear it first")
-                if (detectPrompt(shown.text, blocked = false, live.agent, versionOf(paneId))?.forCard() != null)
-                    return@act flash("Not sent: a question, approval or panel is open in Claude. Answer it first")
-                val visible = com.billmongan.herdrdroid.herdr.claudeQueuedMessages(shown.text)
-                if (visible.isEmpty() && typed == 0)
-                    return@act flash("Nothing queued: Claude no longer shows a message waiting behind its turn")
-                if (typed == 0) queue = visible
-                if (visible != queue || !com.billmongan.herdrdroid.herdr.claudeTurnRunning(shown.text))
-                    return@act flash("Claude's queue or running turn changed. Check the pane before sending more.")
-
-                // Both writes suspend in the same pane lane. Never schedule the next read ahead of Enter.
-                val connection = shown.source.connection
-                h.pasteTerminalText(live, visible[typed], connection) { terminalFrameMatches(paneId, shown, h) }
-                h.sendTerminalKeys(live, listOf("enter"), connection) { terminalFrameMatches(paneId, shown, h) }
-                previous = shown
-                typed++
-            } while (typed < queue.size)
-            flash("Typed $typed queued ${if (typed == 1) "message" else "messages"} for Claude; check the pane.")
-            readTerminalPane(paneId)
-        }
-    }
-
     /** Asks to confirm Send now (interrupt) for [paneId] (the Running under page's button), bound to the screen shown. */
     fun askClaudeSendNow(paneId: String) {
         val p = pane(paneId)
