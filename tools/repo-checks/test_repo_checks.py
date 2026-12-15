@@ -213,7 +213,7 @@ class Allowlist(Base):
         self.assertNotIn("t.kt:1:", r.stdout)
 
     def test_stale_fingerprint_reported(self):
-        d = self.repo({"a.txt": "fine\n"}, {"allowlist": [
+        d = self.repo({"a.txt": "fine\n"}, {"checks": {"test-idle-rule": False}, "allowlist": [
             {"paths": ["a.txt"], "rules": ["em-dash"], "lines": ["0123456789abcdef"], "reason": "old"}]})
         pf = self.patterns("# none\n")
         r = self.kit(d, "--all", patterns=pf)
@@ -234,7 +234,7 @@ class SizeAndModes(Base):
 
     def test_large_blob_counts_but_is_not_read(self):
         big = ("x " + EM + "\n") * (1200 * 1024 // 4)
-        d = self.repo({"huge.txt": big}, {"size_budget_kb": 0})
+        d = self.repo({"huge.txt": big}, {"size_budget_kb": 0, "checks": {"test-idle-rule": False}})
         self.assertEqual(self.kit(d, "--all").returncode, 1)  # under 2 MB: read
         sh(d, "git", "commit", "-qm", "one")
         self.assertEqual(self.kit(d, "--all", "--rev", "HEAD").returncode, 1)  # under 2 MB: read
@@ -250,7 +250,7 @@ class SizeAndModes(Base):
         self.assertEqual(self.kit(d, "--staged").returncode, 1)
 
     def test_range_and_all_rev(self):
-        d = self.repo({"a.txt": "clean\n"})
+        d = self.repo({"a.txt": "clean\n"}, {"checks": {"test-idle-rule": False}})
         sh(d, "git", "commit", "-qm", "one")
         write(d, {"b.txt": "ip " + ip(10, 3, 3, 3) + "\n"})
         sh(d, "git", "add", "-A")
@@ -264,14 +264,17 @@ class SizeAndModes(Base):
     def test_all_rev_reads_that_revisions_config(self):
         """--all --rev R takes the allowlist from R's tree, not the working tree (another branch, or none)."""
         d = self.repo({"fx/a.txt": "x " + EM + " y\n"},
-                      {"allowlist": [{"paths": ["fx/"], "rules": ["em-dash"], "reason": "captured text"}]})
+                      {"checks": {"test-idle-rule": False},
+                       "allowlist": [{"paths": ["fx/"], "rules": ["em-dash"], "reason": "captured text"}]})
         sh(d, "git", "commit", "-qm", "one")
         rev = sh(d, "git", "rev-parse", "HEAD").stdout.strip()
         # The working tree moves to a commit with no configuration at all.
         sh(d, "git", "rm", "-q", ".repo-checks.json")
         sh(d, "git", "commit", "-qm", "two")
         self.assertFalse(os.path.exists(os.path.join(d, ".repo-checks.json")))
-        self.assertEqual(self.kit(d, "--all").returncode, 1)
+        r = self.kit(d, "--all")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("[em-dash/", r.stdout)
         r = self.kit(d, "--all", "--rev", rev)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("1 allowlisted", r.stdout)
@@ -284,7 +287,9 @@ class SizeAndModes(Base):
         sh(d, "git", "commit", "-qm", "four")
         write(d, {".repo-checks.json": json.dumps({"allowlist": [
             {"paths": ["fx/"], "rules": ["em-dash"], "reason": "captured text"}]})})
-        self.assertEqual(self.kit(d, "--all", "--rev", "HEAD").returncode, 1)
+        r = self.kit(d, "--all", "--rev", "HEAD")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("[em-dash/", r.stdout)
 
 
 class Hook(Base):
@@ -396,7 +401,8 @@ class EnvNeverRead(Base):
 
     def test_env_paths_skipped_end_to_end_in_every_mode(self):
         p = chr(46) + "en" + "v"
-        d = self.repo({p: "ip " + ip(10, 1, 1, 1) + "\n", "b.txt": "x\n"})
+        d = self.repo({p: "ip " + ip(10, 1, 1, 1) + "\n", "b.txt": "x\n"},
+                      {"checks": {"test-idle-rule": False}})
         sh(d, "git", "add", "-A", "-f")
         sh(d, "git", "commit", "-qm", "base")
         for args in (["--staged"], ["--all"], ["--all", "--rev", "HEAD"]):
