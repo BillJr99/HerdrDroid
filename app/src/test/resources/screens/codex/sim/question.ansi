@@ -5,10 +5,10 @@
   [0m[2mQuestion 1/1 (1 unanswered)[0m
   [0m[38;2;99;168;248mWhich animal do you prefer?[0m
  
-  [1m[7m❯ 1. Yes, proceed (y)[0m
-    2. Yes, and don't ask again for these files (a)
-    3. No, and tell Codex what to do differently (esc)
-    4. None of the above
+  [0m[1m[7m› 1. Cat                [0m[7mChoose cat.[0m[1m[7m                                                                                               [0m
+    2. Dog                [0m[2mChoose dog.[0m
+    3. Fox                [0m[2mChoose fox.[0m
+    4. None of the above  [0m[2mOptionally, add details in notes (tab)[0m
  
-  [1mtab[0m to add notes[2m | [0m[1menter[0m to submit answer[2m | [0m[1mesc[0m to interrupt
+  [0m[1mtab[0m to add notes[0m[2m | [0m[1menter[0m to submit answer[0m[2m | [0m[1mesc[0m to interrupt
  
