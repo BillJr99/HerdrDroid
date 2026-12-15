@@ -483,6 +483,6 @@ captures/hd2218/claude-ask/multi-ask-q1-multiselect-next-134	CARD	Which parked l
 captures/hd2218/claude-ask/multi-ask-q1-multiselect-next-60	CARD	Which parked lanes should keep running after the round cap?	[x] lane-a | [ ] lane-b | Chat about this	
 captures/hd2218/claude-ask/multi-ask-q2-single-134	CARD	Which lane should run next?	slim-18 (Recommended) | lane-c | Type something. | Chat about this	
 captures/hd2218/claude-ask/multi-ask-q2-single-60	CARD	Which lane should run next?	slim-18 (Recommended) | lane-c | Type something. | Chat about this	
-captures/hd2218/claude-ask/multi-ask-submit-134	CARD	Review your answers	Submit answers | Cancel	
-captures/hd2218/claude-ask/multi-ask-submit-60	CARD	Review your answers	Submit answers | Cancel	
-captures/hd2218/claude-ask/multi-ask-submit-cancel-134	CARD	Review your answers	Submit answers | Cancel	
+captures/hd2218/claude-ask/multi-ask-submit-134	CARD	Ready to submit your answers?	Submit answers | Cancel	
+captures/hd2218/claude-ask/multi-ask-submit-60	CARD	Ready to submit your answers?	Submit answers | Cancel	
+captures/hd2218/claude-ask/multi-ask-submit-cancel-134	CARD	Ready to submit your answers?	Submit answers | Cancel	
