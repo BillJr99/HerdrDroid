@@ -3,6 +3,9 @@ package com.billmongan.herdrdroid
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.LostEnter
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.composerDraftOf
+import com.billmongan.herdrdroid.herdr.inputLineOf
+import com.billmongan.herdrdroid.herdr.paneBoxEmpty
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -37,6 +40,13 @@ class HermesLeftoverDraft2218Test {
             LostEnter.Verdict.SUBMIT,
             LostEnter.verdict(sentText, leftover(), "hermes", Status.IDLE),
         )
+    }
+
+    @Test fun hermesEmptyComposerReadsEmpty() {
+        val s = emptyBox()
+        assertEquals("", inputLineOf(s, "hermes"))
+        assertEquals(null, composerDraftOf(s, "hermes"))
+        assertTrue(paneBoxEmpty(s, "hermes", display = true))
     }
 
     @Test fun busyHermesLeftoverWaits() {
@@ -74,6 +84,17 @@ class HermesLeftoverDraft2218Test {
         assertEquals("one recovery Enter, then a clear", 1, sent.count { it == "enter" })
         assertTrue(vm.recoveryNoteFor("p1")?.contains("cleared") == true)
         assertEquals(null, vm.sendNoticeFor("p1"))
+    }
+
+    @Test fun hermesBusySendIsRecorded() = hermesFixture(emptyBox()) {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        afterSend = leftoverWith(sentText)
+        afterPrompt = { status(Status.WORKING) }
+        vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
+        drainWithTime { sent.isNotEmpty() }
+        assertTrue(sent.any { it.startsWith("prompt:") })
     }
 
     @Test fun hermesBusyLeftoverIsReportedNotCleared() = hermesFixture(emptyBox()) {
