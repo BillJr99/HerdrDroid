@@ -1,0 +1,12 @@
+────────────────────────────────────────────────
+ Do you want to make this edit to sample.txt?
+ ❯ 1. Yes
+   2. No
+────────────────────────────────────────────────
+Esc to cancel · Tab to amend
+
+ ● The edit landed.
+
+ ❯ describe the next step
+────────────────────────────────────────────────
+  auto mode on · 1 shell · esc to interrupt · ↓ to manage

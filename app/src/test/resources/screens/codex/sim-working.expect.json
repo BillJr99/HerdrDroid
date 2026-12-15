@@ -1,0 +1,19 @@
+{
+  "agent": "codex",
+  "kind": "working",
+  "card": "none",
+  "status": "idle",
+  "actions": [
+    {
+      "do": "status"
+    },
+    {
+      "do": "send-now",
+      "case": "Ready",
+      "keys": [
+        "enter"
+      ]
+    }
+  ],
+  "draft": "Synthetic capture fixture: wait for a request and cancel."
+}

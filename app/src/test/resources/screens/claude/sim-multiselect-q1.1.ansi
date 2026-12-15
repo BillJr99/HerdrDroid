@@ -1,0 +1,16 @@
+────────────────────────────────────────────────────────────
+[0m←  [38;2;0;0;0m[48;2;177;185;249m ☐ Storage [0m  ☐ Rollout  ✔ Submit  →
+
+How should we store session state?
+
+  1. SQLite
+     Local file database on this host
+❯ 2. Postgres
+     Shared database with pooling
+  3. Redis
+     In-memory store with snapshots
+  4. Type something.
+──────────────────────────────
+  5. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

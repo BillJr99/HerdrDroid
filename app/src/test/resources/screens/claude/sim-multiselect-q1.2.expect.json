@@ -1,0 +1,33 @@
+{
+  "agent": "claude",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "options": [
+    "Backup before flash",
+    "RX self-calibration",
+    "Browser flasher",
+    "RX-only tools"
+  ],
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "status"
+    },
+    {
+      "do": "next",
+      "keys": [
+        "right"
+      ]
+    },
+    {
+      "do": "answer-other",
+      "text": "Docs",
+      "keys": [
+        "down",
+        "down",
+        "down"
+      ]
+    }
+  ]
+}

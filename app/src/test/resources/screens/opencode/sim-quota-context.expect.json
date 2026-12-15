@@ -1,0 +1,13 @@
+{
+  "agent": "opencode",
+  "kind": "idle",
+  "card": "none",
+  "status": "idle",
+  "actions": [
+    {
+      "do": "status"
+    }
+  ],
+  "quota_pct": 50,
+  "context_pct": 17
+}

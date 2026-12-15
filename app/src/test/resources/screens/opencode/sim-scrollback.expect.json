@@ -1,0 +1,12 @@
+{
+  "agent": "opencode",
+  "kind": "idle",
+  "card": "none",
+  "status": "idle",
+  "actions": [
+    {
+      "do": "status"
+    }
+  ],
+  "scrollback_phantom": false
+}

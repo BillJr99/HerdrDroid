@@ -1,0 +1,13 @@
+{
+  "agent": "codex",
+  "kind": "idle",
+  "card": "none",
+  "status": "idle",
+  "actions": [
+    {
+      "do": "status"
+    }
+  ],
+  "quota_pct": 0,
+  "context_pct": 17
+}

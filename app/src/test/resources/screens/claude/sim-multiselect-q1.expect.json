@@ -1,0 +1,23 @@
+{
+  "agent": "claude",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "options": [
+    "Backup before flash",
+    "RX self-calibration",
+    "Browser flasher",
+    "RX-only tools"
+  ],
+  "status": "blocked",
+  "sequence": [
+    "claude/sim-multiselect-q1.1",
+    "claude/sim-multiselect-q1.2",
+    "claude/sim-multiselect-q1.submit"
+  ],
+  "actions": [
+    {
+      "do": "status"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "agent": "codex",
+  "kind": "working",
+  "card": "none",
+  "status": "idle",
+  "actions": [
+    {
+      "do": "status"
+    },
+    {
+      "do": "send",
+      "text": "Follow-up fixture text",
+      "keys": [
+        "Follow-up fixture text",
+        "enter"
+      ]
+    }
+  ],
+  "draft": "Follow-up fixture text"
+}

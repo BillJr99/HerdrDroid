@@ -1,0 +1,25 @@
+{
+  "agent": "claude",
+  "kind": "working",
+  "card": "none",
+  "status": "idle",
+  "actions": [
+    {
+      "do": "status"
+    },
+    {
+      "do": "key",
+      "key": "ctrl+b",
+      "keys": [
+        "ctrl+b"
+      ]
+    },
+    {
+      "do": "send-now",
+      "case": "Ready",
+      "keys": [
+        "ctrl+b"
+      ]
+    }
+  ]
+}

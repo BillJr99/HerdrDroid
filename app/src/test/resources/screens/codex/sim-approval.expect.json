@@ -1,0 +1,36 @@
+{
+  "agent": "codex",
+  "kind": "approval",
+  "blocked": true,
+  "card": "card",
+  "options": [
+    "Yes, proceed (y)",
+    "Yes, and don't ask again for these files (a)",
+    "No, and tell Codex what to do differently (esc)"
+  ],
+  "question_contains": "Which animal do you prefer",
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "status"
+    },
+    {
+      "do": "allow",
+      "keys": [
+        "y"
+      ]
+    },
+    {
+      "do": "deny",
+      "keys": [
+        "esc"
+      ]
+    },
+    {
+      "do": "always",
+      "keys": [
+        "a"
+      ]
+    }
+  ]
+}

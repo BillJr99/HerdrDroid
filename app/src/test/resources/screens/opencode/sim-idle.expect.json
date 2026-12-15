@@ -1,0 +1,19 @@
+{
+  "agent": "opencode",
+  "kind": "idle",
+  "card": "none",
+  "status": "idle",
+  "actions": [
+    {
+      "do": "status"
+    },
+    {
+      "do": "send",
+      "text": "review the plan",
+      "keys": [
+        "review the plan",
+        "enter"
+      ]
+    }
+  ]
+}
