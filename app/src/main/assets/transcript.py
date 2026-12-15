@@ -1643,7 +1643,7 @@ def junie_sid_ok(sid):
     """A sessionId is one directory name. Reject a path separator, a dot segment or ".." before it
     is joined into the sessions path, so index.jsonl cannot make the reader open a transcript outside
     <home>/sessions (L1, hd2218-lows-1)."""
-    return (isinstance(sid, str) and sid not in ("", ".", "..") and "/" not in sid
+    return (isinstance(sid, str) and sid not in ("", ".", "..") and "\x00" not in sid and "/" not in sid
             and "\\" not in sid and ".." not in sid and os.path.basename(sid) == sid)
 
 
