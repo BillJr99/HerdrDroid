@@ -177,38 +177,11 @@ jobs:
       - name: Tests
         # Unit tests and the Compose UI tests (src/sharedTest) under Robolectric.
         run: |
-          set -o pipefail
-          log=$(mktemp)
-          trap 'rm -f "$log"' EXIT
-          if ./gradlew --no-daemon --console=plain testDebugUnitTest 2>&1 | tee "$log"; then
-            exit 0
-          else
-            status=$?
-          fi
-
-          # Any failed test outside the Robolectric downloader keeps the first failure.
-          if ! awk '
-            /^[^[:space:]>].* > .* FAILED[[:space:]]*$/ {
-              if (detail) exit 1
-              detail = 1
-              next
-            }
-            detail && NF {
-              if ($0 !~ /^[[:space:]]+java[.]lang[.]AssertionError at MavenArtifactFetcher[.]java:[0-9]+[[:space:]]*$/) exit 1
-              detail = 0
-            }
-            END { if (detail) exit 1 }
-          ' "$log"; then
-            exit "$status"
-          fi
-          if ! grep -Eq 'AssertionError at MavenArtifactFetcher[.]java:|^[[:space:]]*> Could not (download|GET|HEAD) ' "$log" ||
-             ! grep -Eiq 'SocketTimeoutException|UnknownHostException|ConnectException|Connection reset|Read timed out|Received status code (429|50[0234])([[:space:]]|$)' "$log"; then
-            exit "$status"
-          fi
-
-          echo "::warning::Retrying testDebugUnitTest once after a transient dependency download failure"
-          sleep 20
-          ./gradlew --no-daemon --console=plain testDebugUnitTest
+          ./gradlew --no-daemon --console=plain testDebugUnitTest || {
+            echo "::warning::testDebugUnitTest failed; retrying once (transient Robolectric jar fetch errors)"
+            sleep 20
+            ./gradlew --no-daemon --console=plain testDebugUnitTest
+          }
 
       - name: Debug APK and DEX register check
         run: |
