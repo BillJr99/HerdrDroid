@@ -26,5 +26,6 @@
       "Reject"
     ],
     "lockscreen": "hidden-body"
-  }
+  },
+  "send_now_route": "FORCE_CONFIRM"
 }

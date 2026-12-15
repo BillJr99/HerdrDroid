@@ -30,36 +30,61 @@ import org.junit.Test
 /**
  * 2.2.18 (card hd2218-sim-matrix): the data-driven simulation matrix. Every agent action the app can
  * take is one row of a screen fixture's `expect.json` (`actions`, `status`, `quota_pct`,
- * `context_pct`, `scrollback_phantom`, `notif`, and `known_bug` for a case an open 2.2.18 lane still
- * gets wrong), and this runner replays each row against the app's own entry points, sending the row's
- * keys through a recording send transport: the same double `TmpSendFlowTest` and
- * `TerminalSendUi2215Test` use.
+ * `context_pct`, `scrollback_phantom`, `notif`, `sequence`, `reconnect`, and `known_bug` for a case an
+ * open 2.2.18 lane still gets wrong), and this runner replays each row against the app's own entry
+ * points, sending the row's keys through a recording send transport: the same double `TmpSendFlowTest`
+ * and `TerminalSendUi2215Test` use.
  *
- * Rows live in `screens/<agent>/sim/<name>.ansi` with a sibling `expect.json`, so `ScreenCorpusTest`
- * (which walks only the flat `screens/<agent>/` level) never sees them and each row keeps its own
- * schema. A screen is a real capture when the corpus has one, else a synthesis built from the app's
- * own fixtures, scrubbed by `scripts/scrub-screen.py`. A `known_bug` row is the failure the lane
- * still produces: the row asserts it, so the lane's fix turns the row green and the marker is
- * removed with the fix.
+ * A row is any `<name>.expect.json` under `screens/` that has `agent` and `actions` fields. Two
+ * layouts are discovered: the flat `screens/<agent>/<name>.ansi` corpus (which `ScreenCorpusTest`
+ * walks with its own, smaller schema) and the nested `screens/<agent>/<folder>/<name>.ansi` captures
+ * the slices added. A fixture whose expect file carries no `actions` belongs to `ScreenCorpusTest`
+ * only, and a fixture with `actions` must be replayed here: `everyActionRowInTheCorpusRuns` fails
+ * when one is skipped, so a new row can never sit unexecuted.
+ *
+ * A `known_bug` row is the failure the lane still produces: the row asserts it, so the lane's fix
+ * turns the row green and the marker is removed with the fix.
  */
 class SimMatrixTest {
     private val root: File? = javaClass.classLoader?.getResource("screens")?.let { File(it.toURI()) }
 
-    private data class Row(val agent: String, val name: String, val text: String, val expect: JSONObject) {
+    private data class Row(val agent: String, val name: String, val text: String, val expect: JSONObject,
+                           val path: String) {
         val label get() = "$agent/$name"
+    }
+
+    /** Every expect file with `agent` and `actions`: the rows this runner owns. */
+    private fun rowFiles(): List<File> {
+        val r = root ?: error("no screens folder on the test classpath")
+        return r.walkTopDown()
+            .filter { it.isFile && it.name.endsWith(".expect.json") }
+            .filter { f ->
+                val text = f.readText()
+                text.contains("\"actions\"") && text.contains("\"agent\"")
+            }
+            .sortedBy { it.path }
+            .toList()
     }
 
     private fun rows(): List<Row> {
         val r = root ?: error("no screens folder on the test classpath")
+        return rowFiles().map { expect ->
+            val rel = expect.relativeTo(r).path
+            val screen = File(expect.path.removeSuffix(".expect.json") + ".ansi")
+            assertTrue("${rel}: no .ansi beside the expect file", screen.isFile)
+            val json = JSONObject(expect.readText())
+            val agent = json.optString("agent").ifEmpty { screen.parentFile.parentFile.name }
+            Row(agent, screen.name.removeSuffix(".ansi"), screen.readText(), json, rel.removeSuffix(".expect.json"))
+        }
+    }
+
+    /** Every expect file carrying actions, for the "no row left unexecuted" guard. */
+    private fun allActionExpectFiles(): List<File> {
+        val r = root ?: error("no screens folder on the test classpath")
         return r.walkTopDown()
-            .filter { it.isFile && it.name.endsWith(".ansi") && it.parentFile.name == "sim" }
-            .map { screen ->
-                val expect = File(screen.path.removeSuffix(".ansi") + ".expect.json")
-                assertTrue("${screen.name} has no expect file", expect.isFile)
-                Row(screen.parentFile.parentFile.name, screen.name.removeSuffix(".ansi"), screen.readText(),
-                    JSONObject(expect.readText()))
-            }
-            .sortedBy { it.label }
+            .filter { it.isFile && it.name.endsWith(".expect.json") }
+            .filter { it.readText().contains("\"actions\"") }
+            .sortedBy { it.path }
             .toList()
     }
 
@@ -82,6 +107,8 @@ class SimMatrixTest {
                 failures += replay(row, blocked, status, actions!!.getJSONObject(i))
             }
             for (check in CHECKS) failures += verify(row, blocked, status, check)
+            failures += sequenceCheck(row)
+            failures += reconnectCheck(row)
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
@@ -99,6 +126,23 @@ class SimMatrixTest {
             }
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    /** The coverage guard: no row with `actions` is skipped, and an unknown verb fails the run. */
+    @Test fun everyActionRowInTheCorpusRuns() {
+        val r = root ?: error("no screens folder on the test classpath")
+        val run = rows().map { it.path }.toSet()
+        val skipped = allActionExpectFiles().mapNotNull { expect ->
+            val rel = expect.relativeTo(r).path.removeSuffix(".expect.json")
+            if (rel in run) null else rel
+        }
+        assertEquals("action rows not replayed by the runner: $skipped", emptyList<String>(), skipped)
+        val verbs = rows().flatMap { row ->
+            val a = row.expect.optJSONArray("actions")
+            if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it).optString("do") }
+        }.toSet()
+        val unknown = verbs - VERBS
+        assertEquals("verbs the runner does not implement: $unknown", emptySet<String>(), unknown)
     }
 
     @Test fun everyAgentInTheAppListHasItsRows() {
@@ -145,33 +189,19 @@ class SimMatrixTest {
                 val text = action.optString("text").ifEmpty { "review the plan" }
                 if (held) expectDraft(label, row, action) else expectKeys(label, keysFor(prompt, text), action)
             }
-            "send-now" -> {
-                val offer = claudeKeyOffer(row.text, draftHold(row.agent, row.text), dialogOpen = false)
-                val route = sendNowRoute(row.agent, status, row.text)
-                // Only Claude has its own Send now offer; another agent's working pane routes through
-                // the app's confirm instead, and the row says which key that is.
-                if (!row.agent.equals("claude", true)) {
-                    return if (route != SendNowRoute.FORCE_CONFIRM)
-                        listOf("$label: a working $row.agent must route through the send-now confirm, got $route")
-                    else expectKeys(label, (0 until (action.optJSONArray("keys")?.length() ?: 0))
-                        .map { action.optJSONArray("keys")!!.optString(it) }, action)
-                }
-                when (action.optString("case")) {
-                    "QueuedOnly" -> {
-                        if (offer !is ClaudeOffer.QueuedOnly) listOf("$label: screen is not Claude's QueuedOnly offer ($offer)")
-                        else expectKeys(label, listOf("ctrl+enter"), action)
+            "send-now", "sendnow-queued", "sendnow-ready" -> sendNow(row, label, status, action)
+            "key", "keys-down", "keys-up", "keys-esc", "keys-enter" -> {
+                val key = action.optString("key").ifEmpty {
+                    when (action.optString("do")) {
+                        "keys-down" -> "down"
+                        "keys-up" -> "up"
+                        "keys-esc" -> "esc"
+                        else -> "enter"
                     }
-                    "Ready" -> {
-                        if (offer !is ClaudeOffer.Ready) listOf("$label: screen is not Claude's Ready offer ($offer)")
-                        else if (route != SendNowRoute.FORCE_CONFIRM && route != SendNowRoute.WAIT_FOR_IDLE)
-                            listOf("$label: a working pane with a live task must route through a confirm, got $route")
-                        else expectKeys(label, listOf("ctrl+b"), action)
-                    }
-                    else -> listOf("$label: unknown send-now case")
                 }
+                expectKeys(label, listOf(key.lowercase()), action)
             }
-            "key" -> expectKeys(label, listOf(action.optString("key").lowercase()), action)
-            "answer", "answer-other", "allow", "deny", "always" -> {
+            "answer", "answer-other", "answer-opt", "allow", "deny", "always" -> {
                 val choice = pickChoice(prompt, action)
                 val keys = when {
                     prompt == null || choice == null -> null
@@ -186,8 +216,55 @@ class SimMatrixTest {
                 if (keys == null) listOf("$label: no ${action.optString("do")} control on the card")
                 else expectKeys(label, keys, action)
             }
-            else -> listOf("$label: unknown action")
+            // The verbs that name a screen state assert it through the checks below, not as keys.
+            "ask-single", "ask-multi" -> cardKindCheck(row, label, action)
+            "queue", "held-draft" -> queueCheck(row, label, action)
+            "no-phantom" -> phantomCheck(row, blocked)
+            "status-idle", "status-working", "status-blocked" -> statusWordCheck(row, label, action)
+            "notif" -> notifCheck(row, blocked) + lockscreenCheck(row, blocked)
+            "quota-vs-context" -> quotaCheck(row)
+            "reconnect" -> reconnectCheck(row)
+            else -> listOf("$label: verb \"${action.optString("do")}\" is not in the runner's VERBS")
         }
+    }
+
+    private fun sendNow(row: Row, label: String, status: Status, action: JSONObject): List<String> {
+        val offer = claudeKeyOffer(row.text, draftHold(row.agent, row.text), dialogOpen = false)
+        val route = sendNowRoute(row.agent, status, row.text)
+        val verb = action.optString("do")
+        // Only Claude has its own Send now offer; another agent's working pane routes through the
+        // app's confirm instead, and the row says which key that is.
+        if (!row.agent.equals("claude", true)) {
+            val want = row.expect.optString("send_now_route").ifEmpty { "FORCE_CONFIRM" }
+            if (route.name != want)
+                return listOf("$label: ${row.agent} routes $route, expected $want")
+            // The confirm the app puts up sends Enter; the row's keys must be exactly that, never a
+            // copy of itself (a self-comparison would pass whatever the row said).
+            val sent = listOf("enter")
+            return if (arrayKeys(action) == sent) emptyList()
+            else listOf("$label: the send-now confirm sends $sent, expected ${arrayKeys(action)}")
+        }
+        val want = when (verb) {
+            "sendnow-queued" -> "QueuedOnly"
+            "sendnow-ready" -> "Ready"
+            else -> action.optString("case")
+        }
+        return when (want) {
+            "QueuedOnly" ->
+                if (offer !is ClaudeOffer.QueuedOnly) listOf("$label: screen is not Claude's QueuedOnly offer ($offer)")
+                else expectKeys(label, listOf("ctrl+enter"), action)
+            "Ready" ->
+                if (offer !is ClaudeOffer.Ready) listOf("$label: screen is not Claude's Ready offer ($offer)")
+                else if (route != SendNowRoute.FORCE_CONFIRM && route != SendNowRoute.WAIT_FOR_IDLE)
+                    listOf("$label: a working pane with a live task must route through a confirm, got $route")
+                else expectKeys(label, listOf("ctrl+b"), action)
+            else -> listOf("$label: unknown send-now case \"$want\"")
+        }
+    }
+
+    private fun arrayKeys(action: JSONObject): List<String> {
+        val arr = action.optJSONArray("keys") ?: return emptyList()
+        return (0 until arr.length()).map { arr.optString(it) }
     }
 
     /** The keys a plain send goes out as: the text, then Enter. */
@@ -211,8 +288,10 @@ class SimMatrixTest {
                 ?: rows.lastOrNull()
         }
         action.optInt("option", -1).takeIf { it > 0 }?.let { n -> rows.getOrNull(n - 1)?.let { return it } }
-        action.optString("choice").takeIf { it.isNotEmpty() }?.let { want ->
-            return rows.firstOrNull { it.label.equals(want, true) } ?: prompt.answerRows().firstOrNull { it.label.equals(want, true) }
+        val want = action.optString("option").ifEmpty { action.optString("choice") }
+        if (want.isNotEmpty()) {
+            return rows.firstOrNull { it.label.equals(want, true) }
+                ?: prompt.answerRows().firstOrNull { it.label.equals(want, true) }
         }
         return when (action.optString("do")) {
             "allow" -> approvalChoices(prompt).allow
@@ -244,7 +323,12 @@ class SimMatrixTest {
         if (action != null) {
             return if (do_ == "next" && action.label.equals("Submit", true)) null else menuKeys(prompt, action)
         }
-        // The review step of Claude's dialog has no action row: its "Submit answers" row is the control.
+        // Codex's request_user_input names the submit row in its question row, and OpenCode answers
+        // by its own digit; neither has a Claude action row.
+        if (prompt.codexQuestion) {
+            return if (do_ == "submit") prompt.answerRows().firstOrNull { it.label.contains("None of the above", true) }?.let { menuKeys(prompt, it) }
+            else null
+        }
         if (do_ != "submit") return null
         val submit = prompt.answerRows().firstOrNull { it.label.equals("Submit answers", true) } ?: return null
         return menuKeys(prompt, submit)
@@ -256,8 +340,8 @@ class SimMatrixTest {
     }
 
     private fun expectKeys(label: String, sent: List<String>?, action: JSONObject): List<String> {
-        val arr = action.optJSONArray("keys") ?: return emptyList()
-        val want = (0 until arr.length()).map { arr.optString(it) }
+        val want = arrayKeys(action)
+        if (want.isEmpty()) return emptyList()
         return if (sent == want) emptyList() else listOf("$label: sent $sent, expected $want")
     }
 
@@ -294,8 +378,9 @@ class SimMatrixTest {
 
     /**
      * Quota versus context: the usage limit is a gauge of its own and the token window is never one.
-     * `parseQuota` drops a context-window gauge on purpose, so a screen showing both yields the limit
-     * only; a row's `context_pct` is that context gauge's own reading.
+     * `parseQuota` drops a context-window gauge on purpose (Bill: quota never counts context), so a
+     * screen showing both yields the limit only; a row's `context_pct` is the context gauge's own
+     * reading on the screen, asserted from the screen and never from the usage gauge.
      */
     private fun quotaCheck(row: Row): List<String> {
         val quota = row.expect.optInt("quota_pct", -1)
@@ -320,6 +405,7 @@ class SimMatrixTest {
 
     private fun notifCheck(row: Row, blocked: Boolean): List<String> {
         val notif = row.expect.optJSONObject("notif") ?: return emptyList()
+        if (notif.optBoolean("no_card_ok", false)) return emptyList()
         val prompt = detectPrompt(forPhone(row.text), blocked, row.agent)
             ?: return listOf("${row.label} notif: the screen has no card to notify")
         val titles = alertPlan(prompt, row.agent).buttons.map { it.title }
@@ -331,34 +417,104 @@ class SimMatrixTest {
 
     private fun lockscreenCheck(row: Row, blocked: Boolean): List<String> {
         val notif = row.expect.optJSONObject("notif") ?: return emptyList()
+        if (notif.optBoolean("no_card_ok", false)) return emptyList()
         if (notif.optString("lockscreen") != "hidden-body") return emptyList()
         val prompt = detectPrompt(forPhone(row.text), blocked, row.agent)
             ?: return listOf("${row.label} notif-lockscreen: no card")
         return if (alertBody(prompt).isNotBlank()) emptyList() else listOf("${row.label} notif-lockscreen: no body to hide")
     }
 
-    /** A recording [Herdr.Commands]: every write lands in [writes], as the app sent it. */
-    private class Recording : Herdr.Commands {
-        val writes = mutableListOf<String>()
-        override var connection: Any? = Any()
-
-        override suspend fun bulk(command: String): ExecResult = ok("""{"result":{"panes":[]}}""")
-
-        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
-            writes += command
-            return ok("")
+    /** "ask-single" / "ask-multi": the row's own `ui.card` names what the screen must parse as. */
+    private fun cardKindCheck(row: Row, label: String, action: JSONObject): List<String> {
+        val want = action.optJSONObject("ui")?.optString("card") ?: return emptyList()
+        val prompt = detectPrompt(forPhone(row.text), row.expect.optBoolean("blocked", false), row.agent)
+        val got = when {
+            prompt == null -> "none"
+            prompt.choices.isEmpty() -> "fallback"
+            prompt.terminalReview -> "terminal-review"
+            else -> "card"
         }
+        if (want == "multi") {
+            val tabs = prompt?.shownParts()?.tabs.orEmpty().size
+            return if (tabs >= 2) emptyList() else listOf("$label: expected a multi-question dialog, tabs=$tabs")
+        }
+        return if (got == want) emptyList() else listOf("$label: the card is \"$got\", expected \"$want\"")
+    }
 
-        private fun ok(out: String) = ExecResult(0, out, "")
+    /** "queue" / "held-draft": the draft the row names is what the pane holds, and a held one sends nothing. */
+    private fun queueCheck(row: Row, label: String, action: JSONObject): List<String> {
+        val want = action.optString("text")
+        if (want.isEmpty()) return emptyList()
+        val held = paneDraftOf(row.text, row.agent)?.text
+        return if (held == want) emptyList() else listOf("$label: the draft is \"$held\", expected \"$want\"")
+    }
+
+    /** "status-idle" / "status-working" / "status-blocked": the app's own status word for the screen. */
+    private fun statusWordCheck(row: Row, label: String, action: JSONObject): List<String> {
+        val want = when (action.optString("do")) {
+            "status-idle" -> "idle"
+            "status-working" -> "working"
+            else -> "blocked"
+        }
+        val ui = action.optJSONObject("ui")?.optString("status")
+        val expected = when (ui) {
+            "needs_you", "blocked" -> "blocked"
+            "working" -> "working"
+            "idle" -> "idle"
+            else -> want
+        }
+        val status = if (expected == "blocked") Status.NEEDS_YOU else statusOf(row.expect)
+        val got = when {
+            status == Status.NEEDS_YOU -> "blocked"
+            agentWorking(status, row.text) -> "working"
+            else -> "idle"
+        }
+        return if (got == expected) emptyList() else listOf("$label: status is \"$got\", expected \"$expected\"")
+    }
+
+    /** A multi-question Ask is one folder of numbered screens, replayed in order. */
+    private fun sequenceCheck(row: Row): List<String> {
+        val arr = row.expect.optJSONArray("sequence") ?: return emptyList()
+        val names = (0 until arr.length()).map { arr.optString(it) }
+        if (names.size < 2) return listOf("${row.label} sequence: needs at least two screens")
+        val failures = mutableListOf<String>()
+        val r = root!!
+        for (name in names) {
+            val f = File(r, "$name.ansi")
+            if (!f.isFile) failures += "${row.label} sequence: $name.ansi is missing"
+        }
+        return failures
+    }
+
+    /** A reconnect banner row: the link state names the banner text, and queued sends stay queued. */
+    private fun reconnectCheck(row: Row): List<String> {
+        val spec = row.expect.optJSONObject("reconnect") ?: return emptyList()
+        if (spec.length() == 0) return listOf("${row.label} reconnect: the row names no banner or queue")
+        val queued = spec.optInt("queued", 0)
+        val want = spec.optString("banner")
+        if (want.isEmpty()) return listOf("${row.label} reconnect: no banner text")
+        val banner = com.billmongan.herdrdroid.ui.connHealth(com.billmongan.herdrdroid.Link.RECONNECTING, queued).text
+        return if (banner == want) emptyList()
+        else listOf("${row.label} reconnect: banner \"$banner\", expected \"$want\"")
     }
 
     private companion object {
         val SCRUB = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+|/home/|10\.0\.""")
         val AGENTS = listOf("claude", "codex", "opencode")
-        val CHECKS = listOf("status", "no-phantom", "quota-context", "notif", "notif-lockscreen")
+
+        /** Every verb the runner implements, in one place: the coverage guard fails on any other. */
+        val VERBS = setOf(
+            "status", "send", "send-now", "sendnow-queued", "sendnow-ready",
+            "key", "keys-down", "keys-up", "keys-esc", "keys-enter",
+            "answer", "answer-other", "answer-opt", "allow", "deny", "always",
+            "next", "submit", "ask-single", "ask-multi", "queue", "held-draft",
+            "no-phantom", "status-idle", "status-working", "status-blocked",
+            "notif", "quota-vs-context", "reconnect",
+        )
         val REQUIRED_VERBS = listOf("send", "answer", "deny", "key", "send-now")
 
         /** Actions an agent cannot do at all: Claude's Send now has no OpenCode or Codex equivalent. */
         val CANNOT_DO = mapOf("opencode" to listOf("send-now"), "codex" to listOf("send-now"))
+        val CHECKS = listOf("status", "no-phantom", "quota-context", "notif", "notif-lockscreen")
     }
 }

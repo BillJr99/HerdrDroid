@@ -15,5 +15,10 @@
         "down"
       ]
     }
-  ]
+  ],
+  "notif": {
+    "actions": [],
+    "lockscreen": "hidden-body",
+    "no_card_ok": true
+  }
 }

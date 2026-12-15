@@ -30,6 +30,15 @@
         "down",
         "tab"
       ]
+    },
+    {
+      "do": "submit",
+      "keys": [
+        "down",
+        "down",
+        "down",
+        "enter"
+      ]
     }
   ]
 }
