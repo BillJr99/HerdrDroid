@@ -91,6 +91,18 @@ class TileLockscreen2217Test {
         assertTrue(text.contains("List files?") || text.contains("claude"))
     }
 
+    /** Release audit M1 (2.2.17): the unlocked summary shows command text, so it is masked like every other command view. */
+    @Test fun theSummaryTextMasksSecretsInTheCommand() {
+        val token = "ghp_" + "A".repeat(36)
+        add("p1", "Run: curl -H 'Authorization: Bearer $token' https://example.test --password hunter2?", "Yes, proceed", "No")
+        val n = Notify.waitingSummary(app, agg, locked = false)!!
+        val text = (n.extras.getCharSequence(NotificationCompat.EXTRA_BIG_TEXT)
+            ?: n.extras.getCharSequence(NotificationCompat.EXTRA_TEXT)).toString()
+        assertFalse("the summary must not show the token: $text", text.contains(token))
+        assertFalse("the summary must not show the password: $text", text.contains("hunter2"))
+        assertTrue("the summary still names the agent: $text", text.contains("claude"))
+    }
+
     @Test fun tappingTheSummaryOpensQuestions() {
         add("p1", "List files?", "Yes, proceed", "No")
         val n = Notify.waitingSummary(app, agg)!!
