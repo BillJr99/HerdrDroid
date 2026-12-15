@@ -1,0 +1,18 @@
+{
+  "agent": "claude",
+  "kind": "working",
+  "card": "none",
+  "blocked": false,
+  "draft_null": true,
+  "status": "working",
+  "scrollback_phantom": false,
+  "actions": [
+    {
+      "do": "send-now",
+      "case": "QueuedOnly",
+      "keys": [
+        "ctrl+enter"
+      ]
+    }
+  ]
+}

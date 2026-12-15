@@ -1,0 +1,51 @@
+{
+  "agent": "agy",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "question_contains": "What should I do next?",
+  "options": [
+    "Stop and report (Recommended)",
+    "Clean them up",
+    "Write-in..."
+  ],
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "answer",
+      "option": 1,
+      "keys": [
+        "up",
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "answer",
+      "option": 2,
+      "keys": [
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "answer-other",
+      "keys": [
+        "down"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    }
+  ],
+  "notif": {
+    "actions": [
+      "Recommended: Stop"
+    ],
+    "lockscreen": "hidden-body"
+  }
+}
