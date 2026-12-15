@@ -68,7 +68,7 @@ class TerminalQuestionBox2218Test {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             if (command.contains("'pane' 'list'")) return ExecResult(0, """{"result":{"panes":[${pane()}]}}""", "")
             if (command.contains("'pane' 'read'")) return ExecResult(0, screen, "")
-            if (command.contains("'pane' 'get' 'p1'")) return ExecResult(0, pane(), "")
+            if (command.contains("'pane' 'get' 'p1'")) return ExecResult(0, """{"result":{"pane":${pane()}}}""", "")
             recorded(command)
             return ExecResult(0, "", "")
         }
@@ -90,7 +90,7 @@ class TerminalQuestionBox2218Test {
 
     @Suppress("UNCHECKED_CAST")
     private fun state(v: AppViewModel, name: String, value: Any?) {
-        (field(name).get(v) as MutableState<Any?>).value = value
+        (field("$name\$delegate").get(v) as MutableState<Any?>).value = value
     }
 
     private val multiSelect = """
@@ -135,7 +135,7 @@ class TerminalQuestionBox2218Test {
         idle.agent = agent
         val v = rule.runOnUiThread {
             AppViewModel(app).also { v ->
-                field(v, "herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, idle))
+                field("herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, idle))
                 state(v, "current", server)
                 state(v, "link", Link.CONNECTED)
                 v.holdReconnectForTest()
