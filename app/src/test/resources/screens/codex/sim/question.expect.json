@@ -1,0 +1,34 @@
+{
+  "agent": "codex",
+  "kind": "question",
+  "card": "card",
+  "blocked": true,
+  "question_contains": "Which animal do you prefer",
+  "options": [
+    "Cat",
+    "Dog",
+    "Fox",
+    "None of the above"
+  ],
+  "draft_null": true,
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "answer",
+      "option": 2,
+      "keys": [
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "answer-other",
+      "text": "otter",
+      "keys": [
+        "down",
+        "down",
+        "tab"
+      ]
+    }
+  ]
+}

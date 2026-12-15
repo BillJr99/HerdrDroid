@@ -1,0 +1,25 @@
+{
+  "agent": "codex",
+  "kind": "working",
+  "card": "none",
+  "blocked": false,
+  "draft_null": true,
+  "status": "working",
+  "scrollback_phantom": false,
+  "actions": [
+    {
+      "do": "send-now",
+      "case": "Ready",
+      "keys": [
+        "enter"
+      ]
+    },
+    {
+      "do": "key",
+      "key": "Esc",
+      "keys": [
+        "esc"
+      ]
+    }
+  ]
+}
