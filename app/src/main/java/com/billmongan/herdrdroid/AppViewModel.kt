@@ -220,6 +220,8 @@ private class Queued(
     val dropped: (() -> Unit)? = null,
 )
 
+/** What a terminal key or text says when no verified read stands behind it. */
+internal const val TERMINAL_INPUT_REFUSAL = "Couldn't send terminal input: wait for a verified read and try again."
 /** 2.1.4: how often the cross-server notice loop looks for agents to tell. */
 private const val NOTICE_TICK_MS = 30_000L
 /** 2.2.15: how long after a card's keys its receipt reads the screen, and the gap before the read that confirms it settled. */
@@ -6322,7 +6324,7 @@ class AppViewModel internal constructor(
         send: suspend (Herdr, Pane, Any, () -> Boolean) -> Unit,
     ) {
         if (revoked() || refuseUnconfirmedSend(paneId, pureKey = !typing)) { finished(); return }
-        val refusal = "Couldn't send terminal input: wait for a verified read and try again."
+        val refusal = TERMINAL_INPUT_REFUSAL
         if (shown != null && terminalFrameMatches(paneId, shown, shown.source.client)) {
             dispatchTerminalInput(paneId, shown, delivered, finished, ephemeral, dropped, onUncertain, revoked, stepAdmitted, send)
             return

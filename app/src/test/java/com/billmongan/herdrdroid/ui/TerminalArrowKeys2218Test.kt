@@ -68,7 +68,8 @@ class TerminalArrowKeys2218Test {
         val writes = java.util.Collections.synchronizedList(mutableListOf<String>())
         /** The agent a live `pane get` reports; a test sets another one to replace the occupant. */
         @Volatile var agent = "claude"
-        private val pane get() = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"idle","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
+        @Volatile var cwd = "/fixture"
+        private val pane get() = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"idle","cwd":"$cwd","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
         override suspend fun bulk(command: String) = ExecResult(0, """{"result":{"panes":[$pane]}}
             |@@herdrdroid-tabs@@ 0
             |{"result":{"tabs":[]}}
@@ -253,6 +254,32 @@ class TerminalArrowKeys2218Test {
      */
     @Test fun arrowRefusedWhenThePaneWasReplacedAfterTheCardWasRead() {
         val (idle, v) = askHarness()
+        readClaudeCard(v)
+        replaceOccupant(idle, v)
+        rule.onNodeWithText("↓").performClick()
+        val sent = settledKeyWrites(idle)
+        assertTrue("an arrow reached the agent that replaced the card's occupant: $sent", sent.isEmpty())
+    }
+
+    /**
+     * A card on screen with no verified read behind it (the latest read could not confirm the card's
+     * occupant) must not fall back to whoever holds the pane id now: the tap is refused, nothing is
+     * sent, and the app says the same thing the card's own keys say when a read is not verified.
+     */
+    @Test fun arrowRefusedWhenTheCardHasNoVerifiedRead() {
+        val (idle, v) = askHarness()
+        readClaudeCard(v)
+        replaceOccupant(idle, v)
+        rule.runOnIdle { v.paneTextTarget = null }
+        rule.runOnIdle { assertNotNull("the card text is still on screen", v.openCardText("p1")) }
+        rule.onNodeWithText("↓").performClick()
+        val sent = settledKeyWrites(idle)
+        assertTrue("an arrow went out with no verified read for its card: $sent", sent.isEmpty())
+        rule.runOnIdle { assertEquals(com.billmongan.herdrdroid.TERMINAL_INPUT_REFUSAL, v.error) }
+    }
+
+    /** Reads Claude's Ask once with no polling after it, so the card and its read target stay as read. */
+    private fun readClaudeCard(v: AppViewModel) {
         rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
         openTerminalView()
         rule.runOnIdle { v.screen = com.billmongan.herdrdroid.Screen.Agent("p1"); state(v, "link", Link.CONNECTED) }
@@ -266,19 +293,25 @@ class TerminalArrowKeys2218Test {
             assertNotNull("the Ask card text is known", v.openCardText("p1"))
             assertEquals("the card was read for Claude", "claude", v.paneTextTarget?.pane?.agent)
         }
-        val replaced = Pane("p1", "tab", "w1", "codex", Status.IDLE, "", "/fixture", terminalId = "t1")
+    }
+
+    /** Another agent in another folder now holds the same pane id, in the pane list and in a fresh read. */
+    private fun replaceOccupant(idle: Idle, v: AppViewModel) {
+        val replaced = Pane("p1", "tab", "w1", "codex", Status.IDLE, "", "/elsewhere", terminalId = "t1")
         idle.agent = "codex"
+        idle.cwd = "/elsewhere"
         rule.runOnIdle {
             v.clearTerminalFrame()
             state(v, "panes", listOf(replaced))
         }
-        rule.onNodeWithText("↓").performClick()
+    }
+
+    private fun settledKeyWrites(idle: Idle): List<String> {
         val deadline = System.currentTimeMillis() + 3_000
         while (System.currentTimeMillis() < deadline) {
             rule.mainClock.advanceTimeBy(50); Thread.sleep(10)
         }
-        val sent = runCatching { rule.runOnIdle { idle.writes.filter { it.contains("'pane' 'send-keys'") }.toList() } }.getOrElse { emptyList() }
-        assertTrue("an arrow reached the agent that replaced the card's occupant: $sent", sent.isEmpty())
+        return runCatching { rule.runOnIdle { idle.writes.filter { it.contains("'pane' 'send-keys'") }.toList() } }.getOrElse { emptyList() }
     }
 
     @Test fun downArrowWithClaudeAskOnScreenReachesThePaneAsSendKeys() {
