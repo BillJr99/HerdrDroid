@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Unit tests for shards.py (run: python3 -I tools/test-shards/test_shards.py)."""
+import atexit
 import io
 import os
 import sys
@@ -11,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import shards  # noqa: E402
 
 _TMP = []
+atexit.register(lambda: [t.cleanup() for t in _TMP])
 
 
 def tree(files):
