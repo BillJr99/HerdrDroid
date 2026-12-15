@@ -145,13 +145,30 @@ class SimMatrixTest {
         assertEquals("verbs the runner does not implement: $unknown", emptySet<String>(), unknown)
     }
 
+    /**
+     * Every agent kind must be guarded at integration. s1 ships the runner and the three agents
+     * whose rows it owns; the rows for the others land with their slices (sim-b: agy, grok,
+     * copilot; sim-c: pi, omp, freehand; sim-d: junie, kiro, vibe, muse; sim-e: hermes,
+     * hermes-telegram). Until a slice merges, its agent is listed here, and the list is a ratchet:
+     * `everyPendingSliceAgentHasLanded` fails when an agent's rows are already in the tree but the
+     * list still defers it, so the list only ever shrinks.
+     */
+    @Test fun everyPendingSliceAgentHasLanded() {
+        val byAgent = rows().groupBy { it.agent }
+        val stale = PENDING_SLICES.filter { (agent, _) -> byAgent[agent].orEmpty().isNotEmpty() }.keys
+        assertEquals("rows landed for these deferred agents; drop them from PENDING_SLICES: $stale",
+            emptySet<String>(), stale)
+    }
+
     @Test fun everyAgentInTheAppListHasItsRows() {
         val byAgent = rows().groupBy { it.agent }
         val failures = mutableListOf<String>()
         for (agent in AGENTS) {
             val found = byAgent[agent].orEmpty()
             if (found.isEmpty()) {
-                failures += "$agent has no simulation rows"
+                val slice = PENDING_SLICES[agent]
+                if (slice != null) continue
+                failures += "$agent has no simulation rows (no slice defers it)"
                 continue
             }
             if (found.none { it.expect.optString("card") == "card" }) failures += "$agent has no question or approval row"
@@ -521,6 +538,14 @@ class SimMatrixTest {
             "notif", "quota-vs-context", "reconnect",
         )
         val REQUIRED_VERBS = listOf("send", "answer", "deny", "key", "send-now")
+
+        /** Agent -> the slice that owns its rows, until that slice merges. */
+        val PENDING_SLICES = mapOf(
+            "agy" to "sim-b", "grok" to "sim-b", "copilot" to "sim-b",
+            "pi" to "sim-c", "omp" to "sim-c", "freehand" to "sim-c",
+            "junie" to "sim-d", "kiro" to "sim-d", "vibe" to "sim-d", "muse" to "sim-d",
+            "hermes" to "sim-e", "hermes-telegram" to "sim-e",
+        )
 
         /** Actions an agent cannot do at all: Claude's Send now has no OpenCode or Codex equivalent. */
         val CANNOT_DO = mapOf("opencode" to listOf("send-now"), "codex" to listOf("send-now"))
