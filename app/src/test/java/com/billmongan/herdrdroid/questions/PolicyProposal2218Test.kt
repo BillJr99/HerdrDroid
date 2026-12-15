@@ -22,6 +22,15 @@ class PolicyProposal2218Test {
         assertFalse("a bare IPv4 must be masked: $out", Regex("""\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b""").containsMatchIn(out))
     }
 
+    @Test fun named_home_tokens_are_masked_without_changing_other_tildes() {
+        assertEquals("~/notes ~ ~", sanitizeForProposal("~sample/notes ~build-user ~test_2"))
+        assertEquals("ls ~ ~/notes file~suffix", sanitizeForProposal("ls ~ ~/notes file~suffix"))
+    }
+
+    @Test fun bare_ipv4_with_port_is_masked_as_one_endpoint() {
+        assertEquals("connect <ip>/path", sanitizeForProposal("connect 203.0.113.42:8443/path"))
+    }
+
     @Test fun windows_user_path_is_masked() {
         val out = sanitizeForProposal("open C:\\Users\\me\\notes.txt")
         assertFalse("the Windows user path must not survive: $out", out.contains("C:\\Users\\me"))
