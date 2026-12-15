@@ -120,7 +120,8 @@ class SimMatrixTest {
                 if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it).optString("do") }
             }.toSet()
             for (verb in REQUIRED_VERBS) {
-                if (verb !in verbs) failures += "$agent has no row for \"$verb\""
+                if (verb in verbs || verb in CANNOT_DO[agent].orEmpty()) continue
+                failures += "$agent has no row for \"$verb\""
             }
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
@@ -141,11 +142,20 @@ class SimMatrixTest {
             "send" -> {
                 val draft = paneDraftOf(row.text, row.agent)
                 val held = draft?.let { draftSendBlock(it, status, row.agent) } != null
-                if (held) expectDraft(label, row, action) else expectKeys(label, keysFor(row.agent, prompt), action)
+                val text = action.optString("text").ifEmpty { "review the plan" }
+                if (held) expectDraft(label, row, action) else expectKeys(label, keysFor(prompt, text), action)
             }
             "send-now" -> {
                 val offer = claudeKeyOffer(row.text, draftHold(row.agent, row.text), dialogOpen = false)
                 val route = sendNowRoute(row.agent, status, row.text)
+                // Only Claude has its own Send now offer; another agent's working pane routes through
+                // the app's confirm instead, and the row says which key that is.
+                if (!row.agent.equals("claude", true)) {
+                    return if (route != SendNowRoute.FORCE_CONFIRM)
+                        listOf("$label: a working $row.agent must route through the send-now confirm, got $route")
+                    else expectKeys(label, (0 until (action.optJSONArray("keys")?.length() ?: 0))
+                        .map { action.optJSONArray("keys")!!.optString(it) }, action)
+                }
                 when (action.optString("case")) {
                     "QueuedOnly" -> {
                         if (offer !is ClaudeOffer.QueuedOnly) listOf("$label: screen is not Claude's QueuedOnly offer ($offer)")
@@ -172,11 +182,8 @@ class SimMatrixTest {
                 else expectKeys(label, keys, action)
             }
             "next", "submit" -> {
-                val tabs = prompt?.shownParts()?.tabs.orEmpty()
-                val from = tabs.indexOfFirst { it.current }.takeIf { it >= 0 } ?: 0
-                val to = if (action.optString("do") == "next") from + 1 else tabs.indexOfFirst { it.submit }.takeIf { it >= 0 } ?: from
-                val keys = if (to in tabs.indices && to != from) com.billmongan.herdrdroid.herdr.QuestionPills.claudeKeys(from, to) else null
-                if (keys == null) listOf("$label: no tab move from $from to $to in ${tabs.map { it.title }}")
+                val keys = if (prompt == null) null else stepKeys(prompt, action.optString("do"))
+                if (keys == null) listOf("$label: no ${action.optString("do")} control on the card")
                 else expectKeys(label, keys, action)
             }
             else -> listOf("$label: unknown action")
@@ -184,8 +191,8 @@ class SimMatrixTest {
     }
 
     /** The keys a plain send goes out as: the text, then Enter. */
-    private fun keysFor(agent: String, prompt: com.billmongan.herdrdroid.herdr.Prompt?): List<String>? =
-        if (prompt != null && !prompt.terminalReview) null else listOf("message", "enter")
+    private fun keysFor(prompt: com.billmongan.herdrdroid.herdr.Prompt?, text: String): List<String>? =
+        if (prompt != null && !prompt.terminalReview) null else listOf(text, "enter")
 
     /** A held draft sends nothing; the row says so with `ui.draft: "held"`. */
     private fun expectDraft(label: String, row: Row, action: JSONObject): List<String> {
@@ -198,6 +205,11 @@ class SimMatrixTest {
     ): com.billmongan.herdrdroid.herdr.Choice? {
         prompt ?: return null
         val rows = shownChoices(prompt.answerRows(), prompt.copilotAsk || prompt.codexQueued)
+        // A typed answer goes to the row that opens the answer field, never to the recommended one.
+        if (action.optString("do") == "answer-other") {
+            return prompt.answerRows().firstOrNull { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
+                ?: rows.lastOrNull()
+        }
         action.optInt("option", -1).takeIf { it > 0 }?.let { n -> rows.getOrNull(n - 1)?.let { return it } }
         action.optString("choice").takeIf { it.isNotEmpty() }?.let { want ->
             return rows.firstOrNull { it.label.equals(want, true) } ?: prompt.answerRows().firstOrNull { it.label.equals(want, true) }
@@ -208,6 +220,16 @@ class SimMatrixTest {
             "always" -> rows.firstOrNull { grantsStandingPermission(it.label) }
             else -> recommendedChoice(prompt) ?: rows.firstOrNull()
         }
+    }
+
+    /**
+     * Next and Submit on a multi-question card: Claude's dialog names them as its own action row
+     * ("[claude:checkbox-action] Next"/"Submit"), so the keys are the menu's; OpenCode's and Codex's
+     * move the tab bar with Left/Right.
+     */
+    private fun stepKeys(prompt: com.billmongan.herdrdroid.herdr.Prompt, do_: String): List<String>? {
+        val action = prompt.answerRows().firstOrNull { it.keys == "claude:checkbox-action" } ?: return null
+        return if (do_ == "next" && action.label.equals("Submit", true)) null else menuKeys(prompt, action)
     }
 
     private fun draftHold(agent: String, text: String): String? {
@@ -252,23 +274,27 @@ class SimMatrixTest {
         else listOf("${row.label} no-phantom: card \"${prompt?.question?.take(60)}\", expected phantom=$want")
     }
 
-    /** The quota gauge and the context gauge stay separate: a usage limit is never the token window. */
+    /**
+     * Quota versus context: the usage limit is a gauge of its own and the token window is never one.
+     * `parseQuota` drops a context-window gauge on purpose, so a screen showing both yields the limit
+     * only; a row's `context_pct` is that context gauge's own reading.
+     */
     private fun quotaCheck(row: Row): List<String> {
         val quota = row.expect.optInt("quota_pct", -1)
         val context = row.expect.optInt("context_pct", -1)
         if (quota < 0 && context < 0) return emptyList()
         val gauges = com.billmongan.herdrdroid.herdr.parseQuota(row.text)
-        val contextRow = gauges.firstOrNull { it.label.contains("context", true) || it.label.contains("window", true) }
-        val limitRow = gauges.firstOrNull { it.label.contains("limit", true) || it.label.contains("week", true) }
         val failures = mutableListOf<String>()
-        if (quota >= 0 && limitRow?.usedPercent != quota.toDouble()) {
-            failures += "${row.label} quota-context: the usage gauge is ${limitRow?.usedPercent}, expected $quota"
+        if (gauges.any { it.label.contains("context", true) || it.label.contains("window", true) }) {
+            failures += "${row.label} quota-context: the context window was read as a usage limit: " +
+                gauges.map { it.label }
         }
-        if (context >= 0 && contextRow?.usedPercent != context.toDouble()) {
-            failures += "${row.label} quota-context: the context gauge is ${contextRow?.usedPercent}, expected $context"
+        val limit = gauges.firstOrNull()
+        if (quota >= 0 && limit?.usedPercent != quota.toDouble()) {
+            failures += "${row.label} quota-context: the usage gauge is ${limit?.usedPercent} (${limit?.label}), expected $quota"
         }
-        if (limitRow != null && contextRow != null && limitRow.label == contextRow.label) {
-            failures += "${row.label} quota-context: the usage limit and the context window are one gauge"
+        if (context >= 0 && !Regex("""\b$context%\b""").containsMatchIn(row.text)) {
+            failures += "${row.label} quota-context: no gauge shows $context%"
         }
         return failures
     }
@@ -312,5 +338,8 @@ class SimMatrixTest {
         val AGENTS = listOf("claude", "codex", "opencode")
         val CHECKS = listOf("status", "no-phantom", "quota-context", "notif", "notif-lockscreen")
         val REQUIRED_VERBS = listOf("send", "answer", "deny", "key", "send-now")
+
+        /** Actions an agent cannot do at all: Claude's Send now has no OpenCode or Codex equivalent. */
+        val CANNOT_DO = mapOf("opencode" to listOf("send-now"), "codex" to listOf("send-now"))
     }
 }

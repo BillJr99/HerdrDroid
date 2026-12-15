@@ -13,13 +13,6 @@
       "keys": [
         "enter"
       ]
-    },
-    {
-      "do": "key",
-      "key": "Esc",
-      "keys": [
-        "esc"
-      ]
     }
   ]
 }

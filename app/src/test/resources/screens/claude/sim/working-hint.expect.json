@@ -13,13 +13,6 @@
       "keys": [
         "esc"
       ]
-    },
-    {
-      "do": "send-now",
-      "case": "Ready",
-      "keys": [
-        "ctrl+b"
-      ]
     }
   ]
 }
