@@ -6605,7 +6605,9 @@ private fun detectPlainPrompt(
     val claudeFooterPattern = Regex(QUESTION_FOOTER.pattern + "|\\bEsc to (cancel|reject)\\s*[│┃|]*\\s*$", RegexOption.IGNORE_CASE)
     while (raw.isNotEmpty()) {
         val tab = lastLiveTabBar(raw, clean)
-        if (tab >= 0) raw = raw.drop(tab)
+        if (tab >= 0) raw = raw.drop(
+            if (tab > 0 && plainAskBar(clean(raw[tab])) && CLAUDE_DIALOG_TOP_RULE.matches(raw[tab - 1])) tab - 1 else tab,
+        )
         if (tab < 0 && agent?.lowercase() != "claude") break
         val footer = raw.indices.firstOrNull { claudeFooterPattern.containsMatchIn(raw[it]) || claudeAskFooterAt(raw, it) } ?: break
         val span = claudeAskFooterSpan(raw, footer)
@@ -6927,7 +6929,8 @@ private fun detectPlainPrompt(
     // the final checkbox focuses it; Enter activates only the focused button. The label in the
     // tab bar and the generic Enter hint do not identify that button.
     val checkboxCount = numbered.takeWhile { isCheckbox(it.label) }.size
-    val hasUncheckedWriteIn = numbered.getOrNull(checkboxCount)?.label?.let(::isClaudeTypeSomethingLabel) == true
+    val hasUncheckedWriteIn = dialogAt >= 0 && plainAskBar(clean(raw[dialogAt])) &&
+        numbered.getOrNull(checkboxCount)?.label?.let(::isClaudeTypeSomethingLabel) == true
     val beforeActionCount = checkboxCount + if (hasUncheckedWriteIn) 1 else 0
     val actionButton = if (agent.equals("claude", true) && dialogAt >= 0 && checkboxCount >= 2 &&
         numbered.take(beforeActionCount).map { it.keys.toIntOrNull() } == (1..beforeActionCount).toList() &&
