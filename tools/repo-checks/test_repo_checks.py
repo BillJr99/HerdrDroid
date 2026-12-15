@@ -102,6 +102,8 @@ class GradleRetry(Base):
             ("pass", "", 0, 0, 0, ["first"]),
             ("assertion", assertion, 23, 0, 23, ["first"]),
             ("mixed", robolectric + assertion, 23, 0, 23, ["first"]),
+            ("mixed without test header", robolectric + "    java.lang.AssertionError at ComposerTest.kt:42\n",
+             23, 0, 23, ["first"]),
             ("assertion first", assertion + robolectric, 23, 0, 23, ["first"]),
             ("fetcher alone", fetcher, 23, 0, 23, ["first"]),
             ("permanent", gradle.replace("503", "404"), 23, 0, 23, ["first"]),
