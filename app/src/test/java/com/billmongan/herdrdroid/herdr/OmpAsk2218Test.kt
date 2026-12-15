@@ -72,7 +72,8 @@ class OmpAsk2218Test {
         assertNotNull(p.ompAsk)
         assertEquals("Which color?", p.shownParts().heading)
         assertEquals("1", p.selected)
-        assertEquals(listOf("Red", "Green", "Blue", "Other: type your own", OmpAsk.CANCEL_LABEL), p.choices.map { it.label })
+        assertEquals(listOf("Red", "Green", "Blue", "Other: type your own", OmpAsk.SUBMIT_LABEL,
+            OmpAsk.CANCEL_LABEL), p.choices.map { it.label })
         assertEquals(listOf("down", "down", "down"), moveKeys(p, p.choice("Other: type your own")))
     }
 
