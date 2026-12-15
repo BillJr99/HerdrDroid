@@ -427,3 +427,66 @@ class ThisRepository(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestIdleRule(Base):
+    """The Compose test-order hazard caught without Gradle (ComposeRuleGuardTest's two checks)."""
+
+    GOOD_ROBO = (
+        "package x\n"
+        "import org.junit.runner.RunWith\n"
+        "import org.robolectric.RobolectricTestRunner\n"
+        "@RunWith(RobolectricTestRunner::class)\n"
+        "class Good {\n"
+        "  @get:Rule val idleMainLooper = IdleMainLooperRule()\n"
+        "}\n"
+    )
+    BAD_ROBO = (
+        "package x\n"
+        "import org.junit.runner.RunWith\n"
+        "import org.robolectric.RobolectricTestRunner\n"
+        "@RunWith(RobolectricTestRunner::class)\n"
+        "class Bad {\n"
+        "}\n"
+    )
+    BAD_COMPOSE = (
+        "package x\n"
+        "import androidx.compose.ui.test.junit4.createComposeRule\n"
+        "class BadCompose {\n"
+        "  @get:Rule val compose = createComposeRule()\n"
+        "}\n"
+    )
+    GOOD_COMPOSE = (
+        "package x\n"
+        "import androidx.compose.ui.test.junit4.createComposeRule\n"
+        "class GoodCompose {\n"
+        "  @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()\n"
+        "  @get:Rule val compose = createComposeRule()\n"
+        "}\n"
+    )
+
+    def test_reports_a_robolectric_class_without_the_idle_rule(self):
+        d = self.repo({"app/src/test/java/x/Bad.kt": self.BAD_ROBO})
+        r = self.kit(d, "--staged", "--generic-only")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Bad.kt: [test-idle-rule/robolectric-without-idle-rule]", r.stdout)
+
+    def test_reports_a_compose_class_whose_idle_rule_is_not_outermost(self):
+        d = self.repo({"app/src/test/java/x/BadCompose.kt": self.BAD_COMPOSE})
+        r = self.kit(d, "--staged", "--generic-only")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("compose-idle-rule-not-outermost", r.stdout)
+
+    def test_passes_a_good_class_and_ignores_non_kotlin(self):
+        d = self.repo({
+            "app/src/test/java/x/Good.kt": self.GOOD_ROBO,
+            "app/src/test/java/x/GoodCompose.kt": self.GOOD_COMPOSE,
+            "app/src/main/java/x/A.md": "@RunWith(RobolectricTestRunner::class)\n",
+        })
+        r = self.kit(d, "--staged", "--generic-only")
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_real_tree_passes_and_has_enough_classes(self):
+        r = self.kit(ROOT, "--all", "--generic-only")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("[test-idle-rule/", r.stdout)

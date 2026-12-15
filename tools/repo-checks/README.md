@@ -34,6 +34,7 @@ of the report). Exit 0 clean, 1 findings, 2 usage or config error.
 | `em-dash` | The U+2014 character. |
 | `readme-path` | Relative links and backticked paths in `README*.md` and `docs/*.md` that are not in the tree (fenced code is skipped). |
 | `size-budget` | Files over their budget: `size_budget_kb` (default 500), or the first matching `size_budgets` entry (0 means no budget). |
+| `test-idle-rule` | A Robolectric test class without `IdleMainLooperRule`, or a Compose test class whose idle rule is not `@get:Rule(order = OUTERMOST_RULE)`; the same two checks as `ComposeRuleGuardTest`, so a missing rule fails in seconds instead of cascading through a Gradle run. Only `src/test/java` and `src/sharedTest/java`. |
 
 Matched values print masked (two characters, stars, length). Env-style files (a dot, then `env`, except
 the `.example` one) are never read. Binary files and files over 2 MB are not text-scanned; the size budget
