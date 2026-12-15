@@ -41,13 +41,18 @@ internal object AlertGrouping {
 
     /** Offers one alert for [key] ("server|pane") at [now], and says whether to show it fully. */
     @Synchronized
-    fun offer(key: String, identity: String, now: Long): AlertDecision {
+    fun offer(key: String, identity: String, now: Long, actionablePresent: Boolean = true): AlertDecision {
         val p = panes.getOrPut(key) { Pane() }
         p.answered.remove(identity)
         p.waiting.add(identity)
+        if (!actionablePresent && p.shownIdentity != null) {
+            p.shownIdentity = null
+            p.shownAt = null
+            p.brokeThrough = false
+        }
         // A repeat of the card still showing leaves everything alone, including the rate-limit
         // clock: an answered card that comes back must be able to break through later.
-        if (identity == p.shownIdentity) {
+        if (actionablePresent && identity == p.shownIdentity) {
             return AlertDecision(false, p.waiting.size, duplicate = true)
         }
         val within = p.shownAt?.let { now - it < RATE_LIMIT_MS } == true
@@ -62,17 +67,29 @@ internal object AlertGrouping {
         return AlertDecision(show, p.waiting.size, duplicate = false)
     }
 
+    /** Records a prompt arrived while the vault was locked: keeps group count without marking it shown. */
+    @Synchronized
+    fun recordLocked(key: String, identity: String) {
+        val p = panes.getOrPut(key) { Pane() }
+        p.answered.remove(identity)
+        p.waiting.add(identity)
+        p.shownIdentity = null
+        p.shownAt = null
+        p.brokeThrough = false
+    }
+
     /**
      * Retargets [key]'s shown identity to [identity] (a quiet update replaces the alert already
      * showing), swapping the prior shown identity out of the waiting set. The rate-limit window is
-     * left untouched, so the replacement does not spend or extend it.
+     * left untouched, so the replacement does not spend or extend it. Returns false when [identity]
+     * was already answered or dismissed so the caller skips reposting it.
      */
     @Synchronized
-    fun quietUpdate(key: String, identity: String) {
+    fun quietUpdate(key: String, identity: String): Boolean {
         val p = panes.getOrPut(key) { Pane() }
         // Answered or dismissed prompts stay gone: a quiet repeat must not spend the burst's one
         // break-through or re-add a card that is no longer actionable.
-        if (identity in p.answered) return
+        if (identity in p.answered) return false
         val old = p.shownIdentity
         if (old != null && old != identity) {
             p.waiting.remove(old)
@@ -81,6 +98,7 @@ internal object AlertGrouping {
             p.waiting.add(identity)
         }
         p.shownIdentity = identity
+        return true
     }
 
     /** How many distinct alerts are in [key]'s current group. */
@@ -93,14 +111,12 @@ internal object AlertGrouping {
         val p = panes[key] ?: return
         p.answered.add(identity)
         p.waiting.remove(identity)
-        // The card is gone, so a prompt with this identity returning is a new decision, not a
-        // repeat of what is still showing (review M).
-        if (p.waiting.isEmpty()) {
+        // The card is gone, so a prompt with this identity (or a still-waiting earlier prompt)
+        // returning is a new decision, not a repeat of what is still showing.
+        if (p.waiting.isEmpty() || p.shownIdentity == identity) {
             p.shownIdentity = null
             p.shownAt = null
             p.brokeThrough = false
-        } else if (p.shownIdentity == identity) {
-            p.shownIdentity = p.waiting.lastOrNull()
         }
     }
 
