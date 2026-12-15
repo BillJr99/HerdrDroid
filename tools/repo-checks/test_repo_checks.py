@@ -93,6 +93,11 @@ class GradleRetry(Base):
             "    java.lang.AssertionError at MavenArtifactFetcher.java:129\n"
         )
         robolectric = fetcher + "        Caused by: java.net.SocketTimeoutException at NioSocketImpl.java:288\n"
+        column0 = (
+            "ScreenTest > opens FAILED\n"
+            "java.lang.AssertionError at MavenArtifactFetcher.java:129\n"
+            "        Caused by: java.net.SocketTimeoutException at NioSocketImpl.java:288\n"
+        )
         gradle = (
             "> Task :app:compileDebugKotlin FAILED\n"
             "   > Could not download library.jar\n"
@@ -110,6 +115,7 @@ class GradleRetry(Base):
             ("mixed", robolectric + assertion, 23, 0, 23, ["first"]),
             ("mixed without test header", robolectric + "    java.lang.AssertionError at ComposerTest.kt:42\n",
              23, 0, 23, ["first"]),
+            ("column-0 fetcher assertion", column0, 23, 0, 0, ["first", "retry"]),
             ("assertion first", assertion + robolectric, 23, 0, 23, ["first"]),
             ("fetcher alone", fetcher, 23, 0, 23, ["first"]),
             ("permanent", gradle.replace("503", "404"), 23, 0, 23, ["first"]),
