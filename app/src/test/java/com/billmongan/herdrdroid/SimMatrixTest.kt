@@ -500,7 +500,16 @@ class SimMatrixTest {
 
     private companion object {
         val SCRUB = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+|/home/|10\.0\.""")
-        val AGENTS = listOf("claude", "codex", "opencode")
+        /**
+         * Every agent kind the app knows, the integration requirement (codex, 2026-12-15): the
+         * matrix is not done for an agent until its action rows are guarded here. s1 covers
+         * claude, codex and opencode; the other slices fill the rest, and the guard fails on any
+         * agent that arrives without a guarded cell rather than letting it slip through.
+         */
+        val AGENTS = listOf(
+            "claude", "codex", "agy", "grok", "hermes", "hermes-telegram", "copilot", "junie",
+            "opencode", "pi", "omp", "kiro", "vibe", "muse", "freehand",
+        )
 
         /** Every verb the runner implements, in one place: the coverage guard fails on any other. */
         val VERBS = setOf(
