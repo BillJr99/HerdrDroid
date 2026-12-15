@@ -141,6 +141,9 @@ def _open_proc(args):
 
 class CommandTab(unittest.TestCase):
     def invoke(self, e, body, **extra):
+        state = e.state()
+        state["panes"][0].update(workspace_id="w2", cwd=str(e.home))
+        (e.fake / "state.json").write_text(json.dumps(state))
         payload = dict(workspace="w2", cwd=str(e.home), command=body, source="w2:p2")
         return subprocess.run([sys.executable, "-I", "-B", str(SCRIPT), "command"],
                               input=json.dumps(payload), capture_output=True, text=True, timeout=20,

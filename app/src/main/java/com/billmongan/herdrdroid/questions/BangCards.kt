@@ -9,6 +9,11 @@ import com.billmongan.herdrdroid.herdr.BangRequest
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.CommandTab
+import com.billmongan.herdrdroid.herdr.runInCommandTab
+import com.billmongan.herdrdroid.herdr.sha256Hex
+import com.billmongan.herdrdroid.diag.DiagLog
+import com.billmongan.herdrdroid.diag.Redact
 
 /*
  * 2.2.15 (Bill, 2026-12-04: "when an agent asks to run a command with ! Herdrdroid catches it and asks for approval via
@@ -32,16 +37,22 @@ internal data class BangCard(
     /** [live] is still the same agent session in the same terminal as when the request was read. */
     fun sameOccupant(live: Pane): Boolean = QuestionsAggregator.sameOccupant(pane, live)
 
-    val key: String get() = "$serverId|$paneId|${request.command}"
-
-    /** Approve is offered: the agent's composer runs "!" commands and this is one command on one line. */
-    val runnable: Boolean get() = request.sendText != null && BangCommands.runsInComposer(agent)
+    val key = "$serverId|$paneId|" + sha256Hex(request.command.toByteArray())
+    val composer: Boolean get() = request.sendText != null && BangCommands.runsInComposer(agent)
+    val runnable: Boolean get() = BangCommands.valid(request.command) && (composer || !request.explicitBang)
+    val where: String get() = when {
+        !runnable -> "Copy only"
+        composer -> "! in the composer"
+        else -> "New terminal in ${Redact.text(pane.cwd)}"
+    }
+    val displayed: String get() = (if (request.explicitBang) "! " else "") + request.command
 
     /** The card's heading. */
     val title: String get() = "$agentName asks you to run a command"
 }
 
 internal class BangCardStore {
+    var output by mutableStateOf<CommandTab?>(null)
     /** The open cards, oldest first. */
     var cards by mutableStateOf<List<BangCard>>(emptyList())
         private set
@@ -107,6 +118,7 @@ internal class BangCardStore {
     fun isSettled(card: BangCard): Boolean = card.key in settled
 
     fun clear() {
+        output = null
         cards = emptyList(); notes = emptyMap(); sending = emptySet(); settled.clear()
     }
 }
@@ -143,8 +155,7 @@ internal fun bangRefusal(result: AppViewModel.LoginResult, why: Herdr.BangSend?,
  * never typed again.
  */
 internal fun AppViewModel.runBangCommand(card: BangCard, onDone: (AppViewModel.LoginResult) -> Unit = {}) {
-    val text = card.request.sendText
-    if (text == null || !card.runnable || bangCards.isSettled(card)) return onDone(AppViewModel.LoginResult.NOT_SENT)
+    if (!card.runnable || bangCards.isSettled(card) || card !in bangCards.cards) return onDone(AppViewModel.LoginResult.NOT_SENT)
     if (card.serverId != current?.id) {
         bangCards.note(card, "Not sent: this pane is on another server. Open it there.")
         return onDone(AppViewModel.LoginResult.NOT_SENT)
@@ -161,25 +172,50 @@ internal fun AppViewModel.runBangCommand(card: BangCard, onDone: (AppViewModel.L
     }
     if (!bangCards.beginSend(card)) return onDone(AppViewModel.LoginResult.BUSY)
     bangCards.note(card, null)
+    dispatchCommand(card, target, null, onDone)
+}
+
+/** The sheet takes its server, connection and visit from the pane that opened it. */
+internal fun AppViewModel.runSheetCommand(origin: AppViewModel.CardTarget, card: BangCard,
+    onDone: (AppViewModel.LoginResult) -> Unit) {
+    if (origin.server != card.serverId || !card.runnable || card.request.explicitBang)
+        return onDone(AppViewModel.LoginResult.NOT_SENT)
+    dispatchCommand(card, origin.copy(pane = card.pane), origin, onDone)
+}
+
+private fun AppViewModel.dispatchCommand(card: BangCard, target: AppViewModel.CardTarget,
+    origin: AppViewModel.CardTarget?, onDone: (AppViewModel.LoginResult) -> Unit) {
     var why: Herdr.BangSend? = null
+    var tab: CommandTab? = null
     runGuardedPaneWrite(target, { result ->
-        bangCards.endSend(card)
-        when (result) {
-            AppViewModel.LoginResult.SENT -> {
-                bangCards.settle(card)
-                flashNote("Sent to ${card.agentName}: ${text.take(60)}")
-            }
-            AppViewModel.LoginResult.MAYBE_SENT -> {
-                bangCards.settle(card)
-                flashNote("The command may have gone to ${card.agentName}. Check the chat before running it again.")
-            }
-            else -> bangCards.note(card, bangRefusal(result, why, card.agentName))
+        if (origin == null) bangCards.endSend(card)
+        val sent = result == AppViewModel.LoginResult.SENT
+        if (sent || result == AppViewModel.LoginResult.MAYBE_SENT) {
+            if (origin == null) bangCards.settle(card)
+            val outcome = if (sent) "submitted" else "uncertain"
+            DiagLog.log("command", "$outcome ${card.paneId} ${card.where} " +
+                Redact.text(card.request.command).replace("\n", "\\n"))
+            if (sent && tab != null) {
+                bangCards.output = tab
+                flashNote("Command tab ${tab?.tab}")
+            } else if (sent) flashNote("Sent to ${card.agentName}.")
+            else flashNote("The command may have run. Check the pane before trying again.")
+        } else {
+            val note = bangRefusal(result, why, card.agentName)
+            if (origin == null) bangCards.note(card, note) else flashNote(note)
         }
         onDone(result)
-    }) { t, allowed ->
-        val r = t.client.submitBangCommand(t.pane, text, t.connection, allowed)
-        why = r
-        r == Herdr.BangSend.SENT
+    }, commandOrigin = origin) { t, allowed ->
+        fun current() = allowed() && (origin != null || card in bangCards.cards) &&
+            t.pane.status == card.pane.status && !t.pane.stale && !t.pane.isProbe
+        if (!current()) return@runGuardedPaneWrite false
+        if (card.composer) {
+            why = t.client.submitBangCommand(t.pane, checkNotNull(card.request.sendText), t.connection, ::current)
+            why == Herdr.BangSend.SENT
+        } else {
+            tab = t.client.runInCommandTab(t.server, t.pane, card.request.command, t.connection, tmpScriptBytes(), ::current)
+            tab != null
+        }
     }
 }
 
@@ -196,7 +232,8 @@ internal fun runTypedBangCommand(vm: AppViewModel, pane: Pane, text: String, onS
         when (result) {
             AppViewModel.LoginResult.SENT -> {
                 onSent()
-                vm.flashNote("Sent to ${pane.agentName}: ${text.take(60)}")
+                DiagLog.log("command", "submitted ${pane.id} composer ${Redact.text(text)}")
+                vm.flashNote("Sent to ${pane.agentName}.")
             }
             AppViewModel.LoginResult.MAYBE_SENT -> {
                 onSent()

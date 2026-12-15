@@ -707,3 +707,46 @@ internal suspend fun Herdr.tmpStatusGone(label: String, tabId: String, connectio
     val live = panesOn(connection)
     return live.none { it.tabId == tabId }
 }
+
+/** A command tab is an ordinary shell, never a registered temporary agent. */
+internal data class CommandTab(val server: String, val tab: String, val pane: String, val connection: Any)
+
+internal suspend fun Herdr.runInCommandTab(
+    server: String, source: Pane, command: String, connection: Any, script: ByteArray, allowed: () -> Boolean,
+): CommandTab? {
+    if (!allowed() || !BangCommands.valid(command) || !source.cwd.startsWith("/") ||
+        !hasStableOccupant(source) || source.status !in setOf(Status.IDLE, Status.DONE)) return null
+    val (live, digest) = cardPaneGuarded(source.id, connection) ?: return null
+    if (digest == null || !sameOccupant(source, live) || live.status != source.status) return null
+    val view = readStyledViewport(source.id, connection, timeoutSeconds = 2)
+    if (view.isBlank() || composerFooterSaysWorking(view, live.agent) ||
+        detectPrompt(view, blocked = false, agent = live.agent) != null) return null
+    val (after, pin) = cardPaneGuarded(source.id, connection) ?: return null
+    if (pin != digest || !sameOccupant(source, after) || after.status != source.status || !allowed()) return null
+    val guard = occupantCheckCommand(source.id, digest) + " && " +
+        exactViewportCheck(source.id, view, requireBottom = true, requireIdle = true)
+    val launch = "$guard && HERDR_BIN_PATH=$herdr $PY -I -B -c " + shq(script.decodeToString()) + " command"
+    val input = JSONObject().put("source", source.id).put("terminal", source.terminalId)
+        .put("workspace", source.workspaceId).put("cwd", source.cwd).put("command", command)
+        .toString().toByteArray()
+    val permit = WritePermit(allowed)
+    val result = try {
+        kotlinx.coroutines.withContext(com.billmongan.herdrdroid.ssh.WriteCommand.MARK) {
+            commands?.let {
+                permit.admit()
+                it.input(launch, input, connection)
+            } ?: transport.execInputNow(launch, input, 45, connection, permit)
+        }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        if (!permit.submitted || writeRefusedBeforeInput(e)) return null
+        throw DeliveryUncertain("Check the command tab before trying again.")
+    }
+    val reply = runCatching { JSONObject(result.out) }.getOrNull()
+    val tab = reply?.optString("tab").orEmpty()
+    val pane = reply?.optString("pane").orEmpty()
+    if (result.exit != 0 || reply?.opt("ok") != true || tab.isBlank() || pane.isBlank() ||
+        pane == source.id || tab == source.tabId) throw DeliveryUncertain("Check the command tab before trying again.")
+    return CommandTab(server, tab, pane, connection)
+}
