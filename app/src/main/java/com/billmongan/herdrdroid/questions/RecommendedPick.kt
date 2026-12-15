@@ -4,16 +4,18 @@ import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.menuKeys
 
-/** The single choice a card marks recommended, or null when there is not exactly one. */
+/** The answers a swipe sends, as [approvalChoices] picks them: [allow] and [deny], each null when there is none. */
 internal data class ApprovalChoices(val allow: Choice?, val deny: Choice?)
 
 /**
- * The choice whose label contains "(Recommended)" (case-insensitive), when the row the agent's own
- * UI highlights is that choice. Null when none is marked, more than one is, or the marked row is not
- * the highlighted one. With no highlight, only an app-owned card is trusted: a marker in a parsed
- * question's option label is model-authored text, and a parser's proven frame says nothing about the
- * trustworthiness of that label (hd2218 L5). This is the shared picker's rule too: a parsed prompt whose
- * highlight was not captured gets no pick here at all, so take-all and a timed default fall through.
+ * The shared picker's recommended choice (take-all and a timed default): the one choice whose label contains
+ * "(Recommended)" (case-insensitive), or null when none or more than one does. The marker alone is model-authored
+ * text, so it needs a second, trusted signal:
+ * - When the agent's own UI highlight was captured ([Prompt.selected]), the marked choice must be the highlighted
+ *   row. This holds for a parsed agent prompt too: the highlight comes from the terminal, not from the label.
+ * - When no highlight was captured, only an app-owned card ([Prompt.appOwned]) is trusted. A parsed prompt gets no
+ *   pick, whatever its parser proved about the frame (hd2218 L5), so take-all and a timed default fall through.
+ * The notification's one-tap button is stricter: see [notificationRecommendedChoice].
  */
 internal fun recommendedChoice(prompt: Prompt): Choice? {
     val hits = prompt.choices.filter { it.label.contains("(Recommended)", ignoreCase = true) }
@@ -23,9 +25,10 @@ internal fun recommendedChoice(prompt: Prompt): Choice? {
 }
 
 /**
- * hd2218 L5: the notification's Recommended one-tap button. The marker is model-authored text, so
- * only an app-owned card ([Prompt.appOwned]) earns it; a parsed agent prompt never does, whatever
- * its flags or highlight, so a new parser flag cannot silently earn the button.
+ * hd2218 L5: the notification's Recommended one-tap button, which can be tapped from the lock screen. Only an
+ * app-owned card ([Prompt.appOwned]) earns it; a parsed agent prompt never does, even with a captured highlight
+ * that [recommendedChoice] would accept, so a new parser flag cannot silently earn the button. An app-owned card
+ * must then pass [recommendedChoice] as well: one marked choice, matching the highlight when there is one.
  */
 internal fun notificationRecommendedChoice(prompt: Prompt): Choice? =
     if (prompt.appOwned) recommendedChoice(prompt) else null
