@@ -69,8 +69,6 @@ class HermesLeftoverDraft2218Test {
         acceptAgentPrompt = true
         status(Status.IDLE)
         readSelectedPane()
-        // Confirmed send; Hermes kept the whole text in the composer and now looks idle.
-        afterSend = leftoverWith(sentText)
         var box = sentText
         afterKeys = { keys ->
             if (keys == "enter") leftoverWith(box)
@@ -80,6 +78,9 @@ class HermesLeftoverDraft2218Test {
             } else null
         }
         vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
+        drainWithTime { sent.isNotEmpty() }
+        // Confirmed send; Hermes kept the whole text in the composer and now looks idle.
+        frame = leftoverWith(sentText)
         drainWithTime { sent.any { it.contains("backspace") } && !vm.lostEnterWatching("p1") }
         assertEquals("one recovery Enter, then a clear", 1, sent.count { it == "enter" })
         assertTrue(vm.recoveryNoteFor("p1")?.contains("cleared") == true)
@@ -90,8 +91,6 @@ class HermesLeftoverDraft2218Test {
         acceptAgentPrompt = true
         status(Status.IDLE)
         readSelectedPane()
-        afterSend = leftoverWith(sentText)
-        afterPrompt = { status(Status.WORKING) }
         vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
         drainWithTime { sent.isNotEmpty() }
         assertTrue(sent.any { it.startsWith("prompt:") })
@@ -101,8 +100,10 @@ class HermesLeftoverDraft2218Test {
         acceptAgentPrompt = true
         status(Status.IDLE)
         readSelectedPane()
-        afterSend = leftoverWith(sentText)
         vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
+        drainWithTime { sent.isNotEmpty() }
+        // Hermes kept the whole text although the send was confirmed.
+        frame = leftoverWith(sentText)
         drainWithTime { sent.any { it == "enter" } }
         assertEquals(1, sent.count { it == "enter" })
     }
@@ -111,10 +112,12 @@ class HermesLeftoverDraft2218Test {
         acceptAgentPrompt = true
         status(Status.IDLE)
         readSelectedPane()
-        afterSend = leftoverWith(sentText)
-        afterPrompt = { status(Status.WORKING) }
         vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
-        drainWithTime { sent.isNotEmpty() && !vm.lostEnterWatching("p1") }
+        drainWithTime { sent.isNotEmpty() }
+        // Hermes is still finishing its turn with the whole text in the box.
+        frame = leftoverWith(sentText)
+        status(Status.WORKING)
+        drainWithTime { !vm.lostEnterWatching("p1") }
         assertTrue(vm.sendNoticeFor("p1") != null)
     }
 
@@ -122,11 +125,12 @@ class HermesLeftoverDraft2218Test {
         acceptAgentPrompt = true
         status(Status.IDLE)
         readSelectedPane()
-        // Hermes stays busy the whole watch: nothing is pressed or cleared, Bill is told why.
-        afterSend = leftoverWith(sentText)
-        afterPrompt = { status(Status.WORKING) }
         vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
-        drainWithTime { sent.isNotEmpty() && !vm.lostEnterWatching("p1") }
+        drainWithTime { sent.isNotEmpty() }
+        // Hermes stays busy the whole watch: nothing is pressed or cleared, Bill is told why.
+        frame = leftoverWith(sentText)
+        status(Status.WORKING)
+        drainWithTime { !vm.lostEnterWatching("p1") }
         assertTrue("no keys into a working agent", sent.none { it == "enter" || it.contains("backspace") })
         assertTrue(vm.sendNoticeFor("p1")?.contains("still not settled") == true)
     }
