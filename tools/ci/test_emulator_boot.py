@@ -181,6 +181,81 @@ exit 0
         self.assertFalse(restart_log.exists())
         self.assertEqual(Path(tmp_marker.name).read_text(encoding="utf-8").splitlines(), ["ran"])
 
+    def test_emulator_is_found_under_android_home_when_not_on_path(self) -> None:
+        """The GitHub runner puts only platform-tools on PATH, so the default `emulator` lookup misses.
+
+        The AVD restart must use ${ANDROID_HOME}/emulator/emulator and fail loudly when that
+        binary is missing, not return 0 having restarted nothing (review: the retry is a no-op).
+        """
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        tmp_path = Path(tmp.name)
+        sdk = tmp_path / "sdk"
+        emulator_dir = sdk / "emulator"
+        emulator_dir.mkdir(parents=True)
+        emulator_log = tmp_path / "emulator.log"
+        _write_executable(
+            emulator_dir / "emulator",
+            f"""#!/usr/bin/env bash
+if [ "$1" = "-list-avds" ]; then
+  echo test-avd
+  exit 0
+fi
+echo "$@" >> '{emulator_log}'
+exit 0
+""",
+        )
+        adb_script = """#!/usr/bin/env bash
+echo "$*" >> "$FAKE_ADB_LOG"
+case "$1" in
+  kill-server) exit 0 ;;
+  start-server) exit 0 ;;
+  get-state) echo "device"; exit 0 ;;
+  shell) echo "1"; exit 0 ;;
+esac
+exit 0
+"""
+        proc, adb_log, restart_log = self._run_with_fake_adb(
+            adb_script,
+            ["true"],
+            extra_env={
+                "ANDROID_HOME": str(sdk),
+                "EMULATOR_RESTART_CMD": "",
+                "AVD_NAME": "test-avd",
+            },
+        )
+        self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}\nstdout={proc.stdout}")
+        # The real emulator under ANDROID_HOME ran with the AVD, not a PATH lookup that missed.
+        self.assertEqual(
+            emulator_log.read_text(encoding="utf-8").splitlines(),
+            ["-avd test-avd -no-snapshot-load -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none"],
+        )
+        self.assertFalse(restart_log.exists(), "EMULATOR_RESTART_CMD empty must not run a restart command")
+
+    def test_missing_emulator_binary_fails_loudly(self) -> None:
+        """A retry that restarts nothing is worse than a clear error: the second wait fails the same way."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        tmp_path = Path(tmp.name)
+        sdk = tmp_path / "sdk"
+        sdk.mkdir()
+        adb_script = """#!/usr/bin/env bash
+echo "$*" >> "$FAKE_ADB_LOG"
+case "$1" in
+  kill-server) exit 0 ;;
+  *) echo "Unable to connect to adb daemon on port: 5037" >&2; exit 1 ;;
+esac
+exit 0
+"""
+        proc, adb_log, restart_log = self._run_with_fake_adb(
+            adb_script,
+            ["true"],
+            extra_env={"ANDROID_HOME": str(sdk), "EMULATOR_RESTART_CMD": ""},
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("emulator", proc.stderr.lower())
+        self.assertFalse(restart_log.exists(), "no AVD restart runs without an emulator binary")
+
     def test_workflow_invokes_emulator_boot_script(self) -> None:
         content = BUILD_YML.read_text(encoding="utf-8")
         self.assertIn("tools/ci/emulator_boot.sh", content)
