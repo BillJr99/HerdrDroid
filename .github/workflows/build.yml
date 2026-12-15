@@ -216,7 +216,7 @@ jobs:
           ' "$log"; then
             exit "$status"
           fi
-          if ! grep -Eq 'AssertionError at MavenArtifactFetcher[.]java:|^[[:space:]]*> Could not (download|GET|HEAD) ' "$log" ||
+          if ! grep -Eq 'AssertionError at MavenArtifactFetcher[.]java:|^[[:space:]]*> Could not (resolve|download|GET|HEAD) ' "$log" ||
              ! grep -Eiq 'SocketTimeoutException|UnknownHostException|ConnectException|Connection reset|Read timed out|Received status code (429|50[0234])([[:space:]]|$)' "$log"; then
             exit "$status"
           fi
