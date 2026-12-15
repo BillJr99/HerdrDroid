@@ -1,10 +1,21 @@
 package com.billmongan.herdrdroid
 
+import android.Manifest
 import android.app.Application
 import android.app.KeyguardManager
+import android.app.NotificationManager
+import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
+import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.notify.Notify
+import com.billmongan.herdrdroid.questions.QuestionRead
+import com.billmongan.herdrdroid.questions.QuestionSource
 import com.billmongan.herdrdroid.store.AppPrefs
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -43,11 +54,26 @@ class WaitingSummaryLockRefresh218Test {
     }
 
     @Test fun backgroundingWithTheVaultLockedLocksAndRefreshesTheSummary() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         vm.unlocked()
+        val manager = app.getSystemService(NotificationManager::class.java)
+        fun summaryText() = manager.activeNotifications.single { it.id == Notify.WAITING_NOTIFICATION_ID }
+            .notification.extras.getCharSequence(NotificationCompat.EXTRA_BIG_TEXT).toString()
+
+        val pane = Pane("p1", "tab", "w1", "claude", Status.NEEDS_YOU, "", "/work")
+        val source = QuestionSource("srv", "Server", true, pane)
+        val prompt = Prompt("List files?", listOf(Choice("Yes", "1", false), Choice("No", "2", false)))
+        vm.questionsFeed.aggregator.update(listOf(source))
+        vm.questionsFeed.aggregator.applyRead(source, QuestionRead(prompt, Any()))
+        vm.refreshWaitingSummaryAndTile()
+        assertTrue("the unlocked summary shows the question", summaryText().contains(prompt.question))
+
+
         // Robolectric cannot expire a Keystore token; a secure device with unmigrated keys drives
         // the same production vaultNeedsUnlock() branch.
         keyguard.setIsDeviceSecure(true)
         vm.onBackground()
         assertTrue("the app lock must engage when the vault locks in the background", vm.locked)
+        assertEquals(Notify.LOCKED_TEXT, summaryText())
     }
 }
