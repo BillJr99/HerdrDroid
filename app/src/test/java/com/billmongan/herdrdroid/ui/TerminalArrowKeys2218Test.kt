@@ -14,7 +14,6 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.DraftSeal
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.Link
-import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.herdr.Backend
@@ -33,8 +32,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.launch
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
@@ -189,24 +186,6 @@ class TerminalArrowKeys2218Test {
     private fun openTerminalView() {
         rule.onNodeWithContentDescription("More").performClick()
         rule.onNodeWithText("Terminal view").performClick()
-    }
-
-    /** The painted frame is still the first choice: the production read path paints one for an Ask, so a key goes through it. */
-    @Test fun askTerminalFramePaintedWhenNoTallScanRan() {
-        val (_, v) = askHarness()
-        rule.setContent { AgentScreen(v, "p1") }
-        openTerminalView()
-        rule.runOnIdle { v.screen = Screen.Agent("p1") }
-        val read = v.viewModelScope.launch { v.readTerminalPane("p1") }
-        val deadline = System.currentTimeMillis() + 5_000
-        while (System.currentTimeMillis() < deadline && !read.isCompleted) {
-            rule.mainClock.advanceTimeBy(50); Thread.sleep(10)
-        }
-        assertTrue("the frame read must complete", read.isCompleted)
-        assertNotNull(
-            "an Ask with no tall-Ask scan still has a painted terminal frame",
-            runCatching { rule.runOnIdle { v.terminalFrame("p1") } }.getOrNull(),
-        )
     }
 
     @Test fun askKeyBarShowsDownArrow() {

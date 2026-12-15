@@ -80,7 +80,7 @@ class TerminalQuestionBox2218Test {
 
         private fun recorded(command: String) {
             val keys = listOf("'pane' 'send-keys'", "'pane' 'run'", "'pane' 'send-text'", "'pane' 'get'", "agent prompt").filter { command.contains(it) }
-            if (keys.isNotEmpty()) writes += keys.joinToString("+") + " :: " + command.take(220)
+            if (keys.isNotEmpty()) writes += keys.joinToString("+") + " :: " + command
         }
     }
 
