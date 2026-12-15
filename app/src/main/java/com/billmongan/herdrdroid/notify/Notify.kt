@@ -186,6 +186,9 @@ internal fun alertOptionsSig(choices: List<Choice>): String =
 internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: String = "", terminalReview: Boolean = prompt.terminalReview, reply: Boolean = true): AlertPlan {
     if (terminalReview || prompt.terminalReview || prompt.historyReviewOnly || prompt.clipped ||
         prompt.guardedShortcutApproval || prompt.openCodeForm || prompt.codexQueued) return AlertPlan(emptyList(), emptyList())
+    // hd2218 L5: the notification's Recommended button is earned only by an app-owned card; a parsed
+    // agent prompt's "(Recommended)" marker is model-authored text.
+    val recommended = com.billmongan.herdrdroid.questions.notificationRecommendedChoice(prompt)
     val escChoice = prompt.choices.firstOrNull { com.billmongan.herdrdroid.herdr.menuKeys(prompt, it) == listOf("esc") }
     // 2.1.4: "Type something." and "Chat about this" are one "Type your answer" reply button.
     val merged = com.billmongan.herdrdroid.herdr.typedChatPair(prompt.choices, prompt.copilotAsk)?.first
@@ -202,7 +205,7 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
         // First review Med (hd2217-notif-answers): the recommended button reads "Recommended: <label>".
         // The marker comes off the display before the 24-char slice, so a long recommended label
         // keeps its start and the marker never survives into the title as a sliced fragment.
-        val recommendedTitle = if (c == com.billmongan.herdrdroid.questions.recommendedChoice(prompt))
+        val recommendedTitle = if (c == recommended)
             "Recommended: " + display.replace(Regex("""\s*\(Recommended\)\s*""", RegexOption.IGNORE_CASE), " ").trim().take(24 - "Recommended: ".length).trimEnd() else null
         val title = recommendedTitle ?: if (c == escChoice && !c.label.contains("esc", ignoreCase = true)) "${com.billmongan.herdrdroid.ui.QuestionText.label(c.label, c.keys).take(18).trimEnd()} (Esc)" else
             display.take(24).trimEnd()
@@ -222,7 +225,6 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
     // hd2217-notif-answers: Allow, Deny and the recommended option keep their own buttons
     // even under overflow, ahead of plain fills; duplicates of a kept slot do not repeat.
     val picks = com.billmongan.herdrdroid.questions.approvalChoices(prompt)
-    val recommended = com.billmongan.herdrdroid.questions.recommendedChoice(prompt)
     // Only real choice buttons can be kept: the typed/reply row staying in its overflow place.
     // Equality, not identity: a copied choices list must not lose the guaranteed slots.
     fun keptButton(c: Choice?) = answers.firstOrNull { it.choice == c && !it.reply && !it.typed }

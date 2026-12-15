@@ -8,21 +8,24 @@ import com.billmongan.herdrdroid.herdr.menuKeys
 internal data class ApprovalChoices(val allow: Choice?, val deny: Choice?)
 
 /**
- * The choice whose label contains "(Recommended)" (case-insensitive), when a trusted source marks
- * it. The only trusted source is an app-owned card ([Prompt.appOwned]); a parsed agent prompt never
- * earns the button, whatever its flags or highlight, so a new parser flag cannot silently earn it.
- * Null when none is marked, more than one is, or the marked row is not the highlighted one.
- *
- * hd2218 L5: the marker is model-authored text, so it cannot by itself earn the Recommended
- * one-tap button. The app's own cards are the allowlist.
+ * The choice whose label contains "(Recommended)" (case-insensitive), when the row the agent's own
+ * UI highlights is that choice. Null when none is marked, more than one is, or the marked row is not
+ * the highlighted one.
  */
 internal fun recommendedChoice(prompt: Prompt): Choice? {
     val hits = prompt.choices.filter { it.label.contains("(Recommended)", ignoreCase = true) }
     val hit = if (hits.size == 1) hits.single() else return null
-    if (!prompt.appOwned) return null
     if (prompt.selected != null) return hit.takeIf { prompt.selected == hit.keys }
     return hit
 }
+
+/**
+ * hd2218 L5: the notification's Recommended one-tap button. The marker is model-authored text, so
+ * only an app-owned card ([Prompt.appOwned]) earns it; a parsed agent prompt never does, whatever
+ * its flags or highlight, so a new parser flag cannot silently earn the button.
+ */
+internal fun notificationRecommendedChoice(prompt: Prompt): Choice? =
+    if (prompt.appOwned) recommendedChoice(prompt) else null
 
 /**
  * The answers a swipe sends: [allow] is the first choice whose label starts with "Yes" or
