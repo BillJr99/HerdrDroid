@@ -7,9 +7,9 @@
   "actions": [
     {
       "do": "send",
-      "text": "review the plan",
+      "text": "message",
       "keys": [
-        "review the plan",
+        "message",
         "enter"
       ]
     },
@@ -36,8 +36,6 @@
     }
   ],
   "draft_null": true,
-  "quota_pct": 42,
-  "context_pct": 17,
   "allowlist": {
     "ask-multi-next-submit": "No tabbed question or Submit control in this agent’s dialog.",
     "sendnow": "QueuedOnly and Ready are Claude key offers. This agent waits for idle.",

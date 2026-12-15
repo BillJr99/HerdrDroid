@@ -1,5 +1,5 @@
 {
-  "agent": "vibe",
+  "agent": "junie",
   "kind": "approval",
   "blocked": true,
   "card": "card",
@@ -14,13 +14,6 @@
     },
     {
       "do": "deny",
-      "option": 4,
-      "keys": [
-        "esc"
-      ]
-    },
-    {
-      "do": "always",
       "option": 3,
       "keys": [
         "down",
@@ -29,19 +22,19 @@
       ]
     },
     {
-      "do": "send",
-      "text": "review the plan",
-      "ui": {
-        "draft": "held"
-      },
-      "keys": []
+      "do": "always",
+      "option": 2,
+      "keys": [
+        "down",
+        "enter"
+      ]
     }
   ],
   "options": [
     "Allow once",
-    "Allow for remainder of this session",
     "Always allow",
-    "Deny"
+    "Deny",
+    "Or reject with a reason"
   ],
   "notif": {
     "actions": [

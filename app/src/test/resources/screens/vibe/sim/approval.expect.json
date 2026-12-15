@@ -1,5 +1,5 @@
 {
-  "agent": "kiro",
+  "agent": "vibe",
   "kind": "approval",
   "blocked": true,
   "card": "card",
@@ -14,39 +14,31 @@
     },
     {
       "do": "deny",
+      "option": 4,
+      "keys": [
+        "esc"
+      ]
+    },
+    {
+      "do": "always",
       "option": 3,
       "keys": [
         "down",
         "down",
         "enter"
       ]
-    },
-    {
-      "do": "always",
-      "option": 2,
-      "keys": [
-        "down",
-        "enter"
-      ]
-    },
-    {
-      "do": "send",
-      "text": "review the plan",
-      "ui": {
-        "draft": "held"
-      },
-      "keys": []
     }
   ],
   "options": [
-    "Yes, single permission",
-    "Trust, always allow in this session",
-    "No (Tab to edit)"
+    "Allow once",
+    "Allow for remainder of this session",
+    "Always allow",
+    "Deny"
   ],
   "notif": {
     "actions": [
-      "Yes",
-      "No"
+      "Allow",
+      "Deny"
     ],
     "lockscreen": "hidden-body"
   }

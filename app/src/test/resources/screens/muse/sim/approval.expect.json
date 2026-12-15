@@ -25,14 +25,6 @@
       "keys": [
         "p"
       ]
-    },
-    {
-      "do": "send",
-      "text": "review the plan",
-      "ui": {
-        "draft": "held"
-      },
-      "keys": []
     }
   ],
   "options": [

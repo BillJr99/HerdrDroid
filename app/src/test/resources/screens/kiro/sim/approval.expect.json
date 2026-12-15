@@ -1,5 +1,5 @@
 {
-  "agent": "junie",
+  "agent": "kiro",
   "kind": "approval",
   "blocked": true,
   "card": "card",
@@ -28,26 +28,17 @@
         "down",
         "enter"
       ]
-    },
-    {
-      "do": "send",
-      "text": "review the plan",
-      "ui": {
-        "draft": "held"
-      },
-      "keys": []
     }
   ],
   "options": [
-    "Allow once",
-    "Always allow",
-    "Deny",
-    "Or reject with a reason"
+    "Yes, single permission",
+    "Trust, always allow in this session",
+    "No (Tab to edit)"
   ],
   "notif": {
     "actions": [
-      "Allow",
-      "Deny"
+      "Yes",
+      "No"
     ],
     "lockscreen": "hidden-body"
   }
