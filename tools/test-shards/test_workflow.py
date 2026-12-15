@@ -15,6 +15,18 @@ def load():
 
 
 class WorkflowTest(unittest.TestCase):
+    def test_summary_covers_every_shard_in_the_matrix(self):
+        jobs = load()["jobs"]
+        self.assertIn("unit-tests", jobs)
+        shards = jobs["unit-tests"]
+        summary = jobs["unit-tests-summary"]
+        self.assertEqual(summary["needs"], "unit-tests")
+        count = summary["env"]["SHARDS"]
+        self.assertEqual(shards["env"]["SHARDS"], count)
+        self.assertEqual(sorted(shards["strategy"]["matrix"]["shard"]), list(range(count)))
+        for name in ("shards.py", "test_shards.py"):
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, "tools", "test-shards", name)), name)
+
     def test_release_waits_for_every_gate_job(self):
         needs = set(load()["jobs"]["release"]["needs"])
         self.assertEqual(GATES - needs, set())
