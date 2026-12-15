@@ -69,6 +69,14 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(w["permissions"], {"contents": "read"})
         self.assertEqual(w["jobs"]["release"]["permissions"], {"contents": "write"})
 
+    def test_sharded_tests_keep_scoped_retry(self):
+        """Shard runs must pass shard args to both attempts and keep the scoped download retry."""
+        step = next(s for s in load()["jobs"]["unit-tests"]["steps"] if s.get("name") == "Tests")
+        script = step["run"]
+        self.assertIn("tools/test-shards/shards.py list", script)
+        self.assertEqual(script.count('testDebugUnitTest "${args[@]}"'), 2)
+        self.assertIn("MavenArtifactFetcher", script)
+
 
 if __name__ == "__main__":
     unittest.main()
