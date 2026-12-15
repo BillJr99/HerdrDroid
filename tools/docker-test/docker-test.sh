@@ -43,6 +43,18 @@ set -euo pipefail
 MODE=${1:-full}; [ $# -gt 0 ] && shift
 case "$MODE" in compile|tests|full) ;; *) echo "usage: $0 [compile|tests|full] [test patterns...]" >&2; exit 2 ;; esac
 [ "$MODE" != tests ] && [ $# -gt 0 ] && { echo "test patterns go with the tests mode only" >&2; exit 2; }
+
+# A computer can opt out of local Gradle runs with this marker file. The repository stays generic:
+# the marker's own text (which may name a remote build command) is printed verbatim, then one line
+# saying the script did not run. Checked before any lock, path check or docker call, and no
+# environment variable bypasses it.
+NO_LOCAL_DOCKER_TEST="$HOME/.herdrdroid-no-local-docker-test"
+if [ -f "$NO_LOCAL_DOCKER_TEST" ]; then
+  cat "$NO_LOCAL_DOCKER_TEST" >&2
+  echo "docker-test.sh was not run (local runs are turned off on this computer)" >&2
+  exit 3
+fi
+
 HERE=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 REPO=$(cd -P "$HERE/../.." && pwd -P)
 [ -f "$REPO/app/build.gradle.kts" ] || { echo "cannot find the repository around $HERE" >&2; exit 2; }
