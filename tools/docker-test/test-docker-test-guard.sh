@@ -88,4 +88,15 @@ if [ ! -f "$CALLED" ]; then
   exit 1
 fi
 
+# Case 3: a marked host must show the marker even for a mode the script rejects, so a user with
+# the opt-out set cannot mistake the usage line for "local runs are allowed".
+rc=0
+env HOME="$HOME_WITH" PATH="$ROOT/bin:$PATH" GUARD_FAKE_DOCKER_CALLED="$CALLED" \
+  bash "$HERE/docker-test.sh" bogus >"$ROOT/badmode.out" 2>"$ROOT/badmode.err" || rc=$?
+if ! grep -Fq "docker-test.sh was not run" "$ROOT/badmode.err"; then
+  echo "FAIL [marker+bad-mode]: the marker was not shown before the usage check" >&2
+  cat "$ROOT/badmode.err" >&2
+  exit 1
+fi
+
 echo "ok"

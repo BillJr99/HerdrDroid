@@ -40,20 +40,22 @@
 # per cache (<cache>/lock), because two Robolectric runs at once starve each other and fail with
 # false AppNotIdleException errors. Without flock (e.g. macOS) the script warns and runs unlocked.
 set -euo pipefail
-MODE=${1:-full}; [ $# -gt 0 ] && shift
-case "$MODE" in compile|tests|full) ;; *) echo "usage: $0 [compile|tests|full] [test patterns...]" >&2; exit 2 ;; esac
-[ "$MODE" != tests ] && [ $# -gt 0 ] && { echo "test patterns go with the tests mode only" >&2; exit 2; }
 
 # A computer can opt out of local Gradle runs with this marker file. The repository stays generic:
 # the marker's own text (which may name a remote build command) is printed verbatim, then one line
-# saying the script did not run. Checked before any lock, path check or docker call, and no
-# environment variable bypasses it.
+# saying the script did not run. Checked before the argument check, any lock, path check or docker
+# call, so a marked host says so whatever it was asked to do; no environment variable bypasses it.
 NO_LOCAL_DOCKER_TEST="$HOME/.herdrdroid-no-local-docker-test"
 if [ -f "$NO_LOCAL_DOCKER_TEST" ]; then
-  cat "$NO_LOCAL_DOCKER_TEST" >&2
+  # A marker without a trailing newline would otherwise glue the guard line to its last line.
+  while IFS= read -r line || [ -n "$line" ]; do printf '%s\n' "$line"; done < "$NO_LOCAL_DOCKER_TEST" >&2
   echo "docker-test.sh was not run (local runs are turned off on this computer)" >&2
   exit 3
 fi
+
+MODE=${1:-full}; [ $# -gt 0 ] && shift
+case "$MODE" in compile|tests|full) ;; *) echo "usage: $0 [compile|tests|full] [test patterns...]" >&2; exit 2 ;; esac
+[ "$MODE" != tests ] && [ $# -gt 0 ] && { echo "test patterns go with the tests mode only" >&2; exit 2; }
 
 HERE=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 REPO=$(cd -P "$HERE/../.." && pwd -P)
