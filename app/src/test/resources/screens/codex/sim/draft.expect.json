@@ -1,0 +1,19 @@
+{
+  "agent": "codex",
+  "kind": "working",
+  "card": "none",
+  "blocked": false,
+  "draft": "Follow-up fixture text",
+  "status": "working",
+  "scrollback_phantom": false,
+  "actions": [
+    {
+      "do": "send",
+      "text": "Switch to the small example.",
+      "keys": [],
+      "ui": {
+        "draft": "held"
+      }
+    }
+  ]
+}
