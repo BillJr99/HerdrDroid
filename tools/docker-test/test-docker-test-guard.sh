@@ -49,20 +49,42 @@ if [ -f "$CALLED" ]; then
   exit 1
 fi
 
-# Case 2: no marker. The guard is off, so the script gets past it and fails on the usage check
-# (exit 2), proving the guard did not fire.
+# Case 1b: a fake DOCKRUN_SLOT must not bypass the marker. The stall this guard exists for was two
+# panes running the script with DOCKRUN_SLOT=1 set by hand.
+rc=0
+env HOME="$HOME_WITH" PATH="$ROOT/bin:$PATH" GUARD_FAKE_DOCKER_CALLED="$CALLED" DOCKRUN_SLOT=1 \
+  bash "$HERE/docker-test.sh" compile >"$ROOT/with-slot.out" 2>"$ROOT/with-slot.err" || rc=$?
+if [ "$rc" != 3 ]; then
+  echo "FAIL [marker+dockrun-slot]: expected exit 3, got $rc" >&2
+  cat "$ROOT/with-slot.out" "$ROOT/with-slot.err" >&2
+  exit 1
+fi
+if ! grep -Fq "docker-test.sh was not run" "$ROOT/with-slot.err"; then
+  echo "FAIL [marker+dockrun-slot]: the guard line is missing" >&2
+  exit 1
+fi
+if [ -f "$CALLED" ]; then
+  echo "FAIL [marker+dockrun-slot]: docker was called" >&2
+  exit 1
+fi
+
+# Case 2: no marker and a valid mode. The script must get PAST the guard and fail later (it cannot
+# find a repository around a script that lives in a temp copy), proving the guard did not fire.
 HOME_WITHOUT="$ROOT/home-without"
 mkdir -p "$HOME_WITHOUT"
 rc=0
 env HOME="$HOME_WITHOUT" PATH="$ROOT/bin:$PATH" GUARD_FAKE_DOCKER_CALLED="$CALLED" \
-  bash "$HERE/docker-test.sh" bogus >"$ROOT/without.out" 2>"$ROOT/without.err" || rc=$?
-if [ "$rc" != 2 ]; then
-  echo "FAIL [no-marker]: expected the usage exit 2 past the guard, got $rc" >&2
-  cat "$ROOT/without.out" "$ROOT/without.err" >&2
+  bash "$HERE/docker-test.sh" compile >"$ROOT/without.out" 2>"$ROOT/without.err" || rc=$?
+# Without the marker the script is free to run, so its exit code is its own business (here the
+# real docker run cannot start inside this sandbox). What must not happen is the guard sentence.
+if grep -Fq "docker-test.sh was not run" "$ROOT/without.err" "$ROOT/without.out"; then
+  echo "FAIL [no-marker]: the guard fired without a marker" >&2
+  cat "$ROOT/without.err" >&2
   exit 1
 fi
-if [ -f "$CALLED" ]; then
-  echo "FAIL [no-marker]: docker was called" >&2
+# And the guard must still be off, so the script got as far as invoking docker.
+if [ ! -f "$CALLED" ]; then
+  echo "FAIL [no-marker]: docker was never reached, so the guard may still be blocking" >&2
   exit 1
 fi
 
