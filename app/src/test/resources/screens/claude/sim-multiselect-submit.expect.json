@@ -4,12 +4,9 @@
   "blocked": true,
   "card": "card",
   "options": [
-    "Backup before flash",
-    "RX self-calibration",
-    "Browser flasher",
-    "RX-only tools"
+    "Submit answers",
+    "Cancel"
   ],
-  "question_contains": "Review your answers",
   "status": "blocked",
   "actions": [
     {

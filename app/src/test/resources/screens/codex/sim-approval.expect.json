@@ -2,14 +2,9 @@
   "agent": "codex",
   "kind": "approval",
   "blocked": true,
-  "card": "card",
-  "options": [
-    "Yes, proceed (y)",
-    "Yes, and don't ask again for these files (a)",
-    "No, and tell Codex what to do differently (esc)"
-  ],
-  "question_contains": "Which animal do you prefer",
+  "card": "fallback",
   "status": "blocked",
+  "known_bug": "hd2218-ci-robolectric",
   "actions": [
     {
       "do": "status"

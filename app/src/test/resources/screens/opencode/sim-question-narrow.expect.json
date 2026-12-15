@@ -6,8 +6,7 @@
   "options": [
     "Red",
     "Green",
-    "Blue",
-    "Type your own answer"
+    "Blue"
   ],
   "question_contains": "Which color would you like",
   "status": "blocked",
