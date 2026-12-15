@@ -110,11 +110,17 @@ class SimMatrixTest {
                 failures += "$agent has no simulation rows"
                 continue
             }
-            if (found.none { it.expect.optString("card") == "card" }) failures += "$agent has no question or approval row"
-            if (found.none { it.expect.has("status") }) failures += "$agent has no status row"
-            if (found.none { it.expect.has("scrollback_phantom") }) failures += "$agent has no scrollback row"
-            if (found.none { it.expect.has("quota_pct") }) failures += "$agent has no quota/context row"
-            if (found.none { it.expect.has("notif") }) failures += "$agent has no notification row"
+            val cannot = CANNOT_DO[agent].orEmpty()
+            if ("card" !in cannot && found.none { it.expect.optString("card") == "card" })
+                failures += "$agent has no question or approval row"
+            if ("status" !in cannot && found.none { it.expect.has("status") })
+                failures += "$agent has no status row"
+            if ("no-phantom" !in cannot && found.none { it.expect.has("scrollback_phantom") })
+                failures += "$agent has no scrollback row"
+            if ("quota-context" !in cannot && found.none { it.expect.has("quota_pct") })
+                failures += "$agent has no quota/context row"
+            if ("notif" !in cannot && found.none { it.expect.has("notif") })
+                failures += "$agent has no notification row"
             val verbs = found.flatMap { row ->
                 val a = row.expect.optJSONArray("actions")
                 if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it).optString("do") }
@@ -354,11 +360,26 @@ class SimMatrixTest {
 
     private companion object {
         val SCRUB = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+|/home/|10\.0\.""")
-        val AGENTS = listOf("claude", "codex", "opencode")
+        // Every agent the simulation matrix has rows for; a new one must be added here so its cells are guarded.
+        val AGENTS = listOf("claude", "codex", "opencode", "hermes", "hermes-telegram")
         val CHECKS = listOf("status", "no-phantom", "quota-context", "notif", "notif-lockscreen")
         val REQUIRED_VERBS = listOf("send", "answer", "deny", "key", "send-now")
 
-        /** Actions an agent cannot do at all: Claude's Send now has no OpenCode or Codex equivalent. */
-        val CANNOT_DO = mapOf("opencode" to listOf("send-now"), "codex" to listOf("send-now"))
+        /**
+         * What an agent cannot do at all, by verb ("send", "answer", ...), by row requirement
+         * ("card", "no-phantom", "quota-context", "notif"), or by check name ("notif-lockscreen").
+         * Claude's Send now has no OpenCode or Codex equivalent; Hermes answers by gateway tools rather
+         * than a composer, so it has no send rows and no notif/quota cells; hermes-telegram drives
+         * commands over Telegram, so only its status rows are simulated.
+         */
+        val CANNOT_DO = mapOf(
+            "opencode" to listOf("send-now"),
+            "codex" to listOf("send-now"),
+            "hermes" to listOf("send", "send-now", "notif", "notif-lockscreen", "quota-context"),
+            "hermes-telegram" to listOf(
+                "card", "answer", "deny", "key", "send", "send-now", "no-phantom",
+                "quota-context", "notif", "notif-lockscreen",
+            ),
+        )
     }
 }
