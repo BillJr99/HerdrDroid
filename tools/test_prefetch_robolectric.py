@@ -189,6 +189,16 @@ class PrefetchRobolectricTest(unittest.TestCase):
             self.assertIn("cache-hit", save.get("if", ""))
             self.assertIn("steps.robolectric.outputs.version", save.get("if", ""))
 
+    def test_corrupted_cached_jar_is_refetched_and_repaired(self) -> None:
+        for version in ("14-robolectric-10818077-i6", "13-robolectric-9030017-i6"):
+            self._populate_m2(version)
+        jar = self.jar_path("14-robolectric-10818077-i6")
+        jar.write_bytes(b"corrupted-jar")
+
+        proc = self.run_script()
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(jar.read_bytes(), self.jar_bytes, proc.stdout)
+
     def test_an_unknown_robolectric_version_fails(self) -> None:
         temp = self.dir / "unknown"
         (temp / "scripts").mkdir(parents=True)
