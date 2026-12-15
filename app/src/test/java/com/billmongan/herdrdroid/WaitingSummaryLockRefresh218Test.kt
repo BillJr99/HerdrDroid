@@ -35,6 +35,10 @@ class WaitingSummaryLockRefresh218Test {
     }
 
     @After fun tearDown() {
+        // Leave the shared vault and keyguard state as we found it: these are process statics that
+        // a later Robolectric class in the same shard would otherwise inherit.
+        com.billmongan.herdrdroid.store.Vaults.justUnlocked()
+        keyguard.setIsDeviceSecure(false)
         vm.clearForTest()
     }
 
