@@ -1,0 +1,41 @@
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55m[FROM:codex] Public UI capture fixture. Use one Agent helper to invent a two-line poem about a silver paper lantern. Require the [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mhelper to reply with the unique phrase: Silver Lantern Helper Result. After it returns, your own reply should be only: Silver [0m[48;2;55;55;55m     [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mLantern Parent Result. Neither you nor the helper should use files, shell, or network.[0m[48;2;55;55;55m                                             [0m
+
+[0m[38;2;78;186;101m● [0m[1mAgent[0m(Write silver lantern poem)
+[0m[38;2;153;153;153m  ⎿  [0mBackgrounded agent[0m[38;2;153;153;153m (↓ to manage · ctrl+o to expand)[0m
+
+[0m[38;2;255;255;255m● [0mThe helper is still working on the poem. I'll give my final reply once it comes back.
+
+[0m[38;2;153;153;153m✻ Waiting for [0m[1m[38;2;153;153;153m1[0m[38;2;153;153;153m background agent to finish[0m
+
+[0m[38;2;153;153;153m› Message from @general-purpose (ctrl+o to expand)[0m
+
+[0m[38;2;255;255;255m● [0mSilver Lantern Parent Result
+
+[0m[38;2;78;186;101m● [0mAgent "Write silver lantern poem" finished[0m[38;2;153;153;153m · 3s[0m
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[0m[38;2;136;136;136m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+❯ 
+[0m[38;2;136;136;136m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  [0m[38;2;255;193;7m⏵⏵ auto mode on[0m[38;2;153;153;153m (shift+tab to cycle) · /tasks to see subagents[0m

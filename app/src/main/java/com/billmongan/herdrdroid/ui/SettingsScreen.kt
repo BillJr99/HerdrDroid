@@ -71,6 +71,8 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
     // Choosing a theme or palette rebuilds every screen; the scroll position is kept in the view
     // model so Settings stays where it was instead of jumping to the top.
     val scroll = androidx.compose.runtime.remember { androidx.compose.foundation.ScrollState(vm.settingsScroll) }
+    // 2.2.17: the hidden parser self-check opens after seven taps on the version row.
+    var versionTaps by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0) }
     androidx.compose.runtime.LaunchedEffect(scroll) {
         androidx.compose.runtime.snapshotFlow { scroll.value }.collect { vm.settingsScroll = it }
     }
@@ -223,6 +225,29 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     color = Palette.Muted, fontSize = 13.sp,
                 )
             }
+            Section("Timed default") {
+                Row(Modifier.fillMaxWidth().clickable { vm.changeTimedDefaultEnabled(!vm.timedDefaultEnabled) }, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Pick a reversible recommended option after a wait", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    Switch(checked = vm.timedDefaultEnabled, onCheckedChange = { vm.changeTimedDefaultEnabled(it) })
+                }
+                Text(
+                    "Off by default. When on, a menu whose recommended option is marked reversible is answered with that option after the wait below, unless you tap Keep waiting on its card. It never answers an approval or permission card, or anything risky, and it never guesses: a menu without the word reversible is left alone.",
+                    color = Palette.Muted, fontSize = 13.sp,
+                )
+                var minutesText by remember { mutableStateOf(vm.timedDefaultMinutes.toString()) }
+                androidx.compose.material3.OutlinedTextField(
+                    value = minutesText,
+                    onValueChange = { text ->
+                        minutesText = text.filter { it.isDigit() }.take(4)
+                        minutesText.toLongOrNull()?.takeIf { it >= 1L }?.let { vm.changeTimedDefaultMinutes(it) }
+                    },
+                    label = { Text("Wait minutes") },
+                    enabled = vm.timedDefaultEnabled,
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    singleLine = true,
+                )
+            }
             Section("Diagnostics") { PaneDiagnostics(vm, back); Diagnostics() }
             Section("Reading font") {
                 ReadingFont.entries.forEach { f ->
@@ -257,7 +282,13 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     onCheckNow = u::checkNow,
                 )
             }
-            Text("HerdrDroid ${BuildConfig.VERSION_NAME}", color = Palette.Muted, fontSize = 13.sp)
+            Text(
+                "HerdrDroid ${BuildConfig.VERSION_NAME}", color = Palette.Muted, fontSize = 13.sp,
+                modifier = Modifier.clickable {
+                    versionTaps++
+                    if (versionTaps >= 7) { versionTaps = 0; vm.screen = Screen.ParserSelfCheck(Screen.Settings(back)) }
+                },
+            )
         }
     }
 }
@@ -340,6 +371,7 @@ fun LinkLabel(vm: AppViewModel, extra: String) {
 /** Banners for a server screen: offline after retrying for a while, or a problem to act on. */
 @Composable
 fun ServerBanners(vm: AppViewModel) {
+    ConnHealthBanner(vm)
     if (vm.link == Link.OFFLINE) {
         ErrorBanner(
             "Can't reach ${vm.current?.label ?: "the computer"}. " + (vm.linkProblem ?: "") +
@@ -452,6 +484,7 @@ private fun Diagnostics() {
         }) { Text("Clear") }
     }
     note?.let { Text(it, color = Palette.Blue, fontSize = 13.sp) }
+    ReportProblemRow()
 }
 
 /**

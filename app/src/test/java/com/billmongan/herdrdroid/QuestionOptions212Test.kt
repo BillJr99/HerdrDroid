@@ -177,11 +177,12 @@ class QuestionOptions212Test {
         // Two options, the free-text row and Esc are four: Esc keeps its slot, the options fill
         // the rest in order, and the free-text row is left for the question card.
         val plan = alertPlan(p, reply = notificationOffersReply(p))
-        assertEquals(listOf("SQLite (Recommended)", "Postgres", "Esc"), plan.buttons.map { it.title })
+        // hd2217-notif-answers: the recommended button reads "Recommended: <label>".
+        assertEquals(listOf("Recommended: SQLite", "Postgres", "Esc"), plan.buttons.map { it.title })
         assertEquals(listOf("Type your own answer"), plan.inApp)
         // With one option, all of it fits: the option, its free-text row (a Reply box) and Esc.
         val one = card(question.replace("  ┃  2. Postgres\n  ┃     A server database\n  ┃  3. Type", "  ┃  2. Type"), "opencode")
-        assertEquals(listOf("SQLite (Recommended)", "Type answer", "Esc"), titles(one))
+        assertEquals(listOf("Recommended: SQLite", "Type answer", "Esc"), titles(one))
         assertTrue(alertPlan(one).buttons[1].reply)
     }
 
@@ -248,7 +249,7 @@ class QuestionOptions212Test {
         Notify.needsYou(app, "s1", "Fixture", "w1:p2", "OpenCode", q.question, q.choices, "opencode",
             terminalReview = q.terminalReview, reply = notificationOffersReply(q), prompt = q)
         val qn = nm.allNotifications.single { it.actions.orEmpty().any { a -> a.title == "Postgres" } }
-        assertEquals(listOf("SQLite (Recommended)", "Postgres", "Esc"), qn.actions.map { it.title.toString() })
+        assertEquals(listOf("Recommended: SQLite", "Postgres", "Esc"), qn.actions.map { it.title.toString() })
         val qBody = qn.extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT).toString()
         assertTrue(qBody, qBody.contains("Type your own answer"))
     }

@@ -82,7 +82,7 @@ internal fun checkedWarningCommand(pane: Pane, viewport: String, warning: String
     val command = paneWarningCommand(agent, warning) ?: return null
     if (pane.scrollOffset != 0 || pane.status !in setOf(Status.IDLE, Status.DONE) ||
         warning !in visiblePaneWarnings(agent, viewport) || inputLineOf(viewport, agent) != "" ||
-        composerDraftOf(viewport, agent) != null || composerFooterSaysWorking(viewport) ||
+        composerDraftOf(viewport, agent) != null || composerFooterSaysWorking(viewport, agent) ||
         infoPanelOn(agent, viewport) != null || dismissibleUsageFrame(agent, viewport) != null ||
         detectPrompt(viewport, blocked = false, agent = agent) != null) return null
     return command

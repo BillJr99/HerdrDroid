@@ -17,13 +17,15 @@ internal object QuestionCaptures {
         val expected: File? = null)
 
     private val HARNESSES = listOf("claude", "codex", "copilot", "grok", "agy", "opencode", "omp", "pi", "hermes",
-        "kiro", "vibe", "muse")
+        "kiro", "vibe", "muse", "junie")
 
     private fun root(name: String): File = File(checkNotNull(QuestionCaptures::class.java.getResource("/$name")).toURI())
 
     private fun agentOf(rel: String): String {
         val segs = rel.split('/')
-        segs.dropLast(1).asReversed().forEach { s -> HARNESSES.firstOrNull { s == it || s.startsWith("$it-") }?.let { return it } }
+        segs.dropLast(1).asReversed().forEach { s ->
+            HARNESSES.firstOrNull { s == it || s.startsWith("$it-") || s.endsWith("-$it") }?.let { return it }
+        }
         val file = segs.last()
         return HARNESSES.firstOrNull { file.startsWith("$it-") } ?: "claude"
     }

@@ -96,6 +96,8 @@ data class TmpProbe(
     val agents: List<TmpAgent>,
     val workspace: String?,
     val tmp: List<TmpPaneEntry>,
+    /** The server's one-line caveat about its pane setup (today: no never_open list configured). */
+    val warning: String? = null,
 )
 
 /**
@@ -103,7 +105,8 @@ data class TmpProbe(
  * "default_model","unknown"}],"tmp":[{"label","tab","owner","card","live"}],"workspace"}`. A reply that is
  * not clean JSON, is not an object, or lacks `ok:true` gives null (unsupported/unknown, never empty). Agent rows
  * with a blank or missing name are dropped; a non-boolean `model_flag` or non-string `default_model` reads null; a
- * missing `workspace` reads null; the `tmp` rows use the same rules as the status parser. Nothing is invented.
+ * missing `workspace` reads null; the `tmp` rows use the same rules as the status parser; an optional
+ * `warning` string is carried through verbatim. Nothing is invented.
  */
 internal fun parseTmpProbe(text: String): TmpProbe? {
     if (text.length > TMP_STATUS_OUTPUT_LIMIT) return null
@@ -135,6 +138,7 @@ internal fun parseTmpProbe(text: String): TmpProbe? {
         agents = agents,
         workspace = (doc.opt("workspace") as? String)?.takeIf { it.isNotBlank() },
         tmp = tmp,
+        warning = (doc.opt("warning") as? String)?.takeIf { it.isNotBlank() },
     )
 }
 
@@ -599,10 +603,11 @@ internal suspend fun Herdr.tmpProbe(connection: Any, script: ByteArray): TmpProb
  * probe. The result preserves unknown vs empty: a nonzero exit or a malformed reply is null
  * (unknown registry); only a clean `{"ok":true,"tmp":[...]}` gives a list, possibly empty.
  */
-internal suspend fun Herdr.tmpStatus(connection: Any, script: ByteArray, label: String? = null): List<TmpPaneEntry>? {
-    checkNotNull(connectionIdentity)
+internal suspend fun Herdr.tmpStatus(connection: Any?, script: ByteArray, label: String? = null): List<TmpPaneEntry>? {
+    val actualConnection = connection ?: connectionIdentity
+    checkNotNull(actualConnection)
     val command = "HERDR_BIN_PATH=$herdr $PY -I -B - status" + (label?.let { " --label ${shq(it)}" } ?: "")
-    val result = commands?.input(command, script, connection) ?: transport.execInputNow(command, script, 15, connection)
+    val result = commands?.input(command, script, actualConnection) ?: transport.execInputNow(command, script, 15, actualConnection)
     return if (result.exit != 0) null else parseTmpStatus(result.out)
 }
 
@@ -668,7 +673,7 @@ internal suspend fun Herdr.tmpClose(
  * Every call is a fresh read over [connection]: the guarded route never acts on a snapshot taken
  * earlier, so a label registered or removed since then cannot be misread.
  */
-internal suspend fun Herdr.tmpEntries(connection: Any, script: ByteArray): List<TmpPaneEntry>? =
+internal suspend fun Herdr.tmpEntries(connection: Any?, script: ByteArray): List<TmpPaneEntry>? =
     tmpStatus(connection, script)
 
 /**
@@ -683,6 +688,7 @@ internal suspend fun Herdr.closeTmp(
     script: ByteArray,
     entries: List<TmpPaneEntry>,
 ): TmpCloseResult {
+    checkNotNull(connectionIdentity)
     val outcome = tmpClose(entries, label, tabId, connection, script)
     if (outcome != TmpCloseResult.CLOSED && outcome != TmpCloseResult.ALREADY_CLOSED) {
         throw TmpCloseAmbiguous(Exception("close outcome $outcome"))
