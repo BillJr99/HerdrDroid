@@ -1,0 +1,12 @@
+{
+  "agent": "hermes-telegram",
+  "kind": "working",
+  "status": "working",
+  "blocked": false,
+  "card": "none",
+  "send_now_route": "WAIT_FOR_IDLE",
+  "actions": [
+    {"do": "status-working", "ui": {"status": "working"}},
+    {"do": "send-now", "keys": ["enter"]}
+  ]
+}
