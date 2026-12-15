@@ -124,6 +124,8 @@ class HermesLeftoverDraft2218Test {
                 assertEquals("$agent: one recovery Enter, then a clear", 1, sent.count { it == "enter" })
                 assertTrue("$agent: cleared note", vm.recoveryNoteFor("p1")?.contains("cleared") == true)
                 assertEquals(null, vm.sendNoticeFor("p1"))
+                // The Ctrl+U kinds press the real two-key clear, in one write.
+                if (clearKey == "ctrl+u") assertTrue("$agent: ctrl+e then ctrl+u", sent.contains("ctrl+e ctrl+u"))
             }
         } finally {
             f.vm.clearForTest()
