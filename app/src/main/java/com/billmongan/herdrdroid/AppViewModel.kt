@@ -1760,14 +1760,15 @@ class AppViewModel internal constructor(
         if (foreground) refreshAppLock()
     }
 
-    private fun refreshAppLock() {
-        if (!locked && vaultNeedsUnlock()) {
+    internal fun refreshAppLock(needsUnlock: Boolean = vaultNeedsUnlock()) {
+        if (!locked && needsUnlock) {
             writeGate.revokeAll()
             locked = true
             stopHermesGatewayObserver()
             stopHermesPromptWatch()
             updateAgentMessagingSession()
             clearPanePrefetch()
+            refreshWaitingSummaryAndTile()
         }
     }
 
@@ -2392,12 +2393,32 @@ class AppViewModel internal constructor(
         val needs = agents.count { it.status == Status.NEEDS_YOU }
         val working = agents.count { paneAttention(it.status, it.id in pending) == com.billmongan.herdrdroid.ui.PaneAttention.WORKING }
         val waiting = agents.count { paneAttention(it.status, it.id in pending) == com.billmongan.herdrdroid.ui.PaneAttention.PENDING }
-        val sig = "${s.id}|$needs|$waiting|$working|$lines"
+        val openQuestions = questionsFeed.aggregator.openCount()
+        val sig = "${s.id}|$needs|$waiting|$working|$openQuestions|$locked|$lines"
         if (sig == widgetSig) return
         widgetSig = sig
         prefs.widgetState = org.json.JSONObject().put("server", s.label).put("needs", needs).put("working", working)
             .put("pending", waiting).put("lines", lines).put("at", System.currentTimeMillis()).toString()
         runCatching { com.billmongan.herdrdroid.notify.AgentsWidget.update(getApplication()) }
+        refreshWaitingSummaryAndTile()
+    }
+
+    /** 2.2.17: keep the quick-settings tile and the read-only waiting summary notification current across feed and lock transitions. */
+    internal fun refreshWaitingSummaryAndTile() {
+        val app = getApplication<Application>()
+        val agg = questionsFeed.aggregator
+        com.billmongan.herdrdroid.notify.WaitingTileState.aggregator = agg
+        com.billmongan.herdrdroid.notify.WaitingTileState.count = agg.openCount()
+        runCatching {
+            android.service.quicksettings.TileService.requestListeningState(
+                app,
+                android.content.ComponentName(app, com.billmongan.herdrdroid.notify.WaitingTile::class.java),
+            )
+        }
+        com.billmongan.herdrdroid.notify.Notify.postWaiting(
+            app, agg,
+            locked = locked || com.billmongan.herdrdroid.store.Vaults.locked(),
+        )
     }
 
     internal var modelReadSequence = 0L
@@ -3381,7 +3402,7 @@ class AppViewModel internal constructor(
 
     // ---- Structured conversations ------------------------------------------------------------
 
-    internal val readers = setOf("claude", "codex", "pi", "omp", "grok", "opencode", "hermes", "copilot", "vibe", "kiro", "muse", "agy", "freehand")
+    internal val readers = setOf("claude", "codex", "pi", "omp", "grok", "opencode", "hermes", "copilot", "vibe", "kiro", "muse", "agy", "freehand", "junie")
 
     fun hasTranscriptReader(paneId: String) = com.billmongan.herdrdroid.herdr.ruleAgent(pane(paneId)?.agent) in readers
 
@@ -4526,6 +4547,7 @@ class AppViewModel internal constructor(
                 try {
                     refreshHermesGatewayPrompts()
                     readHermesPrompts()
+                    checkTimedDefaults()
                 } catch (c: CancellationException) {
                     throw c
                 } catch (e: Exception) {
@@ -6858,7 +6880,10 @@ class AppViewModel internal constructor(
         sources = ::questionSources,
         read = ::readQuestionSource,
         inFlight = { answerInFlight(it.serverId, it.pane.id) },
-        onPublished = ::invalidateQuestionsCarry,
+        onPublished = { previous, next ->
+            invalidateQuestionsCarry(previous, next)
+            refreshWaitingSummaryAndTile()
+        },
     ) }
 
     /**
@@ -6936,6 +6961,7 @@ class AppViewModel internal constructor(
         questionsVisit++
         if (carriedAnswer?.target?.questionsVisit?.let { it >= 0 } == true) carriedAnswer = null
         questionsFeed.hide()
+        refreshWaitingSummaryAndTile()
         tuneFleet()
     }
 
@@ -9612,6 +9638,88 @@ class AppViewModel internal constructor(
     private fun recordQuota(serverId: String, agentKey: String, r: QuotaReading) =
         recordQuotaHistory(getApplication(), prefs, servers, alertUsage, serverId, agentKey, r)
 
+
+
+    var timedDefaultEnabled by mutableStateOf(prefs.timedDefaultEnabled)
+        private set
+    var timedDefaultMinutes by mutableStateOf(prefs.timedDefaultMinutes)
+        private set
+    /** (entry.key, entry.generation) instances the user chose to keep waiting ("Keep waiting"); Compose-observable. */
+    private var timedDefaultVetoed by mutableStateOf(emptySet<Pair<String, Long>>())
+    /** (entry.key, entry.generation) instances already attempted by a timed-default tick, so a refusal or highlight move never re-fires. */
+    private var timedDefaultAttempted by mutableStateOf(emptySet<Pair<String, Long>>())
+
+    fun changeTimedDefaultEnabled(on: Boolean) {
+        timedDefaultEnabled = on
+        prefs.timedDefaultEnabled = on
+        if (!on) {
+            timedDefaultVetoed = emptySet()
+            timedDefaultAttempted = emptySet()
+        }
+    }
+
+    fun changeTimedDefaultMinutes(minutes: Long) {
+        timedDefaultMinutes = minutes.coerceAtLeast(1L)
+        prefs.timedDefaultMinutes = timedDefaultMinutes
+    }
+
+    /** Vetoes [key]'s current question instance ([generation]) from the timed default ("Keep waiting"). */
+    fun vetoTimedDefault(
+        key: String,
+        generation: Long? = questionsFeed.aggregator.entry(key)?.generation
+            ?: questionsFeed.entries.firstOrNull { it.key == key }?.generation,
+    ) {
+        val gen = generation ?: return
+        timedDefaultVetoed = timedDefaultVetoed + (key to gen)
+    }
+
+    private fun timedDefaultSuppressedKeys(entries: List<com.billmongan.herdrdroid.questions.QuestionEntry>): Set<String> {
+        val vetoed = timedDefaultVetoed
+        val attempted = timedDefaultAttempted
+        return entries.mapNotNull { e ->
+            val id = e.key to e.generation
+            if (id in vetoed || id in attempted) e.key else null
+        }.toSet()
+    }
+
+    /** Milliseconds until [entry] is due a timed pick, or null when it never is (including vetoed/attempted). */
+    fun timedDefaultRemainingMs(entry: com.billmongan.herdrdroid.questions.QuestionEntry): Long? =
+        com.billmongan.herdrdroid.questions.timedDefaultRemainingMs(
+            entry, System.currentTimeMillis(), timedDefaultMinutes, timedDefaultEnabled,
+            timedDefaultSuppressedKeys(listOf(entry)))
+
+    /**
+     * The 15 s tick's timed-default pass: answer each due entry's recommended choice through the
+     * same per-entry path a tap uses, re-checking it against the live feed first (a card that
+     * changed since the list was read is skipped) and recording each attempted instance so a
+     * refusal, highlight move, or slow clear never retries every 15 s. Only while the app is in front.
+     */
+    internal fun checkTimedDefaults() {
+        if (!timedDefaultEnabled || !foreground) return
+        val entries = questionsFeed.entries
+        if (entries.isEmpty() && !questionsFeed.visible) return
+        val liveIds = entries.map { it.key to it.generation }.toSet() + questionsFeed.aggregator.liveQuestionIds()
+        if (timedDefaultVetoed.any { it !in liveIds }) timedDefaultVetoed = timedDefaultVetoed.intersect(liveIds)
+        if (timedDefaultAttempted.any { it !in liveIds }) timedDefaultAttempted = timedDefaultAttempted.intersect(liveIds)
+        val due = com.billmongan.herdrdroid.questions.dueDefaults(
+            entries, System.currentTimeMillis(),
+            timedDefaultMinutes, timedDefaultEnabled, timedDefaultSuppressedKeys(entries))
+        var poked = false
+        for (e in due) {
+            val prompt = e.prompt ?: continue
+            val choice = com.billmongan.herdrdroid.questions.recommendedChoice(prompt) ?: continue
+            val target = e.target as? CardTarget ?: continue
+            if (answerInFlight(e.source.serverId, e.source.pane.id)) continue
+            val current = questionsFeed.aggregator.entry(e.key) ?: continue
+            if (current.generation != e.generation || current.prompt != prompt || current.state != e.state) continue
+            timedDefaultAttempted = timedDefaultAttempted + (e.key to e.generation)
+            poked = true
+            answerChoice(e.source.pane.id, prompt, choice, target = target,
+                feedback = { s -> questionsFeed.note(e.key, questionsRefusal(target, s)) })
+        }
+        if (poked) questionsFeed.poke()
+    }
+
     var alertUsage by mutableStateOf(prefs.alertUsage)
         private set
 
@@ -9996,6 +10104,9 @@ class AppViewModel internal constructor(
         return origin.token
     }
 
+    /** Every notification action (including waiting-summary approvals) must carry the exact registered origin token. */
+    private fun originAccepted(a: NotifyAction, current: AlertOrigin): Boolean = current.token == a.origin
+
     private fun AlertOrigin.currentFor(a: NotifyAction): Boolean =
         alertOrigins[a.serverId to a.paneId] === this && alertSourceCurrent(client, a.serverId, connection)
 
@@ -10097,7 +10208,7 @@ class AppViewModel internal constructor(
             return
         }
         val currentOrigin = alertOrigins[a.serverId to a.paneId]?.takeIf { it.currentFor(a) }
-        if (currentOrigin != null && currentOrigin.token != a.origin) return
+        if (currentOrigin != null && !originAccepted(a, currentOrigin)) return
         val origin = currentOrigin
         if (origin == null) {
             if (Notify.isShowing(app, a.serverId, a.paneId))
@@ -11151,6 +11262,17 @@ class AppViewModel internal constructor(
     /** Why Send immediately is off for [paneId]'s greyed messages now, or null when it can run. */
     fun sendImmediatelyBlock(paneId: String): String? {
         val p = pane(paneId) ?: return "That pane isn't open on the computer just now."
+        // 2.2.17: Claude never presses Ctrl+B here ([backgroundSupport] says so), but its own
+        // Ctrl+Enter send-now takes queued messages at once. Scope is intentionally QueuedOnly
+        // (not Ready): when a foreground task is running (Ready), Claude Code has no safe
+        // queue-only key and Ctrl+Enter can move running work, so askClaudeSendNow only serves
+        // QueuedOnly and Ready stays disabled on the Background-button reason below.
+        if (p.agent.equals("claude", true)) {
+            if (link != Link.CONNECTED || herdr == null) return "Not connected."
+            if (hasPendingQuestion(p)) return "Answer ${p.agentName}'s question first."
+            val offer = claudeKeyOffer(paneId)
+            if (offer is ClaudeOffer.QueuedOnly) return null
+        }
         backgroundSupport(p.agent, p.agentName)?.let { return it }
         if (link != Link.CONNECTED || herdr == null) return "Not connected."
         if (hasPendingQuestion(p)) return "Answer ${p.agentName}'s question first."
@@ -11167,7 +11289,13 @@ class AppViewModel internal constructor(
     fun sendPendingImmediately(text: String, at: Long) {
         val ps = pendingSendsShown((screen as? Screen.Agent)?.paneId ?: return).firstOrNull { it.text == text && it.at == at } ?: return
         sendImmediatelyBlock(ps.paneId)?.let { flash(it); return }
-        pushUntilTaken(ps.paneId, ps.text, ps.id)
+        val target = pane(ps.paneId) ?: return
+        // For Claude, ask for confirmation instead of pushing until taken
+        if (target.agent.equals("claude", true)) {
+            askClaudeSendNow(ps.paneId)
+        } else {
+            pushUntilTaken(ps.paneId, ps.text, ps.id)
+        }
     }
 
     internal var pushLimits = Backgrounder.Limits()

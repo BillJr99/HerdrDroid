@@ -84,11 +84,15 @@ class PluginPolicyProposer(private val exec: PolicyExec) : PolicyProposer {
     }
 }
 
-private val HOME_PATH = Regex("""/home/[^/\s]+""")
+private val HOME_PATH = Regex("""(?:/home|/Users)/[^/\s]+|/root""")
+private val USER_HOST = Regex("""[\w.-]+@[\w.-]+""")
 
-/** Strip home-dir paths to `~`, then redact secret-shaped values. */
-internal fun sanitizeForProposal(text: String): String =
-    redactCommandText(HOME_PATH.replace(text, "~")).let { Redact.text(it) }
+/** Strip home-dir paths to `~`, mask `user@host`, then redact secret-shaped values. */
+internal fun sanitizeForProposal(text: String): String {
+    val paths = HOME_PATH.replace(text, "~")
+    val masked = USER_HOST.replace(paths, "<user>@<host>")
+    return redactCommandText(masked).let { Redact.text(it) }
+}
 
 /**
  * The Herdr tab label used for policy grants and board card lookup (e.g. "claude", "omp", "pi-tmp5"),

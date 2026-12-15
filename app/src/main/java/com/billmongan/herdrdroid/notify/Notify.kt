@@ -20,8 +20,12 @@ import androidx.core.content.ContextCompat
 import com.billmongan.herdrdroid.MainActivity
 import com.billmongan.herdrdroid.R
 import com.billmongan.herdrdroid.herdr.Choice
-import com.billmongan.herdrdroid.herdr.TypedFallback
 import com.billmongan.herdrdroid.herdr.TYPED_ANSWER_LABEL
+import com.billmongan.herdrdroid.herdr.TypedFallback
+import com.billmongan.herdrdroid.herdr.redactCommandText
+import com.billmongan.herdrdroid.questions.QuestionsAggregator
+import com.billmongan.herdrdroid.questions.approvalChoices
+import com.billmongan.herdrdroid.questions.riskOf
 import com.billmongan.herdrdroid.ui.Palette
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -196,7 +200,12 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
         if (c == merged && reply) return@map AlertButton(TYPED_ANSWER_LABEL, choice = c, typed = true)
         // 2.2.2: the button reads the label as the card shows it (no marker, gutter or hint); its answer keeps c.label.
         val display = com.billmongan.herdrdroid.ui.QuestionText.label(if (c == merged) c.label else com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, c, prompt.copilotAsk), c.keys)
-        val title = if (c == escChoice && !c.label.contains("esc", ignoreCase = true)) "${com.billmongan.herdrdroid.ui.QuestionText.label(c.label, c.keys).take(18).trimEnd()} (Esc)" else
+        // First review Med (hd2217-notif-answers): the recommended button reads "Recommended: <label>".
+        // The marker comes off the display before the 24-char slice, so a long recommended label
+        // keeps its start and the marker never survives into the title as a sliced fragment.
+        val recommendedTitle = if (c == com.billmongan.herdrdroid.questions.recommendedChoice(prompt))
+            "Recommended: " + display.replace(Regex("""\s*\(Recommended\)\s*""", RegexOption.IGNORE_CASE), " ").trim().take(24 - "Recommended: ".length).trimEnd() else null
+        val title = recommendedTitle ?: if (c == escChoice && !c.label.contains("esc", ignoreCase = true)) "${com.billmongan.herdrdroid.ui.QuestionText.label(c.label, c.keys).take(18).trimEnd()} (Esc)" else
             display.take(24).trimEnd()
         AlertButton(title, choice = c)
     } + listOfNotNull(
@@ -211,9 +220,22 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
     if (prompt.choices.isEmpty()) return AlertPlan(listOfNotNull(esc) + answers, emptyList())
     if (answers.size + (if (esc != null) 1 else 0) <= MAX_ALERT_BUTTONS) return AlertPlan(answers + listOfNotNull(esc), emptyList())
     val escSlot = esc ?: answers.firstOrNull { escChoice != null && it.choice == escChoice }
-    val rest = answers.filter { it !== escSlot }
-    val shown = rest.take(MAX_ALERT_BUTTONS - (if (escSlot != null) 1 else 0))
-    return AlertPlan(shown + listOfNotNull(escSlot), rest.drop(shown.size).map { if (it.reply || it.typed) "Type your own answer" else com.billmongan.herdrdroid.ui.QuestionText.label(com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, it.choice!!, prompt.copilotAsk), it.choice.keys) })
+    // hd2217-notif-answers: Allow, Deny and the recommended option keep their own buttons
+    // even under overflow, ahead of plain fills; duplicates of a kept slot do not repeat.
+    val picks = com.billmongan.herdrdroid.questions.approvalChoices(prompt)
+    val recommended = com.billmongan.herdrdroid.questions.recommendedChoice(prompt)
+    // Only real choice buttons can be kept: the typed/reply row staying in its overflow place.
+    // Equality, not identity: a copied choices list must not lose the guaranteed slots.
+    fun keptButton(c: Choice?) = answers.firstOrNull { it.choice == c && !it.reply && !it.typed }
+    // The Esc-choice button is already the esc slot: keeping it too would post it twice.
+    val kept = listOfNotNull(keptButton(picks.allow), keptButton(picks.deny), keptButton(recommended))
+        .filter { it !== escSlot }.distinct()
+    val rest = answers.filter { it !== escSlot && it !in kept }
+    // All three guaranteed buttons outrank the Esc slot; otherwise Esc keeps its place.
+    val escShown = if (kept.size >= MAX_ALERT_BUTTONS) null else escSlot
+    val shown = (kept + rest).take(MAX_ALERT_BUTTONS - (if (escShown != null) 1 else 0))
+    val leftover = answers.filter { it !in shown && it !== escShown }
+    return AlertPlan(shown + listOfNotNull(escShown), leftover.map { if (it.reply || it.typed) "Type your own answer" else com.billmongan.herdrdroid.ui.QuestionText.label(com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, it.choice!!, prompt.copilotAsk), it.choice.keys) })
 }
 
 /**
@@ -286,7 +308,10 @@ object Notify {
     const val EXTRA_PANE = "herdrdroid.pane"
     /** 2.2.12: a Hermes messaging prompt's conversation and its source (telegram, ...), to open its prompt in the app. */
     const val EXTRA_HERMES_QUESTION = "herdrdroid.hermes.question"
+    /** 2.2.17: open the Questions screen (the tile and the summary notification). */
+    const val EXTRA_QUESTIONS = "herdrdroid.questions"
     const val KEY_REPLY = "herdrdroid.reply"
+    internal const val WAITING_NOTIFICATION_ID = 91
 
     /** A Reply action with a text box: what you type goes to the agent (Android's inline reply). */
     private fun replyAction(
@@ -707,6 +732,70 @@ object Notify {
 
     fun clearHermesPrompt(ctx: Context, openKey: String) {
         runCatching { NotificationManagerCompat.from(ctx).cancel("hermes-prompt:$openKey", 0) }
+    }
+
+    /** 2.2.17: the single read-only summary notification for the Questions inbox (lock-screen Approve deferred to 2.2.18). */
+    internal fun waitingSummary(
+        ctx: Context,
+        agg: QuestionsAggregator,
+        locked: Boolean = com.billmongan.herdrdroid.store.Vaults.locked(),
+    ): android.app.Notification? {
+        if (!allowed(ctx)) return null
+        val count = agg.openCount()
+        WaitingTileState.aggregator = agg
+        WaitingTileState.count = count
+        if (count == 0) {
+            clearWaiting(ctx)
+            return null
+        }
+        val entries = agg.inboxEntries()
+        val publicText = WaitingTile.tileLabel(count)
+        val open = PendingIntent.getActivity(
+            ctx, 0,
+            Intent(ctx, MainActivity::class.java).putExtra(EXTRA_QUESTIONS, true)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val privateText = if (locked) LOCKED_TEXT else entries.joinToString("\n") { e ->
+            val pane = e.source.pane
+            // Release audit M1 (2.2.17): masked before it is cut, like every other command view.
+            val cmd = redactCommandText(e.prompt?.parts?.command?.trim() ?: e.prompt?.question ?: "").take(80)
+            "${pane.agentName ?: "agent"} · ${e.source.serverLabel}: $cmd"
+        }
+        val publicVersion = NotificationCompat.Builder(ctx, ATTENTION)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle("HerdrDroid")
+            .setContentText(publicText)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+        return NotificationCompat.Builder(ctx, ATTENTION)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle("$count waiting")
+            .setContentText(publicText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(privateText))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setContentIntent(open)
+            .build()
+    }
+
+    /** 2.2.17: drop the summary notification. */
+    internal fun clearWaiting(ctx: Context) {
+        runCatching { NotificationManagerCompat.from(ctx).cancel(WAITING_NOTIFICATION_ID) }
+    }
+
+    /** 2.2.17: post the read-only summary notification (false when notifications are off). */
+    internal fun postWaiting(
+        ctx: Context,
+        agg: QuestionsAggregator,
+        locked: Boolean = com.billmongan.herdrdroid.store.Vaults.locked(),
+    ): Boolean {
+        val n = waitingSummary(ctx, agg, locked = locked) ?: return false
+        return runCatching { NotificationManagerCompat.from(ctx).notify(WAITING_NOTIFICATION_ID, n) }.isSuccess
     }
 
     /**
