@@ -1,0 +1,27 @@
+{
+  "agent": "hermes-telegram",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "options": [
+    "main",
+    "dev"
+  ],
+  "question_contains": "Which branch?",
+  "actions": [
+    {
+      "do": "answer",
+      "option": "main"
+    },
+    {
+      "do": "key",
+      "key": "esc"
+    },
+    {
+      "do": "status",
+      "ui": {
+        "status": "blocked"
+      }
+    }
+  ]
+}

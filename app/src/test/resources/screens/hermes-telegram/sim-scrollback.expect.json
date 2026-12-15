@@ -3,5 +3,13 @@
   "kind": "idle",
   "blocked": false,
   "card": "none",
-  "scrollback_phantom": false
+  "scrollback_phantom": false,
+  "actions": [
+    {
+      "do": "status",
+      "ui": {
+        "status": "idle"
+      }
+    }
+  ]
 }

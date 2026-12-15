@@ -2,5 +2,13 @@
   "agent": "hermes",
   "kind": "idle",
   "blocked": false,
-  "card": "none"
+  "card": "none",
+  "actions": [
+    {
+      "do": "status",
+      "ui": {
+        "status": "idle"
+      }
+    }
+  ]
 }

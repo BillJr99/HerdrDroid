@@ -9,5 +9,25 @@
     "Blue",
     "Other"
   ],
-  "question_contains": "Which color do you pick?"
+  "question_contains": "Which color do you pick?",
+  "actions": [
+    {
+      "do": "answer",
+      "option": "Red"
+    },
+    {
+      "do": "answer-other",
+      "option": "Other"
+    },
+    {
+      "do": "key",
+      "key": "esc"
+    },
+    {
+      "do": "status",
+      "ui": {
+        "status": "blocked"
+      }
+    }
+  ]
 }

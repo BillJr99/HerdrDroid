@@ -7,5 +7,15 @@
     "main",
     "dev"
   ],
-  "question_contains": "Which branch?"
+  "question_contains": "Which branch?",
+  "actions": [
+    {
+      "do": "answer",
+      "option": "dev"
+    },
+    {
+      "do": "key",
+      "key": "enter"
+    }
+  ]
 }

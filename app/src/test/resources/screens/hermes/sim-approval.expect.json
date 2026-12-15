@@ -9,5 +9,23 @@
     "Add to permanent allowlist",
     "Deny"
   ],
-  "question_contains": "Dangerous Command"
+  "question_contains": "Dangerous Command",
+  "actions": [
+    {
+      "do": "allow",
+      "option": "Allow once"
+    },
+    {
+      "do": "deny",
+      "option": "Deny"
+    },
+    {
+      "do": "always",
+      "option": "Allow for this session"
+    },
+    {
+      "do": "key",
+      "key": "esc"
+    }
+  ]
 }

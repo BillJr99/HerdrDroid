@@ -9,5 +9,18 @@
     "Blue",
     "Other"
   ],
-  "question_contains": "Which color do you pick?"
+  "question_contains": "Which color do you pick?",
+  "scrollback_phantom": false,
+  "actions": [
+    {
+      "do": "answer",
+      "option": "Green"
+    },
+    {
+      "do": "status",
+      "ui": {
+        "status": "blocked"
+      }
+    }
+  ]
 }
