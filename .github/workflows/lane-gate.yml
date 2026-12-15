@@ -177,10 +177,10 @@ jobs:
       - name: Tests
         # Unit tests and the Compose UI tests (src/sharedTest) under Robolectric.
         run: |
-          ./gradlew --no-daemon --console=plain testDebugUnitTest || {
+          ./gradlew --no-daemon --console=plain -Proborazzi.test.verify=true testDebugUnitTest || {
             echo "::warning::testDebugUnitTest failed; retrying once (transient Robolectric jar fetch errors)"
             sleep 20
-            ./gradlew --no-daemon --console=plain testDebugUnitTest
+            ./gradlew --no-daemon --console=plain -Proborazzi.test.verify=true testDebugUnitTest
           }
 
       - name: Debug APK and DEX register check
