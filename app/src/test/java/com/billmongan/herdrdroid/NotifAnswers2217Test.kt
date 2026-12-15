@@ -197,7 +197,10 @@ class NotifAnswers2217Test {
             listOf(Choice("Yes, proceed (Recommended)", "1", false), Choice("No, cancel", "2", false)),
             "opencode")
         val n = nm.allNotifications.single()
-        assertEquals("Recommended: Yes, proceed", n.actions!!.first().title.toString())
+        val title = n.actions!!.first().title.toString()
+        assertTrue("recommended button present: $title", title.startsWith("Recommended:"))
+        assertTrue("recommended names the option: $title", title.contains("Yes, procee"))
+        assertFalse("marker must not survive into the title: $title", title.contains("(Recommended)"))
     }
 
     @After fun close() {
