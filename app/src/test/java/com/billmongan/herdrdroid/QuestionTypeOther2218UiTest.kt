@@ -69,8 +69,8 @@ class QuestionTypeOther2218UiTest {
             rule.onNodeWithTag("chat-typed-answer-input").assertIsDisplayed()
             rule.onNodeWithTag("chat-typed-answer-input").performTextInput("Custom tab two")
             rule.onNodeWithTag("chat-typed-answer-send").performClick()
-            f.drainWithTime { f.sent.size >= 3 && !f.vm.answerInFlight("p1") }
-            assertEquals(listOf("down", "text:Custom tab two", "enter"), f.sent)
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            assertEquals("notice=${f.vm.notice} draft=${f.vm.chatAnswerDraft("fixture", "p1")}", listOf("down", "text:Custom tab two", "enter"), f.sent)
         } finally {
             rule.runOnUiThread { f.vm.clearForTest() }
         }
@@ -88,8 +88,8 @@ class QuestionTypeOther2218UiTest {
             rule.onNodeWithTag("chat-typed-answer-input").assertIsDisplayed()
             rule.onNodeWithTag("chat-typed-answer-input").performTextInput("Purple")
             rule.onNodeWithTag("chat-typed-answer-send").performClick()
-            f.drainWithTime { f.sent.size >= 3 && !f.vm.answerInFlight("p1") }
-            assertEquals(listOf("down down", "text:Purple", "enter"), f.sent)
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            assertEquals("notice=${f.vm.notice} draft=${f.vm.chatAnswerDraft("fixture", "p1")}", listOf("down down", "text:Purple", "enter"), f.sent)
         } finally {
             rule.runOnUiThread { f.vm.clearForTest() }
         }
@@ -111,8 +111,8 @@ class QuestionTypeOther2218UiTest {
             rule.onNodeWithTag("chat-typed-answer-input").assertIsDisplayed()
             rule.onNodeWithTag("chat-typed-answer-input").performTextInput("tiger")
             rule.onNodeWithTag("chat-typed-answer-send").performClick()
-            f.drainWithTime { f.sent.size >= 3 && !f.vm.answerInFlight("p1") }
-            assertEquals(listOf("down down down", "text:tiger", "enter"), f.sent)
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            assertEquals("notice=${f.vm.notice} draft=${f.vm.chatAnswerDraft("fixture", "p1")}", listOf("down down down", "text:tiger", "enter"), f.sent)
         } finally {
             rule.runOnUiThread { f.vm.clearForTest() }
         }
