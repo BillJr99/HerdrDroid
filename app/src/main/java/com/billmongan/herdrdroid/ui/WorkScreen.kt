@@ -374,8 +374,9 @@ private fun BackgroundButton(vm: AppViewModel, paneId: String, agentName: String
 }
 
 /**
- * Claude Code (2.2.13, best effort and honest): Background (Ctrl+B) and Ctrl+Enter are offered only while Claude's
+ * Claude Code (2.2.13, best effort and honest): Background (Ctrl+B) is offered only while Claude's
  * latest screen shows exactly one running task, an empty input box and no dialog; otherwise the reason is shown.
+ * Send now (Ctrl+Enter) is offered only when queued messages are waiting and nothing is running (2.2.18).
  * One key per tap. The result is never called a move: the pane says what it shows.
  */
 @Composable

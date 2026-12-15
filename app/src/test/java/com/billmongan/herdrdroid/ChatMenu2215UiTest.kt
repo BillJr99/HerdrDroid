@@ -194,7 +194,6 @@ class ChatMenu2215UiTest {
         rule.onNodeWithText("Send now (Ctrl+Enter)").assertDoesNotExist()
     }
 
-
     @Test fun closeSessionIsOnTheSessionsLongPressMenuInTheDrawerWithItsConfirmation() {
         val v = claudeVm(connected = false)
         rule.setContent { SessionDrawer(v) }
