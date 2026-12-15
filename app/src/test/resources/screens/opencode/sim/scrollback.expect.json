@@ -1,0 +1,23 @@
+{
+  "agent": "opencode",
+  "kind": "idle",
+  "card": "none",
+  "blocked": false,
+  "draft_null": true,
+  "status": "idle",
+  "scrollback_phantom": false,
+  "actions": [
+    {
+      "do": "key",
+      "key": "Down",
+      "keys": [
+        "down"
+      ]
+    }
+  ],
+  "notif": {
+    "actions": [],
+    "lockscreen": "hidden-body",
+    "no_card_ok": true
+  }
+}
