@@ -29,8 +29,8 @@ class WorkflowTest(unittest.TestCase):
 
     def test_release_job_keeps_write_access(self):
         w = load()
-        self.assertEqual(w["permissions"], {"contents": "write"})
-        self.assertNotIn("permissions", w["jobs"]["release"])
+        self.assertEqual(w["permissions"], {"contents": "read"})
+        self.assertEqual(w["jobs"]["release"]["permissions"], {"contents": "write"})
 
 
 if __name__ == "__main__":
