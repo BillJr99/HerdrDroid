@@ -65,9 +65,10 @@ class JunieSecurity(unittest.TestCase):
             {"sessionId": "session-ok", "projectDir": PROJECT, "updatedAt": 1000, "taskName": "valid"},
         ])
         r = load_reader(self.home).junie(PROJECT, {})
-        blob = json.dumps(r)
-        self.assertNotIn(SUBAGENT_SECRET, blob)
-        self.assertIn("sk-•••", blob)
+        items = json.dumps(r)
+        self.assertNotIn(SUBAGENT_SECRET, items)
+        text = " ".join(i.get("text", "") for i in r["items"])
+        self.assertIn("sk-•••", text)
 
 
 if __name__ == "__main__":

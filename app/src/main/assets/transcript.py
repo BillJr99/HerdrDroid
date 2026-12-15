@@ -1639,6 +1639,14 @@ def junie_home():
     return os.environ.get("JUNIE_HOME") or os.path.join(HOME, ".junie")
 
 
+def junie_sid_ok(sid):
+    """A sessionId is one directory name. Reject a path separator, a dot segment or ".." before it
+    is joined into the sessions path, so index.jsonl cannot make the reader open a transcript outside
+    <home>/sessions (L1, hd2218-lows-1)."""
+    return (isinstance(sid, str) and sid not in ("", ".", "..") and "/" not in sid
+            and "\\" not in sid and ".." not in sid and os.path.basename(sid) == sid)
+
+
 def junie_first_user(path):
     """The first ## User prompt in a Junie transcript.md (the history list's fallback title)."""
     try:
@@ -1816,7 +1824,7 @@ def junie_sessions(cwd, pids=None):
                 if not isinstance(pdir, str) or (pdir.rstrip("/") or "/") not in targets:
                     continue
                 sid = o.get("sessionId")
-                if not isinstance(sid, str) or not sid:
+                if not junie_sid_ok(sid):
                     continue
                 path = os.path.join(junie_home(), "sessions", sid, "transcript.md")
                 if not os.path.isfile(path):
@@ -1993,6 +2001,7 @@ def junie_subagents(path):
             continue
         for it in junie_items(list(enumerate(lines))):
             it["k"] = "s%d-%s" % (len(out), it["k"])
+            redact_item(it)
             out.append(it)
     return out
 
