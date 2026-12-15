@@ -2,7 +2,7 @@ package com.billmongan.herdrdroid.ui
 
 import android.app.Application
 import androidx.compose.runtime.MutableState
-import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -187,7 +187,7 @@ class TerminalArrowKeys2218Test {
         askHarness()
         rule.setContent { AgentScreen(vm!!, "p1", readScreen = {}) }
         openTerminalView()
-        rule.onNodeWithText("↓").assertExists()
+        rule.onNodeWithText("↓").assertIsDisplayed()
     }
 
     @Test fun askTerminalFramePainted() {
