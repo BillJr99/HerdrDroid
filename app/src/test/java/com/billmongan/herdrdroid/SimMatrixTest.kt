@@ -5,7 +5,6 @@ import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.SendNowRoute
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.agentWorking
-import com.billmongan.herdrdroid.herdr.approvalChoices
 import com.billmongan.herdrdroid.herdr.claudeKeyOffer
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.draftSendBlock
@@ -15,11 +14,12 @@ import com.billmongan.herdrdroid.herdr.inputLineOf
 import com.billmongan.herdrdroid.herdr.menuKeys
 import com.billmongan.herdrdroid.herdr.moveKeys
 import com.billmongan.herdrdroid.herdr.paneDraftOf
-import com.billmongan.herdrdroid.herdr.recommendedChoice
 import com.billmongan.herdrdroid.herdr.sendNowRoute
 import com.billmongan.herdrdroid.herdr.shownChoices
 import com.billmongan.herdrdroid.notify.alertBody
 import com.billmongan.herdrdroid.notify.alertPlan
+import com.billmongan.herdrdroid.questions.approvalChoices
+import com.billmongan.herdrdroid.questions.recommendedChoice
 import com.billmongan.herdrdroid.ssh.ExecResult
 import java.io.File
 import org.json.JSONObject
@@ -116,8 +116,8 @@ class SimMatrixTest {
             if (found.none { it.expect.has("quota_pct") }) failures += "$agent has no quota/context row"
             if (found.none { it.expect.has("notif") }) failures += "$agent has no notification row"
             val verbs = found.flatMap { row ->
-                val a = row.expect.optJSONArray("actions") ?: continue emptyList()
-                (0 until a.length()).map { a.getJSONObject(it).optString("do") }
+                val a = row.expect.optJSONArray("actions")
+                if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it).optString("do") }
             }.toSet()
             for (verb in REQUIRED_VERBS) {
                 if (verb !in verbs) failures += "$agent has no row for \"$verb\""
