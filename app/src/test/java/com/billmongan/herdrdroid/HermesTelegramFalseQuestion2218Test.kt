@@ -77,6 +77,8 @@ class HermesTelegramFalseQuestion2218Test {
             "(this prompt carries no execution generation; it can only be answered in Telegram)",
             "(the herdr-bridge Hermes plugin is not installed and enabled on this gateway; this pane is read and reply only)",
             "(approve and answer need a real terminal on stdin and stdout; refused)",
+            "question #1 carries no execution generation; answer it in Telegram",
+            "approval #1 carries no execution generation; answer it in Telegram",
         )
         for (note in liveNotes) {
             val screen = baseScreen() + "\n" + note + "\nList status of each >"
@@ -84,6 +86,31 @@ class HermesTelegramFalseQuestion2218Test {
             assertNotNull("live read-only note should stay a review card: $note", prompt)
             assertTrue(prompt!!.terminalReview)
             assertTrue(prompt.choices.isEmpty())
+            assertTrue("the live note is shown: $note", prompt.shownParts().details.any { it.contains("execution generation") })
+        }
+    }
+
+    /**
+     * Cheap review of 130dd9b55eb1 (omp-tmp3 M1): the plugin's unparenthesised no-generation refusals
+     * (`approval #N`/`question #N carries no execution generation; answer it in Telegram`, printed when a
+     * refused action leaves the prompt pending) are live notes too, so the card must not disappear.
+     */
+    @Test fun noGenerationRefusalRowsStillRenderTerminalReview() {
+        val approval = "> == approval #3 ==\ncommand (redacted by Hermes, shown in full):\n  | echo hi\n" +
+            "-- end of command #3 --\nreason: pushes to a remote\n" +
+            "choices: once, session, always, deny   (/approve 3 CHOICE, /deny 3)\n"
+        val screens = listOf(
+            approval + "approval #3 carries no execution generation; answer it in Telegram\nList status of each >",
+            approval + "(this prompt carries no execution generation; it can only be answered in Telegram)\nList status of each >",
+            baseScreen() + "\nquestion #1 carries no execution generation; answer it in Telegram\nList status of each >",
+        )
+        for (screen in screens) {
+            val prompt = HermesTelegramPrompt.detect(screen)
+            assertNotNull("a live no-generation note should stay a review card: $screen", prompt)
+            assertTrue(prompt!!.terminalReview)
+            assertTrue(prompt.choices.isEmpty())
+            val marked = markScreenNeedsYou(listOf(pane), mapOf("p1" to screen)).single()
+            assertEquals("a live no-generation note must mark NEEDS_YOU: $screen", Status.NEEDS_YOU, marked.status)
         }
     }
 }
