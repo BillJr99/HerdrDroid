@@ -11580,7 +11580,6 @@ class AppViewModel internal constructor(
             for (message in queued) {
                 pasteTerminalText(paneId, shown, message)
                 sendTerminalKeys(paneId, shown, "enter")
-                delay(200)
             }
             flash("Typed ${queued.size} queued ${if (queued.size == 1) "message" else "messages"} for Claude; check the pane.")
         }
