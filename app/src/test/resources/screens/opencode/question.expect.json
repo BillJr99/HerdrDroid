@@ -3,6 +3,33 @@
   "kind": "question",
   "blocked": true,
   "card": "card",
-  "options": ["Single column", "Two columns", "Stacked cards"],
-  "question_contains": "which layout should the lab pick"
+  "options": [
+    "Single column",
+    "Two columns",
+    "Stacked cards"
+  ],
+  "question_contains": "which layout should the lab pick",
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "status"
+    },
+    {
+      "do": "answer",
+      "option": 2,
+      "keys": [
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "answer-other",
+      "text": "three columns",
+      "keys": [
+        "down",
+        "down",
+        "down"
+      ]
+    }
+  ]
 }

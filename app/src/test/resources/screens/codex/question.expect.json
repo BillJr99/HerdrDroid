@@ -3,5 +3,40 @@
   "kind": "question",
   "blocked": true,
   "card": "card",
-  "options": ["Cat", "Dog", "Fox", "None of the above"]
+  "options": [
+    "Cat",
+    "Dog",
+    "Fox",
+    "None of the above"
+  ],
+  "question_contains": "Which animal do you prefer",
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "status"
+    },
+    {
+      "do": "answer",
+      "option": 2,
+      "keys": [
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "answer-other",
+      "text": "otter",
+      "keys": [
+        "down",
+        "down",
+        "tab"
+      ]
+    },
+    {
+      "do": "submit",
+      "keys": [
+        "enter"
+      ]
+    }
+  ]
 }
