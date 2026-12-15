@@ -4,6 +4,10 @@ import android.app.Application
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -170,6 +174,29 @@ class SendSecret227Test {
                 assertFalse(DiagLog.text().contains(".herdrdroid/secrets"))
             }
             rule.onAllNodes(holdsText(secret), useUnmergedTree = true).assertCountEquals(0)
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun runMenuDefaultsToOpenPaneAndLetsMeChooseAnotherWithoutSending() {
+        val pc = Computer()
+        val vm = setUp(pc)
+        try {
+            rule.setContent { AgentScreen(vm, "p1", readScreen = {}) }
+            rule.onNodeWithText("⋯").performClick()
+            rule.onNodeWithText(SEND_SECRET_ITEM).assertExists()
+            rule.onNodeWithText("Run a command…").performClick()
+            rule.onNodeWithTag("command-target").assertTextContains("p1", substring = true)
+            rule.onNodeWithTag("command-input").performTextInput("pwd && date")
+            rule.onNodeWithTag("command-preview").assertTextEquals("pwd && date")
+            rule.onNodeWithTag("command-target").performClick()
+            rule.onNodeWithTag("command-p2").performClick()
+            rule.onNodeWithTag("command-target").assertTextContains("p2", substring = true)
+            rule.onNodeWithTag("command-run").assertIsNotFocused()
+            rule.onNodeWithText("Recommended").assertDoesNotExist()
+            assertTrue(pc.writes.isEmpty())
+            assertTrue(pc.inputs.isEmpty())
         } finally {
             rule.runOnUiThread { vm.clearForTest() }
         }

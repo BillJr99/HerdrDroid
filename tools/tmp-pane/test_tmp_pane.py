@@ -34,6 +34,8 @@ elif a[:2] == ["tab", "create"]:
     st["n"] += 1
     t = {"tab_id": "w2:t%d" % (100 + st["n"]), "label": a[a.index("--label") + 1], "workspace_id": a[a.index("--workspace") + 1]}
     p = {"pane_id": "w2:p%d" % (100 + st["n"]), "tab_id": t["tab_id"], "fg": ["bash"], "agent": None, "agent_status": "unknown"}
+    p.update(workspace_id=t["workspace_id"], cwd=a[a.index("--cwd") + 1])
+    if os.environ.get("FAKE_BUSY"): p["fg"] = ["node"]
     st["tabs"].append(t); st["panes"].append(p)
     if os.environ.get("FAKE_MAKE_TSV_READONLY"): os.chmod(os.environ["FAKE_TSV"], 0o444)
     if os.environ.get("FAKE_CLASH"): st["tabs"].append({"tab_id": "w2:t900", "label": t["label"], "workspace_id": "w2"})
@@ -48,6 +50,8 @@ elif a[:2] == ["tab", "rename"]:
     for t in st["tabs"]:
         if t["tab_id"] == a[2]: t["label"] = a[3]
     save(); out({})
+elif a[:2] == ["pane", "get"]:
+    out({"pane": next(p for p in st["panes"] if p["pane_id"] == a[2])})
 elif a[:2] == ["pane", "list"]:
     out({"panes": [{k: v for k, v in p.items() if k != "fg"} for p in st["panes"]]})
 elif a[:2] == ["pane", "process-info"]:
@@ -133,6 +137,41 @@ def _open_proc(args):
     r = subprocess.run([sys.executable, "-I", "-B", "-", "open", "--agent", "pi", "--owner", "t"],
                        input=SCRIPT.read_text(), capture_output=True, text=True, env=env, timeout=90)
     return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+class CommandTab(unittest.TestCase):
+    def invoke(self, e, body, **extra):
+        payload = dict(workspace="w2", cwd=str(e.home), command=body, source="w2:p2")
+        return subprocess.run([sys.executable, "-I", "-B", str(SCRIPT), "command"],
+                              input=json.dumps(payload), capture_output=True, text=True, timeout=20,
+                              env=dict(PATH="/usr/bin:/bin", HOME=str(e.home), FAKE_DIR=str(e.fake),
+                                       HERDR_BIN_PATH=str(e.fake / "herdr"), **extra))
+
+    def test_command_runs_only_in_the_new_tab(self):
+        e = Env()
+        body = "printf '%s' 'a && b'\npwd | cat"
+        r = self.invoke(e, body)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        doc = json.loads(r.stdout)
+        self.assertEqual(doc["pane"], "w2:p101")
+        create, = [a for a in e.log() if a[:2] == ["tab", "create"]]
+        self.assertIn("--no-focus", create)
+        self.assertEqual(create[create.index("--cwd") + 1], str(e.home))
+        write, = [a for a in e.log() if a[:2] == ["pane", "run"]]
+        self.assertEqual(write[2], doc["pane"])
+        self.assertNotIn("\n", write[3])
+        self.assertNotIn(body, r.stdout + r.stderr)
+
+    def test_busy_new_tab_gets_nothing(self):
+        e = Env()
+        self.assertNotEqual(self.invoke(e, "pwd", FAKE_BUSY="1").returncode, 0)
+        self.assertTrue(any(a[:2] == ["tab", "create"] for a in e.log()))
+        self.assertFalse(any(a[:2] == ["pane", "run"] for a in e.log()))
+
+    def test_long_command_cannot_create_a_tab(self):
+        e = Env()
+        self.assertNotEqual(self.invoke(e, "x" * 4001).returncode, 0)
+        self.assertFalse(e.log())
 
 
 class Numbering(unittest.TestCase):
