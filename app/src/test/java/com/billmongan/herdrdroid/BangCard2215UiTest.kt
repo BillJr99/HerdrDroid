@@ -48,6 +48,23 @@ class BangCard2215UiTest {
         assertEquals(1, dismissed)
     }
 
+    @Test fun aSecondApproveTapWhileSendingDoesNothing() {
+        val c = card("`! make test`")
+        var runs = 0
+        val sending = androidx.compose.runtime.mutableStateOf(false)
+        rule.setContent {
+            BangCommandCard(c, note = null, sending = sending.value,
+                onRun = { runs++; sending.value = true }, onCopy = {}, onDismiss = {})
+        }
+        rule.onNodeWithTag("bang-run").performClick()
+        assertEquals(1, runs)
+        // The view model marks the card sending; the button goes off and a second tap is ignored.
+        rule.runOnIdle { }
+        rule.onNodeWithTag("bang-run").assertIsNotEnabled()
+        rule.onNodeWithTag("bang-run").performClick()
+        assertEquals(1, runs)
+    }
+
     @Test fun whileSendingRunAndDismissAreOffAndANoteShows() {
         val c = card("`! make test`")
         rule.setContent { BangCommandCard(c, note = "Not sent: Claude's input box has text in it.", sending = true, onRun = {}, onCopy = {}, onDismiss = {}) }
