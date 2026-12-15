@@ -1,0 +1,14 @@
+{
+  "agent": "grok",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "options": [
+    "Red",
+    "Green",
+    "Blue",
+    "Type your answer…"
+  ],
+  "question_contains": "Which color do you prefer?",
+  "status": "blocked"
+}
