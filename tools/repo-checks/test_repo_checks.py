@@ -516,6 +516,23 @@ class TestIdleRule(Base):
         r = self.kit(d, "--staged", "--generic-only")
         self.assertEqual(r.returncode, 0, r.stdout)
 
+    def test_full_scan_requires_both_idle_rule_minimums(self):
+        for robo, compose in ((0, 0), (39, 15), (40, 14), (40, 15)):
+            with self.subTest(robo=robo, compose=compose):
+                files = {"README.md": "Example"}
+                for i in range(robo):
+                    files[f"app/src/test/java/x/Good{i}.kt"] = self.GOOD_ROBO.replace("class Good", f"class Good{i}")
+                for i in range(compose):
+                    files[f"app/src/sharedTest/java/x/Compose{i}.kt"] = self.GOOD_COMPOSE.replace(
+                        "class GoodCompose", f"class Compose{i}")
+                d = self.repo(files)
+                self.assertEqual(sh(d, "git", "commit", "-qm", "fixture").returncode, 0)
+                for args in ([], ["--rev", "HEAD"]):
+                    r = self.kit(d, "--all", "--generic-only", *args)
+                    self.assertEqual(r.returncode, int(robo < 40 or compose < 15), r.stdout)
+                    self.assertEqual("[test-idle-rule/too-few-robolectric]" in r.stdout, robo < 40, r.stdout)
+                    self.assertEqual("[test-idle-rule/too-few-compose]" in r.stdout, compose < 15, r.stdout)
+
     def test_real_tree_passes_and_has_enough_classes(self):
         r = self.kit(ROOT, "--all", "--generic-only")
         self.assertEqual(r.returncode, 0, r.stdout)
