@@ -10156,6 +10156,9 @@ class AppViewModel internal constructor(
             !alertSourceCurrent(client, server, connection)) return null
         val key = server to pane.id
         alertOrigins.remove(key)
+        // hd2218-lows-4 L2: one live token per pane. A new alert retires the waiting summary's binding,
+        // so the summary's older token is refused; the next summary refresh mints a fresh one.
+        summaryOrigins.remove(key)
         while (alertOrigins.size >= 256) alertOrigins.remove(alertOrigins.keys.first())
         val origin = AlertOrigin(java.util.UUID.randomUUID().toString(), pane, client, connection)
         alertOrigins[key] = origin

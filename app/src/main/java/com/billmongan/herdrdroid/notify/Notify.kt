@@ -319,6 +319,9 @@ object Notify {
     const val EXTRA_QUESTIONS = "herdrdroid.questions"
     const val KEY_REPLY = "herdrdroid.reply"
     internal const val WAITING_NOTIFICATION_ID = 91
+    /** The extras key and value that mark the actionable "needs you" alert (hd2218-lows-4 L1). */
+    private const val EXTRA_CARD_KIND = "herdrdroid.cardKind"
+    private const val CARD_ACTIONABLE = "actionable"
 
     /** A Reply action with a text box: what you type goes to the agent (Android's inline reply). */
     private fun replyAction(
@@ -486,6 +489,7 @@ object Notify {
             .setSmallIcon(R.drawable.ic_notify)
             .setColor(Palette.Orange.toArgb())
             .setContentTitle("$agent needs you · $serverLabel")
+            .addExtras(android.os.Bundle().apply { putString(EXTRA_CARD_KIND, CARD_ACTIONABLE) })
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(openIntent(ctx, serverId, paneId))
@@ -544,9 +548,15 @@ object Notify {
         val targetId = id(serverId, paneId)
         val active = runCatching { nm.activeNotifications }.getOrNull() ?: return false
         val n = active.firstOrNull { it.id == targetId }?.notification ?: return false
-        val title = n.extras?.getCharSequence(NotificationCompat.EXTRA_TITLE)?.toString().orEmpty()
-        return title != "HerdrDroid is locked" && title.contains(" needs you")
+        return isActionableCard(n)
     }
+
+    /**
+     * hd2218-lows-4 L1: the actionable "needs you" alert carries a typed marker in its extras. The
+     * grouped card, the locked card and every other card do not, whatever their titles say.
+     */
+    internal fun isActionableCard(n: android.app.Notification): Boolean =
+        n.extras?.getString(EXTRA_CARD_KIND) == CARD_ACTIONABLE
 
     /** The silent card that replaces an actionable alert when the vault locks (review H). */
     private fun postLockedCard(ctx: Context, serverId: String, paneId: String) {
@@ -786,7 +796,9 @@ object Notify {
         }.joinToString("\n")
         // 2.2.18: a lock-screen Approve only for a LOW-risk, non-approve-from-now-on entry with an exact
         // verified origin token. HIGH items, standing approvals and unbound entries open the card instead.
-        val actions = if (locked || Build.VERSION.SDK_INT < 31) emptyList() else entries.take(MAX_ALERT_BUTTONS).mapIndexedNotNull { index, e ->
+        // hd2218-lows-4 L3: the three action slots go to the first rows that can be approved, and each
+        // title names the row's own #N in the text above, so a button never points at another row.
+        val actions = if (locked || Build.VERSION.SDK_INT < 31) emptyList() else entries.asSequence().mapIndexedNotNull { index, e ->
             if (e.prompt?.let(::summaryChoice) == null) return@mapIndexedNotNull null
             val origin = originFor(e)?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
             val pane = e.source.pane
@@ -803,7 +815,7 @@ object Notify {
             NotificationCompat.Action.Builder(0, title, pi)
                 .setAuthenticationRequired(true)
                 .build()
-        }
+        }.take(MAX_ALERT_BUTTONS).toList()
         val publicVersion = NotificationCompat.Builder(ctx, ATTENTION)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("HerdrDroid")

@@ -13,6 +13,7 @@ internal data class ApprovalChoices(val allow: Choice?, val deny: Choice?)
  * text, so it needs a second, trusted signal:
  * - When the agent's own UI highlight was captured ([Prompt.selected]), the marked choice must be the highlighted
  *   row. This holds for a parsed agent prompt too: the highlight comes from the terminal, not from the label.
+ *   A highlight the parser only assumed ([Prompt.selectedAssumed]) was not captured and counts as none.
  * - When no highlight was captured, only an app-owned card ([Prompt.appOwned]) is trusted. A parsed prompt gets no
  *   pick, whatever its parser proved about the frame (hd2218 L5), so take-all and a timed default fall through.
  * The notification's one-tap button is stricter: see [notificationRecommendedChoice].
@@ -20,7 +21,7 @@ internal data class ApprovalChoices(val allow: Choice?, val deny: Choice?)
 internal fun recommendedChoice(prompt: Prompt): Choice? {
     val hits = prompt.choices.filter { it.label.contains("(Recommended)", ignoreCase = true) }
     val hit = if (hits.size == 1) hits.single() else return null
-    if (prompt.selected != null) return hit.takeIf { prompt.selected == hit.keys }
+    if (prompt.selected != null && !prompt.selectedAssumed) return hit.takeIf { prompt.selected == hit.keys }
     return hit.takeIf { prompt.appOwned }
 }
 
