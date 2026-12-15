@@ -544,12 +544,15 @@ class SimMatrixTest {
         /** Agent -> the slice that owns its rows, until that slice merges. */
         val PENDING_SLICES = mapOf(
             "pi" to "sim-c", "omp" to "sim-c", "freehand" to "sim-c",
-            "junie" to "sim-d", "kiro" to "sim-d", "vibe" to "sim-d", "muse" to "sim-d",
             "hermes" to "sim-e", "hermes-telegram" to "sim-e",
         )
 
         /** Actions an agent cannot do at all: Claude's Send now has no OpenCode or Codex equivalent. */
-        val CANNOT_DO = mapOf("opencode" to listOf("send-now"), "codex" to listOf("send-now"))
+        val CANNOT_DO = mapOf(
+            "opencode" to listOf("send-now"), "codex" to listOf("send-now"),
+            "junie" to listOf("send-now"), "vibe" to listOf("send-now"),
+            "kiro" to listOf("send-now", "answer"), "muse" to listOf("send-now", "answer"),
+        )
         val CHECKS = listOf("status", "no-phantom", "quota-context", "notif", "notif-lockscreen")
     }
 }
