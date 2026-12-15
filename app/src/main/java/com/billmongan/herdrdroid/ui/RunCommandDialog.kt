@@ -10,8 +10,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -40,6 +38,7 @@ internal fun RunCommandDialog(vm: AppViewModel, paneId: String, close: () -> Uni
 @Composable
 internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableState<Boolean>, close: () -> Unit) {
     val origin = remember { vm.cardTarget(paneId) }
+    val refused = remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     var selected by remember { mutableStateOf(origin?.pane) }
     var expanded by remember { mutableStateOf(false) }
@@ -64,16 +63,19 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
                     }
                 }
             }
+            // The exact command is always shown: masking a redactable token would hide what runs.
             OutlinedTextField(command, { command = it }, enabled = !submitted.value, label = { Text("Shell command") },
                 modifier = Modifier.fillMaxWidth().testTag("command-input"), minLines = 2, maxLines = 6,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None)
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii))
             if (command.isNotEmpty()) {
                 Text(card?.where ?: "Choose a pane")
                 Text(preview, fontFamily = Fonts.Mono, modifier = Modifier.testTag("command-preview"))
                 if (masked) Text(REDACTION_NOTICE)
                 if (!BangCommands.valid(command)) Text("Copy only. Check the length and control characters.")
             }
+        }
+        if (refused.value != null) {
+            Text(refused.value.orEmpty(), color = Palette.Red, style = MaterialTheme.typography.bodySmall)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = close, enabled = !submitted.value) { Text("Cancel") }
@@ -82,9 +84,15 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
             } else {
                 Button(enabled = !submitted.value && origin != null && card?.runnable == true,
                     modifier = Modifier.testTag("command-run"), onClick = {
-                        if (!submitted.value && origin != null && card != null && card.request.command == command && selected == card.pane) {
+                        // Read the pane again here: the sheet may have been open while the pane changed.
+                        val fresh = vm.cardTarget(paneId)
+                        if (!submitted.value && fresh != null && card != null &&
+                            card.request.command == command && selected == card.pane
+                        ) {
                             submitted.value = true
-                            vm.runSheetCommand(origin, card) { close() }
+                            vm.runSheetCommand(fresh, card) { close() }
+                        } else if (!submitted.value) {
+                            refused.value = "Not run: that pane is gone or moved. Close this and open its chat again."
                         }
                     }) { Text("Run") }
             }
