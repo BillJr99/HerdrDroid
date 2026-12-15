@@ -11555,6 +11555,37 @@ class AppViewModel internal constructor(
 
     fun cancelClaudeSendNow() { claudeSendNowAsk = null }
 
+    /**
+     * 2.2.18 (Bill): for a Claude pane that shows a task it can move *and* holds queued messages, put those
+     * messages in Claude's own composer with the typing route and press Enter. Claude queues them behind its
+     * running turn; nothing moves, nothing is interrupted, and neither Ctrl+Enter nor Ctrl+B is ever sent here.
+     * The messages are re-read on a fresh verified frame: if the queue changed, the screen has text in the box,
+     * or a dialog opened, nothing is typed.
+     */
+    internal fun sendClaudeQueuedByTyping(paneId: String) {
+        val p = pane(paneId) ?: return flash(PANE_NOT_LISTED)
+        if (!p.agent.equals("claude", true)) return
+        viewModelScope.launch {
+            val shown = reverifiedTerminalFrame(paneId, terminalFrame(paneId), typing = true, occupant = p)
+                ?: return@launch flash("Couldn't send terminal input: wait for a verified read and try again.")
+            val live = shown.live.takeIf { it.agent.equals("claude", true) }
+                ?: return@launch flash("Not sent: Claude is no longer at this pane")
+            if (com.billmongan.herdrdroid.herdr.composerDraftOf(shown.text, live.agent) != null)
+                return@launch flash("Not sent: Claude's input box has text in it. Clear it first")
+            if (detectPrompt(shown.text, blocked = false, live.agent, versionOf(paneId))?.forCard() != null)
+                return@launch flash("Not sent: a question, approval or panel is open in Claude. Answer it first")
+            val queued = com.billmongan.herdrdroid.herdr.claudeQueuedMessages(shown.text)
+            if (queued.isEmpty())
+                return@launch flash("Nothing queued: Claude no longer shows a message waiting behind its turn")
+            for (message in queued) {
+                pasteTerminalText(paneId, shown, message)
+                sendTerminalKeys(paneId, shown, "enter")
+                delay(200)
+            }
+            flash("Typed ${queued.size} queued ${if (queued.size == 1) "message" else "messages"} for Claude; check the pane.")
+        }
+    }
+
     /** Asks to confirm Send now (interrupt) for [paneId] (the Running under page's button), bound to the screen shown. */
     fun askClaudeSendNow(paneId: String) {
         val p = pane(paneId)

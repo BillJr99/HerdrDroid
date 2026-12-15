@@ -388,12 +388,17 @@ private fun ClaudeKeyButtons(vm: AppViewModel, paneId: String, agentName: String
                 OutlinedButton(onClick = { vm.backgroundForeground(paneId) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text(if (busy) "Sending…" else "Background it (Ctrl+B)")
                 }
-                OutlinedButton(onClick = { vm.ctrlEnterForeground(paneId) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (busy) "Sending…" else "Send now (Ctrl+Enter)")
+                // 2.2.18 (Bill): Ctrl+Enter moves or interrupts work, so on Ready it is never sent. When Claude
+                // holds messages behind its turn, they go in through the composer instead (typed, then Enter).
+                if (offer.queued.isNotEmpty()) {
+                    OutlinedButton(onClick = { vm.sendClaudeQueuedByTyping(paneId) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (busy) "Sending…" else "Send queued (Enter)")
+                    }
                 }
                 Text(
-                    "Sends one key to $agentName, which should move the task it is running to the background. The app can't tell " +
-                        "which task a key reaches if the screen changes at that moment, so it says what the pane shows afterwards, never that the task moved.",
+                    "Sends one key to $agentName, which should move the task it is running to the background. " +
+                        (if (offer.queued.isEmpty()) "No queued message to send yet."
+                         else "Send queued types ${offer.queued.size} held ${if (offer.queued.size == 1) "message" else "messages"} and presses Enter, so Claude queues them behind its turn: nothing moves or is interrupted."),
                     color = Palette.Muted, fontSize = 12.sp,
                 )
             }
