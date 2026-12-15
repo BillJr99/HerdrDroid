@@ -144,7 +144,8 @@ class CommandTab(unittest.TestCase):
         state = e.state()
         state["panes"][0].update(workspace_id="w2", cwd=str(e.home))
         (e.fake / "state.json").write_text(json.dumps(state))
-        payload = dict(workspace="w2", cwd=str(e.home), command=body, source="w2:p2")
+        payload = dict(workspace="w2", cwd=str(e.home), command=body, source="w2:p2",
+                       tab=state["panes"][0]["tab_id"], status="idle")
         return subprocess.run([sys.executable, "-I", "-B", str(SCRIPT), "command"],
                               input=json.dumps(payload), capture_output=True, text=True, timeout=20,
                               env=dict(PATH="/usr/bin:/bin", HOME=str(e.home), FAKE_DIR=str(e.fake),
@@ -163,6 +164,9 @@ class CommandTab(unittest.TestCase):
         write, = [a for a in e.log() if a[:2] == ["pane", "run"]]
         self.assertEqual(write[2], doc["pane"])
         self.assertNotIn("\n", write[3])
+        import base64
+        import shlex
+        self.assertEqual(base64.b64decode(shlex.split(write[3])[-1]).decode(), body)
         self.assertNotIn(body, r.stdout + r.stderr)
 
     def test_busy_new_tab_gets_nothing(self):
