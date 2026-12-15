@@ -14,9 +14,11 @@ import com.billmongan.herdrdroid.DraftSeal
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.holdReconnectForTest
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
