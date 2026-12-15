@@ -115,8 +115,9 @@ class GradleRetry(Base):
             for name, output, status, retry_status, expected_exit, expected_calls in cases:
                 with self.subTest(workflow=workflow, case=name):
                     result, calls = self.run_tests_step(workflow, output, status, retry_status)
-                    self.assertEqual(calls, expected_calls, result.stdout + result.stderr)
-                    self.assertEqual(result.returncode, expected_exit, result.stdout + result.stderr)
+                    # stdout contains synthetic network failures that can misclassify this CI job.
+                    self.assertEqual(calls, expected_calls, result.stderr)
+                    self.assertEqual(result.returncode, expected_exit, result.stderr)
 
 
 class Rules(Base):

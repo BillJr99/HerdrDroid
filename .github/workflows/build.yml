@@ -207,7 +207,8 @@ jobs:
               detail = 1
               next
             }
-            detail && NF {
+            # Gradle may print an assertion without a test header.
+            (detail && NF) || /java[.]lang[.]AssertionError/ {
               if ($0 !~ /^[[:space:]]+java[.]lang[.]AssertionError at MavenArtifactFetcher[.]java:[0-9]+[[:space:]]*$/) exit 1
               detail = 0
             }
