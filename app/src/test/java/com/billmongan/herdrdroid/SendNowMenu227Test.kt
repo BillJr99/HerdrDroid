@@ -87,12 +87,10 @@ class SendNowMenu227Test {
                 field("lastPreviewsAt").setLong(vm, Long.MAX_VALUE)
                 // Nor the chat log read, which goes past the fake too (to a real connection that fails).
                 field("readers").set(vm, emptySet<String>())
-                // The work and context reads that composition starts (refreshWork, refreshContextIfNeeded)
-                // also go past the fake to a real connection. Their failure can land after the test sets
-                // the link back, leaving the Resend row disabled at the click, so the outcome depended on
-                // which thread won. Backgrounding the app here keeps those reads off; the rows and the
-                // Resend dialog do not need the foreground, and the link now stays up for the whole test.
+                // Composition can start real work and context reads that drop the link before
+                // Resend is tapped. Watching permits SSH polling even in the background.
                 state<Boolean>("foreground").value = false
+                state<Boolean>("watching").value = false
                 // A read that gets past the fake marks the link lost; no real reconnect may follow it.
                 vm.holdReconnectForTest()
                 vm.openPane("p1")
