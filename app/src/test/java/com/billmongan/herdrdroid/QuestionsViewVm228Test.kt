@@ -949,7 +949,7 @@ class QuestionsViewVm228Test {
             var e = vm.questionsFeed.entries.single()
             assertEquals(EntryState.READY, e.state)
             if (appOwned) {
-                val p = e.prompt ?: fail("no parsed prompt")
+                val p = checkNotNull(e.prompt) { "no parsed prompt" }
                 vm.questionsFeed.aggregator.applyRead(e.source, QuestionRead(p.copy(appOwned = true), e.target))
                 e = vm.questionsFeed.entries.single()
             }
