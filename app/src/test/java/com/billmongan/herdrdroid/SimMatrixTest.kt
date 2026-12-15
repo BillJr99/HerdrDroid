@@ -175,7 +175,7 @@ class SimMatrixTest {
                 val choice = pickChoice(prompt, action)
                 val keys = when {
                     prompt == null || choice == null -> null
-                    action.optString("do") == "answer-other" -> moveKeys(prompt, choice)
+                    action.optString("do") == "answer-other" -> typedRowKeys(prompt, choice)
                     else -> menuKeys(prompt, choice)
                 }
                 if (keys == null) listOf("$label: no keys for ${choice?.label}")
@@ -223,13 +223,31 @@ class SimMatrixTest {
     }
 
     /**
+     * The keys that open the typed answer row: the moves to it when the card answers by arrows
+     * (Claude, Codex, OpenCode's arrow form), or the row's own digit/letter when the card answers
+     * by key alone (OpenCode's number rows, Grok's ask).
+     */
+    private fun typedRowKeys(prompt: com.billmongan.herdrdroid.herdr.Prompt, choice: com.billmongan.herdrdroid.herdr.Choice): List<String>? {
+        val moves = moveKeys(prompt, choice)
+        if (!moves.isNullOrEmpty()) return moves
+        val own = menuKeys(prompt, choice) ?: return null
+        return own.takeIf { it.size == 1 && it[0].length == 1 && it[0][0].isLetterOrDigit() }
+    }
+
+    /**
      * Next and Submit on a multi-question card: Claude's dialog names them as its own action row
      * ("[claude:checkbox-action] Next"/"Submit"), so the keys are the menu's; OpenCode's and Codex's
      * move the tab bar with Left/Right.
      */
     private fun stepKeys(prompt: com.billmongan.herdrdroid.herdr.Prompt, do_: String): List<String>? {
-        val action = prompt.answerRows().firstOrNull { it.keys == "claude:checkbox-action" } ?: return null
-        return if (do_ == "next" && action.label.equals("Submit", true)) null else menuKeys(prompt, action)
+        val action = prompt.answerRows().firstOrNull { it.keys == "claude:checkbox-action" }
+        if (action != null) {
+            return if (do_ == "next" && action.label.equals("Submit", true)) null else menuKeys(prompt, action)
+        }
+        // The review step of Claude's dialog has no action row: its "Submit answers" row is the control.
+        if (do_ != "submit") return null
+        val submit = prompt.answerRows().firstOrNull { it.label.equals("Submit answers", true) } ?: return null
+        return menuKeys(prompt, submit)
     }
 
     private fun draftHold(agent: String, text: String): String? {
@@ -293,8 +311,9 @@ class SimMatrixTest {
         if (quota >= 0 && limit?.usedPercent != quota.toDouble()) {
             failures += "${row.label} quota-context: the usage gauge is ${limit?.usedPercent} (${limit?.label}), expected $quota"
         }
-        if (context >= 0 && !Regex("""\b$context%\b""").containsMatchIn(row.text)) {
-            failures += "${row.label} quota-context: no gauge shows $context%"
+        val shown = Regex("""(?m)^\s*\S*[^\n]*?(\d+)%\s*(?:used|left)""").findAll(row.text).map { it.groupValues[1].toInt() }.toList()
+        if (context >= 0 && context !in shown) {
+            failures += "${row.label} quota-context: no gauge shows $context%, saw $shown"
         }
         return failures
     }

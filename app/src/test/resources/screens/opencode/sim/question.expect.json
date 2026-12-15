@@ -22,9 +22,7 @@
     {
       "do": "answer-other",
       "text": "three columns",
-      "keys": [
-        "4"
-      ]
+      "keys": []
     }
   ]
 }
