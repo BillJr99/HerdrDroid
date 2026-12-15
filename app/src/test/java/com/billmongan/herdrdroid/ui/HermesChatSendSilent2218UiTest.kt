@@ -79,6 +79,10 @@ class HermesChatSendSilent2218UiTest {
             rule.onNodeWithContentDescription("Send").performClick()
             rule.waitForIdle()
 
+            // The banner must say why, not just offer a retry.
+            rule.onNodeWithText(
+                "Enter a message here. Send Hermes slash commands from the original conversation.",
+            ).assertIsDisplayed()
             rule.onNodeWithText("Try again").assertIsDisplayed()
         } finally {
             vm.clearForTest()
