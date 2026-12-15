@@ -11,12 +11,15 @@ import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.QBlock
+import com.billmongan.herdrdroid.herdr.QKind
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.codexUnansweredConfirmation
 import com.billmongan.herdrdroid.herdr.codexWrappedQuestion
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.hermesClarify
 import com.billmongan.herdrdroid.notify.AppBus
+import com.billmongan.herdrdroid.notify.Notify
 import com.billmongan.herdrdroid.notify.NotifyAction
 import com.billmongan.herdrdroid.notify.alertIdentity
 import com.billmongan.herdrdroid.questions.Risk
@@ -3905,7 +3908,7 @@ class SuccessiveCardAnswerTest {
             assertNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Kiro"))
         }
 
-    private fun Fixture.postSummaryApproval(prompt: Prompt = shown()): android.content.Intent {
+    private fun Fixture.postSummaryApproval(): android.content.Intent {
         val app = ApplicationProvider.getApplicationContext<Application>()
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         vm.screen = Screen.Questions
@@ -3913,7 +3916,7 @@ class SuccessiveCardAnswerTest {
         val src = com.billmongan.herdrdroid.questions.QuestionSource(vm.current!!.id, "Server", true, pane, connection = connection)
         val agg = vm.questionsFeed.aggregator
         agg.update(listOf(src))
-        agg.applyRead(src, com.billmongan.herdrdroid.questions.QuestionRead(prompt, checkNotNull(vm.questionsCardTarget("p1"))))
+        agg.applyRead(src, com.billmongan.herdrdroid.questions.QuestionRead(shown(), checkNotNull(vm.questionsCardTarget("p1"))))
         vm.refreshWaitingSummaryAndTile()
         val n = app.getSystemService(android.app.NotificationManager::class.java).activeNotifications
             .single { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID }.notification
@@ -3957,15 +3960,21 @@ class SuccessiveCardAnswerTest {
         assertEquals(notify.LOCKED_TEXT, summary.extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT)?.toString())
     }
 
-    @Test fun summaryRechecksRiskEvenWhenTheCommandAndChoicesMatch() = fixture("codex", command("hello")) {
-        frame = frame.replace("?", "?\nReason: remove unused files")
-        val fresh = shown()
-        val parts = checkNotNull(fresh.parts)
-        val posted = fresh.copy(parts = parts.copy(blocks = parts.blocks.filterNot { "remove" in it.text }))
-        assertEquals(Risk.LOW, riskOf(posted))
-        assertEquals(Risk.HIGH, riskOf(fresh))
+    @Test fun summaryChecksRiskEvenWhenTheCommandAndChoicesMatch() = fixture("codex", command("hello")) {
+        val posted = shown()
+        val parts = checkNotNull(posted.parts)
+        val reason = QBlock(QKind.TEXT, "Reason: remove unused files")
+        val fresh = posted.copy(parts = parts.copy(blocks = parts.blocks + reason))
         assertEquals(alertIdentity(posted), alertIdentity(fresh))
-        expectSummaryRefusal(postSummaryApproval(posted))
+        assertNotNull(Notify.summaryChoice(posted))
+        assertNull(Notify.summaryChoice(fresh))
+    }
+
+    @Test fun summaryRefusesANewHighRiskReasonOnTheLivePane() = fixture("codex", command("hello")) {
+        val intent = postSummaryApproval()
+        frame = frame.replace("?", "?\nReason: remove unused files")
+        assertEquals(Risk.HIGH, riskOf(shown()))
+        expectSummaryRefusal(intent)
     }
 
     @Test fun aWaitingSummaryActionForAChangedQuestionSendsNothing() = fixture("codex", command("hello")) {
