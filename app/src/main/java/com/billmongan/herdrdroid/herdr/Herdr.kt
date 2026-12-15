@@ -6926,7 +6926,10 @@ private fun detectPlainPrompt(
         numbered.drop(checkboxCount).let { it.isEmpty() || it.singleOrNull()?.label == "Chat about this" }) {
         val end = run[checkboxCount - 1].first
         val footer = claudeAskFooterStart(lines)
-        if (footer <= end) null else {
+        val validFooter = footer > end && CLAUDE_STANDALONE_CARD_HINT.matches(
+            lines.drop(footer).dropLastWhile(String::isBlank).joinToString(" ") { clean(it) },
+        )
+        if (!validFooter) null else {
             val buttons = (end + 1 until footer).mapNotNull { i ->
                 CLAUDE_CHECKBOX_BUTTON.matchEntire(lines[i])?.let { i to it }
             }

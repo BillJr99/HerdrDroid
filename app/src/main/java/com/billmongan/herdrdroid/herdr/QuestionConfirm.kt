@@ -84,7 +84,8 @@ internal fun questionRead(text: String, p: Prompt, agent: String?, version: Stri
     val plain = stripAnsi(text)
     if (p.claudeAsk && (claudeGutteredTabAsk(plain, styled = text) == p || claudeGutteredVisibleAsk(plain, styled = text) == p ||
             claudeVisibleCheckboxAsk(plain, styled = text) == p || claudeVisibleClippedSubmit(plain) == p ||
-            claudeVisibleSubmitReview(plain) == p ||
+            (claudeVisibleSubmitReview(plain) == p &&
+                claudeAskFooterStart(withoutClaudeChromeUnderDialog(plain).lines().dropLastWhile(String::isBlank)) >= 0) ||
             claudeClippedAskReview(plain)?.takeIf { !it.terminalReview }?.let { claudeTailMatchesLiveOptions(it, p) } == true ||
             rebuiltClaudeAsk(plain, styled = text) == p ||
             (p.topOffScreen && !p.terminalReview &&
