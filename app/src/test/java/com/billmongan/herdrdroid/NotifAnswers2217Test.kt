@@ -1,6 +1,8 @@
 package com.billmongan.herdrdroid
 
+import android.Manifest
 import android.app.Application
+import android.app.NotificationManager
 import android.os.Looper
 import androidx.compose.runtime.MutableState
 import androidx.test.core.app.ApplicationProvider
@@ -14,6 +16,7 @@ import com.billmongan.herdrdroid.herdr.QuestionParts
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.notify.AppBus
+import com.billmongan.herdrdroid.notify.Notify
 import com.billmongan.herdrdroid.notify.NotifyAction
 import com.billmongan.herdrdroid.notify.alertIdentity
 import com.billmongan.herdrdroid.notify.alertOptionsSig
@@ -180,6 +183,21 @@ class NotifAnswers2217Test {
         assertTrue("recommended title within 24 chars: $rec", rec!!.length <= 24)
         assertFalse("marker must not survive into the title: $rec", rec.contains("(Recommended)"))
         assertTrue("title names the option: $rec", rec.contains("Deploy"))
+    }
+
+    @Test fun needsYouFallbackCardStillEarnsTheRecommendedButton() {
+        // Finding 1: needsYou's app-owned fallback (no prompt, or a question that differs from the
+        // parsed one) is the only construction site that still earns the Recommended button. Pin it
+        // end to end so a regression in the takeIf cannot silently re-open L5.
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        Notify.channels(app)
+        val nm = shadowOf(app.getSystemService(NotificationManager::class.java))
+        Notify.needsYou(app, "s1", "Fixture", "w1:p1", "OpenCode", "Continue?",
+            listOf(Choice("Yes, proceed (Recommended)", "1", false), Choice("No, cancel", "2", false)),
+            "opencode")
+        val n = nm.allNotifications.single()
+        assertEquals("Recommended: Yes, proceed", n.actions!!.first().title.toString())
     }
 
     @After fun close() {

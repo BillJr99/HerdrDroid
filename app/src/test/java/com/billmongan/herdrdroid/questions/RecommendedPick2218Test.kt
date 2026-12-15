@@ -99,6 +99,21 @@ class RecommendedPick2218Test {
         assertNull(notificationRecommendedChoice(p))
     }
 
+    /**
+     * Finding 3: the two consumers disagree on purpose. The shared picker (take-all, timed default)
+     * trusts the agent's own highlight; the notification's Recommended button never trusts a parsed
+     * prompt, whatever its highlight.
+     */
+    @Test fun sharedPickerTrustsTheHighlightTheNotificationNeverDoes() {
+        val p = Prompt(
+            "Continue?",
+            listOf(Choice("Yes, proceed (Recommended)", "1", false), Choice("No", "2", false)),
+            selected = "1", claudeAsk = true,
+        )
+        assertEquals("Yes, proceed (Recommended)", recommendedChoice(p)?.label)
+        assertNull(notificationRecommendedChoice(p))
+    }
+
     /** The missed prompts from the cheap review: an OpenCode permission and a guarded approval. */
     @Test fun notificationRejectsAnOpenCodePermissionPrompt() {
         val p = Prompt(
