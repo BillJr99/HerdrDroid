@@ -4,9 +4,9 @@
   "blocked": true,
   "card": "card",
   "options": [
-    "Red",
-    "Green",
-    "Blue",
+    "Red: A warm color that stands out. (Recommended)",
+    "Green: A fresh color that evokes new growth.",
+    "Blue: A cool color that evokes a clear sky.",
     "Other"
   ],
   "question_contains": "Which color do you pick?",

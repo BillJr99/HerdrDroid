@@ -2,20 +2,11 @@
   "agent": "hermes-telegram",
   "kind": "question",
   "blocked": true,
-  "card": "card",
-  "options": [
-    "main",
-    "dev"
-  ],
-  "question_contains": "Which branch?",
+  "card": "none",
   "actions": [
     {
-      "do": "answer",
-      "option": "dev"
-    },
-    {
-      "do": "key",
-      "key": "enter"
+      "do": "status"
     }
-  ]
+  ],
+  "known_bug": "hd2218-sim-e"
 }

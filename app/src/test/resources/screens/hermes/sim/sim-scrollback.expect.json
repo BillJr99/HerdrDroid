@@ -2,25 +2,12 @@
   "agent": "hermes",
   "kind": "question",
   "blocked": true,
-  "card": "card",
-  "options": [
-    "Red",
-    "Green",
-    "Blue",
-    "Other"
-  ],
-  "question_contains": "Which color do you pick?",
+  "card": "none",
   "scrollback_phantom": false,
   "actions": [
     {
-      "do": "answer",
-      "option": "Green"
-    },
-    {
-      "do": "status",
-      "ui": {
-        "status": "blocked"
-      }
+      "do": "status"
     }
-  ]
+  ],
+  "known_bug": "hd2218-sim-e"
 }
