@@ -42,6 +42,22 @@ class OmpAsk2218Test {
         }
     }
 
+    @Test fun the194BoxKeepsCheckedChoiceSeparateFromFocus() {
+        val d = checkNotNull(OmpAsk.parse(screen("ask-recommendation.txt")))
+        val q = d.questions.single()
+        assertEquals(options[1], q.chosen)
+        assertEquals(1, q.chosenAt)
+        assertNull(q.cursor)
+    }
+
+    @Test fun the194BoxWithoutVisibleFocusUsesTerminalReview() {
+        val p = checkNotNull(detectPrompt(screen("ask-recommendation.txt"), false, "omp"))
+        assertTrue(p.terminalReview)
+        assertTrue(p.choices.isEmpty())
+        assertNull(p.selected)
+        assertTrue(p.question.contains("visible focus"))
+    }
+
     @Test fun the194BoxAnswersWithTheKeysOmpExpects() {
         val p = checkNotNull(detectPrompt(screen("ask-recommendation.txt"), false, "omp"))
         assertEquals(listOf("enter"), menuKeys(p, p.choice(options[0])))
