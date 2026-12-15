@@ -7,13 +7,18 @@ import android.app.NotificationManager
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
@@ -25,6 +30,8 @@ import org.robolectric.annotation.Config
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w420dp-h1000dp")
 class NotifyGroupPosting2217Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private fun mgr() = app.getSystemService(NotificationManager::class.java)
     private fun title(pane: String): String =
@@ -41,10 +48,18 @@ class NotifyGroupPosting2217Test {
 
     @Test fun aRepeatOfTheShownPromptKeepsTheActionableNotification() {
         Notify.needsYou(app, "srv", "Fixture", "p-repeat", "pi", "Continue?", choices)
-        val first = title("p-repeat")
-        assertTrue(first.contains("pi needs you · Fixture"))
+        val first = mgr().activeNotifications.single { it.id == ("srv|p-repeat").hashCode() }.notification
+        val firstTitle = first.extras.getCharSequence(Notification.EXTRA_TITLE).toString()
+        val firstBody = first.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        val firstActions = first.actions?.map { it.title.toString() }.orEmpty()
+        assertTrue(firstTitle.contains("pi needs you · Fixture"))
+        assertTrue(firstBody.contains("Continue?"))
+        assertEquals(listOf("Yes", "No"), firstActions.take(2))
         Notify.needsYou(app, "srv", "Fixture", "p-repeat", "pi", "Continue?", choices)
-        assertEquals(first, title("p-repeat"))
+        val after = mgr().activeNotifications.single { it.id == ("srv|p-repeat").hashCode() }.notification
+        assertEquals(firstTitle, after.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals(firstBody, after.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertEquals(firstActions, after.actions?.map { it.title.toString() }.orEmpty())
     }
 
     @Test fun aRateLimitedNewPromptPostsTheGroupedCardWithServerAndPlural() {
@@ -80,20 +95,34 @@ class NotifyGroupPosting2217Test {
 
     @Test fun aButtonAnswerRemovesThePromptFromTheGroup() {
         val pane = "p-button"
-        Notify.needsYou(app, "srv", "Fixture", pane, "pi", "Continue?", choices)
+        Notify.needsYou(app, "srv", "Fixture", pane, "pi", "Continue?", choices, origin = "orig-btn")
         val identity = alertIdentity(Prompt("Continue?", choices))
         assertEquals(1, AlertGrouping.pending("srv|$pane"))
-        // The posted card really carries the question body and an answer action; answering from it
-        // removes the prompt and clears the notification.
+        // The posted card really carries the question body and an answer action; exercising the
+        // actual posted PendingIntent delivers the answer with origin and removes the prompt.
         val posted = mgr().activeNotifications.single { it.id == ("srv|$pane".hashCode()) }.notification
         assertTrue(posted.extras.getCharSequence(Notification.EXTRA_TITLE).toString().contains("pi needs you"))
         assertTrue(posted.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("Continue?"))
         assertTrue(posted.actions != null && posted.actions.isNotEmpty())
-        val intent = Intent(app, ActionReceiver::class.java)
-            .putExtra(Notify.EXTRA_SERVER, "srv").putExtra(Notify.EXTRA_PANE, pane).putExtra("identity", identity)
-            .putExtra("keys", "1").putExtra("question", "Continue?").putExtra("agent", "pi")
-            .putExtra("options", alertOptionsSig(choices))
-        ActionReceiver().onReceive(app, intent)
+        val savedIntent = shadowOf(posted.actions[0].actionIntent).savedIntent
+        assertEquals("srv", savedIntent.getStringExtra(Notify.EXTRA_SERVER))
+        assertEquals(pane, savedIntent.getStringExtra(Notify.EXTRA_PANE))
+        assertEquals(identity, savedIntent.getStringExtra("identity"))
+        assertEquals("orig-btn", savedIntent.getStringExtra("origin"))
+        assertEquals("1", savedIntent.getStringExtra("keys"))
+        assertEquals("Continue?", savedIntent.getStringExtra("question"))
+        assertEquals(alertOptionsSig(choices), savedIntent.getStringExtra("options"))
+        val received = mutableListOf<NotifyAction>()
+        val job = CoroutineScope(Dispatchers.Unconfined).launch { AppBus.actions.collect { received += it } }
+        try {
+            ActionReceiver().onReceive(app, savedIntent)
+        } finally {
+            job.cancel()
+        }
+        assertEquals(1, received.size)
+        assertEquals("orig-btn", received.single().origin)
+        assertEquals("1", received.single().keys)
+        assertEquals(identity, received.single().identity)
         assertEquals(0, AlertGrouping.pending("srv|$pane"))
     }
 
@@ -143,5 +172,42 @@ class NotifyGroupPosting2217Test {
         assertEquals("HerdrDroid is locked", n.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertEquals(Notify.LOCKED_TEXT, n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
         assertTrue(n.actions == null || n.actions.isEmpty())
+    }
+
+    @Test fun unlockAfterLockedOfferPostsTheActionableCard() {
+        val pane = "p-unlock-repost"
+        com.billmongan.herdrdroid.store.Vaults.setLockedOverrideForTest(true)
+        Notify.needsYou(app, "srv", "Fixture", pane, "pi", "Continue?", choices)
+        assertEquals("HerdrDroid is locked", title(pane))
+        com.billmongan.herdrdroid.store.Vaults.setLockedOverrideForTest(false)
+        Notify.needsYou(app, "srv", "Fixture", pane, "pi", "Continue?", choices)
+        val n = mgr().activeNotifications.single { it.id == ("srv|$pane").hashCode() }.notification
+        assertTrue(n.extras.getCharSequence(Notification.EXTRA_TITLE).toString().contains("pi needs you"))
+        assertTrue(n.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("Continue?"))
+        assertTrue(n.actions != null && n.actions.isNotEmpty())
+    }
+
+    @Test fun dismissedNotificationRepostsOnIdenticalOffer() {
+        val pane = "p-dismiss-repost"
+        Notify.needsYou(app, "srv", "Fixture", pane, "pi", "Continue?", choices)
+        assertTrue(title(pane).contains("pi needs you"))
+        mgr().cancel(("srv|$pane").hashCode())
+        assertTrue(mgr().activeNotifications.none { it.id == ("srv|$pane").hashCode() })
+        Notify.needsYou(app, "srv", "Fixture", pane, "pi", "Continue?", choices)
+        val n = mgr().activeNotifications.single { it.id == ("srv|$pane").hashCode() }.notification
+        assertTrue(n.extras.getCharSequence(Notification.EXTRA_TITLE).toString().contains("pi needs you"))
+        assertTrue(n.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("Continue?"))
+        assertTrue(n.actions != null && n.actions.isNotEmpty())
+    }
+
+    @Test fun lateQuietUpdateAfterAnswerDoesNotRepostNotification() {
+        val pane = "p-quiet-answered"
+        Notify.needsYou(app, "srv", "Fixture", pane, "pi", "Old?", choices)
+        val identity = alertIdentity(Prompt("Old?", choices))
+        AlertGrouping.answered("srv|$pane", identity)
+        mgr().cancel(("srv|$pane").hashCode())
+        Notify.needsYou(app, "srv", "Fixture", pane, "pi", "Old?", choices, quietUpdate = true)
+        assertTrue(mgr().activeNotifications.none { it.id == ("srv|$pane").hashCode() })
+        assertEquals(0, AlertGrouping.pending("srv|$pane"))
     }
 }

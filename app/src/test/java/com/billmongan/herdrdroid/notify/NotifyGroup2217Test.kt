@@ -117,4 +117,21 @@ class NotifyGroup2217Test {
         assertTrue(fresh.show)
         assertEquals(1, fresh.pending)
     }
+
+    @Test fun answeringBWhileAPendingLetsAReturnAsShown() {
+        assertTrue(AlertGrouping.offer("ab|p", "a", 0).show)
+        assertTrue(AlertGrouping.offer("ab|p", "b", 1_000L).show)
+        AlertGrouping.answered("ab|p", "b")
+        val again = AlertGrouping.offer("ab|p", "a", 2_000L)
+        assertFalse(again.duplicate)
+        assertTrue(again.show)
+        assertEquals(1, again.pending)
+    }
+
+    @Test fun quietUpdateForAnsweredPromptReturnsFalse() {
+        assertTrue(AlertGrouping.offer("qa|p", "q", 0).show)
+        AlertGrouping.answered("qa|p", "q")
+        assertFalse(AlertGrouping.quietUpdate("qa|p", "q"))
+        assertEquals(0, AlertGrouping.pending("qa|p"))
+    }
 }
