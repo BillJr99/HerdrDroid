@@ -96,7 +96,8 @@ class HermesLeftoverDraft2218Test {
         "omp" -> "Verifier fixed. No publication or policy changes.\n π > ⬢ sample-model > 📁 demo ▶──────────────────\n" +
             (if (text == null) ompHint else "╰─ $text")
         "copilot" -> "Verifier fixed. No publication or policy changes.\n ~/demo\n$rule\n❯ ${text ?: ""}\n$rule\n⇠ open sidebar · Interactive · Manual Approval"
-        else -> if (text == null) emptyBox() else leftoverWith(text)
+        // Claude draws no Hermes placeholder: its empty box is a bare prompt glyph.
+        else -> leftover().lines().joinToString("\n") { if (it.trimStart().startsWith("❯ ")) "❯ ${text ?: ""}" else it }
     }
 
     /** A confirmed send that leaves the whole text in an idle agent's box ends with one clear, one Enter, and no second send. */
