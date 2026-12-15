@@ -4,15 +4,15 @@
   "card": "none",
   "blocked": true,
   "question_contains": "This Ask list is incomplete",
-  "status": "needs_you",
-  "scrollback_phantom": false,
+  "status": "blocked",
+  "scrollback_phantom": true,
   "actions": [
     {
-      "do": "key",
-      "key": "esc",
-      "ui": {
-        "card": "none"
-      }
+      "do": "answer",
+      "option": "Keep the in-memory map (Recommended)",
+      "keys": [
+        "enter"
+      ]
     }
   ]
 }
