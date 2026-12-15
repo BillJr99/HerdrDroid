@@ -29,7 +29,7 @@ CONFIG_NAME = ".repo-checks.json"
 LOCAL_PATTERNS = "info/repo-checks-patterns.txt"
 MAX_SCAN_BYTES = 2 * 1024 * 1024
 RULES = ("private-pattern", "ip", "email", "home-path", "private-key", "token",
-         "em-dash", "readme-path", "size-budget")
+         "em-dash", "readme-path", "size-budget", "test-idle-rule")
 # Findings of these rules can only be allowlisted occurrence by occurrence (a "lines" fingerprint),
 # never by a path glob alone, so a real key added later next to a fixture is still caught.
 EXACT_ONLY = ("token", "private-key")
@@ -347,6 +347,40 @@ def check_doc_paths(path, text, exists, out):
                 add(ln, line, "backtick", "missing: " + tok)
 
 
+ROBOLECTRIC_CLASS = re.compile(r"""@RunWith\(\s*(?:AndroidJUnit4|RobolectricTestRunner)::class\s*\)""")
+COMPOSE_RULE = re.compile(r"""\bcreate(?:Android)?ComposeRule\s*[(<]""")
+IDLE_RULE = re.compile(r"(?:IdleMainLooperRule|idleMainLooperRule)\(\)")
+OUTERMOST_IDLE_RULE = re.compile(
+    r"""@get:Rule\(order = OUTERMOST_RULE\)\s*val \w+ = (?:IdleMainLooperRule|idleMainLooperRule)\(\)""")
+
+
+def check_test_idle_rule(path, text, out, counts):
+    """Same two checks as ComposeRuleGuardTest, without Gradle.
+
+    Every Robolectric class shares one Compose main-thread dispatcher with the rest of the JVM, so a
+    class that forgets IdleMainLooperRule can leave Compose unable to go idle for later tests; a Compose
+    class must declare its idle rule OUTERMOST_RULE, so it resets the frame time before the Compose rule
+    opens its activity and drains the looper after it closes. Catching it here takes seconds instead of
+    failing (and cascading through) a 25 minute unit-test run."""
+    # The same roots ComposeRuleGuardTest reads (it runs from the app module); androidTest classes
+    # are not part of the shared-JVM test order it protects.
+    if not path.endswith(".kt") or not path.startswith(("app/src/test/java/", "app/src/sharedTest/java/")):
+        return
+    def add(ln, name, note):
+        out.append(Finding(path, ln, "test-idle-rule", name, note,
+                           fingerprint(path, "test-idle-rule", note)))
+    robolectric = ROBOLECTRIC_CLASS.search(text) is not None
+    compose = COMPOSE_RULE.search(text) is not None
+    counts["robolectric"] += robolectric
+    counts["compose"] += compose
+    if robolectric and not IDLE_RULE.search(text):
+        add(0, "robolectric-without-idle-rule",
+            "Robolectric class without IdleMainLooperRule (can leave Compose unable to idle for later tests)")
+    if compose and not OUTERMOST_IDLE_RULE.search(text):
+        add(0, "compose-idle-rule-not-outermost",
+            "Compose class without `@get:Rule(order = OUTERMOST_RULE) val ... = IdleMainLooperRule()`")
+
+
 def collect(args, repo):
     """(entries, tracked) where entries = [(path, size, bytes or None)].
 
@@ -445,6 +479,7 @@ def run(args):
     def exists(p):
         return p in tracked or p in dirs
 
+    idle_counts = {"robolectric": 0, "compose": 0}
     skipped_env = 0
     findings = []
     for path, size, data in entries:
@@ -462,6 +497,16 @@ def run(args):
         scan_text(path, text, cfg, private, enabled, findings)
         if enabled("readme-path") and doc_file(path):
             check_doc_paths(path, text, exists, findings)
+        if enabled("test-idle-rule"):
+            check_test_idle_rule(path, text, findings, idle_counts)
+
+    # Only full scans see both complete source trees, including when scanning a revision.
+    if args.all and enabled("test-idle-rule"):
+        for kind, minimum in (("robolectric", 40), ("compose", 15)):
+            if idle_counts[kind] < minimum:
+                note = f"Found {idle_counts[kind]} {kind} test classes, expected at least {minimum}"
+                findings.append(Finding("app/src", 0, "test-idle-rule", "too-few-" + kind, note,
+                                        fingerprint("app/src", "test-idle-rule", note)))
 
     kept, used = [], set()
     for f in findings:

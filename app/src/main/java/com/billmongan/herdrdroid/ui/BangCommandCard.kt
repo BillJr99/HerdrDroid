@@ -31,7 +31,7 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.BangCard
 import com.billmongan.herdrdroid.questions.runBangCommand
 
-/** Why a "!" card offers Copy and not Run in chat, or null when it can run. */
+/** Why a "!" card offers Copy and not Approve, or null when it can run. */
 internal fun bangCopyOnlyWhy(card: BangCard): String? = when {
     card.runnable -> null
     !BangCommands.runsInComposer(card.agent) -> "${card.agentName} has no \"!\" shell mode in its input box. Copy the command and run it yourself."
@@ -41,9 +41,9 @@ internal fun bangCopyOnlyWhy(card: BangCard): String? = when {
 
 /**
  * 2.2.15: an agent asked you to run a "!" command. The card shows the exact command in monospace (never cut: long
- * lines scroll sideways, a tall block scrolls inside the card), Run in chat (it types "! " and the command into the
+ * lines scroll sideways, a tall block scrolls inside the card), Approve (it types "! " and the command into the
  * agent's own input box with Enter, one tap per command) and Dismiss (sends nothing). An agent with no "!" mode,
- * or a block of several commands, gets Copy instead of Run in chat.
+ * or a block of several commands, gets Copy instead of Approve.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -69,13 +69,13 @@ internal fun BangCommandCard(
             }
             val copyOnly = bangCopyOnlyWhy(card)
             if (copyOnly != null) Text(copyOnly, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("bang-copy-why"))
-            else Text("Run in chat types this into ${card.agentName}'s input box with Enter, which runs it in that pane's shell.",
+            else Text("Approve sends this into ${card.agentName}'s input box with Enter, which runs it in that pane's shell.",
                 color = Palette.Muted, fontSize = 12.5.sp)
             note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("bang-note")) }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (copyOnly == null) {
                     Button(onClick = onRun, enabled = !sending, modifier = Modifier.testTag("bang-run")) {
-                        Text(if (sending) "Sending…" else "Run in chat (recommended)")
+                        Text(if (sending) "Sending…" else "Approve")
                     }
                     TextButton(onClick = onCopy, modifier = Modifier.testTag("bang-copy")) { Text("Copy") }
                 } else Button(onClick = onCopy, modifier = Modifier.testTag("bang-copy")) { Text("Copy") }
@@ -91,7 +91,7 @@ internal fun copyBangCommand(context: android.content.Context, card: BangCard) {
     runCatching { clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Command", "! " + card.request.command)) }
 }
 
-/** A "!" card wired to the view model: Run in chat, Copy and Dismiss. */
+/** A "!" card wired to the view model: Approve, Copy and Dismiss. */
 @Composable
 internal fun BangCommandCardFor(vm: AppViewModel, card: BangCard, modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
