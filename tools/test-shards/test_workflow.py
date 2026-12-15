@@ -27,6 +27,31 @@ class WorkflowTest(unittest.TestCase):
         for s in checkouts:
             self.assertIs(s.get("with", {}).get("persist-credentials"), False)
 
+    def test_summary_fails_when_the_aggregate_fails(self):
+        """A shard that uploads nothing must fail the summary job, not pass as green."""
+        step = next(s for s in load()["jobs"]["unit-tests-summary"]["steps"] if s.get("name") == "Totals")
+        script = step["run"]
+        self.assertTrue(
+            "set -e" in script or "|| exit 1" in script or "if ! " in script,
+            "the Totals step must fail when shards.py aggregate exits non-zero",
+        )
+
+    def test_release_refuses_to_publish_without_an_apk(self):
+        """The release job must not create a release when no APK was downloaded."""
+        step = next(s for s in load()["jobs"]["release"]["steps"] if s.get("name") == "Release")
+        script = step["run"]
+        self.assertTrue(
+            "ls out/*.apk" in script or "compgen -G" in script or "nullglob" in script,
+            "the Release step must check that out/*.apk matched a real file",
+        )
+
+    def test_contributing_names_every_python_test_job(self):
+        """CONTRIBUTING must say which Python tests run in build and which in the shards."""
+        text = open(os.path.join(ROOT, "CONTRIBUTING.md"), encoding="utf-8").read()
+        self.assertIn("tmp-pane", text)
+        self.assertIn("transcript", text)
+        self.assertIn("plugin", text)
+
     def test_release_job_keeps_write_access(self):
         w = load()
         self.assertEqual(w["permissions"], {"contents": "read"})
