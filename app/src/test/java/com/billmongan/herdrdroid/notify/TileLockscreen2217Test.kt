@@ -136,6 +136,16 @@ class TileLockscreen2217Test {
         assertTrue(contentIntent.getBooleanExtra(Notify.EXTRA_QUESTIONS, false))
     }
 
+    @Test fun aPermissionFailureReadsAsOffRatherThanThrowing() {
+        // POST_NOTIFICATIONS is the one failure post must absorb, and it reads as "notifications are
+        // off" so the tile can show that. A SecurityException from the manager is simulated here by
+        // revoking the permission; on API 33+ the manager throws it and postWaiting returns false.
+        org.robolectric.shadows.ShadowApplication.getInstance()
+            .denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        add("p1", "List files?", "Yes, proceed", "No")
+        assertFalse("a revoked permission is off, not a crash", Notify.postWaiting(app, agg))
+    }
+
     @Test fun zeroCountCancelsThePostedSummary() {
         add("p1", "List files?", "Yes, proceed", "No")
         assertTrue(Notify.postWaiting(app, agg))
