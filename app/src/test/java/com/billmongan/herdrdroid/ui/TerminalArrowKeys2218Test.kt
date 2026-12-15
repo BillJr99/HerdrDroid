@@ -1,0 +1,159 @@
+package com.billmongan.herdrdroid.ui
+
+import android.app.Application
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.DraftSeal
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.Link
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.Server
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/**
+ * 2.2.18 (card hd2218-terminal-arrow-keys): every arrow on the terminal key bar
+ * reaches the pane as a guarded send-keys write. The bare key-bar test pins
+ * onKey names; the full-terminal test pins the wire through the real
+ * AgentScreen fake harness, like TerminalSendUi2215Test.shiftThenLeft.
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34])
+class TerminalArrowKeys2218Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private var vm: AppViewModel? = null
+    private val server = Server(id = "tarrow", name = "T", host = "127.0.0.1", port = 1, user = "u", herdrPath = "herdr")
+
+    @Before fun plainSeal() {
+        DraftSeal.seal = { it }
+        DraftSeal.open = { it }
+    }
+
+    @After fun close() { vm?.let { v -> rule.runOnUiThread { v.clearForTest() } } }
+
+    /** An idle Claude pane with an empty composer; every write is recorded. */
+    internal class Idle(private val app: Application) : Herdr.Commands {
+        override val connection: Any? = Any()
+        val writes = java.util.Collections.synchronizedList(mutableListOf<String>())
+        private val pane = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"claude","agent_status":"idle","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
+        override suspend fun bulk(command: String) = ExecResult(0, """{"result":{"panes":[$pane]}}
+            |@@herdrdroid-tabs@@ 0
+            |{"result":{"tabs":[]}}
+        """.trimMargin(), "")
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult = when {
+            command.contains("@@herdrdroid-tabs@@") -> {
+                bulk(command)
+            }
+            command.endsWith("'pane' 'get' 'p1'") -> ExecResult(0, """{"result":{"pane":$pane}}""", "")
+            command.contains("'pane' 'read'") -> ExecResult(0, "──\n❯ \n──", "")
+            command.contains("'agent' 'prompt'") || command.contains("'pane' 'send-text'") ||
+                command.contains("'pane' 'send-keys'") || command.contains("'pane' 'run'") -> {
+                writes += command
+                ExecResult(0, "", "")
+            }
+            else -> ExecResult(0, "", "")
+        }
+        val unexpectedInputs = java.util.Collections.synchronizedList(mutableListOf<String>())
+        // Both menu and send tests use this pane. Record unexpected calls even if the caller catches the error.
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            // The new-pane menu reads launcher availability with the packaged helper.
+            if (command.startsWith("HERDR_BIN_PATH=") && command.endsWith(" -I -B - probe") &&
+                input.contentEquals(app.assets.open("tmp_pane.py").use { it.readBytes() })) {
+                return ExecResult(0, """{"ok":true,"launcher":false,"agents":[],"tmp":[]}""", "")
+            }
+            val isTmpStatus = (command.endsWith("- status") || command.contains("- status --label")) && input.isNotEmpty()
+            val isTranscriptReceipt = command.contains("\"transcript.py\"") &&
+                !command.contains("__workcounts__") &&
+                command.contains(" 'claude' '/fixture'") &&
+                input.isNotEmpty()
+            return when {
+                isTmpStatus -> ExecResult(0, """{"ok":true,"tmp":[]}""", "")
+                isTranscriptReceipt -> ExecResult(0, """{"ok":true,"cursor":"c1","items":[],"live":false}""", "")
+                else -> { unexpectedInputs += command; error("Unexpected command with stdin") }
+            }
+        }
+    }
+
+    private fun field(v: AppViewModel, name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
+    @Suppress("UNCHECKED_CAST")
+    private fun state(v: AppViewModel, name: String, value: Any?) { (field(v, "$name\$delegate").get(v) as MutableState<Any?>).value = value }
+
+    @Test fun arrowButtonsDispatchTheirKeyNames() {
+        val sent = mutableListOf<String>()
+        var shiftState = Hold.OFF
+        var ctrlState = Hold.OFF
+        var altState = Hold.OFF
+        rule.setContent {
+            HerdrTheme(dark = false) {
+                KeyPad(
+                    ctrl = ctrlState, alt = altState, shift = shiftState,
+                    onCtrl = { ctrlState = it }, onAlt = { altState = it },
+                    onShift = { shiftState = it },
+                    onKey = { sent += chord(ctrlState, altState, shiftState, it) },
+                    onCtrlC = {},
+                )
+            }
+        }
+        rule.onNodeWithText("↑").performClick()
+        rule.onNodeWithText("↓").performClick()
+        rule.onNodeWithText("←").performClick()
+        rule.onNodeWithText("→").performClick()
+        assertEquals(listOf("up", "down", "left", "right"), sent)
+    }
+
+    @Test fun arrowTapsInFullTerminalReachThePaneAsSendKeys() {
+        val idle = Idle(app)
+        val v = rule.runOnUiThread {
+            AppViewModel(app).also { v ->
+                field(v, "herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, idle))
+                state(v, "current", server)
+                state(v, "link", Link.CONNECTED)
+                v.holdReconnectForTest()
+                state(v, "panes", listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", terminalId = "t1")))
+                v.openPane("p1")
+            }
+        }
+        vm = v
+        rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithText("Terminal view").performClick()
+        rule.runOnIdle { state(v, "link", Link.CONNECTED) }
+        rule.onNodeWithText("↑").performClick()
+        rule.onNodeWithText("↓").performClick()
+        rule.onNodeWithText("←").performClick()
+        rule.onNodeWithText("→").performClick()
+        val deadline = System.currentTimeMillis() + 10_000
+        fun keyWrites() = idle.writes.filter { it.contains("'pane' 'send-keys'") }
+        while (System.currentTimeMillis() < deadline && keyWrites().size < 4) {
+            rule.mainClock.advanceTimeBy(50); Thread.sleep(10)
+        }
+        val sent = runCatching { rule.runOnIdle { keyWrites().toList() } }.getOrElse { emptyList() }
+        assertEquals("all four arrows went out guarded: ${idle.writes}", 4, sent.size)
+        listOf("'up'", "'down'", "'left'", "'right'").forEachIndexed { i, key ->
+            assertTrue("$key in ${sent.getOrNull(i)}", (sent.getOrNull(i) ?: "").contains(key))
+        }
+    }
+}
