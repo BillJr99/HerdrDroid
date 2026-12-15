@@ -71,7 +71,7 @@ class BangSend2215VmTest {
     }
 
     @Test fun approveSendsExactTextOnceAndNeverIntoAnotherPane() = fixture("claude", claudeScreen()) {
-        val command = "docker run --rm -it alpine sh -c 'echo hi'"
+        val command = "docker run --rm -it alpine echo hi"
         val card = card("Run this yourself:\n\n```\n! $command\n```")
         assertEquals(AppViewModel.LoginResult.SENT, run(card))
         val sent = writes()
