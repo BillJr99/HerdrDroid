@@ -127,7 +127,10 @@ class SmallPacketSession227Test {
         state("serverHealth", mapOf(server.id to AppViewModel.ServerHealth(AppViewModel.Health.UP, "Up", 1L)))
         state("link", Link.RECONNECTING)
         assertEquals(AppViewModel.Health.CHECKING, vm.healthFor(server.id)?.health)
-        assertEquals("Reconnecting", vm.healthFor(server.id)?.line)
+        assertEquals("", vm.healthFor(server.id)?.line)
+        state("linkProblem", "The computer refused the connection.")
+        assertEquals("The computer refused the connection.", vm.healthFor(server.id)?.line)
+        state("linkProblem", null)
         state("link", Link.OFFLINE)
         assertEquals(AppViewModel.Health.DOWN, vm.healthFor(server.id)?.health)
         state("link", Link.CONNECTED)
@@ -142,7 +145,7 @@ class SmallPacketSession227Test {
         state("foreground", true)
         vm.onBackground()
         assertEquals(Link.RECONNECTING, vm.link)
-        assertEquals("Reconnecting", vm.healthFor(server.id)?.line)
+        assertEquals("", vm.healthFor(server.id)?.line)
     }
 
     @Test fun aNetworkChangeEndsTheSessionsSmallPacketsAndArmsTheFallbackAgain() {
