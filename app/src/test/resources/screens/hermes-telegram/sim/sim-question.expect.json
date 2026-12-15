@@ -7,6 +7,5 @@
     {
       "do": "status"
     }
-  ],
-  "known_bug": "hd2218-sim-e"
+  ]
 }
