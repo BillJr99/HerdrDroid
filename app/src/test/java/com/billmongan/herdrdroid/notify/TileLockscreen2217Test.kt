@@ -297,4 +297,23 @@ class TileLockscreen2217Test {
             info.metaData?.getBoolean("android.service.quicksettings.ACTIVE_TILE") == true,
         )
     }
+
+    /**
+     * hd2218-lows-4 L3: Android allows three actions, so the summary offers them to the first three
+     * rows that can be approved, and each "Approve #N" names the row numbered #N in the text. A LOW
+     * row below three HIGH rows keeps its button and its number.
+     */
+    @Test fun theApproveButtonsNameTheRowsTheTextNumbers() {
+        add("p1", "Delete the tree?", "Yes, proceed", "No")
+        add("p2", "Delete the tree?", "Yes, proceed", "No")
+        add("p3", "Delete the tree?", "Yes, proceed", "No")
+        add("p4", "List files?", "Yes, proceed", "No")
+        val n = Notify.waitingSummary(app, agg, locked = false, originFor = { "tok-" + it.source.pane.id })!!
+        val text = n.extras.getCharSequence(NotificationCompat.EXTRA_BIG_TEXT).toString()
+        val row = text.lines().single { it.contains("List files?") }
+        val number = checkNotNull(Regex("""^#(\d+) """).find(row)) { row }.groupValues[1]
+        val action = n.actions.orEmpty().single()
+        assertEquals("Approve #$number", action.title.toString())
+        assertEquals("tok-p4", Shadows.shadowOf(action.actionIntent).savedIntent.getStringExtra("origin"))
+    }
 }
