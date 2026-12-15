@@ -330,16 +330,7 @@ exit 0
         self.assertIn("-s emulator-5556 get-state", calls)
         self.assertNotIn("get-state", [c for c in calls if "-s emulator-5556" not in c])
 
-    def test_restart_kills_only_the_avd_being_restarted(self) -> None:
-        """The restart must not kill every qemu process on the host (review: global pkill)."""
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        tmp_path = Path(tmp.name)
-        emulator_dir = tmp_path / "sdk" / "emulator"
-        emulator_dir.mkdir(parents=True)
-        _write_executable(emulator_dir / "emulator", "#!/usr/bin/env bash\nexit 0\n")
-        pkill_log = tmp_path / "pkill.log"
-        adb_script = """#!/usr/bin/env bash
+    _RESTART_ADB = """#!/usr/bin/env bash
 if [ "$1" = "-s" ]; then shift 2; fi
 killed="$FAKE_ADB_STATE_DIR/killed"
 case "$1" in
@@ -349,20 +340,68 @@ case "$1" in
 esac
 exit 0
 """
-        proc, _, _ = self._run_with_fake_adb(
-            adb_script,
-            ["true"],
-            extra_env={
-                "ANDROID_HOME": str(tmp_path / "sdk"),
-                "EMULATOR_RESTART_CMD": "",
-                "AVD_NAME": "test-avd",
-            },
-            extra_tools={"pkill": f"#!/usr/bin/env bash\necho \"$*\" >> '{pkill_log}'\n"},
-        )
-        self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}\nstdout={proc.stdout}")
-        calls = pkill_log.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(len(calls), 1)
-        self.assertIn("test-avd", calls[0])
+
+    @staticmethod
+    def _kill_group(popen: subprocess.Popen) -> None:
+        try:
+            os.killpg(popen.pid, 9)
+        except ProcessLookupError:
+            pass
+
+    def _restart_run(self, avd: str, procs: dict[str, list[str]]):
+        """Run a real restart with fake emulator processes; returns (proc, alive-by-key, tmp dir)."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        tmp_path = Path(tmp.name)
+        emulator_dir = tmp_path / "sdk" / "emulator"
+        emulator_dir.mkdir(parents=True)
+        _write_executable(emulator_dir / "emulator", "#!/usr/bin/env bash\nexit 0\n")
+        fake_dir = tmp_path / "fake"
+        fake_dir.mkdir()
+        sleeper = fake_dir / "emulator-wrapper"
+        _write_executable(sleeper, "#!/usr/bin/env bash\nsleep 300\n")
+        # A wrapper process and a qemu process each carry the AVD on their command line.
+        qemu = fake_dir / "qemu-system-x86_64"
+        _write_executable(qemu, "#!/usr/bin/env bash\nsleep 300\n")
+        started = {}
+        for key, args in procs.items():
+            exe = qemu if key.startswith("qemu") else sleeper
+            started[key] = subprocess.Popen([str(exe), *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                         start_new_session=True)
+            self.addCleanup(self._kill_group, started[key])
+        time.sleep(0.3)
+        env = {
+            "ANDROID_HOME": str(tmp_path / "sdk"),
+            "EMULATOR_RESTART_CMD": "",
+            "AVD_NAME": avd,
+            "TMPDIR": str(tmp_path),
+            "RUNNER_TEMP": "",
+        }
+        proc, _, _ = self._run_with_fake_adb(self._RESTART_ADB, ["true"], extra_env=env)
+        time.sleep(0.3)
+        alive = {key: p.poll() is None for key, p in started.items()}
+        return proc, alive, tmp_path
+
+    def test_restart_kills_both_wrapper_and_qemu_shapes_of_only_that_avd(self) -> None:
+        procs = {
+            "wrapper": ["-avd", "test-avd", "-no-window"],
+            "qemu": ["-avd", "test-avd"],
+            "other": ["-avd", "other-avd"],
+            "prefix": ["-avd", "test-avd2"],
+        }
+        proc, alive, _ = self._restart_run("test-avd", procs)
+        self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}")
+        self.assertEqual(alive, {"wrapper": False, "qemu": False, "other": True, "prefix": True})
+
+    def test_restart_treats_avd_name_as_fixed_text_not_regex(self) -> None:
+        procs = {"wrapper": ["-avd", "test-avd"], "qemu": ["-avd", "tXst-avd"]}
+        proc, alive, _ = self._restart_run("t.st-avd", procs)
+        self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}")
+        self.assertEqual(alive, {"wrapper": True, "qemu": True})
+
+    def test_restart_logs_to_one_file_per_avd_not_one_per_retry(self) -> None:
+        _, _, tmp_path = self._restart_run("test-avd", {})
+        self.assertEqual(sorted(p.name for p in tmp_path.glob("emulator-retry*")), ["emulator-retry-test-avd.log"])
 
     def test_workflow_invokes_emulator_boot_script(self) -> None:
         content = BUILD_YML.read_text(encoding="utf-8")
