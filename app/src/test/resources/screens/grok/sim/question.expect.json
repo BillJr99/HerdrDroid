@@ -1,0 +1,42 @@
+{
+  "agent": "grok",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "options": [
+    "Red",
+    "Green",
+    "Blue",
+    "Type your answer…"
+  ],
+  "question_contains": "Which color do you prefer?",
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "answer",
+      "option": 1,
+      "keys": [
+        "1"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "answer",
+      "option": 2,
+      "keys": [
+        "2"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    }
+  ],
+  "notif": {
+    "actions": [
+      "Red"
+    ],
+    "lockscreen": "hidden-body"
+  }
+}

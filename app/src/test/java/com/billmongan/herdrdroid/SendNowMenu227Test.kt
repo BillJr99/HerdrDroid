@@ -20,6 +20,7 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.AppPrefs
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.ui.AgentScreen
 import com.billmongan.herdrdroid.ui.PendingMessageRow
@@ -86,6 +87,10 @@ class SendNowMenu227Test {
                 field("lastPreviewsAt").setLong(vm, Long.MAX_VALUE)
                 // Nor the chat log read, which goes past the fake too (to a real connection that fails).
                 field("readers").set(vm, emptySet<String>())
+                // Composition can start real work and context reads that drop the link before
+                // Resend is tapped. Watching permits SSH polling even in the background.
+                state<Boolean>("foreground").value = false
+                state<Boolean>("watching").value = false
                 // A read that gets past the fake marks the link lost; no real reconnect may follow it.
                 vm.holdReconnectForTest()
                 vm.openPane("p1")
@@ -95,6 +100,20 @@ class SendNowMenu227Test {
             test(vm, commands) { link -> rule.runOnUiThread { state<Link>("link").value = link } }
         } finally {
             rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun savedWatchingDoesNotEnablePollingInTheSendFixture() {
+        val prefs = AppPrefs(ApplicationProvider.getApplicationContext<Application>())
+        val previous = prefs.watching
+        try {
+            prefs.watching = true
+            withClaudeScreen(setup = { vm, _ ->
+                assertEquals(Link.CONNECTED, vm.link)
+                assertFalse(vm.canPoll)
+            }) { _, _, _ -> }
+        } finally {
+            prefs.watching = previous
         }
     }
 

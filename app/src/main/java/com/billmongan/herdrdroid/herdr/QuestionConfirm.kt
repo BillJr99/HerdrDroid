@@ -84,7 +84,9 @@ internal fun questionRead(text: String, p: Prompt, agent: String?, version: Stri
     val plain = stripAnsi(text)
     if (p.claudeAsk && (claudeGutteredTabAsk(plain, styled = text) == p || claudeGutteredVisibleAsk(plain, styled = text) == p ||
             claudeVisibleCheckboxAsk(plain, styled = text) == p || claudeVisibleClippedSubmit(plain) == p ||
-            claudeVisibleSubmitReview(plain) == p ||
+            (claudeVisibleSubmitReview(plain) == p &&
+                (TAB_CURRENT_MARK in plain ||
+                    claudeAskFooterStart(withoutClaudeChromeUnderDialog(plain).lines().dropLastWhile(String::isBlank)) >= 0)) ||
             claudeClippedAskReview(plain)?.takeIf { !it.terminalReview }?.let { claudeTailMatchesLiveOptions(it, p) } == true ||
             rebuiltClaudeAsk(plain, styled = text) == p ||
             (p.topOffScreen && !p.terminalReview &&
@@ -1361,11 +1363,16 @@ internal fun claudeRecoveredSubmitReview(text: String, recovered: Boolean = true
     val bodyEnd = if (CLAUDE_SINGLE_CLIP_COUNT.matches(window.last().trim())) window.lastIndex else window.size
     if (bodyEnd < 4) return null
     val (tabs, inlineQuestion) = parseTabBar(window[0]) ?: return null
+    val currentMarkCount = window[0].count { it == TAB_CURRENT_MARK }
+    val validCurrentMark = if (recovered) currentMarkCount == 1 else currentMarkCount <= 1
     if (inlineQuestion.isNotEmpty() || tabs.count { it.submit } != 1 || !tabs.last().submit ||
         !window[0].trim().startsWith("←") || !window[0].trim().endsWith("→") ||
-        window[0].count { it == TAB_CURRENT_MARK } != 1 || tabs.singleOrNull { it.current }?.submit != true) return null
-    if (window.indices.any { claudeAskFooterAt(window, it) }) return null
-    val content = window.subList(1, bodyEnd).withIndex().filter { it.value.isNotBlank() }
+        !validCurrentMark || tabs.singleOrNull { it.current }?.submit != true) return null
+    val trailingFooter = if (!recovered) claudeAskFooterStart(window) else -1
+    val effectiveEnd = if (trailingFooter >= 0) trailingFooter else bodyEnd
+    if (effectiveEnd < 4) return null
+    if ((0 until effectiveEnd).any { claudeAskFooterAt(window, it) }) return null
+    val content = window.subList(1, effectiveEnd).withIndex().filter { it.value.isNotBlank() }
     if (content.size < 3) return null
     val submitRow = content[content.lastIndex - 1]
     val cancelRow = content.last()
@@ -1383,7 +1390,7 @@ internal fun claudeRecoveredSubmitReview(text: String, recovered: Boolean = true
     if (lines.isEmpty()) return null
     val parts = questionParts(lines).copy(tabs = tabs)
     val heading = parts.heading?.takeIf { it.isNotBlank() } ?: "Review your answers"
-    val region = window.take(bodyEnd)
+    val region = window.take(effectiveEnd)
     return Prompt(
         heading,
         listOf(Choice("Submit answers", "1", false), Choice("Cancel", "2", false)),

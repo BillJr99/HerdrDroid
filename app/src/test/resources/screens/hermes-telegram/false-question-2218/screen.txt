@@ -1,0 +1,18 @@
+user> <request text removed>
+hermes> <reply text removed>
+No pending approvals or questions.
+user> [FROM:<pane>] <message text removed>
+hermes> <reply text removed>
+List status of each > [FROM:<pane>] <message text removed>
+Sent (queued)
+List status of each >   [tool] terminal
+  [tool] skill_view
+  [tool] terminal
+  [tool] clarify
+== question #1 ==
+<question text removed>
+Reply "skip" to skip this question.
+  #1 <choice one removed> (Recommended)
+  #2 <choice two removed>
+  #3 <choice three removed>
+(/answer @1 TEXT or #K, /skip @1)

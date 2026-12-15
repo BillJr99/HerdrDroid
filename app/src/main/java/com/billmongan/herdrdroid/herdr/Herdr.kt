@@ -3512,7 +3512,7 @@ private val CHECKBOX = Regex("""^(\[[ xX✓✔]\]|[☐☑☒◻◼□■])\s+"""
 fun isCheckbox(label: String): Boolean = CHECKBOX.containsMatchIn(label.trim())
 
 internal const val CLAUDE_CHECKBOX_ACTION = "claude:checkbox-action"
-private val CLAUDE_CHECKBOX_BUTTON = Regex("""^([❯›])?\s+(Next|Submit)\s*$""")
+private val CLAUDE_CHECKBOX_BUTTON = Regex("""^\s*([❯›])?\s+(Next|Submit)\s*$""")
 
 /** An option whose own label says Esc answers it: "No, and tell Codex what to do differently (esc)". */
 private val ESC_LABEL = Regex("""\((?:esc)\b[^)]*\)""", RegexOption.IGNORE_CASE)
@@ -3983,7 +3983,9 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
         }
         if (p.agent == "hermes") return@map if (tail == null) p else markHermesScreen(p, tail)
         if (p.agent.isNullOrBlank() && HermesTelegramScreen.identified(p)) {
-            val open = tail != null && HermesTelegramPrompt.detect(tail)?.choices?.isNotEmpty() == true
+            // 2.2.18: a live block with a read-only note (Telegram only, no generation, no real terminal) is
+            // still a prompt waiting on the user, so it marks the pane too, not only one with buttons.
+            val open = tail != null && HermesTelegramPrompt.detect(tail) != null
             if (open) com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: a Hermes Telegram prompt is open; showing it as needs you, sends unchanged")
             return@map if (open) p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status) else p
         }
@@ -6925,12 +6927,11 @@ private fun detectPlainPrompt(
         numbered.take(checkboxCount).map { it.keys.toIntOrNull() } == (1..checkboxCount).toList() &&
         numbered.drop(checkboxCount).let { it.isEmpty() || it.singleOrNull()?.label == "Chat about this" }) {
         val end = run[checkboxCount - 1].first
-        val footer = lines.indexOfLast { row ->
-            val hints = clean(row).split('·').map(String::trim)
-            CLAUDE_STANDALONE_CARD_HINT.matches(clean(row)) && "Enter to select" in hints && "Esc to cancel" in hints &&
-                hints.any { it == "Tab/Arrow keys to navigate" || it == "↑/↓ to navigate" || it == "↑↓ to navigate" }
-        }
-        if (footer <= end) null else {
+        val footer = claudeAskFooterStart(lines)
+        val validFooter = footer > end && CLAUDE_STANDALONE_CARD_HINT.matches(
+            lines.drop(footer).dropLastWhile(String::isBlank).joinToString(" ") { clean(it) },
+        )
+        if (!validFooter) null else {
             val buttons = (end + 1 until footer).mapNotNull { i ->
                 CLAUDE_CHECKBOX_BUTTON.matchEntire(lines[i])?.let { i to it }
             }
@@ -6938,7 +6939,7 @@ private fun detectPlainPrompt(
                 // A number after the button may only be Claude's optional Chat row. No unknown
                 // intervening controls or second focus marker can authorize an action.
                 (end + 1 until footer).all { j -> j == i || isChrome(lines[j]) ||
-                    j < i && lines[j].startsWith("      ") && !INPUT_ROW_UNDER.containsMatchIn(lines[j]) ||
+                    j < i && lines[j].startsWith("     ") && !INPUT_ROW_UNDER.containsMatchIn(lines[j]) ||
                     j > i && checkboxCount < run.size && j == run.last().first } &&
                     run.count { it.first in marked } + (if (button.groupValues[1].isNotEmpty()) 1 else 0) == 1
             }
