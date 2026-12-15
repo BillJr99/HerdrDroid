@@ -1,7 +1,9 @@
 package com.billmongan.herdrdroid.notify
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
 import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -11,6 +13,8 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class WaitingTile2218Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+
     @Test fun aLockedDeviceHidesTheCount() {
         assertEquals("Waiting", WaitingTile.tileLabel(2, true))
         assertEquals("Waiting", WaitingTile.tileLabel(1, true))
