@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Application
 import android.app.KeyguardManager
 import android.app.NotificationManager
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
 import com.billmongan.herdrdroid.herdr.Choice
@@ -14,8 +15,11 @@ import com.billmongan.herdrdroid.notify.Notify
 import com.billmongan.herdrdroid.questions.QuestionRead
 import com.billmongan.herdrdroid.questions.QuestionSource
 import com.billmongan.herdrdroid.store.AppPrefs
+import com.billmongan.herdrdroid.store.Vaults
+import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -48,18 +52,18 @@ class WaitingSummaryLockRefresh218Test {
     @After fun tearDown() {
         // Leave the shared vault and keyguard state as we found it: these are process statics that
         // a later Robolectric class in the same shard would otherwise inherit.
-        com.billmongan.herdrdroid.store.Vaults.justUnlocked()
+        Vaults.justUnlocked()
         keyguard.setIsDeviceSecure(false)
         vm.clearForTest()
     }
 
-    @Test fun backgroundingWithTheVaultLockedLocksAndRefreshesTheSummary() {
+    private fun summaryText() = app.getSystemService(NotificationManager::class.java)
+        .activeNotifications.single { it.id == Notify.WAITING_NOTIFICATION_ID }
+        .notification.extras.getCharSequence(NotificationCompat.EXTRA_BIG_TEXT).toString()
+
+    private fun postUnlockedSummary() {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         vm.unlocked()
-        val manager = app.getSystemService(NotificationManager::class.java)
-        fun summaryText() = manager.activeNotifications.single { it.id == Notify.WAITING_NOTIFICATION_ID }
-            .notification.extras.getCharSequence(NotificationCompat.EXTRA_BIG_TEXT).toString()
-
         val pane = Pane("p1", "tab", "w1", "claude", Status.NEEDS_YOU, "", "/work")
         val source = QuestionSource("srv", "Server", true, pane)
         val prompt = Prompt("List files?", listOf(Choice("Yes", "1", false), Choice("No", "2", false)))
@@ -68,7 +72,28 @@ class WaitingSummaryLockRefresh218Test {
         vm.refreshWaitingSummaryAndTile()
         assertTrue("the unlocked summary shows the question", summaryText().contains(prompt.question))
 
+    }
 
+    @Test fun aVaultThatExpiresWhileAwayCannotLeaveThePrivateQuestionPosted() {
+        postUnlockedSummary()
+        vm.onBackground()
+        assertFalse(vm.locked)
+        keyguard.setIsDeviceSecure(true)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(Vaults.WINDOW_SECONDS.toLong() + 1))
+        assertEquals(Notify.LOCKED_TEXT, summaryText())
+    }
+
+    @Test fun aBackgroundFeedRefreshStaysPrivateUntilAnUnlockedReturn() {
+        postUnlockedSummary()
+        vm.onBackground()
+        vm.refreshWaitingSummaryAndTile()
+        assertEquals(Notify.LOCKED_TEXT, summaryText())
+        vm.onForeground()
+        assertTrue(summaryText().contains("List files?"))
+    }
+
+    @Test fun backgroundingWithTheVaultLockedLocksAndRefreshesTheSummary() {
+        postUnlockedSummary()
         // Robolectric cannot expire a Keystore token; a secure device with unmigrated keys drives
         // the same production vaultNeedsUnlock() branch.
         keyguard.setIsDeviceSecure(true)
