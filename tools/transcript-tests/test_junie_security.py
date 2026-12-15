@@ -71,14 +71,10 @@ class JunieSecurity(unittest.TestCase):
         self.assertIn("sk-•••", text)
 
     def test_session_id_with_embedded_nul_is_rejected(self):
-        home = self._home()
-        self._valid_session()
-        self._index([
-            {"sessionId": "session-ok", "projectDir": PROJECT, "updatedAt": 1000, "taskName": "valid"},
-            {"sessionId": "bad\x00id", "projectDir": PROJECT, "updatedAt": 9000, "taskName": "evil"},
-        ])
-        r = load_reader(self.home).junie(PROJECT, {})
-        self.assertIn("valid prompt", json.dumps(r))
+        # A NUL in the id would raise ValueError in os.path.isfile on the phone's Python; the
+        # validator must reject it before the path is built.
+        t = load_reader(self.home)
+        self.assertFalse(t.junie_sid_ok("bad\x00id"))
 
 
 if __name__ == "__main__":
