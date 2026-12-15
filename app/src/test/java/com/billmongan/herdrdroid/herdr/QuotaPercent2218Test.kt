@@ -89,4 +89,33 @@ class QuotaPercent2218Test {
         assertEquals(96.0, r.tightest!!.usedPercent, 0.01)
         assertEquals(70, planPercent(r))
     }
+
+    @Test fun theHoldBadgeNeverFiresOnAContextOrTokenGaugeRow() {
+        // A context figure is not quota, so it cannot hold a pane (agy review M1).
+        val r = reading("Context window" to 97.0, "ctx 9.26k/202k" to 96.0, "Current week (all models)" to 30.0)
+        assertEquals(30.0, r.tightest!!.usedPercent, 0.01)
+        assertNull(quotaHeldLabel(reading("Context window" to 97.0), java.time.ZonedDateTime.now()))
+    }
+
+    @Test fun claudeUsageScreenWithAHighContextGaugeParsesToTheQuotaOnly() {
+        // Parser level (agy review H2): the screen carries a context gauge at 92% beside the real windows.
+        val screen = """
+            Status   Config   Usage
+            Context window  92% used  (184k/200k)
+            Current week (all models)
+            [██████████████      ] 70% used
+            Resets Dec 18, 2:59am (UTC)
+        """.trimIndent()
+        val items = parseQuota(screen)
+        assertEquals(listOf("Current week (all models)"), items.map { it.label })
+        assertEquals(70, planPercent(QuotaReading(0L, items)))
+    }
+
+    @Test fun codexStatusScreenParsesToTheWeeklyLimitOnly() {
+        val screen = """
+  Weekly limit:        [██████░░░░░░░░░░░░░░] 31% used (resets 6:04 AM on 18 Nov)
+  Context window:      [███████████████████░] 95% used (240K used / 258K)
+"""
+        assertEquals(31, planPercent(QuotaReading(0L, parseQuota(screen))))
+    }
 }
