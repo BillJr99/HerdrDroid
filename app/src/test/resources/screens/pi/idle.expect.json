@@ -1,0 +1,62 @@
+{
+  "agent": "pi",
+  "kind": "idle",
+  "blocked": false,
+  "card": "none",
+  "draft_null": true,
+  "actions": [
+    {
+      "do": "status-idle",
+      "ui": {
+        "status": "idle"
+      }
+    },
+    {
+      "do": "no-phantom",
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "keys-esc",
+      "key": "esc",
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "reconnect",
+      "queued": 0,
+      "ui": {
+        "banner": "Reconnecting..."
+      }
+    },
+    {
+      "do": "reconnect",
+      "queued": 2,
+      "ui": {
+        "banner": "Reconnecting... 2 sends queued"
+      }
+    },
+    {
+      "do": "send",
+      "text": "hello there",
+      "keys": [
+        "TEXT:hello there",
+        "enter"
+      ]
+    },
+    {
+      "do": "notif",
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "sendnow-queued",
+      "ui": {
+        "route": "WAIT_FOR_IDLE"
+      }
+    }
+  ]
+}

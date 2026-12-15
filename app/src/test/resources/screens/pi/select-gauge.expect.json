@@ -1,0 +1,60 @@
+{
+  "agent": "pi",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "options": [
+    "Summarize the branch",
+    "Keep it as is",
+    "Cancel the switch"
+  ],
+  "question_contains": "Summarize branch?",
+  "actions": [
+    {
+      "do": "ask-single",
+      "ui": {
+        "card": "card"
+      }
+    },
+    {
+      "do": "answer-opt",
+      "option": "Keep it as is",
+      "keys": [
+        "enter"
+      ]
+    },
+    {
+      "do": "quota-vs-context",
+      "ui": {
+        "context_pct": 76.2
+      }
+    },
+    {
+      "do": "keys-esc",
+      "key": "esc"
+    },
+    {
+      "do": "status-blocked",
+      "ui": {
+        "status": "idle"
+      }
+    },
+    {
+      "do": "queue",
+      "text": "and also open the report",
+      "keys": []
+    },
+    {
+      "do": "notif",
+      "ui": {
+        "card": "card"
+      }
+    },
+    {
+      "do": "status-idle",
+      "ui": {
+        "status": "idle"
+      }
+    }
+  ]
+}

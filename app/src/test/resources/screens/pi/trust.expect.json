@@ -1,0 +1,73 @@
+{
+  "agent": "pi",
+  "kind": "approval",
+  "blocked": true,
+  "card": "card",
+  "options": [
+    "Trust",
+    "Trust parent folder ([home])",
+    "Trust (this session only)",
+    "Do not trust",
+    "Do not trust (this session only)"
+  ],
+  "question_contains": "Trust project folder?",
+  "actions": [
+    {
+      "do": "ask-single",
+      "ui": {
+        "card": "card"
+      }
+    },
+    {
+      "do": "allow",
+      "option": "Trust",
+      "keys": [
+        "enter"
+      ]
+    },
+    {
+      "do": "always",
+      "option": "Trust (this session only)",
+      "keys": [
+        "down",
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "deny",
+      "option": "Do not trust",
+      "keys": [
+        "down",
+        "down",
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "keys-down",
+      "key": "down"
+    },
+    {
+      "do": "keys-esc",
+      "key": "esc"
+    },
+    {
+      "do": "status-blocked",
+      "ui": {
+        "status": "needs_you"
+      }
+    },
+    {
+      "do": "queue",
+      "text": "trust it",
+      "keys": []
+    },
+    {
+      "do": "notif",
+      "ui": {
+        "card": "card"
+      }
+    }
+  ]
+}

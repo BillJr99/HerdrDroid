@@ -1,0 +1,48 @@
+{
+  "agent": "pi",
+  "kind": "working",
+  "blocked": false,
+  "card": "none",
+  "actions": [
+    {
+      "do": "status-working",
+      "ui": {
+        "status": "idle"
+      }
+    },
+    {
+      "do": "quota-vs-context",
+      "ui": {
+        "context_pct": 74.4
+      }
+    },
+    {
+      "do": "no-phantom",
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "keys-down",
+      "key": "down"
+    },
+    {
+      "do": "keys-esc",
+      "key": "esc"
+    },
+    {
+      "do": "send",
+      "text": "SAMPLE_STEERING",
+      "keys": [
+        "TEXT:SAMPLE_STEERING",
+        "enter"
+      ]
+    },
+    {
+      "do": "notif",
+      "ui": {
+        "card": "none"
+      }
+    }
+  ]
+}

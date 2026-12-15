@@ -1,0 +1,49 @@
+{
+  "agent": "freehand",
+  "kind": "working",
+  "blocked": false,
+  "card": "none",
+  "draft_null": true,
+  "actions": [
+    {
+      "do": "status-working",
+      "ui": {
+        "status": "working"
+      }
+    },
+    {
+      "do": "no-phantom",
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "keys-esc",
+      "key": "esc"
+    },
+    {
+      "do": "keys-enter",
+      "key": "enter"
+    },
+    {
+      "do": "send",
+      "text": "stop that",
+      "keys": [
+        "TEXT:stop that",
+        "enter"
+      ]
+    },
+    {
+      "do": "notif",
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "sendnow-ready",
+      "ui": {
+        "route": "WAIT_FOR_IDLE"
+      }
+    }
+  ]
+}

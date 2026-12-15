@@ -1,0 +1,59 @@
+{
+  "agent": "omp",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "options": [
+    "Red Description of Red for the lab.",
+    "Blue Description of Blue for the lab.",
+    "Other: type your own",
+    "Cancel the questions (Esc)"
+  ],
+  "question_contains": "Which color should the lab use?",
+  "actions": [
+    {
+      "do": "ask-multi",
+      "ui": {
+        "card": "card"
+      }
+    },
+    {
+      "do": "answer-opt",
+      "option": "Blue Description of Blue for the lab.",
+      "keys": [
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "keys-down",
+      "key": "down"
+    },
+    {
+      "do": "keys-esc",
+      "key": "esc"
+    },
+    {
+      "do": "status-blocked",
+      "ui": {
+        "status": "needs_you"
+      }
+    },
+    {
+      "do": "queue",
+      "text": "ship it",
+      "keys": [
+        "down",
+        "down",
+        "TEXT:ship it",
+        "enter"
+      ]
+    },
+    {
+      "do": "notif",
+      "ui": {
+        "card": "card"
+      }
+    }
+  ]
+}

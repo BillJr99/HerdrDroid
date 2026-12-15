@@ -1,0 +1,13 @@
+{
+  "agent": "freehand",
+  "kind": "idle",
+  "blocked": false,
+  "card": "none",
+  "draft_null": true,
+  "actions": [
+    { "do": "held-draft", "ui": { "draft_null": true } },
+    { "do": "no-phantom", "ui": { "card": "none" } },
+    { "do": "status-idle", "ui": { "status": "idle" } },
+    { "do": "keys-esc", "key": "esc" }
+  ]
+}

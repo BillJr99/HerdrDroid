@@ -1,0 +1,76 @@
+{
+  "agent": "omp",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "options": [
+    "Leave as CHECK-FIRST",
+    "List the 7 commits and check whether the work landed on a pushed branch under other hashes (read-only)",
+    "The commits are throwaway, so treat them as SAFE-TO-MOVE",
+    "Other: type your own",
+    "Submit all answers",
+    "Cancel the questions (Esc)"
+  ],
+  "question_contains": "project-x builds",
+  "actions": [
+    {
+      "do": "ask-multi",
+      "ui": {
+        "card": "card"
+      }
+    },
+    {
+      "do": "answer-opt",
+      "option": "The commits are throwaway, so treat them as SAFE-TO-MOVE",
+      "keys": [
+        "up",
+        "enter"
+      ]
+    },
+    {
+      "do": "answer-other",
+      "option": "Other: type your own",
+      "text": "keep them, they are reproducible",
+      "keys": [
+        "TEXT:keep them, they are reproducible",
+        "enter"
+      ]
+    },
+    {
+      "do": "submit",
+      "option": "Submit all answers"
+    },
+    {
+      "do": "keys-down",
+      "key": "down"
+    },
+    {
+      "do": "keys-esc",
+      "key": "esc"
+    },
+    {
+      "do": "keys-enter",
+      "key": "enter"
+    },
+    {
+      "do": "status-blocked",
+      "ui": {
+        "status": "needs_you"
+      }
+    },
+    {
+      "do": "queue",
+      "text": "ship it",
+      "keys": [
+        "TEXT:ship it",
+        "enter"
+      ]
+    },
+    {
+      "do": "notif",
+      "ui": {
+        "card": "card"
+      }
+    }
+  ]
+}
