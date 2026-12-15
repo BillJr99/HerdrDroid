@@ -26,8 +26,9 @@ import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -60,6 +61,7 @@ class DrawerTmpClose2217UiTest {
         internal var client: Herdr? = null
         /** Seen from the test thread while the status read runs on Dispatchers.IO. */
         val statusReads = java.util.concurrent.atomic.AtomicInteger(0)
+        val allowRevalidation = CompletableDeferred<Unit>()
         @Volatile var closedPm: String? = null
 
         override suspend fun bulk(command: String): ExecResult {
@@ -81,7 +83,7 @@ class DrawerTmpClose2217UiTest {
                 // "'tab' 'list'"; a bare 'tab' substring would also match 'tab_id' elsewhere.
                 "@@herdrdroid-tabs@@" in command && "'pane' 'list'" in command -> {
                     // Simulate a slow pinned revalidation after the confirmation dialog closes.
-                    kotlinx.coroutines.delay(500)
+                    allowRevalidation.await()
                     val tabs = if (tabId.isBlank()) "[]" else """[{"tab_id":"$tabId","label":"$tabLabel"}]"""
                     ExecResult(0, """{"result":{"panes":[$paneJson]}}
                     |@@herdrdroid-tabs@@ 0
@@ -155,10 +157,12 @@ class DrawerTmpClose2217UiTest {
         rule.onNodeWithTag("drawer-close-tmp-p1").assertIsDisplayed().performClick()
         rule.onNodeWithText("Close session").assertIsDisplayed()
         rule.onNodeWithText("This ends its agent. Its folder is not touched and its row in the temporary panes list is removed.").assertIsDisplayed()
-        // The generic confirm button closes through the existing route; the guarded route is
-        // exercised in TmpPaneStatusTest. Here we only prove the menu routes to the dialog.
         rule.onNodeWithText("Close session").performClick()
+        // Compose can be idle while the pinned lookup and script reads are still pending.
         rule.waitForIdle()
+        assertNull("no close before revalidation", wire.closedPm)
+        wire.allowRevalidation.complete(Unit)
+        rule.waitUntil(5_000) { wire.closedPm != null }
         rule.runOnIdle {
             assertTrue("the guarded close script went out", wire.closedPm != null && " - close " in wire.closedPm!!)
             assertTrue(
