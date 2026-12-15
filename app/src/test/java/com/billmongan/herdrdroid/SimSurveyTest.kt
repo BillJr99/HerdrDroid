@@ -39,7 +39,7 @@ class SimSurveyTest {
                 out.append("   q=${p2.question.take(90)}\n")
                 out.append("   tabs=${p2.shownParts().tabs.map { it.title + (if (it.current) "*" else "") + (if (it.submit) "S" else "") }}\n")
                 out.append("   multi=${p2.multi} review=${p2.terminalReview} ocForm=${p2.openCodeForm} ocPerm=${p2.openCodePermission} ocCustom=${p2.openCodeCustom} esc=${p2.escRejects} shortcuts=${p2.shortcuts}\n")
-                out.append("   notif=${alertPlan(p2, agent).buttons.map { it.title + it.keys }}\n")
+                out.append("   notif=${alertPlan(p2, agent).buttons.map { it.title + ":" + (it.choice?.keys ?: if (it.esc) "esc" else if (it.reply) "reply" else "-") }}\n")
                 p2.answerRows().forEach { c -> out.append("   [${c.keys}] ${c.label.take(46)} menu=${menuKeys(p2, c)} move=${moveKeys(p2, c)}\n") }
             }
         File("build/sim-survey.txt").writeText(out.toString())
