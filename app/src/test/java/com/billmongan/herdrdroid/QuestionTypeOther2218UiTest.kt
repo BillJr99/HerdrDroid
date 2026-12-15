@@ -51,7 +51,7 @@ class QuestionTypeOther2218UiTest {
             f.drainWithTime { f.sent.size >= 3 && !f.vm.answerInFlight("p1") }
             assertEquals(listOf("down", "text:Custom tab two", "enter"), f.sent)
         } finally {
-            rule.runOnUiThread { f.close() }
+            rule.runOnUiThread { f.vm.clearForTest() }
         }
     }
 
@@ -71,7 +71,7 @@ class QuestionTypeOther2218UiTest {
             f.drainWithTime { f.sent.size >= 3 && !f.vm.answerInFlight("p1") }
             assertEquals(listOf("down down", "text:Purple", "enter"), f.sent)
         } finally {
-            rule.runOnUiThread { f.close() }
+            rule.runOnUiThread { f.vm.clearForTest() }
         }
     }
 
@@ -95,7 +95,7 @@ class QuestionTypeOther2218UiTest {
             f.drainWithTime { f.sent.size >= 3 && !f.vm.answerInFlight("p1") }
             assertEquals(listOf("down down down", "text:tiger", "enter"), f.sent)
         } finally {
-            rule.runOnUiThread { f.close() }
+            rule.runOnUiThread { f.vm.clearForTest() }
         }
     }
 }
