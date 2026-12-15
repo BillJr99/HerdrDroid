@@ -1,0 +1,14 @@
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☐ Parked lanes  ☐ Lane pick  ✔ Submit  →
+
+Which parked lanes should keep running after the round cap?
+
+  1. [x] lane-a
+         Continue fixing lane-a through the remaining review items.
+  2. [ ] lane-b
+         Continue fixing lane-b through the remaining review items.
+   ❯ Next
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  3. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

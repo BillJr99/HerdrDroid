@@ -477,3 +477,12 @@ captures/hd2217-stale/codex-b	REVIEW	Pick a size?
 captures/hd2217-stale/opencode-a	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-stale/opencode-b	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-stale/reworded-hint	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd2218/claude-ask/multi-ask-q1-multiselect-134	CARD	Which parked lanes should keep running after the round cap?	[ ] lane-a | [ ] lane-b | Chat about this	
+captures/hd2218/claude-ask/multi-ask-q1-multiselect-60	CARD	Which parked lanes should keep running after the round cap?	[ ] lane-a | [ ] lane-b | Chat about this	
+captures/hd2218/claude-ask/multi-ask-q1-multiselect-next-134	CARD	Which parked lanes should keep running after the round cap?	[x] lane-a | [ ] lane-b | Chat about this	
+captures/hd2218/claude-ask/multi-ask-q1-multiselect-next-60	CARD	Which parked lanes should keep running after the round cap?	[x] lane-a | [ ] lane-b | Chat about this	
+captures/hd2218/claude-ask/multi-ask-q2-single-134	CARD	Which lane should run next?	slim-18 (Recommended) | lane-c | Type something. | Chat about this	
+captures/hd2218/claude-ask/multi-ask-q2-single-60	CARD	Which lane should run next?	slim-18 (Recommended) | lane-c | Type something. | Chat about this	
+captures/hd2218/claude-ask/multi-ask-submit-134	CARD	Ready to submit your answers?	Submit answers | Cancel	
+captures/hd2218/claude-ask/multi-ask-submit-60	CARD	Ready to submit your answers?	Submit answers | Cancel	
+captures/hd2218/claude-ask/multi-ask-submit-cancel-134	CARD	Ready to submit your answers?	Submit answers | Cancel	
