@@ -17,6 +17,13 @@
       "keys": [
         "esc"
       ]
+    },
+    {
+      "do": "send-now",
+      "case": "Ready",
+      "keys": [
+        "enter"
+      ]
     }
   ],
   "notif": {
@@ -26,5 +33,6 @@
       "Reject"
     ],
     "lockscreen": "hidden-body"
-  }
+  },
+  "send_now_route": "FORCE_CONFIRM"
 }

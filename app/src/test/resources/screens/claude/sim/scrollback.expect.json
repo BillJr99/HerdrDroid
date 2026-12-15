@@ -14,5 +14,9 @@
         "down"
       ]
     }
-  ]
+  ],
+  "notif": {
+    "actions": [],
+    "lockscreen": "hidden-body"
+  }
 }
