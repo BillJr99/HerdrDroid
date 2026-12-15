@@ -213,7 +213,7 @@ class Allowlist(Base):
         self.assertNotIn("t.kt:1:", r.stdout)
 
     def test_stale_fingerprint_reported(self):
-        d = self.repo({"a.txt": "fine\n"}, {"allowlist": [
+        d = self.repo({"a.txt": "fine\n"}, {"checks": {"test-idle-rule": False}, "allowlist": [
             {"paths": ["a.txt"], "rules": ["em-dash"], "lines": ["0123456789abcdef"], "reason": "old"}]})
         pf = self.patterns("# none\n")
         r = self.kit(d, "--all", patterns=pf)
@@ -234,7 +234,7 @@ class SizeAndModes(Base):
 
     def test_large_blob_counts_but_is_not_read(self):
         big = ("x " + EM + "\n") * (1200 * 1024 // 4)
-        d = self.repo({"huge.txt": big}, {"size_budget_kb": 0})
+        d = self.repo({"huge.txt": big}, {"size_budget_kb": 0, "checks": {"test-idle-rule": False}})
         self.assertEqual(self.kit(d, "--all").returncode, 1)  # under 2 MB: read
         sh(d, "git", "commit", "-qm", "one")
         self.assertEqual(self.kit(d, "--all", "--rev", "HEAD").returncode, 1)  # under 2 MB: read
@@ -250,7 +250,7 @@ class SizeAndModes(Base):
         self.assertEqual(self.kit(d, "--staged").returncode, 1)
 
     def test_range_and_all_rev(self):
-        d = self.repo({"a.txt": "clean\n"})
+        d = self.repo({"a.txt": "clean\n"}, {"checks": {"test-idle-rule": False}})
         sh(d, "git", "commit", "-qm", "one")
         write(d, {"b.txt": "ip " + ip(10, 3, 3, 3) + "\n"})
         sh(d, "git", "add", "-A")
@@ -264,14 +264,17 @@ class SizeAndModes(Base):
     def test_all_rev_reads_that_revisions_config(self):
         """--all --rev R takes the allowlist from R's tree, not the working tree (another branch, or none)."""
         d = self.repo({"fx/a.txt": "x " + EM + " y\n"},
-                      {"allowlist": [{"paths": ["fx/"], "rules": ["em-dash"], "reason": "captured text"}]})
+                      {"checks": {"test-idle-rule": False},
+                       "allowlist": [{"paths": ["fx/"], "rules": ["em-dash"], "reason": "captured text"}]})
         sh(d, "git", "commit", "-qm", "one")
         rev = sh(d, "git", "rev-parse", "HEAD").stdout.strip()
         # The working tree moves to a commit with no configuration at all.
         sh(d, "git", "rm", "-q", ".repo-checks.json")
         sh(d, "git", "commit", "-qm", "two")
         self.assertFalse(os.path.exists(os.path.join(d, ".repo-checks.json")))
-        self.assertEqual(self.kit(d, "--all").returncode, 1)
+        r = self.kit(d, "--all")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("[em-dash/", r.stdout)
         r = self.kit(d, "--all", "--rev", rev)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("1 allowlisted", r.stdout)
@@ -284,7 +287,9 @@ class SizeAndModes(Base):
         sh(d, "git", "commit", "-qm", "four")
         write(d, {".repo-checks.json": json.dumps({"allowlist": [
             {"paths": ["fx/"], "rules": ["em-dash"], "reason": "captured text"}]})})
-        self.assertEqual(self.kit(d, "--all", "--rev", "HEAD").returncode, 1)
+        r = self.kit(d, "--all", "--rev", "HEAD")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("[em-dash/", r.stdout)
 
 
 class Hook(Base):
@@ -396,7 +401,8 @@ class EnvNeverRead(Base):
 
     def test_env_paths_skipped_end_to_end_in_every_mode(self):
         p = chr(46) + "en" + "v"
-        d = self.repo({p: "ip " + ip(10, 1, 1, 1) + "\n", "b.txt": "x\n"})
+        d = self.repo({p: "ip " + ip(10, 1, 1, 1) + "\n", "b.txt": "x\n"},
+                      {"checks": {"test-idle-rule": False}})
         sh(d, "git", "add", "-A", "-f")
         sh(d, "git", "commit", "-qm", "base")
         for args in (["--staged"], ["--all"], ["--all", "--rev", "HEAD"]):
@@ -423,6 +429,120 @@ class ThisRepository(unittest.TestCase):
         self.assertIn("\n    permissions:\n      contents: read\n", job)
         self.assertNotIn("contents: write", job)
         self.assertIn("persist-credentials: false", job)
+
+
+class TestIdleRuleDiscovery(unittest.TestCase):
+    def test_ci_entry_point_discovers_idle_rule_tests(self):
+        case = "TestIdleRule.test_reports_a_compose_class_whose_idle_rule_is_not_outermost"
+        r = sh(ROOT, sys.executable, "-I", os.path.abspath(__file__), "-v", case)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+
+class TestIdleRule(Base):
+    """The Compose test-order hazard caught without Gradle (ComposeRuleGuardTest's two checks)."""
+
+    GOOD_ROBO = (
+        "package x\n"
+        "import org.junit.runner.RunWith\n"
+        "import org.robolectric.RobolectricTestRunner\n"
+        "@RunWith(RobolectricTestRunner::class)\n"
+        "class Good {\n"
+        "  @get:Rule val idleMainLooper = IdleMainLooperRule()\n"
+        "}\n"
+    )
+    BAD_ROBO = (
+        "package x\n"
+        "import org.junit.runner.RunWith\n"
+        "import org.robolectric.RobolectricTestRunner\n"
+        "@RunWith(RobolectricTestRunner::class)\n"
+        "class Bad {\n"
+        "}\n"
+    )
+    BAD_COMPOSE = (
+        "package x\n"
+        "import androidx.compose.ui.test.junit4.createComposeRule\n"
+        "class BadCompose {\n"
+        "  @get:Rule val idleMainLooper = IdleMainLooperRule()\n"
+        "  @get:Rule val compose = createComposeRule()\n"
+        "}\n"
+    )
+    GOOD_COMPOSE = (
+        "package x\n"
+        "import androidx.compose.ui.test.junit4.createComposeRule\n"
+        "class GoodCompose {\n"
+        "  @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()\n"
+        "  @get:Rule val compose = createComposeRule()\n"
+        "}\n"
+    )
+
+    def test_reports_a_robolectric_class_without_the_idle_rule(self):
+        d = self.repo({"app/src/test/java/x/Bad.kt": self.BAD_ROBO})
+        r = self.kit(d, "--staged", "--generic-only")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Bad.kt: [test-idle-rule/robolectric-without-idle-rule]", r.stdout)
+
+    def test_reports_a_compose_class_whose_idle_rule_is_not_outermost(self):
+        d = self.repo({"app/src/test/java/x/BadCompose.kt": self.BAD_COMPOSE})
+        r = self.kit(d, "--staged", "--generic-only")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("BadCompose.kt: [test-idle-rule/compose-idle-rule-not-outermost]", r.stdout)
+
+    def test_reports_a_compose_class_with_no_idle_rule(self):
+        missing = self.BAD_COMPOSE.replace("  @get:Rule val idleMainLooper = IdleMainLooperRule()\n", "")
+        d = self.repo({"app/src/test/java/x/Missing.kt": missing})
+        r = self.kit(d, "--staged", "--generic-only")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Missing.kt: [test-idle-rule/compose-idle-rule-not-outermost]", r.stdout)
+
+    def test_requires_empty_parentheses_for_both_idle_rules(self):
+        d = self.repo({
+            "app/src/test/java/x/Arg.kt": self.GOOD_ROBO.replace("IdleMainLooperRule()", "IdleMainLooperRule(arg)"),
+            "app/src/sharedTest/java/x/Helper.kt": self.GOOD_COMPOSE.replace("IdleMainLooperRule()", "idleMainLooperRule(arg)"),
+        })
+        r = self.kit(d, "--staged", "--generic-only")
+        self.assertIn("Arg.kt: [test-idle-rule/robolectric-without-idle-rule]", r.stdout)
+        self.assertIn("Helper.kt: [test-idle-rule/compose-idle-rule-not-outermost]", r.stdout)
+        self.assertEqual(r.returncode, 1)
+
+    def test_ignores_sources_outside_the_guard_roots(self):
+        d = self.repo({
+            "app/src/test/resources/Example.kt": self.BAD_ROBO,
+            "app/src/sharedTest/kotlin/Example.kt": self.BAD_COMPOSE,
+            "other/src/test/java/Example.kt": self.BAD_ROBO,
+        })
+        r = self.kit(d, "--staged", "--generic-only")
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_passes_a_good_class_and_ignores_non_kotlin(self):
+        d = self.repo({
+            "app/src/test/java/x/Good.kt": self.GOOD_ROBO,
+            "app/src/test/java/x/GoodCompose.kt": self.GOOD_COMPOSE,
+            "app/src/main/java/x/A.md": "@RunWith(RobolectricTestRunner::class)\n",
+        })
+        r = self.kit(d, "--staged", "--generic-only")
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_full_scan_requires_both_idle_rule_minimums(self):
+        for robo, compose in ((0, 0), (39, 15), (40, 14), (40, 15)):
+            with self.subTest(robo=robo, compose=compose):
+                files = {"README.md": "Example"}
+                for i in range(robo):
+                    files[f"app/src/test/java/x/Good{i}.kt"] = self.GOOD_ROBO.replace("class Good", f"class Good{i}")
+                for i in range(compose):
+                    files[f"app/src/sharedTest/java/x/Compose{i}.kt"] = self.GOOD_COMPOSE.replace(
+                        "class GoodCompose", f"class Compose{i}")
+                d = self.repo(files)
+                self.assertEqual(sh(d, "git", "commit", "-qm", "fixture").returncode, 0)
+                for args in ([], ["--rev", "HEAD"]):
+                    r = self.kit(d, "--all", "--generic-only", *args)
+                    self.assertEqual(r.returncode, int(robo < 40 or compose < 15), r.stdout)
+                    self.assertEqual("[test-idle-rule/too-few-robolectric]" in r.stdout, robo < 40, r.stdout)
+                    self.assertEqual("[test-idle-rule/too-few-compose]" in r.stdout, compose < 15, r.stdout)
+
+    def test_real_tree_passes_and_has_enough_classes(self):
+        r = self.kit(ROOT, "--all", "--generic-only")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("[test-idle-rule/", r.stdout)
 
 
 if __name__ == "__main__":
