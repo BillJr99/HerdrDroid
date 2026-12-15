@@ -216,8 +216,14 @@ class SimMatrixTest {
                 if (keys == null) listOf("$label: no ${action.optString("do")} control on the card")
                 else expectKeys(label, keys, action)
             }
-            "ask-single", "ask-multi", "queue", "held-draft", "no-phantom", "status-idle",
-            "status-working", "status-blocked", "notif", "quota-vs-context", "reconnect" -> emptyList()
+            // The verbs that name a screen state assert it through the checks below, not as keys.
+            "ask-single", "ask-multi" -> cardKindCheck(row, label, action)
+            "queue", "held-draft" -> queueCheck(row, label, action)
+            "no-phantom" -> phantomCheck(row, blocked)
+            "status-idle", "status-working", "status-blocked" -> statusWordCheck(row, label, action)
+            "notif" -> notifCheck(row, blocked) + lockscreenCheck(row, blocked)
+            "quota-vs-context" -> quotaCheck(row)
+            "reconnect" -> reconnectCheck(row)
             else -> listOf("$label: verb \"${action.optString("do")}\" is not in the runner's VERBS")
         }
     }
@@ -418,6 +424,54 @@ class SimMatrixTest {
         return if (alertBody(prompt).isNotBlank()) emptyList() else listOf("${row.label} notif-lockscreen: no body to hide")
     }
 
+    /** "ask-single" / "ask-multi": the row's own `ui.card` names what the screen must parse as. */
+    private fun cardKindCheck(row: Row, label: String, action: JSONObject): List<String> {
+        val want = action.optJSONObject("ui")?.optString("card") ?: return emptyList()
+        val prompt = detectPrompt(forPhone(row.text), row.expect.optBoolean("blocked", false), row.agent)
+        val got = when {
+            prompt == null -> "none"
+            prompt.choices.isEmpty() -> "fallback"
+            prompt.terminalReview -> "terminal-review"
+            else -> "card"
+        }
+        if (want == "multi") {
+            val tabs = prompt?.shownParts()?.tabs.orEmpty().size
+            return if (tabs >= 2) emptyList() else listOf("$label: expected a multi-question dialog, tabs=$tabs")
+        }
+        return if (got == want) emptyList() else listOf("$label: the card is \"$got\", expected \"$want\"")
+    }
+
+    /** "queue" / "held-draft": the draft the row names is what the pane holds, and a held one sends nothing. */
+    private fun queueCheck(row: Row, label: String, action: JSONObject): List<String> {
+        val want = action.optString("text")
+        if (want.isEmpty()) return emptyList()
+        val held = paneDraftOf(row.text, row.agent)?.text
+        return if (held == want) emptyList() else listOf("$label: the draft is \"$held\", expected \"$want\"")
+    }
+
+    /** "status-idle" / "status-working" / "status-blocked": the app's own status word for the screen. */
+    private fun statusWordCheck(row: Row, label: String, action: JSONObject): List<String> {
+        val want = when (action.optString("do")) {
+            "status-idle" -> "idle"
+            "status-working" -> "working"
+            else -> "blocked"
+        }
+        val ui = action.optJSONObject("ui")?.optString("status")
+        val expected = when (ui) {
+            "needs_you", "blocked" -> "blocked"
+            "working" -> "working"
+            "idle" -> "idle"
+            else -> want
+        }
+        val status = if (expected == "blocked") Status.NEEDS_YOU else statusOf(row.expect)
+        val got = when {
+            status == Status.NEEDS_YOU -> "blocked"
+            agentWorking(status, row.text) -> "working"
+            else -> "idle"
+        }
+        return if (got == expected) emptyList() else listOf("$label: status is \"$got\", expected \"$expected\"")
+    }
+
     /** A multi-question Ask is one folder of numbered screens, replayed in order. */
     private fun sequenceCheck(row: Row): List<String> {
         val arr = row.expect.optJSONArray("sequence") ?: return emptyList()
@@ -435,6 +489,7 @@ class SimMatrixTest {
     /** A reconnect banner row: the link state names the banner text, and queued sends stay queued. */
     private fun reconnectCheck(row: Row): List<String> {
         val spec = row.expect.optJSONObject("reconnect") ?: return emptyList()
+        if (spec.length() == 0) return listOf("${row.label} reconnect: the row names no banner or queue")
         val queued = spec.optInt("queued", 0)
         val want = spec.optString("banner")
         if (want.isEmpty()) return listOf("${row.label} reconnect: no banner text")
