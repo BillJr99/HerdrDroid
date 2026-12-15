@@ -1,0 +1,19 @@
+{
+  "agent": "opencode",
+  "kind": "idle",
+  "card": "none",
+  "blocked": false,
+  "draft_null": true,
+  "status": "idle",
+  "quota_pct": 50,
+  "context_pct": 26,
+  "actions": [
+    {
+      "do": "key",
+      "key": "Enter",
+      "keys": [
+        "enter"
+      ]
+    }
+  ]
+}

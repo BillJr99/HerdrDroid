@@ -20,10 +20,9 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.17 fix1 (agy review L2): the connection health banner itself, rendered. While the link
- * is reconnecting the banner says how many sends are queued and offers Retry now; once the
- * link is connected the banner is gone. The view model is the real one with only its link
- * and queued-count state set, as in the other VM-backed UI tests; no send logic runs here.
+ * 2.2.18: the connection health banner itself, rendered. Ordinary reconnect attempts have no
+ * banner; a failed try shows its error, queued count and Retry now action. The view model is the
+ * real one with only its link, error and queued-count state set; no send logic runs here.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w420dp-h1000dp")
@@ -44,20 +43,27 @@ class ConnHealthBanner2217UiTest {
         (field.get(v) as MutableState<Any?>).value = value
     }
 
-    private fun banner(link: Link, queued: Int) {
+    private fun banner(link: Link, queued: Int, reconnectError: String? = null) {
         val v = rule.runOnUiThread {
             AppViewModel(app).also {
                 it.holdReconnectForTest()
                 state(it, "link", link)
                 state(it, "queuedCount", queued)
+                state(it, "linkProblem", reconnectError)
             }
         }.also { vm = it }
         rule.setContent { ConnHealthBanner(v) }
     }
 
-    @Test fun reconnectingShowsTheQueuedCountAndRetryNow() {
+    @Test fun reconnectingWithoutAFailedTryShowsNoBanner() {
         banner(Link.RECONNECTING, queued = 2)
-        rule.onNodeWithText("Reconnecting... 2 sends queued").assertIsDisplayed()
+        rule.onNodeWithText("Reconnecting", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Retry now").assertDoesNotExist()
+    }
+
+    @Test fun failedReconnectShowsErrorQueuedCountAndRetryNow() {
+        banner(Link.RECONNECTING, queued = 2, reconnectError = "Connection refused")
+        rule.onNodeWithText("Reconnect failed: Connection refused · 2 sends queued").assertIsDisplayed()
         rule.onNodeWithText("Retry now").assertIsDisplayed()
     }
 
