@@ -35,6 +35,16 @@ class RecommendedPick2218Test {
         assertEquals("Yes, proceed (Recommended)", notificationRecommendedChoice(p)?.label)
     }
 
+    /** The shared picker: a model-authored question with no highlight earns nothing. */
+    @Test fun unhighlightedModelAuthoredPromptPicksNothingFromTheSharedPicker() {
+        val p = Prompt(
+            "Continue?",
+            listOf(Choice("Yes, proceed (Recommended)", "1", false), Choice("No", "2", false)),
+            claudeAsk = true,
+        )
+        assertNull(recommendedChoice(p))
+    }
+
     /** A model-authored Claude Ask with no highlight earns nothing. */
     @Test fun notificationRejectsAModelAuthoredPrompt() {
         val p = Prompt(
