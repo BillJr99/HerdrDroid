@@ -2153,8 +2153,10 @@ data class Prompt(
 
     /** Include the native navigation button in Chat only, not in notifications or answer history. */
     internal fun answerRows(): List<Choice> = claudeCheckboxAction?.let { action ->
-        val (checkboxes, rest) = choices.partition { isCheckbox(it.label) }
-        checkboxes + action + rest
+        val (beforeAction, afterAction) = choices.partition {
+            isCheckbox(it.label) || isClaudeTypeSomethingLabel(it.label)
+        }
+        beforeAction + action + afterAction
     } ?: choices
 }
 
@@ -6921,10 +6923,12 @@ private fun detectPlainPrompt(
     // the final checkbox focuses it; Enter activates only the focused button. The label in the
     // tab bar and the generic Enter hint do not identify that button.
     val checkboxCount = numbered.takeWhile { isCheckbox(it.label) }.size
+    val hasUncheckedWriteIn = numbered.getOrNull(checkboxCount)?.label?.let(::isClaudeTypeSomethingLabel) == true
+    val beforeActionCount = checkboxCount + if (hasUncheckedWriteIn) 1 else 0
     val actionButton = if (agent.equals("claude", true) && dialogAt >= 0 && checkboxCount >= 2 &&
-        numbered.take(checkboxCount).map { it.keys.toIntOrNull() } == (1..checkboxCount).toList() &&
-        numbered.drop(checkboxCount).let { it.isEmpty() || it.singleOrNull()?.label == "Chat about this" }) {
-        val end = run[checkboxCount - 1].first
+        numbered.take(beforeActionCount).map { it.keys.toIntOrNull() } == (1..beforeActionCount).toList() &&
+        numbered.drop(beforeActionCount).let { it.isEmpty() || it.singleOrNull()?.label == "Chat about this" }) {
+        val end = run[beforeActionCount - 1].first
         val footer = claudeAskFooterStart(lines)
         val validFooter = footer > end && CLAUDE_STANDALONE_CARD_HINT.matches(
             lines.drop(footer).dropLastWhile(String::isBlank).joinToString(" ") { clean(it) },
@@ -6938,7 +6942,7 @@ private fun detectPlainPrompt(
                 // intervening controls or second focus marker can authorize an action.
                 (end + 1 until footer).all { j -> j == i || isChrome(lines[j]) ||
                     j < i && lines[j].startsWith("     ") && !INPUT_ROW_UNDER.containsMatchIn(lines[j]) ||
-                    j > i && checkboxCount < run.size && j == run.last().first } &&
+                    j > i && beforeActionCount < run.size && j == run.last().first } &&
                     run.count { it.first in marked } + (if (button.groupValues[1].isNotEmpty()) 1 else 0) == 1
             }
         }
