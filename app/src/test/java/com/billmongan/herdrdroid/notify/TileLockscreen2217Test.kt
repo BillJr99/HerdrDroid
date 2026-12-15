@@ -146,6 +146,20 @@ class TileLockscreen2217Test {
         assertEquals("tok-1", Shadows.shadowOf(action.actionIntent).savedIntent.getStringExtra("origin"))
     }
 
+    @Test fun summaryIntentsAreDistinctImmutableAndSingleUse() {
+        add("p1", "List files?", "Yes, proceed", "No")
+        fun action(token: String) = Notify.waitingSummary(app, agg, locked = false, originFor = { token })!!.actions.single().actionIntent
+        val first = action("a")
+        val second = action("b")
+        val shadow = Shadows.shadowOf(first)
+        assertTrue(first.isImmutable)
+        assertTrue(shadow.flags and android.app.PendingIntent.FLAG_ONE_SHOT != 0)
+        assertTrue(shadow.requestCode != Shadows.shadowOf(second).requestCode)
+        assertEquals(ActionReceiver::class.java.name, shadow.savedIntent.component?.className)
+        assertFalse(shadow.savedIntent.hasExtra("keys"))
+        assertFalse(shadow.savedIntent.hasExtra("question"))
+    }
+
     @Test fun aHighRiskItemGetsNoApproveAction() {
         add("p1", "Delete the tree?", "Yes, proceed", "No")
         val n = Notify.waitingSummary(app, agg, locked = false, originFor = { "tok-1" })!!
