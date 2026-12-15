@@ -115,6 +115,59 @@ class PrefetchRobolectricTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout)
         self.assertEqual(bad.read_bytes(), self.jar_bytes, proc.stdout)
 
+    def test_a_warm_cache_does_not_hit_the_network(self) -> None:
+        # A cache with a valid jar, checksum, pom and pom checksum already on disk must not fetch
+        # anything: during a Maven Central outage the warm cache is the whole point.
+        version = "14-robolectric-10818077-i6"
+        d = self.repo / "org/robolectric/android-all-instrumented" / version
+        d.mkdir(parents=True, exist_ok=True)
+        jar = d / f"android-all-instrumented-{version}.jar"
+        jar.write_bytes(self.jar_bytes)
+        (d / f"android-all-instrumented-{version}.jar.sha512").write_text(
+            hashlib.sha512(self.jar_bytes).hexdigest(), encoding="utf-8"
+        )
+        (d / f"android-all-instrumented-{version}.pom").write_text("<project/>", encoding="utf-8")
+        (d / f"android-all-instrumented-{version}.pom.sha512").write_text(
+            hashlib.sha512(b"<project/>").hexdigest(), encoding="utf-8"
+        )
+        (self.repo / "maven-metadata.xml").write_text("<metadata/>", encoding="utf-8")
+
+        # A curl that counts calls and then fails: a warm cache must make none.
+        hits = self.dir / "curl-hits"
+        _exec(
+            self.bin / "curl",
+            "#!/usr/bin/env bash\necho \"$*\" >> " + str(hits) + "\nexit 7\n",
+        )
+
+        proc = self.run_script()
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(jar.read_bytes(), self.jar_bytes, proc.stdout)
+        calls = hits.read_text(encoding="utf-8").splitlines() if hits.is_file() else []
+        self.assertEqual([], calls, "warm cache must not fetch: " + "\n".join(calls))
+
+    def test_the_save_step_is_guarded(self) -> None:
+        # The save step must not run on a warm cache hit (the key is immutable) and must not run
+        # when the version step produced nothing.
+        import yaml
+
+        for name in ("build.yml", "lane-gate.yml"):
+            steps = yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))
+            save = next(
+                s
+                for job in steps["jobs"].values()
+                for s in job["steps"]
+                if s.get("name") == "Save Robolectric android-all jars"
+            )
+            restore = next(
+                s
+                for job in steps["jobs"].values()
+                for s in job["steps"]
+                if s.get("name") == "Restore Robolectric android-all jars"
+            )
+            self.assertEqual("robolectric-cache", restore.get("id"))
+            self.assertIn("cache-hit", save.get("if", ""))
+            self.assertIn("steps.robolectric.outputs.version", save.get("if", ""))
+
     def test_an_unknown_robolectric_version_fails(self) -> None:
         temp = self.dir / "unknown"
         (temp / "scripts").mkdir(parents=True)
