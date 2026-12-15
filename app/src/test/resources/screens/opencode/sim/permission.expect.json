@@ -1,0 +1,30 @@
+{
+  "agent": "opencode",
+  "kind": "approval",
+  "card": "card",
+  "blocked": true,
+  "question_contains": "Permission required",
+  "options": [
+    "Allow once",
+    "Always allow",
+    "Reject"
+  ],
+  "draft_null": true,
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "deny",
+      "keys": [
+        "esc"
+      ]
+    }
+  ],
+  "notif": {
+    "actions": [
+      "Allow once",
+      "Always allow",
+      "Reject"
+    ],
+    "lockscreen": "hidden-body"
+  }
+}

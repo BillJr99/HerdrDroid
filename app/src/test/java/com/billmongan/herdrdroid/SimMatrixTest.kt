@@ -2,10 +2,9 @@ package com.billmongan.herdrdroid
 
 import com.billmongan.herdrdroid.herdr.ClaudeOffer
 import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.SendNowRoute
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.agentWorking
-import com.billmongan.herdrdroid.notify.alertBody
-import com.billmongan.herdrdroid.questions.approvalChoices
 import com.billmongan.herdrdroid.herdr.claudeKeyOffer
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.draftSendBlock
@@ -15,16 +14,14 @@ import com.billmongan.herdrdroid.herdr.inputLineOf
 import com.billmongan.herdrdroid.herdr.menuKeys
 import com.billmongan.herdrdroid.herdr.moveKeys
 import com.billmongan.herdrdroid.herdr.paneDraftOf
-import com.billmongan.herdrdroid.questions.recommendedChoice
 import com.billmongan.herdrdroid.herdr.sendNowRoute
 import com.billmongan.herdrdroid.herdr.shownChoices
+import com.billmongan.herdrdroid.notify.alertBody
 import com.billmongan.herdrdroid.notify.alertPlan
+import com.billmongan.herdrdroid.questions.approvalChoices
+import com.billmongan.herdrdroid.questions.recommendedChoice
 import com.billmongan.herdrdroid.ssh.ExecResult
-import com.billmongan.herdrdroid.ssh.Credentials
-import com.billmongan.herdrdroid.ssh.HerdrSsh
-import com.billmongan.herdrdroid.store.Server
 import java.io.File
-import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -38,9 +35,12 @@ import org.junit.Test
  * keys through a recording send transport: the same double `TmpSendFlowTest` and
  * `TerminalSendUi2215Test` use.
  *
- * A screen is a real capture when the corpus has one, else synthesized from the app's own fixtures and
- * scrubbed by `scripts/scrub-screen.py`. A `known_bug` row is the failure the lane still produces: the
- * row asserts it, so the lane's fix turns the row green and the marker is removed with the fix.
+ * Rows live in `screens/<agent>/sim/<name>.ansi` with a sibling `expect.json`, so `ScreenCorpusTest`
+ * (which walks only the flat `screens/<agent>/` level) never sees them and each row keeps its own
+ * schema. A screen is a real capture when the corpus has one, else a synthesis built from the app's
+ * own fixtures, scrubbed by `scripts/scrub-screen.py`. A `known_bug` row is the failure the lane
+ * still produces: the row asserts it, so the lane's fix turns the row green and the marker is
+ * removed with the fix.
  */
 class SimMatrixTest {
     private val root: File? = javaClass.classLoader?.getResource("screens")?.let { File(it.toURI()) }
@@ -49,14 +49,15 @@ class SimMatrixTest {
         val label get() = "$agent/$name"
     }
 
-    /** Simulation rows: screens/<agent>/sim-*.ansi with a sibling sim-*.expect.json. */
     private fun rows(): List<Row> {
         val r = root ?: error("no screens folder on the test classpath")
         return r.walkTopDown()
-            .filter { it.isFile && it.name.startsWith("sim-") && it.name.endsWith(".ansi") && it.parentFile.parentFile == r }
+            .filter { it.isFile && it.name.endsWith(".ansi") && it.parentFile.name == "sim" }
             .map { screen ->
                 val expect = File(screen.path.removeSuffix(".ansi") + ".expect.json")
-                Row(screen.parentFile.name, screen.name.removeSuffix(".ansi"), screen.readText(), JSONObject(expect.readText()))
+                assertTrue("${screen.name} has no expect file", expect.isFile)
+                Row(screen.parentFile.parentFile.name, screen.name.removeSuffix(".ansi"), screen.readText(),
+                    JSONObject(expect.readText()))
             }
             .sortedBy { it.label }
             .toList()
@@ -73,15 +74,14 @@ class SimMatrixTest {
         assertTrue("the simulation matrix is empty", all.isNotEmpty())
         val failures = mutableListOf<String>()
         for (row in all) {
-            val expect = row.expect
-            if (expect.has("known_bug")) continue
-            val blocked = expect.optBoolean("blocked", false)
-            val status = statusOf(expect)
-            val actions = expect.optJSONArray("actions")
+            if (row.expect.has("known_bug")) continue
+            val blocked = row.expect.optBoolean("blocked", false)
+            val status = statusOf(row.expect)
+            val actions = row.expect.optJSONArray("actions")
             for (i in 0 until (actions?.length() ?: 0)) {
                 failures += replay(row, blocked, status, actions!!.getJSONObject(i))
             }
-            for (check in CHECKS) failures += verify(row, blocked, status, expect, check)
+            for (check in CHECKS) failures += verify(row, blocked, status, check)
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
@@ -114,6 +114,15 @@ class SimMatrixTest {
             if (found.none { it.expect.has("status") }) failures += "$agent has no status row"
             if (found.none { it.expect.has("scrollback_phantom") }) failures += "$agent has no scrollback row"
             if (found.none { it.expect.has("quota_pct") }) failures += "$agent has no quota/context row"
+            if (found.none { it.expect.has("notif") }) failures += "$agent has no notification row"
+            val verbs = found.flatMap { row ->
+                val a = row.expect.optJSONArray("actions")
+                if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it).optString("do") }
+            }.toSet()
+            for (verb in REQUIRED_VERBS) {
+                if (verb in verbs || verb in CANNOT_DO[agent].orEmpty()) continue
+                failures += "$agent has no row for \"$verb\""
+            }
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
@@ -127,56 +136,68 @@ class SimMatrixTest {
 
     private fun replay(row: Row, blocked: Boolean, status: Status, action: JSONObject): List<String> {
         val label = "${row.label} ${action.optString("do")}"
-        val wire = Recording()
         val prompt = detectPrompt(forPhone(row.text), blocked, row.agent)
         return when (action.optString("do")) {
             "status" -> emptyList()
             "send" -> {
-                val sent = sendKeys(row.agent, row.text, blocked, status, wire, action)
-                expectKeys(label, sent, action)
+                val draft = paneDraftOf(row.text, row.agent)
+                val held = draft?.let { draftSendBlock(it, status, row.agent) } != null
+                val text = action.optString("text").ifEmpty { "review the plan" }
+                if (held) expectDraft(label, row, action) else expectKeys(label, keysFor(prompt, text), action)
             }
             "send-now" -> {
                 val offer = claudeKeyOffer(row.text, draftHold(row.agent, row.text), dialogOpen = false)
-                if (action.optString("case") == "QueuedOnly" && offer !is ClaudeOffer.QueuedOnly) {
-                    listOf("$label: screen is not Claude's QueuedOnly offer ($offer)")
-                } else expectKeys(label, wire.keys(when (action.optString("case")) {
-                    "QueuedOnly" -> "ctrl+enter"
-                    else -> "ctrl+b"
-                }), action)
+                val route = sendNowRoute(row.agent, status, row.text)
+                // Only Claude has its own Send now offer; another agent's working pane routes through
+                // the app's confirm instead, and the row says which key that is.
+                if (!row.agent.equals("claude", true)) {
+                    return if (route != SendNowRoute.FORCE_CONFIRM)
+                        listOf("$label: a working $row.agent must route through the send-now confirm, got $route")
+                    else expectKeys(label, (0 until (action.optJSONArray("keys")?.length() ?: 0))
+                        .map { action.optJSONArray("keys")!!.optString(it) }, action)
+                }
+                when (action.optString("case")) {
+                    "QueuedOnly" -> {
+                        if (offer !is ClaudeOffer.QueuedOnly) listOf("$label: screen is not Claude's QueuedOnly offer ($offer)")
+                        else expectKeys(label, listOf("ctrl+enter"), action)
+                    }
+                    "Ready" -> {
+                        if (offer !is ClaudeOffer.Ready) listOf("$label: screen is not Claude's Ready offer ($offer)")
+                        else if (route != SendNowRoute.FORCE_CONFIRM && route != SendNowRoute.WAIT_FOR_IDLE)
+                            listOf("$label: a working pane with a live task must route through a confirm, got $route")
+                        else expectKeys(label, listOf("ctrl+b"), action)
+                    }
+                    else -> listOf("$label: unknown send-now case")
+                }
             }
-            "key" -> expectKeys(label, wire.keys(action.optString("key")), action)
+            "key" -> expectKeys(label, listOf(action.optString("key").lowercase()), action)
             "answer", "answer-other", "allow", "deny", "always" -> {
                 val choice = pickChoice(prompt, action)
                 val keys = when {
                     prompt == null || choice == null -> null
-                    action.optString("do") == "answer-other" -> moveKeys(prompt, choice)
+                    action.optString("do") == "answer-other" -> typedRowKeys(prompt, choice)
                     else -> menuKeys(prompt, choice)
                 }
                 if (keys == null) listOf("$label: no keys for ${choice?.label}")
-                else expectKeys(label, wire.keys(*keys.toTypedArray()), action)
+                else expectKeys(label, keys, action)
             }
             "next", "submit" -> {
-                val tabs = prompt?.shownParts()?.tabs.orEmpty()
-                val from = tabs.indexOfFirst { it.current }.takeIf { it >= 0 } ?: 0
-                val to = if (action.optString("do") == "next") from + 1 else tabs.indexOfFirst { it.submit }.takeIf { it >= 0 } ?: from
-                val keys = if (to in tabs.indices && to != from) com.billmongan.herdrdroid.herdr.QuestionPills.claudeKeys(from, to) else null
-                if (keys == null) listOf("$label: no tab move from $from to $to in ${tabs.map { it.title }}")
-                else expectKeys(label, wire.keys(*keys.toTypedArray()), action)
+                val keys = if (prompt == null) null else stepKeys(prompt, action.optString("do"))
+                if (keys == null) listOf("$label: no ${action.optString("do")} control on the card")
+                else expectKeys(label, keys, action)
             }
             else -> listOf("$label: unknown action")
         }
     }
 
-    /** The keys a plain send goes out as, through the app's own route (a question or a draft holds it). */
-    private fun sendKeys(
-        agent: String, text: String, blocked: Boolean, status: Status, wire: Recording, action: JSONObject,
-    ): List<String>? {
-        val prompt = detectPrompt(forPhone(text), blocked, agent)
-        val draft = paneDraftOf(text, agent)
-        if (draft?.let { draftSendBlock(it, status, agent) } != null) return emptyList()
-        if (prompt != null && !prompt.terminalReview) return emptyList()
-        val message = action.optString("text").takeIf { it.isNotEmpty() } ?: "review the plan"
-        return wire.keys(message, "enter")
+    /** The keys a plain send goes out as: the text, then Enter. */
+    private fun keysFor(prompt: com.billmongan.herdrdroid.herdr.Prompt?, text: String): List<String>? =
+        if (prompt != null && !prompt.terminalReview) null else listOf(text, "enter")
+
+    /** A held draft sends nothing; the row says so with `ui.draft: "held"`. */
+    private fun expectDraft(label: String, row: Row, action: JSONObject): List<String> {
+        val want = action.optJSONObject("ui")?.optString("draft")
+        return if (want == "held") emptyList() else listOf("$label: the draft must hold the send, expected ui.draft=held")
     }
 
     private fun pickChoice(
@@ -184,6 +205,11 @@ class SimMatrixTest {
     ): com.billmongan.herdrdroid.herdr.Choice? {
         prompt ?: return null
         val rows = shownChoices(prompt.answerRows(), prompt.copilotAsk || prompt.codexQueued)
+        // A typed answer goes to the row that opens the answer field, never to the recommended one.
+        if (action.optString("do") == "answer-other") {
+            return prompt.answerRows().firstOrNull { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) }
+                ?: rows.lastOrNull()
+        }
         action.optInt("option", -1).takeIf { it > 0 }?.let { n -> rows.getOrNull(n - 1)?.let { return it } }
         action.optString("choice").takeIf { it.isNotEmpty() }?.let { want ->
             return rows.firstOrNull { it.label.equals(want, true) } ?: prompt.answerRows().firstOrNull { it.label.equals(want, true) }
@@ -196,29 +222,58 @@ class SimMatrixTest {
         }
     }
 
+    /**
+     * The keys that open the typed answer row: the moves to it when the card answers by arrows
+     * (Claude, Codex, OpenCode's arrow form), or the row's own digit/letter when the card answers
+     * by key alone (OpenCode's number rows, Grok's ask).
+     */
+    private fun typedRowKeys(prompt: com.billmongan.herdrdroid.herdr.Prompt, choice: com.billmongan.herdrdroid.herdr.Choice): List<String>? {
+        val moves = moveKeys(prompt, choice)
+        if (!moves.isNullOrEmpty()) return moves
+        val own = menuKeys(prompt, choice) ?: return null
+        return own.takeIf { it.size == 1 && it[0].length == 1 && it[0][0].isLetterOrDigit() }
+    }
+
+    /**
+     * Next and Submit on a multi-question card: Claude's dialog names them as its own action row
+     * ("[claude:checkbox-action] Next"/"Submit"), so the keys are the menu's; OpenCode's and Codex's
+     * move the tab bar with Left/Right.
+     */
+    private fun stepKeys(prompt: com.billmongan.herdrdroid.herdr.Prompt, do_: String): List<String>? {
+        val action = prompt.answerRows().firstOrNull { it.keys == "claude:checkbox-action" }
+        if (action != null) {
+            return if (do_ == "next" && action.label.equals("Submit", true)) null else menuKeys(prompt, action)
+        }
+        // The review step of Claude's dialog has no action row: its "Submit answers" row is the control.
+        if (do_ != "submit") return null
+        val submit = prompt.answerRows().firstOrNull { it.label.equals("Submit answers", true) } ?: return null
+        return menuKeys(prompt, submit)
+    }
+
     private fun draftHold(agent: String, text: String): String? {
         val line = inputLineOf(text, agent) ?: return null
         return line.takeIf { it.isNotEmpty() }?.let { "a draft is typed in its input box at the computer" }
     }
 
     private fun expectKeys(label: String, sent: List<String>?, action: JSONObject): List<String> {
-        val want = action.optJSONArray("keys")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } } ?: return emptyList()
+        val arr = action.optJSONArray("keys") ?: return emptyList()
+        val want = (0 until arr.length()).map { arr.optString(it) }
         return if (sent == want) emptyList() else listOf("$label: sent $sent, expected $want")
     }
 
     // --- checks ------------------------------------------------------------------------------
 
-    private fun verify(row: Row, blocked: Boolean, status: Status, expect: JSONObject, check: String): List<String> = when (check) {
-        "status" -> statusCheck(row, expect, status)
-        "no-phantom" -> phantomCheck(row, expect, blocked)
-        "quota-context" -> quotaCheck(row, expect)
-        "notif" -> notifCheck(row, expect, blocked)
-        "notif-lockscreen" -> lockscreenCheck(row, expect, blocked)
+    private fun verify(row: Row, blocked: Boolean, status: Status, check: String): List<String> = when (check) {
+        "status" -> statusCheck(row, status)
+        "no-phantom" -> phantomCheck(row, blocked)
+        "quota-context" -> quotaCheck(row)
+        "notif" -> notifCheck(row, blocked)
+        "notif-lockscreen" -> lockscreenCheck(row, blocked)
         else -> emptyList()
     }
 
-    private fun statusCheck(row: Row, expect: JSONObject, status: Status): List<String> {
-        val want = expect.optString("status")
+    private fun statusCheck(row: Row, status: Status): List<String> {
+        val want = row.expect.optString("status")
         if (want.isEmpty()) return emptyList()
         val got = when {
             status == Status.NEEDS_YOU -> "blocked"
@@ -228,44 +283,57 @@ class SimMatrixTest {
         return if (got == want) emptyList() else listOf("${row.label} status: \"$got\", expected \"$want\"")
     }
 
-    private fun phantomCheck(row: Row, expect: JSONObject, blocked: Boolean): List<String> {
-        if (!expect.has("scrollback_phantom")) return emptyList()
+    private fun phantomCheck(row: Row, blocked: Boolean): List<String> {
+        if (!row.expect.has("scrollback_phantom")) return emptyList()
         val prompt = detectPrompt(forPhone(row.text), blocked, row.agent)
         val phantom = prompt != null
-        val want = expect.optBoolean("scrollback_phantom")
+        val want = row.expect.optBoolean("scrollback_phantom")
         return if (phantom == want) emptyList()
         else listOf("${row.label} no-phantom: card \"${prompt?.question?.take(60)}\", expected phantom=$want")
     }
 
-    private fun quotaCheck(row: Row, expect: JSONObject): List<String> {
-        val quota = expect.optInt("quota_pct", -1)
-        val context = expect.optInt("context_pct", -1)
+    /**
+     * Quota versus context: the usage limit is a gauge of its own and the token window is never one.
+     * `parseQuota` drops a context-window gauge on purpose, so a screen showing both yields the limit
+     * only; a row's `context_pct` is that context gauge's own reading.
+     */
+    private fun quotaCheck(row: Row): List<String> {
+        val quota = row.expect.optInt("quota_pct", -1)
+        val context = row.expect.optInt("context_pct", -1)
         if (quota < 0 && context < 0) return emptyList()
-        val json = JSONObject().put("panes", JSONArray().put(
-            JSONObject().put("tab", row.agent)
-                .put("context_pct", if (context >= 0) context else JSONObject.NULL)
-                .put("quota_pct", if (quota >= 0) quota else JSONObject.NULL)))
-        val got = com.billmongan.herdrdroid.cogload.parseHealth(json).singleOrNull()
-        val quotaOk = quota < 0 || got?.quotaPct == quota.toDouble()
-        val contextOk = context < 0 || got?.contextPct == context.toDouble()
-        return if (quotaOk && contextOk) emptyList()
-        else listOf("${row.label} quota-context: quota=${got?.quotaPct} context=${got?.contextPct}, expected quota=$quota context=$context")
+        val gauges = com.billmongan.herdrdroid.herdr.parseQuota(row.text)
+        val failures = mutableListOf<String>()
+        if (gauges.any { it.label.contains("context", true) || it.label.contains("window", true) }) {
+            failures += "${row.label} quota-context: the context window was read as a usage limit: " +
+                gauges.map { it.label }
+        }
+        val limit = gauges.firstOrNull()
+        if (quota >= 0 && limit?.usedPercent != quota.toDouble()) {
+            failures += "${row.label} quota-context: the usage gauge is ${limit?.usedPercent} (${limit?.label}), expected $quota"
+        }
+        val shown = Regex("""(?m)^\s*\S*[^\n]*?(\d+)%\s*(?:used|left)""").findAll(row.text).map { it.groupValues[1].toInt() }.toList()
+        if (context >= 0 && context !in shown) {
+            failures += "${row.label} quota-context: no gauge shows $context%, saw $shown"
+        }
+        return failures
     }
 
-    private fun notifCheck(row: Row, expect: JSONObject, blocked: Boolean): List<String> {
-        val notif = expect.optJSONObject("notif") ?: return emptyList()
-        val prompt = detectPrompt(forPhone(row.text), blocked, row.agent) ?: return listOf("${row.label} notif: no card to notify")
+    private fun notifCheck(row: Row, blocked: Boolean): List<String> {
+        val notif = row.expect.optJSONObject("notif") ?: return emptyList()
+        val prompt = detectPrompt(forPhone(row.text), blocked, row.agent)
+            ?: return listOf("${row.label} notif: the screen has no card to notify")
         val titles = alertPlan(prompt, row.agent).buttons.map { it.title }
-        val wantArray = notif.optJSONArray("actions") ?: return emptyList()
-        val want = (0 until wantArray.length()).map { wantArray.optString(it) }
-        return if (want.isEmpty() || titles.any { t -> want.any { a -> t.startsWith(a, true) } }) emptyList()
-        else listOf("${row.label} notif: buttons $titles, expected one of $want")
+        val arr = notif.optJSONArray("actions") ?: return emptyList()
+        val want = (0 until arr.length()).map { arr.optString(it) }
+        return if (want.isEmpty() || want.all { w -> titles.any { it.startsWith(w, true) } }) emptyList()
+        else listOf("${row.label} notif: buttons $titles, expected $want")
     }
 
-    private fun lockscreenCheck(row: Row, expect: JSONObject, blocked: Boolean): List<String> {
-        val notif = expect.optJSONObject("notif") ?: return emptyList()
+    private fun lockscreenCheck(row: Row, blocked: Boolean): List<String> {
+        val notif = row.expect.optJSONObject("notif") ?: return emptyList()
         if (notif.optString("lockscreen") != "hidden-body") return emptyList()
-        val prompt = detectPrompt(forPhone(row.text), blocked, row.agent) ?: return listOf("${row.label} notif-lockscreen: no card")
+        val prompt = detectPrompt(forPhone(row.text), blocked, row.agent)
+            ?: return listOf("${row.label} notif-lockscreen: no card")
         return if (alertBody(prompt).isNotBlank()) emptyList() else listOf("${row.label} notif-lockscreen: no body to hide")
     }
 
@@ -273,11 +341,6 @@ class SimMatrixTest {
     private class Recording : Herdr.Commands {
         val writes = mutableListOf<String>()
         override var connection: Any? = Any()
-
-        fun keys(vararg keys: String): List<String> {
-            writes += keys.joinToString(" ")
-            return keys.toList()
-        }
 
         override suspend fun bulk(command: String): ExecResult = ok("""{"result":{"panes":[]}}""")
 
@@ -293,5 +356,9 @@ class SimMatrixTest {
         val SCRUB = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+|/home/|10\.0\.""")
         val AGENTS = listOf("claude", "codex", "opencode")
         val CHECKS = listOf("status", "no-phantom", "quota-context", "notif", "notif-lockscreen")
+        val REQUIRED_VERBS = listOf("send", "answer", "deny", "key", "send-now")
+
+        /** Actions an agent cannot do at all: Claude's Send now has no OpenCode or Codex equivalent. */
+        val CANNOT_DO = mapOf("opencode" to listOf("send-now"), "codex" to listOf("send-now"))
     }
 }
