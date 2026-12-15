@@ -84,17 +84,19 @@ class PluginPolicyProposer(private val exec: PolicyExec) : PolicyProposer {
     }
 }
 
+private val NAMED_HOME = Regex("""(?<!\S)~[A-Za-z_][\w.-]*(?=/|\s|$)""")
 private val HOME_PATH = Regex("""(?:/home|/Users|/var/home)/[^/\s]+|/root""")
 // A Windows user directory (C:\Users\name), left intact by HOME_PATH above.
 private val WIN_USER_PATH = Regex("""(?i)\b[A-Za-z]:\\Users\\[^\\\s]+""")
-// A bare IPv4 address (a host with no user@ in front of it).
-private val BARE_IPV4 = Regex("""(?<![\w.])((?:\d{1,3}\.){3}\d{1,3})(?!\w)""")
+// Mask a bare IPv4 address together with its optional port.
+private val BARE_IPV4 = Regex("""(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?!\w)""")
 // user:pass@host: the whole "user:pass@" goes, so neither the username nor the password survives.
 private val USER_HOST = Regex("""[\w.-]+(:[^@\s]*)?@[\w.-]+""")
 
 /** Strip home-dir paths to `~`, mask user:pass@host and bare IPs, then redact secret-shaped values. */
 internal fun sanitizeForProposal(text: String): String {
-    val paths = HOME_PATH.replace(text, "~")
+    val homes = NAMED_HOME.replace(text, "~")
+    val paths = HOME_PATH.replace(homes, "~")
     val win = WIN_USER_PATH.replace(paths, "~")
     val masked = USER_HOST.replace(win, "<user>@<host>")
     val ips = BARE_IPV4.replace(masked, "<ip>")
