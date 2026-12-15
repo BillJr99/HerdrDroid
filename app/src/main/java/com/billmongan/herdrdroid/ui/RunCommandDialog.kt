@@ -38,7 +38,7 @@ internal fun RunCommandDialog(vm: AppViewModel, paneId: String, close: () -> Uni
     val masked = preview != command
     AlertDialog(
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-        onDismissRequest = close,
+        onDismissRequest = { if (!submitted) close() },
         title = { Text("Run a command") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {

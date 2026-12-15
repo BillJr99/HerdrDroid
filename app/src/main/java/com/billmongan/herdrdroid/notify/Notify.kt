@@ -703,6 +703,7 @@ object Notify {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val privateText = if (locked) LOCKED_TEXT else entries.joinToString("\n") { e ->
+            if (proposesCommand(e.prompt?.question.orEmpty())) return@joinToString COMMAND_NOTICE
             val pane = e.source.pane
             // Release audit M1 (2.2.17): masked before it is cut, like every other command view.
             val cmd = redactCommandText(e.prompt?.parts?.command?.trim() ?: e.prompt?.question ?: "").take(80)

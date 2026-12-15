@@ -477,14 +477,15 @@ def command_tab():
     def check_source():
         source = herdr("pane", "get", data["source"])["pane"]
         if (source["pane_id"] != data["source"] or source["workspace_id"] != ws
-                or source.get("foreground_cwd", source.get("cwd")) != cwd
+                or (source.get("foreground_cwd") or source.get("cwd")) != cwd
                 or source.get("terminal_id") != data.get("terminal")
-                or source.get("agent_status") not in ("idle", "done")):
+                or source["tab_id"] != data["tab"] or source.get("agent_status") != data["status"]
+                or data["status"] not in ("idle", "done")):
             raise Fail("refused", "source changed")
 
     check_source()
     tab, pane = create_tab(ws, cwd, "Command")
-    if pane == data["source"]:
+    if pane == data["source"] or tab == data["tab"]:
         raise Fail("refused", "no new pane")
     deadline = time.monotonic() + 5
     while not (fg := foreground(pane)):
@@ -494,7 +495,7 @@ def command_tab():
     fresh = herdr("pane", "get", pane)["pane"]
     if (not fg <= SHELLS or fresh.get("agent") or fresh.get("focused") or fresh["pane_id"] != pane
             or fresh["tab_id"] != tab or fresh["workspace_id"] != ws
-            or fresh.get("foreground_cwd", fresh.get("cwd")) != cwd):
+            or (fresh.get("foreground_cwd") or fresh.get("cwd")) != cwd):
         raise Fail("refused", "new terminal changed")
     check_source()
     # Only the destination shell interprets the script. A single terminal line preserves newlines and quotes.

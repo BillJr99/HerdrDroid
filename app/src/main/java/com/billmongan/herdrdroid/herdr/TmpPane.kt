@@ -727,6 +727,7 @@ internal suspend fun Herdr.runInCommandTab(
         exactViewportCheck(source.id, view, requireBottom = true, requireIdle = true)
     val launch = "$guard && HERDR_BIN_PATH=$herdr $PY -I -B -c " + shq(script.decodeToString()) + " command"
     val input = JSONObject().put("source", source.id).put("terminal", source.terminalId)
+        .put("tab", source.tabId).put("status", source.status.name.lowercase())
         .put("workspace", source.workspaceId).put("cwd", source.cwd).put("command", command)
         .toString().toByteArray()
     val permit = WritePermit(allowed)
