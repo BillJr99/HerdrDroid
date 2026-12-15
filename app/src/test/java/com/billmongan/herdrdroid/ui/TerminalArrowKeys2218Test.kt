@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.ui
 
 import android.app.Application
 import androidx.compose.runtime.MutableState
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -160,7 +161,7 @@ class TerminalArrowKeys2218Test {
         }
     }
 
-    @Test fun downArrowWithClaudeAskOnScreenReachesThePaneAsSendKeys() {
+    private fun askHarness(): Pair<Idle, AppViewModel> {
         val idle = Idle(app)
         idle.screen = "Do you want to proceed?\n❯ 1. Yes\n  2. No\nEsc to cancel · Tab to amend\n"
         val v = rule.runOnUiThread {
@@ -174,19 +175,41 @@ class TerminalArrowKeys2218Test {
             }
         }
         vm = v
-        rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
+        return idle to v
+    }
+
+    private fun openTerminalView() {
         rule.onNodeWithContentDescription("More").performClick()
         rule.onNodeWithText("Terminal view").performClick()
+    }
+
+    @Test fun askKeyBarShowsDownArrow() {
+        askHarness()
+        rule.setContent { AgentScreen(vm!!, "p1", readScreen = {}) }
+        openTerminalView()
+        rule.onNodeWithText("↓").assertExists()
+    }
+
+    @Test fun askTerminalFramePainted() {
+        val (_, v) = askHarness()
+        rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
+        openTerminalView()
+        val frame = rule.runOnIdle { v.terminalFrame("p1") }
+        assertTrue(frame != null)
+    }
+
+    @Test fun downArrowWithClaudeAskOnScreenReachesThePaneAsSendKeys() {
+        val (idle, v) = askHarness()
+        rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
+        openTerminalView()
         rule.runOnIdle { state(v, "link", Link.CONNECTED) }
         rule.onNodeWithText("↓").performClick()
         val deadline = System.currentTimeMillis() + 10_000
-        var firstError: String? = null
         fun keyWrites() = idle.writes.filter { it.contains("'pane' 'send-keys'") }
         while (System.currentTimeMillis() < deadline && keyWrites().isEmpty()) {
             rule.mainClock.advanceTimeBy(50); Thread.sleep(10)
-            if (firstError == null) firstError = runCatching { rule.runOnIdle { v.error } }.getOrNull()
         }
         val sent = runCatching { rule.runOnIdle { keyWrites().toList() } }.getOrElse { emptyList() }
-        assertTrue("down arrow with Ask on screen went out guarded: writes=${idle.writes} error=$firstError", sent.any { it.contains("'down'") })
+        assertTrue("down with Ask on screen: ${idle.writes}", sent.any { it.contains("'down'") })
     }
 }
