@@ -104,7 +104,7 @@ class TileLockscreen2217Test {
             ?: n.extras.getCharSequence(NotificationCompat.EXTRA_TEXT)).toString()
         assertFalse("the summary must not show the token: $text", text.contains(token))
         assertFalse("the summary must not show the password: $text", text.contains("hunter2"))
-        assertTrue("the summary still names the agent: $text", text.contains("claude"))
+        assertTrue("the summary still shows the masked command: $text", text.contains("Run: curl"))
     }
 
     @Test fun tappingTheSummaryOpensQuestions() {
