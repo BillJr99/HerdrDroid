@@ -8,6 +8,9 @@ import org.junit.Test
  * 2.2.18 (Bill, 2026-12-15): the server list shows the agent's highest *real* usage window, never a
  * session or context figure. Quota is per account; a per-pane context gauge or "Current session"
  * would make two panes of the same account disagree.
+ *
+ * The labels below are the real ones each agent draws (from [QuotaTest], [NewAgentsTest] and
+ * [MuseQuotaTest]), so a parser that yields a session or context row for one of them is caught.
  */
 class QuotaPercent2218Test {
     private fun reading(vararg items: Pair<String, Double>) =
@@ -25,14 +28,11 @@ class QuotaPercent2218Test {
         assertEquals(planPercent(r), planPercent(reading("Current week (all models)" to 70.0)))
     }
 
-    @Test fun codexPrefersTheHighestOfItsWindowsAndSkipsTheContextRow() {
-        val r = reading(
-            "Weekly limit" to 31.0,
-            "5-hour limit" to 95.0,
-            "Context window" to 92.0,
-        )
-        assertEquals(95, planPercent(r))
-        assertEquals(95, planPercent(reading("5-hour limit" to 95.0)))
+    @Test fun codexShowsTheWeeklyLimitNotTheContextWindow() {
+        // Codex's /status rows, with its context gauge, which is not a limit.
+        val r = reading("Weekly limit" to 31.0, "Context window" to 95.0)
+        assertEquals(31, planPercent(r))
+        assertEquals(31, planPercent(reading("Weekly limit" to 31.0)))
     }
 
     @Test fun antigravityShowsTheHighestGroupWindow() {
@@ -50,15 +50,35 @@ class QuotaPercent2218Test {
         assertEquals(31, planPercent(r))
     }
 
-    @Test fun singleWindowAgentsAreUnchanged() {
-        for ((label, percent) in listOf("Plan" to 12.0, "Weekly limit" to 44.0, "Credits" to 7.0)) {
-            assertEquals(percent.toInt(), planPercent(reading(label to percent)))
-        }
+    @Test fun grokShowsItsWeeklyLimit() {
+        // Grok's /usage dialog holds one window, the weekly limit; the credits balance it prints
+        // beside it is a dollar figure with no percent, so it never becomes a quota item.
+        assertEquals(44, planPercent(reading("Weekly limit (SuperGrok)" to 44.0)))
+    }
+
+    @Test fun kiroShowsItsCreditsAndNeverTheSessionSpend() {
+        // Kiro's panel: "This session" is the spend so far, "Credits" is the plan.
+        val r = reading("This session" to 90.0, "Credits (0.06 of 50 covered in plan)" to 0.1)
+        assertEquals(0, planPercent(r))
+        assertEquals(0, planPercent(reading("Credits (0.06 of 50 covered in plan)" to 0.1)))
+    }
+
+    @Test fun vibeShowsItsFooterUsageAndNeverTheContextGauge() {
+        // Vibe's footer holds two gauges: the plan's usage, then the pane's context, whose label is
+        // a token gauge ("9.26k/202k"), never a percent. Only the usage row is quota.
+        val r = reading("Vibe usage" to 7.0, "ctx 9.26k/202k" to 9.26)
+        assertEquals(7, planPercent(r))
+        assertEquals(7, planPercent(reading("Vibe usage" to 7.0)))
+    }
+
+    @Test fun copilotShowsItsPlanRow() {
+        assertEquals(0, planPercent(reading("Plan" to 0.0)))
     }
 
     @Test fun aContextOnlyReadingShowsNothingRatherThanTheContextPercent() {
         // No real window at all: the reading is not shown rather than inventing a percent.
         assertNull(planPercent(reading("Context window" to 92.0)))
+        assertNull(planPercent(reading("Current context" to 25.0)))
         assertNull(planPercent(null))
         assertNull(planPercent(QuotaReading(at = 0L, items = emptyList())))
     }
