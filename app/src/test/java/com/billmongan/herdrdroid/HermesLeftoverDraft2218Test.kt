@@ -97,6 +97,16 @@ class HermesLeftoverDraft2218Test {
         assertTrue(sent.any { it.startsWith("prompt:") })
     }
 
+    @Test fun hermesIdleWatchPressesEnterOnce() = hermesFixture(emptyBox()) {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        afterSend = leftoverWith(sentText)
+        vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
+        drainWithTime { sent.any { it == "enter" } }
+        assertEquals(1, sent.count { it == "enter" })
+    }
+
     @Test fun hermesBusyWatchEnds() = hermesFixture(emptyBox()) {
         acceptAgentPrompt = true
         status(Status.IDLE)
