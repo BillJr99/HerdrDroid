@@ -21,7 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** 2.2.15: the "!" command card as drawn: the whole command, Run in chat or Copy, Dismiss, and its Questions view entry. */
+/** 2.2.15: the "!" command card as drawn: the whole command, Approve or Copy, Dismiss, and its Questions view entry. */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w360dp-h800dp")
 class BangCard2215UiTest {
@@ -33,7 +33,7 @@ class BangCard2215UiTest {
     private fun card(text: String, agent: String = "claude", name: String = "Claude") =
         BangCard("s", Pane("p1", "tab", "w1", agent, Status.IDLE, "", "."), BangCommands.find(text).single(), 1)
 
-    @Test fun aRunnableCardShowsTheWholeCommandAndRunsOncePerTap() {
+    @Test fun aRunnableCardShowsTheWholeCommandAndApprovesOncePerTap() {
         val c = card("Run `! $long` yourself.")
         var runs = 0
         var dismissed = 0
@@ -41,7 +41,7 @@ class BangCard2215UiTest {
         rule.onNodeWithTag("bang-title").assertTextEquals("Claude asks you to run a command")
         // Never cut: the text node holds every character (it scrolls sideways on screen).
         rule.onNodeWithTag("bang-command").assertTextEquals("! $long")
-        rule.onNodeWithText("Run in chat (recommended)").assertIsDisplayed()
+        rule.onNodeWithText("Approve").assertIsDisplayed()
         rule.onNodeWithTag("bang-run").performClick()
         assertEquals(1, runs)
         rule.onNodeWithTag("bang-dismiss").performClick()

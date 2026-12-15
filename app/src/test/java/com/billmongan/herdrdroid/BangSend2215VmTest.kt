@@ -28,7 +28,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.15: Run in chat on a "!" command card types "! <command>" with Enter into that agent's pane only, through the
+ * 2.2.15: Approve on a "!" command card types "! <command>" with Enter into that agent's pane only, through the
  * guarded write, and only when a fresh read shows the agent idle with its input box empty and no question open; a
  * draft or a busy agent keeps the card and says why; Dismiss and copy-only cards type nothing.
  */
@@ -49,7 +49,7 @@ class BangSend2215VmTest {
         }
     }
 
-    @Test fun runInChatTypesTheExactCommandWithEnterIntoOnlyThatPane() = fixture("claude", claudeScreen()) {
+    @Test fun approveTypesTheExactCommandWithEnterIntoOnlyThatPane() = fixture("claude", claudeScreen()) {
         val card = card(example)
         assertTrue(card.runnable)
         assertEquals(listOf(card), vm.bangCardsShown())
@@ -67,6 +67,23 @@ class BangSend2215VmTest {
         assertTrue(vm.bangCards.cards.isEmpty())
         // A second tap on the old card types nothing more.
         assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
+        assertEquals(1, writes().size)
+    }
+
+    @Test fun approveSendsExactTextOnceAndNeverIntoAnotherPane() = fixture("claude", claudeScreen()) {
+        val command = "docker run --rm -it alpine sh -c 'echo hi'"
+        val card = card("Run this yourself:\n\n```\n! $command\n```")
+        assertEquals(AppViewModel.LoginResult.SENT, run(card))
+        val sent = writes()
+        assertEquals(1, sent.size)
+        assertTrue(sent.single(), sent.single().contains("'pane' 'run' 'p1' '! $command'"))
+        // A second tap on the settled card types nothing more.
+        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
+        assertEquals(1, writes().size)
+        // A different agent in the pane never receives the command.
+        val other = card("Run this yourself:\n\n```\n! echo nope\n```")
+        paneAgent = "vibe"
+        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(other))
         assertEquals(1, writes().size)
     }
 
