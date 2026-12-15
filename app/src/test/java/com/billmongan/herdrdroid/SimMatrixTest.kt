@@ -91,12 +91,14 @@ class SimMatrixTest {
     private fun statusOf(expect: JSONObject): Status = when (expect.optString("status")) {
         "idle" -> Status.IDLE
         "working" -> Status.WORKING
-        "blocked", "" -> Status.NEEDS_YOU
-        else -> error("unknown status \"${expect.optString("status")}\"; use idle, working or blocked")
+        else -> Status.NEEDS_YOU // "blocked", "" and anything statusProblem already reported
     }
 
-    /** Stub for the red commit: a row with an unknown status word must come back as a per-row failure. */
-    private fun statusProblem(row: Row): String? = null
+    /** An unknown status word is a failure of that row only, naming the row and the word, so the rest of the matrix still runs. */
+    private fun statusProblem(row: Row): String? = when (val word = row.expect.optString("status")) {
+        "idle", "working", "blocked", "" -> null
+        else -> "${row.label}: unknown status \"$word\"; use idle, working or blocked"
+    }
 
     private fun sampleRow(rel: String, expect: JSONObject): Row {
         val r = root ?: error("no screens folder on the test classpath")
@@ -134,6 +136,7 @@ class SimMatrixTest {
                 if (row.expect.optString("known_bug").isEmpty()) failures += "${row.label}: known_bug needs the lane or reason as its value"
                 continue
             }
+            statusProblem(row)?.let { failures += it; continue }
             val blocked = row.expect.optBoolean("blocked", false)
             val status = statusOf(row.expect)
             val actions = row.expect.optJSONArray("actions")
@@ -152,6 +155,7 @@ class SimMatrixTest {
         for (row in rows()) {
             if (!row.expect.has("known_bug")) continue
             val lane = row.expect.optString("known_bug")
+            statusProblem(row)?.let { failures += it; continue }
             val blocked = row.expect.optBoolean("blocked", false)
             val status = statusOf(row.expect)
             val actions = row.expect.optJSONArray("actions")
@@ -461,12 +465,14 @@ class SimMatrixTest {
 
     private fun notifCheck(row: Row, blocked: Boolean): List<String> {
         val notif = row.expect.optJSONObject("notif") ?: return emptyList()
-        if (notif.optBoolean("no_card_ok", false)) return emptyList()
         val prompt = detectPrompt(forPhone(row.text), blocked, row.agent)
-            ?: return listOf("${row.label} notif: the screen has no card to notify")
+        if (notif.optBoolean("no_card_ok", false)) {
+            return if (prompt == null) emptyList() else listOf("${row.label} notif: no_card_ok is set but the screen has a card; name its buttons instead")
+        }
+        if (prompt == null) return listOf("${row.label} notif: the screen has no card to notify")
         val titles = alertPlan(prompt, row.agent).buttons.map { it.title }
         val arr = notif.optJSONArray("actions")
-        if (arr == null || arr.length() == 0) return listOf("${row.label} notif: no actions named (set no_card_ok for a row with no card)")
+        if (arr == null || arr.length() == 0) return listOf("${row.label} notif: no actions named (no_card_ok is only for a screen with no card)")
         val want = (0 until arr.length()).map { arr.optString(it) }
         return if (want.all { w -> titles.any { it.startsWith(w, true) } }) emptyList()
         else listOf("${row.label} notif: buttons $titles, expected $want")
@@ -557,7 +563,13 @@ class SimMatrixTest {
 
     private companion object {
         val SCRUB = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+|/home/|10\.0\.|192\.168\.|\b[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){5,7}\b|\b(?:[0-9a-f]{1,4}:){1,6}:[0-9a-f]{1,4}\b""", RegexOption.IGNORE_CASE)
-        /** Agents whose screens have no usage gauge, with no quota row required (agent to reason); none yet. */
+        /**
+         * Agents whose screens have no usage gauge, with no quota row required (agent to reason). Empty on
+         * purpose: every agent with rows today (claude, codex, agy, grok, copilot, opencode) has a quota_pct
+         * row from a screen that shows a gauge, and the agents still pending (pi, omp, freehand, junie, kiro,
+         * vibe, muse, hermes) have no rows to judge, so none can be listed from fixtures. The slice that
+         * lands one adds it here with the reason only if its screens truly show no gauge.
+         */
         val NO_USAGE_GAUGE = emptySet<String>()
         /**
          * Every agent kind the app knows, the integration requirement (codex, 2026-12-15): the
