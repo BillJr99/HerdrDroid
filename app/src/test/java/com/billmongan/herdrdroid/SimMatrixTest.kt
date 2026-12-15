@@ -23,6 +23,7 @@ import com.billmongan.herdrdroid.herdr.sendNowRoute
 import com.billmongan.herdrdroid.ui.connHealth
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -43,6 +44,8 @@ import java.io.File
  */
 @RunWith(AndroidJUnit4::class)
 class SimMatrixTest {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+
     /** This slice's agents. s3: pi, omp, freehand. */
     private val scoped = listOf("pi", "omp", "freehand")
 
