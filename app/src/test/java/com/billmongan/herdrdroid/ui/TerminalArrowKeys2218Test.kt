@@ -59,6 +59,7 @@ class TerminalArrowKeys2218Test {
     /** An idle Claude pane with an empty composer; every write is recorded. */
     internal class Idle(private val app: Application) : Herdr.Commands {
         override val connection: Any? = Any()
+        var screen = "──\n❯ \n──"
         val writes = java.util.Collections.synchronizedList(mutableListOf<String>())
         private val pane = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"claude","agent_status":"idle","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
         override suspend fun bulk(command: String) = ExecResult(0, """{"result":{"panes":[$pane]}}
@@ -70,7 +71,7 @@ class TerminalArrowKeys2218Test {
                 bulk(command)
             }
             command.endsWith("'pane' 'get' 'p1'") -> ExecResult(0, """{"result":{"pane":$pane}}""", "")
-            command.contains("'pane' 'read'") -> ExecResult(0, "──\n❯ \n──", "")
+            command.contains("'pane' 'read'") -> ExecResult(0, screen, "")
             command.contains("'agent' 'prompt'") || command.contains("'pane' 'send-text'") ||
                 command.contains("'pane' 'send-keys'") || command.contains("'pane' 'run'") -> {
                 writes += command
@@ -157,5 +158,33 @@ class TerminalArrowKeys2218Test {
         listOf("'up'", "'down'", "'left'", "'right'").forEachIndexed { i, key ->
             assertTrue("$key in ${sent.getOrNull(i)}", (sent.getOrNull(i) ?: "").contains(key))
         }
+    }
+
+    @Test fun downArrowWithClaudeAskOnScreenReachesThePaneAsSendKeys() {
+        val idle = Idle(app)
+        idle.screen = "Do you want to proceed?\n❯ 1. Yes\n  2. No\nEsc to cancel · Tab to amend\n"
+        val v = rule.runOnUiThread {
+            AppViewModel(app).also { v ->
+                field(v, "herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, idle))
+                state(v, "current", server)
+                state(v, "link", Link.CONNECTED)
+                v.holdReconnectForTest()
+                state(v, "panes", listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", terminalId = "t1")))
+                v.openPane("p1")
+            }
+        }
+        vm = v
+        rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithText("Terminal view").performClick()
+        rule.runOnIdle { state(v, "link", Link.CONNECTED) }
+        rule.onNodeWithText("↓").performClick()
+        val deadline = System.currentTimeMillis() + 10_000
+        fun keyWrites() = idle.writes.filter { it.contains("'pane' 'send-keys'") }
+        while (System.currentTimeMillis() < deadline && keyWrites().isEmpty()) {
+            rule.mainClock.advanceTimeBy(50); Thread.sleep(10)
+        }
+        val sent = runCatching { rule.runOnIdle { keyWrites().toList() } }.getOrElse { emptyList() }
+        assertTrue("down arrow with Ask on screen went out guarded: ${idle.writes}", sent.any { it.contains("'down'") })
     }
 }
