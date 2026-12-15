@@ -8,12 +8,18 @@ import com.billmongan.herdrdroid.herdr.menuKeys
 internal data class ApprovalChoices(val allow: Choice?, val deny: Choice?)
 
 /**
- * The choice whose label contains "(Recommended)" (case-insensitive). Null when none is marked or
- * more than one is.
+ * The choice whose label contains "(Recommended)" (case-insensitive), when the row the agent's own
+ * UI highlights is that choice. Null when none is marked, more than one is, or the marked row is not
+ * the highlighted one. A prompt with no highlight (the app's own cards, or a frame read without its
+ * colour) keeps the marker.
+ *
+ * hd2218 L5: the marker is model-authored text, so it cannot by itself earn the Recommended one-tap
+ * button; the highlight the agent's UI draws is the trusted signal.
  */
 internal fun recommendedChoice(prompt: Prompt): Choice? {
     val hits = prompt.choices.filter { it.label.contains("(Recommended)", ignoreCase = true) }
-    return if (hits.size == 1) hits.single() else null
+    val hit = if (hits.size == 1) hits.single() else return null
+    return hit.takeIf { prompt.selected == null || prompt.selected == hit.keys }
 }
 
 /**
