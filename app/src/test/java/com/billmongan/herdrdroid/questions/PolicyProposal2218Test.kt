@@ -23,7 +23,7 @@ class PolicyProposal2218Test {
     }
 
     @Test fun windows_user_path_is_masked() {
-        val out = sanitizeForProposal(r"open C:\Users\me\notes.txt")
+        val out = sanitizeForProposal("open C:\\Users\\me\\notes.txt")
         assertFalse("the Windows user path must not survive: $out", out.contains("C:\\Users\\me"))
         assertFalse(out.contains("me\\notes.txt"))
     }
