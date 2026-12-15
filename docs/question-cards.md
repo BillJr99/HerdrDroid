@@ -92,8 +92,8 @@ In Chat and Questions, HerdrDroid automatically expands a verified Grok approval
 
 ## Waiting notifications
 
-The public notification shows only the waiting count. While the vault is locked, the private notification hides the question text and offers no actions. Tap the notification body to open Questions.
+The **Waiting** Quick Settings tile shows **N waiting**. Tap it to open Questions. The public lock-screen notification shows only the waiting count. While the vault is locked, the private notification hides the question text and offers no actions. Tap the notification body to open Questions.
 
 On Android 12 or later, expand the private notification. **Approve** answers one eligible low-risk question. When several questions appear, match the number on the button to the numbered line. If you cannot see the whole request, open Questions to review it. High-risk requests, standing permissions and questions without a verified destination have no approval button. Older Android versions open Questions for review.
 
-Android requires an unlocked device to send an approval. Each button works once. HerdrDroid checks the original server, live connection, pane session, question and choices again before sending. A changed question, missing pane or reconnect stops the answer. Open Questions to review what is waiting now.
+Android requires an unlocked device to send an approval. Each button works once. HerdrDroid checks the original server, live connection and pane session, then reads the pane again. It sends the answer only if the question and choices still match and the request still qualifies as low risk. A changed question, missing pane or reconnect stops the answer. Open Questions to review what is waiting now.
