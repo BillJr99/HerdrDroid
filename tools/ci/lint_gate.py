@@ -25,6 +25,12 @@ def read_baseline():
     return int(match.group(0))
 
 
+def read_baseline_ids():
+    """The ids the baseline file already names, so they are not reported as new."""
+    text = BASELINE.read_text(encoding="utf-8")
+    return set(re.findall(r"\[([\w-]+)\]", text))
+
+
 def parse_report(path):
     text = Path(path).read_text(encoding="utf-8", errors="replace")
     count = None
@@ -38,13 +44,16 @@ def parse_report(path):
 
 
 def error_ids(text):
+    # Android's lint-results-debug.txt writes "<file>:<line>: Error: <message> [<id>]", so the id
+    # is at the end of a file-qualified line rather than at its start.
     ids = []
     for line in text.splitlines():
         stripped = line.strip()
-        if stripped.startswith("Error:"):
-            match = re.search(r"\[([\w-]+)\]", stripped)
-            if match:
-                ids.append(match.group(1))
+        if "Error:" not in stripped:
+            continue
+        match = re.search(r"\[([\w-]+)\]\s*$", stripped)
+        if match:
+            ids.append(match.group(1))
     return ids
 
 
@@ -54,14 +63,20 @@ def main(argv):
         return 2
 
     baseline = read_baseline()
-    count, text = parse_report(argv[1])
+    try:
+        count, text = parse_report(argv[1])
+    except OSError:
+        # A run that produced no report at all is a failure, not a silent pass.
+        print("::error::no lint report at " + argv[1])
+        return 1
     if count is None:
         print("::error::no lint error count line in the report")
         return 1
 
     print(f"lint errors: {count} (baseline {baseline})")
     if count > baseline:
-        new_ids = error_ids(text)
+        known = read_baseline_ids()
+        new_ids = [i for i in error_ids(text) if i not in known]
         if new_ids:
             print("new error ids: " + " ".join(new_ids))
         return 1

@@ -35,7 +35,7 @@ def run_gate(report_text):
 class LintGateTests(unittest.TestCase):
     def baseline(self):
         with open(BASELINE, encoding="utf-8") as handle:
-            return int(handle.read().strip())
+            return int(handle.readline().strip())
 
     def test_baseline_file_is_29(self):
         self.assertEqual(self.baseline(), 29)
@@ -57,12 +57,14 @@ class LintGateTests(unittest.TestCase):
     def test_above_baseline_lists_new_error_ids(self):
         report = (
             "Lint found 31 errors, 3 warnings\n"
-            "Error: [UnusedResources]\n"
-            "Error: [HardcodedText]\n"
+            "app/src/main/.../x.kt:1: Error: unused [UnusedResources]\n"
+            "app/src/main/.../y.kt:2: Error: deprecated [StartActivityAndCollapseDeprecated]\n"
         )
         result = run_gate(report)
         self.assertEqual(result.returncode, 1)
-        self.assertIn("new error ids: UnusedResources HardcodedText", result.stdout)
+        self.assertIn(
+            "new error ids: UnusedResources StartActivityAndCollapseDeprecated", result.stdout
+        )
 
     def test_missing_error_count_line_fails(self):
         result = run_gate("no lint report here\n")
@@ -106,22 +108,24 @@ class LintGateTests(unittest.TestCase):
         )
         result = run_gate(report)
         self.assertEqual(result.returncode, 1)
+        # MissingPermission is one of the 29, so only the deprecation is new here.
         self.assertIn(
-            "new error ids: MissingPermission StartActivityAndCollapseDeprecated", result.stdout
+            "new error ids: StartActivityAndCollapseDeprecated", result.stdout
         )
 
     def test_new_error_ids_exclude_the_ones_already_in_the_baseline(self):
         # The brief asks for the *new* ids, so a count over baseline must list only the ids the
-        # checked-in baseline file does not already name.
+        # checked-in baseline file does not already name. AutoboxingStateCreation is in the
+        # baseline; StartActivityAndCollapseDeprecated is not.
         report = (
             "Lint found 31 errors, 3 warnings\n"
-            "app/src/main/.../Notify.kt:395: Error: Call requires permission [MissingPermission]\n"
+            "app/src/main/.../x.kt:1: Error: autoboxing [AutoboxingStateCreation]\n"
             "app/src/main/.../WaitingTile.kt:41: Error: deprecated [StartActivityAndCollapseDeprecated]\n"
         )
         result = run_gate(report)
         self.assertEqual(result.returncode, 1)
-        self.assertIn("StartActivityAndCollapseDeprecated", result.stdout)
-        self.assertNotIn("new error ids: MissingPermission", result.stdout)
+        self.assertIn("new error ids: StartActivityAndCollapseDeprecated", result.stdout)
+        self.assertNotIn("AutoboxingStateCreation", result.stdout)
 
     def test_missing_report_file_reports_cleanly(self):
         result = subprocess.run(
