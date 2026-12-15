@@ -434,7 +434,8 @@ object Notify {
             runCatching { post(ctx, id(serverId, paneId), n) }
             return
         }
-        val card = prompt?.takeIf { it.question == question } ?: com.billmongan.herdrdroid.herdr.Prompt(question, choices)
+        val card = prompt?.takeIf { it.question == question }
+            ?: com.billmongan.herdrdroid.herdr.Prompt(question, choices, appOwned = true)
         val plan = alertPlan(card, agent, terminalReview, reply)
         // The options with no button of their own (2.1.2): named here, chosen on the question card the alert opens.
         // 2.2.2: the text as the card reads it (no markers, gutters or hints; wrapped lines joined).
