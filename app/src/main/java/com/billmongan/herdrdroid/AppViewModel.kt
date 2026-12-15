@@ -5959,12 +5959,12 @@ class AppViewModel internal constructor(
         val pane = quietly { if (it === h) it.cardPane(shown.id, connection) else null } ?: return null
         if (!pane.sameCardOccupant(shown)) return null
         if (pane.status != Status.IDLE && pane.status != Status.DONE) return null
-        val screen = quietly { if (it === h) it.readStyledViewport(shown.id, connection, timeoutSeconds = 3) } ?: return null
+        val screen = quietly { if (it === h) it.readStyledViewport(shown.id, connection, timeoutSeconds = 3) else null } ?: return null
         if (pane.agent == "hermes" && com.billmongan.herdrdroid.herdr.hermesScreenWorking(screen)) return null
         val box = paneDraftOf(screen, pane.agent)?.text?.takeIf { LostEnter.leftoverOf(sent, it) } ?: return null
         draftActions = draftActions + (lane to "clear")
         return try {
-            com.billmongan.herdrdroid.herdr.PaneDraftAction.clear(server, shown, box, allowed, lostEnterPort(server, shown, h, connection, allowed))
+            paneDraftAction.clear(server, shown, box, allowed, lostEnterPort(server, shown, h, connection, allowed))
         } finally {
             draftActions = draftActions - lane
             draftReadFor = null
