@@ -1,0 +1,190 @@
+"""Tests for tools/ci/emulator_boot.sh using a fake adb on PATH."""
+
+from __future__ import annotations
+
+import os
+import stat
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = REPO_ROOT / "tools" / "ci" / "emulator_boot.sh"
+BUILD_YML = REPO_ROOT / ".github" / "workflows" / "build.yml"
+
+
+def _write_executable(path: Path, body: str) -> None:
+    path.write_text(body, encoding="utf-8")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+
+class EmulatorBootTest(unittest.TestCase):
+    def _run_with_fake_adb(
+        self,
+        adb_script: str,
+        test_cmd: list[str],
+        *,
+        extra_env: dict[str, str] | None = None,
+    ) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        tmp_path = Path(tmp.name)
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        adb_log = tmp_path / "adb.log"
+        restart_log = tmp_path / "restart.log"
+        _write_executable(bin_dir / "adb", adb_script)
+
+        env = os.environ.copy()
+        env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+        env["FAKE_ADB_LOG"] = str(adb_log)
+        env["FAKE_ADB_STATE_DIR"] = str(tmp_path)
+        env["EMULATOR_BOOT_TIMEOUT"] = "1"
+        env["EMULATOR_POLL_INTERVAL"] = "0"
+        env["EMULATOR_RESTART_CMD"] = f"echo restarted >> '{restart_log}'"
+        if extra_env:
+            env.update(extra_env)
+
+        proc = subprocess.run(
+            ["bash", str(SCRIPT), *test_cmd],
+            cwd=str(REPO_ROOT),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        return proc, adb_log, restart_log
+
+    def test_adb_unreachable_once_then_fine_retries_once_and_exits_zero(self) -> None:
+        adb_script = """#!/usr/bin/env bash
+echo "$*" >> "$FAKE_ADB_LOG"
+killed="$FAKE_ADB_STATE_DIR/killed"
+case "$1" in
+  kill-server)
+    touch "$killed"
+    exit 0
+    ;;
+  start-server)
+    if [ ! -f "$killed" ]; then
+      echo "Unable to connect to adb daemon on port: 5037" >&2
+      exit 1
+    fi
+    exit 0
+    ;;
+  get-state)
+    if [ ! -f "$killed" ]; then
+      echo "Unable to connect to adb daemon on port: 5037" >&2
+      exit 1
+    fi
+    echo "device"
+    exit 0
+    ;;
+  shell)
+    echo "1"
+    exit 0
+    ;;
+esac
+exit 0
+"""
+        tmp_marker = tempfile.NamedTemporaryFile(delete=False)
+        tmp_marker.close()
+        self.addCleanup(lambda: Path(tmp_marker.name).unlink(missing_ok=True))
+
+        proc, adb_log, restart_log = self._run_with_fake_adb(
+            adb_script,
+            ["bash", "-c", f"echo ran >> '{tmp_marker.name}'; exit 0"],
+        )
+        self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}\nstdout={proc.stdout}")
+        adb_calls = adb_log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(adb_calls.count("kill-server"), 1)
+        self.assertEqual(restart_log.read_text(encoding="utf-8").splitlines(), ["restarted"])
+        self.assertEqual(Path(tmp_marker.name).read_text(encoding="utf-8").splitlines(), ["ran"])
+
+    def test_adb_always_unreachable_retries_once_then_exits_nonzero(self) -> None:
+        adb_script = """#!/usr/bin/env bash
+echo "$*" >> "$FAKE_ADB_LOG"
+if [ "$1" = "kill-server" ]; then
+  exit 0
+fi
+echo "Unable to connect to adb daemon on port: 5037" >&2
+exit 1
+"""
+        tmp_marker = tempfile.NamedTemporaryFile(delete=False)
+        tmp_marker.close()
+        self.addCleanup(lambda: Path(tmp_marker.name).unlink(missing_ok=True))
+
+        proc, adb_log, restart_log = self._run_with_fake_adb(
+            adb_script,
+            ["bash", "-c", f"echo ran >> '{tmp_marker.name}'; exit 0"],
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        adb_calls = adb_log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(adb_calls.count("kill-server"), 1)
+        self.assertEqual(restart_log.read_text(encoding="utf-8").splitlines(), ["restarted"])
+        self.assertEqual(Path(tmp_marker.name).read_text(encoding="utf-8"), "")
+
+    def test_boot_timeout_retries_once_then_succeeds(self) -> None:
+        adb_script = """#!/usr/bin/env bash
+echo "$*" >> "$FAKE_ADB_LOG"
+killed="$FAKE_ADB_STATE_DIR/killed"
+case "$1" in
+  kill-server)
+    touch "$killed"
+    exit 0
+    ;;
+  start-server)
+    exit 0
+    ;;
+  get-state)
+    echo "device"
+    exit 0
+    ;;
+  shell)
+    if [ ! -f "$killed" ]; then
+      echo ""
+      exit 0
+    fi
+    echo "1"
+    exit 0
+    ;;
+esac
+exit 0
+"""
+        proc, adb_log, restart_log = self._run_with_fake_adb(adb_script, ["true"])
+        self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}\nstdout={proc.stdout}")
+        adb_calls = adb_log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(adb_calls.count("kill-server"), 1)
+        self.assertEqual(restart_log.read_text(encoding="utf-8").splitlines(), ["restarted"])
+
+    def test_real_test_failure_does_not_retry_and_preserves_exit_code(self) -> None:
+        adb_script = """#!/usr/bin/env bash
+echo "$*" >> "$FAKE_ADB_LOG"
+case "$1" in
+  start-server) exit 0 ;;
+  get-state) echo "device"; exit 0 ;;
+  shell) echo "1"; exit 0 ;;
+esac
+exit 0
+"""
+        tmp_marker = tempfile.NamedTemporaryFile(delete=False)
+        tmp_marker.close()
+        self.addCleanup(lambda: Path(tmp_marker.name).unlink(missing_ok=True))
+
+        proc, adb_log, restart_log = self._run_with_fake_adb(
+            adb_script,
+            ["bash", "-c", f"echo ran >> '{tmp_marker.name}'; exit 42"],
+        )
+        self.assertEqual(proc.returncode, 42)
+        adb_calls = adb_log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(adb_calls.count("kill-server"), 0)
+        self.assertFalse(restart_log.exists())
+        self.assertEqual(Path(tmp_marker.name).read_text(encoding="utf-8").splitlines(), ["ran"])
+
+    def test_workflow_invokes_emulator_boot_script(self) -> None:
+        content = BUILD_YML.read_text(encoding="utf-8")
+        self.assertIn("tools/ci/emulator_boot.sh", content)
+
+
+if __name__ == "__main__":
+    unittest.main()
