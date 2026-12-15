@@ -1,0 +1,5 @@
+card: options
+blocked: true
+source: 2.2.18 Junie phantom-question fixture; the picker is live at the bottom
+options: Red (recommended) | Green | Blue | Or type your own answer…
+heading: Which color do you prefer?
