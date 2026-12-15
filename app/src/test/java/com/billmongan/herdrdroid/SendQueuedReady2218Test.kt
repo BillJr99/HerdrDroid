@@ -40,6 +40,7 @@ class SendQueuedReady2218Test {
     @Test fun readyTypesTheHeldMessagesAndPressesEnterNeverCtrlEnterOrCtrlB() = fixture(readyWithQueue) {
         status(Status.WORKING)
         readSelectedPane()
+        readTerminal()
         vm.sendClaudeQueuedByTyping("p1")
         drainUntil { sent.any { it.startsWith("text:") } }
         // The held message went in as typed text (its own "❯ " prompt row included), then Enter.
@@ -54,6 +55,7 @@ class SendQueuedReady2218Test {
     @Test fun readyWithoutAQueueSendsNothing() = fixture(javaClass.getResource("/captures/claude-2214-composer/ordinary-after-cancel.txt")!!.readText().trimEnd()) {
         status(Status.WORKING)
         readSelectedPane()
+        readTerminal()
         vm.sendClaudeQueuedByTyping("p1")
         drainUntil { vm.notice != null }
         assertTrue(sent.none { it.startsWith("text:") })
@@ -63,10 +65,12 @@ class SendQueuedReady2218Test {
     @Test fun aDraftInTheBoxBlocksTheTypedSend() = fixture(readyWithQueue) {
         status(Status.WORKING)
         readSelectedPane()
+        readTerminal()
         val at = frame.lastIndexOf("\u276f ")
         val withDraft = frame.substring(0, at) + "\u276f meanwhile" + frame.substring(at + "\u276f".length)
         frame = withDraft
         readSelectedPane()
+        readTerminal()
         vm.sendClaudeQueuedByTyping("p1")
         drainUntil { vm.notice != null || sent.isNotEmpty() }
         assertTrue("nothing typed over a draft: $sent", sent.none { it.startsWith("text:") })
