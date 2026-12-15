@@ -194,6 +194,19 @@ class ChatMenu2215UiTest {
         rule.onNodeWithText("Send now (Ctrl+Enter)").assertDoesNotExist()
     }
 
+    @Test fun queuedOnlyKeepsItsSendNowInterruptButton() {
+        val v = claudeVm(connected = false)
+        val screen = res("/screens/claude/sim/sendnow-queued.ansi")
+        rule.runOnUiThread {
+            state(v, "workScreens", mapOf("p1" to screen))
+            state(v, "work", mapOf("p1" to WorkInfo(emptyList(), emptyList(), emptyList(), agentOwnedOnly = true)))
+        }
+        rule.runOnIdle { assertTrue(v.claudeKeyOffer("p1") is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly) }
+        rule.setContent { WorkScreen(v, Screen.Work("p1")) }
+        rule.onNodeWithText("Send now (interrupt)").assertIsDisplayed()
+        rule.onNodeWithText("Send now (Ctrl+Enter)").assertDoesNotExist()
+    }
+
     @Test fun closeSessionIsOnTheSessionsLongPressMenuInTheDrawerWithItsConfirmation() {
         val v = claudeVm(connected = false)
         rule.setContent { SessionDrawer(v) }
