@@ -354,7 +354,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // card's verified path (fresh read, same-dialog check), like its own key buttons;
             // with no card, keep the frame-less send, which verifies a fresh read itself.
             val card = vm.openCardText(paneId)?.let { vm.cardParse(paneId, it) }
-            if (card != null) vm.sendCardReviewKey(paneId, card, chorded)
+            // The card's own key buttons pass the occupant they were shown for, so a fresh read of a
+            // replaced pane (same id, another agent) is refused; the fallback must not skip that check.
+            if (card != null) vm.sendCardReviewKey(paneId, card, chorded, vm.pane(paneId))
             else vm.sendTerminalKeys(paneId, null, chorded)
         }
         if (fullTerminal) follow.reopen() // an answer shows what the pane did next

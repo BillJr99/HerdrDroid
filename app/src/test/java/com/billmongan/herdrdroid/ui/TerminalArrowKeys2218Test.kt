@@ -14,6 +14,7 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.DraftSeal
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.Link
+import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.herdr.Backend
@@ -32,6 +33,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
@@ -137,6 +140,8 @@ class TerminalArrowKeys2218Test {
                 state(v, "current", server)
                 state(v, "link", Link.CONNECTED)
                 v.holdReconnectForTest()
+                // canPoll needs the watching watcher (or foreground) for a frame read to run.
+                state(v, "watching", true)
                 state(v, "panes", listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", terminalId = "t1")))
                 v.openPane("p1")
             }
@@ -171,6 +176,8 @@ class TerminalArrowKeys2218Test {
                 state(v, "current", server)
                 state(v, "link", Link.CONNECTED)
                 v.holdReconnectForTest()
+                // canPoll needs the watching watcher (or foreground) for a frame read to run.
+                state(v, "watching", true)
                 state(v, "panes", listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", terminalId = "t1")))
                 v.openPane("p1")
             }
@@ -182,6 +189,24 @@ class TerminalArrowKeys2218Test {
     private fun openTerminalView() {
         rule.onNodeWithContentDescription("More").performClick()
         rule.onNodeWithText("Terminal view").performClick()
+    }
+
+    /** The painted frame is still the first choice: the production read path paints one for an Ask, so a key goes through it. */
+    @Test fun askTerminalFramePaintedWhenNoTallScanRan() {
+        val (_, v) = askHarness()
+        rule.setContent { AgentScreen(v, "p1") }
+        openTerminalView()
+        rule.runOnIdle { v.screen = Screen.Agent("p1") }
+        val read = v.viewModelScope.launch { v.readTerminalPane("p1") }
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline && !read.isCompleted) {
+            rule.mainClock.advanceTimeBy(50); Thread.sleep(10)
+        }
+        assertTrue("the frame read must complete", read.isCompleted)
+        assertNotNull(
+            "an Ask with no tall-Ask scan still has a painted terminal frame",
+            runCatching { rule.runOnIdle { v.terminalFrame("p1") } }.getOrNull(),
+        )
     }
 
     @Test fun askKeyBarShowsDownArrow() {
@@ -208,19 +233,23 @@ class TerminalArrowKeys2218Test {
         assertTrue("shift+down with Ask on screen: ${idle.writes}", sent.any { it.contains("'shift+down'") })
     }
 
-    @Test fun arrowWithAskOnScreenRefusesWhenThePaneChangedOccupant() {
+    /**
+     * The review a key bar arrow takes when the painted frame is gone must name the card's occupant: a
+     * fresh read that shows the same dialog on a pane that replaced the card's occupant (same id,
+     * another agent) gets no key. The press fallback is the one path that did not pass the occupant.
+     */
+    @Test fun arrowFallbackRefusesWhenThePaneReplacedItsOccupant() {
         val (idle, v) = askHarness()
+        // Production reads the screen (default vm::readPane): the Ask card is known.
         rule.setContent { AgentScreen(v, "p1") }
         openTerminalView()
         rule.runOnIdle { state(v, "link", Link.CONNECTED) }
-        // The dialog is known from the screen, so the card path is available...
-        rule.runOnIdle { v.readPane("p1") }
-        rule.runOnIdle { v.readTerminalPane("p1") }
-        assertNotNull("the Ask is known before the occupant changes", runCatching { rule.runOnIdle { v.openCardText("p1") } }.getOrNull())
-        // ...but the pane that answers a fresh read is a different occupant: another agent, same id.
-        val swapped = Pane("p1", "tab", "w1", "codex", Status.IDLE, "", "/fixture", terminalId = "t1")
+        // A tall-Ask scan clears the painted frame while the dialog shows, so the key bar takes the
+        // card path; the pane a fresh read resolves has replaced the card's occupant (same id, other agent).
+        val replaced = Pane("p1", "tab", "w1", "codex", Status.IDLE, "", "/fixture", terminalId = "t1")
         rule.runOnIdle {
-            state(v, "panes", listOf(swapped))
+            v.clearTerminalFrame()
+            state(v, "panes", listOf(replaced))
             v.openPane("p1")
         }
         rule.onNodeWithText("↓").performClick()
@@ -229,7 +258,7 @@ class TerminalArrowKeys2218Test {
             rule.mainClock.advanceTimeBy(50); Thread.sleep(10)
         }
         val sent = runCatching { rule.runOnIdle { idle.writes.filter { it.contains("'pane' 'send-keys'") }.toList() } }.getOrElse { emptyList() }
-        assertTrue("an arrow reached a pane that is no longer the card's occupant: $sent", sent.isEmpty())
+        assertTrue("an arrow reached a pane that replaced the card's occupant: $sent", sent.isEmpty())
     }
 
     @Test fun downArrowWithClaudeAskOnScreenReachesThePaneAsSendKeys() {

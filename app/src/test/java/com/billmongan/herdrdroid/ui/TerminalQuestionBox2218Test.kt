@@ -65,17 +65,17 @@ class TerminalQuestionBox2218Test {
         private fun pane() = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"idle","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
 
         override suspend fun bulk(command: String) = ExecResult(0, """{"result":{"panes":[${pane()}]}}""", "")
-        override suspend fun immediate(command: String): String {
-            if (command.contains("'pane' 'list'")) return """{"result":{"panes":[${pane()}]}}"""
-            if (command.contains("'pane' 'read'")) return screen
-            if (command.contains("'pane' 'get' 'p1'")) return pane()
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            if (command.contains("'pane' 'list'")) return ExecResult(0, """{"result":{"panes":[${pane()}]}}""", "")
+            if (command.contains("'pane' 'read'")) return ExecResult(0, screen, "")
+            if (command.contains("'pane' 'get' 'p1'")) return ExecResult(0, pane(), "")
             recorded(command)
-            return ""
+            return ExecResult(0, "", "")
         }
 
-        override suspend fun input(command: String, stdin: String): Herdr.ExecResult {
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             recorded(command)
-            return Herdr.ExecResult(0, "", "")
+            return ExecResult(0, "", "")
         }
 
         private fun recorded(command: String) {
@@ -139,6 +139,8 @@ class TerminalQuestionBox2218Test {
                 state(v, "current", server)
                 state(v, "link", Link.CONNECTED)
                 v.holdReconnectForTest()
+                // canPoll needs the watching watcher (or foreground) for a frame read to run.
+                state(v, "watching", true)
                 state(v, "panes", listOf(Pane("p1", "tab", "w1", agent, Status.IDLE, "", "/fixture", terminalId = "t1")))
                 v.openPane("p1")
             }
