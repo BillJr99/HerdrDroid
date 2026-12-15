@@ -27,6 +27,7 @@ import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -205,6 +206,30 @@ class TerminalArrowKeys2218Test {
         }
         val sent = runCatching { rule.runOnIdle { keyWrites().toList() } }.getOrElse { emptyList() }
         assertTrue("shift+down with Ask on screen: ${idle.writes}", sent.any { it.contains("'shift+down'") })
+    }
+
+    @Test fun arrowWithAskOnScreenRefusesWhenThePaneChangedOccupant() {
+        val (idle, v) = askHarness()
+        rule.setContent { AgentScreen(v, "p1") }
+        openTerminalView()
+        rule.runOnIdle { state(v, "link", Link.CONNECTED) }
+        // The dialog is known from the screen, so the card path is available...
+        rule.runOnIdle { v.readPane("p1") }
+        rule.runOnIdle { v.readTerminalPane("p1") }
+        assertNotNull("the Ask is known before the occupant changes", runCatching { rule.runOnIdle { v.openCardText("p1") } }.getOrNull())
+        // ...but the pane that answers a fresh read is a different occupant: another agent, same id.
+        val swapped = Pane("p1", "tab", "w1", "codex", Status.IDLE, "", "/fixture", terminalId = "t1")
+        rule.runOnIdle {
+            state(v, "panes", listOf(swapped))
+            v.openPane("p1")
+        }
+        rule.onNodeWithText("↓").performClick()
+        val deadline = System.currentTimeMillis() + 3_000
+        while (System.currentTimeMillis() < deadline) {
+            rule.mainClock.advanceTimeBy(50); Thread.sleep(10)
+        }
+        val sent = runCatching { rule.runOnIdle { idle.writes.filter { it.contains("'pane' 'send-keys'") }.toList() } }.getOrElse { emptyList() }
+        assertTrue("an arrow reached a pane that is no longer the card's occupant: $sent", sent.isEmpty())
     }
 
     @Test fun downArrowWithClaudeAskOnScreenReachesThePaneAsSendKeys() {
