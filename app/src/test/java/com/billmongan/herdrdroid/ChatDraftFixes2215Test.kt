@@ -121,10 +121,15 @@ class ChatDraftFixes2215Test {
     /** 2.2.18 (Bill, 2026-12-15: "No need for a queued yellow banner"): the send still queues, but no note shows. */
     @Test fun aQueuedDraftShowsNoQueuedNote() = fixture(claude("second")) {
         val (draft, target) = draftFor()
-        val clipped = draft.prompt.copy(clipped = true)
-        vm.sendChatAnswerDraft(target, clipped, draft) { }
+        var delivered = false
+        // No card prompt passed: this is the cleared-composer path (sendClearedAnswerDraft). The agent is still
+        // busy on its open question, so the send cannot go straight in and is queued behind it.
+        vm.sendChatAnswerDraft(target, null, draft) { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertTrue(delivered)
         assertEquals(listOf("Compact ledger"), vm.queued.map { it.text })
-        assertTrue("no Queued note: ${vm.notice}", vm.notice?.startsWith("Queued.") != true)
+        assertTrue(sent.isEmpty())
+        assertNull("no queued note at all: ${vm.notice}", vm.notice)
     }
 
     @Test fun aReviewedCardQueuesTheDraftAsPlainTextBehindTheQuestion() = fixture(claude("second")) {
