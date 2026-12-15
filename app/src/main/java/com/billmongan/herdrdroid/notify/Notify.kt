@@ -732,7 +732,7 @@ object Notify {
         locked: Boolean = com.billmongan.herdrdroid.store.Vaults.locked(),
     ): Boolean {
         val n = waitingSummary(ctx, agg, locked = locked) ?: return false
-        return runCatching { NotificationManagerCompat.from(ctx).notify(WAITING_NOTIFICATION_ID, n) }.isSuccess
+        return post(ctx, WAITING_NOTIFICATION_ID, n)
     }
 
     /**
