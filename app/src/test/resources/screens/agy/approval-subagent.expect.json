@@ -1,0 +1,11 @@
+{
+  "agent": "agy",
+  "kind": "question",
+  "blocked": true,
+  "card": "terminal-review",
+  "question_contains": "Which fixture label?",
+  "status": "blocked",
+  "actions": [
+    { "do": "key", "key": "Ctrl+K", "keys": ["ctrl+k"], "ui": { "card": "terminal-review" } }
+  ]
+}

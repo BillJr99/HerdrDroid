@@ -1,0 +1,11 @@
+{
+  "agent": "copilot",
+  "kind": "idle",
+  "blocked": false,
+  "card": "none",
+  "draft_null": true,
+  "status": "idle",
+  "actions": [
+    { "do": "send", "text": "hello there", "keys": ["hello there", "enter"], "ui": { "card": "none" } }
+  ]
+}

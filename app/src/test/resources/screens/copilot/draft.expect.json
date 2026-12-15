@@ -1,0 +1,11 @@
+{
+  "agent": "copilot",
+  "kind": "idle",
+  "blocked": false,
+  "card": "none",
+  "draft": "alpha beta gamma",
+  "status": "idle",
+  "actions": [
+    { "do": "send", "text": "go on", "keys": ["go on", "enter"], "ui": { "draft": "held" } }
+  ]
+}

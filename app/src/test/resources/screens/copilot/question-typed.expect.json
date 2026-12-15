@@ -1,0 +1,12 @@
+{
+  "agent": "copilot",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "options": ["Cat", "Dog", "Fox", "Other (type your answer)"],
+  "question_contains": "Which animal do you prefer?",
+  "status": "blocked",
+  "actions": [
+    { "do": "answer-other", "text": "tiger", "keys": ["enter"], "ui": { "card": "none" } }
+  ]
+}

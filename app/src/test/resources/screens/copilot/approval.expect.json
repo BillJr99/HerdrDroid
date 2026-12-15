@@ -1,0 +1,14 @@
+{
+  "agent": "copilot",
+  "kind": "approval",
+  "blocked": true,
+  "card": "card",
+  "options": ["Yes", "No (Esc to stop)"],
+  "question_contains": "Do you want to allow this tool call?",
+  "status": "blocked",
+  "actions": [
+    { "do": "allow", "keys": ["enter"], "ui": { "card": "none" } },
+    { "do": "deny", "keys": ["down", "enter"], "ui": { "card": "none" } },
+    { "do": "key", "key": "Esc", "keys": ["esc"], "ui": { "card": "none" } }
+  ]
+}

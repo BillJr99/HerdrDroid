@@ -1,0 +1,12 @@
+{
+  "agent": "grok",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "options": ["Red", "Green", "Blue", "Type your answer…"],
+  "question_contains": "Which color do you prefer?",
+  "status": "blocked",
+  "actions": [
+    { "do": "answer-other", "text": "purple", "keys": ["enter"], "ui": { "card": "none" } }
+  ]
+}

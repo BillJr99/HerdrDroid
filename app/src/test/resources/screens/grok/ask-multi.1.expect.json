@@ -1,0 +1,47 @@
+{
+  "agent": "grok",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "options": [
+    "SQLite",
+    "Postgres",
+    "Type your answer…"
+  ],
+  "question_contains": "Which database should demo-box use?",
+  "status": "blocked",
+  "sequence": [
+    "ask-multi.1",
+    "ask-multi.2"
+  ],
+  "actions": [
+    {
+      "do": "answer",
+      "option": 1,
+      "keys": [
+        "1"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "next",
+      "keys": [
+        "right"
+      ],
+      "ui": {
+        "card": "card"
+      }
+    },
+    {
+      "do": "submit",
+      "keys": [
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    }
+  ]
+}

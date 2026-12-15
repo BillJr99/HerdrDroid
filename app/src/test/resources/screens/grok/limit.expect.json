@@ -1,0 +1,13 @@
+{
+  "agent": "grok",
+  "kind": "idle",
+  "blocked": false,
+  "card": "none",
+  "draft_null": true,
+  "status": "idle",
+  "quota_pct": 100.0,
+  "context_pct": 0,
+  "actions": [
+    { "do": "key", "key": "Down", "keys": ["down"], "ui": { "card": "none" } }
+  ]
+}
