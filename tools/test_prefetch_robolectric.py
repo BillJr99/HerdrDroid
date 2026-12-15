@@ -54,6 +54,8 @@ class PrefetchRobolectricTest(unittest.TestCase):
         _exec(self.bin / "curl", FAKE_CURL)
         self.jar_bytes = b"fake android-all jar"
         self.jar_sha = hashlib.sha512(self.jar_bytes).hexdigest()
+        self.pom_bytes = b"<project/>"
+        self.pom_sha = hashlib.sha512(self.pom_bytes).hexdigest()
         self._write_metadata()
         self._write_artifact("14-robolectric-10818077-i6", self.jar_sha)
 
@@ -73,8 +75,8 @@ class PrefetchRobolectricTest(unittest.TestCase):
         stem = f"android-all-instrumented-{version}"
         (d / f"{stem}.jar").write_bytes(self.jar_bytes)
         (d / f"{stem}.jar.sha512").write_text(jar_sha, encoding="utf-8")
-        (d / f"{stem}.pom").write_text("<project/>", encoding="utf-8")
-        (d / f"{stem}.pom.sha512").write_text("0" * 128, encoding="utf-8")
+        (d / f"{stem}.pom").write_bytes(self.pom_bytes)
+        (d / f"{stem}.pom.sha512").write_text(self.pom_sha, encoding="utf-8")
 
     def run_script(self, *, script: Path = SCRIPT, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
         env = os.environ.copy()
@@ -115,36 +117,54 @@ class PrefetchRobolectricTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout)
         self.assertEqual(bad.read_bytes(), self.jar_bytes, proc.stdout)
 
-    def test_a_warm_cache_does_not_hit_the_network(self) -> None:
-        # A cache with a valid jar, checksum, pom and pom checksum already on disk must not fetch
-        # anything: during a Maven Central outage the warm cache is the whole point.
-        version = "14-robolectric-10818077-i6"
-        d = self.repo / "org/robolectric/android-all-instrumented" / version
+    def _populate_m2(self, version: str) -> Path:
+        d = self.m2 / "org/robolectric/android-all-instrumented" / version
         d.mkdir(parents=True, exist_ok=True)
-        jar = d / f"android-all-instrumented-{version}.jar"
-        jar.write_bytes(self.jar_bytes)
-        (d / f"android-all-instrumented-{version}.jar.sha512").write_text(
-            hashlib.sha512(self.jar_bytes).hexdigest(), encoding="utf-8"
-        )
-        (d / f"android-all-instrumented-{version}.pom").write_text("<project/>", encoding="utf-8")
-        (d / f"android-all-instrumented-{version}.pom.sha512").write_text(
-            hashlib.sha512(b"<project/>").hexdigest(), encoding="utf-8"
-        )
-        (self.repo / "maven-metadata.xml").write_text("<metadata/>", encoding="utf-8")
+        stem = f"android-all-instrumented-{version}"
+        (d / f"{stem}.jar").write_bytes(self.jar_bytes)
+        (d / f"{stem}.jar.sha512").write_text(self.jar_sha, encoding="utf-8")
+        (d / f"{stem}.pom").write_bytes(self.pom_bytes)
+        (d / f"{stem}.pom.sha512").write_text(self.pom_sha, encoding="utf-8")
+        return d
 
-        # A curl that counts calls and then fails: a warm cache must make none.
+    def test_a_warm_cache_does_not_hit_the_network(self) -> None:
+        # A cache with a valid jar, checksum, pom and pom checksum already on disk in M2_REPOSITORY
+        # for every configured SDK must not fetch anything (not even maven-metadata.xml).
+        versions = ("14-robolectric-10818077-i6", "13-robolectric-9030017-i6")
+        for version in versions:
+            self._populate_m2(version)
+
+        # A curl that counts calls and fails, plus a no-op sleep so failures surface immediately.
         hits = self.dir / "curl-hits"
         _exec(
             self.bin / "curl",
             "#!/usr/bin/env bash\necho \"$*\" >> " + str(hits) + "\nexit 7\n",
         )
+        _exec(self.bin / "sleep", "#!/usr/bin/env bash\nexit 0\n")
 
         proc = self.run_script()
         self.assertEqual(proc.returncode, 0, proc.stdout)
-        self.assertEqual(jar.read_bytes(), self.jar_bytes, proc.stdout)
         calls = hits.read_text(encoding="utf-8").splitlines() if hits.is_file() else []
-        artifacts = [c for c in calls if "maven-metadata" not in c]
-        self.assertEqual([], artifacts, "warm cache must not fetch an artifact: " + "\n".join(calls))
+        self.assertEqual([], calls, "warm cache must make zero network calls: " + "\n".join(calls))
+        for version in versions:
+            self.assertIn(f"{version} already present", proc.stdout)
+            self.assertEqual(self.jar_path(version).read_bytes(), self.jar_bytes, proc.stdout)
+
+    def test_missing_pom_checksum_is_repaired(self) -> None:
+        # Removing a cached .pom.sha512 makes the cache entry incomplete; the script must repair it.
+        for version in ("14-robolectric-10818077-i6", "13-robolectric-9030017-i6"):
+            self._populate_m2(version)
+        pom_sha = (
+            self.m2
+            / "org/robolectric/android-all-instrumented/14-robolectric-10818077-i6"
+            / "android-all-instrumented-14-robolectric-10818077-i6.pom.sha512"
+        )
+        pom_sha.unlink()
+
+        proc = self.run_script()
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertTrue(pom_sha.is_file(), proc.stdout)
+        self.assertEqual(pom_sha.read_text(encoding="utf-8").strip(), self.pom_sha, proc.stdout)
 
     def test_the_save_step_is_guarded(self) -> None:
         # The save step must not run on a warm cache hit (the key is immutable) and must not run
