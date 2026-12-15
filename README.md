@@ -1098,6 +1098,16 @@ Each release's APK is in `release/`, and the git history has the details.
 
 Bug reports and pull requests are welcome. For a question card or an error the app reads wrongly, the most useful report has the agent, its version, and the debug bundle (**Copy debug bundle** in **Settings › Diagnostics**), which takes out keys, tokens, passwords, web addresses and e-mail addresses but may still contain your file names and conversation, so read it before you share it. A new agent screen is best added to the screen library with an `.expect` file, so the parsers keep reading it after the next change. Please run the unit tests (`./gradlew testDebugUnitTest`, or `build-in-docker.sh`) before sending a change.
 
+### Robolectric jars in CI
+
+Robolectric downloads its `android-all` jars from Maven Central at test time, and one failed download fails every Robolectric test at once. `scripts/prefetch-robolectric.sh` downloads the jars for the SDK levels the tests use (`@Config(sdk = [N])`) into `~/.m2/repository` before the tests, with retries and backoff. `build.yml` and `lane-gate.yml` restore and save that folder through `actions/cache`, keyed by the Robolectric version, and save it with `if: always()` so a failed run still fills the cache. Run it locally with:
+
+    bash scripts/prefetch-robolectric.sh
+
+`scripts/check-robolectric-prefetch.sh`, run in the `repo-checks` job of both workflows, fails when a workflow drops the prefetch call, keys the cache without the version, saves without `if: always()`, or has two cache steps for the same path.
+
+When you change the Robolectric version in `app/build.gradle.kts`, the cache key changes with it (the workflows read the version into `steps.robolectric.outputs.version`). Update the preinstrumented-jar suffix in `scripts/prefetch-robolectric.sh` (`4.13` downloads `-i6` jars) to the new version's `PREINSTRUMENTED_VERSION`, or the prefetch looks for the wrong artifact.
+
 ## License
 
 HerdrDroid is experimental software, released under the MIT License with no warranty; use it at your own risk. See [LICENSE](LICENSE). The bundled fonts are under the SIL Open Font License; their texts are in `app/src/main/assets/licenses/`.

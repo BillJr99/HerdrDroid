@@ -50,6 +50,10 @@ jobs:
       - name: refusal registry
         run: python3 -I tools/refusal-registry/check_refusals.py
 
+      # 2.2.18: the Robolectric prefetch wiring must stay in both workflows.
+      - name: Robolectric prefetch check
+        run: bash scripts/check-robolectric-prefetch.sh
+
   # Android lint, as the lane gate runs it (lintDebug). The tree carries 29 known errors, so the job
   # fails only when the count rises above that baseline. Runs in parallel with the gate job.
   lint:
@@ -155,24 +159,31 @@ jobs:
         run: python3 -I -m unittest discover -s . -p 'test_*.py'
 
       # Robolectric downloads its android-all jars from Maven Central at test time; a failed download
-      # fails every Robolectric test (1811 at once on 2026-12-11). The jars are cached across runs,
-      # and the test step retries once so a transient fetch error does not fail the build.
-      - name: Cache Robolectric android-all jars
-        uses: actions/cache@v4
-        with:
-          path: ~/.m2/repository/org/robolectric
-          key: robolectric-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts', 'gradle/libs.versions.toml') }}
-          restore-keys: robolectric-${{ runner.os }}-
+      # fails every Robolectric test (1811 at once on 2026-12-11). Restore the version-keyed cache,
+      # prefetch the jars for the SDK levels the tests use, then save whatever is there even when the
+      # tests fail, so a cold cache plus a bad fetch still fills it. The test step keeps its retry.
+      - name: Robolectric version
+        id: robolectric
+        run: |
+          v=$(sed -n 's/.*org\.robolectric:robolectric:\([0-9][0-9.]*\).*/\1/p' app/build.gradle.kts | head -1)
+          [ -n "$v" ] || { echo "::error::no org.robolectric:robolectric version in app/build.gradle.kts"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
 
-      # Robolectric downloads its android-all jars from Maven Central at test time; a failed download
-      # fails every Robolectric test (1811 at once on 2026-12-11). The jars are cached across runs,
-      # and the test step retries once so a transient fetch error does not fail the build.
-      - name: Cache Robolectric android-all jars
-        uses: actions/cache@v4
+      - name: Restore Robolectric android-all jars
+        uses: actions/cache/restore@v4
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts', 'gradle/libs.versions.toml') }}
-          restore-keys: robolectric-${{ runner.os }}-
+          key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}
+
+      - name: Prefetch Robolectric android-all jars
+        run: bash scripts/prefetch-robolectric.sh
+
+      - name: Save Robolectric android-all jars
+        uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}
 
       - name: Tests
         # Unit tests and the Compose UI tests (src/sharedTest) under Robolectric.
