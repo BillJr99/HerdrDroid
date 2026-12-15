@@ -52,6 +52,24 @@ internal object HermesTelegramPrompt {
             "readandreplyonly" in s
     }
 
+    /** The two `_gate` reasons, printed without parentheses when a typed answer is refused before it is sent. */
+    private const val GATE_REAL_TERMINAL = "approve and answer need a real terminal on stdin and stdout; refused"
+    private const val GATE_NO_PLUGIN =
+        "the herdr-bridge Hermes plugin is not installed and enabled on this gateway; this pane is read and reply only"
+
+    /**
+     * Cheap review of 130dd9b55eb1: the plugin's unparenthesised live rows. A refused `/approve`, `/deny` or
+     * `/answer` prints the no-generation row for the block's own number, and a refused action prints a `_gate`
+     * reason; the prompt itself is still pending, so the card must stay (the block is read-only, with no buttons).
+     */
+    private fun isLiveRefusal(row: String, number: String): Boolean = when (row) {
+        "approval #$number carries no execution generation; answer it in Telegram",
+        "question #$number carries no execution generation; answer it in Telegram",
+        GATE_REAL_TERMINAL,
+        GATE_NO_PLUGIN -> true
+        else -> false
+    }
+
     /**
      * The row the plugin prints after the last row of a shown-in-full command (plain ASCII). It starts with neither the
      * command mark nor "reason:", so no command row can be it, and it names the prompt's number.
@@ -102,13 +120,20 @@ internal object HermesTelegramPrompt {
         // The pane's own read-only notes under a live block (Telegram only, or why it can't answer now);
         // settled or already-answered status lines are not live notes and end the card below.
         val notes = mutableListOf<String>()
-        while (after.isNotEmpty() && after[0].startsWith("(")) {
-            val n = after.indexOfFirst { it.endsWith(")") }
-            if (n < 0 || after.subList(1, n + 1).any { it.isBlank() || isInputPromptRow(it) }) break
-            val noteText = glue(after.subList(0, n + 1), width)
-            if (!isLivePromptNote(noteText)) break
-            notes += noteText
-            after = after.drop(n + 1)
+        while (after.isNotEmpty()) {
+            val first = after[0]
+            if (first.startsWith("(")) {
+                val n = after.indexOfFirst { it.endsWith(")") }
+                if (n < 0 || after.subList(1, n + 1).any { it.isBlank() || isInputPromptRow(it) }) break
+                val noteText = glue(after.subList(0, n + 1), width)
+                if (!isLivePromptNote(noteText)) break
+                notes += noteText
+                after = after.drop(n + 1)
+            } else if (isLiveRefusal(first, number)) {
+                // An unparenthesised live note: the refused action left the prompt waiting.
+                notes += first
+                after = after.drop(1)
+            } else break
         }
         // Only the empty input line may follow. Any other row (an answer's receipt, a settled note, a message
         // including bare "user>"/"hermes>", a command or typed text on the input line) means the block is no

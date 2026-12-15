@@ -79,6 +79,9 @@ class HermesTelegramFalseQuestion2218Test {
             "(approve and answer need a real terminal on stdin and stdout; refused)",
             "question #1 carries no execution generation; answer it in Telegram",
             "approval #1 carries no execution generation; answer it in Telegram",
+            "approve and answer need a real terminal on stdin and stdout; refused",
+            "the herdr-bridge Hermes plugin is not installed and enabled on this gateway; " +
+                "this pane is read and reply only",
         )
         for (note in liveNotes) {
             val screen = baseScreen() + "\n" + note + "\nList status of each >"
@@ -86,7 +89,8 @@ class HermesTelegramFalseQuestion2218Test {
             assertNotNull("live read-only note should stay a review card: $note", prompt)
             assertTrue(prompt!!.terminalReview)
             assertTrue(prompt.choices.isEmpty())
-            assertTrue("the live note is shown: $note", prompt.shownParts().details.any { it.contains("execution generation") })
+            val shown = note.removePrefix("(").removeSuffix(")")
+            assertTrue("the live note is shown: $note", prompt.shownParts().details.any { it == shown })
         }
     }
 
@@ -99,9 +103,11 @@ class HermesTelegramFalseQuestion2218Test {
         val approval = "> == approval #3 ==\ncommand (redacted by Hermes, shown in full):\n  | echo hi\n" +
             "-- end of command #3 --\nreason: pushes to a remote\n" +
             "choices: once, session, always, deny   (/approve 3 CHOICE, /deny 3)\n"
+        val gate = "approve and answer need a real terminal on stdin and stdout; refused"
         val screens = listOf(
             approval + "approval #3 carries no execution generation; answer it in Telegram\nList status of each >",
             approval + "(this prompt carries no execution generation; it can only be answered in Telegram)\nList status of each >",
+            approval + gate + "\nList status of each >",
             baseScreen() + "\nquestion #1 carries no execution generation; answer it in Telegram\nList status of each >",
         )
         for (screen in screens) {
