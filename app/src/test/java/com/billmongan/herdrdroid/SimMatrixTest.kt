@@ -74,7 +74,7 @@ class SimMatrixTest {
             assertTrue("${rel}: no .ansi beside the expect file", screen.isFile)
             val json = JSONObject(expect.readText())
             val agent = json.optString("agent").ifEmpty { screen.parentFile.parentFile.name }
-            Row(agent, screen.name.removeSuffix(".ansi"), screen.readText(), json, rel.removeSuffix(".ansi"))
+            Row(agent, screen.name.removeSuffix(".ansi"), screen.readText(), json, rel.removeSuffix(".expect.json"))
         }
     }
 
