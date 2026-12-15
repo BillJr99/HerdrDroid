@@ -20,26 +20,6 @@
       "ui": {
         "card": "none"
       }
-    },
-    {
-      "do": "deny",
-      "keys": [
-        "down",
-        "enter"
-      ],
-      "ui": {
-        "card": "none"
-      }
-    },
-    {
-      "do": "key",
-      "key": "Esc",
-      "keys": [
-        "esc"
-      ],
-      "ui": {
-        "card": "none"
-      }
     }
   ]
 }

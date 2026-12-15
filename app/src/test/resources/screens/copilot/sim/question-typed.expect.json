@@ -11,16 +11,5 @@
   ],
   "question_contains": "Which animal do you prefer?",
   "status": "blocked",
-  "actions": [
-    {
-      "do": "answer-other",
-      "text": "tiger",
-      "keys": [
-        "enter"
-      ],
-      "ui": {
-        "card": "none"
-      }
-    }
-  ]
+  "actions": []
 }

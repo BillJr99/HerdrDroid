@@ -13,15 +13,33 @@
   "status": "blocked",
   "actions": [
     {
-      "do": "answer-other",
-      "text": "a fluffy red panda",
+      "do": "answer",
+      "option": 1,
+      "keys": [
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "answer",
+      "option": 3,
       "keys": [
         "down",
         "down",
-        "down",
-        "enter",
-        "text:a fluffy red panda",
         "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "answer-other",
+      "keys": [
+        "down",
+        "down",
+        "down"
       ],
       "ui": {
         "card": "none"

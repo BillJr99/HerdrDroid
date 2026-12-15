@@ -31,28 +31,6 @@
       "ui": {
         "card": "none"
       }
-    },
-    {
-      "do": "answer-other",
-      "text": "purple",
-      "keys": [
-        "z",
-        "text:purple",
-        "enter"
-      ],
-      "ui": {
-        "card": "none"
-      }
-    },
-    {
-      "do": "key",
-      "key": "Esc",
-      "keys": [
-        "esc"
-      ],
-      "ui": {
-        "card": "none"
-      }
     }
   ]
 }

@@ -34,14 +34,11 @@
       }
     },
     {
-      "do": "answer-other",
-      "text": "purple",
+      "do": "answer",
+      "option": 3,
       "keys": [
         "down",
         "down",
-        "down",
-        "enter",
-        "text:purple",
         "enter"
       ],
       "ui": {
@@ -49,10 +46,11 @@
       }
     },
     {
-      "do": "key",
-      "key": "Esc",
+      "do": "answer-other",
       "keys": [
-        "esc"
+        "down",
+        "down",
+        "down"
       ],
       "ui": {
         "card": "none"

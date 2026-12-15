@@ -34,13 +34,11 @@
       }
     },
     {
-      "do": "answer-other",
-      "text": "tiger",
+      "do": "answer",
+      "option": 3,
       "keys": [
         "down",
         "down",
-        "down",
-        "text:tiger",
         "enter"
       ],
       "ui": {
@@ -48,10 +46,12 @@
       }
     },
     {
-      "do": "key",
-      "key": "Esc",
+      "do": "answer-other",
+      "text": "tiger",
       "keys": [
-        "esc"
+        "down",
+        "down",
+        "down"
       ],
       "ui": {
         "card": "none"

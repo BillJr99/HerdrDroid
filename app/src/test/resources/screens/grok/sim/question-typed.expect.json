@@ -13,10 +13,10 @@
   "status": "blocked",
   "actions": [
     {
-      "do": "answer-other",
-      "text": "purple",
+      "do": "key",
+      "key": "Esc",
       "keys": [
-        "enter"
+        "esc"
       ],
       "ui": {
         "card": "none"

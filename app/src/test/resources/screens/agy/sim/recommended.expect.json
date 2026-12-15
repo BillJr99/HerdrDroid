@@ -15,6 +15,7 @@
       "do": "answer",
       "option": 1,
       "keys": [
+        "up",
         "enter"
       ],
       "ui": {
@@ -25,7 +26,6 @@
       "do": "answer",
       "option": 2,
       "keys": [
-        "down",
         "enter"
       ],
       "ui": {
@@ -34,13 +34,8 @@
     },
     {
       "do": "answer-other",
-      "text": "leave a note on each branch",
       "keys": [
-        "down",
-        "down",
-        "enter",
-        "text:leave a note on each branch",
-        "enter"
+        "down"
       ],
       "ui": {
         "card": "none"

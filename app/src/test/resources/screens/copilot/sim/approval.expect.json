@@ -22,8 +22,7 @@
     {
       "do": "deny",
       "keys": [
-        "down",
-        "enter"
+        "esc"
       ],
       "ui": {
         "card": "none"

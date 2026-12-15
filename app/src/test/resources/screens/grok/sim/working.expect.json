@@ -14,28 +14,14 @@
         "enter"
       ],
       "ui": {
-        "draft": "held"
+        "card": "held"
       }
-    },
+    }
+  ],
+  "allow_list": [
     {
-      "do": "send-now",
-      "case": "QueuedOnly",
-      "keys": [
-        "ctrl+b"
-      ],
-      "ui": {
-        "card": "none"
-      }
-    },
-    {
-      "do": "send-now",
-      "case": "Ready",
-      "keys": [
-        "ctrl+b"
-      ],
-      "ui": {
-        "card": "none"
-      }
+      "action": "send-now",
+      "reason": "grok cannot take a message while it works, so the app keeps it queued and sends when grok is idle"
     }
   ]
 }

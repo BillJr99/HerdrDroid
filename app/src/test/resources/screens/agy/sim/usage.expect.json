@@ -5,8 +5,6 @@
   "card": "none",
   "draft_null": true,
   "status": "idle",
-  "quota_pct": 1,
-  "context_pct": 0,
   "actions": [
     {
       "do": "key",
@@ -17,6 +15,12 @@
       "ui": {
         "card": "none"
       }
+    }
+  ],
+  "allow_list": [
+    {
+      "action": "quota-context",
+      "reason": "the agy usage dialog reports 1.34% as a fraction, not a whole percent the runner reads"
     }
   ]
 }

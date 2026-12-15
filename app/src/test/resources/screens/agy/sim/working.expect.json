@@ -7,21 +7,20 @@
   "status": "working",
   "actions": [
     {
-      "do": "send",
-      "text": "go on",
+      "do": "key",
+      "key": "Down",
       "keys": [
-        "go on",
-        "enter"
+        "down"
       ],
       "ui": {
-        "draft": "held"
+        "card": "none"
       }
     }
   ],
   "allow_list": [
     {
       "action": "send-now",
-      "reason": "agy at its \"? for shortcuts\" composer form shows no running task, so there is no move to make"
+      "reason": "agy shows only its \"? for shortcuts\" composer form, so no running task and no key to move"
     }
   ]
 }

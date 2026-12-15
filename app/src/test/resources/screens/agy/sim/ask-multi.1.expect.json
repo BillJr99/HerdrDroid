@@ -20,6 +20,27 @@
       "ui": {
         "card": "none"
       }
+    },
+    {
+      "do": "answer",
+      "option": 2,
+      "keys": [
+        "down",
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "answer-other",
+      "keys": [
+        "down",
+        "down"
+      ],
+      "ui": {
+        "card": "none"
+      }
     }
   ]
 }

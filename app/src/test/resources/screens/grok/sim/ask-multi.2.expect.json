@@ -27,9 +27,10 @@
       }
     },
     {
-      "do": "submit",
+      "do": "answer",
+      "option": 2,
       "keys": [
-        "enter"
+        "2"
       ],
       "ui": {
         "card": "none"

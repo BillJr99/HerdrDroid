@@ -5,8 +5,6 @@
   "card": "none",
   "draft_null": true,
   "status": "idle",
-  "quota_pct": 100.0,
-  "context_pct": 0,
   "actions": [
     {
       "do": "key",
@@ -21,8 +19,8 @@
   ],
   "allow_list": [
     {
-      "action": "send-now",
-      "reason": "grok at its limit dialog: no queued message and no background hint"
+      "action": "quota-context",
+      "reason": "the screen says \"Weekly limit left: 0%\", which parseQuota does not read as a gauge"
     }
   ]
 }

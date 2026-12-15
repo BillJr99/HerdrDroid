@@ -15,7 +15,7 @@
     {
       "do": "allow",
       "keys": [
-        "enter"
+        "1"
       ],
       "ui": {
         "card": "none"
@@ -24,8 +24,7 @@
     {
       "do": "always",
       "keys": [
-        "down",
-        "enter"
+        "2"
       ],
       "ui": {
         "card": "none"
@@ -34,9 +33,7 @@
     {
       "do": "deny",
       "keys": [
-        "down",
-        "down",
-        "enter"
+        "esc"
       ],
       "ui": {
         "card": "none"

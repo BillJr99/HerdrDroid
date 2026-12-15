@@ -4,7 +4,7 @@
   "blocked": false,
   "card": "none",
   "draft_null": true,
-  "status": "idle",
+  "status": "working",
   "scrollback_phantom": false,
   "sequence": [
     "ask-multi.1",

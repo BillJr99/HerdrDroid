@@ -23,15 +23,22 @@
       }
     },
     {
+      "do": "answer",
+      "option": 2,
+      "keys": [
+        "down",
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
       "do": "answer-other",
-      "text": "purple",
       "keys": [
         "down",
         "down",
-        "down",
-        "enter",
-        "text:purple",
-        "enter"
+        "down"
       ],
       "ui": {
         "card": "none"
