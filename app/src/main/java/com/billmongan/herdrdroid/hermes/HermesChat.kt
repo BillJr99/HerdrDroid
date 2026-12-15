@@ -1123,6 +1123,11 @@ class HermesChat internal constructor(
     var sendBlocked by mutableStateOf<String?>(null)
         private set
 
+    /** Drops a shown refusal once the draft changes, so the banner cannot outlive its cause. */
+    internal fun clearSendBlocked() {
+        sendBlocked = null
+    }
+
     fun send(text: String): Boolean {
         val target = replyTarget ?: run {
             sendBlocked = "No conversation is attached to this chat. Reopen the conversation or use the terminal."

@@ -278,24 +278,16 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
             Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                 Text("Replies stay with this conversation. If the original service moved on, Hermes may only reply here.",
                     color = Palette.Muted, fontSize = 12.sp)
-                ChatComposer(value = message, onValueChange = { message = it },
+                SendBlockedNotice(chat, message, onReturnToPane)
+                ChatComposer(value = message, onValueChange = { message = it; chat.clearSendBlocked() },
                     placeholder = "Reply on $external", canSend = message.isNotBlank() && !submitting && !waitingToRetry,
-                    onSend = { if (chat.send(target, message.trim())) message = "" })
+                    onSend = { if (chat.send(message.trim())) message = "" })
             }
         } else Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 10.dp)) {
-            // hd2218-chat-send-silent: a refusal must be visible, with a way forward, not a dead tap.
-            chat.sendBlocked?.let { reason ->
-                Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                    Text(reason, color = Palette.OrangeInk, fontSize = 13.sp)
-                    Row {
-                        TextButton(onClick = { chat.send(message.trim()) }) { Text("Try again") }
-                        TextButton(onClick = onReturnToPane) { Text("Open terminal") }
-                    }
-                }
-            }
+            SendBlockedNotice(chat, message, onReturnToPane)
             ChatComposer(
                 value = message,
-                onValueChange = { message = it },
+                onValueChange = { message = it; chat.clearSendBlocked() },
                 placeholder = if (chat.running) "Steer Hermes while it works…" else "Message Hermes",
                 canSend = message.isNotBlank() && !submitting && !waitingToRetry,
                 onSend = { if (chat.send(message.trim())) message = "" },
@@ -306,6 +298,23 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
                 attachBusy = vm.uploading,
                 commands = chat.commands,
             )
+        }
+    }
+}
+
+/**
+ * hd2218-chat-send-silent: a chat-view Send that did not go out must leave its reason on screen,
+ * with a way forward, in both composers (this pane's conversation and an external one).
+ */
+@Composable
+private fun SendBlockedNotice(chat: HermesChat, message: String, onReturnToPane: () -> Unit) {
+    chat.sendBlocked?.let { reason ->
+        Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            Text(reason, color = Palette.OrangeInk, fontSize = 13.sp)
+            Row {
+                TextButton(onClick = { chat.send(message.trim()) }) { Text("Try again") }
+                TextButton(onClick = onReturnToPane) { Text("Open terminal") }
+            }
         }
     }
 }
