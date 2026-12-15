@@ -2,11 +2,10 @@ package com.billmongan.herdrdroid
 
 import com.billmongan.herdrdroid.herdr.ClaudeOffer
 import com.billmongan.herdrdroid.herdr.Herdr
-import com.billmongan.herdrdroid.herdr.SendNowRoute
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.agentWorking
-import com.billmongan.herdrdroid.herdr.alertBody
-import com.billmongan.herdrdroid.herdr.approvalChoices
+import com.billmongan.herdrdroid.notify.alertBody
+import com.billmongan.herdrdroid.questions.approvalChoices
 import com.billmongan.herdrdroid.herdr.claudeKeyOffer
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.draftSendBlock
@@ -16,14 +15,14 @@ import com.billmongan.herdrdroid.herdr.inputLineOf
 import com.billmongan.herdrdroid.herdr.menuKeys
 import com.billmongan.herdrdroid.herdr.moveKeys
 import com.billmongan.herdrdroid.herdr.paneDraftOf
-import com.billmongan.herdrdroid.herdr.recommendedChoice
+import com.billmongan.herdrdroid.questions.recommendedChoice
 import com.billmongan.herdrdroid.herdr.sendNowRoute
 import com.billmongan.herdrdroid.herdr.shownChoices
 import com.billmongan.herdrdroid.notify.alertPlan
 import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
-import com.billmongan.herdrdroid.ssh.Credentials
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -78,8 +77,10 @@ class SimMatrixTest {
             if (expect.has("known_bug")) continue
             val blocked = expect.optBoolean("blocked", false)
             val status = statusOf(expect)
-            expect.optJSONArray("actions").orEmpty().forEach { failures += replay(row, blocked, status, it) }
-            CHECKS.forEach { failures += verify(row, blocked, status, expect, it) }
+            for (i in 0 until expect.optJSONArray("actions").orEmpty().length()) {
+                failures += replay(row, blocked, status, expect.optJSONArray("actions").getJSONObject(i))
+            }
+            for (check in CHECKS) failures += verify(row, blocked, status, expect, check)
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
@@ -90,7 +91,8 @@ class SimMatrixTest {
             val lane = row.expect.optString("known_bug").takeIf { it.isNotEmpty() } ?: continue
             val blocked = row.expect.optBoolean("blocked", false)
             val status = statusOf(row.expect)
-            val got = row.expect.optJSONArray("actions").orEmpty().map { replay(row, blocked, status, it) }
+            val actions = row.expect.optJSONArray("actions").orEmpty()
+            val got = (0 until actions.length()).map { replay(row, blocked, status, actions.getJSONObject(it)) }
             if (got.all(List<String>::isEmpty)) {
                 failures += "${row.label}: marked known_bug \"$lane\" but every action now passes; remove the marker"
             }
@@ -253,7 +255,8 @@ class SimMatrixTest {
         val notif = expect.optJSONObject("notif") ?: return emptyList()
         val prompt = detectPrompt(forPhone(row.text), blocked, row.agent) ?: return listOf("${row.label} notif: no card to notify")
         val titles = alertPlan(prompt, row.agent).buttons.map { it.title }
-        val want = notif.optJSONArray("actions").orEmpty().let { arr -> (0 until arr.length()).map { arr.optString(it) } }
+        val wantArray = notif.optJSONArray("actions").orEmpty()
+        val want = (0 until wantArray.length()).map { wantArray.optString(it) }
         return if (want.isEmpty() || titles.any { t -> want.any { a -> t.startsWith(a, true) } }) emptyList()
         else listOf("${row.label} notif: buttons $titles, expected one of $want")
     }
