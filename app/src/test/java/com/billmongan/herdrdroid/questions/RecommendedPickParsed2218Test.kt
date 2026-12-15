@@ -1,11 +1,13 @@
 package com.billmongan.herdrdroid.questions
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.herdr.detectJunieQuestion
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -17,6 +19,8 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class RecommendedPickParsed2218Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+
     private fun res(path: String) = checkNotNull(javaClass.getResource(path)) { path }.readText()
 
     private val junieQuestion get() = res("/captures/hd2217-junie/fixture-question-single.txt")
