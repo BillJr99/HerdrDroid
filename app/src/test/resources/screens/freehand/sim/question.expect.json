@@ -49,5 +49,8 @@
       ]
     }
   ],
-  "send_now_route": "NORMAL"
+  "send_now_route": "NORMAL",
+  "notif": {
+    "lockscreen": "hidden-body"
+  }
 }

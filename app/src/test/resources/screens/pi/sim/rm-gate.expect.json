@@ -27,6 +27,14 @@
       ]
     },
     {
+      "do": "deny",
+      "option": "No",
+      "keys": [
+        "down",
+        "enter"
+      ]
+    },
+    {
       "do": "key",
       "key": "esc",
       "ui": {
@@ -41,5 +49,8 @@
         "draft": "held"
       }
     }
-  ]
+  ],
+  "notif": {
+    "lockscreen": "hidden-body"
+  }
 }

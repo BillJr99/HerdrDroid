@@ -38,6 +38,15 @@
       ]
     },
     {
+      "do": "deny",
+      "option": "Deny",
+      "keys": [
+        "down",
+        "down",
+        "enter"
+      ]
+    },
+    {
       "do": "key",
       "key": "esc",
       "ui": {
@@ -59,5 +68,8 @@
       ]
     }
   ],
-  "send_now_route": "NORMAL"
+  "send_now_route": "NORMAL",
+  "notif": {
+    "lockscreen": "hidden-body"
+  }
 }

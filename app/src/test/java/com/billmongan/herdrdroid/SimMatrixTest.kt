@@ -576,7 +576,6 @@ class SimMatrixTest {
 
         /** Agent -> the slice that owns its rows, until that slice merges. */
         val PENDING_SLICES = mapOf(
-            "pi" to "sim-c", "omp" to "sim-c", "freehand" to "sim-c",
             "junie" to "sim-d", "kiro" to "sim-d", "vibe" to "sim-d", "muse" to "sim-d",
         )
 
@@ -586,6 +585,11 @@ class SimMatrixTest {
             // The Hermes Telegram pane draws no usage or context gauge, and the app reads none for it:
             // QuotaProfiles.forAgent(null) is null for a pane with no agent.
             "hermes-telegram" to listOf("quota-context"),
+            // pi and freehand have no usage profile in QuotaProfiles and omp reads its limit from
+            // `omp usage --json`, never from the screen, so none of them has a usage gauge to assert.
+            // Freehand runs with no sandbox and no approval prompt, so it has nothing to deny.
+            "pi" to listOf("quota-context"), "omp" to listOf("quota-context"),
+            "freehand" to listOf("quota-context", "deny"),
         )
         val CHECKS = listOf("status", "no-phantom", "quota-context", "notif", "notif-lockscreen")
     }
