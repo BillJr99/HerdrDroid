@@ -25,6 +25,9 @@ import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
+import com.billmongan.herdrdroid.openCardText
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -63,7 +66,9 @@ class TerminalArrowKeys2218Test {
         override val connection: Any? = Any()
         var screen = "──\n❯ \n──"
         val writes = java.util.Collections.synchronizedList(mutableListOf<String>())
-        private val pane = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"claude","agent_status":"idle","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
+        /** The agent a live `pane get` reports; a test sets another one to replace the occupant. */
+        @Volatile var agent = "claude"
+        private val pane get() = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"idle","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
         override suspend fun bulk(command: String) = ExecResult(0, """{"result":{"panes":[$pane]}}
             |@@herdrdroid-tabs@@ 0
             |{"result":{"tabs":[]}}
@@ -238,6 +243,42 @@ class TerminalArrowKeys2218Test {
         }
         val sent = runCatching { rule.runOnIdle { idle.writes.filter { it.contains("'pane' 'send-keys'") }.toList() } }.getOrElse { emptyList() }
         assertTrue("an arrow reached a pane that replaced the card's occupant: $sent", sent.isEmpty())
+    }
+
+    /**
+     * The key bar must name the occupant its card was read for, not whoever holds the pane id at tap
+     * time. The card is read for Claude; then the pane is replaced (same id, Codex, in both the pane
+     * list and a fresh read) and shows the same dialog. No re-read happens before the tap, so the screen
+     * still shows Claude's card: the tap must be refused and nothing sent.
+     */
+    @Test fun arrowRefusedWhenThePaneWasReplacedAfterTheCardWasRead() {
+        val (idle, v) = askHarness()
+        rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
+        openTerminalView()
+        rule.runOnIdle { v.screen = com.billmongan.herdrdroid.Screen.Agent("p1"); state(v, "link", Link.CONNECTED) }
+        val read = v.viewModelScope.launch { v.readPane("p1") }
+        val readBy = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < readBy && !read.isCompleted) {
+            rule.mainClock.advanceTimeBy(50); Thread.sleep(10)
+        }
+        assertTrue("the card read must complete", read.isCompleted)
+        rule.runOnIdle {
+            assertNotNull("the Ask card text is known", v.openCardText("p1"))
+            assertEquals("the card was read for Claude", "claude", v.paneTextTarget?.pane?.agent)
+        }
+        val replaced = Pane("p1", "tab", "w1", "codex", Status.IDLE, "", "/fixture", terminalId = "t1")
+        idle.agent = "codex"
+        rule.runOnIdle {
+            v.clearTerminalFrame()
+            state(v, "panes", listOf(replaced))
+        }
+        rule.onNodeWithText("↓").performClick()
+        val deadline = System.currentTimeMillis() + 3_000
+        while (System.currentTimeMillis() < deadline) {
+            rule.mainClock.advanceTimeBy(50); Thread.sleep(10)
+        }
+        val sent = runCatching { rule.runOnIdle { idle.writes.filter { it.contains("'pane' 'send-keys'") }.toList() } }.getOrElse { emptyList() }
+        assertTrue("an arrow reached the agent that replaced the card's occupant: $sent", sent.isEmpty())
     }
 
     @Test fun downArrowWithClaudeAskOnScreenReachesThePaneAsSendKeys() {
