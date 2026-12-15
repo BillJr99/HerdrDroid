@@ -3902,6 +3902,88 @@ class SuccessiveCardAnswerTest {
             assertNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Kiro"))
         }
 
+    @Test fun theWaitingSummaryActionAnswersThroughItsExactOrigin() = fixture("claude", firstStep) {
+        val prompt = shown()
+        val choice = prompt.choices.first()
+        val serverId = vm.current!!.id
+        val h = AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }.get(vm) as Herdr
+        val base = NotifyAction(serverId, "p1", choice.keys, choice.pressEnter, prompt.question,
+            label = choice.label, agent = "claude",
+            options = com.billmongan.herdrdroid.notify.alertOptionsSig(prompt.choices),
+            identity = com.billmongan.herdrdroid.notify.alertIdentity(prompt), origin = "")
+        val bound = vm.bindFixtureAlert(base, h)
+        val reads = guardedVisibleReads
+        assertTrue(AppBus.emit(bound))
+        drainUntil { guardedVisibleReads > reads && !vm.answerInFlight("p1") }
+        assertEquals(listOf("enter"), sent)
+    }
+
+    @Test fun aWaitingSummaryActionForAChangedQuestionSendsNothing() = fixture("claude", firstStep) {
+        val prompt = shown()
+        val choice = prompt.choices.first()
+        val serverId = vm.current!!.id
+        val h = AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }.get(vm) as Herdr
+        val base = NotifyAction(serverId, "p1", choice.keys, choice.pressEnter, prompt.question,
+            label = choice.label, agent = "claude",
+            options = com.billmongan.herdrdroid.notify.alertOptionsSig(prompt.choices),
+            identity = com.billmongan.herdrdroid.notify.alertIdentity(prompt), origin = "")
+        val bound = vm.bindFixtureAlert(base, h)
+        frame = secondStep
+        val reads = guardedVisibleReads
+        assertTrue(AppBus.emit(bound))
+        drainUntil { guardedVisibleReads > reads && !vm.answerInFlight("p1") }
+        assertTrue("a stale summary action must send nothing: $sent", sent.isEmpty())
+    }
+
+    @Test fun aWaitingSummaryActionForAnotherPaneSendsNothing() = fixture("claude", firstStep) {
+        val prompt = shown()
+        val choice = prompt.choices.first()
+        val serverId = vm.current!!.id
+        val h = AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }.get(vm) as Herdr
+        val base = NotifyAction(serverId, "p1", choice.keys, choice.pressEnter, prompt.question,
+            label = choice.label, agent = "claude",
+            options = com.billmongan.herdrdroid.notify.alertOptionsSig(prompt.choices),
+            identity = com.billmongan.herdrdroid.notify.alertIdentity(prompt), origin = "")
+        val bound = vm.bindFixtureAlert(base, h).copy(paneId = "p2")
+        assertTrue(AppBus.emit(bound))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("a summary action for another pane must send nothing: $sent", sent.isEmpty())
+    }
+
+    @Test fun aWaitingSummaryActionForAnotherServerSendsNothing() = fixture("claude", firstStep) {
+        val prompt = shown()
+        val choice = prompt.choices.first()
+        val serverId = vm.current!!.id
+        val h = AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }.get(vm) as Herdr
+        val base = NotifyAction(serverId, "p1", choice.keys, choice.pressEnter, prompt.question,
+            label = choice.label, agent = "claude",
+            options = com.billmongan.herdrdroid.notify.alertOptionsSig(prompt.choices),
+            identity = com.billmongan.herdrdroid.notify.alertIdentity(prompt), origin = "")
+        val bound = vm.bindFixtureAlert(base, h).copy(serverId = "other")
+        assertTrue(AppBus.emit(bound))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("a summary action for another server must send nothing: $sent", sent.isEmpty())
+    }
+
+    @Test fun aReplayedWaitingSummaryTapSendsOnce() = fixture("claude", firstStep) {
+        val prompt = shown()
+        val choice = prompt.choices.first()
+        val serverId = vm.current!!.id
+        val h = AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }.get(vm) as Herdr
+        val base = NotifyAction(serverId, "p1", choice.keys, choice.pressEnter, prompt.question,
+            label = choice.label, agent = "claude",
+            options = com.billmongan.herdrdroid.notify.alertOptionsSig(prompt.choices),
+            identity = com.billmongan.herdrdroid.notify.alertIdentity(prompt), origin = "")
+        val bound = vm.bindFixtureAlert(base, h)
+        val reads = guardedVisibleReads
+        assertTrue(AppBus.emit(bound))
+        drainUntil { guardedVisibleReads > reads && !vm.answerInFlight("p1") }
+        assertEquals(listOf("enter"), sent)
+        assertTrue(AppBus.emit(bound))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("a replayed tap must not send again", listOf("enter"), sent)
+    }
+
     private fun fixture(agent: String, frame: String, test: Fixture.() -> Unit) {
         val f = Fixture(agent, frame)
         try {
