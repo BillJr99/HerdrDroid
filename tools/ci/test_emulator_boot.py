@@ -6,6 +6,7 @@ import os
 import stat
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -59,6 +60,8 @@ class EmulatorBootTest(unittest.TestCase):
     def test_adb_unreachable_once_then_fine_retries_once_and_exits_zero(self) -> None:
         adb_script = """#!/usr/bin/env bash
 echo "$*" >> "$FAKE_ADB_LOG"
+# The script waits on one device: drop the "-s <serial>" pair adb is given.
+if [ "$1" = "-s" ]; then shift 2; fi
 killed="$FAKE_ADB_STATE_DIR/killed"
 case "$1" in
   kill-server)
@@ -104,6 +107,8 @@ exit 0
     def test_adb_always_unreachable_retries_once_then_exits_nonzero(self) -> None:
         adb_script = """#!/usr/bin/env bash
 echo "$*" >> "$FAKE_ADB_LOG"
+# The script waits on one device: drop the "-s <serial>" pair adb is given.
+if [ "$1" = "-s" ]; then shift 2; fi
 if [ "$1" = "kill-server" ]; then
   exit 0
 fi
@@ -127,6 +132,8 @@ exit 1
     def test_boot_timeout_retries_once_then_succeeds(self) -> None:
         adb_script = """#!/usr/bin/env bash
 echo "$*" >> "$FAKE_ADB_LOG"
+# The script waits on one device: drop the "-s <serial>" pair adb is given.
+if [ "$1" = "-s" ]; then shift 2; fi
 killed="$FAKE_ADB_STATE_DIR/killed"
 case "$1" in
   kill-server)
@@ -160,6 +167,8 @@ exit 0
     def test_real_test_failure_does_not_retry_and_preserves_exit_code(self) -> None:
         adb_script = """#!/usr/bin/env bash
 echo "$*" >> "$FAKE_ADB_LOG"
+# The script waits on one device: drop the "-s <serial>" pair adb is given.
+if [ "$1" = "-s" ]; then shift 2; fi
 case "$1" in
   start-server) exit 0 ;;
   get-state) echo "device"; exit 0 ;;
@@ -207,11 +216,37 @@ exit 0
         )
         adb_script = """#!/usr/bin/env bash
 echo "$*" >> "$FAKE_ADB_LOG"
+# The script waits on one device: drop the "-s <serial>" pair adb is given.
+if [ "$1" = "-s" ]; then shift 2; fi
+killed="$FAKE_ADB_STATE_DIR/killed"
 case "$1" in
-  kill-server) exit 0 ;;
-  start-server) exit 0 ;;
-  get-state) echo "device"; exit 0 ;;
-  shell) echo "1"; exit 0 ;;
+  kill-server)
+    touch "$killed"
+    exit 0
+    ;;
+  start-server)
+    if [ ! -f "$killed" ]; then
+      echo "Unable to connect to adb daemon on port: 5037" >&2
+      exit 1
+    fi
+    exit 0
+    ;;
+  get-state)
+    if [ ! -f "$killed" ]; then
+      echo "Unable to connect to adb daemon on port: 5037" >&2
+      exit 1
+    fi
+    echo "device"
+    exit 0
+    ;;
+  shell)
+    if [ ! -f "$killed" ]; then
+      echo ""
+      exit 0
+    fi
+    echo "1"
+    exit 0
+    ;;
 esac
 exit 0
 """
@@ -225,9 +260,16 @@ exit 0
             },
         )
         self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}\nstdout={proc.stdout}")
+        # The emulator is launched in the background, so give it a moment to write its log.
+        launched: list[str] = []
+        for _ in range(50):
+            if emulator_log.exists():
+                launched = emulator_log.read_text(encoding="utf-8").splitlines()
+                break
+            time.sleep(0.02)
         # The real emulator under ANDROID_HOME ran with the AVD, not a PATH lookup that missed.
         self.assertEqual(
-            emulator_log.read_text(encoding="utf-8").splitlines(),
+            launched,
             ["-avd test-avd -no-snapshot-load -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none"],
         )
         self.assertFalse(restart_log.exists(), "EMULATOR_RESTART_CMD empty must not run a restart command")
@@ -241,6 +283,8 @@ exit 0
         sdk.mkdir()
         adb_script = """#!/usr/bin/env bash
 echo "$*" >> "$FAKE_ADB_LOG"
+# The script waits on one device: drop the "-s <serial>" pair adb is given.
+if [ "$1" = "-s" ]; then shift 2; fi
 case "$1" in
   kill-server) exit 0 ;;
   *) echo "Unable to connect to adb daemon on port: 5037" >&2; exit 1 ;;
@@ -255,6 +299,33 @@ exit 0
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("emulator", proc.stderr.lower())
         self.assertFalse(restart_log.exists(), "no AVD restart runs without an emulator binary")
+
+    def test_wait_targets_the_device_the_runner_launched(self) -> None:
+        """android-emulator-runner exports EMULATOR_PORT; the wait must be about that device.
+
+        The runner waits for the device itself before running `script`, so this script's wait is
+        a second check on the same emulator the tests use, not on whatever adb happens to list
+        (review: the script otherwise waits on a device that is not the one under test).
+        """
+        adb_script = """#!/usr/bin/env bash
+echo "$*" >> "$FAKE_ADB_LOG"
+if [ "$1" = "-s" ]; then shift 2; fi
+case "$1" in
+  start-server) exit 0 ;;
+  get-state) echo "device"; exit 0 ;;
+  shell) echo "1"; exit 0 ;;
+esac
+exit 0
+"""
+        proc, adb_log, _ = self._run_with_fake_adb(
+            adb_script,
+            ["true"],
+            extra_env={"EMULATOR_PORT": "5556"},
+        )
+        self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}\nstdout={proc.stdout}")
+        calls = adb_log.read_text(encoding="utf-8").splitlines()
+        self.assertIn("-s emulator-5556 get-state", calls)
+        self.assertNotIn("get-state", [c for c in calls if "-s emulator-5556" not in c])
 
     def test_workflow_invokes_emulator_boot_script(self) -> None:
         content = BUILD_YML.read_text(encoding="utf-8")
