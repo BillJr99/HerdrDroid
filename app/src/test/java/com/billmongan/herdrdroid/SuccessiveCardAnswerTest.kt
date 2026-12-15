@@ -18,6 +18,9 @@ import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.hermesClarify
 import com.billmongan.herdrdroid.notify.AppBus
 import com.billmongan.herdrdroid.notify.NotifyAction
+import com.billmongan.herdrdroid.notify.alertIdentity
+import com.billmongan.herdrdroid.questions.Risk
+import com.billmongan.herdrdroid.questions.riskOf
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -3902,7 +3905,7 @@ class SuccessiveCardAnswerTest {
             assertNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Kiro"))
         }
 
-    private fun Fixture.postSummaryApproval(): android.content.Intent {
+    private fun Fixture.postSummaryApproval(prompt: Prompt = shown()): android.content.Intent {
         val app = ApplicationProvider.getApplicationContext<Application>()
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         vm.screen = Screen.Questions
@@ -3910,10 +3913,11 @@ class SuccessiveCardAnswerTest {
         val src = com.billmongan.herdrdroid.questions.QuestionSource(vm.current!!.id, "Server", true, pane, connection = connection)
         val agg = vm.questionsFeed.aggregator
         agg.update(listOf(src))
-        agg.applyRead(src, com.billmongan.herdrdroid.questions.QuestionRead(shown(), checkNotNull(vm.questionsCardTarget("p1"))))
+        agg.applyRead(src, com.billmongan.herdrdroid.questions.QuestionRead(prompt, checkNotNull(vm.questionsCardTarget("p1"))))
         vm.refreshWaitingSummaryAndTile()
         val n = app.getSystemService(android.app.NotificationManager::class.java).activeNotifications
             .single { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID }.notification
+        assertEquals("Expected a single eligible approval", 1, n.actions.orEmpty().size)
         return android.content.Intent(shadowOf(n.actions.single().actionIntent).savedIntent)
     }
 
@@ -3927,7 +3931,7 @@ class SuccessiveCardAnswerTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val nm = app.getSystemService(android.app.NotificationManager::class.java)
         tapSummary(intent)
-        drainUntil { nm.activeNotifications.any {
+        drainUntil { sent.isNotEmpty() || nm.activeNotifications.any {
             it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() == "Open HerdrDroid to answer"
         } }
         assertTrue(sent.isEmpty())
@@ -3951,6 +3955,17 @@ class SuccessiveCardAnswerTest {
             .single { it.id == notify.WAITING_NOTIFICATION_ID }.notification
         assertTrue(summary.actions.isNullOrEmpty())
         assertEquals(notify.LOCKED_TEXT, summary.extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT)?.toString())
+    }
+
+    @Test fun summaryRechecksRiskEvenWhenTheCommandAndChoicesMatch() = fixture("codex", command("hello")) {
+        frame = frame.replace("?", "?\nReason: remove unused files")
+        val fresh = shown()
+        val parts = checkNotNull(fresh.parts)
+        val posted = fresh.copy(parts = parts.copy(blocks = parts.blocks.filterNot { "remove" in it.text }))
+        assertEquals(Risk.LOW, riskOf(posted))
+        assertEquals(Risk.HIGH, riskOf(fresh))
+        assertEquals(alertIdentity(posted), alertIdentity(fresh))
+        expectSummaryRefusal(postSummaryApproval(posted))
     }
 
     @Test fun aWaitingSummaryActionForAChangedQuestionSendsNothing() = fixture("codex", command("hello")) {
