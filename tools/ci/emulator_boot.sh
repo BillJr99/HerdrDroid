@@ -8,6 +8,7 @@
 # after that wait. It targets the device the runner launched: EMULATOR_PORT (the runner exports it)
 # or the single device adb sees, so the wait and the restart are about the same emulator the tests
 # will use, and the retry is not spent on a device that is not there.
+# Test: python3 -I tools/ci/test_emulator_boot.py
 set -uo pipefail
 
 if [ "$#" -lt 1 ]; then
@@ -90,9 +91,9 @@ restart_avd_clean() {
     echo "::error::no AVD to restart (set AVD_NAME or create one with avdmanager)" >&2
     return 1
   fi
-  pkill -f "qemu-system-" >/dev/null 2>&1 || true
+  pkill -f "qemu-system-.* -avd $avd( |\$)" >/dev/null 2>&1 || true
   # shellcheck disable=SC2086
-  nohup "$EMULATOR_BIN" -avd "$avd" -no-snapshot-load $EMULATOR_OPTIONS >/tmp/emulator-retry.log 2>&1 &
+  nohup "$EMULATOR_BIN" -avd "$avd" -no-snapshot-load $EMULATOR_OPTIONS >"$(mktemp "${TMPDIR:-/tmp}/emulator-retry.XXXXXX.log")" 2>&1 &
   return 0
 }
 

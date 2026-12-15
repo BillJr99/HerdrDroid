@@ -27,6 +27,7 @@ class EmulatorBootTest(unittest.TestCase):
         test_cmd: list[str],
         *,
         extra_env: dict[str, str] | None = None,
+        extra_tools: dict[str, str] | None = None,
     ) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -36,6 +37,8 @@ class EmulatorBootTest(unittest.TestCase):
         adb_log = tmp_path / "adb.log"
         restart_log = tmp_path / "restart.log"
         _write_executable(bin_dir / "adb", adb_script)
+        for name, body in (extra_tools or {}).items():
+            _write_executable(bin_dir / name, body)
 
         env = os.environ.copy()
         env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
@@ -327,9 +330,44 @@ exit 0
         self.assertIn("-s emulator-5556 get-state", calls)
         self.assertNotIn("get-state", [c for c in calls if "-s emulator-5556" not in c])
 
+    def test_restart_kills_only_the_avd_being_restarted(self) -> None:
+        """The restart must not kill every qemu process on the host (review: global pkill)."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        tmp_path = Path(tmp.name)
+        emulator_dir = tmp_path / "sdk" / "emulator"
+        emulator_dir.mkdir(parents=True)
+        _write_executable(emulator_dir / "emulator", "#!/usr/bin/env bash\nexit 0\n")
+        pkill_log = tmp_path / "pkill.log"
+        adb_script = """#!/usr/bin/env bash
+if [ "$1" = "-s" ]; then shift 2; fi
+killed="$FAKE_ADB_STATE_DIR/killed"
+case "$1" in
+  kill-server) touch "$killed"; exit 0 ;;
+  start-server|get-state) [ -f "$killed" ] || exit 1; [ "$1" = get-state ] && echo device; exit 0 ;;
+  shell) [ -f "$killed" ] && echo 1; exit 0 ;;
+esac
+exit 0
+"""
+        proc, _, _ = self._run_with_fake_adb(
+            adb_script,
+            ["true"],
+            extra_env={
+                "ANDROID_HOME": str(tmp_path / "sdk"),
+                "EMULATOR_RESTART_CMD": "",
+                "AVD_NAME": "test-avd",
+            },
+            extra_tools={"pkill": f"#!/usr/bin/env bash\necho \"$*\" >> '{pkill_log}'\n"},
+        )
+        self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}\nstdout={proc.stdout}")
+        calls = pkill_log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(calls), 1)
+        self.assertIn("test-avd", calls[0])
+
     def test_workflow_invokes_emulator_boot_script(self) -> None:
         content = BUILD_YML.read_text(encoding="utf-8")
-        self.assertIn("tools/ci/emulator_boot.sh", content)
+        # Pinned to the emulator runner's `script:` line, not a comment that merely names the file.
+        self.assertRegex(content, r"(?m)^\s*script: bash tools/ci/emulator_boot\.sh ")
 
 
 if __name__ == "__main__":
