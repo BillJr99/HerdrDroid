@@ -128,6 +128,73 @@ class TileLockscreen2217Test {
         assertFalse("the command is shown, not the question fallback: $text", text.contains("Allow the deploy step?"))
     }
 
+    /** A "needs you" alert for an approval with a heading and [command], as the parsers build it. */
+    private fun approval(command: String) = Prompt("Bash command", listOf(Choice("Yes", "1", false), Choice("No", "2", false)),
+        parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, "Bash command"), QBlock(QKind.COMMAND, command))))
+
+    /** The big text of the "needs you" alert [Notify.needsYou] posts for [p]. */
+    private fun alertText(p: Prompt): String {
+        Notify.needsYou(app, "srv", "Server", "p9", "claude", p.question, p.choices, prompt = p)
+        val nm = Shadows.shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+        val n = nm.allNotifications.last { it.extras.getCharSequence(NotificationCompat.EXTRA_TITLE)?.contains("needs you") == true }
+        return (n.extras.getCharSequence(NotificationCompat.EXTRA_BIG_TEXT) ?: n.extras.getCharSequence(NotificationCompat.EXTRA_TEXT)).toString()
+    }
+
+    /**
+     * hd2218-lows-4 round 4 M2: every notification surface that can reach the lock screen masks a command's secrets
+     * (the summary and the "needs you" alert alike), and never shows command text the in-app card hides. The card is
+     * the full view: it shows the whole command, so the user sees exactly what an approval runs once the app is open.
+     */
+    @Test fun theLockScreenNeverShowsCommandTextTheCardHides() {
+        val token = "ghp_" + "C".repeat(36)
+        val command = "curl -H 'Authorization: Bearer $token' https://example.test/api --password hunter2"
+        val p = approval(command)
+        val card = com.billmongan.herdrdroid.ui.CardFormat.format(p.parts!!).joinToString("\n") { it.toString() }
+        assertTrue("the in-app card shows the whole command: $card", card.contains(token) && card.contains("hunter2"))
+        val alert = alertText(p)
+        assertFalse("the needs-you alert must not show the token: $alert", alert.contains("ghp_C"))
+        assertFalse("the needs-you alert must not show the password: $alert", alert.contains("hunter2"))
+        assertTrue("the needs-you alert still shows the masked command: $alert", alert.contains("curl -H"))
+        val src = source("p3")
+        sources += src
+        agg.update(sources)
+        agg.applyRead(src, QuestionRead(p, Any()))
+        val summary = Notify.waitingSummary(app, agg, locked = false)!!.extras.getCharSequence(NotificationCompat.EXTRA_BIG_TEXT).toString()
+        assertFalse("the summary must not show the token: $summary", summary.contains("ghp_C"))
+        // What the lock screen does show of the command is always text the card shows too.
+        for (shown in listOf(alert.lines().first { it.startsWith("curl") }, summary.substringAfter(": "))) {
+            for (word in shown.split(' ').filter { it.isNotEmpty() && '•' !in it }) {
+                assertTrue("lock-screen word '$word' is not on the card: $card", card.contains(word))
+            }
+        }
+    }
+
+    /** First review M2 (alert): a long command is masked before the alert's preview cut, so a token across the cut never leaks. */
+    @Test fun theNeedsYouAlertMasksALongCommandBeforeTheCut() {
+        val token = "ghp_" + "D".repeat(30)
+        val command = "deploy " + "x".repeat(ALERT_COMMAND_CHARS - 17) + " " + token // the token spans the cut
+        val alert = alertText(approval(command))
+        assertFalse("no part of the token may show: $alert", alert.contains("ghp_D"))
+        assertTrue("the masked command shows its safe prefix: $alert", alert.contains("deploy xxxx"))
+    }
+
+    /**
+     * hd2218-lows-4 round 4 M1: the lock-screen mask hides secrets only; ordinary command text (an ssh host, a shell,
+     * a path or URL that mentions ssh) reads exactly as typed.
+     */
+    @Test fun ordinaryCommandTextIsNotMaskedOnTheLockScreen() {
+        val command = "ssh build-host make test && bash ./run.sh /home/u/ssh-notes.md https://example.test/ssh?page=2"
+        val src = source("p4")
+        sources += src
+        agg.update(sources)
+        agg.applyRead(src, QuestionRead(approval(command), Any()))
+        val summary = Notify.waitingSummary(app, agg, locked = false)!!.extras.getCharSequence(NotificationCompat.EXTRA_BIG_TEXT).toString()
+        assertTrue("the summary shows ordinary text unchanged: $summary", summary.contains(command.take(80)))
+        val alert = alertText(approval(command))
+        assertTrue("the alert shows ordinary text unchanged: $alert", alert.contains(command))
+        assertFalse("nothing ordinary is masked: $alert", alert.contains("•"))
+    }
+
     @Test fun tappingTheSummaryOpensQuestions() {
         add("p1", "List files?", "Yes, proceed", "No")
         val n = Notify.waitingSummary(app, agg)!!
