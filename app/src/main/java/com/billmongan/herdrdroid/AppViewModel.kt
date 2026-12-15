@@ -6930,6 +6930,8 @@ class AppViewModel internal constructor(
                 for (e in entries) {
                     if (gen != takeAllGen) return@launch
                     val prompt = e.prompt ?: continue
+                    // The shared picker trusts the highlight (or an app-owned card); the notification's
+                    // Recommended button is app-owned only, so the two can disagree on a parsed prompt.
                     val choice = recommendedChoice(prompt) ?: continue
                     val target = e.target as? CardTarget ?: continue
                     val current = questionsFeed.aggregator.entry(e.key) ?: continue
@@ -9707,6 +9709,7 @@ class AppViewModel internal constructor(
         var poked = false
         for (e in due) {
             val prompt = e.prompt ?: continue
+            // Shared picker: the highlight is trusted; the notification's button is app-owned only (L5).
             val choice = com.billmongan.herdrdroid.questions.recommendedChoice(prompt) ?: continue
             val target = e.target as? CardTarget ?: continue
             if (answerInFlight(e.source.serverId, e.source.pane.id)) continue

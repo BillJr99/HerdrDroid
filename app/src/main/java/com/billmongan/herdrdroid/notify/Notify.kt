@@ -187,7 +187,9 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
     if (terminalReview || prompt.terminalReview || prompt.historyReviewOnly || prompt.clipped ||
         prompt.guardedShortcutApproval || prompt.openCodeForm || prompt.codexQueued) return AlertPlan(emptyList(), emptyList())
     // hd2218 L5: the notification's Recommended button is earned only by an app-owned card; a parsed
-    // agent prompt's "(Recommended)" marker is model-authored text.
+    // agent prompt's "(Recommended)" marker is model-authored text. The shared picker (take-all,
+    // timed default) trusts the agent's own highlight instead, so a parsed prompt with a highlight
+    // can earn the picker but never this button.
     val recommended = com.billmongan.herdrdroid.questions.notificationRecommendedChoice(prompt)
     val escChoice = prompt.choices.firstOrNull { com.billmongan.herdrdroid.herdr.menuKeys(prompt, it) == listOf("esc") }
     // 2.1.4: "Type something." and "Chat about this" are one "Type your answer" reply button.
