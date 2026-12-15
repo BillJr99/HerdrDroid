@@ -1,0 +1,29 @@
+{
+  "agent": "copilot",
+  "kind": "working",
+  "blocked": false,
+  "card": "none",
+  "draft_null": true,
+  "status": "working",
+  "actions": [
+    {
+      "do": "send",
+      "text": "go on",
+      "keys": [
+        "go on",
+        "enter"
+      ],
+      "ui": {
+        "draft": "held"
+      }
+    }
+  ],
+  "allow_list": [
+    {
+      "action": "send-now",
+      "reason": "copilot has no key that moves a running task to the background, so the app keeps the message queued"
+    }
+  ],
+  "quota_pct": 50,
+  "context_pct": 0
+}

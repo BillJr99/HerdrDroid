@@ -1,0 +1,41 @@
+{
+  "agent": "agy",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "options": [
+    "Red",
+    "Green",
+    "Blue",
+    "Write-in..."
+  ],
+  "question_contains": "Which color?",
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "answer",
+      "option": 1,
+      "keys": [
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "answer-other",
+      "text": "purple",
+      "keys": [
+        "down",
+        "down",
+        "down",
+        "enter",
+        "text:purple",
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    }
+  ]
+}

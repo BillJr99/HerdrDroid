@@ -1,0 +1,14 @@
+{
+  "agent": "grok",
+  "kind": "working",
+  "blocked": false,
+  "card": "none",
+  "draft_null": true,
+  "status": "working",
+  "allow_list": [
+    {
+      "action": "send-now",
+      "reason": "grok after Ctrl+B: the \"Ctrl+b:send to bg\" hint is gone, so no key applies"
+    }
+  ]
+}

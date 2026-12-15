@@ -1,0 +1,22 @@
+{
+  "agent": "agy",
+  "kind": "idle",
+  "blocked": false,
+  "card": "none",
+  "draft_null": true,
+  "status": "idle",
+  "quota_pct": 1,
+  "context_pct": 0,
+  "actions": [
+    {
+      "do": "key",
+      "key": "Esc",
+      "keys": [
+        "esc"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    }
+  ]
+}

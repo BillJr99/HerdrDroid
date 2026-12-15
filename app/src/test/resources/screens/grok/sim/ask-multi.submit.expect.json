@@ -1,0 +1,26 @@
+{
+  "agent": "grok",
+  "kind": "idle",
+  "blocked": false,
+  "card": "none",
+  "draft_null": true,
+  "status": "idle",
+  "scrollback_phantom": false,
+  "sequence": [
+    "ask-multi.1",
+    "ask-multi.2",
+    "ask-multi.submit"
+  ],
+  "actions": [
+    {
+      "do": "key",
+      "key": "Down",
+      "keys": [
+        "down"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    }
+  ]
+}

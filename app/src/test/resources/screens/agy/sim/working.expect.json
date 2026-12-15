@@ -1,0 +1,27 @@
+{
+  "agent": "agy",
+  "kind": "working",
+  "blocked": false,
+  "card": "none",
+  "draft_null": true,
+  "status": "working",
+  "actions": [
+    {
+      "do": "send",
+      "text": "go on",
+      "keys": [
+        "go on",
+        "enter"
+      ],
+      "ui": {
+        "draft": "held"
+      }
+    }
+  ],
+  "allow_list": [
+    {
+      "action": "send-now",
+      "reason": "agy at its \"? for shortcuts\" composer form shows no running task, so there is no move to make"
+    }
+  ]
+}

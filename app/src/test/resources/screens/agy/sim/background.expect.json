@@ -1,0 +1,14 @@
+{
+  "agent": "agy",
+  "kind": "working",
+  "blocked": false,
+  "card": "none",
+  "draft_null": true,
+  "status": "working",
+  "allow_list": [
+    {
+      "action": "send-now",
+      "reason": "agy shows only its \"? for shortcuts\" composer form here, so the app offers no send-now key for it"
+    }
+  ]
+}

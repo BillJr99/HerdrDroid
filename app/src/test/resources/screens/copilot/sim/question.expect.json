@@ -1,0 +1,61 @@
+{
+  "agent": "copilot",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "options": [
+    "Cat",
+    "Dog",
+    "Fox",
+    "Other (type your answer)"
+  ],
+  "question_contains": "Which animal do you prefer?",
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "answer",
+      "option": 1,
+      "keys": [
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "answer",
+      "option": 2,
+      "keys": [
+        "down",
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "answer-other",
+      "text": "tiger",
+      "keys": [
+        "down",
+        "down",
+        "down",
+        "text:tiger",
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "key",
+      "key": "Esc",
+      "keys": [
+        "esc"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    }
+  ]
+}

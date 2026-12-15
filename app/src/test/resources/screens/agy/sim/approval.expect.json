@@ -1,0 +1,56 @@
+{
+  "agent": "agy",
+  "kind": "approval",
+  "blocked": true,
+  "card": "card",
+  "options": [
+    "Yes, allow access",
+    "Yes, and always allow non-workspace access",
+    "No, deny access",
+    "Cancel"
+  ],
+  "question_contains": "Allow access to this file?",
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "allow",
+      "keys": [
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "always",
+      "keys": [
+        "down",
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "deny",
+      "keys": [
+        "down",
+        "down",
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "key",
+      "key": "Esc",
+      "keys": [
+        "esc"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    }
+  ]
+}

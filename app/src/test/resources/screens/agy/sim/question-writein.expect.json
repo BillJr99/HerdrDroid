@@ -1,0 +1,31 @@
+{
+  "agent": "agy",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "options": [
+    "Cat - Quiet and independent.",
+    "Dog - Loyal and loud.",
+    "Fish - Calm, needs a tank.",
+    "Write-in..."
+  ],
+  "question_contains": "Which pet should the mascot be?",
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "answer-other",
+      "text": "a fluffy red panda",
+      "keys": [
+        "down",
+        "down",
+        "down",
+        "enter",
+        "text:a fluffy red panda",
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    }
+  ]
+}
