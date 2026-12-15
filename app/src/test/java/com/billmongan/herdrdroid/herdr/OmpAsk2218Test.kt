@@ -36,7 +36,7 @@ class OmpAsk2218Test {
             assertEquals(agent, "1", p.selected)
             assertEquals(agent, options[0], recommendedChoice(p)?.label)
             val texts = p.shownParts().blocks.map { it.text }
-            assertTrue(agent, texts.toString(), texts.contains(recommendation))
+            assertTrue("$agent: $texts", texts.contains(recommendation))
             assertFalse(agent, p.choices.any { it.label.contains("Sending your message") })
             assertFalse(agent, texts.any { it.contains("Sending your message") })
         }
