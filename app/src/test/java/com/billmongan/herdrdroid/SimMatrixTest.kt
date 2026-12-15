@@ -78,10 +78,14 @@ class SimMatrixTest {
         }
     }
 
-    /** Every .ansi in the corpus, for the "no row left unexecuted" guard. */
-    private fun allScreens(): List<File> {
+    /** Every expect file carrying actions, for the "no row left unexecuted" guard. */
+    private fun allActionExpectFiles(): List<File> {
         val r = root ?: error("no screens folder on the test classpath")
-        return r.walkTopDown().filter { it.isFile && it.name.endsWith(".ansi") }.sortedBy { it.path }.toList()
+        return r.walkTopDown()
+            .filter { it.isFile && it.name.endsWith(".expect.json") }
+            .filter { it.readText().contains("\"actions\"") }
+            .sortedBy { it.path }
+            .toList()
     }
 
     private fun statusOf(expect: JSONObject): Status = when (expect.optString("status")) {
@@ -128,15 +132,9 @@ class SimMatrixTest {
     @Test fun everyActionRowInTheCorpusRuns() {
         val r = root ?: error("no screens folder on the test classpath")
         val run = rows().map { it.path }.toSet()
-        val skipped = allScreens().mapNotNull { screen ->
-            val expect = File(screen.path.removeSuffix(".ansi") + ".expect.json")
-            val rel = screen.relativeTo(r).path.removeSuffix(".ansi")
-            val hasActions = expect.isFile && expect.readText().contains("\"actions\"")
-            when {
-                !hasActions -> null
-                rel in run -> null
-                else -> rel
-            }
+        val skipped = allActionExpectFiles().mapNotNull { expect ->
+            val rel = expect.relativeTo(r).path.removeSuffix(".expect.json")
+            if (rel in run) null else rel
         }
         assertEquals("action rows not replayed by the runner: $skipped", emptyList<String>(), skipped)
         val verbs = rows().flatMap { row ->
@@ -319,7 +317,12 @@ class SimMatrixTest {
         if (action != null) {
             return if (do_ == "next" && action.label.equals("Submit", true)) null else menuKeys(prompt, action)
         }
-        // The review step of Claude's dialog has no action row: its "Submit answers" row is the control.
+        // Codex's request_user_input names the submit row in its question row, and OpenCode answers
+        // by its own digit; neither has a Claude action row.
+        if (prompt.codexQuestion) {
+            return if (do_ == "submit") prompt.answerRows().firstOrNull { it.label.contains("None of the above", true) }?.let { menuKeys(prompt, it) }
+            else null
+        }
         if (do_ != "submit") return null
         val submit = prompt.answerRows().firstOrNull { it.label.equals("Submit answers", true) } ?: return null
         return menuKeys(prompt, submit)

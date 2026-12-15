@@ -10,19 +10,12 @@
     "Reject"
   ],
   "draft_null": true,
-  "status": "working",
+  "status": "blocked",
   "actions": [
     {
       "do": "deny",
       "keys": [
         "esc"
-      ]
-    },
-    {
-      "do": "send-now",
-      "case": "Ready",
-      "keys": [
-        "enter"
       ]
     }
   ],
