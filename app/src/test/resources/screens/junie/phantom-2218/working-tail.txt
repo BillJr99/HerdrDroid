@@ -1,0 +1,24 @@
+                                                                                                                                  —
+     The implementation now suppresses the server-health reconnect line, as the brief requests. That file was not included in the —
+     five-file edit list, but its assertions still expect Reconnecting.                                                           —
+                                                                                                                                  —
+     Asked question "May I update `SmallPacketSession227Test.kt` to expect no server-health text during a normal reconnect?" ▸
+
+     I’m updating only those reconnecting-state assertions; the connected and offline health checks remain unchanged. After that
+     I’ll rerun focused checks, inspect the final diff, commit, and run the required precheck.
+
+     Explored 1 file, edited 1 file ▸
+
+     I’m retrying the focused banner and server-health tests with the configured Maven mirror and warmed build cache. This
+     checks both the normal-reconnect silence and the error-visible path without running the full gate.
+
+   ⠙ Running cd /home/user/Documents/workspace/agent-wt/hd2218-reconnect-banner && bill-dockrun --copy . --dockerfile .de…  1m 24s
+
+
+
+      >   Type your prompt...
+
+
+     ~ hd2218-reconnect-banner (hd2218/reconnect-banner)   ⚑ Brave off ctrl + b   ⌘ Junie Lite JetBrains AI   16% context used
+
+     1 notification ctrl + n
