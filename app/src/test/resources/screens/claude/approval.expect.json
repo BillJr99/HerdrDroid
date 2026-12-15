@@ -3,5 +3,45 @@
   "kind": "approval",
   "blocked": true,
   "card": "card",
-  "options": ["Yes", "Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)", "No"]
+  "options": [
+    "Yes",
+    "Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+    "No"
+  ],
+  "question_contains": "Do you want to make this edit",
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "status"
+    },
+    {
+      "do": "answer",
+      "option": 1,
+      "keys": [
+        "enter"
+      ]
+    },
+    {
+      "do": "answer",
+      "option": 2,
+      "keys": [
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "deny",
+      "keys": [
+        "down",
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "allow",
+      "keys": [
+        "enter"
+      ]
+    }
+  ]
 }

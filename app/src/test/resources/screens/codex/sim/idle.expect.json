@@ -1,0 +1,26 @@
+{
+  "agent": "codex",
+  "kind": "idle",
+  "card": "none",
+  "blocked": false,
+  "draft_null": true,
+  "status": "idle",
+  "scrollback_phantom": false,
+  "actions": [
+    {
+      "do": "send",
+      "text": "review the plan",
+      "keys": [
+        "review the plan",
+        "enter"
+      ]
+    },
+    {
+      "do": "key",
+      "key": "Down",
+      "keys": [
+        "down"
+      ]
+    }
+  ]
+}
