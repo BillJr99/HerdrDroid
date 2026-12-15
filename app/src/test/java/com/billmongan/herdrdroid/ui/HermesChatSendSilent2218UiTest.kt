@@ -18,12 +18,16 @@ import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.hermes.HermesChat
+import com.billmongan.herdrdroid.hermes.HermesGatewayPort
 import com.billmongan.herdrdroid.hermes.HermesPhase
+import com.billmongan.herdrdroid.hermes.HermesSession
 import com.billmongan.herdrdroid.holdReconnectForTest
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.TextItem
+import kotlinx.coroutines.flow.MutableSharedFlow
+import org.json.JSONObject
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,6 +53,61 @@ class HermesChatSendSilent2218UiTest {
 
     @Test fun theKeyboardSendActionWithoutAReplyTargetShowsTheCauseAndKeepsTheDraft() {
         assertSendNeverSilent(useIme = true)
+    }
+
+    @Test fun anExternalConversationRefusalShowsTheSameCauseBanner() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        val gateway = FakeGateway()
+        val chat = HermesChat(gateway, vm.viewModelScope, pollDelayMs = 60_000)
+        try {
+            rule.runOnUiThread {
+                state<Boolean>(vm, "foreground").value = false
+                vm.holdReconnectForTest()
+                field(vm, "hermes").set(vm, chat)
+                val ext = HermesSession("ext-1", "Telegram conversation", "", 100.0, "telegram", false, null)
+                state<HermesPhase>(chat, "phase").value = HermesPhase.CHAT
+                state<HermesSession?>(chat, "external").value = ext
+                state<String>(chat, "title").value = ext.title
+                state<List<Item>>(chat, "items").value = listOf(TextItem("h1", "External message"))
+                state<Any?>(chat, "externalAttachment").value =
+                    externalAttachment(ext.id, "sub-1", checkNotNull(gateway.connectionIdentity))
+            }
+            rule.setContent { HermesLiveChat(vm, onReturnToPane = {}) }
+
+            rule.onNodeWithText("Reply on Telegram").assertIsDisplayed()
+            rule.onNodeWithText("Reply on Telegram").performTextInput("/help")
+            rule.onNodeWithContentDescription("Send").performClick()
+            rule.waitForIdle()
+
+            rule.onNodeWithText("Try again").assertIsDisplayed()
+        } finally {
+            vm.clearForTest()
+            rule.waitForIdle()
+        }
+    }
+
+    @Test fun editingTheDraftClearsAShownRefusal() {
+        val (vm, chat) = seedChat()
+        try {
+            rule.runOnUiThread {
+                state<HermesPhase>(chat, "phase").value = HermesPhase.CHAT
+                state<String>(chat, "title").value = "Hermes"
+                state<List<Item>>(chat, "items").value = listOf(TextItem("h1", "Last message"))
+            }
+            rule.setContent { HermesLiveChat(vm, onReturnToPane = {}) }
+
+            rule.onNodeWithText("Message Hermes").performTextInput(draft)
+            rule.onNodeWithContentDescription("Send").performClick()
+            rule.waitForIdle()
+            rule.onNodeWithText("Try again").assertIsDisplayed()
+
+            rule.onNodeWithText(draft).performTextInput(" again")
+            rule.waitForIdle()
+            rule.onNodeWithText("Try again").assertDoesNotExist()
+        } finally {
+            vm.clearForTest()
+            rule.waitForIdle()
+        }
     }
 
     private fun assertSendNeverSilent(useIme: Boolean) {
@@ -101,4 +160,32 @@ class HermesChatSendSilent2218UiTest {
     @Suppress("UNCHECKED_CAST")
     private fun <T> state(owner: Any, property: String): MutableState<T> =
         field(owner, "$property\$delegate").get(owner) as MutableState<T>
+
+    /** The private [HermesChat.ExternalAttachment] that makes an external target reply-able. */
+    private fun externalAttachment(sessionId: String, subscriptionId: String, connection: Any): Any {
+        val type = Class.forName("com.billmongan.herdrdroid.hermes.HermesChat\$ExternalAttachment")
+        val ctor = type.declaredConstructors.first { it.parameterCount == 4 }
+        ctor.isAccessible = true
+        return ctor.newInstance(sessionId, subscriptionId, connection, Any())
+    }
+
+    private class FakeGateway : HermesGatewayPort {
+        override var open = false
+        override var connectionIdentity: Any? = Any()
+        override val frames = MutableSharedFlow<JSONObject>()
+
+        override suspend fun connect() {
+            open = true
+        }
+
+        override fun close() {
+            open = false
+        }
+
+        override fun respond(id: Any, result: JSONObject) = Unit
+
+        override fun decline(id: Any, method: String) = Unit
+
+        override suspend fun request(method: String, params: JSONObject, timeoutMs: Long) = JSONObject()
+    }
 }
