@@ -16,12 +16,16 @@
       "ui": {
         "card": "held"
       }
+    },
+    {
+      "do": "send-now",
+      "keys": [
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
     }
   ],
-  "allow_list": [
-    {
-      "action": "send-now",
-      "reason": "grok cannot take a message while it works, so the app keeps it queued and sends when grok is idle"
-    }
-  ]
+  "send_now_route": "WAIT_FOR_IDLE"
 }

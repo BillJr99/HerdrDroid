@@ -6,11 +6,6 @@
   "draft_null": true,
   "status": "working",
   "scrollback_phantom": false,
-  "sequence": [
-    "ask-multi.1",
-    "ask-multi.2",
-    "ask-multi.submit"
-  ],
   "actions": [
     {
       "do": "key",

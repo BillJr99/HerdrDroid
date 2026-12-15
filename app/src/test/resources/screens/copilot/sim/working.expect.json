@@ -16,12 +16,16 @@
       "ui": {
         "card": "held"
       }
+    },
+    {
+      "do": "send-now",
+      "keys": [
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
     }
   ],
-  "allow_list": [
-    {
-      "action": "quota-context",
-      "reason": "this capture shows no usage gauge, so there is no quota versus context row for copilot"
-    }
-  ]
+  "send_now_route": "WAIT_FOR_IDLE"
 }

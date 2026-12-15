@@ -10,11 +10,6 @@
   ],
   "question_contains": "Which port should demo-box listen on?",
   "status": "blocked",
-  "sequence": [
-    "ask-multi.1",
-    "ask-multi.2",
-    "ask-multi.submit"
-  ],
   "actions": [
     {
       "do": "answer",

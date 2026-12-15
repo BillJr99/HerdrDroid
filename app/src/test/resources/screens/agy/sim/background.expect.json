@@ -5,12 +5,6 @@
   "card": "none",
   "draft_null": true,
   "status": "working",
-  "allow_list": [
-    {
-      "action": "send-now",
-      "reason": "agy shows only its \"? for shortcuts\" composer form, so there is nothing to move"
-    }
-  ],
   "actions": [
     {
       "do": "key",
@@ -21,6 +15,16 @@
       "ui": {
         "card": "none"
       }
+    },
+    {
+      "do": "send-now",
+      "keys": [
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
     }
-  ]
+  ],
+  "send_now_route": "WAIT_FOR_IDLE"
 }

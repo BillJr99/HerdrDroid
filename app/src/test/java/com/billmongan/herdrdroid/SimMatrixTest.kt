@@ -400,7 +400,9 @@ class SimMatrixTest {
      * reading on the screen, asserted from the screen and never from the usage gauge.
      */
     private fun quotaCheck(row: Row): List<String> {
-        val quota = row.expect.optInt("quota_pct", -1)
+        // A reading can carry a decimal (Antigravity's "98.66%" left is 1.34% used), so the row's
+        // value is read as a number and compared to within the screen's own two decimals.
+        val quota = row.expect.optDouble("quota_pct", -1.0)
         val context = row.expect.optInt("context_pct", -1)
         if (quota < 0 && context < 0) return emptyList()
         val gauges = com.billmongan.herdrdroid.herdr.parseQuota(row.text)
@@ -410,7 +412,7 @@ class SimMatrixTest {
                 gauges.map { it.label }
         }
         val limit = gauges.firstOrNull()
-        if (quota >= 0 && limit?.usedPercent != quota.toDouble()) {
+        if (quota >= 0 && (limit == null || kotlin.math.abs(limit.usedPercent - quota) > 0.005)) {
             failures += "${row.label} quota-context: the usage gauge is ${limit?.usedPercent} (${limit?.label}), expected $quota"
         }
         val shown = Regex("""(?m)^\s*\S*[^\n]*?(\d+)%\s*(?:used|left)""").findAll(row.text).map { it.groupValues[1].toInt() }.toList()
@@ -541,7 +543,6 @@ class SimMatrixTest {
 
         /** Agent -> the slice that owns its rows, until that slice merges. */
         val PENDING_SLICES = mapOf(
-            "agy" to "sim-b", "grok" to "sim-b", "copilot" to "sim-b",
             "pi" to "sim-c", "omp" to "sim-c", "freehand" to "sim-c",
             "junie" to "sim-d", "kiro" to "sim-d", "vibe" to "sim-d", "muse" to "sim-d",
             "hermes" to "sim-e", "hermes-telegram" to "sim-e",

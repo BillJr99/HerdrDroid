@@ -13,6 +13,12 @@
   "status": "blocked",
   "actions": [
     {
+      "do": "ask-single",
+      "ui": {
+        "card": "card"
+      }
+    },
+    {
       "do": "key",
       "key": "Esc",
       "keys": [
@@ -22,5 +28,6 @@
         "card": "none"
       }
     }
-  ]
+  ],
+  "typed_note": "the typed answer is sent by AppViewModel.answerTyped, covered by FreeText2215Test; menuKeys never taps the write-in row"
 }

@@ -20,7 +20,7 @@
   "allow_list": [
     {
       "action": "quota-context",
-      "reason": "the screen says \"Weekly limit left: 0%\", which parseQuota does not read as a gauge"
+      "reason": "the footer's \"Weekly limit left: 0%\" is read by usageLimitScreen as a usage-limit notice (GrokLimitNotice2215Test), not by parseQuota, which reads the /usage dialog; grok/sim/usage is the quota row"
     }
   ]
 }

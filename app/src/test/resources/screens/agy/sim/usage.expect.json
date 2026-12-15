@@ -15,12 +15,10 @@
       "ui": {
         "card": "none"
       }
+    },
+    {
+      "do": "quota-vs-context"
     }
   ],
-  "allow_list": [
-    {
-      "action": "quota-context",
-      "reason": "the agy usage dialog reports 1.34% as a fraction, not a whole percent the runner reads"
-    }
-  ]
+  "quota_pct": 1.34
 }

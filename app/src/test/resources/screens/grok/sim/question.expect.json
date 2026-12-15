@@ -32,5 +32,11 @@
         "card": "none"
       }
     }
-  ]
+  ],
+  "notif": {
+    "actions": [
+      "Red"
+    ],
+    "lockscreen": "hidden-body"
+  }
 }

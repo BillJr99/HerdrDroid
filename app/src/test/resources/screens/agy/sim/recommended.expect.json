@@ -41,5 +41,11 @@
         "card": "none"
       }
     }
-  ]
+  ],
+  "notif": {
+    "actions": [
+      "Recommended: Stop"
+    ],
+    "lockscreen": "hidden-body"
+  }
 }

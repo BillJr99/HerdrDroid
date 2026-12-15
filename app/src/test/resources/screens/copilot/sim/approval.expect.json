@@ -38,5 +38,12 @@
         "card": "none"
       }
     }
-  ]
+  ],
+  "notif": {
+    "actions": [
+      "Yes",
+      "No"
+    ],
+    "lockscreen": "hidden-body"
+  }
 }

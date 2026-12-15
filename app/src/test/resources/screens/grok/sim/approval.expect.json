@@ -20,6 +20,18 @@
       "ui": {
         "card": "none"
       }
+    },
+    {
+      "do": "deny",
+      "choice": "No, reject (type to add feedback)",
+      "keys": [
+        "down",
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
     }
-  ]
+  ],
+  "deny_note": "approvalChoices only maps an exact No/Deny row or an esc row (ApprovalsInbox2217Test H2/L3), so Grok's reject row is named here; the keys match CrossHarnessQuestion2214Test"
 }

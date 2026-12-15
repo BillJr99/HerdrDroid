@@ -15,12 +15,16 @@
       "ui": {
         "card": "none"
       }
+    },
+    {
+      "do": "send-now",
+      "keys": [
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
     }
   ],
-  "allow_list": [
-    {
-      "action": "send-now",
-      "reason": "agy shows only its \"? for shortcuts\" composer form, so no running task and no key to move"
-    }
-  ]
+  "send_now_route": "WAIT_FOR_IDLE"
 }

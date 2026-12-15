@@ -5,12 +5,6 @@
   "card": "none",
   "draft_null": true,
   "status": "working",
-  "allow_list": [
-    {
-      "action": "send-now",
-      "reason": "grok after Ctrl+B: the \"Ctrl+b:send to bg\" hint is gone, so no key applies"
-    }
-  ],
   "actions": [
     {
       "do": "key",
@@ -21,6 +15,16 @@
       "ui": {
         "card": "none"
       }
+    },
+    {
+      "do": "send-now",
+      "keys": [
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
     }
-  ]
+  ],
+  "send_now_route": "WAIT_FOR_IDLE"
 }
