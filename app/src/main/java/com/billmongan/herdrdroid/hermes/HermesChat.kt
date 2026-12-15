@@ -606,6 +606,7 @@ class HermesChat internal constructor(
     }
 
     fun open(s: HermesSession) {
+        sendBlocked = null
         pendingPicker = false
         pendingCreate = false
         if (s.readOnly()) openExternal(s)
@@ -1115,16 +1116,41 @@ class HermesChat internal constructor(
         }
     }
 
-    fun send(text: String) { replyTarget?.let { send(it, text) } }
+    /**
+     * hd2218-chat-send-silent: why the last chat-view Send did not go out, or null when nothing is
+     * blocked. The composer shows this instead of leaving the tap with no effect.
+     */
+    var sendBlocked by mutableStateOf<String?>(null)
+        private set
+
+    fun send(text: String): Boolean {
+        val target = replyTarget ?: run {
+            sendBlocked = "No conversation is attached to this chat. Reopen the conversation or use the terminal."
+            return false
+        }
+        return send(target, text)
+    }
 
     internal fun send(target: ReplyTarget, text: String): Boolean {
-        if (!sameReplyTarget(target) || text.isBlank()) return false
+        if (!sameReplyTarget(target)) {
+            sendBlocked = "This conversation moved on. Reopen it or use the terminal."
+            return false
+        }
+        if (text.isBlank()) {
+            sendBlocked = "Type a message first."
+            return false
+        }
         if (target.external && text.trimStart().startsWith('/')) {
             problem = "Enter a message here. Send Hermes slash commands from the original conversation."
+            sendBlocked = problem
             return false
         }
         val last = submissions[target.sessionId]
-        if (last?.state in setOf(SubmissionState.SENDING, SubmissionState.UNCONFIRMED)) return false
+        if (last?.state in setOf(SubmissionState.SENDING, SubmissionState.UNCONFIRMED)) {
+            sendBlocked = "Waiting for the last message to be confirmed."
+            return false
+        }
+        sendBlocked = null
         if (running && !target.external) {
             steer(text)
             return true

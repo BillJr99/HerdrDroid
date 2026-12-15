@@ -116,7 +116,7 @@ fun HermesLiveChat(vm: AppViewModel, modifier: Modifier = Modifier, onReturnToPa
                 Button(onClick = { chat.reconnect() }) { Text("Reconnect") }
             }
             HermesPhase.PICKER -> SessionPicker(chat, Modifier.weight(1f))
-            HermesPhase.CHAT -> HermesConversation(vm, chat, Modifier.weight(1f))
+            HermesPhase.CHAT -> HermesConversation(vm, chat, Modifier.weight(1f), onReturnToPane)
         }
     }
 }
@@ -193,7 +193,7 @@ private fun SessionCard(s: HermesSession, onClick: () -> Unit) {
 }
 
 @Composable
-private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Modifier) {
+private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Modifier, onReturnToPane: () -> Unit) {
     var message by rememberSaveable(chat.openId) { mutableStateOf("") }
     val state = rememberLazyListState()
     val rows = remember(chat.items) { rowsOf(chat.items) }
@@ -282,13 +282,23 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
                     placeholder = "Reply on $external", canSend = message.isNotBlank() && !submitting && !waitingToRetry,
                     onSend = { if (chat.send(target, message.trim())) message = "" })
             }
-        } else Box(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 10.dp)) {
+        } else Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 10.dp)) {
+            // hd2218-chat-send-silent: a refusal must be visible, with a way forward, not a dead tap.
+            chat.sendBlocked?.let { reason ->
+                Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    Text(reason, color = Palette.OrangeInk, fontSize = 13.sp)
+                    Row {
+                        TextButton(onClick = { chat.send(message.trim()) }) { Text("Try again") }
+                        TextButton(onClick = onReturnToPane) { Text("Open terminal") }
+                    }
+                }
+            }
             ChatComposer(
                 value = message,
                 onValueChange = { message = it },
                 placeholder = if (chat.running) "Steer Hermes while it works…" else "Message Hermes",
-                canSend = message.isNotBlank() && target != null && !submitting && !waitingToRetry,
-                onSend = { if (target != null && chat.send(target, message.trim())) message = "" },
+                canSend = message.isNotBlank() && !submitting && !waitingToRetry,
+                onSend = { if (chat.send(message.trim())) message = "" },
                 working = chat.running,
                 onStop = { chat.interrupt() },
                 steerLabel = "Steer",
