@@ -37,8 +37,9 @@
   ],
   "notif": {
     "actions": [
-      "Yes",
-      "No"
+      "Yes, single permission",
+      "Trust, always allow",
+      "Esc"
     ],
     "lockscreen": "hidden-body"
   }
