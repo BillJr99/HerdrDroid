@@ -106,6 +106,7 @@ import com.billmongan.herdrdroid.TranscriptMode
 import com.billmongan.herdrdroid.transcript.rowsOf
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.openCardText
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Reflow
@@ -344,7 +345,18 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
 
     /** Sends one key with whatever modifiers are on, then lets go of the one-shot ones. */
     fun press(key: String) {
-        vm.sendTerminalKeys(paneId, terminalFrame, chord(ctrl, alt, shift, key))
+        val chorded = chord(ctrl, alt, shift, key)
+        if (terminalFrame != null) {
+            vm.sendTerminalKeys(paneId, terminalFrame, chorded)
+        } else {
+            // 2.2.18: a tall-Ask scan clears the painted frame while a dialog shows, so the
+            // key bar must not die with it. With the pane's open card known, go through the
+            // card's verified path (fresh read, same-dialog check), like its own key buttons;
+            // with no card, keep the frame-less send, which verifies a fresh read itself.
+            val card = vm.openCardText(paneId)?.let { vm.cardParse(paneId, it) }
+            if (card != null) vm.sendCardReviewKey(paneId, card, chorded)
+            else vm.sendTerminalKeys(paneId, null, chorded)
+        }
         if (fullTerminal) follow.reopen() // an answer shows what the pane did next
         if (ctrl == Hold.ONCE) ctrl = Hold.OFF
         if (alt == Hold.ONCE) alt = Hold.OFF

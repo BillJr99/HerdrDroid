@@ -190,14 +190,6 @@ class TerminalArrowKeys2218Test {
         rule.onNodeWithText("↓").assertIsDisplayed()
     }
 
-    @Test fun askTerminalFramePainted() {
-        val (_, v) = askHarness()
-        rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
-        openTerminalView()
-        val frame = rule.runOnIdle { v.terminalFrame("p1") }
-        assertTrue(frame != null)
-    }
-
     @Test fun downArrowWithClaudeAskOnScreenReachesThePaneAsSendKeys() {
         val (idle, v) = askHarness()
         rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
