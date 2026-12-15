@@ -194,18 +194,28 @@ class ChatMenu2215UiTest {
         rule.onNodeWithText("Send now (Ctrl+Enter)").assertDoesNotExist()
     }
 
-    @Test fun queuedOnlyKeepsItsSendNowInterruptButton() {
+    private fun queuedOnlyButtonLabel(busy: Boolean, expected: String, absent: String) {
         val v = claudeVm(connected = false)
         val screen = res("/screens/claude/sim/sendnow-queued.ansi")
         rule.runOnUiThread {
             state(v, "workScreens", mapOf("p1" to screen))
             state(v, "work", mapOf("p1" to WorkInfo(emptyList(), emptyList(), emptyList(), agentOwnedOnly = true)))
+            v.backgroundingPanes = if (busy) setOf("p1") else emptySet()
         }
-        rule.runOnIdle { assertTrue(v.claudeKeyOffer("p1") is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly) }
+        // The offer and the rendered button come from the same state, read in one pass.
+        val offer = rule.runOnIdle { v.claudeKeyOffer("p1") }
+        assertTrue("expected QueuedOnly offer (busy=$busy), got $offer", offer is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly)
         rule.setContent { WorkScreen(v, Screen.Work("p1")) }
-        rule.onNodeWithText("Send now (interrupt)").assertIsDisplayed()
+        rule.onNodeWithText(expected).assertIsDisplayed()
+        rule.onNodeWithText(absent).assertDoesNotExist()
         rule.onNodeWithText("Send now (Ctrl+Enter)").assertDoesNotExist()
     }
+
+    @Test fun queuedOnlyKeepsItsSendNowInterruptButton() =
+        queuedOnlyButtonLabel(busy = false, expected = "Send now (interrupt)", absent = "Sending…")
+
+    @Test fun queuedOnlyShowsSendingWhileBusy() =
+        queuedOnlyButtonLabel(busy = true, expected = "Sending…", absent = "Send now (interrupt)")
 
     @Test fun closeSessionIsOnTheSessionsLongPressMenuInTheDrawerWithItsConfirmation() {
         val v = claudeVm(connected = false)
