@@ -28,11 +28,36 @@ private inline fun <T, R : Any> List<T>.lastNotNullOfOrNull(f: (T) -> R?): R? {
     return null
 }
 
-/** What one agent reported, and when. */
+/**
+ * A reading of one agent's usage limits.
+ *
+ * @param items every window the screen showed; [plan] picks the one the server list displays.
+ */
 data class QuotaReading(val at: Long, val items: List<QuotaItem>) {
     /** The limit closest to running out, which is the one worth showing on a card. */
     val tightest: QuotaItem? get() = items.maxByOrNull { it.usedPercent }
+
+    /**
+     * The percent the server list shows: the highest of the agent's *real* usage windows (weekly,
+     * daily, hourly, per-model, credits), never a session or context figure (Bill, 2026-12-15).
+     * "Current session" is this session's spend, not a plan limit, and a per-pane context gauge is
+     * not the account's quota at all; both would make two panes of one account disagree.
+     */
+    val plan: QuotaItem?
+        get() {
+            val windows = items.filterNot { item ->
+                val label = item.label.lowercase()
+                label.contains("session") || label.contains("context") ||
+                    TOKEN_GAUGE.containsMatchIn(item.label)
+            }
+            // With no real window at all there is nothing to show: a context or session figure alone
+            // is never presented as the agent's quota.
+            return windows.maxByOrNull { it.usedPercent }
+        }
 }
+
+/** The percent text the server list shows for one reading ("70"), or null when nothing was read. */
+internal fun planPercent(r: QuotaReading?): Int? = r?.plan?.usedPercent?.toInt()
 
 /**
  * How one kind of agent reports its usage limits without a model call: a slash command its own

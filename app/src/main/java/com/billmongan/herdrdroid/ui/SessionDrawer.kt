@@ -360,7 +360,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean,
                 // Both lines read the app's usage reading, so the percent and the badge cannot
                 // disagree about the same pane; the pane's own reading is the fallback when the
                 // app has none.
-                val paneQuota = quota?.tightest?.let {
+                val paneQuota = quota?.plan?.let {
                     PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(quota.at))
                 } ?: s.pane.quotaReading
                 paneQuota?.let { PaneQuotaText(it) }

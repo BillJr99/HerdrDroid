@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.quotaHeldLabel
+import com.billmongan.herdrdroid.herdr.planPercent
 import com.billmongan.herdrdroid.store.PasswordVault
 import com.billmongan.herdrdroid.store.Server
 import java.util.UUID
@@ -248,9 +249,9 @@ fun ServersScreen(vm: AppViewModel) {
                                     Text(
                                         list.joinToString(" · ") { p ->
                                             val r = vm.quotaFor(s.id, p, s.id == vm.current?.id)
-                                            val t = r?.tightest
                                             val held = quotaHeldLabel(r, quotasNow)
-                                            p.agentName + (t?.let { " " + it.usedPercent.toInt() + "%" } ?: "") +
+                                            // The plan-level percent (highest real window), not a session or context figure.
+                                            p.agentName + (planPercent(r)?.let { " $it%" } ?: "") +
                                                 (held?.let { " · $it" } ?: "")
                                         },
                                         // The whole list; a very long one ends with "…" after eight lines.
