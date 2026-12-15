@@ -1,0 +1,12 @@
+{
+  "agent": "hermes",
+  "kind": "usage",
+  "status": "idle",
+  "blocked": false,
+  "card": "none",
+  "quota_pct": 0,
+  "actions": [
+    {"do": "quota-vs-context"},
+    {"do": "status-idle", "ui": {"status": "idle"}}
+  ]
+}
