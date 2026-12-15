@@ -91,6 +91,48 @@ class LintGateTests(unittest.TestCase):
             lint_gate.error_ids(text), ["UnusedResources", "HardcodedText"]
         )
 
+    def test_error_ids_read_the_real_android_report_shape(self):
+        # Android's lint-results-debug.txt writes "<file>:<line>: Error: <message> [<id>]"; no line
+        # starts with "Error:", so the ids are at the end of a file-qualified line.
+        report = (
+            "Wrote XML report to /build/reports/lint-results-debug.xml\n"
+            "Lint found 31 errors, 3 warnings\n"
+            "app/src/main/.../Notify.kt:395: Error: Call requires permission which may be rejected"
+            " by user: code should explicitly check to see if permission is available (with"
+            " checkPermission) or explicitly handle a potential SecurityException [MissingPermission]\n"
+            "app/src/main/.../WaitingTile.kt:41: Error: TileService#startActivityAndCollapse(Intent)"
+            " is deprecated. Use TileService#startActivityAndCollapse(PendingIntent) instead."
+            " [StartActivityAndCollapseDeprecated]\n"
+        )
+        result = run_gate(report)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "new error ids: MissingPermission StartActivityAndCollapseDeprecated", result.stdout
+        )
+
+    def test_new_error_ids_exclude_the_ones_already_in_the_baseline(self):
+        # The brief asks for the *new* ids, so a count over baseline must list only the ids the
+        # checked-in baseline file does not already name.
+        report = (
+            "Lint found 31 errors, 3 warnings\n"
+            "app/src/main/.../Notify.kt:395: Error: Call requires permission [MissingPermission]\n"
+            "app/src/main/.../WaitingTile.kt:41: Error: deprecated [StartActivityAndCollapseDeprecated]\n"
+        )
+        result = run_gate(report)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("StartActivityAndCollapseDeprecated", result.stdout)
+        self.assertNotIn("new error ids: MissingPermission", result.stdout)
+
+    def test_missing_report_file_reports_cleanly(self):
+        result = subprocess.run(
+            [sys.executable, "-I", GATE, "/nonexistent/lint-results-debug.txt"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no lint report", result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
