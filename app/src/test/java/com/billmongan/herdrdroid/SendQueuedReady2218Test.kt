@@ -42,7 +42,7 @@ class SendQueuedReady2218Test {
         readSelectedPane()
         readTerminal()
         vm.sendClaudeQueuedByTyping("p1")
-        drainUntil { sent.any { it.startsWith("text:") } }
+        drainUntil { vm.notice != null || sent.any { it.startsWith("text:") } }
         // The held message went in as typed text (its own "❯ " prompt row included), then Enter.
         assertTrue("typed the held message: $sent", sent.any { it.startsWith("text:") && it.contains(queuedRow) })
         assertEquals("one Enter after the text", sent.count { it == "enter" }, 1)
@@ -66,8 +66,11 @@ class SendQueuedReady2218Test {
         status(Status.WORKING)
         readSelectedPane()
         readTerminal()
-        val at = frame.lastIndexOf("\u276f ")
-        val withDraft = frame.substring(0, at) + "\u276f meanwhile" + frame.substring(at + "\u276f".length)
+        // The composer's muted placeholder row holds a non-breaking space after the prompt, so the
+        // draft goes into that row rather than into the queued message above it.
+        val hint = "Press up to edit queued messages"
+        val at = frame.indexOf(hint)
+        val withDraft = frame.substring(0, at) + "meanwhile summarize" + frame.substring(at + hint.length)
         frame = withDraft
         readSelectedPane()
         readTerminal()
