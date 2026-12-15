@@ -190,6 +190,23 @@ class TerminalArrowKeys2218Test {
         rule.onNodeWithText("↓").assertIsDisplayed()
     }
 
+    @Test fun shiftDownWithAskOnScreenSendsShiftDown() {
+        val (idle, v) = askHarness()
+        // Production reads the screen (default vm::readPane): the card text must be known.
+        rule.setContent { AgentScreen(v, "p1") }
+        openTerminalView()
+        rule.runOnIdle { state(v, "link", Link.CONNECTED) }
+        rule.onNodeWithTag("key-shift").performClick()
+        rule.onNodeWithText("↓").performClick()
+        val deadline = System.currentTimeMillis() + 10_000
+        fun keyWrites() = idle.writes.filter { it.contains("'pane' 'send-keys'") }
+        while (System.currentTimeMillis() < deadline && keyWrites().isEmpty()) {
+            rule.mainClock.advanceTimeBy(50); Thread.sleep(10)
+        }
+        val sent = runCatching { rule.runOnIdle { keyWrites().toList() } }.getOrElse { emptyList() }
+        assertTrue("shift+down with Ask on screen: ${idle.writes}", sent.any { it.contains("'shift+down'") })
+    }
+
     @Test fun downArrowWithClaudeAskOnScreenReachesThePaneAsSendKeys() {
         val (idle, v) = askHarness()
         // Production reads the screen (default vm::readPane): the card text must be known.
