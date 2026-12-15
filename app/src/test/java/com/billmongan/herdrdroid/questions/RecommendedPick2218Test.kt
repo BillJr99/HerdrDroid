@@ -25,6 +25,20 @@ class RecommendedPick2218Test {
         assertNull(recommendedChoice(prompt("2", "Yes, proceed (Recommended)", "No, cancel")))
     }
 
+    /**
+     * Finding 2: a typed-option parser's proven frame says the dialog is real, not that its option
+     * labels are trusted. A numberKeys prompt with no highlight is model-authored text, so the
+     * marker earns nothing from the shared picker either.
+     */
+    @Test fun numberKeysPromptWithNoHighlightEarnsNothingFromTheSharedPicker() {
+        val p = Prompt(
+            "Which database should the demo use?",
+            listOf(Choice("SQLite (Recommended)", "1", false), Choice("Postgres", "2", false)),
+            numberKeys = true,
+        )
+        assertNull(recommendedChoice(p))
+    }
+
     /** The notification allowlist: an app-owned card earns the button. */
     @Test fun notificationAcceptsAnAppOwnedCard() {
         val p = Prompt(
