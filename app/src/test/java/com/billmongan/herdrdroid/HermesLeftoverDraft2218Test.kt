@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.LostEnter
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.composerDraftOf
+import com.billmongan.herdrdroid.herdr.draftClearKey
 import com.billmongan.herdrdroid.herdr.inputLineOf
 import com.billmongan.herdrdroid.herdr.paneBoxEmpty
 import org.junit.Assert.assertEquals
@@ -86,6 +87,54 @@ class HermesLeftoverDraft2218Test {
         assertTrue(vm.recoveryNoteFor("p1")?.contains("cleared") == true)
         assertEquals(null, vm.sendNoticeFor("p1"))
     }
+
+    private val rule = "─".repeat(72)
+    private val ompHint = "╰─" + " ".repeat(40) + "shift+tab to change thinking effort"
+
+    /** The box of each non-Hermes kind on the shared send path, empty or holding [text]; same fixture shape as the Hermes one. */
+    private fun boxFrame(agent: String, text: String?): String = when (agent) {
+        "omp" -> "Verifier fixed. No publication or policy changes.\n π > ⬢ sample-model > 📁 demo ▶──────────────────\n" +
+            (if (text == null) ompHint else "╰─ $text")
+        "copilot" -> "Verifier fixed. No publication or policy changes.\n ~/demo\n$rule\n❯ ${text ?: ""}\n$rule\n⇠ open sidebar · Interactive · Manual Approval"
+        else -> if (text == null) emptyBox() else leftoverWith(text)
+    }
+
+    /** A confirmed send that leaves the whole text in an idle agent's box ends with one clear, one Enter, and no second send. */
+    private fun leftoverAfterSendIsCleared(agent: String) {
+        val f = SuccessiveCardAnswerTest.Fixture(agent, boxFrame(agent, null))
+        try {
+            with(f) {
+                acceptAgentPrompt = true
+                status(Status.IDLE)
+                readSelectedPane()
+                val clearKey = checkNotNull(draftClearKey(agent))
+                var box = sentText
+                afterKeys = { keys ->
+                    if (keys == "enter") boxFrame(agent, box)
+                    else if (clearKey in keys) {
+                        box = if (clearKey == "backspace") box.dropLast(keys.split(' ').count { it == "backspace" }) else ""
+                        boxFrame(agent, box.ifBlank { null })
+                    } else null
+                }
+                vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
+                drainWithTime { sent.isNotEmpty() }
+                frame = boxFrame(agent, sentText)
+                drainWithTime { sent.any { clearKey in it } && !vm.lostEnterWatching("p1") }
+                assertEquals("$agent: one recovery Enter, then a clear", 1, sent.count { it == "enter" })
+                assertTrue("$agent: cleared note", vm.recoveryNoteFor("p1")?.contains("cleared") == true)
+                assertEquals(null, vm.sendNoticeFor("p1"))
+            }
+        } finally {
+            f.vm.clearForTest()
+        }
+    }
+
+    // DRAFT_CLEARABLE (Backspace) kind other than Hermes.
+    @Test fun claudeLeftoverAfterConfirmedSendIsCleared() = leftoverAfterSendIsCleared("claude")
+
+    // Ctrl+E Ctrl+U kinds.
+    @Test fun ompLeftoverAfterConfirmedSendIsCleared() = leftoverAfterSendIsCleared("omp")
+    @Test fun copilotLeftoverAfterConfirmedSendIsCleared() = leftoverAfterSendIsCleared("copilot")
 
     @Test fun hermesBusySendIsRecorded() = hermesFixture(emptyBox()) {
         acceptAgentPrompt = true
