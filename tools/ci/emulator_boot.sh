@@ -91,9 +91,17 @@ restart_avd_clean() {
     echo "::error::no AVD to restart (set AVD_NAME or create one with avdmanager)" >&2
     return 1
   fi
-  pkill -f "qemu-system-.* -avd $avd( |\$)" >/dev/null 2>&1 || true
+  # The emulator launched by the runner was not started by this script, so find it by its command
+  # line: any process with the argument pair "-avd <name>" (the emulator wrapper and its qemu child
+  # both carry it). The name is compared as plain text, never as a regex.
+  local pids
+  pids="$(ps -eo pid=,args= 2>/dev/null | awk -v avd="$avd" -v self="$$" '
+    $1 != self { for (i = 2; i < NF; i++) if ($i == "-avd" && $(i + 1) == avd) { print $1; break } }')"
   # shellcheck disable=SC2086
-  nohup "$EMULATOR_BIN" -avd "$avd" -no-snapshot-load $EMULATOR_OPTIONS >"$(mktemp "${TMPDIR:-/tmp}/emulator-retry.XXXXXX.log")" 2>&1 &
+  [ -n "$pids" ] && kill $pids >/dev/null 2>&1
+  local log_dir="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
+  # shellcheck disable=SC2086
+  nohup "$EMULATOR_BIN" -avd "$avd" -no-snapshot-load $EMULATOR_OPTIONS >"$log_dir/emulator-retry-$avd.log" 2>&1 &
   return 0
 }
 
