@@ -52,7 +52,13 @@ data class QuotaReading(val at: Long, val items: List<QuotaItem>) {
 }
 
 /** The percent text the server list shows for one reading ("70"), or null when nothing was read. */
-internal fun planPercent(r: QuotaReading?): Int? = r?.plan?.usedPercent?.toInt()
+internal fun planPercent(r: QuotaReading?): Int? = planPercentExact(r)?.toInt()
+
+/**
+ * The same percent with the reading's own precision, for a surface that renders a decimal (the
+ * session drawer's "Quota 97.3%"). Null when the reading has no real window to show.
+ */
+internal fun planPercentExact(r: QuotaReading?): Double? = r?.plan?.usedPercent
 
 /**
  * How one kind of agent reports its usage limits without a model call: a slash command its own
