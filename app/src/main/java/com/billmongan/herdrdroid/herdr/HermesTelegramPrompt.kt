@@ -38,6 +38,20 @@ internal object HermesTelegramPrompt {
     private val PROMPT_ROW = Regex("""^[^>]{0,20}>$""")
     private const val WHOLE = "command (redacted by Hermes, shown in full):"
 
+    /** Empty input prompt row (never a bare "user>" or "hermes>" message header). */
+    private fun isInputPromptRow(row: String): Boolean =
+        PROMPT_ROW.matches(row) && row != "user>" && row != "hermes>"
+
+    /** Live read-only notes printed by hermes_telegram.py immediately under a still-pending prompt. */
+    private fun isLivePromptNote(note: String): Boolean {
+        val s = squash(note).lowercase()
+        return "onlybeansweredintelegram" in s ||
+            "noexecutiongeneration" in s ||
+            "realterminal" in s ||
+            "herdr-bridge" in s ||
+            "readandreplyonly" in s
+    }
+
     /**
      * The row the plugin prints after the last row of a shown-in-full command (plain ASCII). It starts with neither the
      * command mark nor "reason:", so no command row can be it, and it names the prompt's number.
@@ -85,18 +99,21 @@ internal object HermesTelegramPrompt {
         val width = rows.maxOf { it.length }
         val body = rows.subList(header + 1, endStart)
         var after = rows.drop(end + 1).dropLastWhile { it.isBlank() }
-        // The pane's own notes under a block: Telegram only, or why it can't answer now (each joined back when wrapped).
+        // The pane's own read-only notes under a live block (Telegram only, or why it can't answer now);
+        // settled or already-answered status lines are not live notes and end the card below.
         val notes = mutableListOf<String>()
         while (after.isNotEmpty() && after[0].startsWith("(")) {
             val n = after.indexOfFirst { it.endsWith(")") }
-            if (n < 0 || after.subList(1, n + 1).any { it.isBlank() || PROMPT_ROW.matches(it) }) break
-            notes += glue(after.subList(0, n + 1), width)
+            if (n < 0 || after.subList(1, n + 1).any { it.isBlank() || isInputPromptRow(it) }) break
+            val noteText = glue(after.subList(0, n + 1), width)
+            if (!isLivePromptNote(noteText)) break
+            notes += noteText
             after = after.drop(n + 1)
         }
-        // Only the empty input line may follow. Any other row (an answer's receipt, a message, a command or typed
-        // text on the input line) means the block is no longer the newest thing on the screen, or the input line
-        // holds text: no card.
-        if (after.any { it.isNotBlank() && !PROMPT_ROW.matches(it) }) return null
+        // Only the empty input line may follow. Any other row (an answer's receipt, a settled note, a message
+        // including bare "user>"/"hermes>", a command or typed text on the input line) means the block is no
+        // longer the newest live prompt on the screen: no card.
+        if (after.any { it.isNotBlank() && !isInputPromptRow(it) }) return null
         val note = notes.firstOrNull()
         val heading = (if (kind == "approval") "Hermes Telegram approval #" else "Hermes Telegram question #") + number
         return if (kind == "approval") approval(heading, number, body, endRow, note, width) else question(heading, number, body, note, width)
