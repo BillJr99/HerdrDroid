@@ -6,6 +6,7 @@ import android.app.Notification
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
@@ -18,8 +19,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import com.billmongan.herdrdroid.IdleMainLooperRule
-import com.billmongan.herdrdroid.OUTERMOST_RULE
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -31,7 +30,8 @@ import org.robolectric.annotation.Config
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34])
 class TileLockscreen2217Test {
-    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private var now = 0L
     private val agg = QuestionsAggregator { now }
