@@ -11,9 +11,9 @@ import org.junit.Test
  */
 class PolicyProposal2218Test {
     @Test fun user_pass_host_is_masked_whole() {
-        val out = sanitizeForProposal("scp bill:s3cret@server.example to the node")
-        assertFalse("the password must not survive: $out", out.contains("s3cret"))
-        assertFalse("the user:pass@host must not survive: $out", out.contains("bill:s3cret@server.example"))
+        val out = sanitizeForProposal("scp me:secret@server.example to the node")
+        assertFalse("the password must not survive: $out", out.contains("secret"))
+        assertFalse("the user:pass@host must not survive: $out", out.contains("me:secret@server.example"))
         assertFalse(out.contains("server.example"))
     }
 
@@ -23,14 +23,14 @@ class PolicyProposal2218Test {
     }
 
     @Test fun windows_user_path_is_masked() {
-        val out = sanitizeForProposal(r"open C:\Users\bill\notes.txt")
-        assertFalse("the Windows user path must not survive: $out", out.contains("C:\\Users\\bill"))
-        assertFalse(out.contains("bill\\notes.txt"))
+        val out = sanitizeForProposal(r"open C:\Users\me\notes.txt")
+        assertFalse("the Windows user path must not survive: $out", out.contains("C:\\Users\\me"))
+        assertFalse(out.contains("me\\notes.txt"))
     }
 
     @Test fun other_home_roots_are_masked() {
-        val out = sanitizeForProposal("see /var/home/op/x and /root/.ssh/id_rsa")
-        assertFalse("a /var/home path must not survive: $out", out.contains("/var/home/bill"))
+        val out = sanitizeForProposal("see /var/home/me/x and /root/.ssh/id_rsa")
+        assertFalse("a /var/home path must not survive: $out", out.contains("/var/home/me"))
         assertFalse("a /root path must not survive: $out", out.contains("/root/"))
     }
 

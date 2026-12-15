@@ -246,21 +246,6 @@
         "77c77640ca50ac2e"
       ],
       "reason": "fake sk-proj- string built from the alphabet, used to check that Hermes redacts a key-shaped choice label (reviewed 2026-12-04)"
-    },
-    {
-      "paths": [
-        "app/src/test/java/com/billmongan/herdrdroid/questions/PolicyProposal2218Test.kt"
-      ],
-      "rules": [
-        "ip",
-        "home-path"
-      ],
-      "lines": [
-        "55b98cb03633c9a6",
-        "3661aebccc7c824a",
-        "630e01e83a65ccf6"
-      ],
-      "reason": "the test's own synthetic literals: a bare IPv4, a /var/home path, a /root path and a Windows user path, each there to prove sanitizeForProposal masks it; the sample values carry no real host, user or address"
     }
   ]
 }
