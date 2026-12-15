@@ -12,7 +12,7 @@
      I’m retrying the focused banner and server-health tests with the configured Maven mirror and warmed build cache. This
      checks both the normal-reconnect silence and the error-visible path without running the full gate.
 
-   ⠙ Running cd /home/user/Documents/workspace/agent-wt/hd2218-reconnect-banner && bill-dockrun --copy . --dockerfile .de…  1m 24s
+   ⠙ Running cd /home/user/work/hd2218-reconnect-banner && ./gradlew --copy . --dockerfile .de…  1m 24s
 
 
 
