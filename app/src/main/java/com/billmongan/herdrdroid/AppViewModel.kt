@@ -1776,6 +1776,9 @@ class AppViewModel internal constructor(
         agentMessagingForeground = false
         updateAgentMessagingSession()
         foreground = false
+        // The vault can lock while the app is away (release audit L3): engage the app lock here too,
+        // so the waiting summary is reposted with its public body instead of keeping the private one.
+        refreshAppLock()
         stopHermesGatewayObserver()
         tuneFleet()
         clearPanePrefetch()
