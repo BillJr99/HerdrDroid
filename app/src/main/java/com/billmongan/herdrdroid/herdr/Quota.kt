@@ -49,7 +49,17 @@ data class QuotaReading(val at: Long, val items: List<QuotaItem>) {
 }
 
 /** A context-window figure or token gauge: never a usage limit, so it neither shows nor holds a pane. */
-private fun QuotaItem.isContextGauge() = label.contains("context", true) || TOKEN_GAUGE.containsMatchIn(label)
+private fun QuotaItem.isContextGauge() = isContextGaugeLabel(label)
+
+/**
+ * The one predicate for "this label is a context gauge", shared by [QuotaReading] and [parseQuota].
+ * It names the gauge shapes ("Context window", "Current context", "ctx ...", a token count over a
+ * token limit) instead of any label containing "context", so a real quota window such as
+ * "Context-aware weekly limit" is kept.
+ */
+internal fun isContextGaugeLabel(label: String): Boolean = CONTEXT_GAUGE.containsMatchIn(label) || TOKEN_GAUGE.containsMatchIn(label)
+
+private val CONTEXT_GAUGE = Regex("""(?i)^\s*(?:current\s+)?context(?:\s+(?:window|used|left|usage|length|remaining))?\s*:?\s*$|\bcontext\s+(?:window|used|left|usage|length)\b|\bctx\b""")
 
 /** The percent text the server list shows for one reading ("70"), or null when nothing was read. */
 internal fun planPercent(r: QuotaReading?): Int? = planPercentExact(r)?.toInt()
@@ -437,7 +447,7 @@ private fun clean(line: String) = line.trim().trim { it in BOX || it.isWhitespac
 private fun isStatusBar(line: String) = line.count { it in SEP } >= 4 || line.split(" · ").size >= 5
 
 /** A token count over a token limit ("422K/500K", "~124K/500K"): a context-window gauge, not a usage limit. */
-private val TOKEN_GAUGE = Regex("""~?\d[\d.,]*\s*[KkMm]\s*/\s*\d[\d.,]*\s*[KkMm]\b""")
+private val TOKEN_GAUGE = Regex("""~?\d[\d.,]*\s*[KkMm]\s*(?:used\s*)?/\s*\d[\d.,]*\s*[KkMm]\b""")
 
 /**
  * Reads usage limits out of an agent's screen. It looks for lines with a percentage and either a
@@ -511,7 +521,7 @@ fun parseQuota(text: String, bareMeansLeft: Boolean = false): List<QuotaItem> {
                 .takeIf { it.isNotBlank() && it.length <= 60 && !it.endsWith(".") }
         } ?: continue
         // Context-window gauges are not usage limits.
-        if (label.length > 60 || label.contains("context", true) || TOKEN_GAUGE.containsMatchIn(label)) continue
+        if (label.length > 60 || isContextGaugeLabel(label)) continue
 
         val pct = m.groupValues[1].toDoubleOrNull() ?: continue
         val remaining = when (word) {
@@ -756,7 +766,9 @@ fun shortReset(raw: String, now: java.time.ZonedDateTime = java.time.ZonedDateTi
  * the coordinator's pane list shows the badge here.
  */
 fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime): String? {
-    val tightest = reading?.tightest ?: return null
+    // The same window the list percent shows, so the badge and the number agree (a session or a
+    // context gauge never holds a pane), and its reset text belongs to that window.
+    val tightest = reading?.plan ?: return null
     if (tightest.usedPercent < CrossServerNotice.DEFAULT_QUOTA_THRESHOLD.toDouble()) return null
     val reset = tightest.resets?.takeIf { it.isNotBlank() }?.let { shortReset(it, now) }?.takeIf { it.isNotBlank() }
     return reset?.let { "Held until $it" } ?: "Held"
