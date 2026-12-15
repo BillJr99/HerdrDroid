@@ -870,6 +870,10 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.2.18
+
+- **Oh My Pi 19.4's single-question Ask box renders.** The 19.4 box asks one question with its options at the margin, marks the recommended option, and has no Submit row. HerdrDroid now shows the question, every option, which one is recommended, and Other, and answering an option presses the keys omp's own menu expects, with the focus starting on the recommended option. The box's "▲ Sending your message skips these questions" footer is not read as part of the question.
+
 ### 2.2.17
 
 2.2.17 adds Freehand and Junie, makes questions and approvals safer to answer from a phone, and fixes many false drafts, stuck statuses and send problems.
