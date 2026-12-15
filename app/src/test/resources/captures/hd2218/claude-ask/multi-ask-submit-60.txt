@@ -1,0 +1,17 @@
+────────────────────────────────────────────────────────────
+←  ☒ Parked lanes  ☒ Lane pick  ✔ Submit  →
+
+Review your answers
+
+ ● Parked lanes
+   → lane-a
+ ● Lane pick
+   → slim-18 (Recommended)
+
+Ready to submit your answers?
+
+❯ 1. Submit answers
+  2. Cancel
+
+Enter to select · ↑/↓ to navigate · Esc to
+cancel
