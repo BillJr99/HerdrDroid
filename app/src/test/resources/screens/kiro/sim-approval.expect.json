@@ -1,0 +1,53 @@
+{
+  "agent": "kiro",
+  "kind": "approval",
+  "blocked": true,
+  "card": "card",
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "allow",
+      "option": 1,
+      "keys": [
+        "enter"
+      ]
+    },
+    {
+      "do": "deny",
+      "option": 3,
+      "keys": [
+        "down",
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "always",
+      "option": 2,
+      "keys": [
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "send",
+      "text": "review the plan",
+      "ui": {
+        "draft": "held"
+      },
+      "keys": []
+    }
+  ],
+  "options": [
+    "Yes, single permission",
+    "Trust, always allow in this session",
+    "No (Tab to edit)"
+  ],
+  "notif": {
+    "actions": [
+      "Yes",
+      "No"
+    ],
+    "lockscreen": "hidden-body"
+  }
+}

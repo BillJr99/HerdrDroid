@@ -1,0 +1,9 @@
+{
+  "agent": "junie",
+  "kind": "idle",
+  "blocked": false,
+  "card": "none",
+  "status": "idle",
+  "actions": [],
+  "scrollback_phantom": false
+}

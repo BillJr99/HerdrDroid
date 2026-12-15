@@ -1,0 +1,53 @@
+{
+  "agent": "vibe",
+  "kind": "approval",
+  "blocked": true,
+  "card": "card",
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "allow",
+      "option": 1,
+      "keys": [
+        "enter"
+      ]
+    },
+    {
+      "do": "deny",
+      "option": 4,
+      "keys": [
+        "esc"
+      ]
+    },
+    {
+      "do": "always",
+      "option": 3,
+      "keys": [
+        "down",
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "send",
+      "text": "review the plan",
+      "ui": {
+        "draft": "held"
+      },
+      "keys": []
+    }
+  ],
+  "options": [
+    "Allow once",
+    "Allow for remainder of this session",
+    "Always allow",
+    "Deny"
+  ],
+  "notif": {
+    "actions": [
+      "Allow",
+      "Deny"
+    ],
+    "lockscreen": "hidden-body"
+  }
+}

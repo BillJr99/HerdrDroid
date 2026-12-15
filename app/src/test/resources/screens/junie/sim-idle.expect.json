@@ -1,0 +1,47 @@
+{
+  "agent": "junie",
+  "kind": "idle",
+  "blocked": false,
+  "card": "none",
+  "status": "idle",
+  "actions": [
+    {
+      "do": "send",
+      "text": "review the plan",
+      "keys": [
+        "review the plan",
+        "enter"
+      ]
+    },
+    {
+      "do": "key",
+      "key": "down",
+      "keys": [
+        "down"
+      ]
+    },
+    {
+      "do": "key",
+      "key": "esc",
+      "keys": [
+        "esc"
+      ]
+    },
+    {
+      "do": "key",
+      "key": "enter",
+      "keys": [
+        "enter"
+      ]
+    }
+  ],
+  "draft_null": true,
+  "quota_pct": 42,
+  "context_pct": 17,
+  "allowlist": {
+    "ask-multi-next-submit": "No tabbed question or Submit control in this agent’s dialog.",
+    "sendnow": "QueuedOnly and Ready are Claude key offers. This agent waits for idle.",
+    "reconnect": "Connection state is covered by the shared s5 scenario.",
+    "tmp-pane": "Pane lifecycle is covered by the shared s5 scenario."
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "agent": "junie",
+  "kind": "idle",
+  "blocked": false,
+  "card": "none",
+  "status": "idle",
+  "actions": [
+    {
+      "do": "send",
+      "text": "review the plan",
+      "ui": {
+        "draft": "held"
+      },
+      "keys": []
+    }
+  ],
+  "draft": "alpha beta gamma"
+}

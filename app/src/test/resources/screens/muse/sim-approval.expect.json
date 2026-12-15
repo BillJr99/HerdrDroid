@@ -1,0 +1,50 @@
+{
+  "agent": "muse",
+  "kind": "approval",
+  "blocked": true,
+  "card": "card",
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "allow",
+      "option": 1,
+      "keys": [
+        "y"
+      ]
+    },
+    {
+      "do": "deny",
+      "option": 3,
+      "keys": [
+        "esc"
+      ]
+    },
+    {
+      "do": "always",
+      "option": 2,
+      "keys": [
+        "p"
+      ]
+    },
+    {
+      "do": "send",
+      "text": "review the plan",
+      "ui": {
+        "draft": "held"
+      },
+      "keys": []
+    }
+  ],
+  "options": [
+    "Allow this stage once (y)",
+    "Always allow in this workspace: sudo -n chmod ... (p)",
+    "Abort the entire command (esc)"
+  ],
+  "notif": {
+    "actions": [
+      "Allow",
+      "Abort"
+    ],
+    "lockscreen": "hidden-body"
+  }
+}
