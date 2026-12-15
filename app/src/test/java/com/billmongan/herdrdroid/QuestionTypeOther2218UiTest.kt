@@ -38,13 +38,13 @@ class QuestionTypeOther2218UiTest {
 
     @Suppress("UNCHECKED_CAST")
     private fun mount(f: SuccessiveCardAnswerTest.Fixture, screen: String) {
+        f.reconnected()
         f.foreground(true)
         rule.runOnUiThread {
             AppViewModel::class.java.getDeclaredField("readers").apply { isAccessible = true }.set(f.vm, emptySet<String>())
             f.vm.holdReconnectForTest()
             f.vm.openPane("p1")
         }
-        f.readSelectedPane()
         rule.setContent { AgentScreen(f.vm, "p1", readScreen = {}) }
         rule.runOnUiThread {
             fun state(name: String) = AppViewModel::class.java.getDeclaredField("$name\$delegate")
