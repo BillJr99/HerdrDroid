@@ -70,6 +70,16 @@ class JunieSecurity(unittest.TestCase):
         text = " ".join(i.get("text", "") for i in r["items"])
         self.assertIn("sk-•••", text)
 
+    def test_session_id_with_embedded_nul_is_rejected(self):
+        home = self._home()
+        self._valid_session()
+        self._index([
+            {"sessionId": "session-ok", "projectDir": PROJECT, "updatedAt": 1000, "taskName": "valid"},
+            {"sessionId": "bad\x00id", "projectDir": PROJECT, "updatedAt": 9000, "taskName": "evil"},
+        ])
+        r = load_reader(self.home).junie(PROJECT, {})
+        self.assertIn("valid prompt", json.dumps(r))
+
 
 if __name__ == "__main__":
     unittest.main()
