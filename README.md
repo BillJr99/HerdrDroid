@@ -871,6 +871,10 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.2.18
+
+- **Oh My Pi 19.4's single-question Ask box is recognized.** The card preserves the checked row and recommendation. Since the box does not show keyboard focus, HerdrDroid displays the full question in terminal review instead of guessing which answer Enter would choose.
+
 ### 2.2.17
 
 2.2.17 adds Freehand and Junie, makes questions and approvals safer to answer from a phone, and fixes many false drafts, stuck statuses and send problems.
