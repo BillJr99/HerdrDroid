@@ -145,7 +145,8 @@ class SimMatrixTest {
                 if (row.expect.optString("known_bug").isEmpty()) failures += "${row.label}: known_bug needs the lane or reason as its value"
                 continue
             }
-            statusProblem(row)?.let { failures += it; continue }
+            val bad = statusProblem(row)
+            if (bad != null) { failures += bad; continue }
             val blocked = row.expect.optBoolean("blocked", false)
             val status = statusOf(row.expect)
             val actions = row.expect.optJSONArray("actions")
@@ -164,7 +165,8 @@ class SimMatrixTest {
         for (row in rows()) {
             if (!row.expect.has("known_bug")) continue
             val lane = row.expect.optString("known_bug")
-            statusProblem(row)?.let { failures += it; continue }
+            val bad = statusProblem(row)
+            if (bad != null) { failures += bad; continue }
             val blocked = row.expect.optBoolean("blocked", false)
             val status = statusOf(row.expect)
             val actions = row.expect.optJSONArray("actions")
