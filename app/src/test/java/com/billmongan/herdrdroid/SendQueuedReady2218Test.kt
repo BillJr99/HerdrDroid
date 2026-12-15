@@ -4,6 +4,7 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.billmongan.herdrdroid.AppViewModel.ComposerRoute
 import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.Prompt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,7 +51,7 @@ class SendQueuedReady2218Test {
         assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("queued"))
     }
 
-    @Test fun readyWithoutAQueueSendsNothing() = fixture(capture("ordinary-after-cancel.txt")) {
+    @Test fun readyWithoutAQueueSendsNothing() = fixture(javaClass.getResource("/captures/claude-2214-composer/ordinary-after-cancel.txt")!!.readText().trimEnd()) {
         status(Status.WORKING)
         readSelectedPane()
         vm.sendClaudeQueuedByTyping("p1")
