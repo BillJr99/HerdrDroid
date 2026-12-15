@@ -10,3 +10,4 @@ keystore/signing.properties
 keystore/*.jks
 keystore/*.keystore
 __pycache__/
+.dockrun-out/

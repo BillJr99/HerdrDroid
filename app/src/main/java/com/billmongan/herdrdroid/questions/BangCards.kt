@@ -131,6 +131,7 @@ internal fun bangRefusal(result: AppViewModel.LoginResult, why: Herdr.BangSend?,
     result == AppViewModel.LoginResult.BUSY -> "Not sent: the app is still sending to this pane. Try again in a moment."
     why == Herdr.BangSend.DRAFT -> "Not sent: $agentName's input box has text in it. Send or clear that first, then tap Run in chat again."
     why == Herdr.BangSend.NOT_IDLE -> "Not sent: $agentName is working or showing a question. Tap Run in chat again once it is idle."
+    why == Herdr.BangSend.HELPER_VIEW -> "Not sent: Claude Code is showing a helper's view, not the main session; switch it back to main in Terminal first."
     else -> "Not sent: the pane could not be checked, or a message to it is still waiting in the app. Nothing was typed."
 }
 
@@ -176,6 +177,34 @@ internal fun AppViewModel.runBangCommand(card: BangCard, onDone: (AppViewModel.L
         }
         onDone(result)
     }) { t, allowed ->
+        val r = t.client.submitBangCommand(t.pane, text, t.connection, allowed)
+        why = r
+        r == Herdr.BangSend.SENT
+    }
+}
+
+/** 2.2.17: route a manually typed "! <cmd>" draft in Chat through [Herdr.submitBangCommand]. */
+internal fun runTypedBangCommand(vm: AppViewModel, pane: Pane, text: String, onSent: () -> Unit = {}) {
+    val target = vm.cardTarget(pane.id)
+    if (target == null) {
+        vm.flashNote("Not sent: open ${pane.agentName}'s chat to run it there.")
+        return
+    }
+    var why: Herdr.BangSend? = null
+    val draftSnapshot = vm.composerDraft(pane.id)
+    vm.runGuardedPaneWrite(target, { result ->
+        when (result) {
+            AppViewModel.LoginResult.SENT -> {
+                onSent()
+                vm.flashNote("Sent to ${pane.agentName}: ${text.take(60)}")
+            }
+            AppViewModel.LoginResult.MAYBE_SENT -> {
+                onSent()
+                vm.flashNote("The command may have gone to ${pane.agentName}. Check the chat before running it again.")
+            }
+            else -> vm.flashNote(bangRefusal(result, why, pane.agentName))
+        }
+    }, expectedDraft = draftSnapshot) { t, allowed ->
         val r = t.client.submitBangCommand(t.pane, text, t.connection, allowed)
         why = r
         r == Herdr.BangSend.SENT

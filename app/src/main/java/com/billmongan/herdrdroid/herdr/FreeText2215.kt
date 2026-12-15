@@ -191,8 +191,8 @@ const val GROK_WRITE_IN_LABEL = "Type your answer here"
 const val GROK_WRITE_IN_CARD_LABEL = "Type your answer…"
 
 private val GROK_ASK_BOTTOM = Regex("""^(?:Tab:next answer\s+│\s+Esc:scrollback(?:\s+│\s+\S.*)?|Enter:submit\s+│\s+Esc:back)$""")
-/** The footer row: "[1/2] " on a multi-question ask, "y copy" on a wide pane; Enter selects (not the last question), submits or edits. */
-private val GROK_ASK_FOOTER = Regex("""^(?:\[([1-9])/([1-9])]\s+)?↑/↓ navigate(?: · y copy)?\s+Enter:(?:submit|edit|select)$""")
+/** The footer row: "[1/2] " on a multi-question ask, "←/→ question" in Grok 1.0.106+, "y copy" on a wide pane; Enter selects (not the last question), submits or edits. */
+private val GROK_ASK_FOOTER = Regex("""^(?:\[([1-9])/([1-9])]\s+)?↑/↓ navigate(?: · ←/→ question)?(?: · y copy)?\s+Enter:(?:submit|edit|select)$""")
 private val GROK_ASK_GUTTER = Regex("""^\s*┃""")
 private val GROK_ASK_OPTION = Regex("""^([1-9]) \(([○●])\) (\S.*)$""")
 private val GROK_ASK_WRITE_IN = Regex("""^z \(([○●])\) (.*)$""")

@@ -1,0 +1,47 @@
+[0m[38;5;240m ├─ [0m[38;5;247mRead [0m[1m[38;5;247m1[0m[38;5;247m file[0m
+[0m[38;5;240m │[0m
+[0m[38;5;240m ├─ [0mAdding the changelog entry, then running the tests.
+[0m[38;5;240m │[0m
+[0m[38;5;240m ├─ [0m[38;5;247mRan [0m[1m[38;5;247m1[0m[38;5;247m shell command[0m
+[0m[38;5;240m │[0m
+[0m[38;5;240m ├─ [0mRunning the new tests via docker on buildhost.
+[0m[38;5;240m │[0m
+[0m[38;5;240m ╰─ [0m[38;5;78m✓ [0m[38;5;247mWorked for 53s[0m
+ 
+[0m[1m[38;5;141m[48;5;235m › [0m[1m[48;5;235m[FROM:agent] Long message: read and follow /home/dev/.local/state/pane-send/spill/abcdef123456.txt[0m[48;5;235m                      [0m
+[0m[38;5;240m │[0m
+[0m[38;5;240m ├─ [0m[38;5;247mRead [0m[1m[38;5;247m1[0m[38;5;247m file, ran [0m[1m[38;5;247m1[0m[38;5;247m shell command[0m
+[0m[38;5;240m │[0m
+[0m[38;5;240m ├─ [0mNo gradlew in companion; let me find the correct test command from the recipe.
+[0m[38;5;240m │[0m
+[0m[38;5;240m ╰─ [0m[38;5;78m✓ [0m[38;5;247mWorked for 2m 38s[0m
+ 
+[0m[1m[38;5;141m[48;5;235m › [0m[1m[48;5;235m[FROM:agent] Long message: read and follow /home/dev/.local/state/pane-send/spill/abcdef123456.txt[0m[48;5;235m                      [0m
+[0m[38;5;240m │[0m
+[0m[38;5;240m ├─ [0m[38;5;247mRead [0m[1m[38;5;247m1[0m[38;5;247m file, ran [0m[1m[38;5;247m1[0m[38;5;247m shell command[0m
+[0m[38;5;240m │[0m
+[0m[38;5;240m ├─ [0mThe tests use a system gradle in the build image. Let me run the companion test script directly.
+[0m[38;5;240m │[0m
+[0m[38;5;240m ╰─ [0m[38;5;78m✓ [0m[38;5;247mWorked for 34s[0m
+ 
+[0m[1m[38;5;141m[48;5;235m › [0m[1m[48;5;235m[FROM:agent] Long message: read and follow /home/dev/.local/state/pane-send/spill/abcdef123456.txt[0m[48;5;235m                      [0m
+[0m[38;5;240m │[0m
+[0m[38;5;240m ├─ [0m[38;5;247mRead [0m[1m[38;5;247m1[0m[38;5;247m file, ran [0m[1m[38;5;247m4[0m[38;5;247m shell commands[0m[38;5;203m · 3 failed[0m
+[0m[38;5;240m │    [0m[38;5;204m$ [0msleep 115; tail -25 /tmp/roster2.log 2>&1; echo "=== exit ==="; cat /tmp/roster2.lo…  [0m[38;5;203mexit 1 · 115.1s[0m
+[0m[38;5;240m │      [0m[38;5;247m=== exit ===[0m
+[0m[38;5;240m │      [0m[38;5;247mcat: /tmp/roster2.log.exit: No such file or directory[0m
+[0m[38;5;240m │    [0m[38;5;204m$ [0msleep 115; tail -30 /tmp/roster2.log 2>&1; echo "=== exit ==="; cat /tmp/roster2.lo…  [0m[38;5;203mexit 1 · 115.1s[0m
+[0m[38;5;240m │      [0m[38;5;247m=== exit ===[0m
+[0m[38;5;240m │      [0m[38;5;247mcat: /tmp/roster2.log.exit: No such file or directory[0m
+[0m[38;5;240m │    [0m[38;5;204m$ [0msleep 115; tail -30 /tmp/roster2.log 2>&1; echo "=== exit ==="; cat /tmp/roster2.lo…  [0m[38;5;203mexit 1 · 115.2s[0m
+[0m[38;5;240m │      [0m[38;5;247m=== exit ===[0m
+[0m[38;5;240m │      [0m[38;5;247mcat: /tmp/roster2.log.exit: No such file or directory[0m
+[0m[38;5;240m │[0m
+[0m[38;5;240m ├─ [0mThe companion tests are still running on buildhost. Waiting for the result.
+[0m[38;5;240m │[0m
+[0m[38;5;240m ╰─ [0m[38;5;78m✓ [0m[38;5;247mWorked for 9m 51s[0m
+ 
+[0m[38;5;240m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[1m[38;5;141m› [0m[38;5;247mAsk anything · / commands · @ files[0m
+[0m[38;5;240m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;5;247m  model · high[0m   [0m[38;5;247m? for shortcuts[0m

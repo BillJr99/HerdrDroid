@@ -1,0 +1,1 @@
+{"sessionId":"session-2","createdAt":1500,"updatedAt":3000,"projectDir":"/home/user/project","taskName":"newer task","lifecycle":"COMPLETED","mainAgent":{"modelUsage":[{"model":"junie-lite/gpt-6-luna","inputTokens":10,"outputTokens":5}]}}

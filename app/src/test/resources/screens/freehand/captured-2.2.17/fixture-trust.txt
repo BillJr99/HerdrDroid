@@ -1,0 +1,10 @@
+  Freehand  v0.1.5
+
+ Do you trust the files in this folder?
+ ~/work/freehand
+ Either way, commands run with your permissions: Freehand has no sandbox. Use a container for code you do not trust.
+
+ ❯ Yes, I trust this folder  its AGENTS.md and project skills are loaded
+   No                        its AGENTS.md and project skills are left out
+
+ ↑↓ move · enter select · esc cancel

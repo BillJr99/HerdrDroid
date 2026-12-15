@@ -149,6 +149,59 @@ if [ "$WORKTREE" = 1 ]; then
            && git -C "$REPO" write-tree) \
     || { echo "could not stage the working tree" >&2; exit 2; }
 fi
+GRADLE_SLOT_MOUNT=()
+if [ -n "${DOCKRUN_SLOT:-}" ] && ! [[ "$DOCKRUN_SLOT" =~ ^(0|[1-9][0-9]{0,8})$ ]]; then
+  echo "DOCKRUN_SLOT is not a slot number: '$DOCKRUN_SLOT' (use 1, 2, ... or leave it unset)" >&2
+  exit 2
+fi
+if [ "${DOCKRUN_SLOT:-0}" -gt 0 ]; then
+  SLOT_GRADLE="$CACHE/gradle-$DOCKRUN_SLOT"
+  # An interrupted seed leaves its half-copied home behind; this run's temp goes away on exit.
+  SEED_TMP=""
+  cleanup_seed_tmp() { if [ -n "$SEED_TMP" ]; then rm -rf -- "$SEED_TMP"; fi; }
+  trap cleanup_seed_tmp EXIT
+  # M1: the seed is check-then-copy, so two starters on one slot could both copy and both move onto
+  # the same target. The per-slot lock makes it one seed: the second waits, then sees the marker.
+  # L1: the seed's completeness is a marker written only after a full copy. `wrapper/` alone would
+  # miss a home whose wrapper was pruned or a first seed cut off after wrapper but before the caches.
+  if command -v flock >/dev/null; then
+    SLOT_LOCK="$CACHE/gradle-$DOCKRUN_SLOT.lock"
+    open_lock 10 "$SLOT_LOCK"
+    # -w 300: a copy of a full Gradle home can be slow; a dead holder leaves the lock to the OS.
+    flock -w 300 10 || { echo "timed out waiting for the gradle-$DOCKRUN_SLOT seed lock" >&2; exit 2; }
+    seeded=0
+    if [ ! -f "$SLOT_GRADLE/.herdrdroid-seeded" ] || [ ! -d "$SLOT_GRADLE/wrapper" ]; then
+      # A previous seed cut off after making the directory leaves an empty or partial home. Move it
+      # aside, or `mv` would nest the new copy inside it and the marker would never appear.
+      if [ -e "$SLOT_GRADLE" ]; then mv "$SLOT_GRADLE" "$RUN/seed-superseded-home-$$"; fi
+      SEED_TMP="$SLOT_GRADLE.tmp$$"
+      mkdir -p "$SEED_TMP"
+      tar -C "$CACHE/gradle" --exclude=./daemon -cf - . | tar -C "$SEED_TMP" -xf -
+      : > "$SEED_TMP/.herdrdroid-seeded"
+      # A home published by a starter that took the lock between our check and our lock (the
+      # unlocked branch, or a copy made before this lock was added) is left alone; our copy goes to
+      # this run's own folder, which is throwaway.
+      if [ -f "$SLOT_GRADLE/.herdrdroid-seeded" ] && [ -d "$SLOT_GRADLE/wrapper" ]; then mv "$SEED_TMP" "$RUN/seed-superseded-$$"
+      else mv "$SEED_TMP" "$SLOT_GRADLE"; seeded=1; fi
+    fi
+    exec 10>&-
+    [ "$seeded" = 1 ] && echo "seeded the gradle cache for dockrun slot $DOCKRUN_SLOT"
+  elif [ ! -f "$SLOT_GRADLE/.herdrdroid-seeded" ] || [ ! -d "$SLOT_GRADLE/wrapper" ]; then
+    echo "warning: flock not found; seeding gradle-$DOCKRUN_SLOT without a lock" >&2
+    # Same incomplete-home shape as the locked branch: move it aside before the copy, or `mv`
+    # nests the new copy inside it and the marker never appears.
+    if [ -e "$SLOT_GRADLE" ]; then mv "$SLOT_GRADLE" "$RUN/seed-superseded-home-$$"; fi
+    SEED_TMP="$SLOT_GRADLE.tmp$$"
+    mkdir -p "$SEED_TMP"
+    tar -C "$CACHE/gradle" --exclude=./daemon -cf - . | tar -C "$SEED_TMP" -xf -
+    : > "$SEED_TMP/.herdrdroid-seeded"
+    # the same check: a home another starter published while this one copied is left alone
+    if [ -f "$SLOT_GRADLE/.herdrdroid-seeded" ] && [ -d "$SLOT_GRADLE/wrapper" ]; then mv "$SEED_TMP" "$RUN/seed-superseded-$$"
+    else mv "$SEED_TMP" "$SLOT_GRADLE"; fi
+  fi
+  GRADLE_SLOT_MOUNT=(-v "$SLOT_GRADLE:/w/cache/gradle")
+fi
+
 echo "$MODE${*:+ ($*)} in $IMAGE; cache $CACHE; output $RUN${MIRROR:+; Robolectric from $MIRROR}"
 echo "source: $([ "$WORKTREE" = 1 ] && echo "working tree (tree $TREE)" || echo "HEAD $(git -C "$REPO" rev-parse --short HEAD)")"
 set +e
@@ -157,7 +210,7 @@ git -C "$REPO" archive --format=tar "$TREE" -- . "${EXCLUDE[@]}" |
     --user "$(id -u):$(id -g)" --tmpfs /w/home:exec,uid="$(id -u)",gid="$(id -g)" \
     -e MODE="$MODE" -e ROBOLECTRIC_REPO_URL="$MIRROR" -e HOME=/w/home \
     -e HD_TEST_KEEP_SRC="${HD_TEST_KEEP_SRC:-0}" -e HD_SDK_TOOLS_URL="${HD_SDK_TOOLS_URL:-}" \
-    -v "$CACHE:/w/cache" -v "$CACHE/m2:/w/home/.m2" -v "$RUN:/w/out" -v "$HERE/run.sh:/w/run.sh:ro" \
+    -v "$CACHE:/w/cache" ${GRADLE_SLOT_MOUNT[@]+"${GRADLE_SLOT_MOUNT[@]}"} -v "$CACHE/m2:/w/home/.m2" -v "$RUN:/w/out" -v "$HERE/run.sh:/w/run.sh:ro" \
     "$IMAGE" bash /w/run.sh "$@"
 RC=("${PIPESTATUS[@]}")
 set -e
