@@ -872,7 +872,7 @@ To keep a new test class safe:
 
 ### 2.2.18
 
-- **Oh My Pi 19.4's single-question Ask box renders.** The 19.4 box asks one question with its options at the margin, marks the recommended option, and has no Submit row. HerdrDroid now shows the question, every option, which one is recommended, and Other, and answering an option presses the keys omp's own menu expects, with the focus starting on the recommended option. The box's "▲ Sending your message skips these questions" footer is not read as part of the question.
+- **Oh My Pi 19.4's single-question Ask box is recognized.** The card preserves the checked row and recommendation. Since the box does not show keyboard focus, HerdrDroid displays the full question in terminal review instead of guessing which answer Enter would choose.
 
 ### 2.2.17
 

@@ -37,7 +37,9 @@ object OmpAsk {
         /** 2.2.12: text under the questions ("Reason: ..."), shown on the card after them. */
         val notes: List<String> = emptyList(),
         /** 2.2.12: false for the html-form layout, whose questions carry no "Q1:" or "1." number. */
-        val numbered: Boolean = true)
+        val numbered: Boolean = true,
+        /** False when the screen does not show which row receives the next key. */
+        val focusVisible: Boolean = true)
 
     /**
      * The same answers in two reads (Grok's review: strictly). Each question's choice must sit at
@@ -359,23 +361,33 @@ object OmpAsk {
     /**
      * 2.2.18 (card hd2218-omp-ask-render, Bill: "Omp still can't render the question in 2.2.17"):
      * oh-my-pi 19.4's single-question Ask box. Its question sits at the margin, then a blank row,
-     * then margin-less "○"/"◉" option rows with no "❯" focus marker and no "Submit" row; the
-     * recommended option carries "(Recommended)" and omp starts the focus there. Under the options
-     * a wrapped "Recommendation:" paragraph is a note on the card, and the box's "▲ ..." footer is
-     * ignored. The older 19.1.1/19.3.0 layouts (a "❯" marker and a "Submit" row) are read by
-     * [parseForm]; this reading is only tried once both of those have refused the box.
+     * then margin-less "○"/"◉" option rows with no "❯" focus marker and no "Submit" row. The "◉"
+     * row records the checked choice, but does not prove which row receives the next key; the
+     * question therefore uses terminal review. Under the options a wrapped "Recommendation:"
+     * paragraph is a note, and the box's "▲ ..." footer is ignored. The older 19.1.1/19.3.0 layouts
+     * (a "❯" marker and a "Submit" row) are read by [parseForm]; this reading is only tried once
+     * both of those have refused the box.
      */
     private fun parseRecommend(rows: List<String>): Dialog? {
+        // A stray focus/fold marker means this is another or mixed layout; never guess its key target.
         if (rows.any { it.startsWith("❯") || it.startsWith("✓") || SUBMIT_ROW.matches(it.trim()) }) return null
         val firstOption = rows.indexOfFirst { RECOMMEND_OPTION.matches(it) }
         if (firstOption <= 0) return null
         val question = clean(rows.subList(0, firstOption).filter { it.isNotBlank() }.joinToString(" "))
         if (question.isEmpty()) return null
         val options = mutableListOf<String>()
+        var chosen: String? = null
+        var chosenAt: Int? = null
         var i = firstOption
         while (i < rows.size) {
             val o = RECOMMEND_OPTION.matchEntire(rows[i]) ?: break
-            options += o.groupValues[2].trim()
+            val label = o.groupValues[2].trim()
+            if (o.groupValues[1] == "◉") {
+                if (chosenAt != null) return null
+                chosen = label
+                chosenAt = options.size
+            }
+            options += label
             i++
         }
         if (options.isEmpty()) return null
@@ -394,9 +406,8 @@ object OmpAsk {
             }
         }
         if (para.isNotEmpty()) notes += clean(para.toString())
-        val recommended = options.indexOfFirst { it.contains("(Recommended)", ignoreCase = true) }
-        return Dialog(emptyList(), listOf(Question(1, question, false, options, null, true,
-            if (recommended >= 0) recommended else 0)), 0, 1, false, notes, numbered = false)
+        return Dialog(emptyList(), listOf(Question(1, question, false, options, chosen, true,
+            cursor = null, chosenAt = chosenAt)), 0, 1, false, notes, numbered = false, focusVisible = false)
     }
 
     /** The card for the dialog on [plain], or null when there is none (or it isn't all on screen). */
@@ -429,11 +440,15 @@ object OmpAsk {
                 val validBox = box.isNotEmpty() && box.all { it.trim().let { r -> r.length >= 2 && r.startsWith("│") && r.endsWith("│") } }
                 val rows = box.map { it.replace(rail, "").trim().removePrefix("│").removeSuffix("│").trim() }
                     .filter(String::isNotBlank)
-                // A box a parser read (2.2.18: the 19.4 Ask) is shown as that card even without a
-                // "Submit" row; a box no parser read is still the terminal-review fallback.
-                if (validBox && (scrolled || (rows.none(SUBMIT_ROW::matches) && d == null))) {
-                    val title = if (scrolled) "This Ask list is scrolled. Open Terminal to see all choices."
-                        else "This Ask list is incomplete. Open Terminal to see all choices."
+                val focusUnknown = d?.focusVisible == false
+                // A checked answer without visible keyboard focus cannot prove which row gets Enter.
+                // Keep this live 19.4 box in terminal review rather than guessing.
+                if (validBox && (scrolled || focusUnknown || (rows.none(SUBMIT_ROW::matches) && d == null))) {
+                    val title = when {
+                        scrolled -> "This Ask list is scrolled. Open Terminal to see all choices."
+                        focusUnknown -> "This Ask list has no visible focus. Open Terminal to choose safely."
+                        else -> "This Ask list is incomplete. Open Terminal to see all choices."
+                    }
                     return Prompt(title, emptyList(), region = rows, terminalReview = true)
                 }
             }
