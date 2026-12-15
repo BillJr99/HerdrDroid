@@ -108,6 +108,9 @@ class ChatActions(
     val loadingEarlier: Boolean = false,
     /** Shown above pending messages while the agent works: they wait in its own queue. */
     val queuedNote: String? = null,
+    /** hd2217-chat-queued: a held (never typed) send reads "Not sent yet: ...". It renders above the
+     * pending section on its own; when typed pendings are also showing, [queuedNote] renders too. */
+    val heldNote: String? = null,
     /** Opens a message full screen, to read, copy, quote or share. */
     val onOpen: ((String) -> Unit)? = null,
     /** The row "Find in chat" is on: drawn with an outline. */
@@ -295,6 +298,14 @@ fun TranscriptChat(
             // Keep the queue below the complete card in its own bounded, labelled section.
             val grokQueue = agentName == "Grok"
             val pendingMessages: @Composable () -> Unit = {
+                // hd2217-chat-queued round 2: a held send is removable, so it is not in
+                // [pending]; its note composes on its own, above the pending section.
+                actions.heldNote?.let { note ->
+                    Text(
+                        note,
+                        color = Palette.Muted, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 AnimatedVisibility(pending.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (grokQueue || pending.size > 1 || working) {

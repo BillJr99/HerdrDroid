@@ -1,0 +1,7 @@
+{
+  "agent": "codex",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "options": ["Cat", "Dog", "Fox", "None of the above"]
+}

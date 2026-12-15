@@ -255,7 +255,7 @@ internal class PromptRelay(
                 // 2.2.2: a working agent can raise a dialog mid-turn; a forced send also checks the dialog footers.
                 if (force && (showsQuestionDialog(stripAnsi(viewport)) || claudePermissionFooterAtBottom(viewport))) return RelayRefusal.QUESTION
                 // 2.2.1: the screen says a turn is running ("esc to interrupt" under the box), whatever herdr says.
-                if (!force && composerFooterSaysWorking(viewport)) return RelayRefusal.WORKING
+                if (!force && composerFooterSaysWorking(viewport, agent)) return RelayRefusal.WORKING
                 // 2.2.7: a blank Oh My Pi or Copilot box counts as empty: the prompt clears it first ([Herdr.sendMessage]).
                 val line = inputLineOf(viewport, agent, menuWrite = true)
                 // A draft of several rows whose first row is empty is a draft too.

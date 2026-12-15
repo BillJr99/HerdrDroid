@@ -1755,10 +1755,41 @@ class SuccessiveCardAnswerTest {
             val card = checkNotNull(detectPrompt(vm.paneText, false, "omp")).forCard()
             assertTrue(card.ompApproval)
             assertFalse(com.billmongan.herdrdroid.ui.offersUnboundTypedAnswer(card))
+            // 2.2.17 cheap review: the capability agrees with this guard, so the card shows no button for it.
+            assertNull(com.billmongan.herdrdroid.herdr.TypedFallback.freeTextPlan("omp", card, "no thanks"))
             vm.answerTyped(checkNotNull(vm.cardTarget("p1")), card, null, "no thanks") { error("Typed reply sent") }
             drainWithTime { !vm.answerInFlight("p1") }
             assertTrue(sent.toString(), sent.isEmpty())
         }
+    }
+
+    /**
+     * 2.2.17 safe-answers: unbound free text into a choice prompt is refused on every harness; a
+     * prompt's options are answered by their keys, never by text typed into the dialog.
+     */
+    @Test fun fallbackTextReachesTheHarnessWhenThePromptAllowsIt() = fixture("claude",
+        "Some earlier output\n\nDo you want to proceed?\n \u276f 1. Yes\n   2. No") {
+        readSelectedPane()
+        val card = displayed()
+        assertFalse(card.choices.any { com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(it.label) })
+        assertNull(com.billmongan.herdrdroid.herdr.TypedFallback.freeTextPlan("claude", card, "hello there"))
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, null, "hello there") { error("Typed reply sent") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertTrue(sent.toString(), sent.isEmpty())
+    }
+
+    /** 2.2.17 cheap review: OpenCode's permission row refuses unbound text+Enter so Enter cannot confirm Allow once. */
+    @Test fun openCodePermissionRefusesUnboundTypedAnswer() = fixture(
+        "opencode",
+        checkNotNull(javaClass.getResource("/screens/opencode/captured-2.3.2-dialogs/perm-134.ansi")).readText().trimEnd(),
+    ) {
+        readSelectedPane()
+        val card = checkNotNull(detectPrompt(vm.paneText, true, "opencode")).forCard()
+        assertTrue(card.openCodePermission)
+        assertNull(com.billmongan.herdrdroid.herdr.TypedFallback.freeTextPlan("opencode", card, "no thanks"))
+        vm.answerTyped(checkNotNull(vm.paneTextTarget), card, null, "no thanks") { error("Typed reply sent") }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertTrue(sent.toString(), sent.isEmpty())
     }
 
     /** 2.2.12 (review of omp-ask2): a form button never types its internal id into the field. */
@@ -3558,6 +3589,102 @@ class SuccessiveCardAnswerTest {
         assertEquals(listOf("enter", "enter"), sent)
     }
 
+    @Test fun updateWidgetRefreshesWaitingTileWhenOnlyQuestionsCountChanges() = fixture("claude", firstStep) {
+        val m = AppViewModel::class.java.getDeclaredMethod("updateWidget", List::class.java).apply { isAccessible = true }
+        val pane = Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/work")
+        val src = com.billmongan.herdrdroid.questions.QuestionSource(
+            "watched", "Watched", false,
+            Pane("p2", "tab2", "w1", "claude", Status.NEEDS_YOU, "", "/work"),
+        )
+        m.invoke(vm, listOf(pane))
+        assertEquals(0, com.billmongan.herdrdroid.notify.WaitingTileState.count)
+        vm.questionsFeed.aggregator.update(listOf(src))
+        m.invoke(vm, listOf(pane))
+        assertEquals(1, com.billmongan.herdrdroid.notify.WaitingTileState.count)
+    }
+
+    @Test fun lockingVaultRedactsAlreadyPostedWaitingSummaryWithoutPaneCountChange() = fixture("claude", firstStep) {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val nm = app.getSystemService(android.app.NotificationManager::class.java)
+        vm.screen = Screen.Questions
+        val serverId = vm.current!!.id
+        val pane = checkNotNull(vm.pane("p1"))
+        val target = checkNotNull(vm.questionsCardTarget("p1"))
+        val src = com.billmongan.herdrdroid.questions.QuestionSource(serverId, "Server", true, pane, connection = connection)
+        val lowPrompt = com.billmongan.herdrdroid.herdr.Prompt(
+            "List files?",
+            listOf(
+                com.billmongan.herdrdroid.herdr.Choice("Yes, proceed", "1", false),
+                com.billmongan.herdrdroid.herdr.Choice("No", "2", false),
+            ),
+        )
+        vm.questionsFeed.aggregator.update(listOf(src))
+        vm.questionsFeed.aggregator.applyRead(src, com.billmongan.herdrdroid.questions.QuestionRead(lowPrompt, target))
+        val updateWidget = AppViewModel::class.java.getDeclaredMethod("updateWidget", List::class.java).apply { isAccessible = true }
+        updateWidget.invoke(vm, listOf(pane))
+        val before = nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID }?.notification
+        assertNotNull("unlocked waiting summary posted", before)
+        assertEquals("read-only summary has zero actions even when unlocked", 0, before!!.actions.orEmpty().size)
+        assertTrue(before.extras.getCharSequence(androidx.core.app.NotificationCompat.EXTRA_BIG_TEXT).toString().contains("List files?"))
+
+        // Lock without changing panes or counts: refreshAppLock must immediately redact the posted summary.
+        vm.refreshAppLock(needsUnlock = true)
+        val after = nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID }?.notification
+        assertNotNull("redacted waiting summary remains posted", after)
+        assertEquals(0, after!!.actions.orEmpty().size)
+        assertEquals(0, androidx.core.app.NotificationCompat.WearableExtender(after).actions.size)
+        assertEquals(
+            com.billmongan.herdrdroid.notify.Notify.LOCKED_TEXT,
+            after.extras.getCharSequence(androidx.core.app.NotificationCompat.EXTRA_BIG_TEXT)?.toString(),
+        )
+    }
+
+    @Test fun feedReadinessAndPromptChangesRefreshReadOnlySummaryWithoutPaneStatusChange() = fixture("codex", command("hello")) {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val nm = app.getSystemService(android.app.NotificationManager::class.java)
+        vm.screen = Screen.Questions
+        val serverId = vm.current!!.id
+        // Refreshing transitions the pane from READING to READY (count stays 1, pane status unchanged).
+        kotlinx.coroutines.runBlocking { vm.questionsFeed.refreshNow() }
+        val afterReady = nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID }?.notification
+        assertNotNull("summary posted when entry becomes READY", afterReady)
+        assertEquals("read-only summary has zero actions for LOW question", 0, afterReady!!.actions.orEmpty().size)
+        assertTrue(afterReady.extras.getCharSequence(androidx.core.app.NotificationCompat.EXTRA_BIG_TEXT).toString().contains("echo hello"))
+
+        // Replace with a HIGH-risk prompt at the same count and unchanged pane status: private text updates, zero actions.
+        frame = command("hello").replace("echo hello", "rm -rf /tmp/sample")
+        vm.questionsFeed.reread("$serverId|p1")
+        kotlinx.coroutines.runBlocking { vm.questionsFeed.refreshNow() }
+        val afterHigh = nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID }?.notification
+        assertNotNull("summary stays posted for HIGH question", afterHigh)
+        assertEquals("read-only summary has zero actions for HIGH question", 0, afterHigh!!.actions.orEmpty().size)
+        assertTrue(afterHigh.extras.getCharSequence(androidx.core.app.NotificationCompat.EXTRA_BIG_TEXT).toString().contains("rm -rf /tmp/sample"))
+    }
+
+    @Test fun questionsHiddenClearsPostedSummaryAndTileCountWithUnchangedWidgetSig() = fixture("codex", command("hello")) {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val nm = app.getSystemService(android.app.NotificationManager::class.java)
+        val updateWidget = AppViewModel::class.java.getDeclaredMethod("updateWidget", List::class.java).apply { isAccessible = true }
+        val idlePane = Pane("p1", "tab", "w1", "codex", Status.IDLE, "", "/fixture", terminalId = "t1")
+        // Widget records zero open questions before the feed publishes.
+        updateWidget.invoke(vm, listOf(idlePane))
+        assertEquals(0, com.billmongan.herdrdroid.notify.WaitingTileState.count)
+
+        vm.screen = Screen.Questions
+        kotlinx.coroutines.runBlocking { vm.questionsFeed.refreshNow() }
+        assertEquals(1, com.billmongan.herdrdroid.notify.WaitingTileState.count)
+        assertNotNull(nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID })
+
+        // Hiding Questions resets the aggregator and must immediately cancel the posted summary and zero the tile.
+        vm.questionsHidden()
+        assertEquals(0, com.billmongan.herdrdroid.notify.WaitingTileState.count)
+        assertSame(vm.questionsFeed.aggregator, com.billmongan.herdrdroid.notify.WaitingTileState.aggregator)
+        assertNull(nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID })
+    }
+
     @Test fun answeredNotificationRefreshesASecondQuestionWithoutAStatusChange() = fixture("claude", firstStep) {
         watchAnsweredSuccessor(secondStep)
     }
@@ -3896,14 +4023,15 @@ class SuccessiveCardAnswerTest {
             drainUntil { !vm.answerInFlight("p1") }
         }
 
-        fun alert(prompt: Prompt) {
+        fun alert(prompt: Prompt, originOverride: String? = null) {
             val choice = prompt.choices.first()
             val reads = guardedVisibleReads
             val h = field("herdr").get(vm) as Herdr
-            assertTrue(AppBus.emit(vm.bindFixtureAlert(NotifyAction(server.id, "p1", choice.keys, choice.pressEnter, prompt.question,
+            val bound = vm.bindFixtureAlert(NotifyAction(server.id, "p1", choice.keys, choice.pressEnter, prompt.question,
                 label = choice.label, agent = agent,
                 options = com.billmongan.herdrdroid.notify.alertOptionsSig(prompt.choices),
-                identity = com.billmongan.herdrdroid.notify.alertIdentity(prompt)), h)))
+                identity = com.billmongan.herdrdroid.notify.alertIdentity(prompt)), h)
+            assertTrue(AppBus.emit(if (originOverride == null) bound else bound.copy(origin = originOverride)))
             drainUntil { guardedVisibleReads > reads && !vm.answerInFlight("p1") }
         }
 
@@ -4114,6 +4242,10 @@ class SuccessiveCardAnswerTest {
                 return last.copy(out = mark + echoed + last.out)
             }
             return when {
+                // Terminal revalidation lists the live panes when a public ID now has a different occupant.
+                command.endsWith("'pane' 'list'") -> ok("""{"result":{"panes":[$pane]}}""")
+                command.contains("'pane' 'list'") && command.contains("@@herdrdroid-tabs@@") ->
+                    ok("""{"result":{"panes":[$pane]}}""" + "\n@@herdrdroid-tabs@@ 0\n" + """{"result":{"tabs":[]}}""")
                 command.endsWith("'pane' 'get' 'p1'") -> {
                     if (slowSendGets > 0 && kotlin.coroutines.coroutineContext[com.billmongan.herdrdroid.ssh.SendTrace] != null) {
                         slowSendGets--; kotlinx.coroutines.delay(delayGetMs)

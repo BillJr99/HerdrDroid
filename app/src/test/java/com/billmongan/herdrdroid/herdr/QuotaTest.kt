@@ -253,6 +253,11 @@ GEMINI 4 ARGON
         assertEquals(null, footerModel("claude", "❯\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"))
     }
 
+    /** The freehand commit must not steal muse's fallback: a muse footer without its folder path still names the model. */
+    @Test fun museFooterWithoutItsPathUsesTheMuseFallback() {
+        assertEquals("muse-wonder-full-1.0", footerModel("muse", "  muse-wonder-full-1.0 · max"))
+    }
+
     @Test fun drawerModelsFromOpenCodeAndKiroFooters() {
         assertEquals("llmproxy flagship free",
             footerModel("opencode", "  ┃  Build · llmproxy flagship free (default) llmproxy (local)"))

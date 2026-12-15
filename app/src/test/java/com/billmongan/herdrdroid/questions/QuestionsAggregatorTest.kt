@@ -287,4 +287,97 @@ class QuestionsAggregatorTest {
         agg.update(emptyList())
         assertEquals(EntryState.ANSWERED, agg.entries().single().state)
     }
+
+    @Test fun rebindPreservesGenerationAndWaitForSamePromptAndResetsBothForDifferentPrompt() {
+        val conn1 = Any()
+        val conn2 = Any()
+        val conn3 = Any()
+        val s1 = src("open", "p1").copy(connection = conn1)
+        val firstPrompt = prompt("First?", "Yes", "No")
+        agg.update(listOf(s1))
+        agg.applyRead(s1, QuestionRead(firstPrompt, "t1"))
+        val initial = agg.entry(s1.key)!!
+        val initialGen = initial.generation
+        val initialSince = initial.since
+
+        // Connection change + same prompt (with highlight move): keeps generation and original wait time.
+        now += 60_000
+        val s2 = s1.copy(connection = conn2)
+        agg.update(listOf(s2))
+        assertEquals(EntryState.READING, agg.entry(s1.key)?.state)
+        agg.applyRead(s2, QuestionRead(firstPrompt.copy(selected = "2"), "t2"))
+        val afterSame = agg.entry(s1.key)!!
+        assertEquals(EntryState.READY, afterSame.state)
+        assertEquals("same prompt across rebind keeps generation", initialGen, afterSame.generation)
+        assertEquals("same prompt across rebind keeps original wait", initialSince, afterSame.since)
+
+        // Connection change + different prompt: gets a new generation and a fresh wait time.
+        now += 60_000
+        val s3 = s1.copy(connection = conn3)
+        agg.update(listOf(s3))
+        assertEquals(EntryState.READING, agg.entry(s1.key)?.state)
+        val secondPrompt = prompt("Second?", "Allow", "Deny")
+        agg.applyRead(s3, QuestionRead(secondPrompt, "t3"))
+        val afterDifferent = agg.entry(s1.key)!!
+        assertEquals(EntryState.READY, afterDifferent.state)
+        assertTrue("different prompt across rebind gets a new generation", afterDifferent.generation != initialGen)
+        assertEquals("different prompt across rebind starts a fresh wait", now, afterDifferent.since)
+    }
+
+    @Test fun rebindThenConfirmedEmptyRetiresIdentityAndStartsFreshWaitForNextPrompt() {
+        val conn1 = Any()
+        val conn2 = Any()
+        val s1 = src("open", "p1").copy(connection = conn1)
+        val firstPrompt = prompt("First?", "Yes", "No")
+        agg.update(listOf(s1))
+        agg.applyRead(s1, QuestionRead(firstPrompt, "t1"))
+        val initial = agg.entry(s1.key)!!
+        val initialGen = initial.generation
+
+        // Rebind, then a confirmed empty read (QuestionRead(null, null)) while the pane stays listed.
+        now += 60_000
+        val s2 = s1.copy(connection = conn2)
+        agg.update(listOf(s2))
+        assertEquals(EntryState.READING, agg.entry(s1.key)?.state)
+        agg.applyRead(s2, QuestionRead(null, null))
+        val unread = agg.entry(s1.key)!!
+        assertEquals(EntryState.UNREAD, unread.state)
+        assertTrue("confirmed empty read after rebind retires the prior generation", unread.generation != initialGen)
+
+        // Later a different prompt appears on the still-listed pane: new generation and fresh wait.
+        now += 60_000
+        val secondPrompt = prompt("Second?", "Allow", "Deny")
+        agg.applyRead(s2, QuestionRead(secondPrompt, "t2"))
+        val next = agg.entry(s1.key)!!
+        assertEquals(EntryState.READY, next.state)
+        assertTrue("next prompt after confirmed empty does not reuse initial generation", next.generation != initialGen)
+        assertEquals("next prompt after confirmed empty starts a fresh wait", now, next.since)
+    }
+
+    @Test fun restoreThenConfirmedEmptyThenDelayedPromptStartsFreshWait() {
+        val s = src("open", "p1")
+        val q1 = prompt("First?", "Yes", "No")
+        var gen = 0L
+        val agg1 = QuestionsAggregator({ now }, { ++gen }, emptyMap())
+        agg1.update(listOf(s))
+        agg1.applyRead(s, QuestionRead(q1, "t1"))
+        val initialGen = agg1.entry(s.key)!!.generation
+
+        // Hide Questions (snapshot), reopen on a fresh aggregator with the pane still listed and no dialog.
+        val saved = agg1.snapshotForRestore()
+        val agg2 = QuestionsAggregator({ now }, { ++gen }, saved)
+        now += 10_000
+        agg2.update(listOf(s))
+        agg2.applyRead(s, QuestionRead(null, null))
+        assertEquals(EntryState.UNREAD, agg2.entry(s.key)?.state)
+
+        // Pane stays listed for 75 s before Q2 appears: Q2 must start a fresh wait at its own read time.
+        now += 75_000
+        val q2 = prompt("Second?", "Allow", "Deny")
+        agg2.applyRead(s, QuestionRead(q2, "t2"))
+        val next = agg2.entry(s.key)!!
+        assertEquals(EntryState.READY, next.state)
+        assertTrue("delayed Q2 after restored empty gets a new generation", next.generation != initialGen)
+        assertEquals("delayed Q2 after restored empty starts a fresh wait at its read time", now, next.since)
+    }
 }

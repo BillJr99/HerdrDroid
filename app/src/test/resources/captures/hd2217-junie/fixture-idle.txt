@@ -1,0 +1,35 @@
+
+
+            ///////               ///                           ///
+            ///////               ///                           ///
+            ///////               ///  ///     ///  /////////         ///////
+     ///////      ///////         ///  ///     ///  //////////  ///  //////////
+     ///////      ///////         ///  ///     ///  ///     /// /// ///     ////
+     ///////     ////////         ///  ///     ///  ///     /// /// ////////////
+            ///////////           ///  ///    ////  ///     /// /// ///
+            /////////        ////////  //////////   ///     /// ///  ///////////
+            //////           //////     ////////    ///     /// ///   ////////
+
+
+     v.26.12.1
+
+   / available commands
+   @ search for a file or a folder
+   ! bash command
+   ? show help
+
+
+   § Tired of the agent reinventing established workflows?
+     Package them as Agent Skills so Junie follows the proven process instead of improvising.
+
+   ● Model switched to Junie Lite provided via JetBrains AI
+     The changes will take effect with the next task.
+
+   ● Model switched to Default (Junie Lite) provided via JetBrains AI
+     The changes will take effect with the next task.
+
+
+      >   What can I do?
+
+
+     ~ junie   ⚑ Brave auto ctrl + b   ⌘ Junie Lite JetBrains AI

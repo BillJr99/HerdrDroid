@@ -169,6 +169,25 @@ internal suspend fun hermesReadExternalSession(
     }
 }
 
+/**
+ * Aggregate pane status from the gateway's live session states.
+ *
+ * 'starting' is an admission queued for a session and not yet claimed (gateway
+ * session_active_list._status): only the open chat's own non-null session id makes this pane
+ * WORKING, so another session's abandoned queue never wedges every Hermes pane.
+ */
+internal fun hermesLiveRollupStatus(
+    states: List<HermesLiveState>,
+    openSessionId: String?,
+): com.billmongan.herdrdroid.herdr.Status? = when {
+    states.any { it.status == "waiting" } -> com.billmongan.herdrdroid.herdr.Status.NEEDS_YOU
+    states.any {
+        it.status == "working" || it.status == "streaming" ||
+            (it.status == "starting" && it.id != null && it.id == openSessionId)
+    } -> com.billmongan.herdrdroid.herdr.Status.WORKING
+    else -> null
+}
+
 internal data class HermesLiveState(
     val sessionKey: String?,
     val status: String,
