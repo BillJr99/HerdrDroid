@@ -10,8 +10,8 @@
     "Type to deny and steer"
   ],
   "question_contains": "Allow tool: bash",
-  "status": "needs_you",
-  "scrollback_phantom": false,
+  "status": "blocked",
+  "scrollback_phantom": true,
   "actions": [
     {
       "do": "answer",
@@ -47,21 +47,17 @@
     {
       "do": "send",
       "text": "hold off on the bash",
-      "keys": [
-        "hold off on the bash"
-      ],
       "ui": {
-        "card": "card"
+        "card": "card",
+        "draft": "held"
       }
     },
     {
       "do": "send-now",
-      "ui": {
-        "send_now_route": "WAIT_FOR_IDLE"
-      },
       "keys": [
         "enter"
       ]
     }
-  ]
+  ],
+  "send_now_route": "FORCE_CONFIRM"
 }

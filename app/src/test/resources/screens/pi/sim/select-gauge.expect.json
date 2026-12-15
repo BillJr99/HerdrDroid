@@ -9,8 +9,8 @@
     "Cancel the switch"
   ],
   "question_contains": "Summarize branch?",
-  "status": "idle",
-  "scrollback_phantom": false,
+  "status": "blocked",
+  "scrollback_phantom": true,
   "context_pct": 76.2,
   "actions": [
     {
@@ -30,9 +30,9 @@
     {
       "do": "send",
       "text": "and also open the report",
-      "keys": [],
       "ui": {
-        "card": "card"
+        "card": "card",
+        "draft": "held"
       }
     }
   ]

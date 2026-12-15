@@ -9,8 +9,8 @@
     "Cancel the switch"
   ],
   "question_contains": "Summarize branch?",
-  "status": "needs_you",
-  "scrollback_phantom": false,
+  "status": "blocked",
+  "scrollback_phantom": true,
   "actions": [
     {
       "do": "answer",
@@ -43,16 +43,17 @@
     {
       "do": "send",
       "text": "and also open the report",
-      "keys": []
+      "ui": {
+        "card": "card",
+        "draft": "held"
+      }
     },
     {
       "do": "send-now",
-      "ui": {
-        "send_now_route": "WAIT_FOR_IDLE"
-      },
       "keys": [
         "enter"
       ]
     }
-  ]
+  ],
+  "send_now_route": "FORCE_CONFIRM"
 }

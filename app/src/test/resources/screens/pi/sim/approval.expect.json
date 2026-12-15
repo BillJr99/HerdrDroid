@@ -8,8 +8,8 @@
     "No"
   ],
   "question_contains": "Run this shell command?",
-  "status": "idle",
-  "scrollback_phantom": false,
+  "status": "blocked",
+  "scrollback_phantom": true,
   "actions": [
     {
       "do": "answer",
@@ -33,7 +33,10 @@
     {
       "do": "send",
       "text": "go ahead anyway",
-      "keys": []
+      "ui": {
+        "card": "card",
+        "draft": "held"
+      }
     }
   ]
 }

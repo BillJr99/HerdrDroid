@@ -12,8 +12,8 @@
     "Cancel the questions (Esc)"
   ],
   "question_contains": "project-x builds",
-  "status": "needs_you",
-  "scrollback_phantom": false,
+  "status": "blocked",
+  "scrollback_phantom": true,
   "actions": [
     {
       "do": "answer",
@@ -25,17 +25,12 @@
       ]
     },
     {
-      "do": "answer",
+      "do": "answer-other",
       "option": "Other: type your own",
-      "text": "keep them, they are reproducible",
-      "keys": [
-        "enter",
-        "keep them, they are reproducible",
-        "enter"
-      ]
+      "text": "keep them, they are reproducible"
     },
     {
-      "do": "answer",
+      "do": "submit",
       "option": "Submit all answers",
       "keys": [
         "down",
@@ -59,22 +54,17 @@
     {
       "do": "send",
       "text": "ship it",
-      "keys": [
-        "ship it",
-        "enter"
-      ],
       "ui": {
-        "card": "card"
+        "card": "card",
+        "draft": "held"
       }
     },
     {
       "do": "send-now",
-      "ui": {
-        "send_now_route": "WAIT_FOR_IDLE"
-      },
       "keys": [
         "enter"
       ]
     }
-  ]
+  ],
+  "send_now_route": "FORCE_CONFIRM"
 }

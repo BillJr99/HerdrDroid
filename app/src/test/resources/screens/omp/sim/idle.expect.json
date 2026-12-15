@@ -6,7 +6,6 @@
   "draft_null": true,
   "status": "idle",
   "scrollback_phantom": false,
-  "context_pct": 8.0,
   "actions": [
     {
       "do": "key",
@@ -35,12 +34,10 @@
     },
     {
       "do": "send-now",
-      "ui": {
-        "send_now_route": "WAIT_FOR_IDLE"
-      },
       "keys": [
         "enter"
       ]
     }
-  ]
+  ],
+  "send_now_route": "FORCE_CONFIRM"
 }

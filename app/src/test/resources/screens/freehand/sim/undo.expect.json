@@ -8,8 +8,8 @@
     "Yes, restore these files"
   ],
   "question_contains": "Undo these changes?",
-  "status": "needs_you",
-  "scrollback_phantom": false,
+  "status": "blocked",
+  "scrollback_phantom": true,
   "context_pct": null,
   "actions": [
     {
@@ -37,19 +37,17 @@
     {
       "do": "send",
       "text": "restore them",
-      "keys": [],
       "ui": {
-        "card": "card"
+        "card": "card",
+        "draft": "held"
       }
     },
     {
       "do": "send-now",
-      "ui": {
-        "send_now_route": "WAIT_FOR_IDLE"
-      },
       "keys": [
         "enter"
       ]
     }
-  ]
+  ],
+  "send_now_route": "FORCE_CONFIRM"
 }

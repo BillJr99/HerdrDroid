@@ -11,8 +11,8 @@
     "Do not trust (this session only)"
   ],
   "question_contains": "Trust project folder?",
-  "status": "needs_you",
-  "scrollback_phantom": false,
+  "status": "blocked",
+  "scrollback_phantom": true,
   "actions": [
     {
       "do": "answer",
@@ -50,9 +50,9 @@
     {
       "do": "send",
       "text": "trust it",
-      "keys": [],
       "ui": {
-        "card": "card"
+        "card": "card",
+        "draft": "held"
       }
     }
   ]

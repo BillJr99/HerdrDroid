@@ -8,8 +8,8 @@
     "No"
   ],
   "question_contains": "rm needs your OK",
-  "status": "needs_you",
-  "scrollback_phantom": false,
+  "status": "blocked",
+  "scrollback_phantom": true,
   "actions": [
     {
       "do": "answer",
@@ -36,9 +36,9 @@
     {
       "do": "send",
       "text": "yes, remove it",
-      "keys": [],
       "ui": {
-        "card": "card"
+        "card": "card",
+        "draft": "held"
       }
     }
   ]
