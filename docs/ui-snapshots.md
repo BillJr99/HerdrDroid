@@ -13,9 +13,11 @@ follow the same rule if a later snapshot needs them: pin them in
 
 ## Run the test
 
-CI enables Roborazzi verification on every unit-test run with
-`-Proborazzi.test.verify=true`. To verify locally inside the Docker
-test runner:
+CI passes `-Proborazzi.test.verify=true` to every unit-test run,
+including each test shard and its retry, so the shard that runs
+`BoardSnapshotTest` compares against the golden. To verify locally, run
+Gradle inside a Linux container such as the one
+`tools/docker-test/docker-test.sh` starts:
 
 ```sh
 ./gradlew --no-daemon -Proborazzi.test.verify=true :app:testDebugUnitTest --tests '*BoardSnapshotTest*'
@@ -29,7 +31,9 @@ stable.
 
 When a Board screen change is intentional, re-record the golden with
 Roborazzi record mode and commit the updated
-`app/src/test/snapshots/board.png` with the change:
+`app/src/test/snapshots/board.png` with the change. Record on Linux x86-64,
+the platform CI renders on; an image recorded elsewhere can differ by a
+few pixels and fail verification:
 
 ```sh
 ./gradlew --no-daemon :app:recordRoborazziDebug --tests '*BoardSnapshotTest*'

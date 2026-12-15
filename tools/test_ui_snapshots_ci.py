@@ -12,10 +12,11 @@ class UiSnapshotsCiTest(unittest.TestCase):
     def test_ci_workflows_enable_roborazzi_verification(self) -> None:
         for name in ("build.yml", "lane-gate.yml"):
             text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
-            self.assertTrue(
-                "-Proborazzi.test.verify=true" in text or "verifyRoborazziDebug" in text,
-                f"{name} must enable Roborazzi verification during CI tests",
-            )
+            calls = [line for line in text.splitlines() if "./gradlew" in line and "testDebugUnitTest" in line]
+            self.assertTrue(calls, f"{name} has no testDebugUnitTest call")
+            for line in calls:
+                # Every call, the scoped retry included, so the shard that runs BoardSnapshotTest verifies.
+                self.assertIn("-Proborazzi.test.verify=true", line, f"{name}: {line.strip()}")
 
     def test_docs_match_roborazzi_commands_and_stay_host_agnostic(self) -> None:
         doc = (ROOT / "docs" / "ui-snapshots.md").read_text(encoding="utf-8")
