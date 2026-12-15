@@ -36,7 +36,50 @@ internal object HermesTelegramPrompt {
     private val ANSWER_END = Regex("""^\(/answer @(\d+) TEXT or #K, /skip @(\d+)\)$""")
     private const val MULTI = "(several choices allowed: #1,#3 picks more than one)"
     private val PROMPT_ROW = Regex("""^[^>]{0,20}>$""")
+    private val BOT_HEADERS = setOf("user>", "hermes>")
     private const val WHOLE = "command (redacted by Hermes, shown in full):"
+
+    /** Empty input prompt row (never a bare "user>" or "hermes>" message header). */
+    private fun isInputPromptRow(row: String): Boolean =
+        PROMPT_ROW.matches(row) && !isBotHeader(row)
+
+    /**
+     * The pane's turn headers. A header ends the pending block, so this is a name list rather than
+     * the row's shape: the plugin prints status and note rows that also end in ">", and treating
+     * those as headers drops a live card. Cheap review of 7ccbfcfdc82c.
+     */
+    private fun isBotHeader(row: String): Boolean = row.trimEnd() in BOT_HEADERS
+
+    /**
+     * Live read-only notes printed by hermes_telegram.py immediately under a still-pending prompt. This is the
+     * plugin's current wording; a note it does not list ends the card (fail closed, no false question).
+     */
+    private fun isLivePromptNote(note: String): Boolean {
+        val s = squash(note).lowercase()
+        return "onlybeansweredintelegram" in s ||
+            "noexecutiongeneration" in s ||
+            "realterminal" in s ||
+            "herdr-bridge" in s ||
+            "readandreplyonly" in s
+    }
+
+    /** The two `_gate` reasons, printed without parentheses when a typed answer is refused before it is sent. */
+    private const val GATE_REAL_TERMINAL = "approve and answer need a real terminal on stdin and stdout; refused"
+    private const val GATE_NO_PLUGIN =
+        "the herdr-bridge Hermes plugin is not installed and enabled on this gateway; this pane is read and reply only"
+
+    /**
+     * Cheap review of 130dd9b55eb1: the plugin's unparenthesised live rows. A refused `/approve`, `/deny` or
+     * `/answer` prints the no-generation row for the block's own number, and a refused action prints a `_gate`
+     * reason; the prompt itself is still pending, so the card must stay (the block is read-only, with no buttons).
+     */
+    private fun isLiveRefusal(row: String, number: String): Boolean = when (row) {
+        "approval #$number carries no execution generation; answer it in Telegram",
+        "question #$number carries no execution generation; answer it in Telegram",
+        GATE_REAL_TERMINAL,
+        GATE_NO_PLUGIN -> true
+        else -> false
+    }
 
     /**
      * The row the plugin prints after the last row of a shown-in-full command (plain ASCII). It starts with neither the
@@ -85,18 +128,32 @@ internal object HermesTelegramPrompt {
         val width = rows.maxOf { it.length }
         val body = rows.subList(header + 1, endStart)
         var after = rows.drop(end + 1).dropLastWhile { it.isBlank() }
-        // The pane's own notes under a block: Telegram only, or why it can't answer now (each joined back when wrapped).
+        // The pane's own read-only notes under a live block (Telegram only, or why it can't answer now);
+        // settled or already-answered status lines are not live notes and end the card below.
         val notes = mutableListOf<String>()
-        while (after.isNotEmpty() && after[0].startsWith("(")) {
-            val n = after.indexOfFirst { it.endsWith(")") }
-            if (n < 0 || after.subList(1, n + 1).any { it.isBlank() || PROMPT_ROW.matches(it) }) break
-            notes += glue(after.subList(0, n + 1), width)
-            after = after.drop(n + 1)
+        while (after.isNotEmpty()) {
+            val first = after[0]
+            if (first.startsWith("(")) {
+                val n = after.indexOfFirst { it.endsWith(")") }
+                if (n < 0 || after.subList(1, n + 1).any { it.isBlank() || isInputPromptRow(it) }) break
+                val noteText = glue(after.subList(0, n + 1), width)
+                if (!isLivePromptNote(noteText)) break
+                notes += noteText
+                after = after.drop(n + 1)
+            } else {
+                // An unparenthesised live note: the refused action left the prompt waiting. Muse review L1
+                // of ffc2bb45cfd2: the row is hard-wrapped at the pane's edge, so a single row does not
+                // match; the whole logical row is joined back before it is matched.
+                val refusal = joinRefusal(after, number, width)
+                if (refusal == null) break
+                notes += refusal.first
+                after = after.drop(refusal.second)
+            }
         }
-        // Only the empty input line may follow. Any other row (an answer's receipt, a message, a command or typed
-        // text on the input line) means the block is no longer the newest thing on the screen, or the input line
-        // holds text: no card.
-        if (after.any { it.isNotBlank() && !PROMPT_ROW.matches(it) }) return null
+        // Only the empty input line may follow. Any other row (an answer's receipt, a settled note, a message
+        // including bare "user>"/"hermes>", a command or typed text on the input line) means the block is no
+        // longer the newest live prompt on the screen: no card.
+        if (after.any { it.isNotBlank() && !isInputPromptRow(it) }) return null
         val note = notes.firstOrNull()
         val heading = (if (kind == "approval") "Hermes Telegram approval #" else "Hermes Telegram question #") + number
         return if (kind == "approval") approval(heading, number, body, endRow, note, width) else question(heading, number, body, note, width)
@@ -121,6 +178,22 @@ internal object HermesTelegramPrompt {
     /** Wrapped rows as one, for display: a full row ([width]) was cut mid-word, a shorter one at a space it trimmed. */
     private fun glue(parts: List<String>, width: Int): String =
         parts.drop(1).fold(parts[0] to parts[0]) { (acc, prev), r -> (if (prev.length >= width) acc + r else "$acc $r") to r }.first
+
+    /**
+     * Muse review L1: the whole logical refusal row, however the pane wrapped it. Tries one to four rows joined
+     * as [glue] joins a wrapped row and takes the first that is a live refusal for this prompt's number; null
+     * when none is, or when a blank row ends the note first.
+     */
+    private fun joinRefusal(rows: List<String>, number: String, width: Int): Pair<String, Int>? {
+        // Four rows is the no-generation refusal on a 40-column pane; a longer wrap ends the card.
+        for (used in 1..minOf(4, rows.size)) {
+            val parts = rows.take(used)
+            if (parts.drop(1).any { it.isBlank() }) return null
+            val whole = glue(parts, width)
+            if (isLiveRefusal(whole, number)) return whole to used
+        }
+        return null
+    }
 
     /** [s] without any whitespace, to compare text however the pane wrapped it. */
     private fun squash(s: String) = s.filterNot { it.isWhitespace() }
