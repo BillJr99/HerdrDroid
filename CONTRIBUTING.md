@@ -22,9 +22,9 @@ The gate is the `build` workflow (`.github/workflows/build.yml`). It runs on eve
 
 - **repo-checks**: the leak and house-style checks and the refusal registry.
 - **lint**: Android lint, which fails only when the error count rises above the baseline.
-- **build**: the reader and plugin tests, the release APK, and the DEX register check.
-- **unit tests shard 0 to 3**: every unit test and Robolectric Compose test, split into four shards (see below).
-- **unit tests summary**: adds the shards up and fails if any shard failed.
+- **build**: the transcript reader tests (`tools/transcript-tests/`), `tools/tmp-pane/test_tmp_pane.py`, the Hermes Telegram plugin tests, the release APK, and the DEX register check.
+- **unit tests shard 0 to 3**: every unit test and Robolectric Compose test, split into four shards (see below). The shards run the same reader and plugin tests as `build` but not the tmp-pane test.
+- **unit tests summary**: adds the shards up and fails if any shard failed or uploaded no results, or if a class ran in two shards or no test ran at all.
 - **ui-emulator**: the Compose UI tests again on an Android emulator.
 
 A change passes the gate when every job passes.  A v* tag release publishes only after every one of these jobs has passed. A test that already fails on the base branch is reported as known, not charged to the change.
@@ -35,7 +35,7 @@ The unit tests run in four shards at once. On the 2.2.17 base, the test step too
 
 - `tools/test-shards/shards.py` finds every top-level test class in `app/src/test` and `app/src/sharedTest`, sorts them by full name, and deals them out in turn. Class 0 goes to shard 0, class 1 to shard 1, and so on. Every class runs in exactly one shard.
 - Each shard passes its classes to Gradle as `--tests` filters and uploads its JUnit XML as `test-results-shard-N`.
-- The **unit tests summary** job first checks the split: `shards.py check` fails if a file with `@Test` has no class it could place, or if a shard is empty. It then downloads every shard's XML and prints one line with the totals, for example `TESTS total=4071 failures=0 errors=0 skipped=15 shards=4 classes=462`. It fails if any shard failed or uploaded nothing, if a class ran in two shards, or if no test ran at all. It uploads the merged results as `test-results`.
+- The **unit tests summary** job first checks the split: `shards.py check` fails if a file with `@Test` has no class it could place, or if a shard is empty. It then downloads every shard's XML and prints one line with the totals, for example `TESTS total=4071 failures=0 errors=0 skipped=15 shards=4 classes=462`. It fails if any shard failed or uploaded nothing, if a class ran in two shards, or if no test ran at all. The shard-failed signal is the `needs.unit-tests.result` of the shard matrix, and `shards.py aggregate` exits non-zero when a shard uploaded no results, so the step stops before the summary can print green. It uploads the merged results as `test-results`.
 - To see which classes a shard runs: `python3 -I tools/test-shards/shards.py list --shard 2 --of 4`. To run its tests: `python3 -I tools/test-shards/test_shards.py` and `python3 -I tools/test-shards/test_workflow.py`.
 - Each shard runs its classes in a separate JVM, so a class no longer runs after every class that sorts before it. The test-order rules in the README's [Test-order hazard](README.md#test-order-hazard) section still apply to every new test class. A test that leaves a coroutine running after it ends can now fail a different test than it did in one job, because the next class in its shard is a different one.
 

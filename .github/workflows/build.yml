@@ -329,6 +329,7 @@ jobs:
         env:
           SHARD_RESULT: ${{ needs.unit-tests.result }}
         run: |
+          set -e
           python3 -I tools/test-shards/shards.py aggregate shard-results --of "$SHARDS"
           if [ "$SHARD_RESULT" != success ]; then echo "FAILED shard jobs: $SHARD_RESULT"; exit 1; fi
 
@@ -360,8 +361,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
         # A tag whose release release-apk.yml already made (with the locally signed APK) is left as it is.
         run: |
+          set -e
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then echo "release $GITHUB_REF_NAME exists; not replacing its APK"; exit 0; fi
-          gh release create "$GITHUB_REF_NAME" out/*.apk --title "HerdrDroid ${GITHUB_REF_NAME#v}" --notes "Built by CI from $GITHUB_SHA."
+          # Never publish a release from a run whose build produced no APK (build.yml's own upload).
+          apk=(); for f in out/*.apk; do [ -f "$f" ] && apk+=("$f"); done
+          if [ ${#apk[@]} -eq 0 ]; then echo "no APK in out/: the build job uploaded none, not publishing"; exit 1; fi
+          gh release create "$GITHUB_REF_NAME" "${apk[@]}" --title "HerdrDroid ${GITHUB_REF_NAME#v}" --notes "Built by CI from $GITHUB_SHA."
 
   # The Compose UI tests again, on a real Android emulator (instrumented).
   ui-emulator:

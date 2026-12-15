@@ -41,8 +41,8 @@ class WorkflowTest(unittest.TestCase):
         step = next(s for s in load()["jobs"]["release"]["steps"] if s.get("name") == "Release")
         script = step["run"]
         self.assertTrue(
-            "ls out/*.apk" in script or "compgen -G" in script or "nullglob" in script,
-            "the Release step must check that out/*.apk matched a real file",
+            "[ -f \"$f\" ]" in script and "apk[@]" in script,
+            "the Release step must check that out/*.apk matched a real file before publishing",
         )
 
     def test_contributing_names_every_python_test_job(self):
