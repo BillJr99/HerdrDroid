@@ -2414,18 +2414,18 @@ class AppViewModel internal constructor(
         val agg = questionsFeed.aggregator
         com.billmongan.herdrdroid.notify.WaitingTileState.aggregator = agg
         com.billmongan.herdrdroid.notify.WaitingTileState.count = agg.openCount()
+        // Treat the summary as locked while away. The vault can expire while Android
+        // suspends the app, before another feed update can hide the private body.
+        val locked = this.locked || (!foreground && (appLock || com.billmongan.herdrdroid.store.Vaults.deviceSecure(app)))
         runCatching {
             android.service.quicksettings.TileService.requestListeningState(
                 app,
                 android.content.ComponentName(app, com.billmongan.herdrdroid.notify.WaitingTile::class.java),
             )
         }
-        // The vault can expire while Android has suspended the app. Hide the private body
-        // before leaving and keep it hidden on feed updates until an unlocked return.
-        val hideWhileAway = !foreground && (appLock || com.billmongan.herdrdroid.store.Vaults.deviceSecure(app))
         com.billmongan.herdrdroid.notify.Notify.postWaiting(
             app, agg,
-            locked = locked || hideWhileAway || com.billmongan.herdrdroid.store.Vaults.locked(),
+            locked = locked || com.billmongan.herdrdroid.store.Vaults.locked(),
         )
     }
 
