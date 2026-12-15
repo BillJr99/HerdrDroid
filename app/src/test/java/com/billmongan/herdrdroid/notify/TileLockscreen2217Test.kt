@@ -10,6 +10,9 @@ import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.QBlock
+import com.billmongan.herdrdroid.herdr.QKind
+import com.billmongan.herdrdroid.herdr.QuestionParts
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.QuestionRead
 import com.billmongan.herdrdroid.questions.QuestionSource
@@ -105,6 +108,24 @@ class TileLockscreen2217Test {
         assertFalse("the summary must not show the token: $text", text.contains(token))
         assertFalse("the summary must not show the password: $text", text.contains("hunter2"))
         assertTrue("the summary still shows the masked command: $text", text.contains("Run: curl"))
+    }
+
+    /** First review M2: a structured command is masked whole before the 80-character cut, so a token across the cut never leaks. */
+    @Test fun theSummaryMasksAStructuredCommandBeforeTheCut() {
+        val token = "ghp_" + "B".repeat(30)
+        val command = "deploy " + "x".repeat(62) + " " + token // the token starts at offset 70, across the cut at 80
+        val src = source("p2")
+        sources += src
+        agg.update(sources)
+        val p = Prompt("Allow the deploy step?", listOf(Choice("Yes", "1", false), Choice("No", "2", false)),
+            parts = QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, command))))
+        agg.applyRead(src, QuestionRead(p, Any()))
+        val text = Notify.waitingSummary(app, agg, locked = false)!!
+            .extras.getCharSequence(NotificationCompat.EXTRA_BIG_TEXT).toString()
+        assertFalse("no part of the token may show: $text", text.contains("ghp_B"))
+        assertTrue("the masked command shows its safe prefix: $text", text.contains("deploy xxxx"))
+        assertTrue("the token is replaced by the mask: $text", text.contains("gh•••"))
+        assertFalse("the command is shown, not the question fallback: $text", text.contains("Allow the deploy step?"))
     }
 
     @Test fun tappingTheSummaryOpensQuestions() {
