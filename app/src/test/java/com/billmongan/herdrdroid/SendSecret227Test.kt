@@ -36,7 +36,7 @@ import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.ui.AgentScreen
-import com.billmongan.herdrdroid.ui.RunCommandDialog
+import com.billmongan.herdrdroid.ui.CommandForm
 import com.billmongan.herdrdroid.ui.SEND_SECRET_ITEM
 import kotlinx.coroutines.cancel
 import org.junit.Assert.*
@@ -185,9 +185,9 @@ class SendSecret227Test {
         val pc = Computer()
         val vm = setUp(pc)
         try {
-            // Exercise the editor without a second text field in the underlying chat window.
+            // Robolectric never idles with a text field inside a dialog. Render the same form in the test window.
             rule.runOnUiThread { relink(vm) }
-            rule.setContent { RunCommandDialog(vm, "p1") {} }
+            rule.setContent { CommandForm(vm, "p1", androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }) {} }
             rule.onNodeWithTag("command-target").assertTextContains("p1", substring = true)
             rule.onNodeWithTag("command-input").performTextInput("pwd && date")
             rule.onNodeWithTag("command-preview").assertTextEquals("pwd && date")

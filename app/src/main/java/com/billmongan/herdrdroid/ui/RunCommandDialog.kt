@@ -13,6 +13,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import com.billmongan.herdrdroid.AppViewModel
@@ -27,61 +28,68 @@ private fun Pane.destination() = Redact.text("$id · ${tabLabel.ifBlank { agentN
 
 @Composable
 internal fun RunCommandDialog(vm: AppViewModel, paneId: String, close: () -> Unit) {
+    val submitted = remember { mutableStateOf(false) }
+    Dialog(onDismissRequest = { if (!submitted.value) close() },
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)) {
+        Surface(shape = MaterialTheme.shapes.extraLarge) {
+            CommandForm(vm, paneId, submitted, close)
+        }
+    }
+}
+
+@Composable
+internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableState<Boolean>, close: () -> Unit) {
     val origin = remember { vm.cardTarget(paneId) }
     val context = LocalContext.current
     var selected by remember { mutableStateOf(origin?.pane) }
     var expanded by remember { mutableStateOf(false) }
     var command by remember { mutableStateOf("") }
-    var submitted by remember { mutableStateOf(false) }
     val card = selected?.let { BangCard(origin?.server.orEmpty(), it, BangCommands.plain(command), 0) }
     val preview = Redact.text(command)
     val masked = preview != command
-    AlertDialog(
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-        onDismissRequest = { if (!submitted) close() },
-        title = { Text("Run a command") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box {
-                    OutlinedButton(onClick = { expanded = true }, enabled = !submitted, modifier = Modifier.testTag("command-target")) {
-                        Text(selected?.destination() ?: "Choose a pane")
-                    }
-                    DropdownMenu(expanded, { expanded = false }) {
-                        vm.panes.filterNot { it.stale || it.isProbe || it.agent == null }.forEach { pane ->
-                            DropdownMenuItem(text = { Text(pane.destination()) }, onClick = {
-                                selected = pane
-                                expanded = false
-                            }, modifier = Modifier.testTag("command-${pane.id}"))
-                        }
-                    }
+    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Run a command", style = MaterialTheme.typography.titleLarge)
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box {
+                OutlinedButton(onClick = { expanded = true }, enabled = !submitted.value, modifier = Modifier.testTag("command-target")) {
+                    Text(selected?.destination() ?: "Choose a pane")
                 }
-                OutlinedTextField(command, { command = it }, enabled = !submitted, label = { Text("Shell command") },
-                    modifier = Modifier.fillMaxWidth().testTag("command-input"), minLines = 2, maxLines = 6,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None)
-                if (command.isNotEmpty()) {
-                    Text(card?.where ?: "Choose a pane")
-                    Text(preview, fontFamily = Fonts.Mono, modifier = Modifier.testTag("command-preview"))
-                    if (masked) Text(REDACTION_NOTICE)
-                    if (!BangCommands.valid(command)) Text("Copy only. Check the length and control characters.")
+                DropdownMenu(expanded, { expanded = false }) {
+                    vm.panes.filterNot { it.stale || it.isProbe || it.agent == null }.forEach { pane ->
+                        DropdownMenuItem(text = { Text(pane.destination()) }, onClick = {
+                            selected = pane
+                            expanded = false
+                        }, modifier = Modifier.testTag("command-${pane.id}"))
+                    }
                 }
             }
-        },
-        confirmButton = {
+            OutlinedTextField(command, { command = it }, enabled = !submitted.value, label = { Text("Shell command") },
+                modifier = Modifier.fillMaxWidth().testTag("command-input"), minLines = 2, maxLines = 6,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None)
+            if (command.isNotEmpty()) {
+                Text(card?.where ?: "Choose a pane")
+                Text(preview, fontFamily = Fonts.Mono, modifier = Modifier.testTag("command-preview"))
+                if (masked) Text(REDACTION_NOTICE)
+                if (!BangCommands.valid(command)) Text("Copy only. Check the length and control characters.")
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = close, enabled = !submitted.value) { Text("Cancel") }
             if (card != null && command.isNotEmpty() && !card.runnable) {
                 TextButton(onClick = { copyBangCommand(context, card) }) { Text("Copy") }
             } else {
-                Button(enabled = !submitted && origin != null && card?.runnable == true,
+                Button(enabled = !submitted.value && origin != null && card?.runnable == true,
                     modifier = Modifier.testTag("command-run"), onClick = {
-                        if (!submitted && origin != null && card != null && card.request.command == command && selected == card.pane) {
-                            submitted = true
+                        if (!submitted.value && origin != null && card != null && card.request.command == command && selected == card.pane) {
+                            submitted.value = true
                             vm.runSheetCommand(origin, card) { close() }
                         }
                     }) { Text("Run") }
             }
-        },
-        dismissButton = { TextButton(onClick = close, enabled = !submitted) { Text("Cancel") } },
-    )
+        }
+    }
 }
 
 /** A shell tab may not appear in the agent list. Read only the returned tab and pane on the same connection. */
