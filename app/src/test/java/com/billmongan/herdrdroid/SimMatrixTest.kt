@@ -91,7 +91,8 @@ class SimMatrixTest {
     private fun statusOf(expect: JSONObject): Status = when (expect.optString("status")) {
         "idle" -> Status.IDLE
         "working" -> Status.WORKING
-        else -> Status.NEEDS_YOU
+        "blocked", "" -> Status.NEEDS_YOU
+        else -> error("unknown status \"${expect.optString("status")}\"; use idle, working or blocked")
     }
 
     @Test fun everyRowRunsAndSendsWhatItsActionsExpect() {
@@ -99,7 +100,10 @@ class SimMatrixTest {
         assertTrue("the simulation matrix is empty", all.isNotEmpty())
         val failures = mutableListOf<String>()
         for (row in all) {
-            if (row.expect.has("known_bug")) continue
+            if (row.expect.has("known_bug")) {
+                if (row.expect.optString("known_bug").isEmpty()) failures += "${row.label}: known_bug needs the lane or reason as its value"
+                continue
+            }
             val blocked = row.expect.optBoolean("blocked", false)
             val status = statusOf(row.expect)
             val actions = row.expect.optJSONArray("actions")
@@ -116,7 +120,8 @@ class SimMatrixTest {
     @Test fun everyKnownBugRowStillFailsTheWayItsMarkerSays() {
         val failures = mutableListOf<String>()
         for (row in rows()) {
-            val lane = row.expect.optString("known_bug").takeIf { it.isNotEmpty() } ?: continue
+            if (!row.expect.has("known_bug")) continue
+            val lane = row.expect.optString("known_bug")
             val blocked = row.expect.optBoolean("blocked", false)
             val status = statusOf(row.expect)
             val actions = row.expect.optJSONArray("actions")
@@ -174,7 +179,7 @@ class SimMatrixTest {
             if (found.none { it.expect.optString("card") == "card" }) failures += "$agent has no question or approval row"
             if (found.none { it.expect.has("status") }) failures += "$agent has no status row"
             if (found.none { it.expect.has("scrollback_phantom") }) failures += "$agent has no scrollback row"
-            if (found.none { it.expect.has("quota_pct") }) failures += "$agent has no quota/context row"
+            if (agent !in NO_USAGE_GAUGE && found.none { it.expect.has("quota_pct") }) failures += "$agent has no quota/context row"
             if (found.none { it.expect.has("notif") }) failures += "$agent has no notification row"
             val verbs = found.flatMap { row ->
                 val a = row.expect.optJSONArray("actions")
@@ -415,7 +420,9 @@ class SimMatrixTest {
         if (quota >= 0 && (limit == null || kotlin.math.abs(limit.usedPercent - quota) > 0.005)) {
             failures += "${row.label} quota-context: the usage gauge is ${limit?.usedPercent} (${limit?.label}), expected $quota"
         }
-        val shown = Regex("""(?m)^\s*\S*[^\n]*?(\d+)%\s*(?:used|left)""").findAll(row.text).map { it.groupValues[1].toInt() }.toList()
+        // The context gauge is the percent the app did not report as the usage limit (used or left).
+        val usage = gauges.flatMap { listOf(it.usedPercent, 100 - it.usedPercent) }
+        val shown = Regex("""(?m)^\s*\S*[^\n]*?(\d+)%\s*(?:used|left)""").findAll(row.text).map { it.groupValues[1].toInt() }.filter { n -> usage.none { kotlin.math.abs(it - n) < 0.5 } }.toList()
         if (context >= 0 && context !in shown) {
             failures += "${row.label} quota-context: no gauge shows $context%, saw $shown"
         }
@@ -428,9 +435,10 @@ class SimMatrixTest {
         val prompt = detectPrompt(forPhone(row.text), blocked, row.agent)
             ?: return listOf("${row.label} notif: the screen has no card to notify")
         val titles = alertPlan(prompt, row.agent).buttons.map { it.title }
-        val arr = notif.optJSONArray("actions") ?: return emptyList()
+        val arr = notif.optJSONArray("actions")
+        if (arr == null || arr.length() == 0) return listOf("${row.label} notif: no actions named (set no_card_ok for a row with no card)")
         val want = (0 until arr.length()).map { arr.optString(it) }
-        return if (want.isEmpty() || want.all { w -> titles.any { it.startsWith(w, true) } }) emptyList()
+        return if (want.all { w -> titles.any { it.startsWith(w, true) } }) emptyList()
         else listOf("${row.label} notif: buttons $titles, expected $want")
     }
 
@@ -518,7 +526,9 @@ class SimMatrixTest {
     }
 
     private companion object {
-        val SCRUB = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+|/home/|10\.0\.""")
+        val SCRUB = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+|/home/|10\.0\.|192\.168\.|\b[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){5,7}\b|\b(?:[0-9a-f]{1,4}:){1,6}:[0-9a-f]{1,4}\b""", RegexOption.IGNORE_CASE)
+        /** Agents whose screens have no usage gauge, with no quota row required (agent to reason); none yet. */
+        val NO_USAGE_GAUGE = emptySet<String>()
         /**
          * Every agent kind the app knows, the integration requirement (codex, 2026-12-15): the
          * matrix is not done for an agent until its action rows are guarded here. s1 covers
