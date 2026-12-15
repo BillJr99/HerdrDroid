@@ -130,6 +130,58 @@ class ChatDraftColor2215UiTest {
         rule.onNodeWithTag("pane-draft-badge-p2", useUnmergedTree = true).assertIsDisplayed()
     }
 
+    /** 2.2.17 L2: PaneCard renders the stale badge tag only when Pane.stale is true. */
+    @Test fun paneCardRendersStaleBadgeTagWhenStale() {
+        val pStale = pane("p0", "claude", Status.WORKING).copy(stale = true)
+        val pFresh = pane("p1", "claude", Status.WORKING).copy(stale = false)
+        rule.setContent {
+            HerdrTheme(dark = false) {
+                androidx.compose.foundation.layout.Column {
+                    PaneCard(pStale, "", null, null, checking = false, chatDraft = false) {}
+                    PaneCard(pFresh, "", null, null, checking = false, chatDraft = false) {}
+                }
+            }
+        }
+        rule.onNodeWithTag("pane-stale-p0", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("pane-stale-p1", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    /** 2.2.17 L1: SessionDrawer and AgentScreen render stale badge tags when stalePanes marks the pane. */
+    @Test fun sessionDrawerAndAgentScreenRenderStaleBadgeTags() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        val s1 = server("s1", "Alpha")
+        val p0 = pane("p0", "claude", Status.WORKING)
+        val p1 = pane("p1", "codex", Status.WORKING)
+        try {
+            val ssh = HerdrSsh(s1.host, s1.port, s1.user, Credentials(null, null), null, { null })
+            vm.javaClass.getDeclaredField("herdr").apply { isAccessible = true }.set(
+                vm, Herdr(ssh, s1.herdrPath, Backend.TUI, null, Quiet()),
+            )
+            state(vm, "servers", listOf(s1))
+            state(vm, "current", s1)
+            state(vm, "link", Link.CONNECTED)
+            state(vm, "panes", listOf(p0, p1))
+            state(vm, "stalePanes", setOf("s1|p0"))
+
+            val showAgent = androidx.compose.runtime.mutableStateOf(false)
+            rule.setContent {
+                HerdrTheme(dark = false) {
+                    if (!showAgent.value) SessionDrawer(vm) else AgentScreen(vm, "p0", readScreen = {})
+                }
+            }
+            rule.onNodeWithTag("drawer-pane-stale-s1-p0", useUnmergedTree = true).assertIsDisplayed()
+            rule.onNodeWithText("stale", useUnmergedTree = true).assertIsDisplayed()
+            rule.onNodeWithTag("drawer-pane-stale-s1-p1", useUnmergedTree = true).assertDoesNotExist()
+
+            rule.runOnIdle { showAgent.value = true }
+            rule.onNodeWithTag("pane-title-stale", useUnmergedTree = true).assertIsDisplayed()
+            rule.runOnIdle { state(vm, "stalePanes", emptySet<String>()) }
+            rule.onNodeWithTag("pane-title-stale", useUnmergedTree = true).assertDoesNotExist()
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
     @Test fun sessionDrawerShowsChatAnswerDraftOnBothPaneAndServerAndClears() {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         val s1 = server("s1", "Alpha")

@@ -68,6 +68,7 @@ fun UsageScreen(vm: AppViewModel) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(Pane("", "", "", agent, Status.UNKNOWN, "", "").agentName + " · read " + ago(r.at),
                             color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                        QuotaHeldBadge(r)
                         r.items.forEach { i ->
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row {

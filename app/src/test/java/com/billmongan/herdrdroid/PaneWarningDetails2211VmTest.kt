@@ -188,6 +188,41 @@ class PaneWarningDetails2211VmTest {
         assertNull(vm.paneWarningReview)
     }
 
+    /**
+     * W1 link loss: the warning read's transport fails (nonzero exit, then a thrown LinkDown on
+     * independent rounds). Each failure must leave a readable reason with no partial warnings
+     * and zero guarded writes; nothing is fabricated by the fixture, the real read path fails.
+     */
+    @Test
+    fun linkLossDuringWarningReadShowsReasonWithNoPartialWarningsOrWrites() = fixture {
+        // Seed a valid viewport first: cardPaneGuarded's pane get must succeed, so the failure
+        // lands on the styled read itself (where the injection is consumed), not earlier.
+        setLiveViewport("Idle")
+        // Round 1: nonzero exit from the styled viewport read.
+        failNextRead = true
+        vm.openPaneWarnings(pane.id)
+        shadowOf(Looper.getMainLooper()).idle()
+        val first = checkNotNull(vm.paneWarningReview)
+        assertEquals("exact reason from readPaneWarnings' catch",
+            "The pane could not be verified. Open Terminal to check it.", first.issue)
+        assertTrue("no partial warnings: ${first.warnings}", first.warnings.isEmpty())
+        assertFalse("injected failure must have been consumed by the styled read", failNextRead)
+        assertTrue("zero guarded writes (run or send-keys): $writes", writes.isEmpty())
+        vm.closePaneWarnings()
+        assertNull(vm.paneWarningReview)
+
+        // Round 2: the read throws LinkDown instead of returning an exit code.
+        failNextRead = true
+        throwOnRead = true
+        vm.openPaneWarnings(pane.id)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+        val second = checkNotNull(vm.paneWarningReview)
+        assertEquals("The pane could not be verified. Open Terminal to check it.", second.issue)
+        assertTrue(second.warnings.isEmpty())
+        assertFalse("injected failure must have been consumed by the styled read", failNextRead)
+        assertTrue("zero guarded writes (run or send-keys): $writes", writes.isEmpty())
+    }
+
     @Test
     fun unsuccessfulPanelReadShowsItsReason() = fixture {
         vm.openPaneWarnings(pane.id) { _, _, _ ->
@@ -397,6 +432,9 @@ class PaneWarningDetails2211VmTest {
 
         private var viewport: String? = null
         val writes = mutableListOf<String>()
+        /** When set, the next pane read fails as a lost link would: nonzero exit, or a thrown failure. */
+        @Volatile var failNextRead: Boolean = false
+        @Volatile var throwOnRead: Boolean = false
 
         fun setLiveViewport(text: String) { viewport = text }
 
@@ -412,9 +450,16 @@ class PaneWarningDetails2211VmTest {
 
         override suspend fun bulk(command: String): ExecResult = error("Unexpected command")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
-            if ("'pane' 'run'" in command) {
+            // Record every guarded write kind so a stray send-keys cannot hide behind the catch.
+            if ("'pane' 'run'" in command || "'pane' 'send-keys'" in command) {
                 writes += command
                 return ExecResult(0, "", "")
+            }
+            // Consume the injection on the styled read itself, after pane get has succeeded.
+            if (failNextRead && "'pane' 'read'" in command) {
+                failNextRead = false
+                if (throwOnRead) throw com.billmongan.herdrdroid.ssh.LinkDown(java.io.IOException("fixture link loss"))
+                return ExecResult(1, "", "")
             }
             val text = checkNotNull(viewport) { "Unexpected command" }
             val data = when {

@@ -291,7 +291,7 @@ class ComposeUiTest {
         val rows = rowsOf(listOf(UserItem("u", "Message"), TextItem("a", "Reply"), UserItem("old", "Untimed history")))
         rule.setContent {
             TranscriptChat(rows, false, "", "Claude", listOf("Pending message" to queuedAt), false,
-                12.5f, FontFamily.Default, ChatActions(onQuote = {}, onStop = null),
+                12.5f, FontFamily.Default, ChatActions(onQuote = {}),
                 state = rememberLazyListState(), itemTimes = mapOf("u" to at, "a" to replyAt))
         }
         val chatList = rule.onNode(hasScrollToIndexAction())
@@ -785,7 +785,7 @@ class ComposeUiTest {
                 TranscriptChat(
                     rows = rowsOf(items.value), working = true, workingLabel = "Working", agentName = "Claude",
                     pending = emptyList(), more = false, size = 12.5f, family = FontFamily.Default,
-                    actions = ChatActions(onQuote = {}, onStop = null),
+                    actions = ChatActions(onQuote = {}),
                     footer = {
                         androidx.compose.foundation.layout.Column {
                             PromptQuestion(p, agent = "Claude")
@@ -831,7 +831,7 @@ class ComposeUiTest {
                 TranscriptChat(
                     rows = rowsOf(items), working = false, workingLabel = "", agentName = "Claude",
                     pending = emptyList(), more = false, size = 12.5f, family = FontFamily.Default,
-                    actions = ChatActions(onQuote = {}, onStop = null),
+                    actions = ChatActions(onQuote = {}),
                     state = rememberLazyListState(), modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -848,7 +848,7 @@ class ComposeUiTest {
                 TranscriptChat(
                     rows = rowsOf(items.value), working = false, workingLabel = "", agentName = "Claude",
                     pending = emptyList(), more = false, size = 12.5f, family = FontFamily.Default,
-                    actions = ChatActions(onQuote = {}, onStop = null),
+                    actions = ChatActions(onQuote = {}),
                     state = rememberLazyListState(), modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -874,7 +874,7 @@ class ComposeUiTest {
                 TranscriptChat(
                     rows = rowsOf(items.value), working = false, workingLabel = "", agentName = "Claude",
                     pending = emptyList(), more = false, size = 12.5f, family = FontFamily.Default,
-                    actions = ChatActions(onQuote = {}, onStop = null),
+                    actions = ChatActions(onQuote = {}),
                     state = state, modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -1090,7 +1090,7 @@ class ComposeUiTest {
                     working = false, workingLabel = "", agentName = "Grok",
                     pending = listOf("First queued message" to 0L, "2 (●) Second draft option" to 0L),
                     more = false, size = 12.5f, family = FontFamily.Default,
-                    actions = ChatActions(onQuote = {}, onStop = null, queuedNote = "Queued in Grok · not yet in the session log"),
+                    actions = ChatActions(onQuote = {}, queuedNote = "Queued in Grok · not yet in the session log"),
                     footer = {
                         prompt?.let { p ->
                             PromptQuestion(p, agent = "Grok")
@@ -1113,7 +1113,7 @@ class ComposeUiTest {
                 TranscriptChat(
                     rows = rowsOf(items), working = false, workingLabel = "", agentName = "Claude",
                     pending = emptyList(), more = false, size = 12.5f, family = FontFamily.Default,
-                    actions = ChatActions(onQuote = {}, onStop = null, onForward = {}, onOpen = { opened = it }, focusKey = "t1"),
+                    actions = ChatActions(onQuote = {}, onForward = {}, onOpen = { opened = it }, focusKey = "t1"),
                     state = rememberLazyListState(), modifier = Modifier.fillMaxSize(),
                 )
             }

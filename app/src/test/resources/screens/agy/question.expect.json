@@ -1,0 +1,8 @@
+{
+  "agent": "agy",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "options": ["Red", "Green", "Blue", "Write-in..."],
+  "question_contains": "Which color do you prefer?"
+}

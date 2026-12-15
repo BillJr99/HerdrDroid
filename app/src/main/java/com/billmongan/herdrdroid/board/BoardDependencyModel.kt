@@ -52,7 +52,7 @@ internal fun dependencyRows(card: BoardCard, cardsById: Map<String, BoardCard>):
     return rows
 }
 
-/** The "Waiting on N: x waiting, y review" chip text for a card with dependencies, or null. */
+/** The "Waiting on N cards: x waiting, y review" chip text for a card with dependencies, or null. */
 internal fun waitingChipText(card: BoardCard, cardsById: Map<String, BoardCard>): String? {
     val ids = dependencyIds(card)
     if (ids.isEmpty()) return null
@@ -62,7 +62,7 @@ internal fun waitingChipText(card: BoardCard, cardsById: Map<String, BoardCard>)
         counts[status] = (counts[status] ?: 0) + 1
     }
     val parts = counts.entries.joinToString(", ") { (status, count) -> "$count $status" }
-    return "Waiting on ${ids.size}: $parts"
+    return "Waiting on ${boardCountLabel(ids.size, "card")}: $parts"
 }
 
 /** The dependency targets of [card] that are themselves waiting (status waiting/waiting-on-user). */

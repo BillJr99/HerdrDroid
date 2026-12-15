@@ -1,0 +1,47 @@
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* --work-tree=* tag --list*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* tag --list*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --no-pager --git-dir=* --work-tree=* tag --list*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* --work-tree=* --no-pager tag --list*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* --work-tree=* tag -l*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* tag -l*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --no-pager --git-dir=* --work-tree=* tag -l*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* --work-tree=* --no-pager tag -l*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* --work-tree=* config --get*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* config --get*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --no-pager --git-dir=* --work-tree=* config --get*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* --work-tree=* --no-pager config --get*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* --work-tree=* config --list*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* config --list*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --no-pager --git-dir=* --work-tree=* config --list*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* --work-tree=* --no-pager config --list*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* --work-tree=* remote -v*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* remote -v*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --no-pager --git-dir=* --work-tree=* remote -v*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* --work-tree=* --no-pager remote -v*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* --work-tree=* stash list*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* stash list*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --no-pager --git-dir=* --work-tree=* stash list*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* --work-tree=* --no-pager stash list*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* --work-tree=* worktree list*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* worktree list*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --no-pager --git-dir=* --work-tree=* worktree list*) allows any option at its * · use an exact value[0m
+[0m[38;2;255;193;7m⚠ Allow rule Bash(git --git-dir=* --work-tree=* --no-pager worktree list*) allows any option at its * · use an exact value[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55m[FROM:claude] Test fixture capture. Call the AskUserQuestion tool exactly once with exactly this input JSON and nothing else, no [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mother tools, no text: {"questions":[{"question":"Pick a [0m[48;2;55;55;55m                                                                           [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mcolour?","header":"Colour","multiSelect":false,"options":[{"label":"Red","description":"The red [0m[48;2;55;55;55m                                   [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mone."},{"label":"Blue","description":"The blue one."}]},{"question":"Pick a [0m[48;2;55;55;55m                                                       [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mshape?","header":"Shape","multiSelect":false,"options":[{"label":"Round","description":"A [0m[48;2;55;55;55m                                         [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mcircle."},{"label":"Square","description":"A box."}]}]}[0m[48;2;55;55;55m                                                                            [0m
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [0m[1mAsk[0m [0m[1m[7m Colour [0m  Shape   Submit
+
+  Pick a colour?
+  [0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mRed[0m
+       [0m[38;2;153;153;153mThe red one.[0m
+    [0m[38;2;153;153;153m2.[0m Blue                                            
+       [0m[38;2;153;153;153mThe blue one.[0m
+    [0m[38;2;153;153;153m3. Type something else[0m
+
+  [0m[38;2;153;153;153m↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to cancel[0m

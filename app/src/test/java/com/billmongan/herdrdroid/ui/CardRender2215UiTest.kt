@@ -96,11 +96,12 @@ abstract class CardRender2215Base(private val width: String) {
         var shown by mutableStateOf<Pair<String, Prompt>?>(null)
         var tapped: Choice? = null
         var typedTap: Choice? = null
+        val expansionKeys = mutableListOf<String>()
         rule.setContent {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 shown?.let { (agent, p) ->
                     PromptQuestion(p, agent = agent, screen = null)
-                    PromptCard(p = p, agent = agent, onChoice = { tapped = it }, onKey = {}, onTypeAnswer = {},
+                    PromptCard(p = p, agent = agent, onChoice = { tapped = it }, onKey = { expansionKeys += it }, onTypeAnswer = {}, autoExpand = true,
                         onTypedChoice = { typedTap = it }, onShowTerminal = {})
                 }
             }
@@ -108,7 +109,7 @@ abstract class CardRender2215Base(private val width: String) {
         val rows = mutableListOf("width\tharness\tcapture\tcheck\tstatus\tdetail")
         val problems = mutableListOf<String>()
         for ((s, p) in cards) {
-            rule.runOnIdle { shown = s.agent to p }
+            rule.runOnIdle { expansionKeys.clear(); shown = s.agent to p }
             rule.waitForIdle()
             val root = rule.onRoot(useUnmergedTree = true).fetchSemanticsNode()
             rootWidth = root.size.width
@@ -120,7 +121,7 @@ abstract class CardRender2215Base(private val width: String) {
                 if (!ok) problems += "${s.id} [$width] $name: ${missing.joinToString(" | ").take(200)}"
             }
             check("question", questionWords(p.question).filter { it !in drawn }.distinct())
-            // Grok's cut-off command: the card offers only "Show the whole command" until the command is whole (2.2.8).
+            // A clipped Grok card requests expansion once and keeps the answers hidden.
             if (p.clipped) {
                 val show = mutableListOf<SemanticsNode>()
                 fun find(n: SemanticsNode) {
@@ -129,7 +130,8 @@ abstract class CardRender2215Base(private val width: String) {
                 }
                 find(root)
                 check("no-cut", mutableListOf<String>().also { overflowing(root, it) })
-                check("buttons", if (show.size == 1) emptyList() else listOf("Show the whole command: ${show.size} buttons"))
+                check("buttons", if (show.isEmpty()) emptyList() else listOf("Show the whole command: ${show.size} buttons"))
+                check("automatic expansion", if (expansionKeys == listOf("ctrl+f")) emptyList() else expansionKeys.ifEmpty { listOf("no expansion key") })
                 continue
             }
             val shownRows = shownChoices(p.answerRows(), p.copilotAsk)

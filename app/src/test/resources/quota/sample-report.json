@@ -1,0 +1,185 @@
+{
+  "observed_at": 1796915208.350942,
+  "error": null,
+  "preview_alerts": [],
+  "providers": {
+    "claude": {
+      "coverage": [],
+      "windows": [
+        {
+          "duration_seconds": 604800.0,
+          "reset_at": 1797494399.913336,
+          "scope": "all",
+          "used_percent": 6.0
+        }
+      ]
+    },
+    "codex": {
+      "coverage": [],
+      "windows": [
+        {
+          "duration_seconds": 604800.0,
+          "reset_at": 1797181486.0,
+          "scope": "all",
+          "used_percent": 83.0
+        }
+      ]
+    },
+    "copilot": {
+      "coverage": [],
+      "observed_at": 1796915195.409328,
+      "source": "github-copilot-quota",
+      "windows": [
+        {
+          "duration_seconds": null,
+          "entitlement": 1500,
+          "period": "monthly",
+          "reset_at": 1798761600.0,
+          "scope": "premium-requests",
+          "used_percent": 97.3
+        }
+      ]
+    },
+    "gemini": {
+      "attempt_at": 1796893619.929823,
+      "coverage": [
+        "partial"
+      ],
+      "observed_at": 1796893619.929823,
+      "source": "native-herdr-daily",
+      "unreadable": [],
+      "windows": [
+        {
+          "duration_seconds": 604800.0,
+          "reset_at": null,
+          "reset_label": "in 2d 12h 57m",
+          "scope": "gemini-shared",
+          "used_percent": 59.8
+        },
+        {
+          "duration_seconds": 18000.0,
+          "reset_at": null,
+          "reset_label": "in 2h 23m",
+          "scope": "gemini-shared",
+          "used_percent": 4.52
+        },
+        {
+          "duration_seconds": 604800.0,
+          "reset_at": null,
+          "reset_label": "in 6d 17h 14m",
+          "scope": "claude-gpt-shared",
+          "used_percent": 1.71
+        },
+        {
+          "duration_seconds": 18000.0,
+          "reset_at": null,
+          "scope": "claude-gpt-shared",
+          "used_percent": 0.0
+        }
+      ]
+    },
+    "grok": {
+      "attempt_at": 1796843217.123302,
+      "coverage": [],
+      "observed_at": 1796843217.123302,
+      "source": "native-herdr-daily",
+      "unreadable": [],
+      "windows": [
+        {
+          "duration_seconds": 604800.0,
+          "reset_at": null,
+          "reset_label": "December 15, 12:44",
+          "scope": "supergrok",
+          "used_percent": 30.0
+        }
+      ]
+    },
+    "kiro": {
+      "attempt_at": 1796879224.057708,
+      "coverage": [],
+      "observed_at": 1796879224.057708,
+      "source": "native-herdr-daily",
+      "unreadable": [],
+      "windows": [
+        {
+          "duration_seconds": null,
+          "reset_at": null,
+          "reset_label": "2027-01-01",
+          "scope": "kiro-credits",
+          "used_percent": 100.0
+        }
+      ]
+    },
+    "longcat": {
+      "coverage": [],
+      "observed_at": 1796915197.979054,
+      "source": "llmproxy-billing-ledger",
+      "windows": [
+        {
+          "duration_seconds": null,
+          "period": "grant",
+          "reset_at": 1799557140.0,
+          "scope": "all",
+          "used_percent": 26.50411
+        }
+      ]
+    },
+    "muse": {
+      "coverage": [],
+      "observed_at": 1796915196.308561,
+      "provider_as_of": 1796915196.403,
+      "source": "muse-usage-cli",
+      "windows": [
+        {
+          "duration_seconds": null,
+          "period": "native window",
+          "reset_at": 1796918546.0,
+          "scope": "all",
+          "used_percent": 14.0
+        },
+        {
+          "duration_seconds": null,
+          "period": "weekly",
+          "reset_at": 1797206400.0,
+          "scope": "all",
+          "used_percent": 30.0
+        }
+      ]
+    },
+    "openmathmodel": {
+      "coverage": [],
+      "observed_at": 1796915197.621047,
+      "source": "openmathmodel-org-usage",
+      "windows": [
+        {
+          "duration_seconds": 604800.0,
+          "period": "weekly",
+          "reset_at": null,
+          "scope": "all",
+          "used_percent": 0.0
+        }
+      ]
+    },
+    "vibe": {
+      "attempt_at": 1796915195.361094,
+      "coverage": [],
+      "observed_at": 1796915195.361094,
+      "source": "native-herdr-daily",
+      "threshold_crossings": [
+        [
+          1796036779.656278,
+          1796123208.614011
+        ]
+      ],
+      "unreadable": [],
+      "windows": [
+        {
+          "duration_seconds": null,
+          "reset_at": null,
+          "scope": "vibe-quota",
+          "used_percent": 98.0
+        }
+      ]
+    }
+  }
+}

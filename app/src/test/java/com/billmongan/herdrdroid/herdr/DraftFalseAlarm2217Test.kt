@@ -1,0 +1,52 @@
+package com.billmongan.herdrdroid.herdr
+
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 2.2.17 (hd2217-draft-false-alarm, Bill 2026-12-14: "when panes get drafts in them that look unsent
+ * like freehand and omp check if it is a false alarm"): a pane whose input box is empty must not be
+ * shown as holding a draft. Freehand's idle placeholder and Oh My Pi's shake/context hint are the
+ * agent's own empty-box text, not typing. A real typed line in the same box still is a draft.
+ */
+class DraftFalseAlarm2217Test {
+    private fun res(name: String) =
+        checkNotNull(javaClass.getResource("/captures/hd2217-draft/$name")) { name }.readText()
+
+    @Test fun freehandPlaceholderIsNotADraft() {
+        for (name in listOf("freehand-visible.txt", "freehand-ansi.txt")) {
+            for (agent in listOf("freehand", "freehand-ai")) {
+                val screen = res(name)
+                assertNull("$name/$agent: freehand's placeholder must not be a draft", paneDraftOf(screen, agent))
+                assertTrue("$name/$agent: freehand's box must read empty", paneBoxEmpty(screen, agent, display = true))
+            }
+        }
+    }
+
+    @Test fun ompShakeHintIsNotADraft() {
+        for (name in listOf("omp-visible.txt", "omp-ansi.txt")) {
+            val screen = res(name)
+            assertNull("$name: omp's shake hint must not be a draft", paneDraftOf(screen, "omp"))
+            assertTrue("$name: omp's box must read empty", paneBoxEmpty(screen, "omp", display = true))
+        }
+    }
+
+    @Test fun piWorkingBoxIsNotADraft() {
+        for (name in listOf("pi-visible.txt", "pi-ansi.txt")) {
+            assertNull("$name: pi's working box must not be a draft", paneDraftOf(res(name), "pi"))
+        }
+        // The styled read the app uses positively finds the box empty (the cursor cell at column 0).
+        // A plain read cannot show the cursor, so it leaves the box unknown rather than a draft.
+        assertTrue("pi-ansi: pi's working box must read empty", paneBoxEmpty(res("pi-ansi.txt"), "pi", display = true))
+    }
+
+    @Test fun aRealTypedDraftIsStillFound() {
+        val freehand = res("freehand-visible.txt").replace("› Ask anything · / commands · @ files", "› fix the build")
+        assertTrue(paneDraftOf(freehand, "freehand")?.text == "fix the build")
+        val omp = res("omp-visible.txt").replace("╰─ 🫨 Shake ❄ <64k", "╰─ fix the build")
+        assertTrue(paneDraftOf(omp, "omp")?.text == "fix the build")
+        val pi = res("pi-ansi.txt").replace("\u001B[0m\u001B[7m \u001B[0m", "\u001B[0m fix the build\u001B[0m")
+        assertTrue(paneDraftOf(pi, "pi")?.text == "fix the build")
+    }
+}

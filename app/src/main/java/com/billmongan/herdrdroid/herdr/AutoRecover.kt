@@ -34,10 +34,13 @@ internal object LostEnter {
         BLOCKED,
     }
 
-    /** Text the watch may press Enter for: not a command (Enter could pick a suggestion), not blank, not huge. */
+    /**
+     * Text the watch may press Enter for: not a command (Enter could pick a suggestion), not blank, not huge.
+     * 2.2.17: a Send a secret path ([SecretDrop.isSecretPath]) is a message, not a command, so its Enter is watched too.
+     */
     fun eligible(text: String): Boolean {
         val t = text.trim()
-        return t.isNotEmpty() && !t.startsWith("/") && !t.startsWith("!") && t.length <= MAX_CHARS
+        return t.isNotEmpty() && (!t.startsWith("/") || SecretDrop.isSecretPath(t)) && !t.startsWith("!") && t.length <= MAX_CHARS
     }
 
     /** The sent text and a box's text are the same message once runs of whitespace (wrapping) are set aside. */

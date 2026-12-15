@@ -35,9 +35,11 @@ class QuestionsFeed(
     clock: () -> Long = System::currentTimeMillis,
 ) {
     private val clock = clock
+    /** Monotonic across [hide] cycles so a new visit never reuses an earlier visit's generation ids. */
+    private var nextGeneration = 0L
 
     /** The list's state; a new one each time the view is hidden, so nothing shown before (or its targets) outlives a visit. */
-    var aggregator = QuestionsAggregator(clock)
+    var aggregator = QuestionsAggregator(clock, { ++nextGeneration }, emptyMap())
         private set
 
     var entries by mutableStateOf<List<QuestionEntry>>(emptyList())
@@ -68,14 +70,15 @@ class QuestionsFeed(
         poke()
     }
 
-    /** Stops reading and forgets the list: its entries, their targets and every hold. */
+    /** Stops reading and forgets the list: its entries, their targets and every hold, while preserving question identities for unchanged cards on return. */
     fun hide() {
         visible = false
         job?.cancel()
         job = null
         pressHolds.clear()
         typingHolds.clear()
-        aggregator = QuestionsAggregator(clock)
+        val saved = aggregator.snapshotForRestore()
+        aggregator = QuestionsAggregator(clock, { ++nextGeneration }, saved)
         entries = emptyList()
     }
 

@@ -146,6 +146,7 @@ internal fun clearClosedDrafts(vm: AppViewModel, closed: Collection<Pair<String,
         val key = "$sid|$pid"
         if (vm.composerDrafts.remove(key) != null) clearedComposer = true
         if (vm.draftsInFlight.remove(key) != null) clearedComposer = true
+        if (vm.draftsInFlightWire.remove(key) != null) clearedComposer = true
         vm.chatAnswerDrafts.remove(sid to pid)
     }
     if (clearedComposer) vm.saveDrafts()
@@ -206,6 +207,26 @@ internal fun AppViewModel.pendingMessagePaneIds(serverId: String): Set<String> {
         .filter { it.serverId == serverId && (live == null || it.paneId in live) }
         .map { it.paneId }
         .toSet()
+}
+
+/**
+ * 2.2.17: a working pane whose screen has not changed for 10 minutes. The herdr status is unchanged;
+ * this marker only says the screen looks stuck.
+ */
+@Composable
+internal fun StaleBadge(modifier: Modifier = Modifier) {
+    Text(
+        "stale",
+        color = Palette.OrangeInk,
+        fontSize = 11.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        softWrap = false,
+        modifier = modifier
+            .background(Palette.OrangeSoft, RoundedCornerShape(10.dp))
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .semantics { contentDescription = "Stale: the screen has not changed" },
+    )
 }
 
 /**

@@ -1,0 +1,12 @@
+You're using your quota fast
+At this pace your 5-hour quota runs out in about 13 minutes (resets at 11:02 AM).
+▸ Turn on contributor mode — about 2.5× more turns
+    Session content may be used for product improvement. Terms of Service (https://dev.meta.ai/legal/terms-of-service)
+  Switch to Spark — about 5× more turns
+    Spark becomes your default model. Switch back anytime with /model.
+  Both — over 10× more turns
+    Spark becomes your default; session content may be used for product improvement. Terms of Service
+     (https://dev.meta.ai/legal/terms-of-service)
+  Keep going
+───────────────────────────────────────────────
+  muse-wonder-full-1.0 · medium · ~/agents/muse · Launch overrides

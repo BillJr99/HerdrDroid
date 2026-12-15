@@ -93,3 +93,52 @@ internal class WriteGate {
         }
     }
 }
+
+/**
+ * 2.2.17: revocation and admission record for one revocable multi-attempt send (such as a terminal
+ * send that may rebind a pane). Each transport attempt gets a fresh single-use [WritePermit] via
+ * [attempt] that preserves the transport's own [admission] predicate (connection + stillCurrent).
+ */
+internal class StepPermit {
+    private val state = AtomicInteger(OPEN)
+
+    /** Stops any unstarted attempt. True iff no attempt had been admitted before revocation. */
+    fun revoke(): Boolean {
+        while (true) {
+            when (state.get()) {
+                OPEN -> if (state.compareAndSet(OPEN, REVOKED)) return true
+                REVOKED -> return true
+                ADMITTED -> if (state.compareAndSet(ADMITTED, ADMITTED_REVOKED)) return false
+                else -> return false
+            }
+        }
+    }
+
+    val revoked: Boolean get() = state.get().let { it == REVOKED || it == ADMITTED_REVOKED }
+
+    /** True iff at least one transport attempt passed admission and was permitted to start. */
+    val admitted: Boolean get() = state.get().let { it == ADMITTED || it == ADMITTED_REVOKED }
+
+    private fun claimStep(): Boolean {
+        while (true) {
+            when (state.get()) {
+                OPEN -> if (state.compareAndSet(OPEN, ADMITTED)) return true
+                ADMITTED -> return true
+                else -> return false
+            }
+        }
+    }
+
+    /** Fresh single-use [WritePermit] for one transport attempt, preserving [admission]. */
+    fun forAttempt(admission: () -> Boolean): WritePermit = WritePermit { admission() && claimStep() }
+
+    private companion object {
+        const val OPEN = 0
+        const val REVOKED = 1
+        const val ADMITTED = 2
+        const val ADMITTED_REVOKED = 3
+    }
+}
+
+internal fun StepPermit?.attempt(admission: () -> Boolean): WritePermit =
+    this?.forAttempt(admission) ?: WritePermit(admission)

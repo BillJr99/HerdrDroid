@@ -281,6 +281,26 @@ class UpdaterTest {
         assertEquals("The update wasn't installed: conflict", (updater.dialog as UpdateDialogState.Failed).message)
     }
 
+    @Test fun releasingAnOldUpdaterKeepsInstallerResultsWithTheReplacement() {
+        val previousListener = UpdateEvents.listener
+        try {
+            val old = updater
+            val replacement = Updater(
+                prefs, http, platform, scope, tmp.newFolder("replacement"), io = Dispatchers.Unconfined
+            )
+            old.release()
+
+            UpdateEvents.post(android.content.pm.PackageInstaller.STATUS_FAILURE_CONFLICT, "conflict")
+            assertNull(old.dialog)
+            assertEquals(UpdateDialogState.Failed("The update wasn't installed: conflict"), replacement.dialog)
+
+            replacement.release()
+            assertNull(UpdateEvents.listener)
+        } finally {
+            UpdateEvents.listener = previousListener
+        }
+    }
+
     @Test fun aLeftoverApkIsClearedWhenTheAppStarts() {
         File(cache, "updates").apply { mkdirs() }.resolve("HerdrDroid-2.1.5.apk").writeBytes(ByteArray(10))
         updater.checkOnLaunch

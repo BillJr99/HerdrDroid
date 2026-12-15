@@ -432,6 +432,38 @@ class FreeText2215Test {
         assertFalse(grokAskAnswered(stripAnsi(screen("grok", "22-after-2"))))
     }
 
+    @Test fun grokWrappedWindowStaysReadableWhenTheOptionListCannotBeProvedComplete() {
+        val plain = stripAnsi(screen("grok", "21-narrow-multi-q1"))
+        val rows = plain.lines().toMutableList()
+        val green = rows.indexOfFirst { "2 (○) green" in it }
+        rows.add(green + 1, "  ┃            with a longer description")
+        val full = rows.joinToString("\n")
+        assertNull(grokAskQuestion(full))
+        val prompt = checkNotNull(detectPrompt(full, blocked = true, agent = "grok"))
+        assertTrue(prompt.terminalReview)
+        assertTrue(prompt.choices.isEmpty())
+        val text = prompt.question + " " + prompt.parts?.blocks.orEmpty().joinToString(" ") { it.text }
+        assertTrue(text, text.contains("Which color do you want?"))
+        assertTrue(text, text.contains("green"))
+        assertTrue(text, text.contains("with a longer description"))
+        rows.removeAt(green)
+        assertNull(grokAskQuestion(rows.joinToString("\n")))
+    }
+
+    @Test fun grokTall44x21StaysAReviewOfEveryVisibleRow() {
+        for (name in listOf("tall-44x21.recent.txt", "tall-44x21-down.recent.txt")) {
+            val plain = checkNotNull(javaClass.getResource("/captures/hd2215-tall/grok/$name")) { name }.readText()
+            assertNull(name, grokAskQuestion(plain))
+            val review = checkNotNull(detectPrompt(plain, blocked = true, agent = "grok")) { name }
+            assertTrue(name, review.terminalReview)
+            assertTrue(name, review.choices.isEmpty())
+            assertTrue(name, review.question.startsWith("Before I change the release"))
+            val text = review.question + " " + review.parts?.blocks.orEmpty().joinToString(" ") { it.text }
+            assertTrue(name, text.contains("Named volume") || text.contains("Rebuild nightly"))
+            assertTrue(name, text.contains("Type your answer"))
+        }
+    }
+
     @Test fun grokTwoQuestionsDigitOnTheFirst() = fixture("grok", "21-narrow-multi-q1") {
         readSelectedPane()
         val prompt = shown()
@@ -836,6 +868,53 @@ class FreeText2215Test {
         assertEquals("Enter only, once: the box already holds exactly the answer (${vm.notice})", listOf("text:tiger", "enter"), sent)
         assertTrue(vm.notice, delivered2)
         assertTrue(gone2)
+    }
+
+    @Test fun `grok 1_0_106 two-question ask reads as a keyed card`() {
+        fun res(path: String) = checkNotNull(javaClass.getResource(path)) { path }.readText()
+
+        val q1Plain = res("/captures/hd2217-grok-ask/grok-1.0.106-ask2-q1.txt")
+        val q1 = checkNotNull(grokAskQuestion(q1Plain)) { "q1 plain should parse" }
+        assertTrue(q1.grokAsk)
+        assertEquals(1 to 2, q1.grokStep)
+        assertEquals("Question 1/2: Which database should demo-box use?", q1.question)
+        assertEquals(listOf("SQLite", "Postgres", "Type your answer…"), q1.choices.map { it.label })
+        assertEquals(listOf("1", "2", GROK_WRITE_IN), q1.choices.map { it.keys })
+        assertEquals("Use SQLite for demo-box.", q1.choices[0].description)
+        assertEquals("Use Postgres for demo-box.", q1.choices[1].description)
+
+        val q2Plain = res("/captures/hd2217-grok-ask/grok-1.0.106-ask2-q2.txt")
+        val q2 = checkNotNull(grokAskQuestion(q2Plain)) { "q2 plain should parse" }
+        assertTrue(q2.grokAsk)
+        assertEquals(2 to 2, q2.grokStep)
+        assertEquals("Question 2/2: Which port should demo-box listen on?", q2.question)
+        assertEquals(listOf("8080", "9090", "Type your answer…"), q2.choices.map { it.label })
+        assertEquals(listOf("1", "2", GROK_WRITE_IN), q2.choices.map { it.keys })
+        assertEquals("Listen on port 8080.", q2.choices[0].description)
+        assertEquals("Listen on port 9090.", q2.choices[1].description)
+
+        val c6 = checkNotNull(grokAskQuestion(res("/qcorpus/grok/06-two-questions/scrollback.txt"))) { "qcorpus 06 should parse" }
+        assertTrue(c6.grokAsk)
+        assertEquals(1 to 2, c6.grokStep)
+        assertEquals("Question 1/2: What size should the new dashboard card be?", c6.question)
+        assertEquals(listOf("Small", "Large", "Type your answer…"), c6.choices.map { it.label })
+        assertEquals("One row tall.", c6.choices[0].description)
+        assertEquals("Four rows tall with a chart.", c6.choices[1].description)
+
+        val c7 = checkNotNull(grokAskQuestion(res("/qcorpus/grok/07-four-questions/scrollback.txt"))) { "qcorpus 07 should parse" }
+        assertTrue(c7.grokAsk)
+        assertEquals(1 to 4, c7.grokStep)
+        assertEquals("Question 1/4: What size should the card be?", c7.question)
+        assertEquals(listOf("Small", "Large", "Type your answer…"), c7.choices.map { it.label })
+        assertEquals("One row.", c7.choices[0].description)
+        assertEquals("Four rows.", c7.choices[1].description)
+
+        val q1Ansi = res("/captures/hd2217-grok-ask/grok-1.0.106-ask2-q1.ansi")
+        val detected = checkNotNull(detectPrompt(q1Ansi, blocked = true, agent = "grok")) { "detectPrompt on q1 ansi" }
+        assertTrue(detected.grokAsk)
+        assertEquals(1 to 2, detected.grokStep)
+        assertEquals(q1.question, detected.question)
+        assertEquals(q1.choices, detected.choices)
     }
 
     private fun fixture(agent: String, name: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {

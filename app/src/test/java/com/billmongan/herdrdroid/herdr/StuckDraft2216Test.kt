@@ -47,6 +47,29 @@ class StuckDraft2216Test {
     }
 
     @Test
+    fun vibeSteeringHintDoesNotFallBackToAnEarlierPromptInThePreview() {
+        val rule = "─".repeat(120)
+        val title = "GLM 5.3 Flash (Mistral Hosted)[high] · smart approve · auto-approve"
+        val currentRule = "─".repeat(118 - title.length) + " " + title + " ─"
+        val hint = "Send a message to steer"
+        val marker = "${esc}[0m${esc}[1m${esc}[38;2;255;130;4m> ${esc}[0m"
+        val footer = "← sessions · ~/agents/vibe    usage ▏ 78% · ctx ▍ 50.5k/202k"
+        fun preview(prompt: String) = listOf(
+            rule, "> An earlier prompt", rule, "Waiting for background work…",
+            currentRule, marker + prompt, "", "", rule, footer,
+        ).joinToString("\n")
+
+        val empty = preview("${esc}[38;5;8m$hint${esc}[0m")
+        assertNull(paneDraftOf(empty, "vibe"))
+        assertFalse(hasUnsentDraft(empty, "vibe"))
+        assertTrue(draftPanes(mapOf("p1" to Peek("", "", empty))) { "vibe" }.isEmpty())
+
+        val typed = preview(hint)
+        assertEquals(hint, paneDraftOf(typed, "vibe")?.text)
+        assertTrue(hasUnsentDraft(typed, "vibe"))
+    }
+
+    @Test
     fun everyHarnessStuckDraftSuppressesFalseQuestionAndClearedBoxIsEmpty() {
         val cases = listOf(
             "vibe" to res("/screens/vibe/live-2026-11-25-probe/vibe-draft.ansi"),
