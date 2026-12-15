@@ -19,118 +19,81 @@ exit 0
 FAKE
 chmod +x "$ROOT/bin/docker"
 
-MARKER_TEXT='Run the same tests on a build host, e.g. bill-dockrun --copy . -- ./gradlew --no-daemon testDebugUnitTest --tests "<pattern>"'
+GUARD_LINE="docker-test.sh was not run (local runs are turned off on this computer)"
+MARKER_L1='Local runs are off here. Run the same tests on a build host, e.g.'
+MARKER_L2='bill-dockrun --copy . -- ./gradlew --no-daemon testDebugUnitTest --tests "<pattern>"'
 
-# Case 1: the marker is present. The script prints it, prints the guard line, exits 3, and never
-# calls docker.
-HOME_WITH="$ROOT/home-with"
-mkdir -p "$HOME_WITH"
-printf '%s\n' "$MARKER_TEXT" > "$HOME_WITH/.herdrdroid-no-local-docker-test"
-rc=0
-env HOME="$HOME_WITH" PATH="$ROOT/bin:$PATH" GUARD_FAKE_DOCKER_CALLED="$CALLED" \
-  bash "$HERE/docker-test.sh" compile >"$ROOT/with.out" 2>"$ROOT/with.err" || rc=$?
-if [ "$rc" != 3 ]; then
-  echo "FAIL [marker]: expected exit 3, got $rc" >&2
-  cat "$ROOT/with.out" "$ROOT/with.err" >&2
-  exit 1
-fi
-if ! grep -Fq "$MARKER_TEXT" "$ROOT/with.err"; then
-  echo "FAIL [marker]: the marker file's text was not printed to stderr" >&2
-  cat "$ROOT/with.err" >&2
-  exit 1
-fi
-if ! grep -Fq "docker-test.sh was not run (local runs are turned off on this computer)" "$ROOT/with.err"; then
-  echo "FAIL [marker]: the guard line is missing" >&2
-  cat "$ROOT/with.err" >&2
-  exit 1
-fi
-if [ -f "$CALLED" ]; then
-  echo "FAIL [marker]: docker was called" >&2
-  exit 1
-fi
+fail() { echo "FAIL [$1]: $2" >&2; shift 2; [ $# -eq 0 ] || cat "$@" >&2; exit 1; }
+
+# run_case NAME HOME_DIR [VAR=VALUE ...] -- ARGS...
+# Runs docker-test.sh with HOME set to HOME_DIR (the guard reads $HOME, so every case passes its own)
+# and leaves the exit code in RC and the output in $ROOT/NAME.out and $ROOT/NAME.err. A case uses only
+# its own home folder, so no case depends on a variable or file another case left behind.
+run_case() {
+  local name=$1 home=$2; shift 2
+  local envs=()
+  while [ "$1" != -- ]; do envs+=("$1"); shift; done
+  shift
+  : > "$CALLED"   # empty means docker was not called
+  RC=0
+  env HOME="$home" PATH="$ROOT/bin:$PATH" GUARD_FAKE_DOCKER_CALLED="$CALLED" "${envs[@]}" \
+    bash "$HERE/docker-test.sh" "$@" >"$ROOT/$name.out" 2>"$ROOT/$name.err" || RC=$?
+}
+
+# mk_home NAME [nl|nonl|none]: a fresh home with a two-line marker (trailing newline, none, or no marker).
+mk_home() {
+  local d="$ROOT/home-$1"
+  mkdir -p "$d"
+  case "${2:-nl}" in
+    nl) printf '%s\n%s\n' "$MARKER_L1" "$MARKER_L2" > "$d/.herdrdroid-no-local-docker-test" ;;
+    nonl) printf '%s\n%s' "$MARKER_L1" "$MARKER_L2" > "$d/.herdrdroid-no-local-docker-test" ;;
+    none) ;;
+  esac
+  printf '%s' "$d"
+}
+
+# The guard must print the marker's lines unchanged, then the guard line, and nothing else.
+check_marker_output() {
+  local name=$1
+  printf '%s\n%s\n%s\n' "$MARKER_L1" "$MARKER_L2" "$GUARD_LINE" > "$ROOT/$name.want"
+  cmp -s "$ROOT/$name.want" "$ROOT/$name.err" || fail "$name" "stderr is not marker lines then the guard line" "$ROOT/$name.err"
+  [ ! -s "$ROOT/$name.out" ] || fail "$name" "unexpected stdout" "$ROOT/$name.out"
+  [ ! -s "$CALLED" ] || fail "$name" "docker was called"
+}
+
+# Case 1: the marker is present. The script prints it, prints the guard line, exits 3, never calls docker.
+H=$(mk_home with nl)
+run_case marker "$H" -- compile
+[ "$RC" = 3 ] || fail marker "expected exit 3, got $RC" "$ROOT/marker.out" "$ROOT/marker.err"
+check_marker_output marker
 
 # Case 1b: a fake DOCKRUN_SLOT must not bypass the marker. The stall this guard exists for was two
 # panes running the script with DOCKRUN_SLOT=1 set by hand.
-rc=0
-env HOME="$HOME_WITH" PATH="$ROOT/bin:$PATH" GUARD_FAKE_DOCKER_CALLED="$CALLED" DOCKRUN_SLOT=1 \
-  bash "$HERE/docker-test.sh" compile >"$ROOT/with-slot.out" 2>"$ROOT/with-slot.err" || rc=$?
-if [ "$rc" != 3 ]; then
-  echo "FAIL [marker+dockrun-slot]: expected exit 3, got $rc" >&2
-  cat "$ROOT/with-slot.out" "$ROOT/with-slot.err" >&2
-  exit 1
-fi
-if ! grep -Fq "docker-test.sh was not run" "$ROOT/with-slot.err"; then
-  echo "FAIL [marker+dockrun-slot]: the guard line is missing" >&2
-  exit 1
-fi
-if [ -f "$CALLED" ]; then
-  echo "FAIL [marker+dockrun-slot]: docker was called" >&2
-  exit 1
-fi
+H=$(mk_home slot nl)
+run_case marker-slot "$H" DOCKRUN_SLOT=1 -- compile
+[ "$RC" = 3 ] || fail marker-slot "expected exit 3, got $RC" "$ROOT/marker-slot.out" "$ROOT/marker-slot.err"
+check_marker_output marker-slot
 
 # Case 1c: a marker with no trailing newline must not glue the guard line onto its last line.
-# Case 1 writes its fixture with a trailing newline, so only this case catches a regression back
-# to a plain `cat` of the marker file.
-HOME_NONL="$ROOT/home-nonl"
-mkdir -p "$HOME_NONL"
-printf '%s' "$MARKER_TEXT" > "$HOME_NONL/.herdrdroid-no-local-docker-test"
-rc=0
-env HOME="$HOME_NONL" PATH="$ROOT/bin:$PATH" GUARD_FAKE_DOCKER_CALLED="$CALLED" \
-  bash "$HERE/docker-test.sh" compile >"$ROOT/nonl.out" 2>"$ROOT/nonl.err" || rc=$?
-if [ "$rc" != 3 ]; then
-  echo "FAIL [marker-no-newline]: expected exit 3, got $rc" >&2
-  cat "$ROOT/nonl.out" "$ROOT/nonl.err" >&2
-  exit 1
-fi
-# The marker text and the guard line must each be a whole line of their own.
-if ! grep -Fxq "$MARKER_TEXT" "$ROOT/nonl.err"; then
-  echo "FAIL [marker-no-newline]: the marker's last line was glued to the guard line" >&2
-  cat "$ROOT/nonl.err" >&2
-  exit 1
-fi
-if [ "$(tail -n 1 "$ROOT/nonl.err")" != "docker-test.sh was not run (local runs are turned off on this computer)" ]; then
-  echo "FAIL [marker-no-newline]: the guard line is not on its own last line" >&2
-  cat "$ROOT/nonl.err" >&2
-  exit 1
-fi
-if [ -f "$CALLED" ]; then
-  echo "FAIL [marker-no-newline]: docker was called" >&2
-  exit 1
-fi
+H=$(mk_home nonl nonl)
+run_case marker-no-newline "$H" -- compile
+[ "$RC" = 3 ] || fail marker-no-newline "expected exit 3, got $RC" "$ROOT/marker-no-newline.out" "$ROOT/marker-no-newline.err"
+check_marker_output marker-no-newline
 
-# Case 2: no marker and a valid mode. The script must get PAST the guard and fail later (it cannot
-# find a repository around a script that lives in a temp copy), proving the guard did not fire.
-HOME_WITHOUT="$ROOT/home-without"
-mkdir -p "$HOME_WITHOUT"
-rc=0
-env HOME="$HOME_WITHOUT" PATH="$ROOT/bin:$PATH" GUARD_FAKE_DOCKER_CALLED="$CALLED" \
-  bash "$HERE/docker-test.sh" compile >"$ROOT/without.out" 2>"$ROOT/without.err" || rc=$?
-# Without the marker the script is free to run, so its exit code is its own business (here the
-# real docker run cannot start inside this sandbox). What must not happen is the guard sentence.
-if grep -Fq "docker-test.sh was not run" "$ROOT/without.err" "$ROOT/without.out"; then
-  echo "FAIL [no-marker]: the guard fired without a marker" >&2
-  cat "$ROOT/without.err" >&2
-  exit 1
+# Case 2: no marker and a valid mode. The script must get PAST the guard (it reaches docker), so the
+# guard did not fire. Its later exit code is its own business.
+H=$(mk_home without none)
+run_case no-marker "$H" -- compile
+if grep -Fq "docker-test.sh was not run" "$ROOT/no-marker.err" "$ROOT/no-marker.out"; then
+  fail no-marker "the guard fired without a marker" "$ROOT/no-marker.err"
 fi
-# And the guard must still be off, so the script got as far as invoking docker.
-if [ ! -f "$CALLED" ]; then
-  echo "FAIL [no-marker]: docker was never reached, so the guard may still be blocking" >&2
-  exit 1
-fi
+[ -s "$CALLED" ] || fail no-marker "docker was never reached, so the guard may still be blocking"
 
-# Case 3: a marked host must show the marker even for a mode the script rejects, so a user with
-# the opt-out set cannot mistake the usage line for "local runs are allowed". It builds its own
-# marked home, so it does not depend on a variable another case happened to leave set.
-HOME_BADMODE="$ROOT/home-badmode"
-mkdir -p "$HOME_BADMODE"
-printf '%s\n' "$MARKER_TEXT" > "$HOME_BADMODE/.herdrdroid-no-local-docker-test"
-rc=0
-env HOME="$HOME_BADMODE" PATH="$ROOT/bin:$PATH" GUARD_FAKE_DOCKER_CALLED="$CALLED" \
-  bash "$HERE/docker-test.sh" bogus >"$ROOT/badmode.out" 2>"$ROOT/badmode.err" || rc=$?
-if ! grep -Fq "docker-test.sh was not run" "$ROOT/badmode.err"; then
-  echo "FAIL [marker+bad-mode]: the marker was not shown before the usage check" >&2
-  cat "$ROOT/badmode.err" >&2
-  exit 1
-fi
+# Case 3: a marked host shows the marker even for a mode the script rejects, so a user with the
+# opt-out set cannot mistake the usage line for "local runs are allowed".
+H=$(mk_home badmode nl)
+run_case marker-bad-mode "$H" -- bogus
+[ "$RC" = 3 ] || fail marker-bad-mode "expected exit 3, got $RC" "$ROOT/marker-bad-mode.err"
+check_marker_output marker-bad-mode
 
 echo "ok"
