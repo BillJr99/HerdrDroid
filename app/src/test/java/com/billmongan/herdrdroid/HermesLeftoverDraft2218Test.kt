@@ -97,6 +97,17 @@ class HermesLeftoverDraft2218Test {
         assertTrue(sent.any { it.startsWith("prompt:") })
     }
 
+    @Test fun hermesBusyWatchEnds() = hermesFixture(emptyBox()) {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        afterSend = leftoverWith(sentText)
+        afterPrompt = { status(Status.WORKING) }
+        vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
+        drainWithTime { sent.isNotEmpty() && !vm.lostEnterWatching("p1") }
+        assertTrue(vm.sendNoticeFor("p1") != null)
+    }
+
     @Test fun hermesBusyLeftoverIsReportedNotCleared() = hermesFixture(emptyBox()) {
         acceptAgentPrompt = true
         status(Status.IDLE)
