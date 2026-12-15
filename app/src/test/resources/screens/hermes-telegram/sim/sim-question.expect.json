@@ -1,6 +1,7 @@
 {
   "agent": "hermes-telegram",
   "kind": "question",
+  "status": "blocked",
   "blocked": true,
   "card": "none",
   "actions": [

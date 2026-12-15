@@ -1,6 +1,7 @@
 {
   "agent": "hermes-telegram",
   "kind": "idle",
+  "status": "idle",
   "blocked": false,
   "card": "none",
   "scrollback_phantom": false,

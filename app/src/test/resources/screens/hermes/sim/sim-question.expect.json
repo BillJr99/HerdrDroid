@@ -1,6 +1,7 @@
 {
   "agent": "hermes",
   "kind": "question",
+  "status": "blocked",
   "blocked": true,
   "card": "card",
   "options": [
