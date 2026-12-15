@@ -200,7 +200,7 @@ class ChatMenu2215UiTest {
         rule.runOnUiThread {
             state(v, "workScreens", mapOf("p1" to screen))
             state(v, "work", mapOf("p1" to WorkInfo(emptyList(), emptyList(), emptyList(), agentOwnedOnly = true)))
-            v.backgroundingPanes = if (busy) setOf("p1") else emptySet()
+            state(v, "backgroundingPanes", if (busy) setOf("p1") else emptySet<String>())
         }
         // The offer and the rendered button come from the same state, read in one pass.
         val offer = rule.runOnIdle { v.claudeKeyOffer("p1") }
