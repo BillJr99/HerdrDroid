@@ -42,8 +42,8 @@ class SendQueuedReady2218Test {
         readSelectedPane()
         vm.sendClaudeQueuedByTyping("p1")
         drainUntil { sent.any { it.startsWith("text:") } }
-        // The held message went in as typed text, followed by Enter ...
-        assertTrue("typed the held message: $sent", sent.contains("text:$queuedRow"))
+        // The held message went in as typed text (its own "❯ " prompt row included), then Enter.
+        assertTrue("typed the held message: $sent", sent.any { it.startsWith("text:") && it.contains(queuedRow) })
         assertEquals("one Enter after the text", sent.count { it == "enter" }, 1)
         // ... and no key that moves or interrupts running work was ever sent.
         assertFalse("no ctrl+enter: $sent", sent.any { it.equals("ctrl+enter", true) })
@@ -63,7 +63,8 @@ class SendQueuedReady2218Test {
     @Test fun aDraftInTheBoxBlocksTheTypedSend() = fixture(readyWithQueue) {
         status(Status.WORKING)
         readSelectedPane()
-        val withDraft = frame.replace("\u276f ", "\u276f meanwhile ")
+        val at = frame.lastIndexOf("\u276f ")
+        val withDraft = frame.substring(0, at) + "\u276f meanwhile" + frame.substring(at + "\u276f".length)
         frame = withDraft
         readSelectedPane()
         vm.sendClaudeQueuedByTyping("p1")
