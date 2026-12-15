@@ -354,7 +354,7 @@ OUTERMOST_IDLE_RULE = re.compile(
     r"""@get:Rule\(order = OUTERMOST_RULE\)\s*val \w+ = (?:IdleMainLooperRule|idleMainLooperRule)\(\)""")
 
 
-def check_test_idle_rule(path, text, out):
+def check_test_idle_rule(path, text, out, counts):
     """Same two checks as ComposeRuleGuardTest, without Gradle.
 
     Every Robolectric class shares one Compose main-thread dispatcher with the rest of the JVM, so a
@@ -369,10 +369,14 @@ def check_test_idle_rule(path, text, out):
     def add(ln, name, note):
         out.append(Finding(path, ln, "test-idle-rule", name, note,
                            fingerprint(path, "test-idle-rule", note)))
-    if ROBOLECTRIC_CLASS.search(text) and not IDLE_RULE.search(text):
+    robolectric = ROBOLECTRIC_CLASS.search(text) is not None
+    compose = COMPOSE_RULE.search(text) is not None
+    counts["robolectric"] += robolectric
+    counts["compose"] += compose
+    if robolectric and not IDLE_RULE.search(text):
         add(0, "robolectric-without-idle-rule",
             "Robolectric class without IdleMainLooperRule (can leave Compose unable to idle for later tests)")
-    if COMPOSE_RULE.search(text) and not OUTERMOST_IDLE_RULE.search(text):
+    if compose and not OUTERMOST_IDLE_RULE.search(text):
         add(0, "compose-idle-rule-not-outermost",
             "Compose class without `@get:Rule(order = OUTERMOST_RULE) val ... = IdleMainLooperRule()`")
 
@@ -475,6 +479,7 @@ def run(args):
     def exists(p):
         return p in tracked or p in dirs
 
+    idle_counts = {"robolectric": 0, "compose": 0}
     skipped_env = 0
     findings = []
     for path, size, data in entries:
@@ -493,7 +498,15 @@ def run(args):
         if enabled("readme-path") and doc_file(path):
             check_doc_paths(path, text, exists, findings)
         if enabled("test-idle-rule"):
-            check_test_idle_rule(path, text, findings)
+            check_test_idle_rule(path, text, findings, idle_counts)
+
+    # Only full scans see both complete source trees, including when scanning a revision.
+    if args.all and enabled("test-idle-rule"):
+        for kind, minimum in (("robolectric", 40), ("compose", 15)):
+            if idle_counts[kind] < minimum:
+                note = f"Found {idle_counts[kind]} {kind} test classes, expected at least {minimum}"
+                findings.append(Finding("app/src", 0, "test-idle-rule", "too-few-" + kind, note,
+                                        fingerprint("app/src", "test-idle-rule", note)))
 
     kept, used = [], set()
     for f in findings:
