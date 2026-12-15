@@ -180,11 +180,13 @@ class TerminalArrowKeys2218Test {
         rule.runOnIdle { state(v, "link", Link.CONNECTED) }
         rule.onNodeWithText("↓").performClick()
         val deadline = System.currentTimeMillis() + 10_000
+        var firstError: String? = null
         fun keyWrites() = idle.writes.filter { it.contains("'pane' 'send-keys'") }
         while (System.currentTimeMillis() < deadline && keyWrites().isEmpty()) {
             rule.mainClock.advanceTimeBy(50); Thread.sleep(10)
+            if (firstError == null) firstError = runCatching { rule.runOnIdle { v.error } }.getOrNull()
         }
         val sent = runCatching { rule.runOnIdle { keyWrites().toList() } }.getOrElse { emptyList() }
-        assertTrue("down arrow with Ask on screen went out guarded: ${idle.writes}", sent.any { it.contains("'down'") })
+        assertTrue("down arrow with Ask on screen went out guarded: writes=${idle.writes} error=$firstError", sent.any { it.contains("'down'") })
     }
 }
