@@ -51,6 +51,7 @@ class QuestionTypeOther2218UiTest {
         checkNotNull(f.vm.paneTextTarget) { "paneTextTarget null after readSelectedPane" }
         rule.setContent { AgentScreen(f.vm, "p1", readScreen = {}) }
         rule.waitForIdle()
+        rule.runOnIdle { f.reconnected() }
     }
 
     @Test fun claudeMultiSelectTypeSomethingElseOpensFieldAndSendsKeys() {
@@ -64,6 +65,7 @@ class QuestionTypeOther2218UiTest {
             rule.onNodeWithText("Type something else", substring = true).performScrollTo().performClick()
             rule.onNodeWithTag("chat-typed-answer-input").assertIsDisplayed()
             rule.onNodeWithTag("chat-typed-answer-input").performTextInput("Custom tab two")
+            rule.runOnIdle { f.reconnected() }
             rule.onNodeWithTag("chat-typed-answer-send").performClick()
             f.drainWithTime { !f.vm.answerInFlight("p1") }
             assertEquals("notice=${f.vm.notice} draft=${f.vm.chatAnswerDraft("fixture", "p1")}", listOf("down", "text:Custom tab two", "enter"), f.sent)
@@ -90,6 +92,7 @@ class QuestionTypeOther2218UiTest {
             rule.onNodeWithText("Type something else", substring = true).performScrollTo().performClick()
             rule.onNodeWithTag("chat-typed-answer-input").assertIsDisplayed()
             rule.onNodeWithTag("chat-typed-answer-input").performTextInput("Purple")
+            rule.runOnIdle { f.reconnected() }
             rule.onNodeWithTag("chat-typed-answer-send").performClick()
             f.drainWithTime { !f.vm.answerInFlight("p1") }
             assertEquals("notice=${f.vm.notice} draft=${f.vm.chatAnswerDraft("fixture", "p1")}", listOf("down down", "text:Purple", "enter"), f.sent)
@@ -113,6 +116,7 @@ class QuestionTypeOther2218UiTest {
             rule.onNodeWithText("Other: type your own", substring = true).performScrollTo().performClick()
             rule.onNodeWithTag("chat-typed-answer-input").assertIsDisplayed()
             rule.onNodeWithTag("chat-typed-answer-input").performTextInput("tiger")
+            rule.runOnIdle { f.reconnected() }
             rule.onNodeWithTag("chat-typed-answer-send").performClick()
             f.drainWithTime { !f.vm.answerInFlight("p1") }
             assertEquals("notice=${f.vm.notice} draft=${f.vm.chatAnswerDraft("fixture", "p1")}", listOf("down down down", "text:tiger", "enter"), f.sent)
