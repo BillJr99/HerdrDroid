@@ -25,6 +25,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.diag.DiagLog
+import com.billmongan.herdrdroid.diag.Redact
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
@@ -198,6 +199,44 @@ class SendSecret227Test {
             rule.onNodeWithText("Recommended").assertDoesNotExist()
             assertTrue(pc.writes.isEmpty())
             assertTrue(pc.inputs.isEmpty())
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun aCommandWithATokenShowsItsExactTextInTheField() {
+        val pc = Computer()
+        val vm = setUp(pc)
+        try {
+            rule.runOnUiThread { relink(vm) }
+            rule.setContent { CommandForm(vm, "p1", androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }) {} }
+            val command = "curl -H 'Authorization: Bearer sk-ant-abcdefghij1234567890' https://example.test/x"
+            rule.onNodeWithTag("command-input").performTextInput(command)
+            // The exact command must be readable before tapping Run, never dots.
+            rule.onNodeWithTag("command-input").assert(hasText(command))
+            rule.onNodeWithTag("command-preview").assertTextEquals(Redact.text(command))
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun tappingRunAfterThePaneVanishedSaysSoAndRunsNothing() {
+        val pc = Computer()
+        val vm = setUp(pc)
+        try {
+            rule.runOnUiThread { relink(vm) }
+            rule.setContent { CommandForm(vm, "p1", androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }) {} }
+            rule.onNodeWithTag("command-input").performTextInput("pwd")
+            // The pane the sheet was opened from is gone by the time Run is tapped.
+            rule.runOnUiThread {
+                val f = AppViewModel::class.java.getDeclaredField("panes\$delegate").apply { isAccessible = true }
+                @Suppress("UNCHECKED_CAST")
+                (f.get(vm) as MutableState<List<com.billmongan.herdrdroid.herdr.Pane>>).value = emptyList()
+            }
+            rule.onNodeWithTag("command-run").performClick()
+            rule.onNodeWithText("Not run: that pane is gone or moved. Close this and open its chat again.")
+                .assertIsDisplayed()
+            assertTrue("nothing ran", pc.inputs.isEmpty())
         } finally {
             rule.runOnUiThread { vm.clearForTest() }
         }
