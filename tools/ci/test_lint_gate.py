@@ -137,6 +137,16 @@ class LintGateTests(unittest.TestCase):
         self.assertIn("no lint report", result.stdout)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_both_workflows_call_the_gate_script(self):
+        # The 29 literal lived in the workflow text, so a base above the baseline failed 46 runs.
+        # Both workflows must call tools/ci/lint_gate.py and must not inline a baseline number.
+        for name in ("build.yml", "lane-gate.yml"):
+            with open(os.path.join(TOOLS_CI, "..", "..", ".github", "workflows", name)) as handle:
+                text = handle.read()
+            self.assertIn("tools/ci/lint_gate.py", text, name)
+            self.assertNotIn("(baseline 29)", text, name)
+            self.assertNotIn("-le 29", text, name)
+
 
 if __name__ == "__main__":
     unittest.main()
