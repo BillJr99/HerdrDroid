@@ -3,7 +3,7 @@
 L1: a sessionId with a path separator or ".." must not escape the sessions folder.
 L2: folded Junie subagent items must be redacted like Claude's.
 
-Synthetic fixtures only. Run: python3 -I -m pytest tools/transcript-tests/test_junie_security.py -q
+Synthetic fixtures only. Run: python3 -I tools/transcript-tests/test_junie_security.py
 """
 import json
 import os
@@ -58,6 +58,23 @@ class JunieSecurity(unittest.TestCase):
         blob = json.dumps(r)
         self.assertNotIn(ESCAPED_SECRET, blob)
         self.assertIn("valid prompt", blob)
+
+    def test_main_junie_transcript_is_redacted(self):
+        self._valid_session()
+        write(os.path.join(self.home, ".junie", "sessions", "session-ok", "transcript.md"),
+              "# Session transcript\n\n## User\n\nsk-ant-" + "y" * 20 + "\n\n## Assistant\n\nreply with sk-ant-" + "z" * 20 + "\n")
+        self._index([
+            {"sessionId": "session-ok", "projectDir": PROJECT, "updatedAt": 1000, "taskName": "valid"},
+        ])
+        r = load_reader(self.home).junie(PROJECT, {})
+        texts = " ".join(i.get("text", "") for i in r["items"])
+        self.assertNotIn("sk-ant-" + "y" * 20, texts)
+        self.assertNotIn("sk-ant-" + "z" * 20, texts)
+        self.assertIn("sk-•••", texts)
+
+    def test_junie_title_rejects_an_unsafe_sid(self):
+        t = load_reader(self.home)
+        self.assertEqual("safe", t.junie_title("../../escape", {"taskName": "safe"}))
 
     def test_folded_subagent_items_are_redacted(self):
         self._valid_session()
