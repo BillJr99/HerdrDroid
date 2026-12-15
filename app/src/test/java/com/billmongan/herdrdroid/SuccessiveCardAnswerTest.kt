@@ -3939,6 +3939,20 @@ class SuccessiveCardAnswerTest {
         assertEquals(listOf("y"), sent)
     }
 
+    @Test fun aProtectedSummaryDropsItsApprovalDuringBackgroundFeedUpdates() = fixture("codex", command("hello")) {
+        foreground(true)
+        appLock(true)
+        postSummaryApproval()
+        foreground(false)
+        vm.refreshWaitingSummaryAndTile()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val notify = com.billmongan.herdrdroid.notify.Notify
+        val summary = app.getSystemService(android.app.NotificationManager::class.java).activeNotifications
+            .single { it.id == notify.WAITING_NOTIFICATION_ID }.notification
+        assertTrue(summary.actions.isNullOrEmpty())
+        assertEquals(notify.LOCKED_TEXT, summary.extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT)?.toString())
+    }
+
     @Test fun aWaitingSummaryActionForAChangedQuestionSendsNothing() = fixture("codex", command("hello")) {
         val intent = postSummaryApproval()
         frame = command("different")
@@ -4056,6 +4070,7 @@ class SuccessiveCardAnswerTest {
         var agentlessTitle: String? = null
         private var sessionNow: String? = null
         fun foreground(on: Boolean) = state("foreground", on)
+        fun appLock(on: Boolean) = state("appLock", on)
         fun locked(on: Boolean) = state("locked", on)
 
         fun status(status: Status, scrollOffset: Int = 0, sessionId: String? = null) {
