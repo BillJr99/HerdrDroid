@@ -4,6 +4,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("io.github.takahirom.roborazzi")
 }
 
 val boardAssets = layout.buildDirectory.dir("generated/boardAssets")
@@ -150,4 +151,6 @@ dependencies {
     testImplementation("org.json:json:20240303")
     testImplementation("org.apache.sshd:sshd-core:2.16.0")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.81.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.81.0")
 }
