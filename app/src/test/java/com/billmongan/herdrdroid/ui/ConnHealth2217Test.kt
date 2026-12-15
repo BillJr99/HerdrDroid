@@ -6,18 +6,14 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * 2.2.17 connection health banner (Bill, 2026-12-10): when the link drops, the screen says
- * "Reconnecting... N sends queued" with the count of sends the app already holds, the banner
- * clears on recovery, and the waits between reconnect tries follow the exact backoff the
- * reconnect loop has always used (1 s, doubling to 8 s). The link values here are the fake
- * link states fed to the pure state function; the VM's queued count is only read, never changed.
+ * 2.2.18 connection health banner: ordinary reconnects stay quiet; a failed try shows its error
+ * and the queued-send count. The banner clears on recovery, and the waits between reconnect tries
+ * follow the exact backoff the reconnect loop has always used (1 s, doubling to 8 s).
  */
 class ConnHealth2217Test {
 
-    @Test fun dropShowsReconnectingWithTheQueuedCount() {
-        assertEquals("Reconnecting... 3 sends queued", connHealth(Link.RECONNECTING, 3).text)
-        assertEquals("Reconnecting... 1 send queued", connHealth(Link.RECONNECTING, 1).text)
-        assertEquals("Reconnecting...", connHealth(Link.RECONNECTING, 0).text)
+    @Test fun reconnectingWithoutFailureHasNoBanner() {
+        assertNull(connHealth(Link.RECONNECTING, 3).text)
     }
 
     @Test fun recoveryClearsTheBanner() {
@@ -31,8 +27,8 @@ class ConnHealth2217Test {
         assertNull(connHealth(Link.OFFLINE, 2).text)
     }
 
-    @Test fun aNegativeCountReadsAsZero() {
-        assertEquals("Reconnecting...", connHealth(Link.RECONNECTING, -1).text)
+    @Test fun aNegativeCountWithoutFailureHasNoBanner() {
+        assertNull(connHealth(Link.RECONNECTING, -1).text)
     }
 
     @Test fun backoffScheduleIsExact() {
