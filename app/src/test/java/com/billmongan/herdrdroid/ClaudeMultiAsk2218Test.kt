@@ -102,7 +102,7 @@ class ClaudeMultiAsk2218Test {
             val choices = shownChoices(prompt.choices)
             assertEquals(
                 "$file choices",
-                listOf("slim-18 (Recommended)", "lane-c", "Type something.", "Chat about this"),
+                listOf("slim-18 (Recommended)", "lane-c", "Type something."),
                 choices.map { it.label },
             )
             assertEquals("$file pick 1", listOf("enter"), menuKeys(prompt, choices[0]))
