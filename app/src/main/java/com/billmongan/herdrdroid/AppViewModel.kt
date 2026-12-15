@@ -1740,6 +1740,7 @@ class AppViewModel internal constructor(
         // Only an already-running, explicitly started session can defer the app prompt.
         // Keystore authentication and any lock already in effect are unchanged.
         if (!handsFreeActive) refreshAppLock()
+        if (backgroundAt > 0 && !locked) refreshWaitingSummaryAndTile()
         if (watchOthers && herdr != null) fleet?.watch(watchable())
         if (herdr != null && backgroundAt > 0) {
             if (current?.overWebSocket == true) {
@@ -1779,6 +1780,10 @@ class AppViewModel internal constructor(
         agentMessagingForeground = false
         updateAgentMessagingSession()
         foreground = false
+        // The vault can lock while the app is away (release audit L3): engage the app lock here too,
+        // so the waiting summary is reposted with its public body instead of keeping the private one.
+        refreshAppLock()
+        if (!locked) refreshWaitingSummaryAndTile()
         stopHermesGatewayObserver()
         tuneFleet()
         clearPanePrefetch()
@@ -2418,10 +2423,13 @@ class AppViewModel internal constructor(
                 android.content.ComponentName(app, com.billmongan.herdrdroid.notify.WaitingTile::class.java),
             )
         }
+        // The vault can expire while Android has suspended the app. Hide the private body
+        // before leaving and keep it hidden on feed updates until an unlocked return.
+        val hideWhileAway = !foreground && (appLock || com.billmongan.herdrdroid.store.Vaults.deviceSecure(app))
         summaryOrigins.entries.removeAll { !it.value.liveSummary() }
         com.billmongan.herdrdroid.notify.Notify.postWaiting(
             app, agg,
-            locked = locked || com.billmongan.herdrdroid.store.Vaults.locked(),
+            locked = locked || hideWhileAway || com.billmongan.herdrdroid.store.Vaults.locked(),
             originFor = ::waitingSummaryOrigin,
         )
     }
