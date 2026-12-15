@@ -113,6 +113,26 @@ class SimMatrixTest {
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
+    /**
+     * A send-now row must name the key its case sends: Claude's own offer sends the key the app's
+     * offer says, and every other agent routes through the app's confirm, which sends Enter. A row
+     * with no `keys` therefore passes a self-comparison and asserts nothing.
+     */
+    @Test fun everySendNowRowNamesItsKey() {
+        val failures = mutableListOf<String>()
+        for (row in rows()) {
+            val actions = row.expect.optJSONArray("actions") ?: continue
+            for (i in 0 until actions.length()) {
+                val action = actions.getJSONObject(i)
+                if (action.optString("do") !in setOf("send-now", "sendnow-queued", "sendnow-ready")) continue
+                if (action.optJSONArray("keys") == null) {
+                    failures += "${row.label} ${action.optString("do")} names no keys"
+                }
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
     @Test fun everyKnownBugRowStillFailsTheWayItsMarkerSays() {
         val failures = mutableListOf<String>()
         for (row in rows()) {
