@@ -114,11 +114,20 @@ internal fun detectJunieTrust(plain: String): Prompt? {
  * then "○ Label" rows with an indented description, then "> Or type your own answer…", a rule,
  * "Chat about this" and the footer "enter / space to select" / "esc to cancel". The focus row
  * starts with "→". "Chat about this" is not offered. Multi-select is not captured and not parsed.
+ *
+ * 2.2.18 (Bill, 2026-12-15: "Junie had a phantom question card"): the footer and "esc to cancel"
+ * must be the last non-blank rows of the screen, as for the permission dialog ([liveAtBottom]). An
+ * answered picker stays in scrollback with both rows, so without this a card showed for a question
+ * Junie had already left and was working past.
  */
 internal fun detectJunieQuestion(plain: String): Prompt? {
     val rows = plain.lines().map { it.trimEnd() }
     val footer = rows.indexOfLast { JUNIE_QUESTION_FOOTER.containsMatchIn(it) }
-    if (footer < 0 || rows.none { JUNIE_QUESTION_ESC.containsMatchIn(it) }) return null
+    if (footer < 0) return null
+    val esc = rows.indexOfLast { JUNIE_QUESTION_ESC.containsMatchIn(it) }
+    if (esc < 0) return null
+    // The footer closes the picker, so both rows belong to it and the last one is the screen's edge.
+    if (!liveAtBottom(rows, maxOf(footer, esc))) return null
     data class Opt(val marker: Boolean, val label: String, val desc: String?)
     val opts = mutableListOf<Opt>()
     var firstOption = -1
