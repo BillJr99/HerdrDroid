@@ -122,6 +122,55 @@ digest_ok() { # FILE SHA_FILE
 failed=0
 warn() { echo "::warning::prefetch-robolectric: $*" >&2; failed=1; }
 
+# True when the local Maven repository already has a complete, verified jar + pom pair for VERSION.
+cache_entry_ok() { # VERSION
+  local v=$1 d stem
+  d="$M2/org/robolectric/android-all-instrumented/$v"
+  stem="$d/android-all-instrumented-$v"
+  digest_ok "$stem.jar" "$stem.jar.sha512" && digest_ok "$stem.pom" "$stem.pom.sha512"
+}
+
+# Print the newest locally cached, verified version matching PREFIX-robolectric-*-SUFFIX, if any.
+find_cached_version() { # PREFIX
+  local prefix=$1 root="$M2/org/robolectric/android-all-instrumented" candidate ver=""
+  [ -d "$root" ] || return 1
+  while IFS= read -r candidate; do
+    [ -n "$candidate" ] || continue
+    if cache_entry_ok "$candidate"; then
+      ver=$candidate
+    fi
+  done < <(
+    find "$root" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null \
+      | grep -E "^${prefix}-robolectric-.*-${SUFFIX}$" \
+      | sort -V || true
+  )
+  [ -n "$ver" ] || return 1
+  printf '%s\n' "$ver"
+}
+
+# Resolve every SDK locally first; during a Maven Central outage a complete warm cache must make
+# zero network calls (not even maven-metadata.xml).
+missing_sdks=()
+for sdk in $SDKS; do
+  prefix=$(android_version "$sdk")
+  if [ -z "$prefix" ]; then
+    warn "no android-all mapping for SDK $sdk"
+    continue
+  fi
+  if cached=$(find_cached_version "$prefix"); then
+    echo "prefetch-robolectric: $cached already present"
+  else
+    missing_sdks+=("$sdk")
+  fi
+done
+
+if [ "${#missing_sdks[@]}" -eq 0 ]; then
+  if [ "$failed" -ne 0 ]; then
+    echo "::warning::prefetch-robolectric: some jars were not prefetched; the tests will download them" >&2
+  fi
+  exit 0
+fi
+
 META_URL="$BASE_URL/org/robolectric/android-all-instrumented/maven-metadata.xml"
 META_TMP=$(mktemp)
 if ! fetch_retry "$META_URL" "$META_TMP"; then
@@ -132,12 +181,8 @@ fi
 META=$(cat "$META_TMP")
 rm -f "$META_TMP"
 
-for sdk in $SDKS; do
+for sdk in "${missing_sdks[@]}"; do
   prefix=$(android_version "$sdk")
-  if [ -z "$prefix" ]; then
-    warn "no android-all mapping for SDK $sdk"
-    continue
-  fi
   version=$(printf '%s\n' "$META" | grep -oE '<version>[^<]+</version>' \
     | sed -E 's/<\/?version>//g' \
     | grep -E "^${prefix}-robolectric-.*-${SUFFIX}$" \
@@ -153,10 +198,7 @@ for sdk in $SDKS; do
   mkdir -p "$dir"
   base="$BASE_URL/org/robolectric/android-all-instrumented/$version/android-all-instrumented-$version"
 
-  # A complete, valid cache entry needs nothing: during a Maven Central outage the warm cache is
-  # the whole point, so check it before any fetch.
-  if [ -f "$jar" ] && [ -f "$sha" ] && digest_ok "$jar" "$sha" &&
-    [ -f "$dir/android-all-instrumented-$version.pom" ]; then
+  if cache_entry_ok "$version"; then
     echo "prefetch-robolectric: $version already present"
     continue
   fi
