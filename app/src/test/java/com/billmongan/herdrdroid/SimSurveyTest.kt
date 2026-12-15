@@ -7,7 +7,7 @@ import com.billmongan.herdrdroid.herdr.menuKeys
 import com.billmongan.herdrdroid.herdr.moveKeys
 import com.billmongan.herdrdroid.herdr.openCodeQuestionEditing
 import com.billmongan.herdrdroid.herdr.paneDraftOf
-import com.billmongan.herdrdroid.herdr.typedChatPair
+
 import java.io.File
 import org.junit.Test
 
@@ -49,7 +49,7 @@ class SimSurveyTest {
             if (p == null) { out.append("   NO CARD\n"); continue }
             out.append("   q=${p.question.take(80)}\n")
             out.append("   tabs=${p.shownParts().tabs.map { it.title + (if (it.current) "*" else "") + (if (it.submit) "S" else "") }}\n")
-            out.append("   multi=${p.multi} review=${p.terminalReview} ocForm=${p.openCodeForm} ocPerm=${p.openCodePermission} ocCustom=${p.openCodeCustom} esc=${p.escRejects} shortcuts=${p.shortcuts} typed=${p.answerRows().map { typedChatPair(p, it) }}\n")
+            out.append("   multi=${p.multi} review=${p.terminalReview} ocForm=${p.openCodeForm} ocPerm=${p.openCodePermission} ocCustom=${p.openCodeCustom} esc=${p.escRejects} shortcuts=${p.shortcuts}\n")
             p.answerRows().forEach { c -> out.append("   [${c.keys}] ${c.label.take(44)} menu=${menuKeys(p, c)} move=${moveKeys(p, c)}\n") }
         }
         File("build/sim-survey.txt").writeText(out.toString())
