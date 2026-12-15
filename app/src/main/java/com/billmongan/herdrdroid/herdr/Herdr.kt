@@ -2508,7 +2508,10 @@ fun parseTabBar(line: String): Pair<List<QTab>, String>? {
     val items = TAB_ITEM.findAll(t).toList()
     if (items.size < 2) return plainTabsOf(unmarked, markAt)?.let { it to "" }
     val titles = items.map { it.groupValues[2].trim() }
-    if (!t.startsWith("←") && titles.none { it.equals("Submit", true) }) return null
+    // A plain 2.2.17 bar with two or more answered tabs ("Ask  Tab one ✔   Tab two ✔   …") reads
+    // as box items whose last title is not "Submit"; it is still the plain bar, so fall back.
+    if (!t.startsWith("←") && titles.none { it.equals("Submit", true) })
+        return plainTabsOf(unmarked, markAt)?.let { it to "" }
     val rest = if (t.contains("→")) t.substringAfterLast("→").trim() else ""
     val marked = items.indexOfFirst { it.range.first == markAt }
     val all = items.mapIndexed { i, m ->
@@ -2534,8 +2537,9 @@ internal fun markCurrentTab(row: String): String? {
     val plain = chars.joinToString("") { it.ch.toString() }
     if (plain != row.replace(ANSI_SEQ, "") || plain.indexOf(TAB_CURRENT_MARK) >= 0) return null
     if (parseTabBar(plain) == null) return null
-    if (TAB_ITEM.findAll(plain).count() < 2) {
-        // 2.2.17: the plain bar draws the current tab in reverse video ([markPlainCurrentTab]).
+    if (parsePlainAskBar(plain) != null) {
+        // 2.2.17: the plain bar draws the current tab in reverse video ([markPlainCurrentTab]),
+        // whether or not its answered tabs read as box items above.
         return markPlainCurrentTab(chars, plain)
     }
     val items = TAB_ITEM.findAll(plain).toList()
@@ -3622,7 +3626,7 @@ internal fun agentWentOn(below: List<String>): Boolean = below.any { l ->
 /** A key hint line ("ctrl+g to edit", "esc to cancel", "enter to submit"), 1.4.9. */
 private val KEY_HINT_LINE = Regex("""^(ctrl|shift|alt|cmd|esc|enter|tab|space|↑|↓|←|→)\b|\b(to|·)\s*(cancel|select|navigate|submit|confirm|edit)\b""", RegexOption.IGNORE_CASE)
 /** A whole keyboard hint, not a sentence that happens to mention an action. */
-private const val CARD_HINT = """(?:(?:(?:ctrl|shift|alt|cmd)[+-][a-z0-9]+|esc|enter|tab(?:/arrow keys)?|space|arrow keys|[↑↓←→/]+)\s+(?:to\s+)?(?:cancel|reject|select|navigate|submit|confirm|toggle|edit(?: in editor)?))"""
+private const val CARD_HINT = """(?:(?:(?:ctrl|shift|alt|cmd)[+-][a-z0-9]+|esc|enter|tab(?:/arrow keys)?|space|arrow keys|[↑↓←→/]+)\s+(?:to\s+)?(?:cancel|reject|select|navigate|submit|confirm|toggle|edit(?: in editor)?|switch))"""
 private val STANDALONE_CARD_HINT = Regex(
     """^$CARD_HINT(?:\s*[·|]\s*$CARD_HINT)*$""",
     RegexOption.IGNORE_CASE,
