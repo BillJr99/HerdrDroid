@@ -95,6 +95,36 @@ class SimMatrixTest {
         else -> error("unknown status \"${expect.optString("status")}\"; use idle, working or blocked")
     }
 
+    /** Stub for the red commit: a row with an unknown status word must come back as a per-row failure. */
+    private fun statusProblem(row: Row): String? = null
+
+    private fun sampleRow(rel: String, expect: JSONObject): Row {
+        val r = root ?: error("no screens folder on the test classpath")
+        val agent = rel.substringBefore('/')
+        return Row(agent, rel.substringAfterLast('/'), File(r, "$rel.ansi").readText(), expect, rel)
+    }
+
+    @Test fun anUnknownStatusWordIsAPerRowFailureThatNamesTheRowAndTheWord() {
+        val row = sampleRow("claude/sim/approval", JSONObject("""{"status":"bogus"}"""))
+        val msg = statusProblem(row)
+        assertTrue("an unknown status must be reported, got $msg", msg != null)
+        assertTrue("must name the row: $msg", msg!!.contains(row.label))
+        assertTrue("must name the word: $msg", msg.contains("bogus"))
+        assertEquals(null, statusProblem(sampleRow("claude/sim/approval", JSONObject("""{"status":"blocked"}"""))))
+    }
+
+    @Test fun noCardOkOnARowWhoseScreenHasACardIsAFailure() {
+        val row = sampleRow("claude/sim/approval", JSONObject("""{"blocked":true,"notif":{"no_card_ok":true,"actions":[]}}"""))
+        assertTrue("no_card_ok must not excuse a screen that has a card", notifCheck(row, true).isNotEmpty())
+    }
+
+    @Test fun emptyNotifActionsOnACardRowFailAndNoCardOkPassesOnACardlessRow() {
+        val card = sampleRow("claude/sim/approval", JSONObject("""{"blocked":true,"notif":{"actions":[]}}"""))
+        assertTrue(notifCheck(card, true).isNotEmpty())
+        val none = sampleRow("claude/sim/scrollback", JSONObject("""{"notif":{"no_card_ok":true,"actions":[]}}"""))
+        assertEquals(emptyList<String>(), notifCheck(none, false))
+    }
+
     @Test fun everyRowRunsAndSendsWhatItsActionsExpect() {
         val all = rows()
         assertTrue("the simulation matrix is empty", all.isNotEmpty())
