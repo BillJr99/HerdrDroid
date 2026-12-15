@@ -31,7 +31,7 @@ private inline fun <T, R : Any> List<T>.lastNotNullOfOrNull(f: (T) -> R?): R? {
 /** What one agent reported, and when. */
 data class QuotaReading(val at: Long, val items: List<QuotaItem>) {
     /** The limit closest to running out, which is the one worth showing on a card. */
-    val tightest: QuotaItem? get() = items.maxByOrNull { it.usedPercent }
+    val tightest: QuotaItem? get() = items.filterNot { it.isContextGauge() }.maxByOrNull { it.usedPercent }
 
     /**
      * The percent the server list shows: the highest of the agent's *real* usage windows (weekly,
@@ -45,11 +45,11 @@ data class QuotaReading(val at: Long, val items: List<QuotaItem>) {
      * as-is rather than silently dropped.
      */
     val plan: QuotaItem?
-        get() = items.filterNot { item ->
-            val label = item.label.lowercase()
-            label.contains("session") || label.contains("context") || TOKEN_GAUGE.containsMatchIn(item.label)
-        }.maxByOrNull { it.usedPercent }
+        get() = items.filterNot { it.isContextGauge() || it.label.contains("session", true) }.maxByOrNull { it.usedPercent }
 }
+
+/** A context-window figure or token gauge: never a usage limit, so it neither shows nor holds a pane. */
+private fun QuotaItem.isContextGauge() = label.contains("context", true) || TOKEN_GAUGE.containsMatchIn(label)
 
 /** The percent text the server list shows for one reading ("70"), or null when nothing was read. */
 internal fun planPercent(r: QuotaReading?): Int? = planPercentExact(r)?.toInt()
