@@ -118,4 +118,48 @@ class QuotaPercent2218Test {
 """
         assertEquals(31, planPercent(QuotaReading(0L, parseQuota(screen))))
     }
+
+    @Test fun aRealQuotaLabelThatMentionsContextIsKept() {
+        // A quota window is not a context gauge just because its label has the word (omp review M1).
+        val r = reading("Context-aware weekly limit" to 64.0, "Context window" to 97.0)
+        assertEquals(64, planPercent(r))
+        assertEquals(64.0, r.tightest!!.usedPercent, 0.01)
+        val screen = """
+            Status   Config   Usage
+            Context-aware weekly limit
+            [██████████████      ] 64% used
+            Resets Dec 18, 2:59am (UTC)
+        """.trimIndent()
+        assertEquals(listOf("Context-aware weekly limit"), parseQuota(screen).map { it.label })
+    }
+
+    @Test fun theParserAndTheReadingAgreeOnWhatIsAGauge() {
+        // One shared predicate: whatever the reading drops, the parser drops (omp review L1).
+        for (label in listOf("Context window", "Current context", "ctx 9.26k/202k", "Window: 240K used / 258K")) {
+            assertNull(label, planPercent(reading(label to 90.0)))
+        }
+    }
+
+    @Test fun aCodexTokenFigureWithUsedInItIsAGaugeNotAQuota() {
+        assertNull(planPercent(reading("Window: 240K used / 258K" to 93.0)))
+        assertNull(quotaHeldLabel(reading("Window: 240K used / 258K" to 97.0), java.time.ZonedDateTime.now()))
+    }
+
+    @Test fun theHeldBadgeTakesItsResetFromTheSameWindowAsItsPercent() {
+        // A gauge with a reset text and a higher percent must not lend its reset to the real window.
+        val now = java.time.ZonedDateTime.now()
+        val r = QuotaReading(0L, listOf(
+            QuotaItem("Context window", 99.0, "resets Dec 1"),
+            QuotaItem("Weekly limit", 96.0, null),
+        ))
+        assertEquals("Held", quotaHeldLabel(r, now))
+    }
+
+    @Test fun theHeldBadgeIgnoresASessionRowLikeTheListPercent() {
+        // The held badge and the list percent read the same window (omp review M3): a session row
+        // at 97% beside a weekly at 70% is neither shown as 97 nor held.
+        val r = reading("Current session" to 97.0, "Current week (all models)" to 70.0)
+        assertNull(quotaHeldLabel(r, java.time.ZonedDateTime.now()))
+        assertEquals(70, planPercent(r))
+    }
 }
