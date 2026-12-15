@@ -349,9 +349,9 @@ def check_doc_paths(path, text, exists, out):
 
 ROBOLECTRIC_CLASS = re.compile(r"""@RunWith\(\s*(?:AndroidJUnit4|RobolectricTestRunner)::class\s*\)""")
 COMPOSE_RULE = re.compile(r"""\bcreate(?:Android)?ComposeRule\s*[(<]""")
-IDLE_RULE = re.compile(r"(?:IdleMainLooperRule|idleMainLooperRule)[(]")
+IDLE_RULE = re.compile(r"(?:IdleMainLooperRule|idleMainLooperRule)\(\)")
 OUTERMOST_IDLE_RULE = re.compile(
-    r"""@get:Rule\(order = OUTERMOST_RULE\)\s*val \w+ = (?:IdleMainLooperRule|idleMainLooperRule)[(]""")
+    r"""@get:Rule\(order = OUTERMOST_RULE\)\s*val \w+ = (?:IdleMainLooperRule|idleMainLooperRule)\(\)""")
 
 
 def check_test_idle_rule(path, text, out):
@@ -364,10 +364,7 @@ def check_test_idle_rule(path, text, out):
     failing (and cascading through) a 25 minute unit-test run."""
     # The same roots ComposeRuleGuardTest reads (it runs from the app module); androidTest classes
     # are not part of the shared-JVM test order it protects.
-    segs = path.split("/")
-    if not path.endswith(".kt") or not any(
-        segs[i:i + 2] == ["src", kind] for i in range(len(segs) - 1) for kind in ("test", "sharedTest")
-    ):
+    if not path.endswith(".kt") or not path.startswith(("app/src/test/java/", "app/src/sharedTest/java/")):
         return
     def add(ln, name, note):
         out.append(Finding(path, ln, "test-idle-rule", name, note,

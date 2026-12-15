@@ -432,10 +432,6 @@ class TestIdleRuleDiscovery(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestIdleRule(Base):
     """The Compose test-order hazard caught without Gradle (ComposeRuleGuardTest's two checks)."""
 
@@ -524,3 +520,7 @@ class TestIdleRule(Base):
         r = self.kit(ROOT, "--all", "--generic-only")
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertNotIn("[test-idle-rule/", r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
