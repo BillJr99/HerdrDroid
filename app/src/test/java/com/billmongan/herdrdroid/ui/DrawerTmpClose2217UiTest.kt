@@ -143,6 +143,12 @@ class DrawerTmpClose2217UiTest {
     private fun livePaneJson(tabId: String, tabLabel: String): String =
         """{"pane_id":"p1","workspace_id":"w2","tab_id":"$tabId","agent":"pi","agent_status":"idle","cwd":"/fixture","terminal_id":"t1","terminal_title_stripped":"pi","scroll":{"offset_from_bottom":0}}"""
 
+    // Background script reads resume on Robolectric's paused main looper.
+    private fun waitCondition(cond: () -> Boolean) = rule.waitUntil(5_000) {
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        cond()
+    }
+
     @Test fun registeredTemporaryPaneOffersGuardedCloseAndRetainsGeneric() {
         val wire = TmpWire("""{"ok":true,"tmp":[{"label":"pi-tmp1","tab":"w2:t101","owner":"claude","card":"-","live":true}]}""")
         val v = vmWith(wire, "pi-tmp1", "w2:t101")
@@ -151,7 +157,7 @@ class DrawerTmpClose2217UiTest {
         rule.onNodeWithText(name).performTouchInput { longClick() }
         // Wait for the LaunchedEffect to complete refreshTmpClose on Dispatchers.IO
         rule.waitForIdle()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("Close temporary pane…").fetchSemanticsNodes().isNotEmpty() }
+        waitCondition { rule.onAllNodesWithText("Close temporary pane…").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Close temporary pane…").assertIsDisplayed()
         rule.onNodeWithText("Close session…").assertIsDisplayed()
         rule.onNodeWithTag("drawer-close-tmp-p1").assertIsDisplayed().performClick()
@@ -162,7 +168,7 @@ class DrawerTmpClose2217UiTest {
         rule.waitForIdle()
         assertNull("no close before revalidation", wire.closedPm)
         wire.allowRevalidation.complete(Unit)
-        rule.waitUntil(5_000) { wire.closedPm != null }
+        waitCondition { wire.closedPm != null }
         rule.runOnIdle {
             assertTrue("the guarded close script went out", wire.closedPm != null && " - close " in wire.closedPm!!)
             assertTrue(
@@ -181,7 +187,7 @@ class DrawerTmpClose2217UiTest {
         rule.onNodeWithText(name).performTouchInput { longClick() }
         // The item never appears here, so wait for the status read the refresh makes, then prove it
         // stayed off the open menu.
-        rule.waitUntil(5_000) { wire.statusReads.get() > 0 }
+        waitCondition { wire.statusReads.get() > 0 }
         rule.waitForIdle()
         rule.onNodeWithText("Close temporary pane…").assertDoesNotExist()
         rule.onNodeWithText("Close session…").assertIsDisplayed()
@@ -195,7 +201,7 @@ class DrawerTmpClose2217UiTest {
         rule.onNodeWithText(name).performTouchInput { longClick() }
         // The item never appears here, so wait for the status read the refresh makes, then prove it
         // stayed off the open menu.
-        rule.waitUntil(5_000) { wire.statusReads.get() > 0 }
+        waitCondition { wire.statusReads.get() > 0 }
         rule.waitForIdle()
         rule.onNodeWithText("Close temporary pane…").assertDoesNotExist()
         rule.onNodeWithText("Close session…").assertIsDisplayed()
