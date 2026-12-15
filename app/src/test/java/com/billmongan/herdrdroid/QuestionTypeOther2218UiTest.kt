@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -35,14 +36,30 @@ class QuestionTypeOther2218UiTest {
     private fun fixture(path: String): String =
         checkNotNull(javaClass.getResource("/$path")) { "missing fixture $path" }.readText()
 
+    @Suppress("UNCHECKED_CAST")
+    private fun mount(f: SuccessiveCardAnswerTest.Fixture, screen: String) {
+        f.foreground(true)
+        f.readSelectedPane()
+        rule.setContent { AgentScreen(f.vm, "p1", readScreen = {}) }
+        rule.runOnUiThread {
+            f.vm.holdReconnectForTest()
+            fun state(name: String) = AppViewModel::class.java.getDeclaredField("$name\$delegate")
+                .apply { isAccessible = true }.get(f.vm) as MutableState<Any?>
+            state("paneTextPane").value = "p1"
+            state("paneReadProblem").value = null
+            state("paneText").value = screen
+            state("paneTextTarget").value = f.vm.cardTarget("p1")
+        }
+        rule.waitForIdle()
+    }
+
     @Test fun claudeMultiSelectTypeSomethingElseOpensFieldAndSendsKeys() {
         val before = fixture("captures/hd2218/claude-ask/multiselect-nav-tab2-checked4-134.ansi")
         val onOther = fixture("captures/hd2218/claude-ask/multiselect-nav-tab2-typed-134.ansi")
         val f = SuccessiveCardAnswerTest.Fixture("claude", before)
         try {
-            f.readSelectedPane()
+            mount(f, before)
             f.afterSend = onOther
-            rule.setContent { AgentScreen(f.vm, "p1", readScreen = {}) }
             rule.onNodeWithTag("chat-typed-answer-input").assertDoesNotExist()
             rule.onNodeWithText("Type something else", substring = true).performScrollTo().performClick()
             rule.onNodeWithTag("chat-typed-answer-input").assertIsDisplayed()
@@ -60,9 +77,8 @@ class QuestionTypeOther2218UiTest {
         val onOther = fixture("captures/hd2217/claude/multi-q1-on-type-row.txt")
         val f = SuccessiveCardAnswerTest.Fixture("claude", before)
         try {
-            f.readSelectedPane()
+            mount(f, before)
             f.afterSend = onOther
-            rule.setContent { AgentScreen(f.vm, "p1", readScreen = {}) }
             rule.onNodeWithTag("chat-typed-answer-input").assertDoesNotExist()
             rule.onNodeWithText("Type something else", substring = true).performScrollTo().performClick()
             rule.onNodeWithTag("chat-typed-answer-input").assertIsDisplayed()
@@ -83,10 +99,9 @@ class QuestionTypeOther2218UiTest {
         val afterText = fixture("captures/hd2215/omp/31-direct-text-no-space.txt")
         val f = SuccessiveCardAnswerTest.Fixture("omp", before)
         try {
-            f.readSelectedPane()
+            mount(f, before)
             f.afterSend = onOther
             f.afterText = afterText
-            rule.setContent { AgentScreen(f.vm, "p1", readScreen = {}) }
             rule.onNodeWithTag("chat-typed-answer-input").assertDoesNotExist()
             rule.onNodeWithText("Other: type your own", substring = true).performScrollTo().performClick()
             rule.onNodeWithTag("chat-typed-answer-input").assertIsDisplayed()
