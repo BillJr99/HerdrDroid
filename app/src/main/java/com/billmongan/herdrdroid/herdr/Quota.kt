@@ -39,17 +39,20 @@ data class QuotaReading(val at: Long, val items: List<QuotaItem>) {
      * "Current session" is this session's spend, not a plan limit, and a per-pane context gauge is
      * not the account's quota at all; both would make two panes of one account disagree.
      *
-     * The filter is English-label and known-shape only: a row whose label carries "session" or
+     * The filter is English-label and known-shape only: a row labelled exactly "Current session" or "This session", a label carrying
      * "context", or a token gauge ("9.8k/202k"), is dropped. Any other real window, whatever it is
      * called, is kept and the highest wins; a window worded in another language is therefore read
      * as-is rather than silently dropped.
      */
-    // Any label containing "session" is dropped on purpose (Bill, 2026-12-15); no real plan label in the fixtures contains it.
+    // Only the exact session-row labels are dropped (Bill, 2026-12-15): "Current session" (Claude's screen) and "This session".
+    // A broader match would also drop a real window that merely mentions the word; widen SESSION_LABELS only for a real screen.
     val plan: QuotaItem?
-        get() = items.filterNot { it.isContextGauge() || it.label.contains("session", true) }.maxByOrNull { it.usedPercent }
+        get() = items.filterNot { it.isContextGauge() || it.label.trim().lowercase() in SESSION_LABELS }.maxByOrNull { it.usedPercent }
 }
 
 /** A context-window figure or token gauge: never a usage limit, so it neither shows nor holds a pane. */
+private val SESSION_LABELS = setOf("current session", "this session")
+
 private fun QuotaItem.isContextGauge() = isContextGaugeLabel(label)
 
 /**

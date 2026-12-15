@@ -83,8 +83,8 @@ class QuotaPercent2218Test {
         assertNull(planPercent(QuotaReading(at = 0L, items = emptyList())))
     }
 
-    @Test fun theHoldBadgeStillUsesTheTightestWindow() {
-        // The 95% hold reacts to any window, including a session, while the list shows the plan.
+    @Test fun tightestStillIncludesASessionRow() {
+        // tightest keeps every window, session included; the list percent and the Held badge use plan only.
         val r = reading("Current session" to 96.0, "Current week (all models)" to 70.0)
         assertEquals(96.0, r.tightest!!.usedPercent, 0.01)
         assertEquals(70, planPercent(r))
