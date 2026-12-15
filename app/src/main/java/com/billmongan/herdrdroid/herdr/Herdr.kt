@@ -2123,6 +2123,12 @@ data class Prompt(
     internal val grokStep: Pair<Int, Int>? = null,
     /** 2.2.15: the longest typed answer (in columns) that fits its one-row field on this width; 0 when unknown. */
     internal val freeTextMax: Int = 0,
+    /**
+     * hd2218 L5: the app built this card itself, not a parser reading an agent's screen, so a
+     * "(Recommended)" marker in its option labels is trusted. A parsed agent prompt is never
+     * app-owned, so a new parser flag cannot silently earn the Recommended button.
+     */
+    val appOwned: Boolean = false,
 ) {
     internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || claudeExitControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
     internal val historyReviewOnly: Boolean get() = (topOffScreen || rebuiltTallDialog) && terminalReview

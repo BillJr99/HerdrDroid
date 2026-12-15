@@ -187,7 +187,7 @@ class NotifAnswers2217Test {
     }
 
     private fun prompt(question: String, vararg choices: Choice, parts: QuestionParts? = null, selected: String? = null) =
-        Prompt(question = question, choices = choices.toList(), parts = parts, selected = selected)
+        Prompt(question = question, choices = choices.toList(), parts = parts, selected = selected, appOwned = true)
 
     @Test fun approvalGetsAllowDenyAndRecommendedButtons() {
         // Six options: the first three shown are fills, so the guaranteed slots

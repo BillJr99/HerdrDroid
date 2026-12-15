@@ -23,7 +23,7 @@ class ApprovalsInbox2217Test {
         QuestionSource(serverId, label, current, pane(id), candidate = false, connection = Any())
 
     private fun prompt(question: String, vararg labels: String, selected: String? = null) =
-        Prompt(question, labels.mapIndexed { i, l -> Choice(l, "${i + 1}", false) }, selected = selected)
+        Prompt(question, labels.mapIndexed { i, l -> Choice(l, "${i + 1}", false) }, selected = selected, appOwned = true)
 
     @Test fun inboxEntriesOldestFirstAcrossServers() {
         val late = source("open", "Open", current = true, id = "b")

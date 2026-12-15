@@ -13,7 +13,7 @@ import org.junit.Test
  */
 class RecommendedPick2218Test {
     private fun prompt(selected: String?, vararg labels: String) =
-        Prompt("Continue?", labels.mapIndexed { i, l -> Choice(l, "${i + 1}", false) }, selected = selected)
+        Prompt("Continue?", labels.mapIndexed { i, l -> Choice(l, "${i + 1}", false) }, selected = selected, appOwned = true)
 
     /** An app-owned card: the marker on the highlighted row earns the button. */
     @Test fun markerOnTheHighlightedRowPicksIt() {
@@ -62,6 +62,26 @@ class RecommendedPick2218Test {
             "Continue?",
             listOf(Choice("Yes, proceed (Recommended)", "1", false), Choice("No", "2", false)),
             numberKeys = true, hermesClarify = true,
+        )
+        assertNull(recommendedChoice(p))
+    }
+
+    /** An OpenCode permission dialog is model-authored, so the marker earns nothing. */
+    @Test fun openCodePermissionPromptPicksNothing() {
+        val p = Prompt(
+            "Allow this command?",
+            listOf(Choice("Allow once (Recommended)", "1", false), Choice("Reject", "2", false)),
+            horizontal = true, approvalIdentity = "cmd", openCodePermission = true,
+        )
+        assertNull(recommendedChoice(p))
+    }
+
+    /** A guarded approval prompt is model-authored, so the marker earns nothing. */
+    @Test fun guardedApprovalPromptPicksNothing() {
+        val p = Prompt(
+            "Approve?",
+            listOf(Choice("Approve (Recommended)", "1", false), Choice("Deny", "2", false)),
+            agyApproval = true,
         )
         assertNull(recommendedChoice(p))
     }

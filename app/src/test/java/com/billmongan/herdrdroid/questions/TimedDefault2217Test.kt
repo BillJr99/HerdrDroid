@@ -23,7 +23,7 @@ class TimedDefault2217Test {
         )
 
     private fun prompt(question: String, vararg labels: String, approvalIdentity: String? = null, selected: String? = null) =
-        Prompt(question, labels.mapIndexed { i, l -> Choice(l, "${i + 1}", false) }, approvalIdentity = approvalIdentity, selected = selected)
+        Prompt(question, labels.mapIndexed { i, l -> Choice(l, "${i + 1}", false) }, approvalIdentity = approvalIdentity, selected = selected, appOwned = true)
 
     private val reversiblePrompt = { prompt("Continue (reversible)?", "Yes, proceed (Recommended)", "No", selected = "1") }
 
