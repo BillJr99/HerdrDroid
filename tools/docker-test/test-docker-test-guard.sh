@@ -68,6 +68,36 @@ if [ -f "$CALLED" ]; then
   exit 1
 fi
 
+# Case 1c: a marker with no trailing newline must not glue the guard line onto its last line.
+# Case 1 writes its fixture with a trailing newline, so only this case catches a regression back
+# to a plain `cat` of the marker file.
+HOME_NONL="$ROOT/home-nonl"
+mkdir -p "$HOME_NONL"
+printf '%s' "$MARKER_TEXT" > "$HOME_NONL/.herdrdroid-no-local-docker-test"
+rc=0
+env HOME="$HOME_NONL" PATH="$ROOT/bin:$PATH" GUARD_FAKE_DOCKER_CALLED="$CALLED" \
+  bash "$HERE/docker-test.sh" compile >"$ROOT/nonl.out" 2>"$ROOT/nonl.err" || rc=$?
+if [ "$rc" != 3 ]; then
+  echo "FAIL [marker-no-newline]: expected exit 3, got $rc" >&2
+  cat "$ROOT/nonl.out" "$ROOT/nonl.err" >&2
+  exit 1
+fi
+# The marker text and the guard line must each be a whole line of their own.
+if ! grep -Fxq "$MARKER_TEXT" "$ROOT/nonl.err"; then
+  echo "FAIL [marker-no-newline]: the marker's last line was glued to the guard line" >&2
+  cat "$ROOT/nonl.err" >&2
+  exit 1
+fi
+if [ "$(tail -n 1 "$ROOT/nonl.err")" != "docker-test.sh was not run (local runs are turned off on this computer)" ]; then
+  echo "FAIL [marker-no-newline]: the guard line is not on its own last line" >&2
+  cat "$ROOT/nonl.err" >&2
+  exit 1
+fi
+if [ -f "$CALLED" ]; then
+  echo "FAIL [marker-no-newline]: docker was called" >&2
+  exit 1
+fi
+
 # Case 2: no marker and a valid mode. The script must get PAST the guard and fail later (it cannot
 # find a repository around a script that lives in a temp copy), proving the guard did not fire.
 HOME_WITHOUT="$ROOT/home-without"
@@ -89,9 +119,13 @@ if [ ! -f "$CALLED" ]; then
 fi
 
 # Case 3: a marked host must show the marker even for a mode the script rejects, so a user with
-# the opt-out set cannot mistake the usage line for "local runs are allowed".
+# the opt-out set cannot mistake the usage line for "local runs are allowed". It builds its own
+# marked home, so it does not depend on a variable another case happened to leave set.
+HOME_BADMODE="$ROOT/home-badmode"
+mkdir -p "$HOME_BADMODE"
+printf '%s\n' "$MARKER_TEXT" > "$HOME_BADMODE/.herdrdroid-no-local-docker-test"
 rc=0
-env HOME="$HOME_WITH" PATH="$ROOT/bin:$PATH" GUARD_FAKE_DOCKER_CALLED="$CALLED" \
+env HOME="$HOME_BADMODE" PATH="$ROOT/bin:$PATH" GUARD_FAKE_DOCKER_CALLED="$CALLED" \
   bash "$HERE/docker-test.sh" bogus >"$ROOT/badmode.out" 2>"$ROOT/badmode.err" || rc=$?
 if ! grep -Fq "docker-test.sh was not run" "$ROOT/badmode.err"; then
   echo "FAIL [marker+bad-mode]: the marker was not shown before the usage check" >&2
