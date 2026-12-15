@@ -80,6 +80,8 @@ class DrawerTmpClose2217UiTest {
                 // shq() quotes every word, so the combined command carries "'pane' 'list'" and
                 // "'tab' 'list'"; a bare 'tab' substring would also match 'tab_id' elsewhere.
                 "@@herdrdroid-tabs@@" in command && "'pane' 'list'" in command -> {
+                    // Simulate a slow pinned revalidation after the confirmation dialog closes.
+                    kotlinx.coroutines.delay(500)
                     val tabs = if (tabId.isBlank()) "[]" else """[{"tab_id":"$tabId","label":"$tabLabel"}]"""
                     ExecResult(0, """{"result":{"panes":[$paneJson]}}
                     |@@herdrdroid-tabs@@ 0
