@@ -1,0 +1,91 @@
+package com.billmongan.herdrdroid
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.LostEnter
+import com.billmongan.herdrdroid.herdr.Status
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * 2.2.18 (card hd2218-hermes-leftover-draft, Bill 2026-12-15: "Hermes left a draft in pane after
+ * sending a message"): after a confirmed send the composer must end empty. The fixture is the
+ * observed end state: send-text then Enter while Hermes was still finishing a turn, and the full
+ * sent text still sitting in the composer once Hermes looks idle.
+ */
+@RunWith(AndroidJUnit4::class)
+class HermesLeftoverDraft2218Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+
+    private val sentText = "Please check the board status and then continue the card"
+
+    private fun leftover() = javaClass.getResource("/screens/hermes/leftover-draft-2218/screen.txt")!!
+        .readText().lines().filterNot { it.startsWith("#") }.joinToString("\n")
+
+    private fun emptyBox() = leftover().lines().joinToString("\n") {
+        if (it.trimStart().startsWith("❯ ")) "❯ Type / to browse commands, or Ctrl+P for the palette" else it
+    }
+
+    private fun leftoverWith(text: String) = leftover().lines().joinToString("\n") {
+        if (it.trimStart().startsWith("❯ ")) "❯ $text" else it
+    }
+
+    @Test fun leftoverScreenReadsAsTheSentTextWhenHermesLooksIdle() {
+        assertEquals(
+            LostEnter.Verdict.SUBMIT,
+            LostEnter.verdict(sentText, leftover(), "hermes", Status.IDLE),
+        )
+    }
+
+    @Test fun busyHermesLeftoverWaits() {
+        assertEquals(
+            LostEnter.Verdict.WAIT,
+            LostEnter.verdict(sentText, leftover(), "hermes", Status.WORKING),
+        )
+    }
+
+    private fun hermesFixture(initial: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture("hermes", initial)
+        try {
+            f.test()
+        } finally {
+            f.vm.clearForTest()
+        }
+    }
+
+    @Test fun hermesLeftoverAfterConfirmedSendIsCleared() = hermesFixture(emptyBox()) {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        // Confirmed send; Hermes kept the whole text in the composer and now looks idle.
+        afterSend = leftoverWith(sentText)
+        var box = sentText
+        afterKeys = { keys ->
+            if (keys == "enter") leftoverWith(box)
+            else if ("backspace" in keys) {
+                box = box.dropLast(keys.split(' ').count { it == "backspace" })
+                if (box.isBlank()) emptyBox() else leftoverWith(box)
+            } else null
+        }
+        vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
+        drainWithTime { sent.any { it.contains("backspace") } && !vm.lostEnterWatching("p1") }
+        assertEquals("one recovery Enter, then a clear", 1, sent.count { it == "enter" })
+        assertTrue(vm.recoveryNoteFor("p1")?.contains("cleared") == true)
+        assertEquals(null, vm.sendNoticeFor("p1"))
+    }
+
+    @Test fun hermesBusyLeftoverIsReportedNotCleared() = hermesFixture(emptyBox()) {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        // Hermes stays busy the whole watch: nothing is pressed or cleared, Bill is told why.
+        afterSend = leftoverWith(sentText)
+        afterPrompt = { status(Status.WORKING) }
+        vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
+        drainWithTime { sent.isNotEmpty() && !vm.lostEnterWatching("p1") }
+        assertTrue("no keys into a working agent", sent.none { it == "enter" || it.contains("backspace") })
+        assertTrue(vm.sendNoticeFor("p1")?.contains("still not settled") == true)
+    }
+}
