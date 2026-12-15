@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.notify.alertIdentity
+import com.billmongan.herdrdroid.notify.alertOptionsSig
 import com.billmongan.herdrdroid.board.BoardEndpoint
 import com.billmongan.herdrdroid.board.BoardFailure
 import com.billmongan.herdrdroid.board.BoardProbeRetry
@@ -2404,7 +2406,7 @@ class AppViewModel internal constructor(
         refreshWaitingSummaryAndTile()
     }
 
-    /** 2.2.17: keep the quick-settings tile and the read-only waiting summary notification current across feed and lock transitions. */
+    /** Keep the quick-settings tile and the waiting summary notification current across feed and lock transitions. */
     internal fun refreshWaitingSummaryAndTile() {
         val app = getApplication<Application>()
         val agg = questionsFeed.aggregator
@@ -2416,6 +2418,7 @@ class AppViewModel internal constructor(
                 android.content.ComponentName(app, com.billmongan.herdrdroid.notify.WaitingTile::class.java),
             )
         }
+        summaryOrigins.entries.removeAll { !it.value.liveSummary() }
         com.billmongan.herdrdroid.notify.Notify.postWaiting(
             app, agg,
             locked = locked || com.billmongan.herdrdroid.store.Vaults.locked(),
@@ -2426,27 +2429,33 @@ class AppViewModel internal constructor(
     /** Exact verified origin token for [e] in the waiting summary, bound to [e]'s own connection,
      * occupant and target. Kept separate from [alertOrigins] so watch-off polls do not drop a live
      * summary binding (release audit L1/L3 history). */
-    internal fun waitingSummaryOrigin(e: com.billmongan.herdrdroid.questions.QuestionEntry): String? {
-        if (locked) return null
+    private fun waitingSummaryOrigin(e: QuestionEntry): String? {
         val target = e.target as? CardTarget ?: return null
         val conn = e.source.connection ?: return null
-        if (target.connection !== conn || target.server != e.source.serverId || target.pane.id != e.source.pane.id ||
-            !target.pane.sameCardOccupant(e.source.pane) || !hasStableOccupant(e.source.pane) ||
-            target.client.backend != Backend.TUI || !alertSourceCurrent(target.client, e.source.serverId, conn)
+        val pane = e.source.pane
+        if (target.connection !== conn || target.server != e.source.serverId || target.pane.id != pane.id ||
+            !target.pane.sameCardOccupant(pane) || !hasStableOccupant(pane) || pane.isProbe ||
+            target.client.backend != Backend.TUI || !alertSourceCurrent(target.client, target.server, conn)
         ) return null
-        val key = e.source.serverId to e.source.pane.id
-        val existing = summaryOrigins[key]
-        if (existing != null &&
-            existing.client === target.client &&
-            existing.connection === conn &&
-            existing.pane.sameCardOccupant(e.source.pane) &&
-            alertSourceCurrent(existing.client, e.source.serverId, existing.connection)
-        ) return existing.token
-        summaryOrigins.remove(key)
-        while (summaryOrigins.size >= 256) summaryOrigins.remove(summaryOrigins.keys.first())
-        val origin = AlertOrigin(java.util.UUID.randomUUID().toString(), e.source.pane, target.client, conn)
-        summaryOrigins[key] = origin
-        return origin.token
+        val key = target.server to pane.id
+        val origin = summaryOrigins.getOrPut(key) {
+            AlertOrigin("summary:" + java.util.UUID.randomUUID(), pane, target.client, conn, e)
+        }
+        return origin.token.takeIf { !origin.used && origin.liveSummary() }
+    }
+
+    private fun AlertOrigin.liveSummary(): Boolean {
+        val posted = summary ?: return false
+        val live = questionsFeed.aggregator.entry(posted.key) ?: return false
+        val target = live.target as? CardTarget ?: return false
+        return !locked && !com.billmongan.herdrdroid.store.Vaults.locked() &&
+            live.state == com.billmongan.herdrdroid.questions.EntryState.READY &&
+            live.generation == posted.generation && live.prompt == posted.prompt &&
+            live.source.serverId == posted.source.serverId && live.source.pane.id == pane.id &&
+            pane.sameCardOccupant(live.source.pane) && live.source.connection === connection &&
+            target.client === client && target.connection === connection && target.server == live.source.serverId &&
+            target.pane.id == pane.id && target.pane.sameCardOccupant(pane) &&
+            alertSourceCurrent(client, target.server, connection)
     }
 
     internal var modelReadSequence = 0L
@@ -10120,7 +10129,9 @@ class AppViewModel internal constructor(
         if (!locked) startBackgroundChecks()
     }
 
-    internal class AlertOrigin(val token: String, val pane: Pane, val client: Herdr, val connection: Any) {
+    internal class AlertOrigin(val token: String, val pane: Pane, val client: Herdr, val connection: Any,
+                              val summary: QuestionEntry? = null) {
+        var used = false
         var answeredAt: Long? = null
     }
     private val alertOrigins = LinkedHashMap<Pair<String, String>, AlertOrigin>()
@@ -10143,7 +10154,7 @@ class AppViewModel internal constructor(
     private fun originAccepted(a: NotifyAction, current: AlertOrigin): Boolean = current.token == a.origin
 
     private fun AlertOrigin.currentFor(a: NotifyAction): Boolean =
-        (alertOrigins[a.serverId to a.paneId] === this || summaryOrigins[a.serverId to a.paneId] === this) &&
+        (alertOrigins[a.serverId to a.paneId] === this || (summaryOrigins[a.serverId to a.paneId] === this && liveSummary())) &&
             alertSourceCurrent(client, a.serverId, connection)
 
     private data class AlertViewport(val pane: Pane, val raw: String, val occupant: String) {
@@ -10237,22 +10248,31 @@ class AppViewModel internal constructor(
     }
 
     /** A notification button: answer only if the same question is still on screen. */
-    private suspend fun answerFromNotification(a: NotifyAction) {
+    private suspend fun answerFromNotification(tap: NotifyAction) {
         val app = getApplication<Application>()
-        if (probePane(a.serverId, a.paneId)) {
-            Notify.clear(app, a.serverId, a.paneId)
+        val key = tap.serverId to tap.paneId
+        val summary = tap.origin.startsWith("summary:")
+        if (!summary && probePane(tap.serverId, tap.paneId)) {
+            Notify.clear(app, tap.serverId, tap.paneId)
             return
         }
-        val key = a.serverId to a.paneId
-        val candidates = listOfNotNull(alertOrigins[key], summaryOrigins[key]).filter { it.currentFor(a) }
-        val origin = candidates.firstOrNull { originAccepted(a, it) }
-        if (origin == null) {
-            if (candidates.isNotEmpty()) return
-            if (Notify.isShowing(app, a.serverId, a.paneId))
-                Notify.sending(app, a.serverId, a.paneId, "Open HerdrDroid to answer",
-                    "This alert's connection or pane session could not be verified.")
+        val origin = if (summary) summaryOrigins[key] else alertOrigins[key]
+        if (origin == null || !originAccepted(tap, origin) || !origin.currentFor(tap) ||
+            origin.used || (summary && probePane(tap.serverId, tap.paneId))) {
+            if (summary || (origin?.currentFor(tap) != true && Notify.isShowing(app, tap.serverId, tap.paneId)))
+                Notify.sending(app, tap.serverId, tap.paneId, "Open HerdrDroid to answer",
+                    "The question is no longer available or its connection changed.")
             return
         }
+        // Consume before any suspension. A delayed duplicate cannot outlive the normal alert cooldown.
+        val a = if (summary) {
+            origin.used = true
+            val prompt = origin.summary?.prompt ?: return
+            val choice = Notify.summaryChoice(prompt) ?: return
+            NotifyAction(tap.serverId, tap.paneId, choice.keys, choice.pressEnter, prompt.question,
+                label = choice.label, agent = origin.pane.agent, options = alertOptionsSig(prompt.choices),
+                identity = alertIdentity(prompt), origin = origin.token)
+        } else tap
         // One answer per question (1.4.2, from review): taps are handled one after another, so a second
         // tap for a question already answered from its alert is dropped for 15 seconds, before the
         // pane may have redrawn.
@@ -10270,7 +10290,7 @@ class AppViewModel internal constructor(
             return
         }
         try {
-            Notify.sending(app, a.serverId, a.paneId, "Sending your answer", a.label.ifEmpty { if (a.isReply) "Reply" else "Esc" })
+            Notify.sending(app, a.serverId, a.paneId, "Sending your answer", if (summary) "" else a.label.ifEmpty { if (a.isReply) "Reply" else "Esc" })
             answerFromNotificationNow(a, origin, app) { origin.answeredAt = System.currentTimeMillis() }
         } finally {
             answeringCards = answeringCards - flight
@@ -10281,7 +10301,7 @@ class AppViewModel internal constructor(
     private suspend fun answerFromNotificationNow(a: NotifyAction, origin: AlertOrigin, app: Application, answered: () -> Unit) {
         fun stillLatest() = alertOrigins[a.serverId to a.paneId] === origin || summaryOrigins[a.serverId to a.paneId] === origin
         fun refuse(reason: String) {
-            if (stillLatest()) Notify.sending(app, a.serverId, a.paneId, "Open HerdrDroid to answer", reason)
+            if (origin.summary != null || stillLatest()) Notify.sending(app, a.serverId, a.paneId, "Open HerdrDroid to answer", reason)
         }
         try {
             val initial = readAlertViewport(a, origin) ?: run {
@@ -10360,7 +10380,9 @@ class AppViewModel internal constructor(
                 input = CardInput.Text(text, enter = true)
             } else {
                 val choice = now.choices.firstOrNull { it.keys == a.keys }
-                if (a.identity != com.billmongan.herdrdroid.notify.alertIdentity(now) ||
+                if (origin.summary != null && (choice == null || Notify.summaryChoice(now) != choice ||
+                        now.question != a.question || choice.label != a.label || choice.pressEnter != a.pressEnter) ||
+                    a.identity != com.billmongan.herdrdroid.notify.alertIdentity(now) ||
                     a.options != com.billmongan.herdrdroid.notify.alertOptionsSig(now.choices) ||
                     !notificationAnswerStillFits(now, a) ||
                     choice?.let { com.billmongan.herdrdroid.herdr.approvesFromNowOn(it) ||
@@ -10396,6 +10418,11 @@ class AppViewModel internal constructor(
             if (!stillLatest()) return
             rememberCardAnswer(a.serverId, a.paneId, now)
             answered()
+            if (origin.summary != null) {
+                Notify.sending(app, a.serverId, a.paneId, "Answered", "")
+                refreshWaitingSummaryAndTile()
+                return
+            }
             Notify.sending(app, a.serverId, a.paneId, "Answered", label.take(40))
             watchAnsweredAlert(app, a, origin, now)
             runCatching { noteAnswer(a.paneId, now, label, a.serverId) }

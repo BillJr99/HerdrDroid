@@ -671,6 +671,17 @@ object Notify {
         runCatching { NotificationManagerCompat.from(ctx).cancel("hermes-prompt:$openKey", 0) }
     }
 
+    private val summaryRequest = java.util.concurrent.atomic.AtomicInteger()
+
+    internal fun summaryChoice(prompt: com.billmongan.herdrdroid.herdr.Prompt): Choice? {
+        if (prompt.terminalReview || prompt.historyReviewOnly || prompt.clipped || prompt.guardedShortcutApproval ||
+            prompt.openCodeForm || riskOf(prompt) != com.billmongan.herdrdroid.questions.Risk.LOW) return null
+        return approvalChoices(prompt).allow?.takeUnless {
+            com.billmongan.herdrdroid.herdr.approvesFromNowOn(it) ||
+                com.billmongan.herdrdroid.herdr.blockedChoiceReason(it) != null
+        }
+    }
+
     /** 2.2.18: the waiting summary notification with a lock-screen Approve action for a LOW-risk,
      * non-approve-from-now-on entry whose exact origin token is supplied by [originFor]. */
     internal fun waitingSummary(
@@ -695,36 +706,30 @@ object Notify {
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val privateText = if (locked) LOCKED_TEXT else entries.joinToString("\n") { e ->
+        val privateText = if (locked) LOCKED_TEXT else entries.mapIndexed { index, e ->
             val pane = e.source.pane
             // Release audit M1 (2.2.17): masked before it is cut, like every other command view.
             val cmd = redactCommandText(e.prompt?.parts?.command?.trim() ?: e.prompt?.question ?: "").take(80)
-            "${pane.agentName ?: "agent"} · ${e.source.serverLabel}: $cmd"
-        }
+            val number = if (entries.size == 1) "" else "#${index + 1} "
+            "$number${pane.agentName ?: "agent"} · ${e.source.serverLabel}: $cmd"
+        }.joinToString("\n")
         // 2.2.18: a lock-screen Approve only for a LOW-risk, non-approve-from-now-on entry with an exact
         // verified origin token. HIGH items, standing approvals and unbound entries open the card instead.
-        val actions = if (locked) emptyList() else entries.take(MAX_ALERT_BUTTONS).mapNotNull { e ->
-            val prompt = e.prompt ?: return@mapNotNull null
-            val allow = approvalChoices(prompt).allow ?: return@mapNotNull null
-            if (riskOf(prompt) != com.billmongan.herdrdroid.questions.Risk.LOW) return@mapNotNull null
-            if (com.billmongan.herdrdroid.herdr.approvesFromNowOn(allow)) return@mapNotNull null
-            val origin = originFor(e)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val actions = if (locked || Build.VERSION.SDK_INT < 31) emptyList() else entries.take(MAX_ALERT_BUTTONS).mapIndexedNotNull { index, e ->
+            if (e.prompt?.let(::summaryChoice) == null) return@mapIndexedNotNull null
+            val origin = originFor(e)?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
             val pane = e.source.pane
-            val agent = pane.agentName ?: "agent"
+            // Keep the answer and question in memory. The receiver only gets an opaque lookup token.
             val i = Intent(ctx, ActionReceiver::class.java)
-                .forButton(e.source.serverId, pane.id, 10, alertIdentity(prompt), origin)
+                .forButton(e.source.serverId, pane.id, 10, "summary", origin)
                 .putExtra(EXTRA_SERVER, e.source.serverId).putExtra(EXTRA_PANE, pane.id)
-                .putExtra("keys", allow.keys).putExtra("enter", allow.pressEnter)
-                .putExtra("question", prompt.question).putExtra("label", allow.label)
-                .putExtra("agent", pane.agent)
-                .putExtra("options", alertOptionsSig(prompt.choices))
-                .putExtra("identity", alertIdentity(prompt))
                 .putExtra("origin", origin)
             val pi = PendingIntent.getBroadcast(
-                ctx, code(e.source.serverId, pane.id, 10), i,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ctx, summaryRequest.incrementAndGet(), i,
+                PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE,
             )
-            NotificationCompat.Action.Builder(0, "Approve $agent", pi)
+            val title = if (entries.size == 1) "Approve" else "Approve #${index + 1}"
+            NotificationCompat.Action.Builder(0, title, pi)
                 .setAuthenticationRequired(true)
                 .build()
         }

@@ -78,14 +78,14 @@ class TileLockscreen2217Test {
         assertFalse("public text must not name the pane", text.contains("agent"))
     }
 
-    @Test fun theSummaryHasZeroActionsForAnyRiskUnlockedOrLocked() {
+    @Test fun unboundAndLockedSummariesHaveNoActions() {
         add("p1", "List files?", "Yes, proceed", "No")
         add("p2", "Delete the tree?", "Yes, proceed", "No")
         add("p3", "List files?", "Yes, allow all edits during this session", "No")
         val unlocked = Notify.waitingSummary(app, agg, locked = false)!!
         assertEquals("read-only summary has no phone actions when unlocked", 0, unlocked.actions.orEmpty().size)
         assertEquals("read-only summary has no wearable actions when unlocked", 0, NotificationCompat.WearableExtender(unlocked).actions.size)
-        val locked = Notify.waitingSummary(app, agg, locked = true)!!
+        val locked = Notify.waitingSummary(app, agg, locked = true, originFor = { "bound" })!!
         assertEquals("read-only summary has no phone actions when locked", 0, locked.actions.orEmpty().size)
         assertEquals("read-only summary has no wearable actions when locked", 0, NotificationCompat.WearableExtender(locked).actions.size)
     }
@@ -141,6 +141,7 @@ class TileLockscreen2217Test {
         add("p2", "Delete the tree?", "Yes, proceed", "No")
         val n = Notify.waitingSummary(app, agg, locked = false, originFor = { if (it.key == "srv|p1") "tok-1" else null })!!
         assertEquals(1, n.actions.orEmpty().size)
+        assertTrue(n.publicVersion.actions.isNullOrEmpty())
         val action = n.actions.single()
         assertTrue("the lock-screen approve requires authentication", action.isAuthenticationRequired)
         assertEquals("tok-1", Shadows.shadowOf(action.actionIntent).savedIntent.getStringExtra("origin"))
@@ -181,7 +182,7 @@ class TileLockscreen2217Test {
     @Test fun theWearableExtenderHoldsTheSameApproveAction() {
         add("p1", "List files?", "Yes, proceed", "No")
         val n = Notify.waitingSummary(app, agg, locked = false, originFor = { "tok-1" })!!
-        assertEquals(n.actions.orEmpty().size, NotificationCompat.WearableExtender(n).actions.size)
+        assertEquals(n.actions.single().actionIntent, NotificationCompat.WearableExtender(n).actions.single().actionIntent)
     }
 
     @Test fun zeroCountCancelsThePostedSummary() {
