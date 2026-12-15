@@ -85,12 +85,12 @@ class TerminalQuestionBox2218Test {
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun field(name: String): java.lang.reflect.Field =
+    private fun field(v: AppViewModel, name: String): java.lang.reflect.Field =
         AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
 
     @Suppress("UNCHECKED_CAST")
     private fun state(v: AppViewModel, name: String, value: Any?) {
-        (field("$name\$delegate").get(v) as MutableState<Any?>).value = value
+        (field(v, "$name\$delegate").get(v) as MutableState<Any?>).value = value
     }
 
     private val multiSelect = """
@@ -135,7 +135,7 @@ class TerminalQuestionBox2218Test {
         idle.agent = agent
         val v = rule.runOnUiThread {
             AppViewModel(app).also { v ->
-                field("herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, idle))
+                field(v, "herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, idle))
                 state(v, "current", server)
                 state(v, "link", Link.CONNECTED)
                 v.holdReconnectForTest()
