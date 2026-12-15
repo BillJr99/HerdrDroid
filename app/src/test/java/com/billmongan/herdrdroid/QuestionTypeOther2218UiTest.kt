@@ -1,9 +1,10 @@
 package com.billmongan.herdrdroid
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -62,7 +63,7 @@ class QuestionTypeOther2218UiTest {
             mount(f)
             f.afterSend = onOther
             rule.onNodeWithTag("chat-typed-answer-input").assertDoesNotExist()
-            rule.onNodeWithText("Type something else", substring = true).performScrollTo().performClick()
+            rule.onNode(hasText("Type something else", substring = true) and hasClickAction()).performScrollTo().performClick()
             rule.onNodeWithTag("chat-typed-answer-input").assertIsDisplayed()
             rule.onNodeWithTag("chat-typed-answer-input").performTextInput("Custom tab two")
             rule.runOnIdle { f.reconnected() }
@@ -89,7 +90,7 @@ class QuestionTypeOther2218UiTest {
             f.afterKeys = { k -> if (k == "enter") nextTab else onOther }
             f.afterText = typed
             rule.onNodeWithTag("chat-typed-answer-input").assertDoesNotExist()
-            rule.onNodeWithText("Type something else", substring = true).performScrollTo().performClick()
+            rule.onNode(hasText("Type something else", substring = true) and hasClickAction()).performScrollTo().performClick()
             rule.onNodeWithTag("chat-typed-answer-input").assertIsDisplayed()
             rule.onNodeWithTag("chat-typed-answer-input").performTextInput("Purple")
             rule.runOnIdle { f.reconnected() }
@@ -113,7 +114,7 @@ class QuestionTypeOther2218UiTest {
             f.afterSend = onOther
             f.afterText = afterText
             rule.onNodeWithTag("chat-typed-answer-input").assertDoesNotExist()
-            rule.onNodeWithText("Other: type your own", substring = true).performScrollTo().performClick()
+            rule.onNode(hasText("Other: type your own", substring = true) and hasClickAction()).performScrollTo().performClick()
             rule.onNodeWithTag("chat-typed-answer-input").assertIsDisplayed()
             rule.onNodeWithTag("chat-typed-answer-input").performTextInput("tiger")
             rule.runOnIdle { f.reconnected() }
