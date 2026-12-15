@@ -50,7 +50,10 @@ internal object HermesTelegramPrompt {
      */
     private fun isBotHeader(row: String): Boolean = row.trimEnd() in BOT_HEADERS
 
-    /** Live read-only notes printed by hermes_telegram.py immediately under a still-pending prompt. */
+    /**
+     * Live read-only notes printed by hermes_telegram.py immediately under a still-pending prompt. This is the
+     * plugin's current wording; a note it does not list ends the card (fail closed, no false question).
+     */
     private fun isLivePromptNote(note: String): Boolean {
         val s = squash(note).lowercase()
         return "onlybeansweredintelegram" in s ||
@@ -182,6 +185,7 @@ internal object HermesTelegramPrompt {
      * when none is, or when a blank row ends the note first.
      */
     private fun joinRefusal(rows: List<String>, number: String, width: Int): Pair<String, Int>? {
+        // Four rows is the no-generation refusal on a 40-column pane; a longer wrap ends the card.
         for (used in 1..minOf(4, rows.size)) {
             val parts = rows.take(used)
             if (parts.drop(1).any { it.isBlank() }) return null

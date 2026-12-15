@@ -25,14 +25,22 @@ class HermesTelegramFalseQuestion2218Test {
     private val pane = Pane("p1", "w1:t1", "w1", null, Status.UNKNOWN, "Hermes Telegram", "/fixture")
 
     /**
-     * Cheap review of 7ccbfcfdc82c: a bot header that is neither "user>" nor "hermes>" must be
-     * treated as a moved-on tail, not as the empty input row.
+     * Cheap review of 7ccbfcfdc82c, round 4: the moved-on headers are exactly the plugin's own "user>" and
+     * "hermes>" (a trailing blank allowed). A "word>" shape rule was tried and dropped live cards, because the
+     * pane's own input row is a session title and ">", so any other "name>" row stays the empty input row.
      */
-    @Test fun anotherBotHeaderIsAMovedOnTail() {
-        assertNull(
-            "a non-user/hermes bot header must end the card",
-            HermesTelegramPrompt.detect(baseScreen() + "\nagent>\n"),
-        )
+    @Test fun onlyThePluginTurnHeadersAreMovedOnTails() {
+        assertNull(HermesTelegramPrompt.detect(baseScreen() + "\nhermes> \n"))
+        assertNotNull(HermesTelegramPrompt.detect(baseScreen() + "\nabout>\n"))
+    }
+
+    /**
+     * Cheap review of 7ccbfcfdc82c, round 4: the live-note list is the plugin's current strings, so a note it
+     * does not know ends the card (fail closed) rather than being shown as live.
+     */
+    @Test fun anUnrecognisedNoteUnderTheBlockEndsTheCard() {
+        assertNull(HermesTelegramPrompt.detect(baseScreen() + "\n(some future plugin note)\n"))
+        assertNull(HermesTelegramPrompt.detect(baseScreen() + "\nsome future bare note\n"))
     }
 
     @Test fun liveQuestionBlockWithNothingAfterIsDetected() {
