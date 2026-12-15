@@ -22,10 +22,10 @@ class TimedDefault2217Test {
             state, since, prompt = prompt, target = target,
         )
 
-    private fun prompt(question: String, vararg labels: String, approvalIdentity: String? = null) =
-        Prompt(question, labels.mapIndexed { i, l -> Choice(l, "${i + 1}", false) }, approvalIdentity = approvalIdentity)
+    private fun prompt(question: String, vararg labels: String, approvalIdentity: String? = null, selected: String? = null) =
+        Prompt(question, labels.mapIndexed { i, l -> Choice(l, "${i + 1}", false) }, approvalIdentity = approvalIdentity, selected = selected)
 
-    private val reversiblePrompt = { prompt("Continue (reversible)?", "Yes, proceed (Recommended)", "No") }
+    private val reversiblePrompt = { prompt("Continue (reversible)?", "Yes, proceed (Recommended)", "No", selected = "1") }
 
     @Test fun offByDefaultPicksNothing() {
         val e = entry("p1", since = now - 30 * 60_000L, prompt = reversiblePrompt())

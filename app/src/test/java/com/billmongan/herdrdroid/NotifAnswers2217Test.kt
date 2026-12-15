@@ -158,6 +158,7 @@ class NotifAnswers2217Test {
             Choice("Red", "1", false),
             Choice("Green", "2", false),
             Choice("Blue (Recommended)", "3", false),
+            selected = "3",
         )
         val plan = alertPlan(p, agent = "claude")
         val titles = plan.buttons.map { it.title }
@@ -170,6 +171,7 @@ class NotifAnswers2217Test {
         val p = prompt("Which build target?",
             Choice("Deploy to the staging cluster now (Recommended)", "1", false),
             Choice("Run the local test suite first", "2", false),
+            selected = "1",
         )
         val plan = alertPlan(p, agent = "codex")
         val titles = plan.buttons.map { it.title }
@@ -184,8 +186,8 @@ class NotifAnswers2217Test {
         vm.clearForTest()
     }
 
-    private fun prompt(question: String, vararg choices: Choice, parts: QuestionParts? = null) =
-        Prompt(question = question, choices = choices.toList(), parts = parts)
+    private fun prompt(question: String, vararg choices: Choice, parts: QuestionParts? = null, selected: String? = null) =
+        Prompt(question = question, choices = choices.toList(), parts = parts, selected = selected)
 
     @Test fun approvalGetsAllowDenyAndRecommendedButtons() {
         // Six options: the first three shown are fills, so the guaranteed slots
@@ -197,6 +199,7 @@ class NotifAnswers2217Test {
             Choice("Allow once", "4", false),
             Choice("Deny", "5", false),
             Choice("Yes (Recommended)", "6", false),
+            selected = "6",
         )
         val plan = alertPlan(p, agent = "codex")
         val titles = plan.buttons.map { it.title }
@@ -214,6 +217,7 @@ class NotifAnswers2217Test {
             Choice("Purple", "3", false),
             Choice("Blue (Recommended)", "4", false),
             Choice("Yellow", "5", false),
+            selected = "4",
         )
         val plan = alertPlan(p, agent = "claude")
         assertTrue(plan.buttons.any { it.title.contains("Recommended") })
@@ -250,6 +254,7 @@ class NotifAnswers2217Test {
             Choice("Purple", "3", false),
             Choice("Blue (Recommended)", "4", false),
             Choice("Yellow", "5", false),
+            selected = "4",
         )
         val plan = alertPlan(p, agent = "claude")
         val rec = plan.buttons.firstOrNull { it.title.contains("Recommended") }
