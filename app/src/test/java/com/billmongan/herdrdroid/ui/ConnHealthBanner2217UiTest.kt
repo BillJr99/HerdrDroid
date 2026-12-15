@@ -43,12 +43,13 @@ class ConnHealthBanner2217UiTest {
         (field.get(v) as MutableState<Any?>).value = value
     }
 
-    private fun banner(link: Link, queued: Int) {
+    private fun banner(link: Link, queued: Int, reconnectError: String? = null) {
         val v = rule.runOnUiThread {
             AppViewModel(app).also {
                 it.holdReconnectForTest()
                 state(it, "link", link)
                 state(it, "queuedCount", queued)
+                state(it, "linkProblem", reconnectError)
             }
         }.also { vm = it }
         rule.setContent { ConnHealthBanner(v) }
@@ -60,9 +61,10 @@ class ConnHealthBanner2217UiTest {
         rule.onNodeWithText("Retry now").assertDoesNotExist()
     }
 
-    @Test fun failedReconnectShowsTheError() {
-        banner(Link.RECONNECTING, queued = 2)
-        rule.onNodeWithText("Reconnect failed", substring = true).assertIsDisplayed()
+    @Test fun failedReconnectShowsErrorQueuedCountAndRetryNow() {
+        banner(Link.RECONNECTING, queued = 2, reconnectError = "Connection refused")
+        rule.onNodeWithText("Reconnect failed: Connection refused · 2 sends queued").assertIsDisplayed()
+        rule.onNodeWithText("Retry now").assertIsDisplayed()
     }
 
     @Test fun connectedShowsNoReconnectingBanner() {
