@@ -1,0 +1,17 @@
+{
+  "agent": "hermes-telegram",
+  "kind": "question",
+  "status": "blocked",
+  "blocked": true,
+  "card": "card",
+  "options": ["main", "dev", "Skip"],
+  "question_contains": "Which branch?",
+  "notif": {"actions": ["main", "dev"], "lockscreen": "hidden-body"},
+  "actions": [
+    {"do": "ask-single", "ui": {"card": "card"}},
+    {"do": "answer", "option": "main", "keys": ["/answer @2 #1", "enter"]},
+    {"do": "answer", "option": "dev", "keys": ["/answer @2 #2", "enter"]},
+    {"do": "answer", "option": "Skip", "keys": ["/skip @2", "enter"]},
+    {"do": "status-blocked", "ui": {"status": "blocked"}}
+  ]
+}
