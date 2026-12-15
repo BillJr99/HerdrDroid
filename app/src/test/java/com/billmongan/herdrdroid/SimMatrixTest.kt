@@ -77,8 +77,9 @@ class SimMatrixTest {
             if (expect.has("known_bug")) continue
             val blocked = expect.optBoolean("blocked", false)
             val status = statusOf(expect)
-            for (i in 0 until expect.optJSONArray("actions").orEmpty().length()) {
-                failures += replay(row, blocked, status, expect.optJSONArray("actions").getJSONObject(i))
+            val actions = expect.optJSONArray("actions")
+            for (i in 0 until (actions?.length() ?: 0)) {
+                failures += replay(row, blocked, status, actions!!.getJSONObject(i))
             }
             for (check in CHECKS) failures += verify(row, blocked, status, expect, check)
         }
@@ -91,8 +92,8 @@ class SimMatrixTest {
             val lane = row.expect.optString("known_bug").takeIf { it.isNotEmpty() } ?: continue
             val blocked = row.expect.optBoolean("blocked", false)
             val status = statusOf(row.expect)
-            val actions = row.expect.optJSONArray("actions").orEmpty()
-            val got = (0 until actions.length()).map { replay(row, blocked, status, actions.getJSONObject(it)) }
+            val actions = row.expect.optJSONArray("actions")
+            val got = (0 until (actions?.length() ?: 0)).map { replay(row, blocked, status, actions!!.getJSONObject(it)) }
             if (got.all(List<String>::isEmpty)) {
                 failures += "${row.label}: marked known_bug \"$lane\" but every action now passes; remove the marker"
             }
@@ -255,7 +256,7 @@ class SimMatrixTest {
         val notif = expect.optJSONObject("notif") ?: return emptyList()
         val prompt = detectPrompt(forPhone(row.text), blocked, row.agent) ?: return listOf("${row.label} notif: no card to notify")
         val titles = alertPlan(prompt, row.agent).buttons.map { it.title }
-        val wantArray = notif.optJSONArray("actions").orEmpty()
+        val wantArray = notif.optJSONArray("actions") ?: return emptyList()
         val want = (0 until wantArray.length()).map { wantArray.optString(it) }
         return if (want.isEmpty() || titles.any { t -> want.any { a -> t.startsWith(a, true) } }) emptyList()
         else listOf("${row.label} notif: buttons $titles, expected one of $want")
