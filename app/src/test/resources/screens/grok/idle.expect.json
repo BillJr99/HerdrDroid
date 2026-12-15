@@ -3,5 +3,6 @@
   "kind": "idle",
   "blocked": false,
   "card": "none",
-  "draft_null": true
+  "draft_null": true,
+  "status": "idle"
 }

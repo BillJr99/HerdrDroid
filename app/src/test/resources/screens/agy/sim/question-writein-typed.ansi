@@ -1,0 +1,22 @@
+[0m[38;5;2m●[0m [0m[1m[38;5;3mExplored[0m 1 file [0m[38;5;7m(ctrl+o to expand)[0m
+
+[0m[1m[38;5;3m?[0m Which pet should the mascot be?
+
+[0m[1m[38;5;3mQuestion[0m
+[0m[38;5;8m──────────────────────────────────────────[0m
+
+[0m[1mQuestion 1/1: Which pet should the mascot[0m
+[0m[1mbe?[0m
+
+  1. Cat - Quiet and independent.
+  2. Dog - Loyal and loud.
+  3. Fish - Calm, needs a tank.
+[0m[38;5;12m> 4. Write-in...[0m
+
+[0m[38;5;7m  Your answer:[0m
+  a fluffy red panda with a very long
+  name
+
+
+  [0m[1m[38;5;12menter[0m[38;5;8m Submit · [0m[1m[38;5;12mesc[0m[38;5;8m Back[0m
+[0m[38;5;8mesc to cancel                 [0m[2mOrchestrator[0m

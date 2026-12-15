@@ -1,0 +1,47 @@
+ [Current]  Sessions   Issues   Pull requests   Gists
+
+╭─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                                                 │
+│  ╭─╮╭─╮                             │  Getting started                                                                          │
+│  ╰─╯╰─╯  Copilot v1.0.120 uses AI.  │  Use the tabs above to explore your sessions and pull requests                            │
+│  █ ▘▝ █  Check for mistakes.        │  /model - Switch models across providers, or use Copilot Fusion                           │
+│   ▔▔▔▔                              │                                                                                           │
+│                                                                                                                                 │
+├─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ Discover Copilot Fusion                                                                                                         │
+│ Get 30% off Copilot Fusion usage through December 31, 2026.                                                                     │
+│ Click here or enter /model fusion to switch                                                                                     │
+│ ctrl+x → m switch for this session                                                                                              │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ ❯ Use your ask_user tool to ask me which color I prefer: red, green or blue (multiple choice, allow freeform). Wait for my   05:45
+   answer.
+
+ ● Asked user Which color do you prefer?                                                                                        23s
+   └ Color: Blue
+
+ You prefer blue.
+
+ ❯ Ask me via ask_user which animal: cat, dog or fox, allow freeform. Wait.                                                   05:45
+
+ ● Asked user Which animal do you prefer?                                                                                       23s
+   └ Animal: tiger
+
+ You prefer tiger.
+
+
+
+
+
+
+
+
+
+
+
+
+ [home]                                                                                                       Session: 0.69 AIC used
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ← open sidebar · Interactive · Assisted Permissions · / commands · ? help · tab next tab                               GPT-5.6 Luna 
