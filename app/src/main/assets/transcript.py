@@ -1630,6 +1630,388 @@ def muse(cwd, cur):
     return {"cur": ncur, "reset": reset, "more": more, "items": items, "title": title}
 
 
+# ---- Junie CLI (junie) ------------------------------------------------------------------------
+# 2.2.17 (card hd2217-junie-chat): Junie 26.12.1's own session store. Only <home>/sessions/ is read
+# (index.jsonl and each session's transcript.md); the sign-in, token and credential files under the
+# home folder are never opened. JUNIE_HOME overrides the default ~/.junie.
+
+def junie_home():
+    return os.environ.get("JUNIE_HOME") or os.path.join(HOME, ".junie")
+
+
+def junie_first_user(path):
+    """The first ## User prompt in a Junie transcript.md (the history list's fallback title)."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return None
+    for i, line in enumerate(lines):
+        if re.match(r"^##\s+User\s*$", line):
+            for body in lines[i + 1:]:
+                if re.match(r"^#{1,4}\s+", body):
+                    break
+                t = body.strip()
+                if t:
+                    return first_line(t, 120)
+    return None
+
+
+def junie_title(sid, row):
+    """A session's title: session_metadata.json explicitTitle, else the index taskName, else the
+    first ## User prompt in its transcript."""
+    d = os.path.join(junie_home(), "sessions", sid)
+    try:
+        with open(os.path.join(d, "session_metadata.json"), encoding="utf-8") as fh:
+            t = json.load(fh).get("explicitTitle")
+        if isinstance(t, str) and t.strip():
+            return t.strip()
+    except Exception:
+        pass
+    t = row.get("taskName")
+    if isinstance(t, str) and t.strip():
+        return t.strip()
+    return junie_first_user(os.path.join(d, "transcript.md"))
+
+
+def _is_junie_argv(argv):
+    if not argv:
+        return False
+    head = [os.path.basename(a).lower() for a in argv[:2] if isinstance(a, str)]
+    return any(h == "junie" or h.startswith("junie-") for h in head)
+
+
+def junie_project_from_argv(argv, cwd):
+    """Extract Junie's --project folder from a process argv, resolved against [cwd]."""
+    if not _is_junie_argv(argv):
+        return None
+    val = None
+    for i in range(1, len(argv)):
+        arg = argv[i]
+        if not isinstance(arg, str):
+            continue
+        if arg == "--project" and i + 1 < len(argv) and isinstance(argv[i + 1], str):
+            val = argv[i + 1]
+        elif arg.startswith("--project="):
+            val = arg.split("=", 1)[1]
+    if not val or not val.strip():
+        return None
+    raw = os.path.expanduser(val.strip())
+    resolved = raw if os.path.isabs(raw) else os.path.join(cwd or "/", raw)
+    return os.path.normpath(resolved).rstrip("/") or "/"
+
+
+def _junie_project_cache_path():
+    return os.path.join(HOME, ".cache", "herdrdroid", "junie-projects.json")
+
+
+def _junie_project_cache_load():
+    try:
+        with open(_junie_project_cache_path(), encoding="utf-8") as fh:
+            raw = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for k, v in raw.items():
+        if isinstance(k, str) and isinstance(v, list):
+            dirs = [d.rstrip("/") or "/" for d in v if isinstance(d, str) and d.strip()]
+            if dirs:
+                out[k] = dirs
+    return out
+
+
+def _junie_project_cache_save(norm, dirs):
+    data = _junie_project_cache_load()
+    if dirs:
+        if data.get(norm) == dirs:
+            return
+        data[norm] = dirs
+    else:
+        if norm not in data:
+            return
+        data.pop(norm, None)
+    path = _junie_project_cache_path()
+    tmp = "%s.tmp.%d" % (path, os.getpid())
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, sort_keys=True)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+def _junie_proc_entries(cwd, pids=None):
+    """Read arguments only for processes in the pane or, without pane IDs, its folder."""
+    out = []
+    if pids is None:
+        try:
+            cand = [int(n) for n in os.listdir("/proc") if n.isdigit()]
+        except OSError:
+            return out
+    else:
+        cand = sorted(pids)
+    for pid in cand:
+        try:
+            pcwd = os.readlink("/proc/%d/cwd" % pid)
+            if pids is None and pcwd != cwd:
+                continue
+            with open("/proc/%d/cmdline" % pid, "rb") as fh:
+                raw = fh.read()
+            if not raw or b"junie" not in raw.lower():
+                continue
+            argv = [p.decode("utf-8", "replace") for p in raw.split(b"\x00") if p]
+            out.append((pcwd, argv))
+        except OSError:
+            continue
+    return out
+
+
+def junie_project_dirs(cwd, pids=None):
+    """Prefer explicit Junie projects; remember the last one for idle launcher panes."""
+    norm = (cwd or "/").rstrip("/") or "/"
+    targets = set()
+    saw_live = False
+    for pcwd, argv in _junie_proc_entries(norm, pids=pids):
+        pnorm = (pcwd or "/").rstrip("/") or "/"
+        if pids is None and pnorm != norm:
+            continue
+        if _is_junie_argv(argv):
+            saw_live = True
+        proj = junie_project_from_argv(argv, pnorm)
+        if proj:
+            targets.add(proj)
+    if targets:
+        _junie_project_cache_save(norm, sorted(targets))
+        return targets
+    if saw_live:
+        _junie_project_cache_save(norm, None)
+        return {norm}
+    cached = _junie_project_cache_load().get(norm)
+    return set(cached) if cached else {norm}
+
+
+def junie_sessions(cwd, pids=None):
+    """Junie's sessions for this folder (or its live --project lane folder), newest first, as
+    (transcript path, updated ms, title), from <home>/sessions/index.jsonl. A line that does not
+    parse, has no sessionId, or is for another projectDir is skipped."""
+    out = []
+    targets = junie_project_dirs(cwd, pids=pids)
+    idx = os.path.join(junie_home(), "sessions", "index.jsonl")
+    try:
+        with open(idx, encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    o = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(o, dict):
+                    continue
+                pdir = o.get("projectDir")
+                if not isinstance(pdir, str) or (pdir.rstrip("/") or "/") not in targets:
+                    continue
+                sid = o.get("sessionId")
+                if not isinstance(sid, str) or not sid:
+                    continue
+                path = os.path.join(junie_home(), "sessions", sid, "transcript.md")
+                if not os.path.isfile(path):
+                    continue
+                upd = o.get("updatedAt")
+                out.append((path, int(upd) if isinstance(upd, (int, float)) else 0, junie_title(sid, o)))
+    except OSError:
+        pass
+    out.sort(key=lambda r: r[1], reverse=True)
+    return out
+
+
+JUNIE_H2 = re.compile(r"^##\s+(.*?)\s*$")
+JUNIE_H3 = re.compile(r"^###\s+(.*?)\s*$")
+JUNIE_H4 = re.compile(r"^####\s+(.*?)\s*$")
+JUNIE_DIFF_OPEN = re.compile(r"^```diff\s*$")
+JUNIE_FENCE = re.compile(r"^```\s*$")
+
+
+def junie_diff(lines):
+    """A fenced unified diff as the app's DiffData lines: the - lines old, the + lines new."""
+    old, new = [], []
+    for l in lines:
+        if l.startswith("--- ") or l.startswith("+++ "):
+            continue
+        if l.startswith("-"):
+            old.append(l[1:])
+        elif l.startswith("+"):
+            new.append(l[1:])
+    return old, new
+
+
+def junie_read_text(path, cur):
+    """New whole lines of a text file since the cursor, as (byte offset, line) pairs. The last line
+    is read only once it ends in a newline, so a half-written section is skipped, not failed."""
+    size = os.path.getsize(path)
+    off = cur.get("off") if cur.get("file") == path else None
+    reset = off is None or off > size
+    if reset:
+        off = max(0, size - TAIL_BYTES)
+    with open(path, "rb") as f:
+        f.seek(off)
+        data = f.read(DELTA_BYTES)
+    if not reset and len(data) == DELTA_BYTES and data.rfind(b"\n") < 0:
+        return [], {"file": path, "off": off + len(data)}, reset, False
+    more = False
+    if reset and off > 0:
+        more = True
+        nl = data.find(b"\n")
+        data = data[nl + 1:] if nl >= 0 else b""
+        off += nl + 1 if nl >= 0 else 0
+    end = data.rfind(b"\n")
+    if end < 0:
+        return [], {"file": path, "off": off}, reset, more
+    recs = []
+    pos = 0
+    for line in data[: end + 1].split(b"\n")[:-1]:
+        recs.append((off + pos, line.decode("utf-8", "replace")))
+        pos += len(line) + 1
+    ncur = {"file": path, "off": off + end + 1}
+    if reset:
+        ncur["start"] = off
+    return recs, ncur, reset, more
+
+
+def junie_message(body, kind="text"):
+    """A section's text and its ### tool steps, in order. A #### path and its ```diff fence
+    belong to the tool step before them. [kind] is the text item's type ("text" or "think")."""
+    items = []
+    text = []
+    tool = None
+
+    def flush_text():
+        if text:
+            t = "\n".join(l for _, l in text).strip()
+            if t:
+                items.append({"k": "j%d" % text[0][0], "t": kind, "text": t})
+            del text[:]
+
+    def flush_tool():
+        nonlocal tool
+        if tool:
+            items.append(tool)
+            tool = None
+
+    j = 0
+    while j < len(body):
+        off, line = body[j]
+        m3 = JUNIE_H3.match(line)
+        if m3:
+            flush_text()
+            flush_tool()
+            tool = {"k": "j%d" % off, "t": "tool", "id": None, "name": "junie", "title": m3.group(1),
+                    "kind": "other", "input": "", "diff": None, "patch": None, "out": None,
+                    "state": "ok", "path": None}
+            j += 1
+            continue
+        m4 = JUNIE_H4.match(line)
+        if m4 and tool is not None:
+            path = m4.group(1).strip()
+            k = j + 1
+            while k < len(body) and not JUNIE_DIFF_OPEN.match(body[k][1]):
+                k += 1
+            if k < len(body):
+                e = k + 1
+                dlines = []
+                while e < len(body) and not JUNIE_FENCE.match(body[e][1]):
+                    dlines.append(body[e][1])
+                    e += 1
+                old, new = junie_diff(dlines)
+                tool["path"] = path
+                tool["diff"] = {"path": path, "old": "\n".join(old), "new": "\n".join(new)}
+                j = e + 1
+                continue
+            j += 1
+            continue
+        if tool is not None:
+            tool["input"] = (tool["input"] + "\n" + line).strip()
+        else:
+            text.append((off, line))
+        j += 1
+    flush_text()
+    flush_tool()
+    return items
+
+
+def junie_items(recs):
+    """Junie transcript.md lines as display items, in order. A ### heading is a tool step, except
+    inside ## Task result where it belongs to the result text."""
+    items = []
+    i = 0
+    n = len(recs)
+    while i < n:
+        off, line = recs[i]
+        m2 = JUNIE_H2.match(line)
+        if not m2:
+            i += 1
+            continue
+        title = m2.group(1)
+        i += 1
+        body = []
+        while i < n and not JUNIE_H2.match(recs[i][1]):
+            body.append(recs[i])
+            i += 1
+        text = "\n".join(l for _, l in body).strip()
+        if title in ("User", "User response"):
+            if text:
+                items.append({"k": "j%d" % off, "t": "user", "text": text})
+        elif title == "User (not sent)":
+            pass
+        elif title == "Thinking":
+            items.extend(junie_message(body, "think"))
+        elif title == "Task result":
+            if text:
+                items.append({"k": "j%d" % off, "t": "text", "text": text})
+        elif title == "Model switch":
+            items.append({"k": "j%d" % off, "t": "note", "text": first_line(text, 200)})
+        elif title == "Error":
+            items.append({"k": "j%d" % off, "t": "note", "text": "Error: " + first_line(text, 200)})
+        else:
+            items.extend(junie_message(body))
+    return items
+
+
+def junie_subagents(path):
+    """The subagent transcripts folded into a session's items (Muse folds its subagents the same
+    way). Read whole on the first read only, so a poll does not repeat them."""
+    out = []
+    for f in sorted(glob.glob(os.path.join(os.path.dirname(path), "subagents", "*-transcript.md"))):
+        try:
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                lines = fh.read().splitlines()
+        except OSError:
+            continue
+        for it in junie_items(list(enumerate(lines))):
+            it["k"] = "s%d-%s" % (len(out), it["k"])
+            out.append(it)
+    return out
+
+
+def junie(cwd, cur):
+    """Junie 26.12.1: <home>/sessions/<id>/transcript.md, a rendered Markdown history. The chat
+    follows the newest session for the folder (Junie has no runtime record)."""
+    found = junie_sessions(cwd)
+    pick = pinned(found[0][0] if found else None)
+    if not pick:
+        return None
+    title = next((f[2] for f in found if f[0] == pick), None)
+    recs, ncur, reset, more = junie_read_text(pick, cur)
+    items = junie_items(recs)
+    if reset:
+        items.extend(junie_subagents(pick))
+    return {"cur": ncur, "reset": reset, "more": more, "items": items, "title": title}
+
+
 # ---- Freehand (freehand-ai) ------------------------------------------------------------------------
 # 2.2.17 (card hd2217-freehand-chat): Freehand 0.1.5 keeps a session under $FREEHAND_HOME/sessions/<sid>/
 # (default ~/.freehand): session.json says its folder and optional title, log/journal.jsonl holds one
@@ -1873,6 +2255,13 @@ def live_session(agent, cwd, pane, hsid):
                     if row and row[0]:
                         own = {"ref": row[0], "sid": sid, "how": "muse-runtime"}
                     break
+        elif agent == "junie":
+            # Junie has no runtime record: the chat follows the newest session for the pane's folder
+            # or its live --project lane folder.
+            sess = junie_sessions(cwd, pids=pids)
+            if sess:
+                path, _upd, _title = sess[0]
+                own = {"ref": path, "sid": os.path.basename(os.path.dirname(path)), "how": "junie-newest"}
         elif agent == "freehand":
             # 2.2.17: the session a running turn holds the lock on, whatever herdr last heard.
             for log, upd, title, sid in freehand_sessions(cwd):
@@ -1963,7 +2352,7 @@ def reader_kind(agent):
 
 READERS = {"claude": claude, "codex": codex, "pi": pi, "omp": omp, "grok": grok, "copilot": copilot,
            "opencode": opencode, "hermes": hermes, "vibe": vibe, "kiro": kiro, "muse": muse, "agy": agy,
-           "freehand": freehand}
+           "freehand": freehand, "junie": junie}
 
 
 def fetch_image(path, off, idx):
@@ -2117,6 +2506,13 @@ def list_sessions(agent, cwd):
             except OSError:
                 kb = 0
             out.append({"ref": path, "when": int(upd // 1_000_000), "kb": kb, "title": title})
+    elif agent == "junie":
+        for path, upd, title in junie_sessions(cwd)[:60]:
+            try:
+                kb = os.path.getsize(path) // 1024
+            except OSError:
+                kb = 0
+            out.append({"ref": path, "when": int(upd), "kb": kb, "title": title})
     elif agent == "freehand":
         for log, upd, title, sid in freehand_sessions(cwd)[:60]:
             try:
