@@ -384,7 +384,7 @@ object OmpAsk {
         val rest = rows.subList(i, rows.size)
         if (rest.none { RECOMMEND_FOOTER.matches(it.trim()) }) return null
         val notes = mutableListOf<String>()
-        val para = StringBuilder()
+        var para = StringBuilder()
         for (row in rest) {
             val t = row.trim()
             when {
