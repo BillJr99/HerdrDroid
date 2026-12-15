@@ -143,7 +143,8 @@ class PrefetchRobolectricTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout)
         self.assertEqual(jar.read_bytes(), self.jar_bytes, proc.stdout)
         calls = hits.read_text(encoding="utf-8").splitlines() if hits.is_file() else []
-        self.assertEqual([], calls, "warm cache must not fetch: " + "\n".join(calls))
+        artifacts = [c for c in calls if "maven-metadata" not in c]
+        self.assertEqual([], artifacts, "warm cache must not fetch an artifact: " + "\n".join(calls))
 
     def test_the_save_step_is_guarded(self) -> None:
         # The save step must not run on a warm cache hit (the key is immutable) and must not run

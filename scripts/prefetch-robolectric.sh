@@ -153,6 +153,14 @@ for sdk in $SDKS; do
   mkdir -p "$dir"
   base="$BASE_URL/org/robolectric/android-all-instrumented/$version/android-all-instrumented-$version"
 
+  # A complete, valid cache entry needs nothing: during a Maven Central outage the warm cache is
+  # the whole point, so check it before any fetch.
+  if [ -f "$jar" ] && [ -f "$sha" ] && digest_ok "$jar" "$sha" &&
+    [ -f "$dir/android-all-instrumented-$version.pom" ]; then
+    echo "prefetch-robolectric: $version already present"
+    continue
+  fi
+
   if ! fetch_retry "$base.jar.sha512" "$sha.tmp"; then
     rm -f "$sha.tmp"
     warn "cannot fetch the checksum for $version"
