@@ -192,7 +192,8 @@ class TerminalArrowKeys2218Test {
 
     @Test fun downArrowWithClaudeAskOnScreenReachesThePaneAsSendKeys() {
         val (idle, v) = askHarness()
-        rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
+        // Production reads the screen (default vm::readPane): the card text must be known.
+        rule.setContent { AgentScreen(v, "p1") }
         openTerminalView()
         rule.runOnIdle { state(v, "link", Link.CONNECTED) }
         rule.onNodeWithText("↓").performClick()
