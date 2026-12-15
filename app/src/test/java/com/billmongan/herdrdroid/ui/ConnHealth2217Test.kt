@@ -13,35 +13,32 @@ import org.junit.Test
 class ConnHealth2217Test {
 
     @Test fun reconnectingWithoutFailureHasNoBanner() {
-        assertNull(connHealth(Link.RECONNECTING, 3).text)
-        assertNull(connHealth(Link.RECONNECTING, 3, reconnectError = null).text)
+        assertNull(connHealth(Link.RECONNECTING).text)
+        assertNull(connHealth(Link.RECONNECTING, reconnectError = null).text)
     }
 
-    @Test fun failedReconnectShowsErrorAndQueuedCount() {
-        assertEquals(
-            "Reconnect failed: Connection refused · 3 sends queued",
-            connHealth(Link.RECONNECTING, 3, reconnectError = "Connection refused").text,
-        )
+    @Test fun failedReconnectShowsErrorWithoutQueuedSuffix() {
+        // Deliberate 2.2.18 change (Bill, 2026-12-15): no " · N sends queued" suffix.
         assertEquals(
             "Reconnect failed: Connection refused",
-            connHealth(Link.RECONNECTING, 0, reconnectError = "Connection refused").text,
+            connHealth(Link.RECONNECTING, reconnectError = "Connection refused").text,
         )
     }
 
     @Test fun recoveryClearsTheBanner() {
-        assertNull(connHealth(Link.CONNECTED, 0).text)
-        assertNull(connHealth(Link.CONNECTED, 3).text)
-        assertNull(connHealth(Link.CONNECTED, 3, reconnectError = "Connection refused").text)
+        assertNull(connHealth(Link.CONNECTED).text)
+        assertNull(connHealth(Link.CONNECTED).text)
+        assertNull(connHealth(Link.CONNECTED, reconnectError = "Connection refused").text)
     }
 
     @Test fun offlineKeepsTheExistingOfflineBanner() {
         // ServerBanners owns the offline case (with its Retry and Disconnect actions); the
         // reconnecting banner must not stack a second message on top of it.
-        assertNull(connHealth(Link.OFFLINE, 2).text)
+        assertNull(connHealth(Link.OFFLINE).text)
     }
 
     @Test fun aNegativeCountWithoutFailureHasNoBanner() {
-        assertNull(connHealth(Link.RECONNECTING, -1).text)
+        assertNull(connHealth(Link.RECONNECTING).text)
     }
 
     @Test fun backoffScheduleIsExact() {

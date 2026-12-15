@@ -118,6 +118,15 @@ class ChatDraftFixes2215Test {
         assertTrue(sent.isEmpty())
     }
 
+    /** 2.2.18 (Bill, 2026-12-15: "No need for a queued yellow banner"): the send still queues, but no note shows. */
+    @Test fun aQueuedDraftShowsNoQueuedNote() = fixture(claude("second")) {
+        val (draft, target) = draftFor()
+        val clipped = draft.prompt.copy(clipped = true)
+        vm.sendChatAnswerDraft(target, clipped, draft) { }
+        assertEquals(listOf("Compact ledger"), vm.queued.map { it.text })
+        assertTrue("no Queued note: ${vm.notice}", vm.notice?.startsWith("Queued.") != true)
+    }
+
     @Test fun aReviewedCardQueuesTheDraftAsPlainTextBehindTheQuestion() = fixture(claude("second")) {
         val (draft, target) = draftFor()
         val review = draft.prompt.copy(terminalReview = true)
