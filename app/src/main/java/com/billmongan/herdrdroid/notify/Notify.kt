@@ -420,22 +420,54 @@ object Notify {
         /** 2.2.2: this replaces the neutral alert for the same question (same id), so it doesn't sound again. */
         quietUpdate: Boolean = false, origin: String = "") {
         if (!allowed(ctx)) return
-        // Past the fingerprint window (1.3.1): the alert still comes, without the question or the
-        // answer buttons; opening it asks for the fingerprint first.
-        if (com.billmongan.herdrdroid.store.Vaults.locked()) {
-            val n = NotificationCompat.Builder(ctx, ATTENTION)
-                .setSmallIcon(R.drawable.ic_notify)
-                .setColor(Palette.Orange.toArgb())
-                .setContentTitle("$agent needs you · $serverLabel")
-                .setContentText(LOCKED_TEXT)
-                .setContentIntent(openIntent(ctx, serverId, paneId))
-                .setAutoCancel(true)
-                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .build()
-            runCatching { post(ctx, id(serverId, paneId), n) }
-            return
-        }
         val card = prompt?.takeIf { it.question == question } ?: com.billmongan.herdrdroid.herdr.Prompt(question, choices)
+        val identity = alertIdentity(card)
+        val groupKey = "$serverId|$paneId"
+        // 2.2.17: many alerts from one pane collapse into one group, and at most one new alert per
+        // pane per AlertGrouping.RATE_LIMIT_MS. A quiet update replaces the alert already showing
+        // (2.2.2), so it only retargets the group's identity and does not pass through the limit.
+        if (quietUpdate) {
+            if (!AlertGrouping.quietUpdate(groupKey, identity)) return
+            if (com.billmongan.herdrdroid.store.Vaults.locked()) {
+                AlertGrouping.recordLocked(groupKey, identity)
+                postLockedCard(ctx, serverId, paneId)
+                return
+            }
+        } else {
+            // A vault that locked after an actionable alert was posted must replace it and clear
+            // the shown identity so unlocking can repost the actionable card.
+            if (com.billmongan.herdrdroid.store.Vaults.locked()) {
+                AlertGrouping.recordLocked(groupKey, identity)
+                postLockedCard(ctx, serverId, paneId)
+                return
+            }
+            val decision = AlertGrouping.offer(
+                groupKey,
+                identity,
+                System.currentTimeMillis(),
+                actionablePresent = hasActionableCard(ctx, serverId, paneId),
+            )
+            // A repeat of the prompt already showing leaves its actionable notification alone; a
+            // rate-limited new prompt collapses into the grouped card.
+            if (decision.duplicate) return
+            if (!decision.show) {
+                val grouped = NotificationCompat.Builder(ctx, ATTENTION)
+                    .setSmallIcon(R.drawable.ic_notify)
+                    .setColor(Palette.Orange.toArgb())
+                    .setContentTitle(groupedWaitingTitle(agent, decision.pending, serverLabel))
+                    .setContentText("Open HerdrDroid to read and answer.")
+                    .setStyle(NotificationCompat.BigTextStyle().bigText("Open HerdrDroid to read and answer."))
+                    .setContentIntent(openIntent(ctx, serverId, paneId))
+                    .setAutoCancel(true)
+                    .setOnlyAlertOnce(true)
+                    .setSilent(true)
+                    .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                    .build()
+                runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), grouped) }
+                return
+            }
+        }
+
         val plan = alertPlan(card, agent, terminalReview, reply)
         // The options with no button of their own (2.1.2): named here, chosen on the question card the alert opens.
         // 2.2.2: the text as the card reads it (no markers, gutters or hints; wrapped lines joined).
@@ -461,7 +493,6 @@ object Notify {
         // didn't answer, and the buttons then said the question had changed), all through the same
         // checked path, each carrying the alert's whole option set (2.1.2).
         val options = alertOptionsSig(card.choices)
-        val identity = alertIdentity(card)
         var slot = 0
         for (button in plan.buttons) {
             val c = button.choice
@@ -498,7 +529,38 @@ object Notify {
         runCatching { post(ctx, id(serverId, paneId), b.build()) }
     }
 
+
+    /** True when this pane currently has an active actionable (unlocked, ungrouped) notification. */
+    private fun hasActionableCard(ctx: Context, serverId: String, paneId: String): Boolean {
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
+        val targetId = id(serverId, paneId)
+        val active = runCatching { nm.activeNotifications }.getOrNull() ?: return false
+        val n = active.firstOrNull { it.id == targetId }?.notification ?: return false
+        val title = n.extras?.getCharSequence(NotificationCompat.EXTRA_TITLE)?.toString().orEmpty()
+        return title != "HerdrDroid is locked" && title.contains(" needs you")
+    }
+
+    /** The silent card that replaces an actionable alert when the vault locks (review H). */
+    private fun postLockedCard(ctx: Context, serverId: String, paneId: String) {
+        val n = NotificationCompat.Builder(ctx, ATTENTION)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setColor(Palette.Orange.toArgb())
+            .setContentTitle("HerdrDroid is locked")
+            .setContentText(LOCKED_TEXT)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(LOCKED_TEXT))
+            .setContentIntent(openIntent(ctx, serverId, paneId))
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .build()
+        runCatching { post(ctx, id(serverId, paneId), n) }
+    }
+
     /** What an alert says instead of its text once the fingerprint window has passed (1.3.1). */
+    internal fun groupedWaitingTitle(agent: String, pending: Int, serverLabel: String): String =
+        "$agent: $pending prompt${if (pending == 1) "" else "s"} waiting · $serverLabel"
+
     const val LOCKED_TEXT = "Unlock HerdrDroid to read"
 
     /** A watched server can't be reached because its saved password or key is locked (1.3.1). Once per server per unlock. */
@@ -637,6 +699,7 @@ object Notify {
     }.getOrDefault(false)
 
     fun clear(ctx: Context, serverId: String, paneId: String) {
+        AlertGrouping.clear("$serverId|$paneId")
         NotificationManagerCompat.from(ctx).cancel(id(serverId, paneId))
     }
 
@@ -759,6 +822,8 @@ class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val server = intent.getStringExtra(Notify.EXTRA_SERVER) ?: return
         val pane = intent.getStringExtra(Notify.EXTRA_PANE) ?: return
+        // 2.2.17: only mark the prompt answered after the answer is actually accepted.
+        val answeredIdentity = intent.getStringExtra("identity").orEmpty()
         val origin = intent.getStringExtra("origin").orEmpty()
         if (intent.getBooleanExtra("reply", false)) {
             val text = androidx.core.app.RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notify.KEY_REPLY)?.toString()?.trim()
@@ -784,6 +849,7 @@ class ActionReceiver : BroadcastReceiver() {
                 AppBus.emit(NotifyAction(server, pane, text, true, question.orEmpty(), agent = intent.getStringExtra("agent"),
                     isReply = true, options = intent.getStringExtra("options").orEmpty(), identity = intent.getStringExtra("identity").orEmpty(), origin = origin))
             } else false
+            if (taken && answeredIdentity.isNotEmpty()) AlertGrouping.answered("$server|$pane", answeredIdentity)
             if (!taken && !text.isNullOrEmpty())
                 Notify.sending(context, server, pane, "Open HerdrDroid to answer", "The app could not receive the reply. Tap to open it.")
             return
@@ -796,6 +862,7 @@ class ActionReceiver : BroadcastReceiver() {
                 options = intent.getStringExtra("options").orEmpty(), identity = intent.getStringExtra("identity").orEmpty(), origin = origin,
             ),
         )
+        if (taken && answeredIdentity.isNotEmpty()) AlertGrouping.answered("$server|$pane", answeredIdentity)
         if (!taken) Notify.sending(context, server, pane, "Open HerdrDroid to answer", "The app wasn't running, so the answer wasn't sent. Tap to open it.")
     }
 }
