@@ -4,7 +4,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.LostEnter
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.composerDraftOf
-import com.billmongan.herdrdroid.herdr.draftClearKey
 import com.billmongan.herdrdroid.herdr.inputLineOf
 import com.billmongan.herdrdroid.herdr.paneBoxEmpty
 import org.junit.Assert.assertEquals
@@ -102,15 +101,15 @@ class HermesLeftoverDraft2218Test {
     }
 
     /** A confirmed send that leaves the whole text in an idle agent's box ends with one clear, one Enter, and no second send. */
-    private fun leftoverAfterSendIsCleared(agent: String, expectedKey: String) {
+    private fun leftoverAfterSendIsCleared(agent: String, expectedWrite: String) {
         val f = SuccessiveCardAnswerTest.Fixture(agent, boxFrame(agent, null))
         try {
             with(f) {
                 acceptAgentPrompt = true
                 status(Status.IDLE)
                 readSelectedPane()
-                val clearKey = checkNotNull(draftClearKey(agent))
-                assertEquals("$agent clear key", expectedKey, clearKey)
+                // Hard-coded per agent kind (not read from the code under test): the key write each kind must send.
+                val clearKey = if (expectedWrite == "backspace") "backspace" else "ctrl+u"
                 var box = sentText
                 afterKeys = { keys ->
                     if (keys == "enter") boxFrame(agent, box)
@@ -129,7 +128,7 @@ class HermesLeftoverDraft2218Test {
                 // Each kind presses its own clear key and never the other kind's.
                 if (clearKey == "ctrl+u") {
                     // One port call: a single write holding both keys, never two separate writes.
-                    assertEquals("$agent: ctrl+e ctrl+u in one write", 1, sent.count { it == "ctrl+e ctrl+u" })
+                    assertEquals("$agent: $expectedWrite in one write", 1, sent.count { it == expectedWrite })
                     assertTrue("$agent: no split key writes", sent.none { it == "ctrl+e" || it == "ctrl+u" })
                     assertTrue("$agent: no backspace", sent.none { "backspace" in it })
                 } else {
@@ -146,8 +145,8 @@ class HermesLeftoverDraft2218Test {
     @Test fun claudeLeftoverAfterConfirmedSendIsCleared() = leftoverAfterSendIsCleared("claude", "backspace")
 
     // Ctrl+E Ctrl+U kinds.
-    @Test fun ompLeftoverAfterConfirmedSendIsCleared() = leftoverAfterSendIsCleared("omp", "ctrl+u")
-    @Test fun copilotLeftoverAfterConfirmedSendIsCleared() = leftoverAfterSendIsCleared("copilot", "ctrl+u")
+    @Test fun ompLeftoverAfterConfirmedSendIsCleared() = leftoverAfterSendIsCleared("omp", "ctrl+e ctrl+u")
+    @Test fun copilotLeftoverAfterConfirmedSendIsCleared() = leftoverAfterSendIsCleared("copilot", "ctrl+e ctrl+u")
 
     @Test fun hermesBusySendIsRecorded() = hermesFixture(emptyBox()) {
         acceptAgentPrompt = true
