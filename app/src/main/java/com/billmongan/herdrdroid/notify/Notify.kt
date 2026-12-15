@@ -22,6 +22,7 @@ import com.billmongan.herdrdroid.R
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.TYPED_ANSWER_LABEL
 import com.billmongan.herdrdroid.herdr.TypedFallback
+import com.billmongan.herdrdroid.herdr.redactCommandText
 import com.billmongan.herdrdroid.questions.QuestionsAggregator
 import com.billmongan.herdrdroid.questions.approvalChoices
 import com.billmongan.herdrdroid.questions.riskOf
@@ -699,7 +700,8 @@ object Notify {
         )
         val privateText = if (locked) LOCKED_TEXT else entries.joinToString("\n") { e ->
             val pane = e.source.pane
-            val cmd = e.prompt?.parts?.command?.trim()?.take(80) ?: e.prompt?.question ?: ""
+            // Release audit M1 (2.2.17): masked before it is cut, like every other command view.
+            val cmd = redactCommandText(e.prompt?.parts?.command?.trim() ?: e.prompt?.question ?: "").take(80)
             "${pane.agentName ?: "agent"} · ${e.source.serverLabel}: $cmd"
         }
         val publicVersion = NotificationCompat.Builder(ctx, ATTENTION)

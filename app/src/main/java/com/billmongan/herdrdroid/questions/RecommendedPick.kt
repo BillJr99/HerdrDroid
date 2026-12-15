@@ -12,7 +12,8 @@ internal data class ApprovalChoices(val allow: Choice?, val deny: Choice?)
  * UI highlights is that choice. Null when none is marked, more than one is, or the marked row is not
  * the highlighted one. With no highlight, only an app-owned card is trusted: a marker in a parsed
  * question's option label is model-authored text, and a parser's proven frame says nothing about the
- * trustworthiness of that label (hd2218 L5).
+ * trustworthiness of that label (hd2218 L5). This is the shared picker's rule too: a parsed prompt whose
+ * highlight was not captured gets no pick here at all, so take-all and a timed default fall through.
  */
 internal fun recommendedChoice(prompt: Prompt): Choice? {
     val hits = prompt.choices.filter { it.label.contains("(Recommended)", ignoreCase = true) }
