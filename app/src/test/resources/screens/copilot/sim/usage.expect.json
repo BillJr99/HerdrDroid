@@ -1,0 +1,13 @@
+{
+  "agent": "copilot",
+  "kind": "idle",
+  "blocked": false,
+  "card": "none",
+  "source": "synthesized: copilot/sim/idle.ansi with a /usage reply in the layout QuotaTest.copilot reads; no capture of Copilot's /usage exists",
+  "quota_pct": 12,
+  "actions": [
+    {
+      "do": "quota-vs-context"
+    }
+  ]
+}
