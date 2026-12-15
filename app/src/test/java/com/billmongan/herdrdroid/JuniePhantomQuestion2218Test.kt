@@ -69,6 +69,16 @@ class JuniePhantomQuestion2218Test {
         assertEquals("a question is open", extraScreenNeedsYouReason(live, "junie"))
     }
 
+    @Test fun surveyTheFallbackCard() {
+        for (name in listOf("answered-in-scrollback.txt", "answered-working.txt", "working-tail.txt", "live-question.txt")) {
+            val t = fixture(name)
+            val p = detectPrompt(forPhone(t), blocked = false, agent = "junie")
+            println("SURVEY $name -> " + (p?.let { "\"${it.question}\" choices=" + it.choices.map { c -> c.label + it.keys } + " review=" + it.terminalReview } ?: "null"))
+            val pb = detectPrompt(forPhone(t), blocked = true, agent = "junie")
+            println("SURVEY-BLOCKED $name -> " + (pb?.let { "\"" + it.question + "\" choices=" + it.choices.map { c -> c.label + it.keys } } ?: "null"))
+        }
+    }
+
     @Test fun theWorkingTailStillReportsWorking() {
         // The phantom card was not only noise: it promoted a working pane to needs-you.
         val rows = stripAnsi(answeredInScrollback).lines()
