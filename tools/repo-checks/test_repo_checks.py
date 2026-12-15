@@ -82,7 +82,7 @@ class GradleRetry(Base):
             "first.log": first_output,
         })
         os.chmod(os.path.join(d, "gradlew"), 0o755)
-        result = sh(d, "bash", "-eo", "pipefail", "-c", "sleep() { :; }\n" + textwrap.dedent(step))
+        result = sh(d, "bash", "-c", "sleep() { :; }\n" + textwrap.dedent(step))
         with open(os.path.join(d, "calls"), encoding="utf-8") as f:
             return result, f.read().splitlines()
 
@@ -98,7 +98,13 @@ class GradleRetry(Base):
             "   > Could not download library.jar\n"
             "      > Could not GET the dependency. Received status code 503 from server\n"
         )
+        resolve = "   > Could not resolve all files for configuration ':app:debugUnitTestRuntimeClasspath'.\n"
+        timeout = resolve + "      > java.net.SocketTimeoutException: Read timed out\n"
         cases = [
+            ("resolution timeout", timeout, 23, 0, 0, ["first", "retry"]),
+            ("resolution without timeout", resolve, 23, 0, 23, ["first"]),
+            ("resolution with assertion", timeout + assertion, 23, 0, 23, ["first"]),
+            ("unrelated timeout", "java.net.SocketTimeoutException\n", 23, 0, 23, ["first"]),
             ("pass", "", 0, 0, 0, ["first"]),
             ("assertion", assertion, 23, 0, 23, ["first"]),
             ("mixed", robolectric + assertion, 23, 0, 23, ["first"]),
