@@ -1,9 +1,9 @@
 {
   "agent": "kiro",
-  "kind": "idle",
+  "kind": "working",
   "blocked": false,
   "card": "none",
-  "status": "idle",
+  "status": "working",
   "actions": [
     {
       "do": "send",
