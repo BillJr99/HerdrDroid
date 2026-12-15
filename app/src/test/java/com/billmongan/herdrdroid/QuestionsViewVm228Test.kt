@@ -480,7 +480,7 @@ class QuestionsViewVm228Test {
     @Test fun takeAllRecommendedPausesForApproveAllConfirmationBeforeAdvancingToNextEntry() = fixture("claude", longRecommended()) {
         val normal = readEntry()
         val approveAllChoice = com.billmongan.herdrdroid.herdr.Choice("Yes, allow all edits during this session (Recommended)", "1", false)
-        val approveAllPrompt = com.billmongan.herdrdroid.herdr.Prompt("Allow edits?", listOf(approveAllChoice, com.billmongan.herdrdroid.herdr.Choice("No", "2", false)), selected = "1")
+        val approveAllPrompt = com.billmongan.herdrdroid.herdr.Prompt("Allow edits?", listOf(approveAllChoice, com.billmongan.herdrdroid.herdr.Choice("No", "2", false)), selected = "1", appOwned = true)
         assertNotNull(com.billmongan.herdrdroid.herdr.approveAllAsk(approveAllPrompt, approveAllChoice))
         val approveAllSource = normal.source.copy(pane = normal.source.pane.copy(id = "p0", tabId = "t0", tabLabel = "p0"))
         val approveAllTarget = (normal.target as AppViewModel.CardTarget).copy(pane = approveAllSource.pane)
@@ -514,8 +514,8 @@ class QuestionsViewVm228Test {
         val normal = readEntry()
         val c1 = com.billmongan.herdrdroid.herdr.Choice("Yes, allow all edits during this session (Recommended)", "1", false)
         val c2 = com.billmongan.herdrdroid.herdr.Choice("Yes, always allow this command (Recommended)", "1", false)
-        val p1 = com.billmongan.herdrdroid.herdr.Prompt("Allow edits?", listOf(c1, com.billmongan.herdrdroid.herdr.Choice("No", "2", false)), selected = "1")
-        val p2 = com.billmongan.herdrdroid.herdr.Prompt("Allow command?", listOf(c2, com.billmongan.herdrdroid.herdr.Choice("No", "2", false)), selected = "1")
+        val p1 = com.billmongan.herdrdroid.herdr.Prompt("Allow edits?", listOf(c1, com.billmongan.herdrdroid.herdr.Choice("No", "2", false)), selected = "1", appOwned = true)
+        val p2 = com.billmongan.herdrdroid.herdr.Prompt("Allow command?", listOf(c2, com.billmongan.herdrdroid.herdr.Choice("No", "2", false)), selected = "1", appOwned = true)
         assertNotNull(com.billmongan.herdrdroid.herdr.approveAllAsk(p1, c1))
         assertNotNull(com.billmongan.herdrdroid.herdr.approveAllAsk(p2, c2))
         val s1 = normal.source.copy(pane = normal.source.pane.copy(id = "p0a", tabId = "t0a", tabLabel = "p0a"))
@@ -939,10 +939,20 @@ class QuestionsViewVm228Test {
             state("panes", listOf(Pane("p1", "tab", "w1", agent, status, "", "/fixture", tabLabel = label, scrollOffset = 0, terminalId = terminal)))
         }
 
+        /**
+         * hd2218 L5: the timed-default and take-all tests exercise the trusted path, so the parsed
+         * card is marked app-owned (the only source a "(Recommended)" marker is trusted from).
+         */
+        var appOwned = true
         fun readEntry(): QuestionEntry {
             runBlocking { vm.questionsFeed.refreshNow() }
-            val e = vm.questionsFeed.entries.single()
+            var e = vm.questionsFeed.entries.single()
             assertEquals(EntryState.READY, e.state)
+            if (appOwned) {
+                val p = e.prompt ?: fail("no parsed prompt")
+                vm.questionsFeed.aggregator.applyRead(e.source, QuestionRead(p.copy(appOwned = true), e.target))
+                e = vm.questionsFeed.entries.single()
+            }
             val target = e.target as AppViewModel.CardTarget
             assertSame("the same target the card's own checks compare", vm.questionsCardTarget("p1")?.client, target.client)
             return e
