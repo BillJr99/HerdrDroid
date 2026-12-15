@@ -4,29 +4,15 @@
   "status": "blocked",
   "blocked": true,
   "card": "card",
-  "options": [
-    "Allow once",
-    "Allow for this session",
-    "Add to permanent allowlist",
-    "Deny"
-  ],
+  "options": ["Allow once", "Allow for this session", "Add to permanent allowlist", "Deny"],
   "question_contains": "Dangerous Command",
+  "notif": {"actions": ["Allow once", "Deny"], "lockscreen": "hidden-body"},
   "actions": [
-    {
-      "do": "allow",
-      "option": "Allow once"
-    },
-    {
-      "do": "deny",
-      "option": "Deny"
-    },
-    {
-      "do": "always",
-      "option": "Allow for this session"
-    },
-    {
-      "do": "key",
-      "key": "esc"
-    }
+    {"do": "ask-single", "ui": {"card": "card"}},
+    {"do": "allow", "option": "Allow once", "keys": ["enter"]},
+    {"do": "always", "option": "Allow for this session", "keys": ["down", "enter"]},
+    {"do": "deny", "option": "Deny", "keys": ["down", "down", "down", "enter"]},
+    {"do": "key", "key": "esc", "keys": ["esc"]},
+    {"do": "status-blocked", "ui": {"status": "blocked"}}
   ]
 }

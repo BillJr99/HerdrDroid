@@ -1,12 +1,16 @@
 {
   "agent": "hermes-telegram",
-  "kind": "question",
+  "kind": "approval",
   "status": "blocked",
   "blocked": true,
-  "card": "none",
+  "card": "card",
+  "options": ["Allow once", "Deny"],
+  "question_contains": "git push origin main",
+  "notif": {"actions": ["Allow once", "Deny"], "lockscreen": "hidden-body"},
   "actions": [
-    {
-      "do": "status"
-    }
+    {"do": "ask-single", "ui": {"card": "card"}},
+    {"do": "allow", "option": "Allow once", "keys": ["/approve 1 once", "enter"]},
+    {"do": "deny", "option": "Deny", "keys": ["/deny 1", "enter"]},
+    {"do": "status-blocked", "ui": {"status": "blocked"}}
   ]
 }

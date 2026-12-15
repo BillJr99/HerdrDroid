@@ -13,9 +13,6 @@
   "status": "blocked",
   "actions": [
     {
-      "do": "status"
-    },
-    {
       "do": "answer",
       "option": 2,
       "keys": [
@@ -29,12 +26,16 @@
       "keys": [
         "down",
         "down",
+        "down",
         "tab"
       ]
     },
     {
       "do": "submit",
       "keys": [
+        "down",
+        "down",
+        "down",
         "enter"
       ]
     }

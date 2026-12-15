@@ -37,17 +37,4 @@ Which branch?
   #1 main
   #2 dev
 (/answer @2 TEXT or #K, /skip @2)
-Lab phone chat about> a reply typed in the pane
-Sent (started)
-Lab phone chat about> /stream
-Lab phone chat about> hermes> Streaming a reply in three chunks.
-  [tool] terminal
-== approval #3 ==
-command (redacted by Hermes, shown in full):
-  | rm -rf build/ && make
-reason: pushes to a remote
-choices: once, session, always, deny   (/approve 3 CHOICE, /deny 3)
-hermes> Done after the tool.
-/back
---- detached ---
->
+Lab phone chat about>

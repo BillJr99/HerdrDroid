@@ -5,11 +5,8 @@
   "blocked": false,
   "card": "none",
   "actions": [
-    {
-      "do": "status",
-      "ui": {
-        "status": "idle"
-      }
-    }
+    {"do": "status-idle", "ui": {"status": "idle"}},
+    {"do": "send", "text": "review the plan", "keys": ["review the plan", "enter"]},
+    {"do": "key", "key": "enter", "keys": ["enter"]}
   ]
 }

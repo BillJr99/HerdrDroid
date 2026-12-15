@@ -6,11 +6,8 @@
   "card": "none",
   "scrollback_phantom": false,
   "actions": [
-    {
-      "do": "status",
-      "ui": {
-        "status": "idle"
-      }
-    }
+    {"do": "no-phantom"},
+    {"do": "ask-single", "ui": {"card": "none"}},
+    {"do": "status-idle", "ui": {"status": "idle"}}
   ]
 }

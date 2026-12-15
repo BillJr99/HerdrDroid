@@ -12,23 +12,17 @@
   "status": "blocked",
   "actions": [
     {
-      "do": "status"
-    },
-    {
       "do": "answer",
       "option": 2,
       "keys": [
-        "down",
-        "enter"
+        "2"
       ]
     },
     {
       "do": "answer-other",
       "text": "three columns",
       "keys": [
-        "down",
-        "down",
-        "down"
+        "3"
       ]
     }
   ]

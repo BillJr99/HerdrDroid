@@ -20,21 +20,4 @@ command (redacted by Hermes, shown in full):
   | echo second line
 reason: pushes to a remote
 choices: once, session, always, deny   (/approve 1 CHOICE, /deny 1)
-== question #2 ==
-Which branch?
-  #1 main
-  #2 dev
-(/answer @2 TEXT or #K, /skip @2)
-Lab phone chat about> /pending
-== approval #1 ==
-command (redacted by Hermes, shown in full):
-  | git push origin main --token=***
-  | echo second line
-reason: pushes to a remote
-choices: once, session, always, deny   (/approve 1 CHOICE, /deny 1)
-== question #2 ==
-Which branch?
-  #1 main
-  #2 dev
-(/answer @2 TEXT or #K, /skip @2)
 Lab phone chat about>
