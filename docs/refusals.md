@@ -127,4 +127,3 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent: Claude is no longer at this pane` | A-guard | Guard 1: the pane's occupant changed between the button and the fresh read, so the held messages belong to another agent now; nothing is typed. |
 | `Not sent: a question, approval or panel is open in Claude. Answer it first` | A-guard | Guard 1: a dialog opened on the fresh read, and typed text would land in that dialog rather than the queue; answer it first. |
 | `Not sent: Claude's input box has text in it. Clear it first` | A-guard | Guard 1: the composer holds a draft on the fresh read; typing the held messages would append to it, so clear the box first. |
-| `Nothing queued: Claude no longer shows a message waiting behind its turn` | B-soft | The queued rows are gone on the fresh read (the turn ended or they were taken); there is nothing to type, and no key was sent. |
