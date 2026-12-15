@@ -96,12 +96,13 @@ class HermesLeftoverDraft2218Test {
         "omp" -> "Verifier fixed. No publication or policy changes.\n π > ⬢ sample-model > 📁 demo ▶──────────────────\n" +
             (if (text == null) ompHint else "╰─ $text")
         "copilot" -> "Verifier fixed. No publication or policy changes.\n ~/demo\n$rule\n❯ ${text ?: ""}\n$rule\n⇠ open sidebar · Interactive · Manual Approval"
-        // Claude draws no Hermes placeholder: its empty box is a bare prompt glyph.
-        else -> leftover().lines().joinToString("\n") { if (it.trimStart().startsWith("❯ ")) "❯ ${text ?: ""}" else it }
+        // Claude draws no Hermes placeholder: its empty box is a bare prompt glyph. Used only by the leftover case below.
+        "claude" -> leftover().lines().joinToString("\n") { if (it.trimStart().startsWith("❯ ")) "❯ ${text ?: ""}" else it }
+        else -> error("no leftover fixture for $agent")
     }
 
     /** A confirmed send that leaves the whole text in an idle agent's box ends with one clear, one Enter, and no second send. */
-    private fun leftoverAfterSendIsCleared(agent: String) {
+    private fun leftoverAfterSendIsCleared(agent: String, expectedKey: String) {
         val f = SuccessiveCardAnswerTest.Fixture(agent, boxFrame(agent, null))
         try {
             with(f) {
@@ -109,6 +110,7 @@ class HermesLeftoverDraft2218Test {
                 status(Status.IDLE)
                 readSelectedPane()
                 val clearKey = checkNotNull(draftClearKey(agent))
+                assertEquals("$agent clear key", expectedKey, clearKey)
                 var box = sentText
                 afterKeys = { keys ->
                     if (keys == "enter") boxFrame(agent, box)
@@ -124,8 +126,16 @@ class HermesLeftoverDraft2218Test {
                 assertEquals("$agent: one recovery Enter, then a clear", 1, sent.count { it == "enter" })
                 assertTrue("$agent: cleared note", vm.recoveryNoteFor("p1")?.contains("cleared") == true)
                 assertEquals(null, vm.sendNoticeFor("p1"))
-                // The Ctrl+U kinds press the real two-key clear, in one write.
-                if (clearKey == "ctrl+u") assertTrue("$agent: ctrl+e then ctrl+u", sent.contains("ctrl+e ctrl+u"))
+                // Each kind presses its own clear key and never the other kind's.
+                if (clearKey == "ctrl+u") {
+                    // One port call: a single write holding both keys, never two separate writes.
+                    assertEquals("$agent: ctrl+e ctrl+u in one write", 1, sent.count { it == "ctrl+e ctrl+u" })
+                    assertTrue("$agent: no split key writes", sent.none { it == "ctrl+e" || it == "ctrl+u" })
+                    assertTrue("$agent: no backspace", sent.none { "backspace" in it })
+                } else {
+                    assertTrue("$agent: backspace clear", sent.any { "backspace" in it })
+                    assertTrue("$agent: no ctrl+u", sent.none { "ctrl+u" in it })
+                }
             }
         } finally {
             f.vm.clearForTest()
@@ -133,11 +143,11 @@ class HermesLeftoverDraft2218Test {
     }
 
     // DRAFT_CLEARABLE (Backspace) kind other than Hermes.
-    @Test fun claudeLeftoverAfterConfirmedSendIsCleared() = leftoverAfterSendIsCleared("claude")
+    @Test fun claudeLeftoverAfterConfirmedSendIsCleared() = leftoverAfterSendIsCleared("claude", "backspace")
 
     // Ctrl+E Ctrl+U kinds.
-    @Test fun ompLeftoverAfterConfirmedSendIsCleared() = leftoverAfterSendIsCleared("omp")
-    @Test fun copilotLeftoverAfterConfirmedSendIsCleared() = leftoverAfterSendIsCleared("copilot")
+    @Test fun ompLeftoverAfterConfirmedSendIsCleared() = leftoverAfterSendIsCleared("omp", "ctrl+u")
+    @Test fun copilotLeftoverAfterConfirmedSendIsCleared() = leftoverAfterSendIsCleared("copilot", "ctrl+u")
 
     @Test fun hermesBusySendIsRecorded() = hermesFixture(emptyBox()) {
         acceptAgentPrompt = true
