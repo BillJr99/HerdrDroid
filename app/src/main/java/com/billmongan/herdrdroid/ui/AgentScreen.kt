@@ -349,17 +349,22 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         if (terminalFrame != null) {
             vm.sendTerminalKeys(paneId, terminalFrame, chorded)
         } else {
-            // 2.2.18: a tall-Ask scan clears the painted frame while a dialog shows, so the
-            // key bar must not die with it. Both branches below check a fresh read before any key
-            // goes out. With the pane's open card known (in-memory: the last read's text and parse),
-            // the card's path also requires the same dialog and the occupant the card was read for,
-            // like the card's own key buttons; with no card, the frame-less send checks the pane.
-            val card = vm.openCardText(paneId)?.let { vm.cardParse(paneId, it) }
-            // The occupant the card was read for (the card buttons' shownTarget), not whoever holds the
-            // pane id now: a pane replaced after the read (same id, another agent) is refused.
-            val shown = vm.paneTextTarget?.takeIf { vm.paneTextPane == paneId && vm.paneReadProblem == null }?.pane
-            if (card != null) vm.sendCardReviewKey(paneId, card, chorded, shown ?: vm.pane(paneId))
-            else vm.sendTerminalKeys(paneId, null, chorded)
+            // 2.2.18: a tall-Ask scan clears the painted frame while a dialog shows, so the key bar
+            // must not die with it. With no card open, the frame-less send verifies a fresh read of
+            // the pane itself. With a card open, the key goes only through the card's checked path
+            // (a fresh read must show the same dialog and the occupant the card was read for, as the
+            // card's own keys do), and only when the card and that occupant come from one verified
+            // read: the card's text is the read's text and the read has a target. Otherwise the tap
+            // is refused and nothing is sent, never sent against whoever holds the pane id now.
+            val text = vm.openCardText(paneId)
+            val card = text?.let { vm.cardParse(paneId, it) }
+            val readText = vm.paneText.takeIf { vm.paneTextPane == paneId }
+            val target = vm.paneTextTarget?.takeIf { vm.paneTextPane == paneId && vm.paneReadProblem == null && it.pane.id == paneId }
+            when {
+                card == null -> vm.sendTerminalKeys(paneId, null, chorded)
+                target != null && text == readText -> vm.sendCardReviewKey(paneId, card, chorded, target.pane)
+                else -> vm.error = com.billmongan.herdrdroid.TERMINAL_INPUT_REFUSAL
+            }
         }
         if (fullTerminal) follow.reopen() // an answer shows what the pane did next
         if (ctrl == Hold.ONCE) ctrl = Hold.OFF
