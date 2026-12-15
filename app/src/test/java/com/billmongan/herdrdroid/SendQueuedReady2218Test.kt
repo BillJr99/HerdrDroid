@@ -42,7 +42,7 @@ class SendQueuedReady2218Test {
         readSelectedPane()
         readTerminal()
         vm.sendClaudeQueuedByTyping("p1")
-        drainUntil { vm.notice != null || sent.any { it.startsWith("text:") } }
+        drainUntil { vm.notice != null }
         // The held message went in as typed text (its own "❯ " prompt row included), then Enter.
         assertTrue("typed the held message: $sent", sent.any { it.startsWith("text:") && it.contains(queuedRow) })
         assertEquals("one Enter after the text", sent.count { it == "enter" }, 1)
