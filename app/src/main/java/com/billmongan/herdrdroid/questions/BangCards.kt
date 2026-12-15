@@ -14,8 +14,8 @@ import com.billmongan.herdrdroid.herdr.Status
  * 2.2.15 (Bill, 2026-12-04: "when an agent asks to run a command with ! Herdrdroid catches it and asks for approval via
  * a question card and sends it into chat"): the "!" command cards, by server and pane. A pane's cards come from the
  * newest read of its chat ([BangCardStore.seen]); a command run or dismissed is never shown again for that pane
- * (dedupe by pane and command text), so a card shows once. Nothing here runs anything by itself: only a tap on Run in
- * chat ([runBangCommand]) types, one command per tap, through the guarded pane write.
+ * (dedupe by pane and command text), so a card shows once. Nothing here runs anything by itself: only a tap on
+ * Approve ([runBangCommand]) types, one command per tap, through the guarded pane write.
  */
 
 /** One "!" command an agent asked you to run, in [pane] as it was when the request was read (its occupant). */
@@ -34,7 +34,7 @@ internal data class BangCard(
 
     val key: String get() = "$serverId|$paneId|${request.command}"
 
-    /** Run in chat is offered: the agent's composer runs "!" commands and this is one command on one line. */
+    /** Approve is offered: the agent's composer runs "!" commands and this is one command on one line. */
     val runnable: Boolean get() = request.sendText != null && BangCommands.runsInComposer(agent)
 
     /** The card's heading. */
@@ -45,10 +45,10 @@ internal class BangCardStore {
     /** The open cards, oldest first. */
     var cards by mutableStateOf<List<BangCard>>(emptyList())
         private set
-    /** Why a card's last Run in chat typed nothing, by card key. */
+    /** Why a card's last Approve typed nothing, by card key. */
     var notes by mutableStateOf<Map<String, String>>(emptyMap())
         private set
-    /** Cards whose Run in chat is on its way (a second tap does nothing). */
+    /** Cards whose Approve is on its way (a second tap does nothing). */
     var sending by mutableStateOf<Set<String>>(emptySet())
         private set
     /** Cards run or dismissed: never shown again (by server, pane and command). */
@@ -95,7 +95,7 @@ internal class BangCardStore {
         notes = if (text == null) notes - card.key else notes + (card.key to text)
     }
 
-    /** False when a Run in chat for [card] is already on its way. */
+    /** False when an Approve for [card] is already on its way. */
     fun beginSend(card: BangCard): Boolean {
         if (card.key in sending) return false
         sending = sending + card.key
@@ -126,17 +126,17 @@ internal fun AppViewModel.bangCardsShown(): List<BangCard> {
     return cards.filter { c -> panes[c.paneId]?.let { s -> s.status.idle() && !s.pane.isProbe && c.sameOccupant(s.pane) } == true }
 }
 
-/** What the card says when Run in chat typed nothing. */
+/** What the card says when Approve typed nothing. */
 internal fun bangRefusal(result: AppViewModel.LoginResult, why: Herdr.BangSend?, agentName: String): String = when {
     result == AppViewModel.LoginResult.BUSY -> "Not sent: the app is still sending to this pane. Try again in a moment."
-    why == Herdr.BangSend.DRAFT -> "Not sent: $agentName's input box has text in it. Send or clear that first, then tap Run in chat again."
-    why == Herdr.BangSend.NOT_IDLE -> "Not sent: $agentName is working or showing a question. Tap Run in chat again once it is idle."
+    why == Herdr.BangSend.DRAFT -> "Not sent: $agentName's input box has text in it. Send or clear that first, then tap Approve again."
+    why == Herdr.BangSend.NOT_IDLE -> "Not sent: $agentName is working or showing a question. Tap Approve again once it is idle."
     why == Herdr.BangSend.HELPER_VIEW -> "Not sent: Claude Code is showing a helper's view, not the main session; switch it back to main in Terminal first."
     else -> "Not sent: the pane could not be checked, or a message to it is still waiting in the app. Nothing was typed."
 }
 
 /**
- * Run in chat: the card's one composer message ("! " and the command) into its agent's pane, with Enter, only through
+ * Approve: the card's one composer message ("! " and the command) into its agent's pane, with Enter, only through
  * the guarded write (the app in front, the pane open in Chat or the Questions view with the same occupant, no draft
  * of yours in the app) and only when a fresh read shows the agent idle with its own input box empty
  * ([Herdr.submitBangCommand]). Not sent: the card stays and says why. Sent, or perhaps sent: the card goes and is

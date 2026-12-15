@@ -23,10 +23,11 @@ class WaitingTile : TileService() {
         super.onStartListening()
         val tile = qsTile ?: return
         val count = WaitingTileState.aggregator?.openCount() ?: WaitingTileState.count
-        tile.label = tileLabel(count)
-        tile.state = if (count > 0) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        val locked = deviceLocked()
+        tile.label = tileLabel(count, locked)
+        tile.state = if (count > 0 && !locked) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.icon = Icon.createWithResource(this, R.drawable.ic_notify)
-        tile.contentDescription = tileLabel(count)
+        tile.contentDescription = tileLabel(count, locked)
         tile.updateTile()
     }
 
@@ -40,8 +41,17 @@ class WaitingTile : TileService() {
             this, 0, intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(pi) else startActivityAndCollapse(intent)
+        if (Build.VERSION.SDK_INT >= 34) {
+            // hd2218 L4: a tile tap requires unlock before it opens the Questions screen.
+            unlockAndRun { startActivityAndCollapse(pi) }
+        } else {
+            @Suppress("DEPRECATION") startActivityAndCollapse(intent)
+        }
     }
+
+    /** hd2218 L4: the lock screen is showing, or the device is secured, so the tile hides the count. */
+    private fun deviceLocked(): Boolean =
+        Build.VERSION.SDK_INT >= 34 && (isLocked || isSecure)
 
     companion object {
         /** The Questions intent for a tile tap: NEW_TASK is required from a Service context (H3). */
@@ -50,7 +60,14 @@ class WaitingTile : TileService() {
                 .putExtra(Notify.EXTRA_QUESTIONS, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
-        /** The lock-screen-safe text: no pane, command or answer. */
+        /** The lock-screen-safe label: no count, so the lock screen leaks nothing. */
+        internal fun lockedTileLabel(): String = "Waiting"
+
+        /** The tile label: the waiting count, or the count-free label while the device is locked. */
+        internal fun tileLabel(count: Int, locked: Boolean): String =
+            if (locked) lockedTileLabel() else tileLabel(count)
+
+        /** The unlocked tile label (the count). */
         internal fun tileLabel(count: Int): String = if (count == 1) "1 waiting" else "$count waiting"
     }
 }
