@@ -1,0 +1,20 @@
+
+ Which approach should we take for the cache layer?
+
+╭─ Ask ───────────────────────────────────────────────────────────────╮
+│ Which approach should we take for the cache layer?                  │
+│                                                                     │
+│ ○ Keep the in-memory map (Recommended)                              │
+│ ◉ Move to a small on-disk store                                     │
+│ ○ Drop caching for now                                              │
+│ ○ Other: type your own                                              │
+│                                                                     │
+│ Recommendation: The in-memory map is the smallest change and has no │
+│ new failure modes.                                                  │
+│                                                                     │
+│ ▲ Sending your message skips these questions · ⇧⇥ answers them     │
+╰─────────────────────────────────────────────────────────────────────╯
+
+  ⎋ Asking cache approach
+ ❓ 12s > ◑ GPT-6 Astra > 📁 …/omp/work ▶─3%┃─1.1M─
+╰─
