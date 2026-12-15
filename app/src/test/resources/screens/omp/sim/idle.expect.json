@@ -39,5 +39,5 @@
       ]
     }
   ],
-  "send_now_route": "FORCE_CONFIRM"
+  "send_now_route": "NORMAL"
 }

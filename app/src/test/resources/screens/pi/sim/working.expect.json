@@ -4,7 +4,7 @@
   "card": "none",
   "blocked": false,
   "draft_null": true,
-  "status": "idle",
+  "status": "working",
   "scrollback_phantom": false,
   "actions": [
     {
@@ -26,5 +26,5 @@
       ]
     }
   ],
-  "send_now_route": "FORCE_CONFIRM"
+  "send_now_route": "WAIT_FOR_IDLE"
 }

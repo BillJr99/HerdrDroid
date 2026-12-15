@@ -32,5 +32,5 @@
       ]
     }
   ],
-  "send_now_route": "FORCE_CONFIRM"
+  "send_now_route": "WAIT_FOR_IDLE"
 }

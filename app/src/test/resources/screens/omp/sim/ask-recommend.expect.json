@@ -4,7 +4,6 @@
   "card": "none",
   "blocked": true,
   "question_contains": "This Ask list is incomplete",
-  "known_bug": "omp-ask-render",
   "status": "needs_you",
   "scrollback_phantom": false,
   "actions": [
