@@ -56,7 +56,7 @@ jobs:
       - name: repo-checks on the tree
         run: python3 -I tools/repo-checks/repo_checks.py --all --generic-only
 
-      # Every testDebugUnitTest call must pass -Proborazzi.test.verify=true, or the board golden is never compared.
+      # Every unit-test run must pass -Proborazzi.test.verify=true, or the board golden is never compared.
       - name: UI snapshot CI checks
         run: python3 -I tools/test_ui_snapshots_ci.py
 
