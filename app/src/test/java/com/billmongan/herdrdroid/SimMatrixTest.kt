@@ -35,6 +35,9 @@ import org.junit.Test
  * points, sending the row's keys through a recording send transport: the same double `TmpSendFlowTest`
  * and `TerminalSendUi2215Test` use.
  *
+ * `scrollback_phantom: true` means the app detects a card on the screen (a live prompt shows up as a
+ * card), and `false` means it detects none; it is not a claim that the screen is stale scrollback.
+ *
  * A row is any `<name>.expect.json` under `screens/` that has `agent` and `actions` fields. Two
  * layouts are discovered: the flat `screens/<agent>/<name>.ansi` corpus (which `ScreenCorpusTest`
  * walks with its own, smaller schema) and the nested `screens/<agent>/<folder>/<name>.ansi` captures
