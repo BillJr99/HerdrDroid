@@ -624,4 +624,15 @@ class SendNowVm227Test {
         assertTrue(writes.isEmpty())
     }
 
+    /** 2.2.18 (card hd2218-remove-queued): Remove on a "Queued until idle" row deletes it, so it never goes. */
+    @Test fun removedQueuedRowIsNeverSentWhenThePaneGoesIdle() = fixture("claude", working) {
+        val q = queue("remove me before idle")
+        vm.cancelQueued(q)
+        assertTrue(vm.queued.isEmpty())
+        frame = working.replace("esc to interrupt", "")
+        shown()
+        status(Status.IDLE)
+        repeat(3) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4)); Thread.sleep(5) }
+        assertEquals("nothing sent", emptyList<String>(), writes)
+    }
 }

@@ -116,6 +116,11 @@ internal enum class BackgroundStep(val check: String) {
      * turn runs and no task can move. Never pressed by [Backgrounder]; only by Send now (interrupt), after a confirmation.
      */
     CLAUDE_QUEUED("claude-queued"),
+    /**
+     * 2.2.18 (card hd2218-remove-queued): Claude Code's Up, which moves its queued messages back into the empty input
+     * box. Only by Remove on a greyed message, after a confirmation, and only while exactly one message is queued.
+     */
+    CLAUDE_QUEUED_EDIT("claude-queued-edit"),
     /** Grok's "Ctrl+b:send to bg" key hint. */
     GROK("grok"),
     MUSE("muse"),
@@ -198,6 +203,8 @@ internal fun backgroundCheckPasses(step: BackgroundStep, screen: String): Boolea
     BackgroundStep.CLAUDE -> backgroundStep("claude", screen) == step
     BackgroundStep.CLAUDE_QUEUED -> !backgroundDialogShown(screen) && claudeRunningTasks(screen).isEmpty() &&
         claudeQueuedMessages(screen).isNotEmpty() && claudeTurnRunning(screen) && claudeComposerRegion(screen) != null
+    BackgroundStep.CLAUDE_QUEUED_EDIT -> !backgroundDialogShown(screen) && claudeRunningTasks(screen).isEmpty() &&
+        claudeEditableQueue(screen)?.size == 1 && claudeTurnRunning(screen) && claudeComposerRegion(screen) != null
     BackgroundStep.GROK -> backgroundStep("grok", screen) == step
     BackgroundStep.MUSE -> backgroundStep("muse", screen) == step
     BackgroundStep.AGY_ARM -> !backgroundDialogShown(screen) && !agyConfirmShown(screen) && agyComposerReady(screen)
@@ -300,7 +307,7 @@ internal val BACKGROUND_CHECK = """
         return True
     def grok():
         return bool(rows) and re.search(r'(^|│|\s)Ctrl\+b:send to bg(\s|│|$)', rows[-1]) is not None
-    def queued():
+    def queued(loose=False):
         # 2.2.13 (Bill, 2026-12-01): messages Claude holds while a turn runs ("⎿  Queued · ctrl+enter to send now"),
         # no task with a Ctrl+B hint, the footer's "esc to interrupt", the same queued messages and the same input
         # box as the app saw. Kept in step with claudeQueuedMessages and claudeTurnRunning in ClaudeKeyOffer.kt.
@@ -320,16 +327,23 @@ internal val BACKGROUND_CHECK = """
             return False
         # Each queued message whole (review round 2): its "❯ " prompt row and its indented wrapped rows down to the
         # Queued row. A marker without that prompt row refuses the key. Kept in step with claudeQueuedMessages.
+        # 2.2.18 (loose, Remove): either wording of the Queued row, a "❯ " row right above a queued message (blank
+        # rows aside) refuses, and exactly one queued message. Kept in step with claudeEditableQueue.
+        marker = r'^⎿\s+Queued · .+ to send now$' if loose else r'^⎿\s+Queued · ctrl\+enter to send now$'
         names = []
         for i, r in enumerate(above):
-            if re.match(r'^⎿\s+Queued · ctrl\+enter to send now$', r.strip()):
+            if re.match(marker, r.strip()):
                 j = i - 1
                 while j >= 0 and j > i - 13 and above[j].startswith('  ') and above[j].strip() and not above[j].lstrip().startswith('❯'):
                     j -= 1
                 if j < 0 or j <= i - 13 or not above[j].startswith('❯ '):
                     return False
+                if loose:
+                    k = next((k for k in range(j - 1, -1, -1) if above[k].strip()), None)
+                    if k is not None and above[k].lstrip().startswith('❯'):
+                        return False
                 names.append('\n'.join(above[j:i]))
-        if not names:
+        if not names or (loose and len(names) != 1):
             return False
         if want is not None and hashlib.sha256('\n\n'.join(names).encode('utf-8')).hexdigest() != want:
             return False
@@ -353,7 +367,7 @@ internal val BACKGROUND_CHECK = """
         at = max([i for i, r in enumerate(t) if r.strip() == '>'], default=-1)
         return 1 <= at < len(t) - 1 and RULE.match(t[at - 1].strip()) is not None and RULE.match(t[at + 1].strip()) is not None
     ok = not dialog() and {
-        'claude': claude, 'claude-queued': queued, 'grok': grok, 'muse': muse,
+        'claude': claude, 'claude-queued': queued, 'claude-queued-edit': lambda: queued(True), 'grok': grok, 'muse': muse,
         'agy-arm': lambda: agy_ready() and not agy_confirm(),
         'agy-confirm': agy_confirm,
     }.get(step, lambda: False)()

@@ -136,3 +136,82 @@ internal fun claudeSendNowConfirmText(agentName: String, queued: Int) =
     "$agentName shows no task the app can move to the background, but holds ${if (queued == 1) "a queued message" else "$queued queued messages"} until its turn ends. " +
         "Send now sends Ctrl+Enter, $agentName's own \"send now\" key: it interrupts what $agentName is doing and takes the queued " +
         "${if (queued == 1) "message" else "messages"} at once. Work in progress in this turn may be cut short."
+
+// ---- Remove a queued message from Claude's own queue (2.2.18, card hd2218-remove-queued) -------------------
+
+/**
+ * Claude Code's row under the messages it holds, in either wording captured so far: "Queued · ctrl+enter to send
+ * now" (2.1.334) and "Queued · ctrl+x ctrl+s to send now" (2.1.346, one row under all of them). Kept in step with
+ * `queued(loose=True)` in [BACKGROUND_CHECK].
+ */
+private val CLAUDE_QUEUED_ROW_ANY = Regex("""^⎿\s+Queued · .+ to send now$""")
+
+/**
+ * The messages Claude holds queued, each whole as its screen rows (its "❯ " row and wrapped rows), one per
+ * Queued row; null when the screen can't say which messages are queued. On 2.1.346 several queued messages
+ * share one Queued row, stacked as "❯ " rows over it, and the running turn's own prompt is a "❯ " row too, so a
+ * "❯ " row directly above a queued message (blank rows aside) makes the screen ambiguous: null, never a guess.
+ */
+internal fun claudeEditableQueue(screen: String): List<String>? {
+    val all = stripAnsi(screen).replace("\r", "").split("\n").map { it.trimEnd() }
+    val box = all.indexOfLast { it.trimStart().startsWith("❯") }
+    val rows = if (box >= 0) all.take(box) else all
+    val out = mutableListOf<String>()
+    for (i in rows.indices) {
+        if (!CLAUDE_QUEUED_ROW_ANY.matches(rows[i].trim())) continue
+        var j = i - 1
+        while (j >= 0 && j > i - 13 && rows[j].startsWith("  ") && rows[j].isNotBlank() && !rows[j].trimStart().startsWith("❯")) j--
+        if (j < 0 || j <= i - 13 || !rows[j].startsWith("❯ ")) return null
+        val above = (j - 1 downTo 0).firstOrNull { rows[it].isNotBlank() }
+        if (above != null && rows[above].trimStart().startsWith("❯")) return null
+        out += (j until i).joinToString("\n") { rows[it] }
+    }
+    return out
+}
+
+private fun queueWords(s: String) = s.removePrefix("❯").split(Regex("""\s+""")).filter { it.isNotEmpty() }
+
+/** Whether Claude's queued [rows] (as [claudeEditableQueue] gives them) are the message [text], wrapping aside. */
+internal fun claudeQueuedIs(rows: String, text: String): Boolean = queueWords(rows) == queueWords(text)
+
+internal sealed interface ClaudeRemoveOffer {
+    /** Up may go: [identity] is the queued message's rows (the computer compares its hash), [composerRegion] the empty box. */
+    data class Ready(val identity: String, val composerRegion: String) : ClaudeRemoveOffer
+    data class Refused(val why: String) : ClaudeRemoveOffer
+}
+
+/**
+ * Whether Remove may take [text] out of Claude's own queue on [screen] (a fresh read). Claude's Up ("Press up to
+ * edit queued messages") pulls every queued message back into the input box, so Remove runs only when the screen
+ * shows exactly one queued message and it is [text]; with more, Up would take the others out of the queue too.
+ * Captured on Claude Code 2.1.346 (captured-2.1.346-remove-queued): Up moves the message into the empty box and its
+ * Queued row goes; Backspace then empties the box; the turn ends without it.
+ */
+internal fun claudeRemoveOffer(screen: String, text: String, draftHold: String?, dialogOpen: Boolean): ClaudeRemoveOffer {
+    if (dialogOpen) return ClaudeRemoveOffer.Refused("a question, approval or panel is open in Claude. Answer it first")
+    if (draftHold != null) return ClaudeRemoveOffer.Refused("Claude's input box has text in it. Clear it first")
+    if (!claudeTurnRunning(screen)) return ClaudeRemoveOffer.Refused("Claude isn't holding queued messages now")
+    if (claudeRunningTasks(screen).isNotEmpty())
+        return ClaudeRemoveOffer.Refused("Claude is running a command in the foreground. Use Terminal to edit its queue")
+    val queue = claudeEditableQueue(screen)
+        ?: return ClaudeRemoveOffer.Refused("Claude's screen doesn't show which messages are queued. Use Terminal")
+    if (queue.isEmpty()) return ClaudeRemoveOffer.Refused("Claude doesn't show this message as queued now")
+    if (queue.size > 1) return ClaudeRemoveOffer.Refused(
+        "Claude holds ${queue.size} queued messages and its Up key pulls them all back together. Use Terminal")
+    if (!claudeQueuedIs(queue.single(), text)) return ClaudeRemoveOffer.Refused("Claude's queued message isn't this one")
+    val region = claudeComposerRegion(screen) ?: return ClaudeRemoveOffer.Refused("Claude's input box isn't on the screen")
+    return ClaudeRemoveOffer.Ready(queue.single(), region)
+}
+
+/** The confirmation's text: which keys go and what they do (captured on Claude Code 2.1.346). */
+internal fun claudeRemoveConfirmText(agentName: String) =
+    "The app presses Up in $agentName's pane, which moves the queued message back into its input box, then checks the " +
+        "box holds only this message and empties it with Backspace. $agentName never receives it. Nothing else is typed."
+
+/**
+ * 2.2.18: why Remove is off for a message queued inside [agent], or null where the app knows a checked key sequence
+ * (Claude Code only). No other agent's own queue has been captured with a safe edit key, so none is guessed.
+ */
+internal fun removeQueuedInAgentOff(agent: String?, agentName: String): String? =
+    if (agent.equals("claude", true)) null
+    else "$agentName has no key the app has checked for taking one message out of its own queue. Use Terminal"

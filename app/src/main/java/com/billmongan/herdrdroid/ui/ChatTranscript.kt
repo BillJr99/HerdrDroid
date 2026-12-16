@@ -121,6 +121,12 @@ class ChatActions(
      */
     val onSendPendingNow: ((String, Long) -> Unit)? = null,
     val sendPendingNowOff: String? = null,
+    /**
+     * 2.2.18: Remove on a greyed message, taking it out of the agent's own queue (it asks first); null hides the
+     * item. [removePendingOff] says why it is off for this agent (shown disabled with the reason).
+     */
+    val onRemovePending: ((String, Long) -> Unit)? = null,
+    val removePendingOff: String? = null,
 )
 
 /**
@@ -324,7 +330,9 @@ fun TranscriptChat(
                                 Column {
                                     UserBubble(text, size, sending = true, onQuote = actions.onQuote,
                                         onSendNow = actions.onSendPendingNow?.let { f -> { f(text, at) } },
-                                        sendNowOff = actions.sendPendingNowOff)
+                                        sendNowOff = actions.sendPendingNowOff,
+                                        onRemove = actions.onRemovePending?.let { f -> { f(text, at) } },
+                                        removeOff = actions.removePendingOff)
                                     ChatTimestamp(at, end = true)
                                 }
                             }
@@ -515,6 +523,8 @@ fun UserBubble(
     text: String, size: Float, sending: Boolean = false, onQuote: (String) -> Unit,
     /** 2.2.8: a greyed message's Send immediately, and why it is off (shown disabled with the reason). */
     onSendNow: (() -> Unit)? = null, sendNowOff: String? = null,
+    /** 2.2.18: a greyed message's Remove (out of the agent's own queue), and why it is off. */
+    onRemove: (() -> Unit)? = null, removeOff: String? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
@@ -558,7 +568,8 @@ fun UserBubble(
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             )
             MessageMenu(menu, shown, onDismiss = { menu = false }, onQuote = onQuote,
-                sendNow = if (sending && (onSendNow != null || sendNowOff != null)) (onSendNow ?: {}) else null, sendNowOff = sendNowOff)
+                sendNow = if (sending && (onSendNow != null || sendNowOff != null)) (onSendNow ?: {}) else null, sendNowOff = sendNowOff,
+                remove = if (sending && onRemove != null) onRemove else null, removeOff = removeOff)
         }
     }
 }
@@ -567,6 +578,7 @@ fun UserBubble(
 private fun MessageMenu(
     open: Boolean, text: String, onDismiss: () -> Unit, onQuote: (String) -> Unit,
     sendNow: (() -> Unit)? = null, sendNowOff: String? = null,
+    remove: (() -> Unit)? = null, removeOff: String? = null,
 ) {
     val context = LocalContext.current
     val copy = rememberCopier()
@@ -587,6 +599,16 @@ private fun MessageMenu(
         boxes.forEach { b -> DropdownMenuItem(text = { Text("Copy box: " + BoxCopy.label(b)) }, onClick = { copy(b, "Copied box"); onDismiss() }) }
         DropdownMenuItem(text = { Text("Share") }, onClick = { share(context, text); onDismiss() })
         DropdownMenuItem(text = { Text("Quote in reply") }, onClick = { onQuote(text); onDismiss() })
+        if (remove != null) DropdownMenuItem(
+            text = {
+                androidx.compose.foundation.layout.Column {
+                    Text("Remove from queue")
+                    Text(removeOff ?: "Takes it out of the agent's own queue, after you confirm", fontSize = 12.sp, color = Palette.Muted)
+                }
+            },
+            enabled = removeOff == null,
+            onClick = { remove(); onDismiss() },
+        )
     }
 }
 

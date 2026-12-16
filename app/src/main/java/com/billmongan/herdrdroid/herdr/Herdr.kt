@@ -983,6 +983,7 @@ class Herdr internal constructor(
         val task = when (step) {
             BackgroundStep.CLAUDE -> claudeRunningTask(viewport) ?: return false
             BackgroundStep.CLAUDE_QUEUED -> claudeQueuedIdentity(viewport) ?: return false
+            BackgroundStep.CLAUDE_QUEUED_EDIT -> claudeEditableQueue(viewport)?.singleOrNull() ?: return false
             else -> null
         }
         val check = "$PY -c ${shq(BACKGROUND_CHECK)} $herdr ${shq(paneId)} ${shq(step.check)} " +
