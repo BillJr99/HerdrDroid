@@ -194,6 +194,20 @@ class ChatMenu2215UiTest {
         rule.onNodeWithText("Send now (Ctrl+Enter)").assertDoesNotExist()
     }
 
+    // 2.2.18 (Bill: "Yes, send it now"): queued messages behind a running task get Send now beside Background.
+    @Test fun readyWithAQueueOffersBackgroundAndSendNow() {
+        val v = claudeVm(connected = false)
+        val screen = res("/screens/claude/captured-2.1.334-queued/queued-behind-foreground-task.ansi")
+        rule.runOnUiThread {
+            state(v, "workScreens", mapOf("p1" to screen))
+            state(v, "work", mapOf("p1" to WorkInfo(emptyList(), emptyList(), emptyList(), agentOwnedOnly = true)))
+        }
+        rule.runOnIdle { assertTrue(v.claudeKeyOffer("p1") is com.billmongan.herdrdroid.herdr.ClaudeOffer.Ready) }
+        rule.setContent { WorkScreen(v, Screen.Work("p1")) }
+        rule.onNodeWithText("Background it (Ctrl+B)").assertIsDisplayed()
+        rule.onNodeWithText("Send now (interrupt)").assertIsDisplayed().assertIsEnabled()
+    }
+
     private fun queuedOnlyButtonLabel(busy: Boolean, expected: String, absent: String) {
         val v = claudeVm(connected = false)
         val screen = res("/screens/claude/sim/sendnow-queued.ansi")

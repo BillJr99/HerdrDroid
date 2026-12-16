@@ -29,10 +29,11 @@ class ClaudeSendNow2213Test {
         assertTrue(backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, writing))
     }
 
-    @Test fun aMovableTaskKeepsTheBackgroundOfferNotTheInterrupt() {
+    @Test fun aMovableTaskKeepsTheBackgroundOfferAndTheInterrupt() {
         assertEquals(1, claudeQueuedMessages(behindTask).size)
         assertTrue(claudeKeyOffer(behindTask, null, false) is ClaudeOffer.Ready)
-        assertFalse(backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, behindTask))
+        // 2.2.18 (Bill: "Yes, send it now"): the computer's check no longer refuses the queue behind a running task.
+        assertTrue(backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, behindTask))
     }
 
     @Test fun afterTheKeyNothingIsQueuedAndNothingIsOffered() {
@@ -84,7 +85,9 @@ class ClaudeSendNow2213Test {
         org.junit.Assume.assumeTrue("python3 needed", runGuard(writing) != null)
         assertEquals("the same queue", 0, runGuard(writing))
         assertEquals("the queue went", BACKGROUND_REFUSED_EXIT, runGuard(afterCtrlEnter))
-        assertEquals("a task Ctrl+B can move appeared", BACKGROUND_REFUSED_EXIT, runGuard(behindTask))
+        assertEquals("another queue, behind a task", BACKGROUND_REFUSED_EXIT, runGuard(behindTask))
+        // 2.2.18: the same queue behind a running task passes.
+        assertEquals("the same queue behind a task", 0, runGuard(behindTask, sawScreen = behindTask))
         assertEquals("another message queued", BACKGROUND_REFUSED_EXIT,
             runGuard(writing.replace("queued: then summarize it in one line", "queued: something else")))
         assertEquals("a draft typed", BACKGROUND_REFUSED_EXIT, runGuard(writing.replace("Press up to edit queued messages", "typed meanwhile")))
@@ -137,5 +140,17 @@ class ClaudeSendNow2213Test {
             runGuard(saw.replace("and a middle row", "and another middle row"), sawScreen = saw))
         val orphan = writing.replace("❯ $queuedLine", "  has been told is good but has not yet tested, again.")
         assertEquals("a marker under ordinary output", BACKGROUND_REFUSED_EXIT, runGuard(orphan))
+    }
+
+    // -- 2.2.18 (hd2218-sendnow-greyed): long and blank-row messages on the computer's check --
+
+    @Test fun theGuardKeepsALongOrBlankRowMessage() {
+        org.junit.Assume.assumeTrue("python3 needed", runGuard(writing) != null)
+        val long = writing.replace(queuedLine, (listOf("queued: first row") + (1..15).map { "  wrapped row $it" }).joinToString("\n"))
+        assertEquals("15 wrapped rows", 0, runGuard(long, sawScreen = long))
+        val blank = writing.replace(queuedLine, "queued: first paragraph\n\n  second paragraph")
+        assertEquals("one blank row", 0, runGuard(blank, sawScreen = blank))
+        val gap = writing.replace(queuedLine, "queued: first paragraph\n\n\n  second paragraph")
+        assertEquals("two blank rows", BACKGROUND_REFUSED_EXIT, runGuard(gap))
     }
 }

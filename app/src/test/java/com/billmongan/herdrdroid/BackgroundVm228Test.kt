@@ -881,11 +881,8 @@ class BackgroundVm228Test {
         val behindTask = res("/screens/claude/captured-2.1.334-queued/queued-behind-foreground-task.ansi")
         fixture("claude", behindTask) {
             refreshWorkScreen()
-            // Ready agrees with askClaudeSendNow (QueuedOnly only): disabled with the
-            // Background-button reason, never an enabled tap that is always refused.
-            val reason = vm.sendImmediatelyBlock("p1")
-            assertNotNull("Ready stays on the Background button; Send immediately stays disabled", reason)
-            assertTrue(reason!!, reason.contains("Background button"))
+            // 2.2.18 (Bill: "Yes, send it now"): a running task no longer keeps it off.
+            assertNull(vm.sendImmediatelyBlock("p1"))
         }
     }
 
@@ -1112,19 +1109,42 @@ class BackgroundVm228Test {
 
     private val readyBehindTask get() = res("/screens/claude/captured-2.1.334-queued/queued-behind-foreground-task.ansi")
 
-    @Test fun readyOfferKeepsSendImmediatelyBlockedForClaude() = fixture("claude", readyBehindTask) {
+    // -- 2.2.18 (hd2218-sendnow-greyed, Bill: "Yes, send it now"): these two pinned the old QueuedOnly-only rule --
+
+    @Test fun readyOfferEnablesSendImmediatelyForClaude() = fixture("claude", readyBehindTask) {
         refreshWorkScreen()
-        val reason = vm.sendImmediatelyBlock("p1")
-        assertNotNull("Ready stays on the Background button; Send immediately stays disabled", reason)
-        assertTrue(reason!!, reason.contains("Background button"))
+        assertNull(vm.sendImmediatelyBlock("p1"))
     }
 
-    @Test fun readyOfferTapFlashesReasonAndSendsNothing() = fixture("claude", readyBehindTask) {
+    @Test fun readyOfferTapAsksAndConfirmSendsOneCtrlEnter() = fixture("claude", readyBehindTask) {
+        vm.backgroundCheckMs = 10
+        afterCtrlB = queuedTaken
         refreshWorkScreen()
         startPending()
         drain(rounds = 10)
         assertEquals(emptyList<String>(), keys)
-        assertNull(vm.claudeSendNowAsk)
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("Background button"))
+        assertEquals("p1", vm.claudeSendNowAsk?.paneId)
+        vm.confirmClaudeSendNow("p1")
+        drain(ms = 30, rounds = 120)
+        assertEquals(vm.notice.orEmpty(), listOf("ctrl+enter"), keys)
+    }
+
+    // Cause 1: Chat never refreshed the Running under page's screen, so the item stayed greyed there.
+    @Test fun chatsOwnReadEnablesSendImmediatelyWithNoWorkScreen() = fixture("claude", queuedWriting) {
+        assertTrue(vm.workScreens.isEmpty())
+        state("paneText", queuedWriting)
+        state("paneTextPane", "p1")
+        assertNull(vm.sendImmediatelyBlock("p1"))
+        val p = pending("pick this up")
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertTrue(keys.isEmpty())
+        assertEquals("p1", vm.claudeSendNowAsk?.paneId)
+    }
+
+    @Test fun offReasonIsClaudesOwnNotTheBackgroundButtons() = fixture("claude", queuedTaken) {
+        refreshWorkScreen()
+        val reason = checkNotNull(vm.sendImmediatelyBlock("p1"))
+        assertFalse(reason, reason.contains("Background button"))
     }
 }
