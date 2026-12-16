@@ -2123,6 +2123,18 @@ data class Prompt(
     internal val grokStep: Pair<Int, Int>? = null,
     /** 2.2.15: the longest typed answer (in columns) that fits its one-row field on this width; 0 when unknown. */
     internal val freeTextMax: Int = 0,
+    /**
+     * hd2218 L5: the app built this card itself, not a parser reading an agent's screen, so a
+     * "(Recommended)" marker in its option labels is trusted. A parsed agent prompt is never
+     * app-owned, so a new parser flag cannot silently earn the Recommended button.
+     */
+    val appOwned: Boolean = false,
+    /**
+     * hd2218-lows-4 M1: [selected] is the parser's assumption, not a highlight the terminal showed
+     * (Junie and Codex's queued question start the cursor on row 1 when no marker was captured).
+     * It still drives the arrow keys, but it never vouches for a "(Recommended)" marker.
+     */
+    internal val selectedAssumed: Boolean = false,
 ) {
     internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || claudeExitControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
     internal val historyReviewOnly: Boolean get() = (topOffScreen || rebuiltTallDialog) && terminalReview
@@ -2153,8 +2165,10 @@ data class Prompt(
 
     /** Include the native navigation button in Chat only, not in notifications or answer history. */
     internal fun answerRows(): List<Choice> = claudeCheckboxAction?.let { action ->
-        val (checkboxes, rest) = choices.partition { isCheckbox(it.label) }
-        checkboxes + action + rest
+        val (beforeAction, afterAction) = choices.partition {
+            isCheckbox(it.label) || isClaudeTypeSomethingLabel(it.label)
+        }
+        beforeAction + action + afterAction
     } ?: choices
 }
 
@@ -2506,7 +2520,10 @@ fun parseTabBar(line: String): Pair<List<QTab>, String>? {
     val items = TAB_ITEM.findAll(t).toList()
     if (items.size < 2) return plainTabsOf(unmarked, markAt)?.let { it to "" }
     val titles = items.map { it.groupValues[2].trim() }
-    if (!t.startsWith("←") && titles.none { it.equals("Submit", true) }) return null
+    // A plain 2.2.17 bar with two or more answered tabs ("Ask  Tab one ✔   Tab two ✔   …") reads
+    // as box items whose last title is not "Submit"; it is still the plain bar, so fall back.
+    if (!t.startsWith("←") && titles.none { it.equals("Submit", true) })
+        return plainTabsOf(unmarked, markAt)?.let { it to "" }
     val rest = if (t.contains("→")) t.substringAfterLast("→").trim() else ""
     val marked = items.indexOfFirst { it.range.first == markAt }
     val all = items.mapIndexed { i, m ->
@@ -2532,8 +2549,9 @@ internal fun markCurrentTab(row: String): String? {
     val plain = chars.joinToString("") { it.ch.toString() }
     if (plain != row.replace(ANSI_SEQ, "") || plain.indexOf(TAB_CURRENT_MARK) >= 0) return null
     if (parseTabBar(plain) == null) return null
-    if (TAB_ITEM.findAll(plain).count() < 2) {
-        // 2.2.17: the plain bar draws the current tab in reverse video ([markPlainCurrentTab]).
+    if (parsePlainAskBar(plain) != null) {
+        // 2.2.17: the plain bar draws the current tab in reverse video ([markPlainCurrentTab]),
+        // whether or not its answered tabs read as box items above.
         return markPlainCurrentTab(chars, plain)
     }
     val items = TAB_ITEM.findAll(plain).toList()
@@ -3620,7 +3638,7 @@ internal fun agentWentOn(below: List<String>): Boolean = below.any { l ->
 /** A key hint line ("ctrl+g to edit", "esc to cancel", "enter to submit"), 1.4.9. */
 private val KEY_HINT_LINE = Regex("""^(ctrl|shift|alt|cmd|esc|enter|tab|space|↑|↓|←|→)\b|\b(to|·)\s*(cancel|select|navigate|submit|confirm|edit)\b""", RegexOption.IGNORE_CASE)
 /** A whole keyboard hint, not a sentence that happens to mention an action. */
-private const val CARD_HINT = """(?:(?:(?:ctrl|shift|alt|cmd)[+-][a-z0-9]+|esc|enter|tab(?:/arrow keys)?|space|arrow keys|[↑↓←→/]+)\s+(?:to\s+)?(?:cancel|reject|select|navigate|submit|confirm|toggle|edit(?: in editor)?))"""
+private const val CARD_HINT = """(?:(?:(?:ctrl|shift|alt|cmd)[+-][a-z0-9]+|esc|enter|tab(?:/arrow keys)?|space|arrow keys|[↑↓←→/]+)\s+(?:to\s+)?(?:cancel|reject|select|navigate|submit|confirm|toggle|edit(?: in editor)?|switch))"""
 private val STANDALONE_CARD_HINT = Regex(
     """^$CARD_HINT(?:\s*[·|]\s*$CARD_HINT)*$""",
     RegexOption.IGNORE_CASE,
@@ -3983,7 +4001,9 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
         }
         if (p.agent == "hermes") return@map if (tail == null) p else markHermesScreen(p, tail)
         if (p.agent.isNullOrBlank() && HermesTelegramScreen.identified(p)) {
-            val open = tail != null && HermesTelegramPrompt.detect(tail)?.choices?.isNotEmpty() == true
+            // 2.2.18: a live block with a read-only note (Telegram only, no generation, no real terminal) is
+            // still a prompt waiting on the user, so it marks the pane too, not only one with buttons.
+            val open = tail != null && HermesTelegramPrompt.detect(tail) != null
             if (open) com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: a Hermes Telegram prompt is open; showing it as needs you, sends unchanged")
             return@map if (open) p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status) else p
         }
@@ -6599,7 +6619,9 @@ private fun detectPlainPrompt(
     val claudeFooterPattern = Regex(QUESTION_FOOTER.pattern + "|\\bEsc to (cancel|reject)\\s*[│┃|]*\\s*$", RegexOption.IGNORE_CASE)
     while (raw.isNotEmpty()) {
         val tab = lastLiveTabBar(raw, clean)
-        if (tab >= 0) raw = raw.drop(tab)
+        if (tab >= 0) raw = raw.drop(
+            if (tab > 0 && plainAskBar(clean(raw[tab])) && CLAUDE_DIALOG_TOP_RULE.matches(raw[tab - 1])) tab - 1 else tab,
+        )
         if (tab < 0 && agent?.lowercase() != "claude") break
         val footer = raw.indices.firstOrNull { claudeFooterPattern.containsMatchIn(raw[it]) || claudeAskFooterAt(raw, it) } ?: break
         val span = claudeAskFooterSpan(raw, footer)
@@ -6921,10 +6943,15 @@ private fun detectPlainPrompt(
     // the final checkbox focuses it; Enter activates only the focused button. The label in the
     // tab bar and the generic Enter hint do not identify that button.
     val checkboxCount = numbered.takeWhile { isCheckbox(it.label) }.size
+    val writeInLabel = numbered.getOrNull(checkboxCount)?.label
+    val hasUncheckedWriteIn = dialogAt >= 0 && writeInLabel != null &&
+        ((plainAskBar(clean(raw[dialogAt])) && isClaudeTypeSomethingLabel(writeInLabel)) ||
+            writeInLabel.equals("Type something else", ignoreCase = true))
+    val beforeActionCount = checkboxCount + if (hasUncheckedWriteIn) 1 else 0
     val actionButton = if (agent.equals("claude", true) && dialogAt >= 0 && checkboxCount >= 2 &&
-        numbered.take(checkboxCount).map { it.keys.toIntOrNull() } == (1..checkboxCount).toList() &&
-        numbered.drop(checkboxCount).let { it.isEmpty() || it.singleOrNull()?.label == "Chat about this" }) {
-        val end = run[checkboxCount - 1].first
+        numbered.take(beforeActionCount).map { it.keys.toIntOrNull() } == (1..beforeActionCount).toList() &&
+        numbered.drop(beforeActionCount).let { it.isEmpty() || it.singleOrNull()?.label == "Chat about this" }) {
+        val end = run[beforeActionCount - 1].first
         val footer = claudeAskFooterStart(lines)
         val validFooter = footer > end && CLAUDE_STANDALONE_CARD_HINT.matches(
             lines.drop(footer).dropLastWhile(String::isBlank).joinToString(" ") { clean(it) },
@@ -6938,7 +6965,7 @@ private fun detectPlainPrompt(
                 // intervening controls or second focus marker can authorize an action.
                 (end + 1 until footer).all { j -> j == i || isChrome(lines[j]) ||
                     j < i && lines[j].startsWith("     ") && !INPUT_ROW_UNDER.containsMatchIn(lines[j]) ||
-                    j > i && checkboxCount < run.size && j == run.last().first } &&
+                    j > i && beforeActionCount < run.size && j == run.last().first } &&
                     run.count { it.first in marked } + (if (button.groupValues[1].isNotEmpty()) 1 else 0) == 1
             }
         }

@@ -1,0 +1,57 @@
+{
+  "agent": "pi",
+  "kind": "approval",
+  "card": "card",
+  "blocked": true,
+  "options": [
+    "Yes",
+    "No"
+  ],
+  "question_contains": "rm needs your OK",
+  "status": "blocked",
+  "scrollback_phantom": true,
+  "actions": [
+    {
+      "do": "answer",
+      "option": "Yes",
+      "keys": [
+        "enter"
+      ]
+    },
+    {
+      "do": "answer",
+      "option": "No",
+      "keys": [
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "deny",
+      "option": "No",
+      "keys": [
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "key",
+      "key": "esc",
+      "ui": {
+        "card": "card"
+      }
+    },
+    {
+      "do": "send",
+      "text": "yes, remove it",
+      "ui": {
+        "card": "card",
+        "draft": "held"
+      }
+    }
+  ],
+  "notif": {
+    "actions": ["Yes", "No"],
+    "lockscreen": "hidden-body"
+  }
+}

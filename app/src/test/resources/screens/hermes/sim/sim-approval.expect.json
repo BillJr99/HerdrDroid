@@ -1,0 +1,18 @@
+{
+  "agent": "hermes",
+  "kind": "approval",
+  "status": "blocked",
+  "blocked": true,
+  "card": "card",
+  "options": ["Allow once", "Allow for this session", "Add to permanent allowlist", "Deny"],
+  "question_contains": "Dangerous Command",
+  "notif": {"actions": ["Allow once", "Deny"], "lockscreen": "hidden-body"},
+  "actions": [
+    {"do": "ask-single", "ui": {"card": "card"}},
+    {"do": "allow", "option": "Allow once", "keys": ["enter"]},
+    {"do": "always", "option": "Allow for this session", "keys": ["down", "enter"]},
+    {"do": "deny", "option": "Deny", "keys": ["down", "down", "down", "enter"]},
+    {"do": "key", "key": "esc", "keys": ["esc"]},
+    {"do": "status-blocked", "ui": {"status": "blocked"}}
+  ]
+}

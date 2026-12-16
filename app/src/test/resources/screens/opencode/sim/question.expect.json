@@ -18,13 +18,6 @@
       "keys": [
         "2"
       ]
-    },
-    {
-      "do": "answer-other",
-      "text": "three columns",
-      "keys": [
-        "3"
-      ]
     }
   ]
 }
