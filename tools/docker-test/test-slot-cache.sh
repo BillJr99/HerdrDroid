@@ -4,6 +4,12 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT=$(mktemp -d "${TMPDIR:-/tmp}/dockrun-slot-cache.XXXXXX")
 
+# A temp HOME without the local-run opt-out marker, so the guard does not turn this test into a
+# no-op on a computer that has turned off local Gradle runs.
+HOME="$ROOT/home"
+export HOME
+mkdir -p "$HOME"
+
 CACHE="$ROOT/cache"
 OUT="$ROOT/out"
 ARGS_LOG="$ROOT/docker-args.txt"
