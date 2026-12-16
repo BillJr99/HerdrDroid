@@ -79,6 +79,7 @@ class ConnHealthBanner2217UiTest {
         rule.onNodeWithText("Retry now").assertDoesNotExist()
     }
 
+    // Quiet reconnect keeps healthFor's line blank (pinned by SmallPacketSession227Test; ServersScreen omits empty Text).
     @Test fun serverHealthStaysBlankDuringQuietReconnectUntilFailure() {
         val server = Server(id = "fixture", name = "Fixture", host = "127.0.0.1", port = 1, user = "fixture", herdrPath = "/fixture/herdr")
         val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
