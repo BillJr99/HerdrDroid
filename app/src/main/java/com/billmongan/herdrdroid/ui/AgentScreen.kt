@@ -1,6 +1,10 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -1362,7 +1366,17 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     TextButton(onClick = { vm.keepChatDraft() }, modifier = Modifier.testTag("draft-keep")) { Text("Keep draft") }
                 }
             }
-            ChatComposer(
+            if (typingAnswer && answerDraft != null) {
+                ChatTypedAnswerBar(
+                    draft = answerDraft,
+                    sending = vm.answerInFlight(paneId),
+                    canSend = answerDraft.text.isNotBlank() && pane != null && !usageBlocksInput &&
+                        !backgroundDrawer && !vm.answerInFlight(paneId),
+                    onTextChange = { editMessage(it) },
+                    onSend = ::send,
+                    onCancel = { setAnswerDraft(null) },
+                )
+            } else ChatComposer(
                 value = message,
                 onValueChange = { new ->
                     // With Ctrl or Alt on, a typed character becomes a key chord instead of text.
@@ -1902,12 +1916,13 @@ internal fun KeyPad(
             ArrowKeys(onKey, Modifier.weight(3.4f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            KeyButton("Esc", Modifier.weight(1f)) { onKey("esc") }
-            KeyButton("Tab", Modifier.weight(1f)) { onKey("tab") }
-            KeyButton("⌫", Modifier.weight(1f)) { onKey("backspace") }
-            KeyButton("Enter", Modifier.weight(1.3f)) { onKey("enter") }
-            if (background) KeyButton("Ctrl+B", Modifier.weight(1.3f)) { onKey("ctrl+b") }
-            KeyButton("Ctrl+C", Modifier.weight(1.4f), danger = true) { onCtrlC() }
+            KeyButton("Esc", Modifier.weight(0.9f)) { onKey("esc") }
+            KeyButton("Tab", Modifier.weight(0.9f)) { onKey("tab") }
+            KeyButton("Space", Modifier.weight(1.2f).testTag("key-space")) { onKey("space") }
+            KeyButton("⌫", Modifier.weight(0.9f)) { onKey("backspace") }
+            KeyButton("Enter", Modifier.weight(1.2f)) { onKey("enter") }
+            if (background) KeyButton("Ctrl+B", Modifier.weight(1.2f)) { onKey("ctrl+b") }
+            KeyButton("Ctrl+C", Modifier.weight(1.3f), danger = true) { onCtrlC() }
         }
     }
 }
@@ -2939,3 +2954,69 @@ internal fun nextPickerMenu(screen: String, after: String?, agent: String? = nul
 /** 2.2.15: a picker step that leads to another (Hermes's provider list, "← current" on a provider with "N models"). */
 internal fun pickerHasNextStep(menu: Prompt): Boolean =
     menu.choices.count { Regex("""\(\d+ models?\)""").containsMatchIn(it.label) } >= 2
+
+/**
+ * 2.2.18 (card hd2218-question-type-other): dedicated inline text field shown in Chat when the user taps
+ * a typed-answer row ("Type something else", "Other: type your own", etc.) on a question card.
+ */
+@Composable
+private fun ChatTypedAnswerBar(
+    draft: AppViewModel.ChatAnswerDraft,
+    sending: Boolean,
+    canSend: Boolean,
+    onTextChange: (String) -> Unit,
+    onSend: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(draft.prompt, draft.choice) {
+        focusRequester.requestFocus()
+        keyboard?.show()
+    }
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Palette.Card,
+        border = BorderStroke(2.dp, Palette.Orange),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).testTag("chat-typed-answer"),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    draft.choice?.let { "Through “${it.label}”" } ?: "Type your answer",
+                    color = Palette.OrangeInk,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    enabled = !sending,
+                    onClick = onCancel,
+                    modifier = Modifier.testTag("chat-typed-answer-cancel"),
+                ) { Text("Cancel") }
+            }
+            OutlinedTextField(
+                value = draft.text,
+                onValueChange = onTextChange,
+                enabled = !sending,
+                placeholder = { Text("Type your answer") },
+                minLines = 2,
+                maxLines = 5,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).testTag("chat-typed-answer-input"),
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Button(
+                    enabled = canSend,
+                    onClick = onSend,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
+                    modifier = Modifier.testTag("chat-typed-answer-send"),
+                ) {
+                    Text(if (sending) "Sending…" else "Send")
+                }
+            }
+        }
+    }
+}

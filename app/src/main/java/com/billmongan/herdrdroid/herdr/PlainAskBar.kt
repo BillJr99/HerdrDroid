@@ -56,7 +56,8 @@ internal fun markPlainCurrentTab(chars: List<Styled>, plain: String): String? {
     val lit = chars.indices.filter { chars[it].reverse && !chars[it].ch.isWhitespace() }
     if (lit.isEmpty() || chars.subList(lit.first(), lit.last() + 1).any { !it.reverse }) return null
     val tab = tabs.singleOrNull { it.second + indent == lit.first() } ?: return null
-    if (lit.last() >= tab.second + indent + tab.first.title.length) return null
+    val rawEnd = tab.second + indent + tab.first.title.length + if (tab.first.done) 2 else 0
+    if (lit.last() >= rawEnd) return null
     return plain.substring(0, lit.first()) + TAB_CURRENT_MARK + plain.substring(lit.first())
 }
 

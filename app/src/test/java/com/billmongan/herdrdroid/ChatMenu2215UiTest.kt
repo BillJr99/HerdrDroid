@@ -221,6 +221,21 @@ class ChatMenu2215UiTest {
         rule.onNodeWithText("Send now (interrupt)").assertIsDisplayed().assertIsEnabled()
     }
 
+    @Test
+    fun readyBackgroundButtonSaysMovingToTheBackgroundWhileBusy() {
+        val v = claudeVm(connected = false)
+        val screen = res("/screens/claude/captured-2.1.332-background/foreground-tick-a.txt")
+        rule.runOnUiThread {
+            state(v, "workScreens", mapOf("p1" to screen))
+            state(v, "work", mapOf("p1" to WorkInfo(emptyList(), emptyList(), emptyList(), agentOwnedOnly = true)))
+            state(v, "backgroundingPanes", setOf("p1"))
+        }
+        rule.runOnIdle { assertTrue(v.claudeKeyOffer("p1") is com.billmongan.herdrdroid.herdr.ClaudeOffer.Ready) }
+        rule.setContent { WorkScreen(v, Screen.Work("p1")) }
+        rule.onNodeWithText("Moving to the background…").assertIsDisplayed().assertIsNotEnabled()
+        rule.onNodeWithText("Sending…").assertDoesNotExist()
+    }
+
     private fun queuedOnlyButtonLabel(busy: Boolean, expected: String, absent: String) {
         // The button is enabled exactly when the pane is not busy (WorkScreen: enabled = !busy).
         val v = claudeVm(connected = false)
