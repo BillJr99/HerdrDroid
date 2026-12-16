@@ -1,0 +1,11 @@
+# Hand-made, faithful to Hermes TUI layout. The live hermes pane showed no leftover draft on 2026-12-15 (empty composer with a dim example prompt), so no real capture exists.
+# State after HerdrDroid send-text then Enter while Hermes was still finishing a turn: the sent text stays in the composer.
+────────────────────────────────────────
+☤ Hermes
+Verifier fixed. No publication or policy changes.
+────────────────────────────────────────
+─ 26.2s · read 3 skills · ran 2 commands · 8:34 AM
+────────────────────────────────────────────────────────────────────────
+❯ Please check the board status and then continue the card
+────────────────────────────────────────────────────────────────────────
+ ☤ gpt-6.3-astra · ~125K/272K · [█████░░░░░] ~46% · ◎ 97.5% · ● live 29m
