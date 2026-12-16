@@ -5,7 +5,9 @@
 // artifacts come first from Google's mirror of Maven Central, then from Google and Maven Central.
 buildscript {
     repositories {
-        maven("https://maven-central.storage-download.googleapis.com/maven2/")
+        maven("https://maven-central.storage-download.googleapis.com/maven2/") {
+            content { includeGroup("io.github.takahirom.roborazzi") }
+        }
         google()
         mavenCentral()
     }
