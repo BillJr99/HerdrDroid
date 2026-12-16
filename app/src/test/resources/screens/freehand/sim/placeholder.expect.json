@@ -1,0 +1,36 @@
+{
+  "agent": "freehand",
+  "kind": "idle",
+  "card": "none",
+  "blocked": false,
+  "draft_null": true,
+  "status": "idle",
+  "scrollback_phantom": false,
+  "actions": [
+    {
+      "do": "key",
+      "key": "esc",
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "key",
+      "key": "enter",
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "send",
+      "text": "hello there",
+      "keys": [
+        "hello there",
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    }
+  ]
+}
