@@ -886,6 +886,7 @@ To keep a new test class safe:
 - **The keyboard's Enter makes a new line again.** In the Chat view, the Terminal view and Hermes's chat, Enter on the phone keyboard starts a new line; only the Send button sends. 2.2.17 had made it send.
 - **Oh My Pi 19.4's single-question Ask box is recognized.** The card preserves the checked row and recommendation. Since the box does not show keyboard focus, HerdrDroid displays the full question in terminal review instead of guessing which answer Enter would choose.
 - **Commands in answer buttons are readable.** A command inside an answer button, such as the one in Codex's **Update now (runs `...`)**, keeps its code font but now sits on a light tint of the button's own text colour. It used to keep the page's code background, which made it black on black on the highlighted button in the dark theme and white on near white in the light theme. Option descriptions under a button get the same fix.
+- **No false usage-limit cards.** An agent that quoted an error at the start of a line, such as `"usage limit reached" is the card's summary`, raised a red "usage limit reached" card as if the agent itself had hit its limit. A line that opens with a quote mark is now read as quoted text, not as the agent's error. The check that holds notices from agents out of usage also counted any "0% left" on screen, even inside a message that only named it; it now counts "0% left" only after a usage window's name, such as "5h: 0% left" or "Weekly limit: 0% left". Real limit messages from the agents count as before.
 
 ### 2.2.17
 

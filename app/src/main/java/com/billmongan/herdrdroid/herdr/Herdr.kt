@@ -4717,8 +4717,15 @@ fun agentErrorNotice(screen: String, agent: String?, agentName: String): AgentEr
     )
 }
 
+/**
+ * Up to three marks (a bullet, a gutter, a glyph) before an error that opens a row. 2.2.18 (Bill, 2026-12-16: "Sometimes
+ * a false usage-limit card appears"): never a quote mark, so a row of the agent's prose that opens by quoting an error
+ * (`"usage limit reached" is the card's summary`) is not that error.
+ */
+private const val LEAD_MARKS = """^[^\w"'`“”‘’«»]{0,3}"""
+
 /** A line that opens with an error itself: "Rate limit exceeded", "429 Too Many Requests", "503 Service Unavailable" (1.4.2, from review). */
-private val ERROR_LEAD = Regex("""^\W{0,3}(Rate limit (exceeded|reached)|429 Too Many Requests|Too Many Requests|5\d\d (Internal Server Error|Service Unavailable|Bad Gateway|Gateway Time-?out)|402 Payment Required|Usage limit (reached|exceeded)|Out of credits|Insufficient (credits|balance)|Connection (lost|reset|refused|closed))\b""", RegexOption.IGNORE_CASE)
+private val ERROR_LEAD = Regex("""$LEAD_MARKS(Rate limit (exceeded|reached)|429 Too Many Requests|Too Many Requests|5\d\d (Internal Server Error|Service Unavailable|Bad Gateway|Gateway Time-?out)|402 Payment Required|Usage limit (reached|exceeded)|Out of credits|Insufficient (credits|balance)|Connection (lost|reset|refused|closed))\b""", RegexOption.IGNORE_CASE)
 
 /** Your own lines: the echo of what you typed, or the input box. */
 private val YOUR_CONTINUATION = Regex("""^\s{2,}\S""")
@@ -4733,7 +4740,7 @@ private val YOUR_LINE = Regex("""^(>|❯|›|»)(\s|$)""")
  * Round 2 (codex review): a protocol status that opens the row is still an error ("HTTP 429", "HTTP/2 429",
  * "status 429", after the gutter too), while "status 4xx" inside a sentence ("expected status 429, got 200") is not.
  */
-private val ERROR_MARK = Regex("""^(✗|⚠|×|✖|❌|■|‼|!)|^\W{0,3}(Error|ERROR|Fatal|FATAL|fatal|Failed|FAILED|error)\b|^\W{0,3}(?:[\w.-]+ ){0,2}[Ee]rror:|\((HTTP|status) [45]\d\d\)|$PROTOCOL_STATUS_ROW""")
+private val ERROR_MARK = Regex("""^(✗|⚠|×|✖|❌|■|‼|!)|$LEAD_MARKS(Error|ERROR|Fatal|FATAL|fatal|Failed|FAILED|error)\b|$LEAD_MARKS(?:[\w.-]+ ){0,2}[Ee]rror:|\((HTTP|status) [45]\d\d\)|$PROTOCOL_STATUS_ROW""")
 /** A row that opens with an HTTP status: "HTTP 429", "HTTP/2 429 Too Many Requests", "HTTP/1.1 402", "status 429". */
 private const val PROTOCOL_STATUS_ROW = """^\W{0,3}(?:HTTP(?:/\d(?:\.\d)?)?|status)\s+[45]\d\d\b"""
 /** Claude Code's tool-result gutter ("  ⎿  …"), dropped before a row is judged. */
@@ -4748,7 +4755,7 @@ private fun stripResultGutter(line: String) = line.replace(RESULT_GUTTER, "")
 private fun httpStatus(codes: String) =
     """(?:(?:\bHTTP(?:/\d(?:\.\d)?)?|\bstatus|\bcode|[Ee]rror)\W{0,3}|^\W{0,3}|\()(?:$codes)\b(?!\s*(?:lines?|rows?|bytes?|files?|items?|of)\b)"""
 /** Messages the agents print on their own line (from their programs' strings, 2026-11-14). */
-private val AGENT_OWN_ERROR = Regex("""^\W{0,3}(You are not logged in|You're not logged in|Not logged in|Please (log|sign) in|Your credit balance is too low|Quota exceeded|Grok is temporarily overloaded|prompt is too long:|Context window exceeded|Compaction failed|Rate limited|Too Many Requests|Service Unavailable|Internal Server Error|Bad Gateway|Token refresh failed|Invalid .{0,40}credentials|Billing error|You've hit your usage limit|Claude usage limit reached|A network error occurred|No model currently qualifies|No '[^']{1,80}' models? (?:is|are) currently available)""", RegexOption.IGNORE_CASE)
+private val AGENT_OWN_ERROR = Regex("""$LEAD_MARKS(You are not logged in|You're not logged in|Not logged in|Please (log|sign) in|Your credit balance is too low|Quota exceeded|Grok is temporarily overloaded|prompt is too long:|Context window exceeded|Compaction failed|Rate limited|Too Many Requests|Service Unavailable|Internal Server Error|Bad Gateway|Token refresh failed|Invalid .{0,40}credentials|Billing error|You've hit your usage limit|Claude usage limit reached|A network error occurred|No model currently qualifies|No '[^']{1,80}' models? (?:is|are) currently available)""", RegexOption.IGNORE_CASE)
 
 private val AGENT_ERRORS = listOf(
     MODEL_UNAVAILABLE to NO_MODEL,
