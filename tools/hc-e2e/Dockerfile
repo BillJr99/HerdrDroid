@@ -1,6 +1,6 @@
 # A throwaway SSH server with both the herdr TUI and herdr-core, for the HerdrDroid backend tests.
 FROM ubuntu:24.04
-RUN apt-get update -qq && apt-get install -y -qq openssh-server curl ca-certificates python3 procps git bash >/dev/null && rm -rf /var/lib/apt/lists/* && mkdir -p /run/sshd
+RUN for i in 1 2 3 4 5; do apt-get -o Acquire::Retries=5 update -qq && apt-get -o Acquire::Retries=5 install -y -qq openssh-server curl ca-certificates python3 procps git bash >/dev/null && break; [ "$i" -lt 5 ] || exit 1; sleep $((i * 15)); done && rm -rf /var/lib/apt/lists/* && mkdir -p /run/sshd
 RUN useradd -m -s /bin/bash dev
 USER dev
 RUN curl -fsSL https://releases.herdr.dev/core/install.sh | sh && curl -fsSL https://herdr.dev/install.sh | sh
