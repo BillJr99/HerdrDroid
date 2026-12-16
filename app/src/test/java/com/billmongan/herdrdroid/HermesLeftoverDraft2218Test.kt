@@ -228,7 +228,10 @@ class HermesLeftoverDraft2218Test {
         frame = leftoverWith(box)
         drainWithTime { sent.any { it.contains("backspace") } && !vm.lostEnterWatching("p1") }
         assertEquals("", box)
-        assertEquals(1, sent.count { it == "enter" })
+        // Only part of the message is left, so Enter would send a cut-off message: the leftover is
+        // cleared and Enter is never pressed (Hermes's send goes as an agent prompt, not keys).
+        assertEquals("no Enter into a partial leftover", 0, sent.count { it == "enter" })
+        assertTrue(vm.recoveryNoteFor("p1")?.contains("cleared") == true)
     }
 
     /** herdr says idle but the composer shows a running turn: the Hermes composer guard alone must refuse the clear. */
