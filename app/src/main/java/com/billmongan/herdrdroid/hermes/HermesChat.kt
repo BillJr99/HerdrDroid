@@ -1141,6 +1141,11 @@ class HermesChat internal constructor(
 
     internal fun send(target: ReplyTarget, text: String): Boolean {
         if (!sameReplyTarget(target)) {
+            if (running && !target.external && sessionId == null &&
+                cliConnection === target.connection && target.connection === gw.connectionIdentity) {
+                sendBlocked = "This chat lost its session. Reopen the conversation or use the terminal."
+                return false
+            }
             sendBlocked = "This conversation moved on. Reopen it or use the terminal."
             return false
         }
