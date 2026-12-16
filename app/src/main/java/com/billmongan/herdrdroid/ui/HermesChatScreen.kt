@@ -116,7 +116,7 @@ fun HermesLiveChat(vm: AppViewModel, modifier: Modifier = Modifier, onReturnToPa
                 Button(onClick = { chat.reconnect() }) { Text("Reconnect") }
             }
             HermesPhase.PICKER -> SessionPicker(chat, Modifier.weight(1f))
-            HermesPhase.CHAT -> HermesConversation(vm, chat, Modifier.weight(1f))
+            HermesPhase.CHAT -> HermesConversation(vm, chat, Modifier.weight(1f), onReturnToPane)
         }
     }
 }
@@ -193,7 +193,7 @@ private fun SessionCard(s: HermesSession, onClick: () -> Unit) {
 }
 
 @Composable
-private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Modifier) {
+private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Modifier, onReturnToPane: () -> Unit) {
     var message by rememberSaveable(chat.openId) { mutableStateOf("") }
     val state = rememberLazyListState()
     val rows = remember(chat.items) { rowsOf(chat.items) }
@@ -215,7 +215,7 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
             size = vm.current?.textSize ?: 13.5f,
             family = vm.readingFont.family,
             actions = if (external != null) ChatActions(onQuote = {}) else ChatActions(
-                onQuote = { q -> message = q.lines().joinToString("\n") { "> $it" } + "\n\n" },
+                onQuote = { q -> chat.clearSendBlocked(); message = q.lines().joinToString("\n") { "> $it" } + "\n\n" },
             ),
             state = state,
             footer = {
@@ -278,24 +278,43 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
             Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                 Text("Replies stay with this conversation. If the original service moved on, Hermes may only reply here.",
                     color = Palette.Muted, fontSize = 12.sp)
-                ChatComposer(value = message, onValueChange = { message = it },
-                    placeholder = "Reply on $external", canSend = message.isNotBlank() && !submitting && !waitingToRetry,
-                    onSend = { if (chat.send(target, message.trim())) message = "" })
+                SendBlockedNotice(chat, message, onReturnToPane, submitting) { message = "" }
+                ChatComposer(value = message, onValueChange = { message = it; chat.clearSendBlocked() },
+                    placeholder = "Reply on $external", canSend = !submitting && !waitingToRetry,
+                    onSend = { if (chat.send(message.trim())) message = "" })
             }
-        } else Box(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 10.dp)) {
+        } else Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 10.dp)) {
+            SendBlockedNotice(chat, message, onReturnToPane, submitting) { message = "" }
             ChatComposer(
                 value = message,
-                onValueChange = { message = it },
+                onValueChange = { message = it; chat.clearSendBlocked() },
                 placeholder = if (chat.running) "Steer Hermes while it works…" else "Message Hermes",
-                canSend = message.isNotBlank() && target != null && !submitting && !waitingToRetry,
-                onSend = { if (target != null && chat.send(target, message.trim())) message = "" },
+                canSend = !submitting && !waitingToRetry,
+                onSend = { if (chat.send(message.trim())) message = "" },
                 working = chat.running,
                 onStop = { chat.interrupt() },
                 steerLabel = "Steer",
-                onAttach = { uri -> vm.attach(uri) { path -> message = (message.trimEnd() + " " + path).trim() + " " } },
+                onAttach = { uri -> vm.attach(uri) { path -> chat.clearSendBlocked(); message = (message.trimEnd() + " " + path).trim() + " " } },
                 attachBusy = vm.uploading,
                 commands = chat.commands,
             )
+        }
+    }
+}
+
+/**
+ * hd2218-chat-send-silent: a chat-view Send that did not go out must leave its reason on screen,
+ * with a way forward, in both composers (this pane's conversation and an external one).
+ */
+@Composable
+private fun SendBlockedNotice(chat: HermesChat, message: String, onReturnToPane: () -> Unit, submitting: Boolean = false, onSent: () -> Unit) {
+    chat.sendBlocked?.let { reason ->
+        Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            Text(reason, color = Palette.OrangeInk, fontSize = 13.sp)
+            Row {
+                TextButton(onClick = { if (chat.send(message.trim())) onSent() }, enabled = !submitting) { Text("Try again") }
+                TextButton(onClick = onReturnToPane) { Text("Open terminal") }
+            }
         }
     }
 }
