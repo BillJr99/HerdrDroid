@@ -5,7 +5,7 @@
 #   gh workflow run lane-gate.yml --ref main -f sha=<lane sha> -f label=<lane>
 #   gh run list --workflow lane-gate.yml --json databaseId,displayTitle,status,conclusion
 #
-# Jobs run in parallel: repo-checks, lint (29-error baseline) and gate (Robolectric jar cache and
+# Jobs run in parallel: repo-checks, lint (tools/ci/lint-baseline.txt) and gate (Robolectric jar cache and
 # retry, transcript and plugin tests, unit and Compose tests, assembleDebug, DEX register check).
 name: lane-gate
 run-name: lane-gate ${{ inputs.label }} ${{ inputs.sha }}
@@ -50,6 +50,11 @@ jobs:
       - name: refusal registry
         run: python3 -I tools/refusal-registry/check_refusals.py
 
+      # 2.2.18: the lint baseline lives in tools/ci/lint-baseline.txt and both workflows call
+      # tools/ci/lint_gate.py; these tests pin that the literal never returns to the workflow text.
+      - name: lint gate unit tests
+        run: python3 -I tools/ci/test_lint_gate.py
+
       # 2.2.18: the Robolectric prefetch wiring must stay in both workflows.
       - name: Robolectric prefetch check
         run: bash scripts/check-robolectric-prefetch.sh
@@ -57,8 +62,9 @@ jobs:
       - name: Robolectric prefetch tests
         run: python3 -I tools/test_prefetch_robolectric.py
 
-  # Android lint, as the lane gate runs it (lintDebug). The tree carries 29 known errors, so the job
-  # fails only when the count rises above that baseline. Runs in parallel with the gate job.
+  # Android lint, as the lane gate runs it (lintDebug). tools/ci/lint_gate.py compares the report
+  # against the checked-in baseline in tools/ci/lint-baseline.txt and fails only when the count
+  # rises above it. Runs in parallel with the gate job.
   lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -85,13 +91,7 @@ jobs:
         run: ./gradlew --no-daemon --console=plain lintDebug || true
 
       - name: Lint error count against the baseline
-        run: |
-          f=app/build/reports/lint-results-debug.txt
-          [ -f "$f" ] || { echo "::error::no lint report"; exit 1; }
-          n=$(sed -nE 's/^([0-9]+) errors?, .*/\1/p' "$f" | head -1)
-          n=${n:-0}
-          echo "lint errors: $n (baseline 29)"
-          [ "$n" -le 29 ]
+        run: python3 -I tools/ci/lint_gate.py app/build/reports/lint-results-debug.txt
 
       - name: Lint report
         if: always()

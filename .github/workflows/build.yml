@@ -60,6 +60,11 @@ jobs:
       - name: refusal registry unit tests
         run: python3 -I tools/refusal-registry/test_check_refusals.py
 
+      # 2.2.18: the lint baseline lives in tools/ci/lint-baseline.txt and both workflows call
+      # tools/ci/lint_gate.py; these tests pin that the literal never returns to the workflow text.
+      - name: lint gate unit tests
+        run: python3 -I tools/ci/test_lint_gate.py
+
       - name: refusal registry
         run: python3 -I tools/refusal-registry/check_refusals.py
 
@@ -71,8 +76,9 @@ jobs:
       - name: Robolectric prefetch tests
         run: python3 -I tools/test_prefetch_robolectric.py
 
-  # Android lint, as the lane gate runs it (lintDebug). The tree carries 29 known errors, so the job
-  # fails only when the count rises above that baseline. Runs in parallel with the build job.
+  # Android lint, as the lane gate runs it (lintDebug). tools/ci/lint_gate.py compares the report
+  # against the checked-in baseline in tools/ci/lint-baseline.txt and fails only when the count
+  # rises above it. Runs in parallel with the build job.
   lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -98,13 +104,7 @@ jobs:
         run: ./gradlew --no-daemon --console=plain lintDebug || true
 
       - name: Lint error count against the baseline
-        run: |
-          f=app/build/reports/lint-results-debug.txt
-          [ -f "$f" ] || { echo "::error::no lint report"; exit 1; }
-          n=$(sed -nE 's/^([0-9]+) errors?, .*/\1/p' "$f" | head -1)
-          n=${n:-0}
-          echo "lint errors: $n (baseline 29)"
-          [ "$n" -le 29 ]
+        run: python3 -I tools/ci/lint_gate.py app/build/reports/lint-results-debug.txt
 
       - name: Lint report
         if: always()
