@@ -118,6 +118,26 @@ internal object LostEnter {
 
     fun exhausted(agentName: String, why: String) =
         "Your message is still in $agentName's input box ($why). Send draft sends it."
+
+    fun cleared(agentName: String) =
+        "Recovered: your message to $agentName stayed in the input box, so HerdrDroid cleared it."
+
+    fun prefixLeft(agentName: String) =
+        "The start of your message to $agentName is in its input box. HerdrDroid left it there in case you typed it; clear it in Terminal if not."
+
+    fun partiallyCleared(agentName: String) =
+        "Recovered: your message to $agentName stayed in the input box; HerdrDroid cleared what it could. Clear the rest in Terminal."
+
+    /**
+     * The box holds the sent text or its leading part. Only the whole text is ever cleared; a leading
+     * part may be the user's own typing, so it is reported and left. Anything else is not this send's.
+     */
+    fun leftoverOf(sent: String, box: String?): Boolean {
+        if (box.isNullOrBlank()) return false
+        val a = squash(sent)
+        val b = squash(box)
+        return b.isNotEmpty() && (a == b || a.startsWith(b))
+    }
 }
 
 /**
