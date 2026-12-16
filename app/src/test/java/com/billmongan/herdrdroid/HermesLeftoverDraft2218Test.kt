@@ -234,6 +234,32 @@ class HermesLeftoverDraft2218Test {
         assertTrue(vm.recoveryNoteFor("p1")?.contains("cleared") == true)
     }
 
+    /**
+     * Codex's case: the agent took "Please review the draft", then the user typed "Please" in the same
+     * pane before the first recovery read. A short prefix may be a fresh draft, so it is never cleared.
+     */
+    @Test fun freshDraftMatchingTheSentPrefixIsNotCleared() = hermesFixture(emptyBox()) {
+        val message = "Please review the draft"
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        var box = "Please"
+        afterKeys = { keys ->
+            if ("backspace" in keys) {
+                box = box.dropLast(keys.split(' ').count { it == "backspace" })
+                if (box.isBlank()) emptyBox() else leftoverWith(box)
+            } else null
+        }
+        vm.sendMessage(checkNotNull(vm.pane("p1")), message)
+        drainWithTime { sent.isNotEmpty() }
+        frame = leftoverWith(box)
+        drainWithTime { !vm.lostEnterWatching("p1") }
+        assertEquals("the user's typing stays", "Please", box)
+        assertTrue("no Backspace into a fresh draft", sent.none { "backspace" in it || "ctrl+u" in it })
+        assertEquals("no Enter", 0, sent.count { it == "enter" })
+        assertEquals(null, vm.recoveryNoteFor("p1"))
+    }
+
     /** herdr says idle but the composer shows a running turn: the Hermes composer guard alone must refuse the clear. */
     @Test fun hermesIdleStatusWithBusyComposerIsNotCleared() = hermesFixture(emptyBox()) {
         acceptAgentPrompt = true
