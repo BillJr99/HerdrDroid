@@ -114,19 +114,43 @@ internal fun detectJunieTrust(plain: String): Prompt? {
  * then "○ Label" rows with an indented description, then "> Or type your own answer…", a rule,
  * "Chat about this" and the footer "enter / space to select" / "esc to cancel". The focus row
  * starts with "→". "Chat about this" is not offered. Multi-select is not captured and not parsed.
+ *
+ * 2.2.18 (Bill, 2026-12-15: "Junie had a phantom question card"): the footer and "esc to cancel"
+ * must be the last non-blank rows of the screen, as for the permission dialog ([liveAtBottom]). An
+ * answered picker stays in scrollback with both rows, so without this a card showed for a question
+ * Junie had already left and was working past.
  */
 internal fun detectJunieQuestion(plain: String): Prompt? {
     val rows = plain.lines().map { it.trimEnd() }
     val footer = rows.indexOfLast { JUNIE_QUESTION_FOOTER.containsMatchIn(it) }
-    if (footer < 0 || rows.none { JUNIE_QUESTION_ESC.containsMatchIn(it) }) return null
+    if (footer < 0) return null
+    val esc = rows.indexOfLast { JUNIE_QUESTION_ESC.containsMatchIn(it) }
+    if (esc < 0) return null
+    // The footer closes the picker, so both rows belong to it and the last one is the screen's edge.
+    if (!liveAtBottom(rows, maxOf(footer, esc))) return null
+    // 2.2.18: anchor to the live picker. Junie can ask twice in one pane, so an older answered
+    // picker's "○" rows are still in scrollback; scanning the whole screen merged both pickers'
+    // options and took the older question. Walk up from the footer through the contiguous option
+    // block that ends there, and stop at the first non-option row above it.
     data class Opt(val marker: Boolean, val label: String, val desc: String?)
     val opts = mutableListOf<Opt>()
     var firstOption = -1
-    for (i in 0 until footer) {
-        val m = JUNIE_QUESTION_OPTION.matchEntire(rows[i]) ?: continue
-        if (firstOption < 0) firstOption = i
-        val desc = rows.getOrNull(i + 1)?.takeIf { it.startsWith("       ") && it.isNotBlank() }?.trim()
-        opts.add(Opt(m.groupValues[1].isNotEmpty(), m.groupValues[2].trim(), desc))
+    var i = footer - 1
+    while (i >= 0) {
+        val m = JUNIE_QUESTION_OPTION.matchEntire(rows[i])
+        if (m != null) {
+            firstOption = i
+            val desc = rows.getOrNull(i + 1)?.takeIf { it.startsWith("       ") && it.isNotBlank() }?.trim()
+            opts.add(0, Opt(m.groupValues[1].isNotEmpty(), m.groupValues[2].trim(), desc))
+            i--
+            continue
+        }
+        // A description row belongs to the option directly above it, so it is part of the block only
+        // when that row is an option. Anything else above the block is the picker's own framing (its
+        // prose, rule or typed row) or an older picker's rows, and the block ends here.
+        val descriptionOfOption = i > 0 && JUNIE_QUESTION_OPTION.matchEntire(rows[i - 1]) != null
+        if (!descriptionOfOption && firstOption >= 0) break
+        i--
     }
     if (opts.size !in 2..20) return null
     val question = ((firstOption - 1) downTo 0)
@@ -140,8 +164,9 @@ internal fun detectJunieQuestion(plain: String): Prompt? {
         choices.add(Choice(o.label, (n + 1).toString(), pressEnter = true, description = o.desc))
         if (o.marker) selected = (n + 1).toString()
     }
-    val typeAt = rows.indexOfFirst { JUNIE_QUESTION_TYPE.matchEntire(it) != null }
-    if (typeAt in 0 until footer) {
+    // The typed row sits under the option block, before the footer; take the nearest one.
+    val typeAt = (firstOption + 1 until footer).firstOrNull { JUNIE_QUESTION_TYPE.matchEntire(rows[it]) != null }
+    if (typeAt != null) {
         val label = JUNIE_QUESTION_TYPE.matchEntire(rows[typeAt])!!.groupValues[1]
         choices.add(Choice(label, (opts.size + 1).toString(), pressEnter = true))
     }
