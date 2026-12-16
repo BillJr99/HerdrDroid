@@ -17,8 +17,10 @@ follow the same rule if a later snapshot needs them: pin them in
 ## Run the test
 
 CI passes `-Proborazzi.test.verify=true` to every unit-test run,
-including each test shard and its retry, so the shard that runs
-`BoardSnapshotTest` compares against the golden. To verify locally, run
+including each test shard and its retry, and `BoardSnapshotTest` itself
+defaults to `RoborazziTaskType.Verify` unless `-Proborazzi.test.record=true`
+is set, so even a plain `:app:testDebugUnitTest` run compares against the
+golden. To verify locally, run
 Gradle inside a Linux container such as the one
 `tools/docker-test/docker-test.sh` starts:
 
