@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Checks on .github/workflows/build.yml (run: python3 -I tools/test-shards/test_workflow.py)."""
+import os
+import unittest
+
+import yaml
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+GATES = {"repo-checks", "lint", "build", "unit-tests-summary", "ui-emulator"}
+
+
+def load():
+    with open(os.path.join(ROOT, ".github", "workflows", "build.yml"), encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
+class WorkflowTest(unittest.TestCase):
+    def test_summary_covers_every_shard_in_the_matrix(self):
+        jobs = load()["jobs"]
+        self.assertIn("unit-tests", jobs)
+        shards = jobs["unit-tests"]
+        summary = jobs["unit-tests-summary"]
+        self.assertEqual(summary["needs"], "unit-tests")
+        count = summary["env"]["SHARDS"]
+        self.assertEqual(shards["env"]["SHARDS"], count)
+        self.assertEqual(sorted(shards["strategy"]["matrix"]["shard"]), list(range(count)))
+        for name in ("shards.py", "test_shards.py"):
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, "tools", "test-shards", name)), name)
+
+    def test_release_waits_for_every_gate_job(self):
+        needs = set(load()["jobs"]["release"]["needs"])
+        self.assertEqual(GATES - needs, set())
+
+    def test_build_job_is_read_only_without_stored_credentials(self):
+        build = load()["jobs"]["build"]
+        self.assertEqual(build.get("permissions"), {"contents": "read"})
+        checkouts = [s for s in build["steps"] if str(s.get("uses", "")).startswith("actions/checkout")]
+        self.assertTrue(checkouts)
+        for s in checkouts:
+            self.assertIs(s.get("with", {}).get("persist-credentials"), False)
+
+    def test_summary_fails_when_the_aggregate_fails(self):
+        """A shard that uploads nothing must fail the summary job, not pass as green."""
+        step = next(s for s in load()["jobs"]["unit-tests-summary"]["steps"] if s.get("name") == "Totals")
+        script = step["run"]
+        self.assertTrue(
+            "set -e" in script or "|| exit 1" in script or "if ! " in script,
+            "the Totals step must fail when shards.py aggregate exits non-zero",
+        )
+
+    def test_release_refuses_to_publish_without_an_apk(self):
+        """The release job must not create a release when no APK was downloaded."""
+        step = next(s for s in load()["jobs"]["release"]["steps"] if s.get("name") == "Release")
+        script = step["run"]
+        self.assertTrue(
+            "[ -f \"$f\" ]" in script and "apk[@]" in script,
+            "the Release step must check that out/*.apk matched a real file before publishing",
+        )
+
+    def test_contributing_names_every_python_test_job(self):
+        """CONTRIBUTING must say which Python tests run in build and which in the shards."""
+        with open(os.path.join(ROOT, "CONTRIBUTING.md"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("tmp-pane", text)
+        self.assertIn("transcript", text)
+        self.assertIn("plugin", text)
+
+    def test_release_job_keeps_write_access(self):
+        w = load()
+        self.assertEqual(w["permissions"], {"contents": "read"})
+        self.assertEqual(w["jobs"]["release"]["permissions"], {"contents": "write"})
+
+    def test_sharded_tests_keep_scoped_retry(self):
+        """Shard runs must pass shard args to both attempts and keep the scoped download retry."""
+        step = next(s for s in load()["jobs"]["unit-tests"]["steps"] if s.get("name") == "Tests")
+        script = step["run"]
+        self.assertIn("tools/test-shards/shards.py list", script)
+        self.assertEqual(script.count('testDebugUnitTest "${args[@]}"'), 2)
+        self.assertIn("MavenArtifactFetcher", script)
+
+
+if __name__ == "__main__":
+    unittest.main()
