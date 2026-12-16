@@ -465,7 +465,7 @@ jobs:
           disable-animations: true
           disk-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: ./gradlew --no-daemon --console=plain connectedDebugAndroidTest
+          script: bash tools/ci/emulator_boot.sh ./gradlew --no-daemon --console=plain connectedDebugAndroidTest
 
       - name: Emulator test reports
         if: always()
