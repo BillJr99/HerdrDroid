@@ -197,6 +197,17 @@ class QuestionCardRespond2218Test {
         assertTrue(CURRENT_CARD_NOTE.startsWith("Not sent."))
     }
 
+    @Test fun aBlankLiveReadDoesNotClaimTheQuestionChanged() = fixture(proceed) {
+        readSelectedPane()
+        val card = displayed()
+        ansiOverride = ""
+        answer(card)
+
+        assertTrue(sent.toString(), sent.isEmpty())
+        assertEquals("Not sent. The question could not be verified. Wait for the card to refresh and try again.", vm.notice)
+        assertEquals(null, vm.cardUpdatedAt)
+    }
+
     @Test fun aChangedQuestionWithTheSameOptionCarriesTheAnswerInsteadOfSending() = fixture(proceed) {
         readSelectedPane()
         val card = displayed()
@@ -206,6 +217,20 @@ class QuestionCardRespond2218Test {
         assertTrue(sent.toString(), sent.isEmpty())
         // Never silent: the card's own carried-answer line says the question changed and what one tap does.
         assertEquals("Yes", vm.carriedAnswerFor("p1", displayed()))
+    }
+
+    @Test fun aCarriedAnswerDoesNotAlsoReportAChangedQuestion() = fixture(proceed) {
+        readSelectedPane()
+        val card = displayed()
+        val target = checkNotNull(vm.paneTextTarget ?: vm.cardTarget("p1"))
+        val feedback = mutableListOf<String>()
+        frame = proceed.replace("proceed?", "delete everything?")
+        vm.answerChoice("p1", card, card.choices.first(), target = target, feedback = { feedback.add(it) })
+        drainUntil { !vm.answerInFlight("p1") }
+
+        assertTrue(sent.toString(), sent.isEmpty())
+        assertEquals("Yes", vm.carriedAnswerFor("p1", displayed()))
+        assertTrue(feedback.toString(), feedback.isEmpty())
     }
 
     // Cause 6: each refusal says why.
