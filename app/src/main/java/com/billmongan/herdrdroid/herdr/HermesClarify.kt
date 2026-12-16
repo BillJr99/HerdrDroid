@@ -273,3 +273,63 @@ internal fun hermesStaleClassicPanel(plain: String): Boolean {
     val top = lines.indexOfLast { CLASSIC_TOP.matches(it) }
     return top >= 0 && (top + 1 until input).none { lines[it].startsWith("╭") } && hermesClassicClarify(plain) == null
 }
+
+/*
+ * 2.2.18 (Bill, 2026-12-16: "Hermes had a message that herdrdroid couldnt parse please fix in 2.2.18"): a clarify
+ * question and an approval can wait at the same time (a subagent's command needs approval while the main agent asks).
+ * Hermes's classic CLI then stacks both panels, the approval box first and the clarify box right under it, with the
+ * approval's own hint under both: the approval owns the arrows and Enter (cli_tui_mixin.py binds the approval's keys
+ * after the clarify's, and Enter checks the approval first), while a digit would still lock a clarify choice.
+ *
+ *     ╭──────────────────────╮
+ *     │ ⚠️  Dangerous Command │    the approval panel
+ *     │ ❯ 1. Allow once       │
+ *     ╰──────────────────────╯
+ *     ╭─ Hermes needs your input ─╮
+ *     │ 1 question                 │    the clarify panel, waiting its turn
+ *     │ ▸ Which route?             │
+ *     │   ❯ 1. This one            │
+ *     ╰────────────────────────────╯
+ *       ↑/↓ to select, Enter to confirm  (86286s)
+ *     ⚠ ❯
+ */
+private val STACKED_APPROVAL_HINT = Regex("""^(?:type [0-9/]+, or )?↑/↓ to select, Enter to confirm(?:\s*\([0-9]+s\))?$""", RegexOption.IGNORE_CASE)
+private fun isBoxBottom(row: String) = row.startsWith("╰") && row.endsWith("╯") && row.drop(1).dropLast(1).all { it == '─' }
+
+/** A clarify panel drawn under a live approval panel on [plain]: the screen without it, and its rows to show. */
+internal data class ClarifyUnderApproval(val approvalScreen: String, val waiting: List<String>)
+
+internal fun hermesClarifyUnderApproval(plain: String): ClarifyUnderApproval? {
+    val lines = plain.lines().map { it.trimEnd() }
+    val hint = lines.indexOfLast { STACKED_APPROVAL_HINT.matches(it.trim()) }
+    if (hint < 0) return null
+    val bottom = (hint - 1 downTo 0).firstOrNull { lines[it].isNotBlank() } ?: return null
+    if (!isBoxBottom(lines[bottom].trim())) return null
+    val top = (bottom - 1 downTo 0).firstOrNull { lines[it].trimStart().startsWith("╭") } ?: return null
+    if (!CLASSIC_TOP.matches(lines[top].trim())) return null
+    // Only when the approval box sits right above it: a clarify box alone never has the approval's hint.
+    val above = (top - 1 downTo 0).firstOrNull { lines[it].isNotBlank() } ?: return null
+    if (!isBoxBottom(lines[above].trim())) return null
+    val framed = lines.subList(top + 1, bottom).map { it.trim() }
+    if (framed.any { !it.startsWith("│") || !it.endsWith("│") }) return null
+    val body = framed.map { it.removePrefix("│").removeSuffix("│").removePrefix(" ").trimEnd() }.filter(String::isNotBlank)
+    // Every row is kept: questions and choices are joined across their wrapped rows, anything else stays as drawn.
+    val shown = mutableListOf<String>()
+    var choiceOpen = false
+    for (row in body.drop(if (body.firstOrNull()?.let(CLASSIC_HEADER::matches) == true) 1 else 0)) {
+        val marker = CLASSIC_MARKER.matchEntire(row)
+        val choice = CLASSIC_CHOICE.matchEntire(row)
+        when {
+            marker != null -> { shown += marker.groupValues[2]; choiceOpen = false }
+            choice != null -> { shown += "${choice.groupValues[3]}. ${choice.groupValues[4]}"; choiceOpen = true }
+            shown.isNotEmpty() && (choiceOpen && CLASSIC_CHOICE_WRAP.matches(row) || !choiceOpen && row.startsWith("  ")) ->
+                shown[shown.lastIndex] += " " + row.trim()
+            else -> { shown += row.trim(); choiceOpen = false }
+        }
+    }
+    if (shown.isEmpty()) return null
+    val rest = lines.subList(0, top) + lines.subList(bottom + 1, lines.size)
+    return ClarifyUnderApproval(rest.joinToString("\n"), listOf(CLARIFY_WAITING_NOTE) + shown)
+}
+
+internal const val CLARIFY_WAITING_NOTE = "Hermes also asks this, to answer after the approval:"

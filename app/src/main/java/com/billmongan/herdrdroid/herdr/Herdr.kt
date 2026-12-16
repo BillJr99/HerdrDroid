@@ -6553,6 +6553,14 @@ private fun detectPlainPrompt(
         detectOpenCodeWebSearch(text)?.let { return it }
     }
     if (agent.equals("hermes", true)) {
+        // 2.2.18: a clarify panel stacked under a live approval (HermesClarify.kt): the approval is the card, with
+        // the waiting question shown in it; the clarify gets its own card once the approval closes.
+        hermesClarifyUnderApproval(text)?.let { stacked ->
+            val approval = detectPlainPrompt(stacked.approvalScreen, blocked, agent, version) ?: return null
+            val parts = approval.shownParts()
+            return approval.copy(parts = parts.copy(blocks = parts.blocks + stacked.waiting.map { QBlock(QKind.TEXT, it) }))
+                .withSpanOf(approval)
+        }
         // 2.2.7: the modern layout's rules, session title and footer under a live prompt are chrome,
         // and the "⚠ ❯" input row says Hermes waits whatever herdr reports (HermesComposer.kt).
         hermesWaitingScreen(text)?.let {
