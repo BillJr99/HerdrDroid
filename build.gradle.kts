@@ -13,6 +13,7 @@ buildscript {
                 includeGroup("org.jetbrains.kotlinx")
                 includeGroup("org.jetbrains.kotlin")
                 includeGroup("org.sonatype.oss")
+                includeGroup("org.jspecify")
             }
         }
         google()
