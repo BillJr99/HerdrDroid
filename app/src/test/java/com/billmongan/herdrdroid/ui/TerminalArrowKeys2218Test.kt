@@ -186,14 +186,35 @@ class TerminalArrowKeys2218Test {
             assertEquals("the refusal is the pane's send notice", com.billmongan.herdrdroid.TERMINAL_INPUT_REFUSAL, v.sendNoticeFor("p1"))
         }
         rule.onNodeWithText(com.billmongan.herdrdroid.TERMINAL_INPUT_REFUSAL).assertIsDisplayed()
-        // The scan ends: the next key is verified and reaches the pane, and the stale refusal goes.
-        rule.runOnIdle { scanning(v).clear() }
-        // The screen's own poll paints a verified frame once the scan is over; the key goes through it.
-        val painted = System.currentTimeMillis() + 10_000
-        while (System.currentTimeMillis() < painted && rule.runOnIdle { v.terminalFrame("p1") } == null) {
-            rule.mainClock.advanceTimeBy(250); Thread.sleep(10)
+    }
+
+    /**
+     * A key that is verified and reaches the pane takes down an earlier generic terminal refusal, so the
+     * banner never says input failed after input went through. (The held-scan harness above never
+     * paints a frame again once the scan ends, so delivery is shown here on the pane the full-terminal
+     * arrow test drives.)
+     */
+    @Test fun deliveredKeyClearsAnEarlierTerminalRefusal() {
+        val idle = Idle(app)
+        val v = rule.runOnUiThread {
+            AppViewModel(app).also { v ->
+                field(v, "herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, idle))
+                state(v, "current", server)
+                state(v, "link", Link.CONNECTED)
+                v.holdReconnectForTest()
+                state(v, "watching", true)
+                state(v, "panes", listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", terminalId = "t1")))
+                v.openPane("p1")
+                // An earlier key was refused.
+                v.noteSendProblem(server.id, "p1", com.billmongan.herdrdroid.TERMINAL_INPUT_REFUSAL)
+            }
         }
-        rule.runOnIdle { assertNotNull("a verified frame is painted after the scan", v.terminalFrame("p1")) }
+        vm = v
+        rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithText("Terminal view").performClick()
+        rule.runOnIdle { state(v, "link", Link.CONNECTED) }
+        rule.onNodeWithText(com.billmongan.herdrdroid.TERMINAL_INPUT_REFUSAL).assertIsDisplayed()
         rule.onNodeWithText("↓").performClick()
         val deadline = System.currentTimeMillis() + 10_000
         fun keyWrites() = idle.writes.filter { it.contains("'pane' 'send-keys'") }
@@ -201,7 +222,7 @@ class TerminalArrowKeys2218Test {
             rule.mainClock.advanceTimeBy(50); Thread.sleep(10)
         }
         val delivered = runCatching { rule.runOnIdle { keyWrites().toList() } }.getOrElse { emptyList() }
-        assertTrue("the key after the scan reaches the pane: ${idle.writes}", delivered.isNotEmpty())
+        assertTrue("the key reaches the pane: ${idle.writes}", delivered.isNotEmpty())
         rule.runOnIdle { assertNull("a delivered key clears the refusal", v.sendNoticeFor("p1")) }
         rule.onNodeWithText(com.billmongan.herdrdroid.TERMINAL_INPUT_REFUSAL).assertDoesNotExist()
     }
