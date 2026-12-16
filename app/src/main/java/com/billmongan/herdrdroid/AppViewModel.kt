@@ -5933,7 +5933,7 @@ class AppViewModel internal constructor(
         val job = viewModelScope.launch {
             val watch = LostEnter.Watch(text)
             fun allowed() = !locked && link == Link.CONNECTED && herdr === h && current?.id == server && h.connectionIdentity === connection
-            var lastSame = false
+            var lastBox: String? = null
             delay(LostEnter.FIRST_LOOK_MS)
             while (isActive) {
                 if (!allowed()) return@launch
@@ -5945,14 +5945,40 @@ class AppViewModel internal constructor(
                 if (!allowed()) return@launch
                 val verdict = LostEnter.verdict(text, screen, fresh?.agent, fresh?.status)
                 val box = if (screen != null && fresh != null) com.billmongan.herdrdroid.herdr.paneDraftOf(screen, fresh.agent)?.text else null
-                lastSame = box != null && LostEnter.same(text, box)
+                lastBox = box
                 when (val step = watch.next(verdict, box)) {
                     LostEnter.Step.LookAgain -> delay(LostEnter.LOOK_EVERY_MS)
                     is LostEnter.Step.Stop -> {
                         com.billmongan.herdrdroid.diag.DiagLog.log("recover", "${sent.id}: lost-Enter watch ended, ${step.why}")
-                        // Still there after every look (the agent stayed busy): Bill is told why, and Send draft is the way.
-                        if (lastSame && verdict == LostEnter.Verdict.WAIT)
-                            noteSendProblem(server, sent.id, LostEnter.exhausted(sent.agentName, step.why))
+                        // The whole sent text is still in the box. With the agent now idle, one guarded clear
+                        // takes it (never another Enter); while it stays busy Bill is told why, and Send draft
+                        // is the way. Only the start of the message is never cleared: no read can tell a
+                        // leftover from text Bill typed or pasted since the send, so he is told it was left.
+                        val whole = lastBox != null && LostEnter.same(text, lastBox!!)
+                        if (!whole && LostEnter.leftoverOf(text, lastBox)) {
+                            noteSendProblem(server, sent.id, LostEnter.prefixLeft(sent.agentName))
+                        }
+                        if (whole) {
+                            // What the clear's own reread found in the box, when it got that far.
+                            var reread = false
+                            var rereadBox: String? = null
+                            when (clearLeftoverDraft(server, sent, text, h, connection, ::allowed) { reread = true; rereadBox = it }) {
+                                com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.CLEARED ->
+                                    noteRecovery(server, sent.id, LostEnter.cleared(sent.agentName))
+                                com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.PARTIAL -> {
+                                    noteRecovery(server, sent.id, null)
+                                    noteSendProblem(server, sent.id, LostEnter.partiallyCleared(sent.agentName))
+                                }
+                                else -> if (verdict == LostEnter.Verdict.WAIT) when {
+                                    !reread || rereadBox?.let { LostEnter.same(text, it) } == true ->
+                                        noteSendProblem(server, sent.id, LostEnter.exhausted(sent.agentName, step.why))
+                                    // The box changed by the reread: it is kept, and the note says what it holds now.
+                                    LostEnter.leftoverOf(text, rereadBox) ->
+                                        noteSendProblem(server, sent.id, LostEnter.prefixLeft(sent.agentName))
+                                    else -> com.billmongan.herdrdroid.diag.DiagLog.log("recover", "${sent.id}: the box changed before the clear, left as it is")
+                                }
+                            }
+                        }
                         return@launch
                     }
                     is LostEnter.Step.Press -> {
@@ -5966,12 +5992,38 @@ class AppViewModel internal constructor(
         job.invokeOnCompletion { if (lostEnterJobs[lane] === job) lostEnterJobs.remove(lane) }
     }
 
-    private suspend fun pressLostEnter(server: String, shown: Pane, pendingId: Long, boxText: String, h: Herdr, connection: Any, allowed: () -> Boolean) {
+    /**
+     * One bounded attempt to clear a confirmed send's leftover from the input box. Never presses
+     * Enter: the message was already delivered, so a remaining draft must go, not go again. Only
+     * while the agent looks idle with exactly the whole sent text still in the box;
+     * the guarded clear refuses on a changed box, a question, or a busy Hermes composer, in at
+     * most [com.billmongan.herdrdroid.herdr.PaneDraftAction.MAX_CLEAR_ROUNDS] rounds. Returns the
+     * clear outcome, or null when there was nothing safe to clear. [reread] is told what the box held
+     * when the clear read it, so a caller can say why it did not clear.
+     */
+    private suspend fun clearLeftoverDraft(server: String, shown: Pane, sent: String, h: Herdr, connection: Any, allowed: () -> Boolean, reread: ((String?) -> Unit)? = null): com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome? {
         val lane = server to shown.id
-        if (lane in draftActions) return
-        draftActions = draftActions + (lane to "send")
-        noteRecovery(server, shown.id, LostEnter.recovering(shown.agentName))
-        val port = object : com.billmongan.herdrdroid.herdr.PaneDraftAction.Port {
+        if (lane in draftActions) return null
+        if (!allowed()) return null
+        val pane = quietly { if (it === h) it.cardPane(shown.id, connection) else null } ?: return null
+        if (!pane.sameCardOccupant(shown)) return null
+        if (pane.status != Status.IDLE && pane.status != Status.DONE) return null
+        val screen = quietly { if (it === h) it.readStyledViewport(shown.id, connection, timeoutSeconds = 3) else null } ?: return null
+        if (pane.agent == "hermes" && com.billmongan.herdrdroid.herdr.hermesScreenWorking(screen)) return null
+        val seen = paneDraftOf(screen, pane.agent)?.text
+        reread?.invoke(seen)
+        val box = seen?.takeIf { LostEnter.same(sent, it) } ?: return null
+        draftActions = draftActions + (lane to "clear")
+        return try {
+            paneDraftAction.clear(server, shown, box, allowed, lostEnterPort(server, shown, h, connection, allowed))
+        } finally {
+            draftActions = draftActions - lane
+            draftReadFor = null
+        }
+    }
+
+    private fun lostEnterPort(server: String, shown: Pane, h: Herdr, connection: Any, allowed: () -> Boolean) =
+        object : com.billmongan.herdrdroid.herdr.PaneDraftAction.Port {
             override suspend fun pane(id: String) = quietly { if (it === h) it.cardPane(id, connection) else null }
             override suspend fun viewport(id: String) =
                 quietly { if (it === h) it.readStyledViewport(id, connection, timeoutSeconds = 3) else null }
@@ -5985,6 +6037,13 @@ class AppViewModel internal constructor(
             override fun linkLost(error: LinkDown) { if (herdr === h) this@AppViewModel.linkLost(error) }
             override suspend fun pause(ms: Long) = delay(ms)
         }
+
+    private suspend fun pressLostEnter(server: String, shown: Pane, pendingId: Long, boxText: String, h: Herdr, connection: Any, allowed: () -> Boolean) {
+        val lane = server to shown.id
+        if (lane in draftActions) return
+        draftActions = draftActions + (lane to "send")
+        noteRecovery(server, shown.id, LostEnter.recovering(shown.agentName))
+        val port = lostEnterPort(server, shown, h, connection, allowed)
         val outcome = try {
             paneDraftAction.send(server, shown, boxText, allowed, port)
         } finally {
@@ -6001,8 +6060,20 @@ class AppViewModel internal constructor(
                 noteRecovery(server, shown.id, LostEnter.recovered(shown.agentName), clearAfterMs = 10_000L)
             }
             com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.UNCERTAIN -> {
-                noteRecovery(server, shown.id, null)
-                noteSendProblem(server, shown.id, LostEnter.uncertain(shown.agentName))
+                // Enter went in but the box still shows the sent text: the message was already
+                // delivered, so clear the leftover once instead of pressing Enter again.
+                when (clearLeftoverDraft(server, shown, boxText, h, connection, allowed)) {
+                    com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.CLEARED ->
+                        noteRecovery(server, shown.id, LostEnter.cleared(shown.agentName))
+                    com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.PARTIAL -> {
+                        noteRecovery(server, shown.id, null)
+                        noteSendProblem(server, shown.id, LostEnter.partiallyCleared(shown.agentName))
+                    }
+                    else -> {
+                        noteRecovery(server, shown.id, null)
+                        noteSendProblem(server, shown.id, LostEnter.uncertain(shown.agentName))
+                    }
+                }
             }
             // Nothing was typed (the box changed, a question came up, the agent got busy): the draft card stays.
             else -> noteRecovery(server, shown.id, null)

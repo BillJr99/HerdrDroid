@@ -493,3 +493,6 @@ captures/hd2218/claude-ask/multiselect-nav-tab2-checked4-60	CARD	Which items sho
 captures/hd2218/claude-ask/multiselect-nav-tab2-next-134	CARD	Which items should be enabled for Tab two?	[x] Option A | [x] Option B | [x] Option C | [x] Option D | Type something else	
 captures/hd2218/claude-ask/multiselect-nav-tab2-next-60	CARD	Which items should be enabled for Tab two?	[x] Option A | [x] Option B | [x] Option C | [x] Option D | Type something else	
 captures/hd2218/claude-ask/multiselect-nav-tab2-typed-134	CARD	Which items should be enabled for Tab two?	[x] Option A | [x] Option B | [x] Option C | [x] Option D | Type something else	
+captures/hd2218-hermes-unparsed/hermes/answered	NONE			no option card on this screen (the clarify and approval are answered; only their summary lines remain); new 2.2.18 capture
+captures/hd2218-hermes-unparsed/hermes/approval-over-clarify	CARD	⚠️ Dangerous Command Terminal command preview: anna-agent-ta	Allow once | Allow for this session | Add to permanent allowlist | Deny | Show full command	
+captures/hd2218-hermes-unparsed/hermes/clarify-alone	CARD	HostPC can check HostPC2 over SSH, but neither HostPC nor Or	I’ll provision a send-only Telegram command on HostPC (Recommended) | I’ll identify an existing independent sender | Defer reverse alerts and keep the current HostPC monitor | Other	
