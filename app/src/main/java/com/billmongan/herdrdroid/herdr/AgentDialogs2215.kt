@@ -138,6 +138,12 @@ private fun grokOffersOnScreen(rows: List<String>) =
 internal fun grokLimitOffersShown(plain: String): Boolean = grokOffersOnScreen(grokLimitRows(plain))
 
 /**
+ * "0% left" after a usage window's name: Muse's "5h: 0% left", Codex's "Weekly limit: [...] 0% left", Antigravity's
+ * "Gemini Week 0% left". 2.2.18: a bare "0% left" in text (a relayed message naming "usageLimitScreen 0% left") is not one.
+ */
+private const val WINDOW_ZERO_LEFT = """(?:\b\d+h(?:\s+limit)?|\bweek(?:ly)?(?:\s+limit)?)\s*:?\s*(?:\[[^\]]*]\s*)?\b0% left\b"""
+
+/**
  * 2.2.15 (Bill: the app sent Grok a notice while it was out of credits and the dialog reopened): the screen of an
  * agent that has run out of usage, from the markers in the fixtures (Grok's "Weekly limit left: 0%" status or limit
  * dialog, Kiro's monthly limit, Muse's "usage limit was reached" or "0% left", Claude's and Codex's banners). The
@@ -150,7 +156,7 @@ internal fun usageLimitScreen(screen: String): String? {
         Regex("""Weekly limit left:\s*0%""", RegexOption.IGNORE_CASE).containsMatchIn(flat) -> "weekly limit reached"
         Regex("""You hit your (\w+ )?limit\b""", RegexOption.IGNORE_CASE).containsMatchIn(flat) && flat.contains("Upgrade tier") -> "usage limit reached"
         Regex("""reached your monthly (premium request )?usage limit""", RegexOption.IGNORE_CASE).containsMatchIn(flat) -> "monthly limit reached"
-        Regex("""Usage exhausted|usage limit was reached|\b0% left\b""", RegexOption.IGNORE_CASE).containsMatchIn(flat) -> "usage exhausted"
+        Regex("""Usage exhausted|usage limit was reached|$WINDOW_ZERO_LEFT""", RegexOption.IGNORE_CASE).containsMatchIn(flat) -> "usage exhausted"
         Regex("""Claude usage limit reached|You've hit your usage limit|reached your usage limit""", RegexOption.IGNORE_CASE).containsMatchIn(flat) -> "usage limit reached"
         else -> null
     }

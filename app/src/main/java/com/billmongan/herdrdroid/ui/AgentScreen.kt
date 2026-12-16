@@ -110,6 +110,7 @@ import com.billmongan.herdrdroid.TranscriptMode
 import com.billmongan.herdrdroid.transcript.rowsOf
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.openCardText
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Reflow
@@ -353,7 +354,42 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
 
     /** Sends one key with whatever modifiers are on, then lets go of the one-shot ones. */
     fun press(key: String) {
-        vm.sendTerminalKeys(paneId, terminalFrame, chord(ctrl, alt, shift, key))
+        val chorded = chord(ctrl, alt, shift, key)
+        // An accepted key clears an earlier refused-input note (never a held send's notice).
+        fun clearArrowRefusal() = vm.clearInputRefusal(paneId)
+        if (terminalFrame != null) {
+            clearArrowRefusal()
+            vm.sendTerminalKeys(paneId, terminalFrame, chorded)
+        } else {
+            // 2.2.18: a tall-Ask scan clears the painted frame while a dialog shows, so the key bar
+            // must not die with it. With no card open, the frame-less send verifies a fresh read of
+            // the pane itself. With a card open, the key goes only through the card's checked path
+            // (a fresh read must show the same dialog and the occupant the card was read for, as the
+            // card's own keys do), and only when the card and that occupant come from one verified
+            // read: the card's text is the read's text and the read has a target. Otherwise the tap
+            // is refused and nothing is sent, never sent against whoever holds the pane id now.
+            val text = vm.openCardText(paneId)
+            val card = text?.let { vm.cardParse(paneId, it) }
+            // openCardText falls back to the opening preview before any read has landed. Preview text has
+            // no read target behind it, so the card counts as read only when its text is the read's own.
+            val readText = vm.paneText.takeIf { vm.paneTextPane == paneId }
+            val cardIsFromRead = text != null && text == readText
+            val target = vm.paneTextTarget?.takeIf { vm.paneTextPane == paneId && vm.paneReadProblem == null && it.pane.id == paneId }
+            // Order matters: "no card" is tested first, so it also covers the case with no target, and
+            // only a card with a verified read reaches the card path. Anything else is refused.
+            when {
+                card == null -> { clearArrowRefusal(); vm.sendTerminalKeys(paneId, null, chorded) }
+                target != null && cardIsFromRead -> { clearArrowRefusal(); vm.sendCardReviewKey(paneId, card, chorded, target.pane) }
+                // Shown on this screen as a send notice (vm.error renders only on Servers and Settings).
+                else -> vm.current?.id?.let { sid ->
+                    vm.noteInputRefusal(
+                        sid, paneId,
+                        if (vm.paneReadProblem != null) com.billmongan.herdrdroid.ARROW_FAILED_READ_REFUSAL
+                        else com.billmongan.herdrdroid.ARROW_UNVERIFIED_CARD_REFUSAL,
+                    )
+                }
+            }
+        }
         if (fullTerminal) follow.reopen() // an answer shows what the pane did next
         if (ctrl == Hold.ONCE) ctrl = Hold.OFF
         if (alt == Hold.ONCE) alt = Hold.OFF
@@ -722,6 +758,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     }
     // 2.2.13 (Bill, 2026-12-01): Background found no task, but Claude holds queued messages: Send now (interrupt)?
     ClaudeSendNowDialog(vm, paneId, pane?.agentName ?: "Claude")
+    ClaudeRemoveDialog(vm, paneId, pane?.agentName ?: "Claude")
 
     // Bill (2026-11-25): an approve-from-now-on option is confirmed here first, with its full label;
     // one the app can't show whole or reach only says why, and has no Confirm.
@@ -1169,6 +1206,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     // 2.2.18: hidden for agents with no key that sends a queued message sooner.
                     onSendPendingNow = if (com.billmongan.herdrdroid.herdr.sendImmediatelyOffered(pane?.agent) && !vm.sendImmediatelyHidden(paneId)) ({ t, at -> vm.sendPendingImmediately(t, at) }) else null,
                     sendPendingNowOff = vm.sendImmediatelyBlock(paneId),
+                    // 2.2.18: long-press a greyed message for Remove (out of the agent's own queue, after a confirm).
+                    onRemovePending = { t, at -> vm.removePendingInAgent(t, at) },
+                    removePendingOff = vm.removePendingOff(paneId),
                     sendPendingNowNote = com.billmongan.herdrdroid.herdr.sendImmediatelyNote(pane?.agent),
                 ),
                 header = {},

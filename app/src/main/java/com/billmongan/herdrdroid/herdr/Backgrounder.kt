@@ -116,6 +116,11 @@ internal enum class BackgroundStep(val check: String) {
      * turn runs and no task can move. Never pressed by [Backgrounder]; only by Send now (interrupt), after a confirmation.
      */
     CLAUDE_QUEUED("claude-queued"),
+    /**
+     * 2.2.18 (card hd2218-remove-queued): Claude Code's Up, which moves its queued messages back into the empty input
+     * box. Only by Remove on a greyed message, after a confirmation, and only while exactly one message is queued.
+     */
+    CLAUDE_QUEUED_EDIT("claude-queued-edit"),
     /** Grok's "Ctrl+b:send to bg" key hint. */
     GROK("grok"),
     MUSE("muse"),
@@ -198,6 +203,8 @@ internal fun backgroundCheckPasses(step: BackgroundStep, screen: String): Boolea
     BackgroundStep.CLAUDE -> backgroundStep("claude", screen) == step
     BackgroundStep.CLAUDE_QUEUED -> !backgroundDialogShown(screen) && claudeQueuedHint(screen)?.let(::claudeSendNowKey) != null &&
         claudeQueuedMessages(screen).isNotEmpty() && claudeTurnRunning(screen) && claudeComposerRegion(screen) != null
+    BackgroundStep.CLAUDE_QUEUED_EDIT -> !backgroundDialogShown(screen) && claudeRunningTasks(screen).isEmpty() &&
+        claudeEditableQueue(screen)?.size == 1 && claudeTurnRunning(screen) && claudeComposerRegion(screen) != null
     BackgroundStep.GROK -> backgroundStep("grok", screen) == step
     BackgroundStep.MUSE -> backgroundStep("muse", screen) == step
     BackgroundStep.AGY_ARM -> !backgroundDialogShown(screen) && !agyConfirmShown(screen) && agyComposerReady(screen)
@@ -300,7 +307,7 @@ internal val BACKGROUND_CHECK = """
         return True
     def grok():
         return bool(rows) and re.search(r'(^|│|\s)Ctrl\+b:send to bg(\s|│|$)', rows[-1]) is not None
-    def queued():
+    def queued(loose=False):
         # 2.2.13 (Bill, 2026-12-01): messages Claude holds while a turn runs ("⎿  Queued · ctrl+enter to send now"),
         # the footer's "esc to interrupt", the same queued messages and the same input
         # box as the app saw. Kept in step with claudeQueuedMessages and claudeTurnRunning in ClaudeKeyOffer.kt.
@@ -319,6 +326,10 @@ internal val BACKGROUND_CHECK = """
         # 2.2.18 (Bill: "Yes, send it now"): a running task with its Ctrl+B hint no longer refuses; Ctrl+Enter sends the queue into the turn.
         # Each queued message whole (review round 2): its "❯ " prompt row and its indented wrapped rows down to the
         # Queued row. A marker without that prompt row refuses the key. Kept in step with claudeQueuedMessages.
+        # 2.2.18 (loose, Remove): any wording of the Queued row, a running task with its Ctrl+B hint refuses, no stacked
+        # messages (a "❯ " row right above a queued message refuses), and exactly one queued message. Kept in step with claudeEditableQueue.
+        if loose and any(r.startswith(' ') and re.match(r'^\(?\s*ctrl\s*\+\s*b to run in background\s*\)?$', r.strip(), re.I) for r in above):
+            return False
         # 2.2.18: the row names the send-now key (Ctrl+Enter before Claude Code 2.1.346, then "ctrl+x ctrl+s"); one
         # key the app knows, on every queued row. Earlier queued messages stack above under one row (2.1.346), each a
         # muted "❯ " row; without styles a stack can't be told from the sent prompt. Kept in step with claudeQueuedOrNull.
@@ -351,6 +362,12 @@ internal val BACKGROUND_CHECK = """
                     j -= 1
                 if j < 0 or not above[j].startswith('❯ '):
                     return False
+                if loose:
+                    k = next((k for k in range(j - 1, -1, -1) if above[k].strip()), None)
+                    if k is not None and above[k].lstrip().startswith('❯'):
+                        return False
+                    names.append('\n'.join(above[j:i]))
+                    continue
                 group = ['\n'.join(above[j:i])]
                 while True:
                     k = j - 1
@@ -368,9 +385,13 @@ internal val BACKGROUND_CHECK = """
                     group.insert(0, '\n'.join(above[k:j]).rstrip('\n'))
                     j = k
                 names.extend(group)
-        if not names or len(hints) != 1 or next(iter(hints)).lower() not in ('ctrl+enter', 'ctrl+x ctrl+s'):
+        if loose:
+            if len(names) != 1:
+                return False
+        elif not names or len(hints) != 1 or next(iter(hints)).lower() not in ('ctrl+enter', 'ctrl+x ctrl+s'):
             return False
-        names.append('Queued · ' + next(iter(hints)))
+        if not loose:
+            names.append('Queued · ' + next(iter(hints)))
         if want is not None and hashlib.sha256('\n\n'.join(names).encode('utf-8')).hexdigest() != want:
             return False
         if want_box is not None and hashlib.sha256(region.encode('utf-8')).hexdigest() != want_box:
@@ -393,7 +414,7 @@ internal val BACKGROUND_CHECK = """
         at = max([i for i, r in enumerate(t) if r.strip() == '>'], default=-1)
         return 1 <= at < len(t) - 1 and RULE.match(t[at - 1].strip()) is not None and RULE.match(t[at + 1].strip()) is not None
     ok = not dialog() and {
-        'claude': claude, 'claude-queued': queued, 'grok': grok, 'muse': muse,
+        'claude': claude, 'claude-queued': queued, 'claude-queued-edit': lambda: queued(True), 'grok': grok, 'muse': muse,
         'agy-arm': lambda: agy_ready() and not agy_confirm(),
         'agy-confirm': agy_confirm,
     }.get(step, lambda: False)()

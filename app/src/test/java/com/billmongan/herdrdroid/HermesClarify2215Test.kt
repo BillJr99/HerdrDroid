@@ -157,8 +157,8 @@ class HermesClarify2215Test {
         // The pane now shows another question: the key the card's button names is not sent there.
         frame = capture("fruit-1")
         vm.sendCardReviewKey("p1", card, "down")
-        drainUntil { vm.error != null }
-        assertEquals("Couldn't send terminal input: wait for a verified read and try again.", vm.error)
+        drainUntil { vm.sendNoticeFor("p1") != null }
+        assertEquals("Couldn't send terminal input: wait for a verified read and try again.", vm.sendNoticeFor("p1"))
         assertTrue(sent.isEmpty())
     }
 
@@ -172,8 +172,8 @@ class HermesClarify2215Test {
         frame = "hermes> All done.\n\n❯ \n"
         assertNull(detectPrompt(frame, blocked = false, agent = "hermes"))
         vm.sendCardReviewKey("p1", card, "enter", vm.pane("p1"))
-        drainUntil { vm.error != null }
-        assertEquals("Couldn't send terminal input: wait for a verified read and try again.", vm.error)
+        drainUntil { vm.sendNoticeFor("p1") != null }
+        assertEquals("Couldn't send terminal input: wait for a verified read and try again.", vm.sendNoticeFor("p1"))
         assertTrue(sent.isEmpty())
     }
 
@@ -201,8 +201,8 @@ class HermesClarify2215Test {
         val card = displayed()
         val drawnFor = checkNotNull(vm.pane("p1")).copy(terminalId = "an-earlier-terminal")
         vm.sendCardReviewKey("p1", card, "enter", drawnFor)
-        drainUntil { vm.error != null }
-        assertEquals("Couldn't send terminal input: wait for a verified read and try again.", vm.error)
+        drainUntil { vm.sendNoticeFor("p1") != null }
+        assertEquals("Couldn't send terminal input: wait for a verified read and try again.", vm.sendNoticeFor("p1"))
         assertTrue(sent.isEmpty())
     }
 

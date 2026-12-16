@@ -444,6 +444,29 @@ internal fun ClaudeSendNowDialog(vm: AppViewModel, paneId: String, agentName: St
 }
 
 /**
+ * 2.2.18 (card hd2218-remove-queued): the confirmation for Remove on a message in Claude's own queue. Only Remove
+ * types anything (Up, then the checked Backspaces), and only for the message it names.
+ */
+@Composable
+internal fun ClaudeRemoveDialog(vm: AppViewModel, paneId: String, agentName: String) {
+    if (!vm.claudeRemoveAskedFor(paneId)) return
+    val text = vm.claudeRemoveAsk?.text.orEmpty()
+    AlertDialog(
+        onDismissRequest = { vm.cancelClaudeRemove() },
+        title = { Text("Remove from $agentName's queue?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(text, color = Palette.Ink, maxLines = 6, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().background(Palette.Gray, RoundedCornerShape(8.dp)).padding(8.dp))
+                Text(com.billmongan.herdrdroid.herdr.claudeRemoveConfirmText(agentName), color = Palette.Ink)
+            }
+        },
+        confirmButton = { TextButton(onClick = { vm.confirmClaudeRemove(paneId) }) { Text("Remove", color = Palette.OrangeInk) } },
+        dismissButton = { TextButton(onClick = { vm.cancelClaudeRemove() }) { Text("Cancel") } },
+    )
+}
+
+/**
  * A process's details, with Stop (TERM, then Force stop with KILL) when it isn't the agent itself. 2.2.13: a shell
  * Claude's screen shows in the foreground ([place]) also has Background (the checked Ctrl+B), bound when the dialog
  * opens to [shellCommand]'s task and the pane's occupant (review round 2): it never moves another command.

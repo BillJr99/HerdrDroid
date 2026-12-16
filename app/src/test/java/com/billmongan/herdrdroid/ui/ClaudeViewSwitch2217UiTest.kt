@@ -31,12 +31,16 @@ import com.billmongan.herdrdroid.store.Server
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import java.time.Duration
+
+/** The words a refused view switch shows on the agent screen. */
+private const val VIEW_SWITCH_REFUSAL = "Couldn't switch view: the screen changed; try again."
 
 /**
  * 2.2.17 (hd2217-claude-view-switch, Codex H1/L1): exercises the AgentScreen view-switch chip
@@ -182,6 +186,7 @@ class ClaudeViewSwitch2217UiTest {
                 h.vm.sendClaudeViewSwitch("p1", shown, "main")
                 h.drain()
                 assertTrue("draft must send zero keys: ${h.sentKeyCommands}", h.sentKeyCommands.isEmpty())
+                assertEquals("the refusal shows on the agent screen", VIEW_SWITCH_REFUSAL, h.vm.sendNoticeFor("p1"))
             } finally {
                 h.close()
             }
@@ -196,6 +201,7 @@ class ClaudeViewSwitch2217UiTest {
                 h.vm.sendClaudeViewSwitch("p1", shown, "main")
                 h.drain()
                 assertTrue("cropped capture must send zero keys: ${h.sentKeyCommands}", h.sentKeyCommands.isEmpty())
+                assertEquals("the refusal shows on the agent screen", VIEW_SWITCH_REFUSAL, h.vm.sendNoticeFor("p1"))
             } finally {
                 h.close()
             }
@@ -209,6 +215,7 @@ class ClaudeViewSwitch2217UiTest {
                 h.vm.sendClaudeViewSwitch("p1", shown, "main")
                 h.drain()
                 assertTrue("changed occupant must send zero keys: ${h.sentKeyCommands}", h.sentKeyCommands.isEmpty())
+                assertEquals("the refusal shows on the agent screen", VIEW_SWITCH_REFUSAL, h.vm.sendNoticeFor("p1"))
             } finally {
                 h.close()
             }
@@ -229,6 +236,7 @@ class ClaudeViewSwitch2217UiTest {
                 h.vm.sendClaudeViewSwitch("p1", shown, "main")
                 h.drain()
                 assertTrue("detected dialog must send zero keys: ${h.sentKeyCommands}", h.sentKeyCommands.isEmpty())
+                assertEquals("the refusal shows on the agent screen", VIEW_SWITCH_REFUSAL, h.vm.sendNoticeFor("p1"))
             } finally {
                 h.close()
             }
@@ -242,9 +250,33 @@ class ClaudeViewSwitch2217UiTest {
                 h.vm.sendClaudeViewSwitch("p1", shown, "main")
                 h.drain()
                 assertTrue("vanished list must send zero keys: ${h.sentKeyCommands}", h.sentKeyCommands.isEmpty())
+                assertEquals("the refusal shows on the agent screen", VIEW_SWITCH_REFUSAL, h.vm.sendNoticeFor("p1"))
             } finally {
                 h.close()
             }
+        }
+    }
+
+    /** A switch that goes through takes down the note an earlier refused switch left on the agent screen. */
+    @Test fun successfulViewSwitchClearsAnEarlierRefusal() {
+        val sub = screen("subagent-view.txt")
+        val h = Harness(sub)
+        try {
+            val first = h.readFrame()
+            h.frame = sub.replace("! Message @general-purpose…", "! Message @team please review")
+            h.vm.sendClaudeViewSwitch("p1", first, "main")
+            h.drain()
+            assertTrue("the draft refuses the switch: ${h.sentKeyCommands}", h.sentKeyCommands.isEmpty())
+            assertEquals("the refusal shows first", VIEW_SWITCH_REFUSAL, h.vm.sendNoticeFor("p1"))
+            // The draft is gone: the next switch goes through.
+            h.frame = sub
+            val shown = h.readFrame()
+            h.vm.sendClaudeViewSwitch("p1", shown, "main")
+            h.drainUntil { h.sentKeyCommands.isNotEmpty() }
+            assertTrue("the switch goes through: ${h.sentKeyCommands}", h.sentKeyCommands.isNotEmpty())
+            assertNull("a switch that goes through clears the refusal", h.vm.sendNoticeFor("p1"))
+        } finally {
+            h.close()
         }
     }
 
