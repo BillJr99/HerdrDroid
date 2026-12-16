@@ -52,7 +52,8 @@ class StaleStatusVm2217Test {
     @Test fun refreshPreviewsMarksPaneStaleAtExactThresholdAndNotBefore() {
         var now = 0L
         vm.staleClock = { now }
-        install(Fake())
+        val fake = Fake()
+        install(fake)
         shadowOf(android.os.Looper.getMainLooper()).idle()
 
         // First poll at t=0 establishes baseline (not stale).
@@ -79,6 +80,12 @@ class StaleStatusVm2217Test {
         val pinnedStale = vm.sessions().single { it.pane.id == "c1" }
         assertTrue("pinned stale session must remain pinned", pinnedStale.pinned)
         assertTrue("pinned stale session must remain stale", pinnedStale.pane.stale)
+
+        // hd-flaky-stalestatus-1215: each poll's Claude log-model read goes to the fake computer. It used
+        // to dial the fixture host on an IO thread; when that refusal came back before the t=N poll, the
+        // link went to RECONNECTING, the poll read nothing and the pane was not marked stale.
+        assertTrue("log-model reads must reach the fake: ${fake.inputs}", fake.inputs.any { "/fixture" in it })
+        assertEquals(Link.CONNECTED, vm.link)
     }
 
     private fun install(fake: Fake) {
@@ -108,5 +115,12 @@ class StaleStatusVm2217Test {
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult =
             ExecResult(1, "", "not in the fake")
+
+        /** Commands sent with stdin (the Claude log-model read); none may reach the network. */
+        val inputs = java.util.Collections.synchronizedList(mutableListOf<String>())
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            inputs += command
+            return ExecResult(0, "{}", "")
+        }
     }
 }

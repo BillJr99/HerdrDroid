@@ -143,8 +143,10 @@ class DrawerTmpClose2217UiTest {
     private fun livePaneJson(tabId: String, tabLabel: String): String =
         """{"pane_id":"p1","workspace_id":"w2","tab_id":"$tabId","agent":"pi","agent_status":"idle","cwd":"/fixture","terminal_id":"t1","terminal_title_stripped":"pi","scroll":{"offset_from_bottom":0}}"""
 
-    // Background script reads resume on Robolectric's paused main looper.
-    private fun waitCondition(cond: () -> Boolean) = rule.waitUntil(5_000) {
+    // Background script reads resume on Robolectric's paused main looper. The status read runs on
+    // Dispatchers.IO in real time, so this is a cap, not a delay: 5 s timed out once on a loaded CI
+    // runner (run 49677079873, hd-flaky-stalestatus-1215), and a passing run still returns at once.
+    private fun waitCondition(cond: () -> Boolean) = rule.waitUntil(20_000) {
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         cond()
     }
