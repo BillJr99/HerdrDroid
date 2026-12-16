@@ -44,6 +44,10 @@ jobs:
       - name: repo-checks on the tree
         run: python3 -I tools/repo-checks/repo_checks.py --all --generic-only
 
+      # Every unit-test run must pass -Proborazzi.test.verify=true, or the board golden is never compared.
+      - name: UI snapshot CI checks
+        run: python3 -I tools/test_ui_snapshots_ci.py
+
       - name: refusal registry unit tests
         run: python3 -I tools/refusal-registry/test_check_refusals.py
 
@@ -198,7 +202,7 @@ jobs:
           set -o pipefail
           log=$(mktemp)
           trap 'rm -f "$log"' EXIT
-          if ./gradlew --no-daemon --console=plain testDebugUnitTest 2>&1 | tee "$log"; then
+          if ./gradlew --no-daemon --console=plain -Proborazzi.test.verify=true testDebugUnitTest 2>&1 | tee "$log"; then
             exit 0
           else
             status=$?
@@ -227,7 +231,7 @@ jobs:
 
           echo "::warning::Retrying testDebugUnitTest once after a transient dependency download failure"
           sleep 20
-          ./gradlew --no-daemon --console=plain testDebugUnitTest
+          ./gradlew --no-daemon --console=plain -Proborazzi.test.verify=true testDebugUnitTest
 
       - name: Debug APK and DEX register check
         run: |
