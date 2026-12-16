@@ -1,0 +1,18 @@
+{
+  "agent": "kiro",
+  "kind": "working",
+  "blocked": false,
+  "card": "none",
+  "status": "working",
+  "actions": [
+    {
+      "do": "send",
+      "text": "review the plan",
+      "ui": {
+        "draft": "held"
+      },
+      "keys": []
+    }
+  ],
+  "draft": "alpha beta gamma"
+}

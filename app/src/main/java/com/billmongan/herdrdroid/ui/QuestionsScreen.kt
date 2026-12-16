@@ -155,6 +155,7 @@ fun QuestionsScreen(vm: AppViewModel) {
             IconButton(onClick = { feed.poke() }) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh questions", tint = Palette.Ink) }
         }
         vm.notice?.let { ErrorBanner(it) { vm.notice = null } }
+        CommandOutput(vm)
         QuestionsList(
             entries = vm.visibleInboxQuestions(), now = now,
             policyProposer = { sid -> vm.policyProposerFor(sid) },

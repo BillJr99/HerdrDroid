@@ -194,6 +194,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var closingTmp by remember { mutableStateOf<AppViewModel.Session?>(null) }
     var choosingModel by remember { mutableStateOf(false) }
     var showSnippets by remember { mutableStateOf(false) }
+    var showCommand by remember(vm.current?.id, paneId) { mutableStateOf(false) }
     var showSecret by remember { mutableStateOf(false) }
     var tmpSendOrigin by remember(draftServer, paneId) { mutableStateOf<TmpSendOrigin?>(null) }
     // Cold start on this server: the menu needs the pinned probe, so refresh it once for this
@@ -663,6 +664,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         PaneUpdateCard(vm, paneId, pane?.agent, pane?.agentName ?: "the agent", liveScreenText, status,
             onOpenTerminal = { hermesLive = false; fullTerminal = true; termFollow = true })
         // 2.2.15: "!" commands the agent asked you to run, each a card with Approve (BangCommandCard).
+        CommandOutput(vm)
         PaneBangCards(vm, paneId, pane, status, questionOpen = prompt != null)
         val questionCoversDraft = prompt != null || (status == Status.NEEDS_YOU && !stuckDraftOnScreen) || visibleDraft?.heldByQuestion == true
         val blockedDraft = when {
@@ -1435,6 +1437,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         )
                     })
                     add(SEND_SECRET_ITEM to { showSecret = true })
+                    add("Run a command…" to { showCommand = true })
                     // 2.2.17: the typed message wrapped for one subagent, through guarded agent dispatch (no draft pre-mutation).
                     if (!typingAnswer && !pane?.agent.isNullOrBlank()) add(SEND_AS_SUBAGENT_ITEM to {
                         val route = vm.sendAsSubagent(
@@ -1456,6 +1459,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     }
 
     AgentScreenPart {
+        if (showCommand) RunCommandDialog(vm, paneId) { showCommand = false }
         if (showSecret) SendSecretDialog(vm, paneId) { showSecret = false }
         tmpSendOrigin?.let { origin ->
             AgentTmpSendHost(
