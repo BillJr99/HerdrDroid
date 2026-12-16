@@ -1,0 +1,33 @@
+{
+  "agent": "claude",
+  "kind": "question",
+  "card": "card",
+  "blocked": true,
+  "question_contains": "never connected to hostb",
+  "options": [
+    "You connect first (Recommended)",
+    "Trust on first use",
+    "Type something.",
+    "Chat about this"
+  ],
+  "draft_null": true,
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "answer",
+      "option": 2,
+      "keys": [
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "answer-other",
+      "text": "host-b",
+      "keys": [
+        "down",
+        "down"
+      ]
+    }
+  ]
+}
