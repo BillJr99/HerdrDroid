@@ -32,6 +32,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -278,9 +279,33 @@ class TerminalArrowKeys2218Test {
         val sent = settledKeyWrites(idle)
         assertTrue("an arrow went out with no verified read for its card: $sent", sent.isEmpty())
         rule.runOnIdle {
-            assertTrue("the refusal names the missing verified read: ${v.error}", v.error?.contains("verified read") == true)
-            assertNotEquals(com.billmongan.herdrdroid.TERMINAL_INPUT_REFUSAL, v.error)
+            val shown = v.sendNoticeFor("p1")
+            assertTrue("the refusal names the missing verified read: $shown", shown?.contains("verified read") == true)
+            assertNotEquals(com.billmongan.herdrdroid.TERMINAL_INPUT_REFUSAL, shown)
         }
+        // The refusal shows on the agent screen, where the key was pressed, and Dismiss clears it.
+        rule.onNodeWithText("no verified read", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Dismiss").performClick()
+        rule.runOnIdle { assertNull("Dismiss clears the refusal", v.sendNoticeFor("p1")) }
+        rule.onNodeWithText("no verified read", substring = true).assertDoesNotExist()
+    }
+
+    /**
+     * When the card's read failed (a read problem, not a missing read), the refusal says so instead of
+     * telling the user to wait for a read that already came back with a problem.
+     */
+    @Test fun arrowRefusalNamesAFailedRead() {
+        val (idle, v) = askHarness()
+        readClaudeCard(v)
+        rule.runOnIdle { v.clearTerminalFrame(); v.paneReadProblem = "Couldn't read the pane." }
+        rule.onNodeWithText("↓").performClick()
+        val sent = settledKeyWrites(idle)
+        assertTrue("an arrow went out after a failed read: $sent", sent.isEmpty())
+        rule.runOnIdle {
+            val shown = v.sendNoticeFor("p1")
+            assertTrue("the refusal names the failed read: $shown", shown?.contains("read of this pane failed") == true)
+        }
+        rule.onNodeWithText("read of this pane failed", substring = true).assertIsDisplayed()
     }
 
     /** Reads Claude's Ask once with no polling after it, so the card and its read target stay as read. */
