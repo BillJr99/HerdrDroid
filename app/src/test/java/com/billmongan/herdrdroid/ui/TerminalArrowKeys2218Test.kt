@@ -172,6 +172,42 @@ class TerminalArrowKeys2218Test {
         }
     }
 
+    /**
+     * A generic terminal key that cannot be verified (no painted frame, and a tall-Ask scan holds the
+     * fresh read) is refused, and the refusal shows on the agent screen where the key was pressed, not
+     * only in vm.error, which this screen does not draw.
+     */
+    @Test fun refusedTerminalInputShowsOnTheAgentScreen() {
+        val idle = Idle(app)
+        val v = rule.runOnUiThread {
+            AppViewModel(app).also { v ->
+                field(v, "herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, idle))
+                state(v, "current", server)
+                state(v, "link", Link.CONNECTED)
+                v.holdReconnectForTest()
+                state(v, "watching", true)
+                state(v, "panes", listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", terminalId = "t1")))
+                v.openPane("p1")
+                // A tall-Ask scan is running on this pane: no frame is painted and a fresh read is refused.
+                v.terminalScanWaitMs = 0L
+                @Suppress("UNCHECKED_CAST")
+                (field(v, "scanningTallAsk").get(v) as MutableSet<String>).add("${server.id}|p1")
+            }
+        }
+        vm = v
+        rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithText("Terminal view").performClick()
+        rule.runOnIdle { state(v, "link", Link.CONNECTED); v.clearTerminalFrame() }
+        rule.onNodeWithText("↓").performClick()
+        val sent = settledKeyWrites(idle)
+        assertTrue("an unverified key went out: $sent", sent.isEmpty())
+        rule.runOnIdle {
+            assertEquals("the refusal is the pane's send notice", com.billmongan.herdrdroid.TERMINAL_INPUT_REFUSAL, v.sendNoticeFor("p1"))
+        }
+        rule.onNodeWithText(com.billmongan.herdrdroid.TERMINAL_INPUT_REFUSAL).assertIsDisplayed()
+    }
+
     private fun askHarness(): Pair<Idle, AppViewModel> {
         val idle = Idle(app)
         idle.screen = "Do you want to proceed?\n❯ 1. Yes\n  2. No\nEsc to cancel · Tab to amend\n"
