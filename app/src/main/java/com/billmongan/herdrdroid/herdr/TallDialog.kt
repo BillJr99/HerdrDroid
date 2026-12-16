@@ -274,9 +274,35 @@ internal fun clippedTailMatches(full: Prompt, clipped: Prompt): Boolean {
     return needle.isNotEmpty() && fullAll.contains(needle)
 }
 
-internal fun normalizedForFit(p: Prompt): Prompt =
-    if ((p.topOffScreen || p.rebuiltTallDialog) && p.choices.isNotEmpty()) p.copy(selected = null, region = null)
-    else p.copy(selected = null)
+internal fun normalizedForFit(p: Prompt): Prompt {
+    // Named choices recompute arrow keys from the live cursor. Raw Enter and Space act on the displayed row.
+    val base = when {
+        p.choices.isEmpty() -> p
+        p.topOffScreen || p.rebuiltTallDialog -> p.copy(selected = null, region = null)
+        else -> p.copy(selected = null)
+    }
+    return withoutVolatileRows(base)
+}
+
+/** Compare whole status rows only. A timeout, tab title or command can be part of what the user approved. */
+internal fun withoutVolatileRows(p: Prompt): Prompt = p.copy(
+    question = volatileFree(p.question),
+    region = p.region?.map(::volatileFreeRow),
+    parts = p.parts?.let { parts ->
+        parts.copy(blocks = parts.blocks.map { if (it.kind == QKind.COMMAND) it else it.copy(text = volatileFree(it.text)) })
+    },
+)
+
+private const val RUN_TIME = """(?:\d+h ?)?(?:\d+m ?)?\d+(?:\.\d+)?s"""
+private val RUNNING_ROW = Regex("""[⠀-⣿] Running… \($RUN_TIME\)|[✻✶✳✢✽✺] \p{L}+… \($RUN_TIME · esc to interrupt\)""")
+
+internal fun volatileFreeRow(row: String): String = when {
+    RUNNING_ROW.matches(row.trim()) -> "\u2060status\u2060"
+    CARD_STATUS_ROW.matches(row.trim()) -> cardUnderRow(row)
+    else -> row
+}
+
+internal fun volatileFree(text: String): String = text.split('\n').joinToString("\n", transform = ::volatileFreeRow)
 
 private const val TALL_CLIPPED_MARK = "\u2060\u2060\u2060"
 private const val LIVE_APPROVAL_MARK = "\u2060\u2060\u2061"

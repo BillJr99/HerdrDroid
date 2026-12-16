@@ -7642,6 +7642,8 @@ class AppViewModel internal constructor(
         onGone: () -> Unit = {},
         onViewport: (String) -> Unit = {},
         fits: (Prompt, Prompt) -> Boolean = ::cardAnswerStillFits,
+        /** 2.2.18: told when another agent or session is in the pane now. */
+        onOccupant: () -> Unit = {},
     ): Pair<Prompt, CardGuard?>? {
         if (shown.terminalReview || shown.historyReviewOnly || !isCurrent(h) ||
             shown.guardedShortcutApproval && (h.backend != Backend.TUI || !hasStableOccupant(pane))) return null
@@ -7649,7 +7651,8 @@ class AppViewModel internal constructor(
         if (guardedChoice && (!foreground || h.backend != Backend.TUI || pane.scrollOffset != 0 ||
                 !com.billmongan.herdrdroid.herdr.hasStableOccupant(pane))) return null
         val (currentPane, occupant) = h.cardPaneGuarded(pane.id, connection) ?: return null
-        if (!isCurrent(h) || !pane.sameCardOccupant(currentPane)) return null
+        if (!pane.sameCardOccupant(currentPane)) { onOccupant(); return null }
+        if (!isCurrent(h)) return null
         // The last read here; the keys then go with a check of this same read on the computer
         // ([Herdr.sendCardInput]), which types nothing if the pane or its screen changed since.
         if ((isOpenCode(pane.agent) || shown.recoveredClaudeAsk || shown.recoveredClippedApproval || shown.claudeExitControl ||
@@ -7704,6 +7707,40 @@ class AppViewModel internal constructor(
             onViewport(raw)
             it to guard
         }
+    }
+
+    /**
+     * 2.2.18 (Bill: "I can't always respond to question cards"): [freshAnswerGuarded], read once more when the
+     * first fresh read doesn't fit the card (a read taken mid-redraw, or with no dialog at all), so a tap is not
+     * lost to one unlucky read. The second read gets every check the first did; keys still go only when a read
+     * fits the question the card shows. [onGone] is told only when the last read found no dialog; no second
+     * read is taken when a guard prevents verification ([onUnavailable]) or the target is no longer current.
+     */
+    private suspend fun CardTarget.freshAnswerRetried(h: Herdr, shown: Prompt,
+        onGone: () -> Unit = {},
+        onViewport: (String) -> Unit = {},
+        fits: (Prompt, Prompt) -> Boolean = ::cardAnswerStillFits,
+        onOccupant: () -> Unit = {},
+        onUnavailable: () -> Unit = {},
+    ): Pair<Prompt, CardGuard?>? {
+        var gone = false
+        var otherOccupant = false
+        var mismatch = false
+        suspend fun read() = freshAnswerGuarded(h, shown, onGone = { gone = true }, onViewport = onViewport,
+            fits = { old, live -> fits(old, live).also { mismatch = !it } }, onOccupant = { otherOccupant = true })
+        read()?.let { return it }
+        if ((gone || mismatch) && isCurrent(h)) {
+            com.billmongan.herdrdroid.diag.DiagLog.log("answer", "${pane.id}: the fresh read didn't fit the card; reading once more")
+            gone = false
+            mismatch = false
+            read()?.let { return it }
+        }
+        when {
+            otherOccupant -> onOccupant()
+            gone -> onGone()
+            !mismatch -> onUnavailable()
+        }
+        return null
     }
 
     private val grokCardExpansion = GrokCardExpansion(
@@ -8211,9 +8248,12 @@ class AppViewModel internal constructor(
         val retainedDraft = chatAnswerDraft(target.server, id)?.takeIf { sameChatAnswerDestination(it.target, target) }
         answerOnce(id, feedback, serverId = target.server) { h ->
             var gone = false
-            val checked = target.freshAnswerGuarded(h, shown, onGone = { gone = true },
+            var otherOccupant = false
+            var unavailable = false
+            val checked = target.freshAnswerRetried(h, shown, onGone = { gone = true },
                 fits = { old, candidate -> (fits?.invoke(old, candidate) ?: cardAnswerStillFits(old, candidate)) ||
-                    retainedDraft != null && claudeChatAnswerFits(old, candidate) })
+                    retainedDraft != null && claudeChatAnswerFits(old, candidate) },
+                onOccupant = { otherOccupant = true }, onUnavailable = { unavailable = true })
             val fresh = checked?.first
             onGuard(checked?.second)
             if (fresh == null && gone && shown.ompApproval && retainedDraft?.text?.trim() != label) {
@@ -8221,11 +8261,22 @@ class AppViewModel internal constructor(
             }
             // 2.2.8: the dialog on screen isn't the one the card shows: the card shows it now instead.
             if (fresh == null) {
-                if (gone) {
+                if (otherOccupant) {
+                    // 2.2.18: never silent.
+                    flash(OCCUPANT_REFUSAL); feedback?.invoke(OCCUPANT_REFUSAL)
+                    readAfter(target.server, id)
+                } else if (gone) {
                     if (retainedDraft?.text?.trim() == label && label.isNotBlank() &&
                         sendClearedAnswerDraft(h, target, label)) delivered()
+                    else { flash(QUESTION_GONE_NOTE); feedback?.invoke(QUESTION_GONE_NOTE) }
                     readAfter(target.server, id)
                     if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$id")
+                } else if (unavailable && !shown.codexQueued && !shown.codexQuestion) {
+                    // Keep a saved draft's own note. Codex refreshes its picker and keeps the draft below.
+                    if (retainedDraft == null) {
+                        flash(QUESTION_UNVERIFIED_NOTE)
+                        feedback?.invoke(QUESTION_UNVERIFIED_NOTE)
+                    }
                 } else {
                     if (retainedDraft == null || shown.codexQueued || shown.codexQuestion) currentCardNote(feedback)
                     cardUpdated(target.server, id)
@@ -8289,6 +8340,8 @@ class AppViewModel internal constructor(
                 com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$paneId: the dialog's rows differed at the send; nothing typed, card updated")
                 if (same()) {
                     cardUpdated(server, paneId, replacement)
+                    // 2.2.18: never silent; a carried answer says so on the card itself.
+                    if (carriedAnswer?.target?.let { it.server == server && it.pane.id == paneId } != true) say(CURRENT_CARD_NOTE)
                     if (same()) readAfter(server, paneId)
                 }
             } catch (e: HermesSessionUnconfirmed) {
@@ -8625,6 +8678,8 @@ class AppViewModel internal constructor(
         }
         com.billmongan.herdrdroid.herdr.cardChoiceBlockedReason(prompt, choice)?.let { report(it); return }
         if (prompt.clipped) { report(CLIPPED_NOTE); return }
+        // 2.2.18: a tap that reaches here while the app is locked says so, not that the question changed.
+        if (locked) { report(LOCKED_ANSWER_NOTE); return }
         if (prompt.codexQueued) {
             if (voiceAllowed == null) answerCodexQueued(target, prompt, choice, null, feedback) { onDelivered?.invoke() }
             else feedback?.invoke("Open Chat to answer this question.")
@@ -8642,9 +8697,13 @@ class AppViewModel internal constructor(
             }
             // Match the displayed card, but calculate its keys from the current highlight.
             var gone = false
+            var otherOccupant = false
+            var unavailable = false
             var priorViewport = ""
-            val checked = target?.freshAnswerGuarded(h, prompt, onGone = { gone = true }, onViewport = { priorViewport = it },
-                fits = { shown, candidate -> if (nativeChat) claudeChatAnswerFits(shown, candidate) else cardAnswerStillFits(shown, candidate) })
+            // 2.2.18: a first read that doesn't fit is read once more before the tap is refused.
+            val checked = target?.freshAnswerRetried(h, prompt, onGone = { gone = true }, onViewport = { priorViewport = it },
+                fits = { shown, candidate -> if (nativeChat) claudeChatAnswerFits(shown, candidate) else cardAnswerStillFits(shown, candidate) },
+                onOccupant = { otherOccupant = true }, onUnavailable = { unavailable = true })
             val fresh = checked?.first
             val guard = checked?.second
             val liveChoice = if (nativeChat && choice in prompt.answerRows())
@@ -8662,11 +8721,22 @@ class AppViewModel internal constructor(
                 fresh.clipped || com.billmongan.herdrdroid.herdr.blockedChoiceReason(liveChoice) != null) {
                 // 2.2.8: the dialog on screen isn't the one the card shows: the card shows it now instead.
                 // 2.2.13: with the tapped answer carried over, one tap on it sends it to this question.
-                if (gone) readAfter(target?.server, paneId)
-                else {
-                    if (!nativeChat) feedback?.invoke(CURRENT_CARD_NOTE)
+                // 2.2.18 (Bill: "I can't always respond to question cards"): never silent. A pane with another
+                // occupant, an unavailable or missing question, and a changed question each give the reason.
+                // A carried answer explains the change on the card. Voice still needs a spoken result.
+                if (otherOccupant) {
+                    report(OCCUPANT_REFUSAL)
+                    readAfter(target.server, paneId)
+                } else if (gone) {
+                    report(QUESTION_GONE_NOTE)
+                    readAfter(target.server, paneId)
+                } else if (unavailable) {
+                    report(QUESTION_UNVERIFIED_NOTE)
+                } else {
                     cardUpdated(target.server, paneId, replacement)
-                    if (target.isCurrent(h)) readAfter(target?.server, paneId)
+                    if (carriedAnswer?.target?.let { it.server == target.server && it.pane.id == paneId } != true) report(CURRENT_CARD_NOTE)
+                    else if (voiceAllowed != null) feedback?.invoke(CURRENT_CARD_NOTE)
+                    if (target.isCurrent(h)) readAfter(target.server, paneId)
                 }
                 return@answerOnce
             }
@@ -9100,7 +9170,9 @@ class AppViewModel internal constructor(
                 sendCheckedCardInput(h, t.server, id, live, CardInput.Text(text, enter = false), textProof, t.connection, remembered = false)
                 delay(300)
                 val asked = prompt.ompAsk
-                val typed = t.freshAnswerGuarded(h, prompt) { _, b -> b.ompAsk?.questions == asked?.questions && !b.terminalReview } ?: return@answerCardInput false
+                val typed = t.freshAnswerGuarded(h, prompt, fits = { _, b ->
+                    b.ompAsk?.questions == asked?.questions && !b.terminalReview
+                }) ?: return@answerCardInput false
                 val row = typed.first.selected?.toIntOrNull()?.let { typed.first.choices.getOrNull(it - 1) } ?: return@answerCardInput false
                 val norm = { x: String -> x.trim().replace(Regex("""\s+"""), " ") }
                 if (!com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(row.label) || norm(row.label) != "Other: " + norm(text)) return@answerCardInput false

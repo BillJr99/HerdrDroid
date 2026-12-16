@@ -231,10 +231,12 @@ private fun regionRead(rows: List<String>, p: Prompt, agent: String?): QuestionR
 }
 
 /** A dialog's identity: its question, its options' labels (ticks aside) and its tab titles; the highlight is not part of it. */
+// 2.2.18: rows that move by themselves (a timer, a spinner, an agent's status row) are not part of it either
+// ([volatileFree]), so reads that differ only there confirm the card on the second complete read.
 private fun identityOf(p: Prompt): Any = if (p.claudeExitControl) p.copy(selected = null) else Triple(
-    p.question.trim(),
+    volatileFree(p.question).trim(),
     p.choices.map { it.keys to it.label.replace(CHECKBOX_PREFIX, "").trim() } + listOfNotNull(p.claudeCheckboxAction?.label),
-    p.shownParts().tabs.map { it.title } to p.region?.map { r -> r.filterNot { it in MOVING_MARKS }.replace(Regex("""\d+"""), "#").replace(Regex("""\s+"""), " ").trim() },
+    p.shownParts().tabs.map { it.title } to p.region?.map { r -> volatileFreeRow(r).filterNot { it in MOVING_MARKS }.replace(Regex("""\d+"""), "#").replace(Regex("""\s+"""), " ").trim() },
 )
 
 /** The dialog a card belongs to: a multi-question dialog by its tab titles (its steps change the question), else its identity. */
@@ -312,7 +314,9 @@ internal data class CardDecision(val parsed: Prompt?, val verdict: Verdict)
  */
 internal fun shownCard(parsed: Prompt?, decision: CardDecision?, agent: String): Prompt? {
     if (parsed == null || !needsConfirmation(parsed)) return parsed
-    val d = decision?.takeIf { it.parsed == parsed } ?: return readingQuestionCard(agent)
+    // 2.2.18: the confirmed read and this one may differ only in rows that move by themselves (a timer ticked).
+    val d = decision?.takeIf { it.parsed == parsed || it.parsed != null && it.parsed.selected == parsed.selected &&
+        withoutVolatileRows(it.parsed) == withoutVolatileRows(parsed) } ?: return readingQuestionCard(agent)
     return when (d.verdict.shows) {
         CardShows.CARD -> parsed
         CardShows.UNREAD -> unreadQuestionCard(agent).copy(
