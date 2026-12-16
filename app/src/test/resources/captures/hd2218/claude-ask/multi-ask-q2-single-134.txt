@@ -1,0 +1,14 @@
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☒ Parked lanes  ☐ Lane pick  ✔ Submit  →
+
+Which lane should run next?
+
+❯ 1. slim-18 (Recommended)
+     Keep the slim-18 lane moving through review.
+  2. lane-c
+     Switch focus to lane-c instead.
+  3. Type something.
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

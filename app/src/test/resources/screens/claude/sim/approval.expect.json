@@ -1,0 +1,53 @@
+{
+  "agent": "claude",
+  "kind": "approval",
+  "card": "card",
+  "blocked": true,
+  "question_contains": "Do you want to make this edit",
+  "options": [
+    "Yes",
+    "Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+    "No"
+  ],
+  "draft_null": true,
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "answer",
+      "option": 1,
+      "keys": [
+        "enter"
+      ]
+    },
+    {
+      "do": "answer",
+      "option": 2,
+      "keys": [
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "deny",
+      "keys": [
+        "down",
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "allow",
+      "keys": [
+        "enter"
+      ]
+    }
+  ],
+  "notif": {
+    "actions": [
+      "Yes",
+      "No",
+      "Esc"
+    ],
+    "lockscreen": "hidden-body"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "agent": "opencode",
+  "kind": "question",
+  "card": "card",
+  "blocked": true,
+  "question_contains": "Which color would you like",
+  "options": [
+    "Red",
+    "Green",
+    "Blue"
+  ],
+  "draft_null": true,
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "answer",
+      "option": 2,
+      "keys": [
+        "2"
+      ]
+    }
+  ]
+}
