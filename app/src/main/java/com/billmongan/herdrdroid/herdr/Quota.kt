@@ -53,11 +53,8 @@ data class QuotaReading(val at: Long, val items: List<QuotaItem>) {
 /** A context-window figure or token gauge: never a usage limit, so it neither shows nor holds a pane. */
 private val SESSION_LABELS = setOf("current session", "this session")
 
-/** The session row, with only a section heading ("Usage · ") or a provider word before it removed. */
-private fun isSessionLabel(label: String): Boolean {
-    val l = label.substringAfterLast(" · ").trim().lowercase()
-    return SESSION_LABELS.any { l == it || (l.endsWith(" $it") && l.removeSuffix(it).trim().split(' ').size == 1) }
-}
+/** The session row: the exact label, or the parser's "Heading · label" form, and nothing wider. */
+private fun isSessionLabel(label: String): Boolean = label.substringAfterLast(" · ").trim().lowercase() in SESSION_LABELS
 
 private fun QuotaItem.isContextGauge() = isContextGaugeLabel(label)
 
