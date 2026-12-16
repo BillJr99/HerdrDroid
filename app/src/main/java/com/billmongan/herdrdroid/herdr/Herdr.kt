@@ -6025,6 +6025,11 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     if (agent.equals("junie", true)) detectJuniePermission(plain)?.let { return it }
     if (agent.equals("junie", true)) detectJunieTrust(plain)?.let { return it }
     if (agent.equals("junie", true)) detectJunieQuestion(plain)?.let { return it }
+    // 2.2.18 (Bill: "Junie had a phantom question card"): an answered picker keeps its footer and
+    // its "○ Label" rows in scrollback, and the generic parser below would still read them as a
+    // menu. The footer only exists for Junie's ask_user picker, so it is history when the picker is
+    // not live at the bottom ([detectJunieQuestion] already refused it).
+    if (agent.equals("junie", true) && plain.contains("enter / space to select")) return null
     if (agent.equals("grok", true) && grokWorkingBelowAnyQuestion(plain)) return null
     // 2.2.15: Grok's ask dialog, its numbered rows and its "z" write-in row.
     if (agent.equals("grok", true)) (grokAskQuestion(plain) ?: grokAskReview(plain))?.let { return it }
