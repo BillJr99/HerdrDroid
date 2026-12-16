@@ -6,7 +6,9 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.composerDraftOf
 import com.billmongan.herdrdroid.herdr.inputLineOf
 import com.billmongan.herdrdroid.herdr.paneBoxEmpty
+import com.billmongan.herdrdroid.herdr.hermesScreenWorking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -194,5 +196,55 @@ class HermesLeftoverDraft2218Test {
         drainWithTime { !vm.lostEnterWatching("p1") }
         assertTrue("no keys into a working agent", sent.none { it == "enter" || it.contains("backspace") })
         assertTrue(vm.sendNoticeFor("p1")?.contains("still not settled") == true)
+    }
+
+    // The brief's partial variants: Backspace deletes from the end, so what is left is the sent text's leading part.
+    @Test fun leftoverRuleTakesTheWholeTextOrItsLeadingRemainderOnly() {
+        assertTrue(LostEnter.leftoverOf(sentText, sentText))
+        assertTrue(LostEnter.leftoverOf(sentText, sentText.dropLast(1)))
+        assertTrue(LostEnter.leftoverOf(sentText, sentText.dropLast(20)))
+        assertTrue(LostEnter.leftoverOf(sentText, sentText.take(1)))
+        assertFalse(LostEnter.leftoverOf(sentText, sentText.takeLast(20)))
+        assertFalse(LostEnter.leftoverOf(sentText, "Something else the user typed"))
+        assertFalse(LostEnter.leftoverOf(sentText, sentText + " and more"))
+        assertFalse(LostEnter.leftoverOf(sentText, ""))
+        assertFalse(LostEnter.leftoverOf(sentText, null))
+    }
+
+    @Test fun hermesPartialLeftoverAfterConfirmedSendIsCleared() = hermesFixture(emptyBox()) {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        var box = sentText.dropLast(14)
+        afterKeys = { keys ->
+            if (keys == "enter") leftoverWith(box)
+            else if ("backspace" in keys) {
+                box = box.dropLast(keys.split(' ').count { it == "backspace" })
+                if (box.isBlank()) emptyBox() else leftoverWith(box)
+            } else null
+        }
+        vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
+        drainWithTime { sent.isNotEmpty() }
+        frame = leftoverWith(box)
+        drainWithTime { sent.any { it.contains("backspace") } && !vm.lostEnterWatching("p1") }
+        assertEquals("", box)
+        assertEquals(1, sent.count { it == "enter" })
+    }
+
+    /** herdr says idle but the composer shows a running turn: the Hermes composer guard alone must refuse the clear. */
+    @Test fun hermesIdleStatusWithBusyComposerIsNotCleared() = hermesFixture(emptyBox()) {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
+        drainWithTime { sent.isNotEmpty() }
+        val rows = leftoverWith(sentText).lines().toMutableList()
+        val input = rows.indexOfFirst { it.startsWith("❯ ") }
+        rows[input - 1] = "── ⠹ Working… · 5s " + "─".repeat(40)
+        rows[rows.size - 1] = rows.last() + "    enter interrupt · tab queue · ctrl+c stop"
+        assertTrue(hermesScreenWorking(rows.joinToString("\n")))
+        frame = rows.joinToString("\n")
+        drainWithTime { !vm.lostEnterWatching("p1") }
+        assertTrue("no clear into a busy composer", sent.none { it.contains("backspace") || it.contains("ctrl+u") })
     }
 }

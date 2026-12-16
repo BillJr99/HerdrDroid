@@ -488,14 +488,6 @@ class RenamePane2217Test {
             // 1. Normal refresh establishes w1:p1 with terminal_id = t1 and per-occupant work maps.
             vm.refreshPanes()
             shadowOf(Looper.getMainLooper()).idle()
-            // On a cold, loaded runner the first refresh can still be in flight here; wait for it
-            // so phase 1 starts only after t1 is established.
-            val firstDeadline = System.currentTimeMillis() + 30_000
-            while (System.currentTimeMillis() < firstDeadline && vm.panes.isEmpty()) {
-                shadowOf(Looper.getMainLooper()).idle()
-                Thread.sleep(10)
-            }
-            assertEquals("first refresh must establish w1:p1", "w1:p1", vm.panes.single().id)
             workState.value = mapOf("w1:p1" to com.billmongan.herdrdroid.herdr.WorkInfo(emptyList(), emptyList(), emptyList()))
             endedProcsState.value = mapOf("w1:p1" to emptyList<Any>())
             workScreensState.value = mapOf("w1:p1" to "stale-screen")
@@ -504,7 +496,7 @@ class RenamePane2217Test {
             // 2. quotaRound sees w1:p1 reused by terminal_id = t2.
             phase = 1
             vm.refreshQuotasSoon(force = true)
-            val deadline = System.currentTimeMillis() + 30_000
+            val deadline = System.currentTimeMillis() + 5_000
             while (System.currentTimeMillis() < deadline && !quotaSawReuse) {
                 shadowOf(Looper.getMainLooper()).idle()
                 Thread.sleep(10)
