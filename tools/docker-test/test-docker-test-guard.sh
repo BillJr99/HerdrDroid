@@ -7,10 +7,24 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Outer run: run this script twice with a private TMPDIR and prove that nothing is left behind.
+if [ -z "${GUARD_TEST_INNER:-}" ]; then
+  OUTER="$(mktemp -d)"
+  trap 'rm -rf "$OUTER"' EXIT
+  for i in 1 2; do
+    GUARD_TEST_INNER=1 TMPDIR="$OUTER" bash "${BASH_SOURCE[0]}" > "$OUTER.run$i" 2>&1 || { cat "$OUTER.run$i" >&2; rm -f "$OUTER.run"*; echo "FAIL [leftovers]: inner run $i failed" >&2; exit 1; }
+  done
+  rm -f "$OUTER.run"*
+  [ -z "$(ls -A "$OUTER")" ] || { echo "FAIL [leftovers]: two runs left files behind:" >&2; ls -A "$OUTER" >&2; exit 1; }
+  echo ok
+  exit 0
+fi
 # One fixed work folder, reused by every run, so repeated runs never pile up temp folders in /tmp.
 # Every case rewrites its own files; a lock keeps two runs on one host from sharing it.
 ROOT="${TMPDIR:-/tmp}/docker-test-guard-$(id -u)"
 mkdir -p "$ROOT"
+[ "$(stat -c %a "$ROOT")" = 700 ] && [ -O "$ROOT" ] || { echo "FAIL [root]: fixture root is not a private folder owned by this user: $ROOT" >&2; exit 1; }
 if command -v flock > /dev/null 2>&1; then exec 9> "$ROOT.lock"; flock 9; fi
 # The unreadable-marker case sets mode 000; put it back at exit and before the next run.
 trap 'chmod -R u+rwX "$ROOT" 2>/dev/null || true' EXIT
