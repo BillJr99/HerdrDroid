@@ -215,7 +215,7 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
             size = vm.current?.textSize ?: 13.5f,
             family = vm.readingFont.family,
             actions = if (external != null) ChatActions(onQuote = {}) else ChatActions(
-                onQuote = { q -> message = q.lines().joinToString("\n") { "> $it" } + "\n\n" },
+                onQuote = { q -> chat.clearSendBlocked(); message = q.lines().joinToString("\n") { "> $it" } + "\n\n" },
             ),
             state = state,
             footer = {
@@ -278,13 +278,13 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
             Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                 Text("Replies stay with this conversation. If the original service moved on, Hermes may only reply here.",
                     color = Palette.Muted, fontSize = 12.sp)
-                SendBlockedNotice(chat, message, onReturnToPane, submitting)
+                SendBlockedNotice(chat, message, onReturnToPane, submitting) { message = "" }
                 ChatComposer(value = message, onValueChange = { message = it; chat.clearSendBlocked() },
                     placeholder = "Reply on $external", canSend = !submitting && !waitingToRetry,
                     onSend = { if (chat.send(message.trim())) message = "" })
             }
         } else Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 10.dp)) {
-            SendBlockedNotice(chat, message, onReturnToPane, submitting)
+            SendBlockedNotice(chat, message, onReturnToPane, submitting) { message = "" }
             ChatComposer(
                 value = message,
                 onValueChange = { message = it; chat.clearSendBlocked() },
@@ -294,7 +294,7 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
                 working = chat.running,
                 onStop = { chat.interrupt() },
                 steerLabel = "Steer",
-                onAttach = { uri -> vm.attach(uri) { path -> message = (message.trimEnd() + " " + path).trim() + " " } },
+                onAttach = { uri -> vm.attach(uri) { path -> chat.clearSendBlocked(); message = (message.trimEnd() + " " + path).trim() + " " } },
                 attachBusy = vm.uploading,
                 commands = chat.commands,
             )
@@ -307,12 +307,12 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
  * with a way forward, in both composers (this pane's conversation and an external one).
  */
 @Composable
-private fun SendBlockedNotice(chat: HermesChat, message: String, onReturnToPane: () -> Unit, submitting: Boolean = false) {
+private fun SendBlockedNotice(chat: HermesChat, message: String, onReturnToPane: () -> Unit, submitting: Boolean = false, onSent: () -> Unit) {
     chat.sendBlocked?.let { reason ->
         Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
             Text(reason, color = Palette.OrangeInk, fontSize = 13.sp)
             Row {
-                TextButton(onClick = { chat.send(message.trim()) }, enabled = !submitting) { Text("Try again") }
+                TextButton(onClick = { if (chat.send(message.trim())) onSent() }, enabled = !submitting) { Text("Try again") }
                 TextButton(onClick = onReturnToPane) { Text("Open terminal") }
             }
         }

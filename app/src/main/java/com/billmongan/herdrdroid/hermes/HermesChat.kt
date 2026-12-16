@@ -1165,13 +1165,8 @@ class HermesChat internal constructor(
         }
         sendBlocked = null
         if (running && !target.external) {
-            // A mid-turn steer can still fail: the chat's connection is fine but the CLI session is
-            // gone. Report it instead of clearing the draft for nothing.
-            if (!steer(text)) {
-                sendBlocked = "This chat lost its session. Reopen the conversation or use the terminal."
-                return false
-            }
-            return true
+            // A live target means a bound session, so steer has one to address.
+            return steer(text)
         }
         dispatchSubmission(target, HermesSubmission(UUID.randomUUID().toString(), text, target.connection))
         return true
