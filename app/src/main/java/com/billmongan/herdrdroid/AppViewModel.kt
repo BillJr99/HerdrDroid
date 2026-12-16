@@ -8213,10 +8213,11 @@ class AppViewModel internal constructor(
         answerOnce(id, feedback, serverId = target.server) { h ->
             var gone = false
             var otherOccupant = false
+            var unavailable = false
             val checked = target.freshAnswerRetried(h, shown, onGone = { gone = true },
                 fits = { old, candidate -> (fits?.invoke(old, candidate) ?: cardAnswerStillFits(old, candidate)) ||
                     retainedDraft != null && claudeChatAnswerFits(old, candidate) },
-                onOccupant = { otherOccupant = true })
+                onOccupant = { otherOccupant = true }, onUnavailable = { unavailable = true })
             val fresh = checked?.first
             onGuard(checked?.second)
             if (fresh == null && gone && shown.ompApproval && retainedDraft?.text?.trim() != label) {
@@ -8234,6 +8235,12 @@ class AppViewModel internal constructor(
                     else { flash(QUESTION_GONE_NOTE); feedback?.invoke(QUESTION_GONE_NOTE) }
                     readAfter(target.server, id)
                     if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$id")
+                } else if (unavailable && !shown.codexQueued && !shown.codexQuestion) {
+                    // Keep a saved draft's own note. Codex refreshes its picker and keeps the draft below.
+                    if (retainedDraft == null) {
+                        flash(QUESTION_UNVERIFIED_NOTE)
+                        feedback?.invoke(QUESTION_UNVERIFIED_NOTE)
+                    }
                 } else {
                     if (retainedDraft == null || shown.codexQueued || shown.codexQuestion) currentCardNote(feedback)
                     cardUpdated(target.server, id)
