@@ -99,7 +99,7 @@ class RemoveQueued2218Test {
         assertEquals("two queued", BACKGROUND_REFUSED_EXIT, runGuard(two))
         assertEquals("another message", BACKGROUND_REFUSED_EXIT, runGuard(one.replace(msg, "queued one: something else")))
         assertEquals("a draft typed", BACKGROUND_REFUSED_EXIT, runGuard(one.replace("Press up to edit queued messages", "typed meanwhile")))
-        // The Send now step keeps its own wording: 2.1.346's row is not Ctrl+Enter's.
-        assertTrue(claudeQueuedMessages(one).isEmpty())
+        // The Send now reader now takes 2.1.346's "ctrl+x ctrl+s" row too (release-base-18), so it sees the same message.
+        assertTrue(claudeQueuedMessages(one).isNotEmpty())
     }
 }
