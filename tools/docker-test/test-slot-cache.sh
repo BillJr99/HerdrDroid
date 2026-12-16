@@ -121,9 +121,14 @@ for a in "$@"; do
 done
 [ -n "$fd" ] || exit 0
 p=$(readlink -f "/dev/fd/$fd" 2>/dev/null || true)
+[ -n "$p" ] || p=$(readlink -f "/proc/self/fd/$fd" 2>/dev/null || true)
 case "$p" in
   */gradle-*.lock) printf '%s %s\n' "$p" "$*" >> "${HD_TEST_FLOCK_LOG:?}"; exec /usr/bin/flock "$@" ;;
-  *) exit 0 ;;
+  *)
+    # fd 10 is the slot lock's fd in docker-test.sh (open_lock 10); if /dev/fd and /proc both fail
+    # to resolve it in some sandbox, delegate fd 10 anyway so the race stays a race.
+    if [ "$fd" = 10 ]; then printf '%s %s\n' "${HD_TEST_CACHE:-}/gradle-${DOCKRUN_SLOT:-}.lock" "$*" >> "${HD_TEST_FLOCK_LOG:?}"; exec /usr/bin/flock "$@"; fi
+    exit 0 ;;
 esac
 SHIM
 chmod +x "$RACE/bin/flock"
@@ -150,9 +155,9 @@ exit 0
 RACE
 chmod +x "$RACE/bin/fake-docker"
 R1=0; R2=0
-env PATH="$RACE/bin:$PATH" BASH_ENV="$RACE/bash-env" HOME="$RACE/home1" HD_TEST_CACHE="$CACHE" HD_TEST_OUT="$OUT" HD_DOCKER="$RACE/bin/fake-docker" HD_TEST_ARGS_LOG="$RACE/args1" HD_TEST_FLOCK_LOG="$RACE/flock.log" DOCKRUN_SLOT=7 \
+env PATH="$RACE/bin:$PATH" BASH_ENV="$RACE/bash-env" ENV="$RACE/bash-env" HOME="$RACE/home1" HD_TEST_CACHE="$CACHE" HD_TEST_OUT="$OUT" HD_DOCKER="$RACE/bin/fake-docker" HD_TEST_ARGS_LOG="$RACE/args1" HD_TEST_FLOCK_LOG="$RACE/flock.log" DOCKRUN_SLOT=7 \
   bash "$HERE/docker-test.sh" compile >"$RACE/log1" 2>&1 & P1=$!
-env PATH="$RACE/bin:$PATH" BASH_ENV="$RACE/bash-env" HOME="$RACE/home2" HD_TEST_CACHE="$CACHE" HD_TEST_OUT="$OUT" HD_DOCKER="$RACE/bin/fake-docker" HD_TEST_ARGS_LOG="$RACE/args2" HD_TEST_FLOCK_LOG="$RACE/flock.log" DOCKRUN_SLOT=7 \
+env PATH="$RACE/bin:$PATH" BASH_ENV="$RACE/bash-env" ENV="$RACE/bash-env" HOME="$RACE/home2" HD_TEST_CACHE="$CACHE" HD_TEST_OUT="$OUT" HD_DOCKER="$RACE/bin/fake-docker" HD_TEST_ARGS_LOG="$RACE/args2" HD_TEST_FLOCK_LOG="$RACE/flock.log" DOCKRUN_SLOT=7 \
   bash "$HERE/docker-test.sh" compile >"$RACE/log2" 2>&1 & P2=$!
 wait $P1 || R1=$?
 wait $P2 || R2=$?
