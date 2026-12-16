@@ -5924,16 +5924,24 @@ class AppViewModel internal constructor(
                             noteSendProblem(server, sent.id, LostEnter.prefixLeft(sent.agentName))
                         }
                         if (whole) {
-                            when (clearLeftoverDraft(server, sent, text, h, connection, ::allowed)) {
+                            // What the clear's own reread found in the box, when it got that far.
+                            var reread = false
+                            var rereadBox: String? = null
+                            when (clearLeftoverDraft(server, sent, text, h, connection, ::allowed) { reread = true; rereadBox = it }) {
                                 com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.CLEARED ->
                                     noteRecovery(server, sent.id, LostEnter.cleared(sent.agentName))
                                 com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.PARTIAL -> {
                                     noteRecovery(server, sent.id, null)
                                     noteSendProblem(server, sent.id, LostEnter.partiallyCleared(sent.agentName))
                                 }
-                                else ->
-                                    if (verdict == LostEnter.Verdict.WAIT)
+                                else -> if (verdict == LostEnter.Verdict.WAIT) when {
+                                    !reread || rereadBox?.let { LostEnter.same(text, it) } == true ->
                                         noteSendProblem(server, sent.id, LostEnter.exhausted(sent.agentName, step.why))
+                                    // The box changed by the reread: it is kept, and the note says what it holds now.
+                                    LostEnter.leftoverOf(text, rereadBox) ->
+                                        noteSendProblem(server, sent.id, LostEnter.prefixLeft(sent.agentName))
+                                    else -> com.billmongan.herdrdroid.diag.DiagLog.log("recover", "${sent.id}: the box changed before the clear, left as it is")
+                                }
                             }
                         }
                         return@launch
@@ -5955,9 +5963,10 @@ class AppViewModel internal constructor(
      * while the agent looks idle with exactly the whole sent text still in the box;
      * the guarded clear refuses on a changed box, a question, or a busy Hermes composer, in at
      * most [com.billmongan.herdrdroid.herdr.PaneDraftAction.MAX_CLEAR_ROUNDS] rounds. Returns the
-     * clear outcome, or null when there was nothing safe to clear.
+     * clear outcome, or null when there was nothing safe to clear. [reread] is told what the box held
+     * when the clear read it, so a caller can say why it did not clear.
      */
-    private suspend fun clearLeftoverDraft(server: String, shown: Pane, sent: String, h: Herdr, connection: Any, allowed: () -> Boolean): com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome? {
+    private suspend fun clearLeftoverDraft(server: String, shown: Pane, sent: String, h: Herdr, connection: Any, allowed: () -> Boolean, reread: ((String?) -> Unit)? = null): com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome? {
         val lane = server to shown.id
         if (lane in draftActions) return null
         if (!allowed()) return null
@@ -5966,7 +5975,9 @@ class AppViewModel internal constructor(
         if (pane.status != Status.IDLE && pane.status != Status.DONE) return null
         val screen = quietly { if (it === h) it.readStyledViewport(shown.id, connection, timeoutSeconds = 3) else null } ?: return null
         if (pane.agent == "hermes" && com.billmongan.herdrdroid.herdr.hermesScreenWorking(screen)) return null
-        val box = paneDraftOf(screen, pane.agent)?.text?.takeIf { LostEnter.same(sent, it) } ?: return null
+        val seen = paneDraftOf(screen, pane.agent)?.text
+        reread?.invoke(seen)
+        val box = seen?.takeIf { LostEnter.same(sent, it) } ?: return null
         draftActions = draftActions + (lane to "clear")
         return try {
             paneDraftAction.clear(server, shown, box, allowed, lostEnterPort(server, shown, h, connection, allowed))
