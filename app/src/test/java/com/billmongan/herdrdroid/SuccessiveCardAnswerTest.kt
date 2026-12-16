@@ -4240,6 +4240,13 @@ class SuccessiveCardAnswerTest {
             """.trimMargin())
         }
 
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult =
+            if ((command.endsWith("- status") || command.contains("- status --label")) && input.isNotEmpty()) {
+                ok("""{"ok":true,"tmp":[]}""")
+            } else {
+                super.input(command, input, expectedConnection)
+            }
+
         /** Runs as the pane's details are read (`pane get`), for what changes during that read. */
         var onPaneGet: (() -> Unit)? = null
         /** 2.2.7: answers waiting on the check before the keys; how many the check refused. */
