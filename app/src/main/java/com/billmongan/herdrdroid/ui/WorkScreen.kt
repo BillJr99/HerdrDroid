@@ -187,7 +187,7 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
             val shellCount = maxOf(w.shellCount(pane?.agent), screenOnly.size)
             // 2.2.13 (Bill, 2026-12-01): a working Claude with queued messages and no shell still gets Send now (interrupt).
             if (shellCount == 0 && pane?.agent.equals("claude", true) &&
-                vm.claudeKeyOffer(paneId) is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly) item {
+                vm.claudeSendNowOffer(paneId) is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly) item {
                 ClaudeKeyButtons(vm, paneId, pane?.agentName ?: "Claude")
             }
             if (shellCount > 0) {
@@ -376,7 +376,8 @@ private fun BackgroundButton(vm: AppViewModel, paneId: String, agentName: String
 /**
  * Claude Code (2.2.13, best effort and honest): Background (Ctrl+B) is offered only while Claude's
  * latest screen shows exactly one running task, an empty input box and no dialog; otherwise the reason is shown.
- * Send now (Ctrl+Enter) is offered only when queued messages are waiting and nothing is running (2.2.18).
+ * Send now (interrupt), Claude's own Ctrl+Enter behind a confirmation, is offered whenever Claude holds queued
+ * messages behind a running turn, with or without a running task (2.2.18, Bill: "Yes, send it now").
  * One key per tap. The result is never called a move: the pane says what it shows.
  */
 @Composable
@@ -407,6 +408,18 @@ private fun ClaudeKeyButtons(vm: AppViewModel, paneId: String, agentName: String
             }
             is com.billmongan.herdrdroid.herdr.ClaudeOffer.Refused ->
                 Text("No key offered: ${offer.why}.", color = Palette.Muted, fontSize = 12.sp)
+        }
+        // 2.2.18: queued messages behind a running task (one or several) can still be sent into the turn.
+        val sendNow = vm.claudeSendNowOffer(paneId)
+        if (offer !is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly && sendNow is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly) {
+            OutlinedButton(onClick = { vm.askClaudeSendNow(paneId) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Text(if (busy) "Sending…" else "Send now (interrupt)")
+            }
+            Text(
+                "$agentName holds ${sendNow.queued.size} queued ${if (sendNow.queued.size == 1) "message" else "messages"} until its turn ends; " +
+                    "Send now sends Ctrl+Enter to take them now.",
+                color = Palette.Muted, fontSize = 12.sp,
+            )
         }
     }
 }

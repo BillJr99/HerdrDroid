@@ -56,8 +56,8 @@ private val CLAUDE_INTERRUPT_FOOTER = Regex("""(^|·)\s*esc to interrupt(\s|·|$
 
 /**
  * The messages Claude Code holds until its turn ends, each whole: its "❯ " prompt row and every wrapped row under it
- * (indented two spaces) down to its "Queued" row, joined with newlines. Review round 2 (codex): a queue marker with no
- * prompt row directly above its message (ordinary output, a blank gap, more than 12 rows) makes the screen ambiguous,
+ * (indented two spaces, with at most one blank row at a time) down to its "Queued" row, joined with newlines. Review
+ * round 2 (codex): a queue marker with no prompt row directly above its message (ordinary output, two blank rows) makes the screen ambiguous,
  * so the whole screen gives no queue (null), never a partial one. Kept in step with `queued()` in [BACKGROUND_CHECK].
  */
 internal fun claudeQueuedMessages(screen: String): List<String> = claudeQueuedOrNull(screen).orEmpty()
@@ -70,9 +70,15 @@ private fun claudeQueuedOrNull(screen: String): List<String>? {
     for (i in rows.indices) {
         if (!CLAUDE_QUEUED_ROW.matches(rows[i].trim())) continue
         // Walk up the message's own rows: indented continuation rows, then its "❯ " prompt row. Nothing else.
+        // 2.2.18: no row limit (a long message wraps past 12 rows), and a single blank row inside the message
+        // (a paragraph break) is part of it; two blank rows in a row end the walk.
         var j = i - 1
-        while (j >= 0 && j > i - 13 && rows[j].startsWith("  ") && rows[j].isNotBlank() && !rows[j].trimStart().startsWith("❯")) j--
-        if (j < 0 || j <= i - 13 || !rows[j].startsWith("❯ ")) return null
+        while (j >= 0 && !rows[j].trimStart().startsWith("❯")) {
+            if (rows[j].isBlank()) { if (j == 0 || rows[j - 1].isBlank()) break; j--; continue }
+            if (!rows[j].startsWith("  ")) break
+            j--
+        }
+        if (j < 0 || !rows[j].startsWith("❯ ")) return null
         out += (j until i).joinToString("\n") { rows[it] }
     }
     return out
@@ -111,6 +117,22 @@ internal fun claudeKeyOffer(screen: String, draftHold: String?, dialogOpen: Bool
     return ClaudeOffer.Ready(tasks.single(), row, claudeBackgroundShellCountShown(screen))
 }
 
+/**
+ * 2.2.18 (Bill, 2026-12-15: "Yes, send it now"): whether Send now (Claude's own Ctrl+Enter, `chat:sendNow`) is offered
+ * for the messages Claude holds on [screen]: queued messages shown whole, a running turn ("esc to interrupt"), the
+ * input box on screen, no draft and no dialog. Running tasks do not matter: the key is not bound to a task, it sends
+ * the queue into the running turn (and Claude moves running work that can go to the background there). Kept in step
+ * with `queued()` in [BACKGROUND_CHECK].
+ */
+internal fun claudeSendNowOffer(screen: String, draftHold: String?, dialogOpen: Boolean): ClaudeOffer {
+    if (dialogOpen) return ClaudeOffer.Refused("a question, approval or panel is open in Claude. Answer it first")
+    if (draftHold != null) return ClaudeOffer.Refused("Claude's input box has text in it. Clear it first")
+    val queued = claudeQueuedMessages(screen)
+    if (queued.isEmpty()) return ClaudeOffer.Refused("Claude's screen shows no queued message right now")
+    if (!claudeTurnRunning(screen)) return ClaudeOffer.Refused("Claude isn't running a turn, so its queued messages go on their own")
+    return ClaudeOffer.QueuedOnly(queued, claudeComposerRegion(screen) ?: return ClaudeOffer.Refused("Claude's input box isn't on the screen"))
+}
+
 /** What the app says right after the one key: no claim that anything moved. */
 internal fun claudeKeySentText(key: ClaudeTaskKey) = "Sent ${key.label}; check the pane"
 
@@ -133,6 +155,7 @@ internal fun claudeSendNowAfterText(before: Int, after: Int?): String =
 
 /** The confirmation's text: what the key does (captured on Claude Code 2.1.334) and what it costs. */
 internal fun claudeSendNowConfirmText(agentName: String, queued: Int) =
-    "$agentName shows no task the app can move to the background, but holds ${if (queued == 1) "a queued message" else "$queued queued messages"} until its turn ends. " +
+    "$agentName holds ${if (queued == 1) "a queued message" else "$queued queued messages"} until its turn ends. " +
         "Send now sends Ctrl+Enter, $agentName's own \"send now\" key: it interrupts what $agentName is doing and takes the queued " +
-        "${if (queued == 1) "message" else "messages"} at once. Work in progress in this turn may be cut short."
+        "${if (queued == 1) "message" else "messages"} at once. A running command or subagent moves to the background. " +
+        "Work in progress in this turn may be cut short."

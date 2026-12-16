@@ -11336,15 +11336,13 @@ class AppViewModel internal constructor(
     fun sendImmediatelyBlock(paneId: String): String? {
         val p = pane(paneId) ?: return "That pane isn't open on the computer just now."
         // 2.2.17: Claude never presses Ctrl+B here ([backgroundSupport] says so), but its own
-        // Ctrl+Enter send-now takes queued messages at once. Scope is intentionally QueuedOnly
-        // (not Ready): when a foreground task is running (Ready), Claude Code has no safe
-        // queue-only key and Ctrl+Enter can move running work, so askClaudeSendNow only serves
-        // QueuedOnly and Ready stays disabled on the Background-button reason below.
+        // Ctrl+Enter send-now takes queued messages at once. 2.2.18 (Bill, 2026-12-15: "Yes, send
+        // it now"): also while Claude runs a task, from the screen the chat reads ([claudeSendNowOffer]),
+        // and when it is off the reason is Claude's own, not the Background button's.
         if (p.agent.equals("claude", true)) {
             if (link != Link.CONNECTED || herdr == null) return "Not connected."
             if (hasPendingQuestion(p)) return "Answer ${p.agentName}'s question first."
-            val offer = claudeKeyOffer(paneId)
-            if (offer is ClaudeOffer.QueuedOnly) return null
+            return (claudeSendNowOffer(paneId) as? ClaudeOffer.Refused)?.let { "Not now: ${it.why}." }
         }
         backgroundSupport(p.agent, p.agentName)?.let { return it }
         if (link != Link.CONNECTED || herdr == null) return "Not connected."
@@ -11593,6 +11591,27 @@ class AppViewModel internal constructor(
         hasPendingQuestion(p) || checkedSendBlocked(p, screen, null) || usageDialogShown(p.agent, screen),
     )
 
+    /**
+     * The screen Send now (Ctrl+Enter) is judged on (2.2.18): the latest styled read ([workScreens], which the Chat
+     * page now refreshes too), else the chat's own fresh read of this pane. Before, Chat never refreshed
+     * [workScreens], so Send immediately stayed greyed there.
+     */
+    private fun claudeSendNowScreen(paneId: String): String? =
+        workScreens[paneId]?.takeIf { it.isNotBlank() }
+            ?: paneText.takeIf { paneTextPane == paneId && paneReadProblem == null && it.isNotBlank() }
+
+    /** Whether Send now (Claude's Ctrl+Enter) is offered for [paneId]'s queued messages now (2.2.18: running tasks allowed). */
+    internal fun claudeSendNowOffer(paneId: String): ClaudeOffer {
+        val p = pane(paneId) ?: return ClaudeOffer.Refused("that pane isn't open on the computer just now")
+        val screen = claudeSendNowScreen(paneId) ?: return ClaudeOffer.Refused("Claude's screen hasn't been read yet")
+        return claudeSendNowOfferOn(p, screen)
+    }
+
+    private fun claudeSendNowOfferOn(p: Pane, screen: String) = com.billmongan.herdrdroid.herdr.claudeSendNowOffer(
+        screen, holdReason(p.id, screen),
+        hasPendingQuestion(p) || checkedSendBlocked(p, screen, null) || usageDialogShown(p.agent, screen),
+    )
+
     fun ctrlEnterForeground(paneId: String) = ctrlEnterForeground(paneId) { true }
 
     internal fun ctrlEnterForeground(paneId: String, permitted: () -> Boolean) {
@@ -11631,9 +11650,9 @@ class AppViewModel internal constructor(
     /** Asks to confirm Send now (interrupt) for [paneId] (the Running under page's button), bound to the screen shown. */
     fun askClaudeSendNow(paneId: String) {
         val p = pane(paneId)
-        val screen = workScreens[paneId]
+        val screen = claudeSendNowScreen(paneId)
         val queue = screen?.let { com.billmongan.herdrdroid.herdr.claudeQueuedIdentity(it) }
-        if (p == null || screen == null || queue == null || claudeKeyOffer(paneId) !is ClaudeOffer.QueuedOnly)
+        if (p == null || screen == null || queue == null || claudeSendNowOffer(paneId) !is ClaudeOffer.QueuedOnly)
             return flash("Not sent: Claude no longer shows queued messages behind a running turn.")
         claudeSendNowAsk = ClaudeSendNowAsk(paneId, current?.id, herdr?.connectionIdentity, p, queue)
     }
@@ -11672,10 +11691,10 @@ class AppViewModel internal constructor(
                 suspend fun evaluateOffer(): Triple<String, com.billmongan.herdrdroid.herdr.BackgroundStep, String>? {
                     val s = read() ?: run { flash("Not sent: ${p.agentName}'s screen couldn't be read."); return null }
                     workScreens = workScreens + (paneId to s)
-                    return when (val o = claudeOfferOn(live, s)) {
+                    // 2.2.18: a confirmed Send now is judged on the queue alone; a running task no longer refuses it.
+                    return when (val o = if (queuedOnly) claudeSendNowOfferOn(live, s) else claudeOfferOn(live, s)) {
                         is ClaudeOffer.Refused -> { flash("Not sent: ${o.why}."); return null }
                         is ClaudeOffer.Ready -> {
-                            if (queuedOnly) { flash("Not sent: Claude now shows a task it can move. Use Background instead."); return null }
                             // Review round 2 (foreground shell): a row's Background moves only the task that row named.
                             if (expectTask != null && o.task != expectTask) {
                                 flash("Not sent: Claude now runs a different command than the one you picked. Nothing was sent.")

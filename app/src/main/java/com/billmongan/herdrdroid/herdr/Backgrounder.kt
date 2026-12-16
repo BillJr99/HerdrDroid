@@ -196,7 +196,7 @@ internal fun backgroundStep(agent: String?, screen: String): BackgroundStep? {
 /** The step [screen] passes on the computer: the same rules as [BACKGROUND_CHECK], for tests and the fake. */
 internal fun backgroundCheckPasses(step: BackgroundStep, screen: String): Boolean = when (step) {
     BackgroundStep.CLAUDE -> backgroundStep("claude", screen) == step
-    BackgroundStep.CLAUDE_QUEUED -> !backgroundDialogShown(screen) && claudeRunningTasks(screen).isEmpty() &&
+    BackgroundStep.CLAUDE_QUEUED -> !backgroundDialogShown(screen) &&
         claudeQueuedMessages(screen).isNotEmpty() && claudeTurnRunning(screen) && claudeComposerRegion(screen) != null
     BackgroundStep.GROK -> backgroundStep("grok", screen) == step
     BackgroundStep.MUSE -> backgroundStep("muse", screen) == step
@@ -302,7 +302,7 @@ internal val BACKGROUND_CHECK = """
         return bool(rows) and re.search(r'(^|│|\s)Ctrl\+b:send to bg(\s|│|$)', rows[-1]) is not None
     def queued():
         # 2.2.13 (Bill, 2026-12-01): messages Claude holds while a turn runs ("⎿  Queued · ctrl+enter to send now"),
-        # no task with a Ctrl+B hint, the footer's "esc to interrupt", the same queued messages and the same input
+        # the footer's "esc to interrupt", the same queued messages and the same input
         # box as the app saw. Kept in step with claudeQueuedMessages and claudeTurnRunning in ClaudeKeyOffer.kt.
         box = max([i for i, r in enumerate(rows) if r.lstrip().startswith('❯')], default=-1)
         if box < 1 or not BOX_RULE.match(rows[box - 1].lstrip()):
@@ -316,17 +316,24 @@ internal val BACKGROUND_CHECK = """
         if not any(re.search(r'(^|·)\s*esc to interrupt(\s|·|$)', r.strip()) for r in rows[end + 1:]):
             return False
         above = rows[:box]
-        if any(r.startswith(' ') and re.match(r'^\(?\s*ctrl\s*\+\s*b to run in background\s*\)?$', r.strip(), re.I) for r in above):
-            return False
+        # 2.2.18 (Bill: "Yes, send it now"): a running task with its Ctrl+B hint no longer refuses; Ctrl+Enter sends the queue into the turn.
         # Each queued message whole (review round 2): its "❯ " prompt row and its indented wrapped rows down to the
         # Queued row. A marker without that prompt row refuses the key. Kept in step with claudeQueuedMessages.
         names = []
         for i, r in enumerate(above):
             if re.match(r'^⎿\s+Queued · ctrl\+enter to send now$', r.strip()):
+                # 2.2.18: no row limit, and one blank row at a time inside the message.
                 j = i - 1
-                while j >= 0 and j > i - 13 and above[j].startswith('  ') and above[j].strip() and not above[j].lstrip().startswith('❯'):
+                while j >= 0 and not above[j].lstrip().startswith('❯'):
+                    if not above[j].strip():
+                        if j == 0 or not above[j - 1].strip():
+                            break
+                        j -= 1
+                        continue
+                    if not above[j].startswith('  '):
+                        break
                     j -= 1
-                if j < 0 or j <= i - 13 or not above[j].startswith('❯ '):
+                if j < 0 or not above[j].startswith('❯ '):
                     return False
                 names.append('\n'.join(above[j:i]))
         if not names:
@@ -377,6 +384,13 @@ internal fun backgroundSupport(agent: String?, agentName: String, manual: Boolea
     "muse" -> if (manual) null else "Use the Background button for $agentName. Send immediately stays queued."
     else -> "$agentName has no key that moves a running task to the background, so this waits until it is idle."
 }
+
+/**
+ * 2.2.18: whether a greyed (agent-queued) message offers Send immediately at all. Agents with no key that sends a
+ * queued message sooner (Codex, whose working-turn messages are already delivered by its steering Enter, and the
+ * rest of [backgroundSupport]'s last group) do not show the item; OpenCode and Muse keep it with their reason.
+ */
+internal fun sendImmediatelyOffered(agent: String?): Boolean = ruleAgent(agent) in setOf("claude", "grok", "agy", "opencode", "muse")
 
 /** True when [screen] shows [agent] running a command in the foreground that Ctrl+B can move (agy: its confirmation). */
 internal fun foregroundHint(agent: String?, screen: String): Boolean = when (backgroundStep(agent, screen)) {
