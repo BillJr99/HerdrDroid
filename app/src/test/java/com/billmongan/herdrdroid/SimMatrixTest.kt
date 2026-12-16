@@ -210,6 +210,52 @@ class SimMatrixTest {
             emptySet<String>(), stale)
     }
 
+    /**
+     * Problems with the expect files under `screens/<agent>/sim/`: a missing or empty `actions` array
+     * (a typo such as `action` or `Actions` lands here instead of being skipped by the walk) unless the
+     * file is in [ACTIONLESS_ALLOWED], and an agent folder the app does not know (a typo'd folder would
+     * otherwise sit outside every per-agent guard). Takes (path relative to screens/, parsed json).
+     */
+    private fun simCorpusProblems(files: List<Pair<String, JSONObject>>): List<String> {
+        val problems = mutableListOf<String>()
+        if (STUBBED) return problems
+        for ((rel, json) in files) {
+            val agent = rel.substringBefore('/')
+            if (agent !in AGENTS) problems += "$rel: unknown agent folder \"$agent\""
+            val actions = json.optJSONArray("actions")
+            if ((actions == null || actions.length() == 0) && rel !in ACTIONLESS_ALLOWED)
+                problems += "$rel: no non-empty \"actions\" array (typo'd key? keys: ${json.keys().asSequence().toList()})"
+        }
+        return problems
+    }
+
+    private fun simCorpusFiles(): List<Pair<String, JSONObject>> {
+        val r = root ?: error("no screens folder on the test classpath")
+        return r.walkTopDown()
+            .filter { it.isFile && it.name.endsWith(".expect.json") && it.parentFile.name == "sim" }
+            .sortedBy { it.path }
+            .map { it.relativeTo(r).path to JSONObject(it.readText()) }
+            .toList()
+    }
+
+    @Test fun theSimCorpusGuardCatchesATypodActionsKeyAndAnUnknownAgentFolder() {
+        val good = JSONObject("""{"agent":"claude","actions":[{"do":"status"}]}""")
+        assertEquals(emptyList<String>(), simCorpusProblems(listOf("claude/sim/a.expect.json" to good)))
+        for (key in listOf("action", "Actions", "actions_")) {
+            val typo = JSONObject("""{"agent":"claude","$key":[{"do":"status"}]}""")
+            assertTrue("a \"$key\" key must fail", simCorpusProblems(listOf("claude/sim/a.expect.json" to typo)).isNotEmpty())
+        }
+        val empty = JSONObject("""{"agent":"claude","actions":[]}""")
+        assertTrue(simCorpusProblems(listOf("claude/sim/a.expect.json" to empty)).isNotEmpty())
+        assertTrue(simCorpusProblems(listOf("claud/sim/a.expect.json" to good)).any { it.contains("unknown agent folder") })
+    }
+
+    @Test fun everySimExpectFileHasActionsAndAKnownAgentFolder() {
+        val files = simCorpusFiles()
+        assertTrue("the walk found no sim expect files", files.isNotEmpty())
+        assertEquals(emptyList<String>(), simCorpusProblems(files))
+    }
+
     @Test fun everyAgentInTheAppListHasItsRows() {
         val byAgent = rows().groupBy { it.agent }
         val failures = mutableListOf<String>()
@@ -606,6 +652,9 @@ class SimMatrixTest {
             "no-phantom", "status-idle", "status-working", "status-blocked",
             "notif", "quota-vs-context", "reconnect",
         )
+        /** Sim expect files (path under screens/) allowed to carry no actions; empty, so none may. */
+        val ACTIONLESS_ALLOWED = emptySet<String>()
+        val STUBBED = true
         val REQUIRED_VERBS = listOf("send", "answer", "deny", "key", "send-now")
 
         /** Agent -> the slice that owns its rows, until that slice merges. */
