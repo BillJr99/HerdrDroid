@@ -109,7 +109,7 @@ class HermesChatSendSilent2218Test {
             val chat = boundChat(gateway, scope)
             val target = checkNotNull(chat.replyTarget)
             // Working, but the CLI session is gone (it ended, or leaveExternal ran).
-            field(chat, "running").set(chat, true)
+            state<Boolean>(chat, "running").value = true
             field(chat, "sessionId").set(chat, null)
             assertFalse("a steer with no session must not report a send", chat.send(target, "steer this"))
             assertEquals("This chat lost its session. Reopen the conversation or use the terminal.", chat.sendBlocked)
