@@ -11,7 +11,7 @@
 # usermod -p '*' unlocks the account without a usable password: with UsePAM no, sshd refuses a
 # locked ("!") account even with a valid key.
 FROM debian:bookworm-slim
-RUN apt-get update -qq && apt-get install -y -qq openssh-server websockify python3 >/dev/null && rm -rf /var/lib/apt/lists/*
+RUN for i in 1 2 3 4 5; do apt-get -o Acquire::Retries=5 update -qq && apt-get -o Acquire::Retries=5 install -y -qq openssh-server websockify python3 >/dev/null && break; [ "$i" -lt 5 ] || exit 1; sleep $((i * 15)); done && rm -rf /var/lib/apt/lists/*
 RUN useradd -m -s /bin/bash node && usermod -p "*" node && mkdir -p /home/node/.ssh /home/node/.local/bin /run/sshd \
  && rm -f /etc/ssh/ssh_host_* && ssh-keygen -q -t ed25519 -N "" -f /etc/ssh/ssh_host_ed25519_key \
  && ssh-keygen -q -t ecdsa -b 256 -N "" -m PEM -f /tmp/good -C good && ssh-keygen -q -t ed25519 -N "" -f /tmp/bad -C bad \

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -78,13 +79,17 @@ class PrefetchRobolectricTest(unittest.TestCase):
         (d / f"{stem}.pom").write_bytes(self.pom_bytes)
         (d / f"{stem}.pom.sha512").write_text(self.pom_sha, encoding="utf-8")
 
-    def run_script(self, *, script: Path = SCRIPT, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
+    def run_script(
+        self, *, script: Path = SCRIPT, cwd: Path = ROOT, extra_env: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
         env = os.environ.copy()
         env["PATH"] = f"{self.bin}:{env.get('PATH', '')}"
         env["FAKE_BASE_URL"] = "https://fake/maven2"
         env["FAKE_REPO_DIR"] = str(self.repo)
         env["ROBOLECTRIC_REPO_URL"] = "https://fake/maven2"
         env["M2_REPOSITORY"] = str(self.m2)
+        env["ROBOLECTRIC_MIRROR_URL"] = "https://fake/maven2"
+        env.update(extra_env or {})
         return subprocess.run(
             ["bash", str(script)], cwd=str(cwd), env=env, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60,
@@ -210,6 +215,70 @@ class PrefetchRobolectricTest(unittest.TestCase):
         proc = self.run_script(script=temp / "scripts" / "prefetch-robolectric.sh", cwd=temp)
         self.assertEqual(proc.returncode, 1, proc.stdout)
         self.assertIn("unknown Robolectric version", proc.stdout)
+
+    def test_the_restore_step_falls_back_to_any_robolectric_cache(self) -> None:
+        # Train and lane branches are new refs, so they see only their own caches and main's. An
+        # exact-key-only restore missed main's older-keyed cache on every train, and each of the
+        # four shards then pulled 275 MB from Maven Central, which answered 429 (2026-12-16).
+        import yaml
+
+        for name in ("build.yml", "lane-gate.yml"):
+            wf = yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))
+            restore = next(
+                s
+                for job in wf["jobs"].values()
+                for s in job["steps"]
+                if s.get("name") == "Restore Robolectric android-all jars"
+            )
+            keys = [k.strip() for k in str(restore["with"].get("restore-keys", "")).splitlines()]
+            self.assertIn("robolectric-${{ runner.os }}-", keys, name)
+
+    def test_a_rate_limited_primary_falls_back_to_the_mirror(self) -> None:
+        # Maven Central answered 429 to maven-metadata.xml five times and the prefetch gave up.
+        _exec(self.bin / "sleep", "#!/usr/bin/env bash\nexit 0\n")
+        env = {"ROBOLECTRIC_REPO_URL": "https://dead/maven2", "ROBOLECTRIC_MIRROR_URL": "https://fake/maven2"}
+        proc = self.run_script(extra_env=env)
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        for version in ("14-robolectric-10818077-i6", "13-robolectric-9030017-i6"):
+            self.assertTrue(self.jar_path(version).is_file(), proc.stdout)
+        self.assertNotIn("::warning::", proc.stdout)
+
+    def test_every_sdk_the_tests_use_is_prefetched(self) -> None:
+        # Tests without an sdk run on targetSdk, and one @Config may list several levels.
+        temp = self.dir / "sdks"
+        (temp / "scripts").mkdir(parents=True)
+        (temp / "app/src/test/x").mkdir(parents=True)
+        (temp / "app" / "build.gradle.kts").write_text(
+            'android { defaultConfig { targetSdk = 34 } }\n'
+            'testImplementation("org.robolectric:robolectric:4.13")\n', encoding="utf-8"
+        )
+        (temp / "app/src/test/x/T.kt").write_text("@Config(sdk = [31, 33])\nclass T\n", encoding="utf-8")
+        shutil.copy(SCRIPT, temp / "scripts" / "prefetch-robolectric.sh")
+        meta = self.repo / "org/robolectric/android-all-instrumented/maven-metadata.xml"
+        meta.write_text(meta.read_text(encoding="utf-8").replace(
+            "</metadata>", "<version>12-robolectric-7732740-i6</version></metadata>"), encoding="utf-8")
+        self._write_artifact("12-robolectric-7732740-i6", self.jar_sha)
+        proc = self.run_script(script=temp / "scripts" / "prefetch-robolectric.sh", cwd=temp)
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        for version in ("14-robolectric-10818077-i6", "13-robolectric-9030017-i6", "12-robolectric-7732740-i6"):
+            self.assertTrue(self.jar_path(version).is_file(), proc.stdout)
+
+
+class CiDockerAptRetryTest(unittest.TestCase):
+    """The CI test servers' apt steps must survive a flaky mirror (ui-emulator, 2026-12-16)."""
+
+    def test_ci_dockerfiles_retry_apt(self) -> None:
+        for rel in ("tools/hc-e2e/Dockerfile", "tools/ws-test-server/Dockerfile"):
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            apt = [line for line in text.splitlines() if re.search(r"apt-get .*install", line)]
+            self.assertTrue(apt, rel)
+            for line in apt:
+                self.assertIn("Acquire::Retries=", line, rel)
+                self.assertRegex(line, r"for i in [0-9 ]+; do", rel)
+                self.assertIn("sleep", line, rel)
+                if "FROM ubuntu" in text:
+                    # archive.ubuntu.com failed all five tries in one shard (run 49850115339).
+                    self.assertIn("azure.archive.ubuntu.com", line, rel)
 
 
 if __name__ == "__main__":
