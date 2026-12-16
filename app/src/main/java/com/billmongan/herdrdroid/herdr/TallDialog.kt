@@ -274,9 +274,42 @@ internal fun clippedTailMatches(full: Prompt, clipped: Prompt): Boolean {
     return needle.isNotEmpty() && fullAll.contains(needle)
 }
 
-internal fun normalizedForFit(p: Prompt): Prompt =
-    if ((p.topOffScreen || p.rebuiltTallDialog) && p.choices.isNotEmpty()) p.copy(selected = null, region = null)
-    else p.copy(selected = null)
+internal fun normalizedForFit(p: Prompt): Prompt {
+    val base = if ((p.topOffScreen || p.rebuiltTallDialog) && p.choices.isNotEmpty()) p.copy(selected = null, region = null)
+        else p.copy(selected = null)
+    return withoutVolatileRows(base)
+}
+
+/**
+ * 2.2.18 (Bill: "I can't always respond to question cards"): [p] with the rows that move by themselves
+ * while a question waits made constant, so a tap is not refused because a timer ticked between the
+ * card's read and the tap's read. Only these change: an agent's running-status row ("✻ Cogitating…
+ * (12s · esc to interrupt)") becomes one placeholder; a spinner or highlight mark at a row's start
+ * becomes a space; a duration that is a parenthesis's whole text, or its head before " · " ("(12s)",
+ * "(1m 3s · ↓ 2k tokens)"), becomes "(#s". The options' labels and keys, a command block, the
+ * highlighted option and every other character stay exact, so a different question never matches.
+ */
+internal fun withoutVolatileRows(p: Prompt): Prompt {
+    val parts = p.shownParts()
+    return p.copy(
+        question = volatileFree(p.question),
+        region = p.region?.map(::volatileFreeRow),
+        parts = parts.copy(
+            tabs = parts.tabs.map { it.copy(title = volatileFree(it.title)) },
+            blocks = parts.blocks.map { if (it.kind == QKind.COMMAND) it else it.copy(text = volatileFree(it.text)) },
+        ),
+    )
+}
+
+private val VOLATILE_DURATION = Regex("""\((?:\d+h ?)?(?:\d+m ?)?\d+(?:\.\d+)?s(?=\)| · )""")
+private val VOLATILE_LEAD = Regex("""^(\s*[│┃║]?\s*)[❯›▶➤⠀-⣿◐◓◑◒✻✶✳✢✽✺](?=\s)""")
+private const val VOLATILE_STATUS = "⁠status⁠"
+
+internal fun volatileFreeRow(row: String): String =
+    if (isAgentStatusRow(row)) VOLATILE_STATUS
+    else VOLATILE_DURATION.replace(VOLATILE_LEAD.replace(row) { it.groupValues[1] + " " }, "(#s")
+
+internal fun volatileFree(text: String): String = text.split('\n').joinToString("\n", transform = ::volatileFreeRow)
 
 private const val TALL_CLIPPED_MARK = "\u2060\u2060\u2060"
 private const val LIVE_APPROVAL_MARK = "\u2060\u2060\u2061"

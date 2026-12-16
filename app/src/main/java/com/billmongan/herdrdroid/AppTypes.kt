@@ -87,7 +87,8 @@ internal val QUESTION_CANDIDATE_AGENTS = setOf("omp", "pi", "agy")
 internal const val CARD_MAY_HAVE_SENT = "Could not confirm delivery: the answer may have been sent. Check the pane before answering again."
 
 /** 2.2.8: what the app says when the card was brought up to date at a tap instead of sending. */
-internal const val CURRENT_CARD_NOTE = "Choose an answer on the current card."
+/** 2.2.18: it starts "Not sent." and says why (Bill: "I can't always respond to question cards"). */
+internal const val CURRENT_CARD_NOTE = "Not sent. The question on screen is different now. Choose an answer on the current card."
 /** 2.2.15: an agent's update is approved on its card, never by voice (it quits and restarts the agent). */
 internal const val UPDATE_VOICE_NOTE = "Not sent by voice: approve the update on its card."
 /** 2.2.15: one followed update per pane at a time. */
