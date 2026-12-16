@@ -1,0 +1,38 @@
+{
+  "agent": "pi",
+  "kind": "question",
+  "card": "card",
+  "blocked": true,
+  "options": [
+    "Summarize the branch",
+    "Keep it as is",
+    "Cancel the switch"
+  ],
+  "question_contains": "Summarize branch?",
+  "status": "blocked",
+  "scrollback_phantom": true,
+  "actions": [
+    {
+      "do": "answer",
+      "option": "Keep it as is",
+      "keys": [
+        "enter"
+      ]
+    },
+    {
+      "do": "key",
+      "key": "esc",
+      "ui": {
+        "card": "card"
+      }
+    },
+    {
+      "do": "send",
+      "text": "and also open the report",
+      "ui": {
+        "card": "card",
+        "draft": "held"
+      }
+    }
+  ]
+}

@@ -70,6 +70,19 @@ class Base(unittest.TestCase):
 
 
 class GradleRetry(Base):
+    def test_retry_scoping_matches_across_workflows(self):
+        # The retry gate is duplicated in build.yml and lane-gate.yml; a fix
+        # in one copy must land in the other. Compare the gate lines stripped
+        # of YAML indentation so a drift in either copy fails here.
+        gates = {}
+        for workflow in ("build.yml", "lane-gate.yml"):
+            with open(os.path.join(ROOT, ".github", "workflows", workflow), encoding="utf-8") as f:
+                gates[workflow] = sorted(
+                    line.strip() for line in f.read().splitlines()
+                    if "MavenArtifactFetcher" in line or "Could not (resolve|download|GET|HEAD)" in line
+                )
+        self.assertEqual(gates["build.yml"], gates["lane-gate.yml"])
+
     def run_tests_step(self, workflow, first_output, first_status=23, retry_status=0):
         with open(os.path.join(ROOT, ".github", "workflows", workflow), encoding="utf-8") as f:
             step = re.search(r"(?m)^      - name: Tests\n(?:^        \#[^\n]*\n)*^        run: \|\n((?:^          [^\n]*\n|^\n)+)",
@@ -93,6 +106,11 @@ class GradleRetry(Base):
             "    java.lang.AssertionError at MavenArtifactFetcher.java:129\n"
         )
         robolectric = fetcher + "        Caused by: java.net.SocketTimeoutException at NioSocketImpl.java:288\n"
+        column0 = (
+            "ScreenTest > opens FAILED\n"
+            "java.lang.AssertionError at MavenArtifactFetcher.java:129\n"
+            "        Caused by: java.net.SocketTimeoutException at NioSocketImpl.java:288\n"
+        )
         gradle = (
             "> Task :app:compileDebugKotlin FAILED\n"
             "   > Could not download library.jar\n"
@@ -110,6 +128,7 @@ class GradleRetry(Base):
             ("mixed", robolectric + assertion, 23, 0, 23, ["first"]),
             ("mixed without test header", robolectric + "    java.lang.AssertionError at ComposerTest.kt:42\n",
              23, 0, 23, ["first"]),
+            ("column-0 fetcher assertion", column0, 23, 0, 0, ["first", "retry"]),
             ("assertion first", assertion + robolectric, 23, 0, 23, ["first"]),
             ("fetcher alone", fetcher, 23, 0, 23, ["first"]),
             ("permanent", gradle.replace("503", "404"), 23, 0, 23, ["first"]),

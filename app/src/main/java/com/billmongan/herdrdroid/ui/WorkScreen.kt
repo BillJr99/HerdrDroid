@@ -374,8 +374,9 @@ private fun BackgroundButton(vm: AppViewModel, paneId: String, agentName: String
 }
 
 /**
- * Claude Code (2.2.13, best effort and honest): Background (Ctrl+B) and Ctrl+Enter are offered only while Claude's
+ * Claude Code (2.2.13, best effort and honest): Background (Ctrl+B) is offered only while Claude's
  * latest screen shows exactly one running task, an empty input box and no dialog; otherwise the reason is shown.
+ * Send now (Ctrl+Enter) is offered only when queued messages are waiting and nothing is running (2.2.18).
  * One key per tap. The result is never called a move: the pane says what it shows.
  */
 @Composable
@@ -386,14 +387,10 @@ private fun ClaudeKeyButtons(vm: AppViewModel, paneId: String, agentName: String
         when (offer) {
             is com.billmongan.herdrdroid.herdr.ClaudeOffer.Ready -> {
                 OutlinedButton(onClick = { vm.backgroundForeground(paneId) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (busy) "Sending…" else "Background it (Ctrl+B)")
-                }
-                OutlinedButton(onClick = { vm.ctrlEnterForeground(paneId) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (busy) "Sending…" else "Send now (Ctrl+Enter)")
+                    Text(if (busy) "Moving to the background…" else "Background it (Ctrl+B)")
                 }
                 Text(
-                    "Sends one key to $agentName, which should move the task it is running to the background. The app can't tell " +
-                        "which task a key reaches if the screen changes at that moment, so it says what the pane shows afterwards, never that the task moved.",
+                    "Sends one key to $agentName, which should move the task it is running to the background.",
                     color = Palette.Muted, fontSize = 12.sp,
                 )
             }

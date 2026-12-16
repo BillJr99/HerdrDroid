@@ -1,0 +1,47 @@
+ [0m[38;2;107;114;128m[token], [token], mcp__mcpproxy_qualtrics_copy_survey,      [0m
+ [0m[38;2;107;114;128m[token], mcp__mcpproxy_qualtrics_create_block,                                                 [0m
+ [0m[38;2;107;114;128m[token], [token],                                   [0m
+ [0m[38;2;107;114;128m[token], mcp__mcpproxy_qualtrics_create_question, mcp__mcpproxy_qualtrics_create_quota,          [0m
+ [0m[38;2;107;114;128m[token], mcp__mcpproxy_qualtrics_create_reminder, mcp__mcpproxy_qualtrics_create_response,        [0m
+ [0m[38;2;107;114;128mmcp__mcpproxy_qualtrics_create_survey, [token], [token],      [0m
+ [0m[38;2;107;114;128mmcp__mcpproxy_qualtrics_create_webhook, [token], mcp__mcpproxy_qualtrics_delete_block,             [0m
+ [0m[38;2;107;114;128m[token], [token],                                            [0m
+ [0m[38;2;107;114;128m[token], [token],                                      [0m
+ [0m[38;2;107;114;128m[token], mcp__mcpproxy_qualtrics_delete_question, mcp__mcpproxy_qualtrics_delete_quota,          [0m
+ [0m[38;2;107;114;128m[token], mcp__mcpproxy_qualtrics_delete_response, mcp__mcpproxy_qualtrics_delete_survey,          [0m
+ [0m[38;2;107;114;128mmcp__mcpproxy_qualtrics_delete_webhook, [token], [token],  [0m
+ [0m[38;2;107;114;128m[token], [token], mcp__mcpproxy_qualtrics_get_block,      [0m
+ [0m[38;2;107;114;128mmcp__mcpproxy_qualtrics_get_contact, [token], [token],     [0m
+ [0m[38;2;107;114;128m[token], [token], mcp__mcpproxy_qualtrics_get_question,         [0m
+ [0m[38;2;107;114;128m[token], mcp__mcpproxy_qualtrics_get_quota, mcp__mcpproxy_qualtrics_get_quota_group,           [0m
+ [0m[38;2;107;114;128mmcp__mcpproxy_qualtrics_get_response, mcp__mcpproxy_qualtrics_get_survey, mcp__mcpproxy_qualtrics_get_survey_flow,                   [0m
+ [0m[38;2;107;114;128m[token], [token],                                           [0m
+ [0m[38;2;107;114;128m[token], [token],                                         [0m
+ [0m[38;2;107;114;128m[token], mcp__mcpproxy_qualtrics_get_user, [token],            [0m
+ [0m[38;2;107;114;128m[token], [token],                                           [0m
+ [0m[38;2;107;114;128m[token], [token], mcp__mcpproxy_qualtrics_list_blocks,        [0m
+ [0m[38;2;107;114;128mmcp__mcpproxy_qualtrics_list_contacts, [token], [token],    [0m
+ [0m[38;2;107;114;128m[token], [token], mcp__mcpproxy_qualtrics_list_libraries,      [0m
+ [0m[38;2;107;114;128m[token], [token],                                          [0m
+ [0m[38;2;107;114;128m[token], [token],                                        [0m
+ [0m[38;2;107;114;128m[token], mcp__mcpproxy_qualtrics_list_questions, [token],       [0m
+ [0m[38;2;107;114;128mmcp__mcpproxy_qualtrics_list_quotas, [token], mcp__mcpproxy_qualtrics_list_surveys,             [0m
+ [0m[38;2;107;114;128mmcp__mcpproxy_qualtrics_list_users, [token], mcp__mcpproxy_qualtrics_list_webhooks,                [0m
+ [0m[38;2;107;114;128m[token], [token],                                             [0m
+ [0m[38;2;107;114;128m[token], mcp__mcpproxy_qualtrics_remove_contact, mcp__mcpproxy_qualtrics_update_block,         [0m
+ [0m[38;2;107;114;128mmcp__mcpproxy_qualtrics_update_contact, [token], [token], [0m
+ [0m[38;2;107;114;128m[token], mcp__mcpproxy_qualtrics_update_question, mcp__mcpproxy_qualtrics_update_quota,          [0m
+ [0m[38;2;107;114;128m[token], mcp__mcpproxy_qualtrics_update_response, mcp__mcpproxy_qualtrics_update_survey,          [0m
+ [0m[38;2;107;114;128m[token], [token],                                         [0m
+ [0m[38;2;107;114;128m[token], [token],                                       [0m
+ [0m[38;2;107;114;128m[token], [token],                                  [0m
+ [0m[38;2;107;114;128m[token], mcp__mcpproxy_tracking_get_status, mcp__mcpproxy_tracking_register,                  [0m
+ [0m[38;2;107;114;128m[token], [token],       [0m
+ [0m[38;2;107;114;128m[token], [token],                            [0m
+ [0m[38;2;107;114;128m[token], [token],                          [0m
+ [0m[38;2;107;114;128m[token], [token],                               [0m
+ [0m[38;2;107;114;128m[token], [token],                                   [0m
+ [0m[38;2;107;114;128m[token], [token][0m                                
+
+[0m[48;2;15;18;22m [0m[38;2;107;114;128m[48;2;15;18;22mπ[0m[48;2;15;18;22m [0m[38;2;42;48;56m[48;2;15;18;22m>[0m[48;2;15;18;22m [0m[38;2;0;180;255m[48;2;15;18;22m⬢ llmproxy/flagship__free[0m[48;2;15;18;22m [0m[38;2;42;48;56m[48;2;15;18;22m>[0m[48;2;15;18;22m [0m[38;2;232;236;244m[48;2;15;18;22m📁 [home][0m[48;2;15;18;22m [0m[38;2;42;48;56m[48;2;15;18;22m>[0m[48;2;15;18;22m [0m[38;2;255;179;71m[48;2;15;18;22m⑂ master [0m[38;2;156;163;176m[48;2;15;18;22m?2[0m[48;2;15;18;22m [0m[38;2;15;18;22m▶[0m[38;2;0;180;255m───────────────26%[0m[38;2;42;48;56m───────────────────────[0m[38;2;156;163;176m╎[0m[38;2;42;48;56m─────[0m[38;2;57;152;191m┃[0m[38;2;42;48;56m───────[0m[38;2;57;152;191m128K[0m[38;2;42;48;56m─[0m
+[0m[38;2;74;80;88m╰─ [0m[38;2;229;229;231malpha beta gamma[0m                                                                                                                   
