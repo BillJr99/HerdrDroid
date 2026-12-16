@@ -67,6 +67,57 @@ class BangCommand2215Test {
         assertEquals("a\n```\nb", BangCommands.find("````\n! a\n```\nb\n````").single().command)
     }
 
+    @Test fun directRequestsKeepTheExactShellText() {
+        for (ask in listOf("Run this:", "Please run", "You can run", "Ask Bill to run", "Run:")) {
+            assertEquals("git status", BangCommands.find("$ask `git status`").single().command)
+        }
+        assertEquals("git status", BangCommands.find("Please run git status").single().command)
+        val script = "printf 'abc' && pwd; echo $(pwd) | cat\nprintf `date`"
+        assertEquals(script, BangCommands.find("Run:\n\n```sh\n$script\n```").single().command)
+    }
+
+    @Test fun mentionsExamplesAndToolOutputNeverProposeARun() {
+        for (s in listOf("The command `git status` shows changes.", "> Please run `pwd`",
+            "For example, you can run `pwd`.", "Please run `pwd` to print the folder.",
+            "```sh\nplease run pwd\n```", "Run:\n```sh\npwd", "Please run the tests when convenient.",
+            "Run:\n```python\nprint(1)\n```", "`Please run pwd`", "    Please run `pwd`")) {
+            assertTrue(s, BangCommands.find(s).isEmpty())
+        }
+        assertTrue(BangCommands.inNewestTurn(listOf(TextItem("old", "Please run `date`"),
+            UserItem("u", "Run this: `pwd`"), NoteItem("tool", "Please run `ls`"))).isEmpty())
+    }
+
+    @Test fun overLimitAndTerminalControlsAreCopyOnly() {
+        for (text in listOf("echo " + "x".repeat(4000), "echo \u001b[2J", "echo \u202eabc")) {
+            val request = BangCommands.find("Run: `$text`").single()
+            assertEquals(text, request.command)
+            assertFalse(com.billmongan.herdrdroid.questions.BangCard("s", pane("p1", "pi"), request, 1).runnable)
+        }
+    }
+
+    @Test fun claudeComposerCapability() = assertEquals(true, BangCommands.runsInComposer("claude"))
+    @Test fun codexComposerCapability() = assertEquals(true, BangCommands.runsInComposer("codex"))
+    @Test fun opencodeComposerCapability() = assertEquals(true, BangCommands.runsInComposer("opencode"))
+    @Test fun agyComposerCapability() = assertEquals(true, BangCommands.runsInComposer("agy"))
+    @Test fun grokComposerCapability() = assertEquals(true, BangCommands.runsInComposer("grok"))
+    @Test fun copilotComposerCapability() = assertEquals(false, BangCommands.runsInComposer("copilot"))
+    @Test fun piComposerCapability() = assertEquals(false, BangCommands.runsInComposer("pi"))
+    @Test fun ompComposerCapability() = assertEquals(false, BangCommands.runsInComposer("omp"))
+    @Test fun freehandComposerCapability() = assertEquals(false, BangCommands.runsInComposer("freehand"))
+    @Test fun kiroComposerCapability() = assertEquals(false, BangCommands.runsInComposer("kiro"))
+    @Test fun junieComposerCapability() = assertEquals(false, BangCommands.runsInComposer("junie"))
+    @Test fun vibeComposerCapability() = assertEquals(false, BangCommands.runsInComposer("vibe"))
+    @Test fun museComposerCapability() = assertEquals(true, BangCommands.runsInComposer("muse"))
+    @Test fun hermesComposerCapability() = assertEquals(false, BangCommands.runsInComposer("hermes"))
+    @Test fun hermestelegramComposerCapability() = assertEquals(false, BangCommands.runsInComposer("hermes-telegram"))
+
+    @Test fun notificationAndLockScreenHaveNoCommandOrReplyAction() {
+        val prompt = Prompt("Run this: `pwd && date`", emptyList())
+        assertEquals("A pane proposes a command", com.billmongan.herdrdroid.notify.alertBody(prompt))
+        assertEquals("A pane proposes a command", com.billmongan.herdrdroid.notify.alertText(prompt))
+        assertTrue(com.billmongan.herdrdroid.notify.alertPlan(prompt).buttons.isEmpty())
+    }
+
     @Test fun notRequests() {
         for (text in listOf(
             "```\nls -la\n```",                       // no "!"

@@ -4,6 +4,11 @@ import android.app.Application
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -21,6 +26,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.diag.DiagLog
+import com.billmongan.herdrdroid.diag.Redact
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
@@ -32,6 +38,7 @@ import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.ui.AgentScreen
+import com.billmongan.herdrdroid.ui.CommandForm
 import com.billmongan.herdrdroid.ui.SEND_SECRET_ITEM
 import kotlinx.coroutines.cancel
 import org.junit.Assert.*
@@ -145,6 +152,7 @@ class SendSecret227Test {
             rule.onNodeWithText("⋯").performClick()
             rule.onNodeWithText(SEND_SECRET_ITEM).assertExists()
             rule.onNodeWithText("Attach a file").assertExists()
+            rule.onNodeWithText("Run a command…").assertExists()
             rule.runOnUiThread {
                 relink(vm)
                 val targets = vm.secretTargets()
@@ -170,6 +178,68 @@ class SendSecret227Test {
                 assertFalse(DiagLog.text().contains(".herdrdroid/secrets"))
             }
             rule.onAllNodes(holdsText(secret), useUnmergedTree = true).assertCountEquals(0)
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun runMenuDefaultsToOpenPaneAndLetsMeChooseAnotherWithoutSending() {
+        val pc = Computer()
+        val vm = setUp(pc)
+        try {
+            // Robolectric never idles with a text field inside a dialog. Render the same form in the test window.
+            rule.runOnUiThread { relink(vm) }
+            rule.setContent { CommandForm(vm, "p1", androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }) {} }
+            rule.onNodeWithTag("command-target").assertTextContains("p1", substring = true)
+            rule.onNodeWithTag("command-input").performTextInput("pwd && date")
+            rule.onNodeWithTag("command-preview").assertTextEquals("pwd && date")
+            rule.onNodeWithTag("command-target").performClick()
+            rule.onNodeWithTag("command-p2").performClick()
+            rule.onNodeWithTag("command-target").assertTextContains("p2", substring = true)
+            rule.onNodeWithTag("command-run").assertIsNotFocused()
+            rule.onNodeWithText("Recommended").assertDoesNotExist()
+            assertTrue(pc.writes.isEmpty())
+            assertTrue(pc.inputs.isEmpty())
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun aCommandWithATokenShowsItsExactTextInTheField() {
+        val pc = Computer()
+        val vm = setUp(pc)
+        try {
+            rule.runOnUiThread { relink(vm) }
+            rule.setContent { CommandForm(vm, "p1", androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }) {} }
+            // Token-shaped text is built here so the repository never holds a literal that looks like one.
+            val token = "sk-" + "ant" + "-abcde" + "fghij" + "1234567890"
+            val command = "curl -H 'Authorization: Bearer $token' https://example.test/x"
+            rule.onNodeWithTag("command-input").performTextInput(command)
+            // The exact command must be readable before tapping Run, never dots.
+            rule.onNodeWithTag("command-input").assert(hasText(command))
+            rule.onNodeWithTag("command-preview").assertTextEquals(Redact.text(command))
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun tappingRunAfterThePaneVanishedSaysSoAndRunsNothing() {
+        val pc = Computer()
+        val vm = setUp(pc)
+        try {
+            rule.runOnUiThread { relink(vm) }
+            rule.setContent { CommandForm(vm, "p1", androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }) {} }
+            rule.onNodeWithTag("command-input").performTextInput("pwd")
+            // The pane the sheet was opened from is gone by the time Run is tapped.
+            rule.runOnUiThread {
+                val f = AppViewModel::class.java.getDeclaredField("panes\$delegate").apply { isAccessible = true }
+                @Suppress("UNCHECKED_CAST")
+                (f.get(vm) as MutableState<List<com.billmongan.herdrdroid.herdr.Pane>>).value = emptyList()
+            }
+            rule.onNodeWithTag("command-run").performClick()
+            rule.onNodeWithText("Not run: that pane is gone or moved. Close this and open its chat again.")
+                .assertIsDisplayed()
+            assertTrue("nothing ran", pc.inputs.isEmpty())
         } finally {
             rule.runOnUiThread { vm.clearForTest() }
         }

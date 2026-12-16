@@ -172,13 +172,50 @@ class BangSend2215VmTest {
         }
     }
 
+    @Test fun proposedComposerRunIsExactAndSingleUseAndLoggedWithoutTheValue() = fixture("claude", claudeScreen()) {
+        val log = com.billmongan.herdrdroid.diag.DiagLog
+        log.clear()
+        val body = "echo token=" + "sampleValue && pwd"
+        val c = card("Please run `$body`")
+        assertTrue(writes().isEmpty())
+        assertEquals(AppViewModel.LoginResult.SENT, run(c))
+        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(c))
+        assertTrue(writes().single().contains("'pane' 'run' 'p1' '! $body'"))
+        assertFalse(vm.notice.orEmpty().contains("sampleValue"))
+        assertFalse(log.text().contains("sampleValue"))
+        assertTrue(log.text().lines().any { "p1" in it && "composer" in it && "[redacted]" in it })
+    }
+
+    @Test fun terminalUsesOnlyPinnedInputAndNeverRepeats() = fixture("pi", "idle") {
+        val script = "printf 'one'; pwd\nprintf two"
+        val c = card("Run:\n```sh\n$script\n```")
+        assertEquals(AppViewModel.LoginResult.SENT, run(c))
+        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(c))
+        assertTrue(writes().isEmpty())
+        val (guard, data) = inputs.single()
+        assertTrue(" bottom idle" in guard)
+        assertFalse("printf 'one'" in guard)
+        assertEquals(script, org.json.JSONObject(data).getString("command"))
+        assertTrue(vm.notice.orEmpty().contains("w1:t2"))
+    }
+
+    @Test fun changedOrBusyTerminalSourceRefuses() = fixture("pi", "idle") {
+        val c = card("Please run `pwd`")
+        agentStatus = "working"
+        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(c))
+        agentStatus = "idle"
+        setPane(pane.copy(sessionId = "changed"))
+        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(c))
+        assertTrue(inputs.isEmpty())
+    }
+
     private class Fixture(agent: String, screen: String) : Herdr.Commands {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         private val server = Server(id = "bang", name = "Bang", host = "example.invalid", port = 1, user = "u", herdrPath = "herdr")
         private val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
         override val connection = Any()
         private val client = Herdr(ssh, server.herdrPath, Backend.TUI, null, this)
-        var pane = Pane("p1", "tab", "w1", agent, Status.IDLE, "", ".", scrollOffset = 0, sessionId = "session-1", terminalId = "terminal-1")
+        var pane = Pane("p1", "tab", "w1", agent, Status.IDLE, "", "/fixture", scrollOffset = 0, sessionId = "session-1", terminalId = "terminal-1")
             private set
         var viewport: String = screen
         var agentStatus = "idle"
@@ -230,13 +267,20 @@ class BangSend2215VmTest {
             return sent
         }
 
+        val inputs = mutableListOf<Pair<String, String>>()
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            assertTrue(connection === expectedConnection)
+            inputs += command to input.decodeToString()
+            return ExecResult(0, """{"ok":true,"tab":"w1:t2","pane":"w1:p2"}""", "")
+        }
+
         override suspend fun bulk(command: String): ExecResult = error("Unexpected command")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             commands += command
             val data = when {
                 "'pane' 'get'" in command -> """{"result":{"pane":{"pane_id":"${pane.id}","workspace_id":"w1",
                     "tab_id":"tab","agent":"$paneAgent","agent_status":"$agentStatus",
-                    "agent_session":{"kind":"id","agent":"$paneAgent","value":"${pane.sessionId}"},"cwd":".","terminal_id":"${pane.terminalId}",
+                    "agent_session":{"kind":"id","agent":"$paneAgent","value":"${pane.sessionId}"},"cwd":"/fixture","terminal_id":"${pane.terminalId}",
                     "scroll":{"offset_from_bottom":0}}}}"""
                 "'pane' 'read'" in command -> viewport
                 "'pane' 'run'" in command || "'pane' 'send-keys'" in command -> ""

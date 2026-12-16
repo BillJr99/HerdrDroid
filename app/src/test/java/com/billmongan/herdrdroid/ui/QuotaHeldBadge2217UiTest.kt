@@ -106,4 +106,14 @@ class QuotaHeldBadge2217UiTest {
         rule.onNodeWithText("Quota 12", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Held until", substring = true).assertIsDisplayed()
     }
+
+    @Test fun theDrawerKeepsTheReadingsOwnDecimal() {
+        // The drawer reads the same reading as the server list, so it must not round a 97.3 window
+        // down to 97: the pane's own reading is shown to one decimal and the two surfaces must agree.
+        state("current", server)
+        state("panes", listOf(claude))
+        state("quotas", quotas(97.3, "Nov 19, 7:59am (UTC)"))
+        rule.setContent { SessionDrawer(vm) }
+        rule.onNodeWithText("Quota 97.3", substring = true).assertIsDisplayed()
+    }
 }

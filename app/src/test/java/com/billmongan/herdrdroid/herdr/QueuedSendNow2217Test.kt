@@ -9,9 +9,9 @@ import org.junit.Test
  * connected, no question is pending, and the latest read offers [ClaudeOffer.QueuedOnly], and
  * [com.billmongan.herdrdroid.AppViewModel.sendPendingImmediately] must route Claude to
  * askClaudeSendNow (the Ctrl+Enter confirmation) instead of pushUntilTaken (the Ctrl+B loop,
- * which never runs for Claude). [ClaudeOffer.Ready] (a movable foreground task) intentionally
- * stays disabled on Send immediately and directs the user to the Background button, because
- * askClaudeSendNow rejects Ready and Ctrl+Enter on Ready would move running work.
+ * which never runs for Claude). 2.2.18 (Bill, 2026-12-15: "Yes, send it now"): a movable
+ * foreground task ([ClaudeOffer.Ready] for Background) no longer keeps Send immediately off;
+ * [claudeSendNowOffer] offers the queue then too (see SendNowGreyed2218Test).
  *
  * The offers are checked here on the real 2.1.334 captures, as in [ClaudeSendNow2213Test];
  * the view model itself is exercised in BackgroundVm228Test, whose fixture drives a real
@@ -29,14 +29,16 @@ class QueuedSendNow2217Test {
         assertEquals(listOf("❯ queued: then summarize it in one line"), (offer as ClaudeOffer.QueuedOnly).queued)
     }
 
-    @Test fun readyOfferIsDetectedButStaysOnBackgroundButton() {
+    @Test fun readyOfferAlsoOffersSendNowForTheQueue() {
         val offer = claudeKeyOffer(behindTask, draftHold = null, dialogOpen = false)
         assertTrue(offer.toString(), offer is ClaudeOffer.Ready)
+        // 2.2.18: was pinned off ("stays on the Background button"); Bill chose to send it now.
+        assertTrue(claudeSendNowOffer(behindTask, null, false) is ClaudeOffer.QueuedOnly)
     }
 
     @Test fun refusedOffersKeepSendImmediatelyBlocked() {
         // After Ctrl+Enter nothing is queued any more; a draft or a dialog also refuses.
-        // sendImmediatelyBlock falls through to backgroundSupport's Claude reason for these.
+        // 2.2.18: sendImmediatelyBlock gives Claude's own reason for these.
         assertTrue(claudeKeyOffer(afterCtrlEnter, null, false) is ClaudeOffer.Refused)
         assertTrue(claudeKeyOffer(writing, "a draft", false) is ClaudeOffer.Refused)
         assertTrue(claudeKeyOffer(writing, null, true) is ClaudeOffer.Refused)
