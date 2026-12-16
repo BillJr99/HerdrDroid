@@ -22,8 +22,8 @@ class ApprovalsInbox2217Test {
     private fun source(serverId: String, label: String, current: Boolean = serverId == "open", id: String = "p-$serverId") =
         QuestionSource(serverId, label, current, pane(id), candidate = false, connection = Any())
 
-    private fun prompt(question: String, vararg labels: String) =
-        Prompt(question, labels.mapIndexed { i, l -> Choice(l, "${i + 1}", false) })
+    private fun prompt(question: String, vararg labels: String, selected: String? = null) =
+        Prompt(question, labels.mapIndexed { i, l -> Choice(l, "${i + 1}", false) }, selected = selected, appOwned = true)
 
     @Test fun inboxEntriesOldestFirstAcrossServers() {
         val late = source("open", "Open", current = true, id = "b")
@@ -61,9 +61,9 @@ class ApprovalsInbox2217Test {
     }
 
     @Test fun recommendedChoicePicksTheSingleRecommendedRow() {
-        val p = prompt("Continue?", "Yes, proceed (Recommended)", "No, cancel")
+        val p = prompt("Continue?", "Yes, proceed (Recommended)", "No, cancel", selected = "1")
         assertEquals("Yes, proceed (Recommended)", recommendedChoice(p)?.label)
-        assertEquals("Yes, proceed (recommended)", recommendedChoice(prompt("Go?", "Yes, proceed (recommended)"))?.label)
+        assertEquals("Yes, proceed (recommended)", recommendedChoice(prompt("Go?", "Yes, proceed (recommended)", selected = "1"))?.label)
     }
 
     @Test fun recommendedChoiceNullWhenNoneOrTwo() {
