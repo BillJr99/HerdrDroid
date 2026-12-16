@@ -79,6 +79,10 @@ class WorkflowTest(unittest.TestCase):
             and "shard-${{ matrix.shard }}" in str(s.get("with", {}).get("name", ""))
         ]
         self.assertEqual(len(uploads), 2, "the shard results and reports uploads must both exist")
+        # The summary downloads by the same shard pattern, so the fresh artifacts are the ones it reads.
+        summary = load()["jobs"]["unit-tests-summary"]["steps"]
+        download = next(s for s in summary if str(s.get("uses", "")).startswith("actions/download-artifact"))
+        self.assertEqual(download["with"]["pattern"], "test-results-shard-*")
         for s in uploads:
             self.assertIs(
                 s["with"].get("overwrite"),
