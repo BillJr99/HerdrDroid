@@ -171,8 +171,10 @@ class QuotaPercent2218Test {
         assertNull(quotaHeldLabel(r, java.time.ZonedDateTime.now()))
     }
 
-    @Test fun aProviderPrefixBeforeTheSessionRowDoesNotMakeItCount() {
-        assertEquals(70, planPercent(reading("anthropic Current session" to 96.0, "anthropic Weekly" to 70.0)))
+    @Test fun aRealWindowWhoseNameEndsInSessionStillCounts() {
+        // omp tmp6 M2: only the exact session labels (and the parser's "Heading · " form) are dropped.
+        assertEquals(88, planPercent(reading("Weekly current session" to 88.0, "Current session" to 95.0)))
+        assertEquals(88, planPercent(reading("Daily this session" to 88.0, "This session" to 95.0)))
     }
 
     @Test fun aRealPlanLabelThatMentionsSessionStillCounts() {
