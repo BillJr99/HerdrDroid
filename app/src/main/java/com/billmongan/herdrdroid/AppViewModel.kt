@@ -5898,7 +5898,7 @@ class AppViewModel internal constructor(
         val job = viewModelScope.launch {
             val watch = LostEnter.Watch(text)
             fun allowed() = !locked && link == Link.CONNECTED && herdr === h && current?.id == server && h.connectionIdentity === connection
-            var lastSame = false
+            var lastLeftover = false
             delay(LostEnter.FIRST_LOOK_MS)
             while (isActive) {
                 if (!allowed()) return@launch
@@ -5910,15 +5910,16 @@ class AppViewModel internal constructor(
                 if (!allowed()) return@launch
                 val verdict = LostEnter.verdict(text, screen, fresh?.agent, fresh?.status)
                 val box = if (screen != null && fresh != null) com.billmongan.herdrdroid.herdr.paneDraftOf(screen, fresh.agent)?.text else null
-                lastSame = box != null && LostEnter.same(text, box)
+                // The whole sent text, or its leading remainder (Backspace deletes from the end).
+                lastLeftover = LostEnter.leftoverOf(text, box)
                 when (val step = watch.next(verdict, box)) {
                     LostEnter.Step.LookAgain -> delay(LostEnter.LOOK_EVERY_MS)
                     is LostEnter.Step.Stop -> {
                         com.billmongan.herdrdroid.diag.DiagLog.log("recover", "${sent.id}: lost-Enter watch ended, ${step.why}")
-                        // The sent text is still in the box. With the agent now idle, one guarded
+                        // The sent text (or its leading remainder) is still in the box. With the agent now idle, one guarded
                         // clear takes the leftover (never another Enter); while it stays busy Bill
                         // is told why, and Send draft is the way.
-                        if (lastSame) {
+                        if (lastLeftover) {
                             when (clearLeftoverDraft(server, sent, text, h, connection, ::allowed)) {
                                 com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.CLEARED ->
                                     noteRecovery(server, sent.id, LostEnter.cleared(sent.agentName))
