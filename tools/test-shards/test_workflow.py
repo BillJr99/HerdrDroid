@@ -70,6 +70,22 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(w["permissions"], {"contents": "read"})
         self.assertEqual(w["jobs"]["release"]["permissions"], {"contents": "write"})
 
+    def test_shard_results_are_overwritten_on_a_rerun(self):
+        """A rerun must replace the shard's old results, or the summary reads the failed attempt's artifact."""
+        steps = load()["jobs"]["unit-tests"]["steps"]
+        uploads = [
+            s for s in steps
+            if str(s.get("uses", "")).startswith("actions/upload-artifact")
+            and "test-results-shard" in str(s.get("with", {}).get("name", ""))
+        ]
+        self.assertTrue(uploads, "the shard result upload step must exist")
+        for s in uploads:
+            self.assertIs(
+                s["with"].get("overwrite"),
+                True,
+                "the shard upload must overwrite the previous attempt's artifact",
+            )
+
     def test_sharded_tests_keep_scoped_retry(self):
         """Shard runs must pass shard args to both attempts and keep the scoped download retry."""
         step = next(s for s in load()["jobs"]["unit-tests"]["steps"] if s.get("name") == "Tests")
