@@ -788,12 +788,6 @@ object Notify {
             val number = if (entries.size == 1) "" else "#${index + 1} "
             "$number${pane.agentName ?: "agent"} · ${e.source.serverLabel}: $cmd"
         }.joinToString("\n")
-            val pane = e.source.pane
-            // Release audit M1 (2.2.17): masked before it is cut, like every other command view.
-            val cmd = redactCommandText(e.prompt?.parts?.command?.trim() ?: e.prompt?.question ?: "").take(80)
-            val number = if (entries.size == 1) "" else "#${index + 1} "
-            "$number${pane.agentName ?: "agent"} · ${e.source.serverLabel}: $cmd"
-        }.joinToString("\n")
         // 2.2.18: a lock-screen Approve only for a LOW-risk, non-approve-from-now-on entry with an exact
         // verified origin token. HIGH items, standing approvals and unbound entries open the card instead.
         val actions = if (locked || Build.VERSION.SDK_INT < 31) emptyList() else entries.take(MAX_ALERT_BUTTONS).mapIndexedNotNull { index, e ->
