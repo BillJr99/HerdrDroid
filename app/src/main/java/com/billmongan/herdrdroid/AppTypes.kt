@@ -94,6 +94,10 @@ internal const val UPDATE_VOICE_NOTE = "Not sent by voice: approve the update on
 internal const val UPDATE_RUNNING_NOTE = "An update is already running in this pane. Its card shows how it is going."
 internal const val CARD_UPDATED_NOTE = "Updated to the question on screen now. Nothing was sent; check it and tap again."
 internal const val OMP_ANSWERED_NOTE = "Not sent. This question is already answered."
+/** 2.2.18: a tap whose fresh reads (two, one after the other) found no question on the screen. */
+internal const val QUESTION_GONE_NOTE = "Not sent. The question is no longer on the screen; it may have been answered in the terminal."
+/** 2.2.18: a tap that reached the answer path while the app was locked. */
+internal const val LOCKED_ANSWER_NOTE = "Not sent. HerdrDroid is locked; unlock it and answer again."
 /** 2.2.15: refusals and notes of the Copilot "Other" and Grok write-in answers. */
 internal const val FREE_TEXT_TOO_LONG = "That answer is too long for the answer field or matches its placeholder. Shorten or rephrase it and try again."
 internal const val FREE_TEXT_FIELD_HOLDS_TEXT = "Not sent. The answer field already holds text: clear it in the terminal first."
