@@ -9117,7 +9117,9 @@ class AppViewModel internal constructor(
                 sendCheckedCardInput(h, t.server, id, live, CardInput.Text(text, enter = false), textProof, t.connection, remembered = false)
                 delay(300)
                 val asked = prompt.ompAsk
-                val typed = t.freshAnswerGuarded(h, prompt) { _, b -> b.ompAsk?.questions == asked?.questions && !b.terminalReview } ?: return@answerCardInput false
+                val typed = t.freshAnswerGuarded(h, prompt, fits = { _, b ->
+                    b.ompAsk?.questions == asked?.questions && !b.terminalReview
+                }) ?: return@answerCardInput false
                 val row = typed.first.selected?.toIntOrNull()?.let { typed.first.choices.getOrNull(it - 1) } ?: return@answerCardInput false
                 val norm = { x: String -> x.trim().replace(Regex("""\s+"""), " ") }
                 if (!com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(row.label) || norm(row.label) != "Other: " + norm(text)) return@answerCardInput false

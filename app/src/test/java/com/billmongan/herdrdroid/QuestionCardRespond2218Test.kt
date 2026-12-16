@@ -49,10 +49,18 @@ class QuestionCardRespond2218Test {
         assertTrue(cardAnswerStillFits(shown, fresh))
     }
 
-    @Test fun theHighlightMovingInTheRegionStillFits() {
+    @Test fun rawEnterRequiresTheSameHighlightedRow() {
         val shown = region("Proceed?", "❯ 1. Yes", "  2. No")
         val fresh = region("Proceed?", "  1. Yes", "❯ 2. No")
-        assertTrue(cardAnswerStillFits(shown, fresh))
+        assertFalse(cardAnswerStillFits(shown, fresh))
+    }
+
+    @Test fun statusLikeWordsAndTimeoutsAreQuestionContent() {
+        assertFalse(cardAnswerStillFits(ask("Retry after (30s)?"), ask("Retry after (60s)?")))
+        assertFalse(cardAnswerStillFits(ask("Archive [stop]?"), ask("Delete [stop]?")))
+        assertFalse(cardAnswerStillFits(ask("Press esc to interrupt A?"), ask("Press esc to interrupt B?")))
+        assertFalse(cardAnswerStillFits(region("Keep [stop]?"), region("Erase [stop]?")))
+        assertFalse(cardAnswerStillFits(ask("⠼ Running… (12s) to archive"), ask("⠙ Running… (13s) to delete")))
     }
 
     @Test fun aDifferentQuestionNeverFits() {
@@ -109,6 +117,37 @@ class QuestionCardRespond2218Test {
     // Cause 1 and 2: a tap is retried once, and a tap that still can't send says why.
 
     private val proceed = "Some earlier output\n\nDo you want to proceed?\n ❯ 1. Yes\n   2. No"
+
+    @Test fun aChangedTimeoutCannotTakeTheOldYes() = fixture(proceed.replace("proceed?", "use the timeout (30s)?")) {
+        readSelectedPane()
+        val card = displayed()
+        assertTrue(card.question.contains("(30s)"))
+        frame = frame.replace("(30s)", "(60s)")
+        assertTrue(shown().question.contains("(60s)"))
+        answer(card)
+        assertTrue(sent.toString(), sent.isEmpty())
+    }
+
+    @Test fun aStatusLiteralCannotHideAChangedQuestion() = fixture("Do you want to archive [stop]? (y/n)") {
+        readSelectedPane()
+        val card = displayed()
+        assertTrue(card.question.contains("archive"))
+        frame = frame.replace("archive", "delete")
+        assertTrue(shown().question.contains("delete"))
+        answer(card)
+        assertTrue(sent.toString(), sent.isEmpty())
+    }
+
+    @Test fun aNamedChoiceUsesTheLiveHighlightAfterRedraw() = fixture(proceed) {
+        readSelectedPane()
+        val card = displayed()
+        afterGuardedVisibleRead = {
+            frame = "Some earlier output"
+            afterGuardedVisibleRead = { frame = proceed.replace("❯ 1.", "  1.").replace("  2.", "❯ 2.") }
+        }
+        answer(card)
+        assertEquals(listOf("up enter"), sent)
+    }
 
     @Test fun aTapThatMeetsAMidRedrawReadIsReadAgainAndSent() = fixture(proceed) {
         readSelectedPane()
