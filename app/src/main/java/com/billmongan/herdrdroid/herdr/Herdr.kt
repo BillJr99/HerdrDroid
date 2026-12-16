@@ -1763,6 +1763,18 @@ class Herdr internal constructor(
     }
 
     /**
+     * A read with stdin from the background polls (log models, work counts). It goes through the
+     * command seam when there is one, like the transcript read, so a test's fake computer answers it.
+     * Before, these reads dialed the fixture host on an IO thread, and the refusal that came back
+     * declared the link lost in the middle of a test (hd-flaky-stalestatus-1215).
+     */
+    private suspend fun pollInput(command: String, input: ByteArray, timeoutSeconds: Long = 60): com.billmongan.herdrdroid.ssh.ExecResult {
+        val seam = commands
+        return if (seam != null) seam.input(command, input, checkNotNull(seam.connection))
+            else ssh.execInput(command, input, timeoutSeconds = timeoutSeconds)
+    }
+
+    /**
      * The model each Claude pane last answered with, read from the end of its newest session log
      * ("message":{"model":"claude-…"}), since Claude's footer doesn't show it. One short python3
      * run for all of them; nothing is written. Panes without a log are left out.
@@ -1789,7 +1801,7 @@ for arg in sys.argv[1:]:
 print(json.dumps(out))
 """.trimIndent()
         val args = want.joinToString(" ") { shq(it.id + "\t" + it.cwd) }
-        val r = ssh.execInput("$PY - $args", py.toByteArray())
+        val r = pollInput("$PY - $args", py.toByteArray())
         if (r.exit != 0) return emptyMap()
         val o = runCatching { JSONObject(r.out.trim()) }.getOrNull() ?: return emptyMap()
         return o.keys().asSequence().associateWith { prettyClaudeModel(o.getString(it)) }
@@ -1811,7 +1823,7 @@ print(json.dumps(out))
         val list = panes.filter { !it.agent.isNullOrBlank() }
         if (list.isEmpty()) return emptyMap<String, Int>() to emptyMap()
         val arg = org.json.JSONArray(list.map { org.json.JSONArray(listOf(it.id, it.agent.orEmpty(), it.cwd, it.sessionId.orEmpty())) }).toString()
-        val r = ssh.execInput("$PYZ __workcounts__ ${shq(arg)}", z(script), timeoutSeconds = 30)
+        val r = pollInput("$PYZ __workcounts__ ${shq(arg)}", z(script), timeoutSeconds = 30)
         return runCatching { parseWorkCounts(r.out) to parseBusyCounts(r.out) }.getOrDefault(emptyMap<String, Int>() to emptyMap())
     }
 
