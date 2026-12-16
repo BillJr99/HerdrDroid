@@ -20,10 +20,12 @@ check_workflow() {
     return
   fi
 
-  # The prefetch script must be called before the Tests step.
+  # The prefetch script must be called before the Tests step. Comments are cut first: build.yml and
+  # lane-gate.yml both document "Every testDebugUnitTest call must pass ..." above the Tests step, and
+  # reading that comment as a call reports a correctly ordered workflow as late.
   local prefetch_line test_line
-  prefetch_line=$(grep -n 'prefetch-robolectric\.sh' "$wf" | head -1 | cut -d: -f1)
-  test_line=$(grep -n 'testDebugUnitTest' "$wf" | head -1 | cut -d: -f1)
+  prefetch_line=$(grep -n 'prefetch-robolectric\.sh' <(sed 's/#.*$//' "$wf") | head -1 | cut -d: -f1)
+  test_line=$(grep -n 'testDebugUnitTest' <(sed 's/#.*$//' "$wf") | head -1 | cut -d: -f1)
   if [ -z "$prefetch_line" ]; then
     echo "$wf: scripts/prefetch-robolectric.sh is not called before testDebugUnitTest"
     problems=$((problems + 1))
