@@ -309,6 +309,8 @@ jobs:
           name: test-results-shard-${{ matrix.shard }}
           path: app/build/test-results/testDebugUnitTest/
           if-no-files-found: ignore
+          # A rerun (--failed) must replace the failed attempt's artifact, or the summary reads the stale one.
+          overwrite: true
 
       - name: Test reports
         if: always()
@@ -317,6 +319,7 @@ jobs:
           name: test-reports-shard-${{ matrix.shard }}
           path: app/build/reports/tests/
           if-no-files-found: ignore
+          overwrite: true
 
       - name: Clean up
         if: always()
