@@ -69,6 +69,31 @@ class JuniePhantomQuestion2218Test {
         assertEquals("a question is open", extraScreenNeedsYouReason(live, "junie"))
     }
 
+    @Test fun aSecondPickerOnTheSameScreenReplacesTheFirst() {
+        // Junie asks again in the same pane: the answered picker is still in scrollback and the new
+        // one is live. The card must be the new question with the new options only.
+        val twice = oldAnsweredPicker + "\n\n" + live
+        val p = detectJunieQuestion(twice)
+        assertNotNull("the newer picker is live at the bottom", p)
+        assertEquals("Which color do you prefer?", p!!.question)
+        assertEquals(listOf("Red (recommended)", "Green", "Blue", "Or type your own answer…"), p.choices.map { it.label })
+        assertEquals(4, p.choices.size)
+    }
+
+    private val oldAnsweredPicker = """
+        Which folder should I inspect?
+          → ○ Sources
+              A bold choice.
+          ○ Tests
+              Another choice.
+            >  Or type your own answer…
+            ──────────
+            Chat about this
+
+            enter / space to select
+            esc to cancel
+    """.trimIndent()
+
     @Test fun theWorkingTailStillReportsWorking() {
         // The phantom card was not only noise: it promoted a working pane to needs-you.
         val rows = stripAnsi(answeredInScrollback).lines()
