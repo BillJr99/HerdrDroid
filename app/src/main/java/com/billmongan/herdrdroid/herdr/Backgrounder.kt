@@ -319,9 +319,25 @@ internal val BACKGROUND_CHECK = """
         # 2.2.18 (Bill: "Yes, send it now"): a running task with its Ctrl+B hint no longer refuses; Ctrl+Enter sends the queue into the turn.
         # Each queued message whole (review round 2): its "❯ " prompt row and its indented wrapped rows down to the
         # Queued row. A marker without that prompt row refuses the key. Kept in step with claudeQueuedMessages.
+        # 2.2.18: the row names the send-now key (Ctrl+Enter before Claude Code 2.1.346, then "ctrl+x ctrl+s"); one
+        # key the app knows, on every queued row. Earlier queued messages stack above under one row (2.1.346), each a
+        # muted "❯ " row; without styles a stack can't be told from the sent prompt. Kept in step with claudeQueuedOrNull.
+        MARK = re.compile(r'^⎿\s+Queued · (\S.*?) to send now$')
+        styled = '\x1b' in out
+        def muted(r):
+            at = r.find('❯')
+            if at < 0:
+                return False
+            k = at + 1
+            while k < len(r) and r[k] in ' \u00a0':
+                k += 1
+            return k < len(r) and r[k] != '\x1b'
         names = []
+        hints = set()
         for i, r in enumerate(above):
-            if re.match(r'^⎿\s+Queued · ctrl\+enter to send now$', r.strip()):
+            m = MARK.match(r.strip())
+            if m:
+                hints.add(m.group(1))
                 # 2.2.18: no row limit, and one blank row at a time inside the message.
                 j = i - 1
                 while j >= 0 and not above[j].lstrip().startswith('❯'):
@@ -335,9 +351,24 @@ internal val BACKGROUND_CHECK = """
                     j -= 1
                 if j < 0 or not above[j].startswith('❯ '):
                     return False
-                names.append('\n'.join(above[j:i]))
-        if not names:
+                group = ['\n'.join(above[j:i])]
+                while True:
+                    k = j - 1
+                    while (k >= 0 and above[k].startswith('  ') and above[k].strip() and not above[k].lstrip().startswith('❯')
+                           and not MARK.match(above[k].strip())):
+                        k -= 1
+                    if k < 0 or not above[k].startswith('❯ '):
+                        break
+                    if not styled:
+                        return False
+                    if not muted(raw_rows[k]):
+                        break
+                    group.insert(0, '\n'.join(above[k:j]))
+                    j = k
+                names.extend(group)
+        if not names or len(hints) != 1 or next(iter(hints)).lower() not in ('ctrl+enter', 'ctrl+x ctrl+s'):
             return False
+        names.append('Queued · ' + next(iter(hints)))
         if want is not None and hashlib.sha256('\n\n'.join(names).encode('utf-8')).hexdigest() != want:
             return False
         if want_box is not None and hashlib.sha256(region.encode('utf-8')).hexdigest() != want_box:
@@ -395,7 +426,7 @@ internal fun backgroundSupport(agent: String?, agentName: String, manual: Boolea
  * turn (after a confirmation); the others: the background key, pressed until the message goes.
  */
 internal fun sendImmediatelyNote(agent: String?): String =
-    if (ruleAgent(agent) == "claude") "Sends queued messages into Claude's running turn (Ctrl+Enter, after you confirm)"
+    if (ruleAgent(agent) == "claude") "Sends queued messages into Claude's running turn (its send-now key, after you confirm)"
     else "Moves running commands to the background until it goes"
 
 internal fun sendImmediatelyOffered(agent: String?): Boolean = ruleAgent(agent) in setOf("claude", "grok", "agy", "opencode", "muse")

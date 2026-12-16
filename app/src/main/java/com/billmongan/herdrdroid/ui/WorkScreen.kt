@@ -417,7 +417,7 @@ private fun ClaudeKeyButtons(vm: AppViewModel, paneId: String, agentName: String
             }
             Text(
                 "$agentName holds ${sendNow.queued.size} queued ${if (sendNow.queued.size == 1) "message" else "messages"} until its turn ends; " +
-                    "Send now sends Ctrl+Enter to take them now.",
+                    "Send now sends ${sendNow.sendKey.label} to take them now.",
                 color = Palette.Muted, fontSize = 12.sp,
             )
         }
@@ -432,11 +432,12 @@ private fun ClaudeKeyButtons(vm: AppViewModel, paneId: String, agentName: String
 internal fun ClaudeSendNowDialog(vm: AppViewModel, paneId: String, agentName: String) {
     if (!vm.claudeSendNowAskedFor(paneId)) return
     // The count the confirmation was raised for (its own queue), not a later read.
-    val queued = vm.claudeSendNowAsk?.queue?.split("\n\n")?.size ?: 1
+    val ask = vm.claudeSendNowAsk
+    val queued = ask?.count ?: 1
     AlertDialog(
         onDismissRequest = { vm.cancelClaudeSendNow() },
         title = { Text("Send now (interrupt)?") },
-        text = { Text(com.billmongan.herdrdroid.herdr.claudeSendNowConfirmText(agentName, queued), color = Palette.Ink) },
+        text = { Text(com.billmongan.herdrdroid.herdr.claudeSendNowConfirmText(agentName, queued, ask?.key ?: com.billmongan.herdrdroid.herdr.ClaudeTaskKey.CTRL_ENTER), color = Palette.Ink) },
         confirmButton = { TextButton(onClick = { vm.confirmClaudeSendNow(paneId) }) { Text("Send now", color = Palette.OrangeInk) } },
         dismissButton = { TextButton(onClick = { vm.cancelClaudeSendNow() }) { Text("Cancel") } },
     )

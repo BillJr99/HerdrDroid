@@ -1161,7 +1161,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     focusKey = matches.getOrNull(findAt)?.second,
                     // 2.2.8: long-press a greyed message for Send immediately (Ctrl+B until it goes).
                     // 2.2.18: hidden for agents with no key that sends a queued message sooner.
-                    onSendPendingNow = if (com.billmongan.herdrdroid.herdr.sendImmediatelyOffered(pane?.agent)) ({ t, at -> vm.sendPendingImmediately(t, at) }) else null,
+                    onSendPendingNow = if (com.billmongan.herdrdroid.herdr.sendImmediatelyOffered(pane?.agent) && !vm.sendImmediatelyHidden(paneId)) ({ t, at -> vm.sendPendingImmediately(t, at) }) else null,
                     sendPendingNowOff = vm.sendImmediatelyBlock(paneId),
                     sendPendingNowNote = com.billmongan.herdrdroid.herdr.sendImmediatelyNote(pane?.agent),
                 ),

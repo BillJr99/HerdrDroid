@@ -11600,7 +11600,11 @@ class AppViewModel internal constructor(
         workScreens[paneId]?.takeIf { it.isNotBlank() }
             ?: paneText.takeIf { paneTextPane == paneId && paneReadProblem == null && it.isNotBlank() }
 
-    /** Whether Send now (Claude's Ctrl+Enter) is offered for [paneId]'s queued messages now (2.2.18: running tasks allowed). */
+    /** 2.2.18: Send immediately is hidden on [paneId] (Claude's queued row names a send-now key the app doesn't know). */
+    fun sendImmediatelyHidden(paneId: String): Boolean =
+        pane(paneId)?.agent.equals("claude", true) && (claudeSendNowOffer(paneId) as? ClaudeOffer.Refused)?.hide == true
+
+    /** Whether Send now (Claude's own send-now key) is offered for [paneId]'s queued messages now (2.2.18: running tasks allowed). */
     internal fun claudeSendNowOffer(paneId: String): ClaudeOffer {
         val p = pane(paneId) ?: return ClaudeOffer.Refused("that pane isn't open on the computer just now")
         val screen = claudeSendNowScreen(paneId) ?: return ClaudeOffer.Refused("Claude's screen hasn't been read yet")
@@ -11626,7 +11630,10 @@ class AppViewModel internal constructor(
      * [com.billmongan.herdrdroid.herdr.claudeQueuedIdentity] names them). Confirm sends only while all of those are the
      * same on a fresh read; a finished turn with a new queue, a restarted Claude or another server refuses.
      */
-    internal data class ClaudeSendNowAsk(val paneId: String, val serverId: String?, val connection: Any?, val occupant: Pane, val queue: String)
+    internal data class ClaudeSendNowAsk(val paneId: String, val serverId: String?, val connection: Any?, val occupant: Pane, val queue: String,
+                                          /** 2.2.18: the send-now key the screen named, and how many messages it held, for the dialog. */
+                                          val key: com.billmongan.herdrdroid.herdr.ClaudeTaskKey = com.billmongan.herdrdroid.herdr.ClaudeTaskKey.CTRL_ENTER,
+                                          val count: Int = 1)
 
     /** The open Send now (interrupt) confirmation, or null. */
     internal var claudeSendNowAsk by mutableStateOf<ClaudeSendNowAsk?>(null)
@@ -11652,9 +11659,10 @@ class AppViewModel internal constructor(
         val p = pane(paneId)
         val screen = claudeSendNowScreen(paneId)
         val queue = screen?.let { com.billmongan.herdrdroid.herdr.claudeQueuedIdentity(it) }
-        if (p == null || screen == null || queue == null || claudeSendNowOffer(paneId) !is ClaudeOffer.QueuedOnly)
+        val offer = claudeSendNowOffer(paneId)
+        if (p == null || screen == null || queue == null || offer !is ClaudeOffer.QueuedOnly)
             return flash("Not sent: Claude no longer shows queued messages behind a running turn.")
-        claudeSendNowAsk = ClaudeSendNowAsk(paneId, current?.id, herdr?.connectionIdentity, p, queue)
+        claudeSendNowAsk = ClaudeSendNowAsk(paneId, current?.id, herdr?.connectionIdentity, p, queue, offer.sendKey, offer.queued.size)
     }
 
     /**
@@ -11671,6 +11679,8 @@ class AppViewModel internal constructor(
         val client = herdr ?: return
         if (paneId in backgroundingPanes) return
         val server = current?.id
+        // 2.2.18: the key that goes; a queued Send now uses the key Claude's screen names on the fresh read.
+        var sent = key
         backgroundingPanes = backgroundingPanes + paneId
         viewModelScope.launch {
             try {
@@ -11707,7 +11717,7 @@ class AppViewModel internal constructor(
                             val queue = com.billmongan.herdrdroid.herdr.claudeQueuedIdentity(s)
                                 ?: run { flash("Not sent: Claude's queued messages couldn't be read whole."); return null }
                             if (!queuedOnly) {
-                                claudeSendNowAsk = ClaudeSendNowAsk(paneId, server, connection, live, queue)
+                                claudeSendNowAsk = ClaudeSendNowAsk(paneId, server, connection, live, queue, o.sendKey, o.queued.size)
                                 flash("Nothing to move to the background; ${p.agentName} holds ${o.queued.size} queued. Confirm Send now (interrupt) to send them.")
                                 return null
                             }
@@ -11716,6 +11726,7 @@ class AppViewModel internal constructor(
                                 flash("Not sent: Claude's queued messages changed since you were asked. Nothing was sent.")
                                 return null
                             }
+                            sent = o.sendKey
                             Triple(s, com.billmongan.herdrdroid.herdr.BackgroundStep.CLAUDE_QUEUED, o.composerRegion)
                         }
                     }
@@ -11749,24 +11760,24 @@ class AppViewModel internal constructor(
                     val went = try {
                         client.withKeyRebind(paneId, connection, bound) { d ->
                             val permit = writeGate.open(lane, WritePermit(::same)) ?: return@launch flash("Not sent: this pane is closing.")
-                            try { client.sendBackgroundKey(paneId, step, before, d, connection, permit, key = key.key, composerRegion = region) } finally { writeGate.finish(lane, permit) }
+                            try { client.sendBackgroundKey(paneId, step, before, d, connection, permit, key = sent.key, composerRegion = region) } finally { writeGate.finish(lane, permit) }
                         }
                     } catch (e: KeyRebindRefused) {
                         return@launch flash(e.refused.why)
                     } catch (e: com.billmongan.herdrdroid.herdr.OccupantChanged) {
                         return@launch flash("Not sent: the pane occupant changed. No key went to its new occupant.")
                     } catch (e: DeliveryUncertain) {
-                        return@launch flash("${key.label} may have reached ${p.agentName}. No second key was sent; check the pane.")
+                        return@launch flash("${sent.label} may have reached ${p.agentName}. No second key was sent; check the pane.")
                     } catch (e: CardCheckFailed) {
                         return@launch flash("Not sent: the check on the computer failed.")
                     }
-                    com.billmongan.herdrdroid.diag.DiagLog.log("send", "to $paneId: ${key.label} for Claude ${if (went) "went" else "refused by the check"}")
+                    com.billmongan.herdrdroid.diag.DiagLog.log("send", "to $paneId: ${sent.label} for Claude ${if (went) "went" else "refused by the check"}")
                     if (!went) return@launch flash(if (queuedOnly) "Not sent: Claude's screen changed (its queued messages, a task, text in the input box, or a dialog)."
                         else "Not sent: Claude's screen changed (a different or second task, text in the input box, or a dialog).")
                 } finally {
                     release()
                 }
-                flash(com.billmongan.herdrdroid.herdr.claudeKeySentText(key))
+                flash(com.billmongan.herdrdroid.herdr.claudeKeySentText(sent))
                 // Read-only follow-up: never a second key, never a claim that the task moved.
                 fun after(s: String?) = if (queuedOnly) com.billmongan.herdrdroid.herdr.claudeSendNowAfterText(queuedBefore, s?.let { com.billmongan.herdrdroid.herdr.claudeQueuedMessages(it).size })
                     else com.billmongan.herdrdroid.herdr.claudeKeyAfterText(shellsBefore, s?.let { com.billmongan.herdrdroid.herdr.claudeBackgroundShellCountShown(it) })
@@ -11778,12 +11789,12 @@ class AppViewModel internal constructor(
                     text = after(now)
                     if (!text.startsWith("No change")) break
                 }
-                flash(com.billmongan.herdrdroid.herdr.claudeKeySentText(key) + ". " + text)
+                flash(com.billmongan.herdrdroid.herdr.claudeKeySentText(sent) + ". " + text)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: LinkDown) {
                 if (herdr === client) linkLost(e)
-                flash("${key.label} may or may not have been sent: the link dropped. Check the pane.")
+                flash("${sent.label} may or may not have been sent: the link dropped. Check the pane.")
             } catch (e: Exception) {
                 flash("Not sent: ${com.billmongan.herdrdroid.diag.DiagLog.describe(e)}")
             } finally {
