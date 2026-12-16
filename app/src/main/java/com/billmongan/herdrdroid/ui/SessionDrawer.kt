@@ -53,6 +53,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PaneQuotaReading
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.planPercentExact
 import com.billmongan.herdrdroid.quota.QuotaHold
 import com.billmongan.herdrdroid.quota.readQuotaReport
 import com.billmongan.herdrdroid.store.Server
@@ -360,8 +361,8 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean,
                 // Both lines read the app's usage reading, so the percent and the badge cannot
                 // disagree about the same pane; the pane's own reading is the fallback when the
                 // app has none.
-                val paneQuota = quota?.tightest?.let {
-                    PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(quota.at))
+                val paneQuota = quota?.let { q ->
+                    planPercentExact(q)?.let { PaneQuotaReading(it, Instant.ofEpochMilli(q.at)) }
                 } ?: s.pane.quotaReading
                 paneQuota?.let { PaneQuotaText(it) }
                 if (quota != null) QuotaHeldBadge(quota)
