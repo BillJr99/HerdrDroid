@@ -6,9 +6,13 @@ import android.app.Notification
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.QBlock
+import com.billmongan.herdrdroid.herdr.QKind
+import com.billmongan.herdrdroid.herdr.QuestionParts
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.QuestionRead
 import com.billmongan.herdrdroid.questions.QuestionSource
@@ -19,6 +23,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows
@@ -28,6 +33,8 @@ import org.robolectric.annotation.Config
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34])
 class TileLockscreen2217Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private var now = 0L
     private val agg = QuestionsAggregator { now }
@@ -71,14 +78,14 @@ class TileLockscreen2217Test {
         assertFalse("public text must not name the pane", text.contains("agent"))
     }
 
-    @Test fun theSummaryHasZeroActionsForAnyRiskUnlockedOrLocked() {
+    @Test fun unboundAndLockedSummariesHaveNoActions() {
         add("p1", "List files?", "Yes, proceed", "No")
         add("p2", "Delete the tree?", "Yes, proceed", "No")
         add("p3", "List files?", "Yes, allow all edits during this session", "No")
         val unlocked = Notify.waitingSummary(app, agg, locked = false)!!
         assertEquals("read-only summary has no phone actions when unlocked", 0, unlocked.actions.orEmpty().size)
         assertEquals("read-only summary has no wearable actions when unlocked", 0, NotificationCompat.WearableExtender(unlocked).actions.size)
-        val locked = Notify.waitingSummary(app, agg, locked = true)!!
+        val locked = Notify.waitingSummary(app, agg, locked = true, originFor = { "bound" })!!
         assertEquals("read-only summary has no phone actions when locked", 0, locked.actions.orEmpty().size)
         assertEquals("read-only summary has no wearable actions when locked", 0, NotificationCompat.WearableExtender(locked).actions.size)
     }
@@ -91,12 +98,101 @@ class TileLockscreen2217Test {
         assertTrue(text.contains("List files?") || text.contains("claude"))
     }
 
+    /** Release audit M1 (2.2.17): the unlocked summary shows command text, so it is masked like every other command view. */
+    @Test fun theSummaryTextMasksSecretsInTheCommand() {
+        val token = "ghp_" + "A".repeat(36)
+        add("p1", "Run: curl -H 'Authorization: Bearer $token' https://example.test --password hunter2?", "Yes, proceed", "No")
+        val n = Notify.waitingSummary(app, agg, locked = false)!!
+        val text = (n.extras.getCharSequence(NotificationCompat.EXTRA_BIG_TEXT)
+            ?: n.extras.getCharSequence(NotificationCompat.EXTRA_TEXT)).toString()
+        assertFalse("the summary must not show the token: $text", text.contains(token))
+        assertFalse("the summary must not show the password: $text", text.contains("hunter2"))
+        assertTrue("the summary still shows the masked command: $text", text.contains("Run: curl"))
+    }
+
+    /** First review M2: a structured command is masked whole before the 80-character cut, so a token across the cut never leaks. */
+    @Test fun theSummaryMasksAStructuredCommandBeforeTheCut() {
+        val token = "ghp_" + "B".repeat(30)
+        val command = "deploy " + "x".repeat(62) + " " + token // the token starts at offset 70, across the cut at 80
+        val src = source("p2")
+        sources += src
+        agg.update(sources)
+        val p = Prompt("Allow the deploy step?", listOf(Choice("Yes", "1", false), Choice("No", "2", false)),
+            parts = QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, command))))
+        agg.applyRead(src, QuestionRead(p, Any()))
+        val text = Notify.waitingSummary(app, agg, locked = false)!!
+            .extras.getCharSequence(NotificationCompat.EXTRA_BIG_TEXT).toString()
+        assertFalse("no part of the token may show: $text", text.contains("ghp_B"))
+        assertTrue("the masked command shows its safe prefix: $text", text.contains("deploy xxxx"))
+        assertTrue("the token is replaced by the mask: $text", text.contains("gh•••"))
+        assertFalse("the command is shown, not the question fallback: $text", text.contains("Allow the deploy step?"))
+    }
+
     @Test fun tappingTheSummaryOpensQuestions() {
         add("p1", "List files?", "Yes, proceed", "No")
         val n = Notify.waitingSummary(app, agg)!!
         assertEquals(0, n.actions.orEmpty().size)
         val contentIntent = Shadows.shadowOf(n.contentIntent).savedIntent
         assertTrue(contentIntent.getBooleanExtra(Notify.EXTRA_QUESTIONS, false))
+    }
+
+    @Test fun aPermissionFailureReadsAsOffRatherThanThrowing() {
+        // POST_NOTIFICATIONS is the one failure post must absorb, and it reads as "notifications are
+        // off" so the tile can show that. A SecurityException from the manager is simulated here by
+        // revoking the permission; on API 33+ the manager throws it and postWaiting returns false.
+        org.robolectric.shadows.ShadowApplication.getInstance()
+            .denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        add("p1", "List files?", "Yes, proceed", "No")
+        assertFalse("a revoked permission is off, not a crash", Notify.postWaiting(app, agg))
+    }
+
+    @Test fun anApproveActionCarriesTheExactOriginForALowItem() {
+        add("p1", "List files?", "Yes, proceed", "No")
+        add("p2", "Delete the tree?", "Yes, proceed", "No")
+        val n = Notify.waitingSummary(app, agg, locked = false, originFor = { if (it.key == "srv|p1") "tok-1" else null })!!
+        assertEquals(1, n.actions.orEmpty().size)
+        assertTrue(n.publicVersion.actions.isNullOrEmpty())
+        val action = n.actions.single()
+        assertTrue("the lock-screen approve requires authentication", action.isAuthenticationRequired)
+        assertEquals("tok-1", Shadows.shadowOf(action.actionIntent).savedIntent.getStringExtra("origin"))
+    }
+
+    @Test fun summaryIntentsAreDistinctImmutableAndSingleUse() {
+        add("p1", "List files?", "Yes, proceed", "No")
+        fun action(token: String) = Notify.waitingSummary(app, agg, locked = false, originFor = { token })!!.actions.single().actionIntent
+        val first = action("a")
+        val second = action("b")
+        val shadow = Shadows.shadowOf(first)
+        assertTrue(first.isImmutable)
+        assertTrue(shadow.flags and android.app.PendingIntent.FLAG_ONE_SHOT != 0)
+        assertTrue(shadow.requestCode != Shadows.shadowOf(second).requestCode)
+        assertEquals(ActionReceiver::class.java.name, shadow.savedIntent.component?.className)
+        assertFalse(shadow.savedIntent.hasExtra("keys"))
+        assertFalse(shadow.savedIntent.hasExtra("question"))
+    }
+
+    @Test fun aHighRiskItemGetsNoApproveAction() {
+        add("p1", "Delete the tree?", "Yes, proceed", "No")
+        val n = Notify.waitingSummary(app, agg, locked = false, originFor = { "tok-1" })!!
+        assertEquals(0, n.actions.orEmpty().size)
+    }
+
+    @Test fun anApproveAllItemGetsNoApproveAction() {
+        add("p1", "List files?", "Yes, allow all edits during this session", "No")
+        val n = Notify.waitingSummary(app, agg, locked = false, originFor = { "tok-1" })!!
+        assertEquals(0, n.actions.orEmpty().size)
+    }
+
+    @Test fun anEntryWithNoVerifiedOriginGetsNoApproveAction() {
+        add("p1", "List files?", "Yes, proceed", "No")
+        val n = Notify.waitingSummary(app, agg, locked = false, originFor = { null })!!
+        assertEquals(0, n.actions.orEmpty().size)
+    }
+
+    @Test fun theWearableExtenderHoldsTheSameApproveAction() {
+        add("p1", "List files?", "Yes, proceed", "No")
+        val n = Notify.waitingSummary(app, agg, locked = false, originFor = { "tok-1" })!!
+        assertEquals(n.actions.single().actionIntent, NotificationCompat.WearableExtender(n).actions.single().actionIntent)
     }
 
     @Test fun zeroCountCancelsThePostedSummary() {

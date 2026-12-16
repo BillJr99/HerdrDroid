@@ -1,0 +1,13 @@
+{
+  "agent": "grok",
+  "kind": "idle",
+  "blocked": false,
+  "card": "none",
+  "source": "copy of screens/grok/reconstructed-1.0.92/usage-dialog.txt (Grok's /usage dialog)",
+  "quota_pct": 25,
+  "actions": [
+    {
+      "do": "quota-vs-context"
+    }
+  ]
+}

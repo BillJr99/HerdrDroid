@@ -1,0 +1,21 @@
+{
+  "agent": "claude",
+  "kind": "question",
+  "card": "card",
+  "blocked": true,
+  "question_contains": "Review your answers",
+  "options": [
+    "Submit answers",
+    "Cancel"
+  ],
+  "draft_null": true,
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "submit",
+      "keys": [
+        "enter"
+      ]
+    }
+  ]
+}
