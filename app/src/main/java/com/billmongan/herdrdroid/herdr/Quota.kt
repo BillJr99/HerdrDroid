@@ -47,11 +47,17 @@ data class QuotaReading(val at: Long, val items: List<QuotaItem>) {
     // Only the exact session-row labels are dropped (Bill, 2026-12-15): "Current session" (Claude's screen) and "This session".
     // A broader match would also drop a real window that merely mentions the word; widen SESSION_LABELS only for a real screen.
     val plan: QuotaItem?
-        get() = items.filterNot { it.isContextGauge() || it.label.trim().lowercase() in SESSION_LABELS }.maxByOrNull { it.usedPercent }
+        get() = items.filterNot { it.isContextGauge() || isSessionLabel(it.label) }.maxByOrNull { it.usedPercent }
 }
 
 /** A context-window figure or token gauge: never a usage limit, so it neither shows nor holds a pane. */
 private val SESSION_LABELS = setOf("current session", "this session")
+
+/** The session row, with only a section heading ("Usage · ") or a provider word before it removed. */
+private fun isSessionLabel(label: String): Boolean {
+    val l = label.substringAfterLast(" · ").trim().lowercase()
+    return SESSION_LABELS.any { l == it || (l.endsWith(" $it") && l.removeSuffix(it).trim().split(' ').size == 1) }
+}
 
 private fun QuotaItem.isContextGauge() = isContextGaugeLabel(label)
 
