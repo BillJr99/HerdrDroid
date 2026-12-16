@@ -8,7 +8,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel
-import com.billmongan.herdrdroid.Health
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.OUTERMOST_RULE
@@ -94,11 +93,11 @@ class ConnHealthBanner2217UiTest {
             }
         }.also { vm = it }
         val quiet = rule.runOnUiThread { checkNotNull(v.healthFor(server.id)) }
-        assertEquals(Health.CHECKING, quiet.state)
+        assertEquals(AppViewModel.Health.CHECKING, quiet.health)
         assertEquals("Reconnecting", quiet.line)
         rule.runOnUiThread { state(v, "linkProblem", "Connection refused") }
         val failed = rule.runOnUiThread { checkNotNull(v.healthFor(server.id)) }
-        assertEquals(Health.CHECKING, failed.state)
+        assertEquals(AppViewModel.Health.CHECKING, failed.health)
         assertEquals("Connection refused", failed.line)
     }
 }
