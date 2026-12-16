@@ -72,6 +72,8 @@ class BackgroundVm228Test {
         /** Runs when the computer's own check reads the screen, before it decides (once). */
         var atCheck: (() -> Unit)? = null
         var atClear: (() -> Unit)? = null
+        /** 2.2.18: runs after each Backspace write, as the agent redraws its box. */
+        var afterClear: (() -> Unit)? = null
         var terminal = "t1"
         /** The terminal the computer reports (null: [terminal]). */
         var remoteTerminal: String? = null
@@ -180,12 +182,13 @@ class BackgroundVm228Test {
                 val step = BackgroundStep.entries.single { Regex("""'p1' '${it.check}'(?: (?:[0-9a-f]{64}|-)){0,2} && """).containsMatchIn(command) }
                 if (!backgroundCheckPasses(step, frame)) return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
                 // 2.2.13: Claude's check carries the running task's identity (Send now (interrupt): the queued messages) instead of the exact viewport.
-                val task = Regex("""'p1' 'claude(?:-queued)?' ([0-9a-f]{64})(?: ([0-9a-f]{64}))? && """).find(command)
+                val task = Regex("""'p1' 'claude(?:-queued(?:-edit)?)?' ([0-9a-f]{64})(?: ([0-9a-f]{64}))? && """).find(command)
                 if (task != null) {
                     fun refuse() = ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
                     if (remoteScroll != 0) return refuse()
                     // The computer's own rules: exactly one running task (or the same queued messages), the one the app saw, and the input box row the app saw.
                     val identity = if (step == BackgroundStep.CLAUDE_QUEUED) com.billmongan.herdrdroid.herdr.claudeQueuedIdentity(frame)
+                        else if (step == BackgroundStep.CLAUDE_QUEUED_EDIT) com.billmongan.herdrdroid.herdr.claudeEditableQueue(frame)?.singleOrNull()
                         else com.billmongan.herdrdroid.herdr.claudeRunningTasks(frame).singleOrNull()
                     if (identity == null || task.groupValues[1] != com.billmongan.herdrdroid.herdr.sha256Hex(identity.toByteArray())) return refuse()
                     val region = com.billmongan.herdrdroid.herdr.claudeComposerRegion(frame)
@@ -219,7 +222,11 @@ class BackgroundVm228Test {
                 }
                 command.contains("'agent' 'prompt' 'p1' ") -> { prompts += command; ok("") }
                 command.contains("'pane' 'send-text' 'p1' ") -> { prompts += command; ok("") }
-                command.contains("'pane' 'send-keys' 'p1' ") -> { keys += Regex("""'pane' 'send-keys' 'p1' '([^']+)'""").find(command)?.groupValues?.get(1).orEmpty(); ok("") }
+                command.contains("'pane' 'send-keys' 'p1' ") -> {
+                    keys += Regex("""'pane' 'send-keys' 'p1' '([^']+)'""").find(command)?.groupValues?.get(1).orEmpty()
+                    if ("'backspace'" in command) afterClear?.invoke()
+                    ok("")
+                }
                 else -> ok("")
             }
         }
@@ -1170,5 +1177,132 @@ class BackgroundVm228Test {
         refreshWorkScreen()
         val reason = checkNotNull(vm.sendImmediatelyBlock("p1"))
         assertFalse(reason, reason.contains("Background button"))
+    }
+
+    // -- 2.2.18 (card hd2218-remove-queued): Remove on a message in Claude's own queue ----------------------------
+
+    private fun rq(n: String) = res("/screens/claude/captured-2.1.346-remove-queued/$n.ansi")
+    private val rqMsg = "queued one: then summarize it in one line"
+
+    /** Tap Remove, confirm, and let Up then the Backspaces redraw the box as the 2.1.346 captures show. */
+    private fun Fixture.removeAndConfirm() {
+        vm.backgroundCheckMs = 10
+        afterKey = { frame = rq("one-after-up") }
+        var clears = 0
+        afterClear = { clears++; frame = if (clears == 1) rq("one-bs8") else rq("one-cleared") }
+        val p = pending(rqMsg)
+        vm.removePendingInAgent(p.text, p.at)
+        drain()
+        assertEquals("no key before the confirmation", emptyList<String>(), keys)
+        assertEquals(rqMsg, vm.claudeRemoveAsk?.text)
+        state("link", Link.CONNECTED)
+        vm.confirmClaudeRemove("p1")
+        drain(ms = 30, rounds = 200)
+    }
+
+    @Test fun removeAsksThenSendsUpAndClearsOnlyThatMessage() = fixture("claude", rq("one-queued")) {
+        removeAndConfirm()
+        assertEquals(vm.notice.orEmpty(), listOf("up", "backspace", "backspace"), keys)
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("never received it"))
+        assertTrue("the greyed message left the chat", vm.pendingSends.none { it.id == 77L })
+        assertNull(vm.claudeRemoveAsk)
+    }
+
+    @Test fun cancelSendsNothing() = fixture("claude", rq("one-queued")) {
+        val p = pending(rqMsg)
+        vm.removePendingInAgent(p.text, p.at)
+        drain()
+        assertNotNull(vm.claudeRemoveAsk)
+        vm.cancelClaudeRemove()
+        drain()
+        assertEquals(emptyList<String>(), keys)
+        assertEquals(1, vm.pendingSends.size)
+    }
+
+    @Test fun twoQueuedMessagesAreRefusedBeforeAnyKey() = fixture("claude", rq("q-two-queued")) {
+        val p = pending("queued two: and give it a title")
+        vm.removePendingInAgent(p.text, p.at)
+        drain()
+        assertNull(vm.claudeRemoveAsk)
+        assertEquals(emptyList<String>(), keys)
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not removed"))
+    }
+
+    @Test fun aQueueThatChangedAfterTheConfirmationGetsNoKey() = fixture("claude", rq("one-queued")) {
+        val p = pending(rqMsg)
+        vm.removePendingInAgent(p.text, p.at)
+        drain()
+        frame = frame.replace(rqMsg, "queued one: something else")
+        state("link", Link.CONNECTED)
+        vm.confirmClaudeRemove("p1")
+        drain()
+        assertEquals(emptyList<String>(), keys)
+        assertEquals(1, vm.pendingSends.size)
+    }
+
+    @Test fun upThatDoesNotShowTheMessageAloneClearsNothing() = fixture("claude", rq("one-queued")) {
+        vm.backgroundCheckMs = 10
+        afterKey = { frame = rq("q-after-up") }
+        val p = pending(rqMsg)
+        vm.removePendingInAgent(p.text, p.at)
+        drain()
+        state("link", Link.CONNECTED)
+        vm.confirmClaudeRemove("p1")
+        drain(ms = 30, rounds = 120)
+        assertEquals(listOf("up"), keys)
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("check the pane"))
+        assertEquals(1, vm.pendingSends.size)
+    }
+
+    @Test fun anOccupantSwappedDuringThePollGetsNoBackspace() = fixture("claude", rq("one-queued")) {
+        vm.backgroundCheckMs = 10
+        afterKey = { frame = rq("one-after-up"); state("panes", listOf(com.billmongan.herdrdroid.herdr.Pane("p1", "tab", "w1", "codex", Status.WORKING, "", "/fixture", terminalId = terminal))) }
+        afterClear = { frame = rq("one-bs8") }
+        val p = pending(rqMsg)
+        vm.removePendingInAgent(p.text, p.at)
+        drain()
+        state("link", Link.CONNECTED)
+        vm.confirmClaudeRemove("p1")
+        drain(ms = 30, rounds = 200)
+        assertEquals(vm.notice.orEmpty(), listOf("up"), keys)
+        assertEquals(1, vm.pendingSends.size)
+    }
+
+    /** Up went, then [change] runs as the box redraws: no Backspace goes out and the user is pointed at the original pane. */
+    private fun Fixture.removeThenChange(change: Fixture.() -> Unit) {
+        vm.backgroundCheckMs = 10
+        afterKey = { frame = rq("one-after-up"); change() }
+        afterClear = { frame = rq("one-bs8") }
+        val p = pending(rqMsg)
+        vm.removePendingInAgent(p.text, p.at)
+        drain()
+        state("link", Link.CONNECTED)
+        vm.confirmClaudeRemove("p1")
+        drain(ms = 30, rounds = 120) // under the 5 s notice timeout
+        assertEquals(vm.notice.orEmpty(), listOf("up"), keys)
+        assertEquals(1, vm.pendingSends.size)
+        // The box is not known to belong to the original agent, so the notice must not claim the message is in it.
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("original pane") && !vm.notice.orEmpty().contains("is in "))
+    }
+
+    @Test fun aServerSwitchDuringThePollGetsNoBackspace() = fixture("claude", rq("one-queued")) {
+        removeThenChange { replaceServer() }
+    }
+
+    @Test fun aConnectionReplacedDuringThePollGetsNoBackspace() = fixture("claude", rq("one-queued")) {
+        removeThenChange { connection = Any() }
+    }
+
+    @Test fun anAgentChangedDuringThePollGetsNoBackspace() = fixture("claude", rq("one-queued")) {
+        removeThenChange { state("panes", listOf(com.billmongan.herdrdroid.herdr.Pane("p1", "tab", "w1", "codex", Status.WORKING, "", "/fixture", terminalId = terminal))) }
+    }
+
+    @Test fun otherAgentsShowRemoveOffWithTheReason() = fixture("codex", rq("one-queued")) {
+        assertTrue(vm.removePendingOff("p1").orEmpty().contains("no key"))
+        val p = pending(rqMsg)
+        vm.removePendingInAgent(p.text, p.at)
+        drain()
+        assertNull(vm.claudeRemoveAsk)
+        assertEquals(emptyList<String>(), keys)
     }
 }

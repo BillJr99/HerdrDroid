@@ -807,9 +807,10 @@ private suspend fun AppViewModel.readPaneDraft(paneId: String, text: String, que
 
 internal fun AppViewModel.sendPaneDraftImpl(shown: PaneDraftShown) = paneDraftAct(shown, clear = false)
 
-internal fun AppViewModel.clearPaneDraftImpl(shown: PaneDraftShown) = paneDraftAct(shown, clear = true)
+/** [onCleared] (2.2.18, Remove from Claude's queue) runs instead of the usual note when the box reads empty. */
+internal fun AppViewModel.clearPaneDraftImpl(shown: PaneDraftShown, onCleared: (() -> Unit)? = null) = paneDraftAct(shown, clear = true, onCleared)
 
-private fun AppViewModel.paneDraftAct(shown: PaneDraftShown, clear: Boolean) {
+private fun AppViewModel.paneDraftAct(shown: PaneDraftShown, clear: Boolean, onCleared: (() -> Unit)? = null) {
     // The card may have been redrawn since the tap; the action itself re-reads the pane and
     // acts only on the text that was shown.
     val target = shown.target
@@ -862,6 +863,7 @@ private fun AppViewModel.paneDraftAct(shown: PaneDraftShown, clear: Boolean) {
         if (soft(outcome)) SendAnyway.offer(SendAnywayAsk(target.pane.id, draftUncertainTitle(agentName, clear),
             listOf("$said (read twice)"), onConfirm = null, valid = on(target.server)))
         when (outcome) {
+            com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.CLEARED -> onCleared?.invoke() ?: flash(said)
             com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.UNCERTAIN,
             com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.PARTIAL -> error = said
             else -> flash(said)
