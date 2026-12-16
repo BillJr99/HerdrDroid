@@ -377,6 +377,13 @@ object Notify {
         Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
+    /**
+     * Post one notification. Only [SecurityException] is expected: POST_NOTIFICATIONS can be revoked
+     * between the caller's [allowed] check and this call, and that must read as "notifications are
+     * off". Any other failure (a manager that refuses the notification for its own reason) is a real
+     * defect and propagates to the caller's own handling rather than being folded into a silent
+     * false.
+     */
     private fun post(ctx: Context, id: Int, notification: android.app.Notification, tag: String? = null): Boolean {
         return try {
             NotificationManagerCompat.from(ctx).notify(tag, id, notification)
@@ -832,7 +839,7 @@ object Notify {
         originFor: (com.billmongan.herdrdroid.questions.QuestionEntry) -> String? = { null },
     ): Boolean {
         val n = waitingSummary(ctx, agg, locked = locked, originFor = originFor) ?: return false
-        return runCatching { NotificationManagerCompat.from(ctx).notify(WAITING_NOTIFICATION_ID, n) }.isSuccess
+        return post(ctx, WAITING_NOTIFICATION_ID, n)
     }
 
     /**
