@@ -4483,6 +4483,10 @@ class SuccessiveCardAnswerTest {
                 // a throw there reaches whichever test runs next in the same JVM as UncaughtExceptionsBeforeTest,
                 // so the shard split decided which test failed.
                 command.contains("'pane' 'list'") -> ExecResult(1, "", "fixture: no pane list")
+                // The same for the background context and usage reports, which reach this fixture through
+                // the command seam since hd-flaky-stalestatus-1215 instead of dialing the fixture host.
+                command == com.billmongan.herdrdroid.herdr.CONTEXT_COMMAND || command.startsWith("PATH=\"\$HOME/.local/bin:\$PATH\" ") ->
+                    ExecResult(1, "", "fixture: no background report")
                 else -> throw AssertionError("Unexpected fixture command: $command")
             }
         }
