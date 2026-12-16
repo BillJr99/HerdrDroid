@@ -90,6 +90,22 @@ class WorkflowTest(unittest.TestCase):
                 "the shard upload must overwrite the previous attempt's artifact",
             )
 
+    def test_always_run_uploads_overwrite_the_previous_attempt(self):
+        """A --failed rerun must replace the report artifacts, or upload-artifact 409s and the rerun stays red."""
+        for wf in ("build.yml", "lane-gate.yml"):
+            with open(os.path.join(ROOT, ".github", "workflows", wf), encoding="utf-8") as f:
+                w = yaml.safe_load(f)
+            uploads = [s for j in w["jobs"].values() for s in j["steps"]
+                       if str(s.get("uses", "")).startswith("actions/upload-artifact")]
+            always = [s for s in uploads if s.get("if") == "always()"]
+            self.assertTrue(always, f"{wf}: expected at least one if: always() upload")
+            for s in always:
+                self.assertIs(
+                    s["with"].get("overwrite"),
+                    True,
+                    f"{wf}: {s['with'].get('name')} must overwrite the previous attempt's artifact",
+                )
+
     def test_sharded_tests_keep_scoped_retry(self):
         """Shard runs must pass shard args to both attempts and keep the scoped download retry."""
         step = next(s for s in load()["jobs"]["unit-tests"]["steps"] if s.get("name") == "Tests")
