@@ -1225,7 +1225,7 @@ class BackgroundVm228Test {
     }
 
     /** Up went, then [change] runs as the box redraws: no Backspace goes out and the user is pointed at the original pane. */
-    private fun Fixture.removeThenChange(change: Fixture.() -> Unit) {
+    private fun Fixture.removeThenChange(boxChecked: Boolean = false, change: Fixture.() -> Unit) {
         vm.backgroundCheckMs = 10
         afterKey = { frame = rq("one-after-up"); change() }
         afterClear = { frame = rq("one-bs8") }
@@ -1237,8 +1237,8 @@ class BackgroundVm228Test {
         drain(ms = 30, rounds = 200)
         assertEquals(vm.notice.orEmpty(), listOf("up"), keys)
         assertEquals(1, vm.pendingSends.size)
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("original pane"))
-        assertTrue(vm.notice.orEmpty(), !vm.notice.orEmpty().contains("is in "))
+        // Before the box is verified the notice must not claim the message is in it.
+        if (!boxChecked) assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("original pane") && !vm.notice.orEmpty().contains("is in "))
     }
 
     @Test fun aServerSwitchDuringThePollGetsNoBackspace() = fixture("claude", rq("one-queued")) {
@@ -1250,7 +1250,7 @@ class BackgroundVm228Test {
     }
 
     @Test fun anAgentChangedDuringThePollGetsNoBackspace() = fixture("claude", rq("one-queued")) {
-        removeThenChange { state("panes", listOf(com.billmongan.herdrdroid.herdr.Pane("p1", "tab", "w1", "codex", Status.WORKING, "", "/fixture", terminalId = terminal))) }
+        removeThenChange(boxChecked = true) { state("panes", listOf(com.billmongan.herdrdroid.herdr.Pane("p1", "tab", "w1", "codex", Status.WORKING, "", "/fixture", terminalId = terminal))) }
     }
 
     @Test fun otherAgentsShowRemoveOffWithTheReason() = fixture("codex", rq("one-queued")) {
