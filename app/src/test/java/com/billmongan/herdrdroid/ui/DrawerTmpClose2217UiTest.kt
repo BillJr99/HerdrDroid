@@ -56,7 +56,14 @@ class DrawerTmpClose2217UiTest {
     /** A fake wire answering the status and close scripts; anything else stays quiet. */
     private class TmpWire(var statusOut: String, var paneJson: String = "", var tabId: String = "", var tabLabel: String = "") : Herdr.Commands {
         override val connection: Any? = Any()
-        val commands = mutableListOf<String>()
+        /**
+         * Synchronized: the drawer's status read and the background reads (the tmp probe, and since
+         * hd-flaky-stalestatus-1215 the work, git, work-count, log-model and context reads, which now
+         * come to this fake instead of dialing the fixture host) reach it from the main thread and from
+         * Dispatchers.IO at once. A plain list could throw inside the drawer's status read and leave
+         * the menu without its temporary item until the wait ran out.
+         */
+        val commands: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
         /** The client this wire answers for, so the expected status command matches the runtime's own quoting. */
         internal var client: Herdr? = null
         /** Seen from the test thread while the status read runs on Dispatchers.IO. */
@@ -72,7 +79,7 @@ class DrawerTmpClose2217UiTest {
                 |{"result":{"tabs":$tabs}}
             """.trimMargin(), "")
         }
-        var immediatePinned: MutableList<Any?> = mutableListOf()
+        val immediatePinned: MutableList<Any?> = java.util.Collections.synchronizedList(mutableListOf())
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             commands += command
@@ -175,7 +182,7 @@ class DrawerTmpClose2217UiTest {
             assertTrue("the guarded close script went out", wire.closedPm != null && " - close " in wire.closedPm!!)
             assertTrue(
                 "the pinned revalidation read stayed on the confirmed connection",
-                wire.immediatePinned.isNotEmpty() && wire.immediatePinned.all { it === wire.connection },
+                synchronized(wire.immediatePinned) { wire.immediatePinned.toList() }.let { pinned -> pinned.isNotEmpty() && pinned.all { it === wire.connection } },
             )
         }
     }
