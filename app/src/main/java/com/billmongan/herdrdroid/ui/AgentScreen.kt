@@ -1910,12 +1910,13 @@ internal fun KeyPad(
             ArrowKeys(onKey, Modifier.weight(3.4f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            KeyButton("Esc", Modifier.weight(1f)) { onKey("esc") }
-            KeyButton("Tab", Modifier.weight(1f)) { onKey("tab") }
-            KeyButton("⌫", Modifier.weight(1f)) { onKey("backspace") }
-            KeyButton("Enter", Modifier.weight(1.3f)) { onKey("enter") }
-            if (background) KeyButton("Ctrl+B", Modifier.weight(1.3f)) { onKey("ctrl+b") }
-            KeyButton("Ctrl+C", Modifier.weight(1.4f), danger = true) { onCtrlC() }
+            KeyButton("Esc", Modifier.weight(0.9f)) { onKey("esc") }
+            KeyButton("Tab", Modifier.weight(0.9f)) { onKey("tab") }
+            KeyButton("Space", Modifier.weight(1.2f).testTag("key-space")) { onKey("space") }
+            KeyButton("⌫", Modifier.weight(0.9f)) { onKey("backspace") }
+            KeyButton("Enter", Modifier.weight(1.2f)) { onKey("enter") }
+            if (background) KeyButton("Ctrl+B", Modifier.weight(1.2f)) { onKey("ctrl+b") }
+            KeyButton("Ctrl+C", Modifier.weight(1.3f), danger = true) { onCtrlC() }
         }
     }
 }

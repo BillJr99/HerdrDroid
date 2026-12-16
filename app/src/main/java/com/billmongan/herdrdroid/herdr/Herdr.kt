@@ -6929,8 +6929,10 @@ private fun detectPlainPrompt(
     // the final checkbox focuses it; Enter activates only the focused button. The label in the
     // tab bar and the generic Enter hint do not identify that button.
     val checkboxCount = numbered.takeWhile { isCheckbox(it.label) }.size
-    val hasUncheckedWriteIn = dialogAt >= 0 && plainAskBar(clean(raw[dialogAt])) &&
-        numbered.getOrNull(checkboxCount)?.label?.let(::isClaudeTypeSomethingLabel) == true
+    val writeInLabel = numbered.getOrNull(checkboxCount)?.label
+    val hasUncheckedWriteIn = dialogAt >= 0 && writeInLabel != null &&
+        ((plainAskBar(clean(raw[dialogAt])) && isClaudeTypeSomethingLabel(writeInLabel)) ||
+            writeInLabel.equals("Type something else", ignoreCase = true))
     val beforeActionCount = checkboxCount + if (hasUncheckedWriteIn) 1 else 0
     val actionButton = if (agent.equals("claude", true) && dialogAt >= 0 && checkboxCount >= 2 &&
         numbered.take(beforeActionCount).map { it.keys.toIntOrNull() } == (1..beforeActionCount).toList() &&
