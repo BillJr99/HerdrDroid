@@ -82,7 +82,14 @@ class QuestionTypeOther2218UiTest {
             .replace("    3. Type something else", "  ❯ 3. Type something else")
             .replace("Enter to select · Esc", "Enter to submit · ctrl+g to edit in Vim · Esc")
             .replace("↑/↓ to navigate · ←/→ to switch · Enter", "↑/↓ to navigate · Enter")
+        // The fixture edits must actually land: a silently no-op replace would assert against the
+        // unmodified screen.
+        require(onOther.contains("  ❯ 3. Type something else")) {
+            "the multi-q1 fixture lost its Type something else row"
+        }
+        require(onOther.contains("Enter to submit")) { "the multi-q1 footer changed" }
         val typed = onOther.replace("3. Type something else", "3. Purple")
+        require(typed != onOther) { "the typed row replacement did not apply" }
         val nextTab = fixture("captures/hd2217/claude/tabbar-q2.ansi")
         val f = SuccessiveCardAnswerTest.Fixture("claude", before)
         try {
