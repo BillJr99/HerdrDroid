@@ -35,6 +35,9 @@ import org.junit.Test
  * points, sending the row's keys through a recording send transport: the same double `TmpSendFlowTest`
  * and `TerminalSendUi2215Test` use.
  *
+ * `scrollback_phantom: true` means the app detects a card on the screen (a live prompt shows up as a
+ * card), and `false` means it detects none; it is not a claim that the screen is stale scrollback.
+ *
  * A row is any `<name>.expect.json` under `screens/` that has `agent` and `actions` fields. Two
  * layouts are discovered: the flat `screens/<agent>/<name>.ansi` corpus (which `ScreenCorpusTest`
  * walks with its own, smaller schema) and the nested `screens/<agent>/<folder>/<name>.ansi` captures
@@ -156,6 +159,26 @@ class SimMatrixTest {
             for (check in CHECKS) failures += verify(row, blocked, status, check)
             failures += sequenceCheck(row)
             failures += reconnectCheck(row)
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    /**
+     * A send-now row must name the key its case sends: Claude's own offer sends the key the app's
+     * offer says, and every other agent routes through the app's confirm, which sends Enter. A row
+     * with no `keys` therefore passes a self-comparison and asserts nothing.
+     */
+    @Test fun everySendNowRowNamesItsKey() {
+        val failures = mutableListOf<String>()
+        for (row in rows()) {
+            val actions = row.expect.optJSONArray("actions") ?: continue
+            for (i in 0 until actions.length()) {
+                val action = actions.getJSONObject(i)
+                if (action.optString("do") !in setOf("send-now", "sendnow-queued", "sendnow-ready")) continue
+                if (action.optJSONArray("keys") == null) {
+                    failures += "${row.label} ${action.optString("do")} names no keys"
+                }
+            }
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
@@ -659,7 +682,6 @@ class SimMatrixTest {
 
         /** Agent -> the slice that owns its rows, until that slice merges. */
         val PENDING_SLICES = mapOf(
-            "pi" to "sim-c", "omp" to "sim-c", "freehand" to "sim-c",
             "junie" to "sim-d", "kiro" to "sim-d", "vibe" to "sim-d", "muse" to "sim-d",
         )
 
@@ -669,6 +691,11 @@ class SimMatrixTest {
             // The Hermes Telegram pane draws no usage or context gauge, and the app reads none for it:
             // QuotaProfiles.forAgent(null) is null for a pane with no agent.
             "hermes-telegram" to listOf("quota-context"),
+            // pi and freehand have no usage profile in QuotaProfiles and omp reads its limit from
+            // `omp usage --json`, never from the screen, so none of them has a usage gauge to assert.
+            // Freehand runs with no sandbox and no approval prompt, so it has nothing to deny.
+            "pi" to listOf("quota-context"), "omp" to listOf("quota-context"),
+            "freehand" to listOf("quota-context", "deny"),
         )
         val CHECKS = listOf("status", "no-phantom", "quota-context", "notif", "notif-lockscreen")
     }
