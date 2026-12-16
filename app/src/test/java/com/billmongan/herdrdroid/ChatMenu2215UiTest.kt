@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -190,8 +191,60 @@ class ChatMenu2215UiTest {
         rule.runOnIdle { assertTrue(v.claudeKeyOffer("p1") is com.billmongan.herdrdroid.herdr.ClaudeOffer.Ready) }
         rule.setContent { WorkScreen(v, Screen.Work("p1")) }
         rule.onNodeWithText("Background it (Ctrl+B)").assertIsDisplayed().assertIsEnabled()
-        rule.onNodeWithText("Send now (Ctrl+Enter)").assertIsDisplayed().assertIsEnabled()
+        // 2.2.18 (Bill): Ctrl+Enter moves or interrupts running work, so it is no longer offered here.
+        rule.onNodeWithText("Send now (Ctrl+Enter)").assertDoesNotExist()
     }
+
+    // 2.2.18: a greyed Claude message's Send immediately says it sends into the running turn, not that it backgrounds.
+    @Test fun claudeGreyedMessageSubtitleSaysItSendsIntoTheTurn() {
+        rule.setContent {
+            com.billmongan.herdrdroid.ui.UserBubble("pick this up", 1f, sending = true, onQuote = {}, onSendNow = {},
+                sendNowNote = com.billmongan.herdrdroid.herdr.sendImmediatelyNote("claude"))
+        }
+        rule.onNodeWithText("pick this up").performTouchInput { longClick() }
+        rule.onNodeWithText("Send immediately").assertIsDisplayed()
+        rule.onNodeWithText("Sends queued messages into Claude's running turn (its send-now key, after you confirm)").assertIsDisplayed()
+        rule.onNodeWithText("Moves running commands to the background until it goes").assertDoesNotExist()
+    }
+
+    // 2.2.18 (Bill: "Yes, send it now"): queued messages behind a running task get Send now beside Background.
+    @Test fun readyWithAQueueOffersBackgroundAndSendNow() {
+        val v = claudeVm(connected = false)
+        val screen = res("/screens/claude/captured-2.1.334-queued/queued-behind-foreground-task.ansi")
+        rule.runOnUiThread {
+            state(v, "workScreens", mapOf("p1" to screen))
+            state(v, "work", mapOf("p1" to WorkInfo(emptyList(), emptyList(), emptyList(), agentOwnedOnly = true)))
+        }
+        rule.runOnIdle { assertTrue(v.claudeKeyOffer("p1") is com.billmongan.herdrdroid.herdr.ClaudeOffer.Ready) }
+        rule.setContent { WorkScreen(v, Screen.Work("p1")) }
+        rule.onNodeWithText("Background it (Ctrl+B)").assertIsDisplayed()
+        rule.onNodeWithText("Send now (interrupt)").assertIsDisplayed().assertIsEnabled()
+    }
+
+    private fun queuedOnlyButtonLabel(busy: Boolean, expected: String, absent: String) {
+        // The button is enabled exactly when the pane is not busy (WorkScreen: enabled = !busy).
+        val v = claudeVm(connected = false)
+        val screen = res("/screens/claude/sim/sendnow-queued.ansi")
+        rule.runOnUiThread {
+            state(v, "workScreens", mapOf("p1" to screen))
+            state(v, "work", mapOf("p1" to WorkInfo(emptyList(), emptyList(), emptyList(), agentOwnedOnly = true)))
+            state(v, "backgroundingPanes", if (busy) setOf("p1") else emptySet<String>())
+        }
+        // The offer and the rendered button come from the same state, read in one pass.
+        val offer = rule.runOnIdle { v.claudeKeyOffer("p1") }
+        assertTrue("expected QueuedOnly offer (busy=$busy), got $offer", offer is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly)
+        rule.setContent { WorkScreen(v, Screen.Work("p1")) }
+        val button = rule.onNodeWithText(expected).assertIsDisplayed()
+        if (busy) button.assertIsNotEnabled() else button.assertIsEnabled()
+        rule.onNodeWithText(absent).assertDoesNotExist()
+        rule.onNodeWithText("Send now (Ctrl+Enter)").assertDoesNotExist()
+    }
+
+    @Test fun queuedOnlyKeepsItsSendNowInterruptButton() =
+        queuedOnlyButtonLabel(busy = false, expected = "Send now (interrupt)", absent = "Sending…")
+
+    @Test fun queuedOnlyShowsSendingWhileBusy() =
+        queuedOnlyButtonLabel(busy = true, expected = "Sending…", absent = "Send now (interrupt)")
 
     @Test fun closeSessionIsOnTheSessionsLongPressMenuInTheDrawerWithItsConfirmation() {
         val v = claudeVm(connected = false)
