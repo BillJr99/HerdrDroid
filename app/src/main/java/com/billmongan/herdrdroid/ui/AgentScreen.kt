@@ -324,7 +324,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     LaunchedEffect(paneId) {
         if (vm.link == Link.CONNECTED) vm.refreshContextIfNeeded()
         while (true) {
-            if (vm.inFront) vm.refreshWork(paneId)
+            if (vm.inFront) {
+                vm.refreshWork(paneId)
+                // 2.2.18: Claude's screen too, so Send immediately on a queued message is judged on a fresh read in Chat.
+                vm.refreshWorkScreen(paneId)
+            }
             kotlinx.coroutines.delay(5_000)
         }
     }
@@ -1163,11 +1167,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     onOpen = { t -> opened = t },
                     focusKey = matches.getOrNull(findAt)?.second,
                     // 2.2.8: long-press a greyed message for Send immediately (Ctrl+B until it goes).
-                    onSendPendingNow = { t, at -> vm.sendPendingImmediately(t, at) },
+                    // 2.2.18: hidden for agents with no key that sends a queued message sooner.
+                    onSendPendingNow = if (com.billmongan.herdrdroid.herdr.sendImmediatelyOffered(pane?.agent) && !vm.sendImmediatelyHidden(paneId)) ({ t, at -> vm.sendPendingImmediately(t, at) }) else null,
                     sendPendingNowOff = vm.sendImmediatelyBlock(paneId),
                     // 2.2.18: long-press a greyed message for Remove (out of the agent's own queue, after a confirm).
                     onRemovePending = { t, at -> vm.removePendingInAgent(t, at) },
                     removePendingOff = vm.removePendingOff(paneId),
+                    sendPendingNowNote = com.billmongan.herdrdroid.herdr.sendImmediatelyNote(pane?.agent),
                 ),
                 header = {},
                 footer = promptCard,

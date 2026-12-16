@@ -56,6 +56,10 @@ jobs:
       - name: repo-checks on the tree
         run: python3 -I tools/repo-checks/repo_checks.py --all --generic-only
 
+      # Every unit-test run must pass -Proborazzi.test.verify=true, or the board golden is never compared.
+      - name: UI snapshot CI checks
+        run: python3 -I tools/test_ui_snapshots_ci.py
+
       # 2.2.15: every refusal message is registered (docs/refusals.md) with its class and reason.
       - name: refusal registry unit tests
         run: python3 -I tools/refusal-registry/test_check_refusals.py
@@ -300,7 +304,7 @@ jobs:
           while read -r c; do args+=(--tests "$c"); done < shard-classes.txt
           log=$(mktemp)
           trap 'rm -f "$log"' EXIT
-          if ./gradlew --no-daemon --console=plain testDebugUnitTest "${args[@]}" 2>&1 | tee "$log"; then
+          if ./gradlew --no-daemon --console=plain -Proborazzi.test.verify=true testDebugUnitTest "${args[@]}" 2>&1 | tee "$log"; then
             exit 0
           else
             status=$?
@@ -329,7 +333,7 @@ jobs:
 
           echo "::warning::Retrying testDebugUnitTest once after a transient dependency download failure"
           sleep 20
-          ./gradlew --no-daemon --console=plain testDebugUnitTest "${args[@]}"
+          ./gradlew --no-daemon --console=plain -Proborazzi.test.verify=true testDebugUnitTest "${args[@]}"
 
       - name: Test results
         if: always()

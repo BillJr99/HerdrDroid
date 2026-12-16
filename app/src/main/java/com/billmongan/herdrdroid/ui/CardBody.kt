@@ -157,7 +157,7 @@ internal fun optionLabel(label: String, quiet: Color, keys: String? = null): Ann
     val main = QuestionText.label(rawMain, keys)
     val tail = if (rawTail.isEmpty()) "" else " " + QuestionText.label(rawTail)
     return buildAnnotatedString {
-        append(withInlineCode(main))
+        append(withInlineCode(main, quiet))
         if (tail.isNotEmpty()) withStyle(SpanStyle(fontWeight = FontWeight.Normal, color = quiet)) { append(tail) }
     }
 }
@@ -165,13 +165,17 @@ internal fun optionLabel(label: String, quiet: Color, keys: String? = null): Ann
 /**
  * 2.2.2: prose with its inline code ("run `make test` first") in monospace on the code
  * background, without the backticks; text with no code is returned as it is.
+ * 2.2.18 (Bill: the Codex "Update now" command "renders as black on black"): on a button, pass its
+ * [ink]; the code then sits on a light tint of that ink instead of the page's code background, so
+ * it reads on the highlighted button in either theme.
  */
-internal fun withInlineCode(text: String): AnnotatedString {
+internal fun withInlineCode(text: String, ink: Color? = null): AnnotatedString {
     val spans = QuestionText.codeSpans(text)
     if (spans.none { it.second }) return AnnotatedString(text)
+    val background = ink?.copy(alpha = 0.12f) ?: Palette.Code
     return buildAnnotatedString {
         spans.forEach { (t, code) ->
-            if (code) withStyle(SpanStyle(fontFamily = Fonts.Mono, background = Palette.Code)) { append(t) } else append(t)
+            if (code) withStyle(SpanStyle(fontFamily = Fonts.Mono, background = background)) { append(t) } else append(t)
         }
     }
 }
@@ -186,7 +190,7 @@ internal fun OptionNote(note: String, color: Color) {
     Column(Modifier.padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         blocks.forEach { b ->
             if (b is CardBlock.Code) CardCode(b)
-            else Text(withInlineCode(CardFormat.plain(b)), fontSize = 13.sp, lineHeight = 18.sp, color = color,
+            else Text(withInlineCode(CardFormat.plain(b), color), fontSize = 13.sp, lineHeight = 18.sp, color = color,
                 modifier = Modifier.testTag("choice-note"))
         }
     }

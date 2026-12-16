@@ -17,6 +17,8 @@ package com.billmongan.herdrdroid.herdr
 internal enum class ClaudeTaskKey(val key: String, val label: String) {
     CTRL_B("ctrl+b", "Ctrl+B"),
     CTRL_ENTER("ctrl+enter", "Ctrl+Enter"),
+    /** Claude Code 2.1.346 and later name this send-now key on the queued row ("ctrl+x ctrl+s to send now"): two keys, in order. */
+    CTRL_X_CTRL_S("ctrl+x ctrl+s", "Ctrl+X Ctrl+S"),
 }
 
 internal sealed interface ClaudeOffer {
@@ -26,8 +28,11 @@ internal sealed interface ClaudeOffer {
      * 2.2.13 (Bill, 2026-12-01: force send): no task Claude can move, but Claude is working and holds [queued]
      * messages under its own "Queued · ctrl+enter to send now" rows. Only "Send now (interrupt)", after a confirmation.
      */
-    data class QueuedOnly(val queued: List<String>, val composerRegion: String) : ClaudeOffer
-    data class Refused(val why: String) : ClaudeOffer
+    data class QueuedOnly(val queued: List<String>, val composerRegion: String,
+                          /** 2.2.18: the send-now key the queued row names (Ctrl+Enter before Claude Code 2.1.346, then Ctrl+X Ctrl+S). */
+                          val sendKey: ClaudeTaskKey = ClaudeTaskKey.CTRL_ENTER) : ClaudeOffer
+    /** [hide]: the item is hidden, not greyed (2.2.18: the queued row names a send-now key the app doesn't know). */
+    data class Refused(val why: String, val hide: Boolean = false) : ClaudeOffer
 }
 
 private val COMPOSER_RULE = Regex("""^[─━]{4,}""")
@@ -49,37 +54,95 @@ internal fun claudeComposerRegion(screen: String): String? {
     return (at until end).joinToString("\n") { raw[it].replace(COMPOSER_TRAIL, "") }
 }
 
-/** Claude Code's row under a message it holds until the turn ends (captured 2.1.334: "  ⎿  Queued · ctrl+enter to send now"). */
-private val CLAUDE_QUEUED_ROW = Regex("""^⎿\s+Queued · ctrl\+enter to send now$""")
+/**
+ * Claude Code's row under the messages it holds until the turn ends, naming its send-now key (captured 2.1.334:
+ * "  ⎿  Queued · ctrl+enter to send now"; 2.1.346: "  ⎿  Queued · ctrl+x ctrl+s to send now", one row under them all).
+ */
+private val CLAUDE_QUEUED_ROW = Regex("""^⎿\s+Queued · (\S.*?) to send now$""")
+
+/** The key a queued row's hint names, or null for a key the app doesn't know (it never guesses one). */
+internal fun claudeSendNowKey(hint: String): ClaudeTaskKey? = when (hint.trim().lowercase()) {
+    "ctrl+enter" -> ClaudeTaskKey.CTRL_ENTER
+    "ctrl+x ctrl+s" -> ClaudeTaskKey.CTRL_X_CTRL_S
+    else -> null
+}
+
+/** A "❯ " row Claude draws muted, as it draws a queued message: no style change between the "❯ " and its text (a sent prompt has one). */
+private fun mutedPromptRow(raw: String): Boolean {
+    val at = raw.indexOf('❯')
+    if (at < 0) return false
+    var k = at + 1
+    while (k < raw.length && (raw[k] == ' ' || raw[k] == '\u00A0')) k++
+    return k < raw.length && raw[k] != '\u001B'
+}
+
+private class ClaudeQueue(val messages: List<String>, val hint: String?)
 /** Claude Code's footer while a turn runs ("⏵⏵ auto mode on · 1 shell · esc to interrupt · ↓ to manage"). */
 private val CLAUDE_INTERRUPT_FOOTER = Regex("""(^|·)\s*esc to interrupt(\s|·|$)""")
 
 /**
  * The messages Claude Code holds until its turn ends, each whole: its "❯ " prompt row and every wrapped row under it
- * (indented two spaces) down to its "Queued" row, joined with newlines. Review round 2 (codex): a queue marker with no
- * prompt row directly above its message (ordinary output, a blank gap, more than 12 rows) makes the screen ambiguous,
+ * (indented two spaces, with at most one blank row at a time) down to its "Queued" row, joined with newlines. Review
+ * round 2 (codex): a queue marker with no prompt row directly above its message (ordinary output, two blank rows) makes the screen ambiguous,
  * so the whole screen gives no queue (null), never a partial one. Kept in step with `queued()` in [BACKGROUND_CHECK].
  */
-internal fun claudeQueuedMessages(screen: String): List<String> = claudeQueuedOrNull(screen).orEmpty()
+internal fun claudeQueuedMessages(screen: String): List<String> = claudeQueuedOrNull(screen)?.messages.orEmpty()
 
-private fun claudeQueuedOrNull(screen: String): List<String>? {
-    val all = stripAnsi(screen).replace("\r", "").split("\n").map { it.trimEnd() }
+/** The send-now key hint every queued row on [screen] names ("ctrl+enter", "ctrl+x ctrl+s"), or null when none or they differ. */
+internal fun claudeQueuedHint(screen: String): String? = claudeQueuedOrNull(screen)?.hint
+
+private fun claudeQueuedOrNull(screen: String): ClaudeQueue? {
+    val rawAll = screen.replace("\r", "").split("\n")
+    val styled = screen.contains('\u001B')
+    val all = rawAll.map { stripAnsi(it).trimEnd() }
     val box = all.indexOfLast { it.trimStart().startsWith("❯") }
     val rows = if (box >= 0) all.take(box) else all
     val out = mutableListOf<String>()
+    val hints = mutableSetOf<String>()
     for (i in rows.indices) {
-        if (!CLAUDE_QUEUED_ROW.matches(rows[i].trim())) continue
+        val marker = CLAUDE_QUEUED_ROW.matchEntire(rows[i].trim()) ?: continue
+        hints += marker.groupValues[1]
         // Walk up the message's own rows: indented continuation rows, then its "❯ " prompt row. Nothing else.
+        // 2.2.18: no row limit (a long message wraps past 12 rows), and a single blank row inside the message
+        // (a paragraph break) is part of it; two blank rows in a row end the walk.
         var j = i - 1
-        while (j >= 0 && j > i - 13 && rows[j].startsWith("  ") && rows[j].isNotBlank() && !rows[j].trimStart().startsWith("❯")) j--
-        if (j < 0 || j <= i - 13 || !rows[j].startsWith("❯ ")) return null
-        out += (j until i).joinToString("\n") { rows[it] }
+        while (j >= 0 && !rows[j].trimStart().startsWith("❯")) {
+            if (rows[j].isBlank()) { if (j == 0 || rows[j - 1].isBlank()) break; j--; continue }
+            if (!rows[j].startsWith("  ")) break
+            j--
+        }
+        if (j < 0 || !rows[j].startsWith("❯ ")) return null
+        // 2.2.18 (Claude Code 2.1.346): earlier queued messages stack above under the same Queued row, each a muted
+        // "❯ " row with its wrapped rows, one blank row apart. The sent prompt above them is not muted. Without styles the two look
+        // alike, so a "❯ " row there makes the queue unreadable (null), never a guess.
+        val group = mutableListOf((j until i).joinToString("\n") { rows[it] })
+        while (true) {
+            var k = j - 1
+            if (k >= 0 && rows[k].isBlank()) k--
+            while (k >= 0 && rows[k].startsWith("  ") && rows[k].isNotBlank() && !rows[k].trimStart().startsWith("❯") &&
+                CLAUDE_QUEUED_ROW.matchEntire(rows[k].trim()) == null) k--
+            if (k < 0 || !rows[k].startsWith("❯ ")) break
+            if (!styled) return null
+            if (!mutedPromptRow(rawAll[k])) break
+            group.add(0, (k until j).joinToString("\n") { rows[it] }.trimEnd('\n'))
+            j = k
+        }
+        out += group
     }
-    return out
+    if (hints.size > 1) return null
+    return ClaudeQueue(out, hints.singleOrNull())
 }
 
 /** What the check on the computer compares for Send now (interrupt): every queued message, whole, in order. */
-internal fun claudeQueuedIdentity(screen: String): String? = claudeQueuedOrNull(screen)?.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
+internal fun claudeQueuedIdentity(screen: String): String? = claudeQueuedOrNull(screen)?.takeIf { it.messages.isNotEmpty() }
+    ?.let { q -> (q.messages + "Queued · ${q.hint}").joinToString("\n\n") }
+
+/** 2.2.18: why there is no send-now key on [screen]: no single hint, or (hidden) a key the app doesn't know. */
+private fun noSendNowKey(screen: String): ClaudeOffer.Refused {
+    val hint = claudeQueuedHint(screen) ?: return ClaudeOffer.Refused("Claude's queued rows name no single send-now key")
+    return ClaudeOffer.Refused(
+        "Claude's queued row names \"$hint\" as its send-now key, which the app doesn't know, so it sends nothing. Use Terminal", hide = true)
+}
 
 /** Claude's footer, under its input box, says a turn is running ("esc to interrupt"). Kept in step with `turn()` in [BACKGROUND_CHECK]. */
 internal fun claudeTurnRunning(screen: String): Boolean {
@@ -102,13 +165,32 @@ internal fun claudeKeyOffer(screen: String, draftHold: String?, dialogOpen: Bool
     if (tasks.isEmpty()) {
         // 2.2.13 (Bill, 2026-12-01): nothing to background, but Claude works with messages queued: offer its own send-now key.
         val queued = claudeQueuedMessages(screen)
-        if (queued.isNotEmpty() && claudeTurnRunning(screen))
-            return ClaudeOffer.QueuedOnly(queued, claudeComposerRegion(screen) ?: return ClaudeOffer.Refused("Claude's input box isn't on the screen"))
+        if (queued.isNotEmpty() && claudeTurnRunning(screen)) {
+            val key = claudeQueuedHint(screen)?.let(::claudeSendNowKey) ?: return noSendNowKey(screen)
+            return ClaudeOffer.QueuedOnly(queued, claudeComposerRegion(screen) ?: return ClaudeOffer.Refused("Claude's input box isn't on the screen"), key)
+        }
         return ClaudeOffer.Refused("no running task that Claude can move is on its screen right now")
     }
     if (tasks.size > 1) return ClaudeOffer.Refused("Claude shows ${tasks.size} running tasks and the app can't tell which one a key would move. Use Terminal")
     val row = claudeComposerRegion(screen) ?: return ClaudeOffer.Refused("Claude's input box isn't on the screen")
     return ClaudeOffer.Ready(tasks.single(), row, claudeBackgroundShellCountShown(screen))
+}
+
+/**
+ * 2.2.18 (Bill, 2026-12-15: "Yes, send it now"): whether Send now (Claude's own Ctrl+Enter, `chat:sendNow`) is offered
+ * for the messages Claude holds on [screen]: queued messages shown whole, a running turn ("esc to interrupt"), the
+ * input box on screen, no draft and no dialog. Running tasks do not matter: the key is not bound to a task, it sends
+ * the queue into the running turn (and Claude moves running work that can go to the background there). Kept in step
+ * with `queued()` in [BACKGROUND_CHECK].
+ */
+internal fun claudeSendNowOffer(screen: String, draftHold: String?, dialogOpen: Boolean): ClaudeOffer {
+    if (dialogOpen) return ClaudeOffer.Refused("a question, approval or panel is open in Claude. Answer it first")
+    if (draftHold != null) return ClaudeOffer.Refused("Claude's input box has text in it. Clear it first")
+    val queued = claudeQueuedMessages(screen)
+    if (queued.isEmpty()) return ClaudeOffer.Refused("Claude's screen shows no queued message right now")
+    if (!claudeTurnRunning(screen)) return ClaudeOffer.Refused("Claude isn't running a turn, so its queued messages go on their own")
+    val key = claudeQueuedHint(screen)?.let(::claudeSendNowKey) ?: return noSendNowKey(screen)
+    return ClaudeOffer.QueuedOnly(queued, claudeComposerRegion(screen) ?: return ClaudeOffer.Refused("Claude's input box isn't on the screen"), key)
 }
 
 /** What the app says right after the one key: no claim that anything moved. */
@@ -132,10 +214,11 @@ internal fun claudeSendNowAfterText(before: Int, after: Int?): String =
     else "No change seen yet."
 
 /** The confirmation's text: what the key does (captured on Claude Code 2.1.334) and what it costs. */
-internal fun claudeSendNowConfirmText(agentName: String, queued: Int) =
-    "$agentName shows no task the app can move to the background, but holds ${if (queued == 1) "a queued message" else "$queued queued messages"} until its turn ends. " +
-        "Send now sends Ctrl+Enter, $agentName's own \"send now\" key: it interrupts what $agentName is doing and takes the queued " +
-        "${if (queued == 1) "message" else "messages"} at once. Work in progress in this turn may be cut short."
+internal fun claudeSendNowConfirmText(agentName: String, queued: Int, key: ClaudeTaskKey = ClaudeTaskKey.CTRL_ENTER) =
+    "$agentName holds ${if (queued == 1) "a queued message" else "$queued queued messages"} until its turn ends. " +
+        "Send now sends ${key.label}, $agentName's own \"send now\" key: it interrupts what $agentName is doing and takes the queued " +
+        "${if (queued == 1) "message" else "messages"} at once. A running command or subagent moves to the background. " +
+        "Work in progress in this turn may be cut short."
 
 // ---- Remove a queued message from Claude's own queue (2.2.18, card hd2218-remove-queued) -------------------
 
@@ -160,8 +243,13 @@ internal fun claudeEditableQueue(screen: String): List<String>? {
     for (i in rows.indices) {
         if (!CLAUDE_QUEUED_ROW_ANY.matches(rows[i].trim())) continue
         var j = i - 1
-        while (j >= 0 && j > i - 13 && rows[j].startsWith("  ") && rows[j].isNotBlank() && !rows[j].trimStart().startsWith("❯")) j--
-        if (j < 0 || j <= i - 13 || !rows[j].startsWith("❯ ")) return null
+        // No row limit, and one blank row at a time inside the message (kept in step with claudeQueuedOrNull).
+        while (j >= 0 && !rows[j].trimStart().startsWith("❯")) {
+            if (rows[j].isBlank()) { if (j == 0 || rows[j - 1].isBlank()) break; j--; continue }
+            if (!rows[j].startsWith("  ")) break
+            j--
+        }
+        if (j < 0 || !rows[j].startsWith("❯ ")) return null
         val above = (j - 1 downTo 0).firstOrNull { rows[it].isNotBlank() }
         if (above != null && rows[above].trimStart().startsWith("❯")) return null
         out += (j until i).joinToString("\n") { rows[it] }

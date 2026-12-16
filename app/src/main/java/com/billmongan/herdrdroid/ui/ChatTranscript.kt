@@ -127,6 +127,8 @@ class ChatActions(
      */
     val onRemovePending: ((String, Long) -> Unit)? = null,
     val removePendingOff: String? = null,
+    /** 2.2.18: what Send immediately does for this agent ([com.billmongan.herdrdroid.herdr.sendImmediatelyNote]). */
+    val sendPendingNowNote: String? = null,
 )
 
 /**
@@ -330,7 +332,7 @@ fun TranscriptChat(
                                 Column {
                                     UserBubble(text, size, sending = true, onQuote = actions.onQuote,
                                         onSendNow = actions.onSendPendingNow?.let { f -> { f(text, at) } },
-                                        sendNowOff = actions.sendPendingNowOff,
+                                        sendNowOff = actions.sendPendingNowOff, sendNowNote = actions.sendPendingNowNote,
                                         onRemove = actions.onRemovePending?.let { f -> { f(text, at) } },
                                         removeOff = actions.removePendingOff)
                                     ChatTimestamp(at, end = true)
@@ -522,7 +524,7 @@ private fun QuestionContent(q: QuestionItem, size: Float) {
 fun UserBubble(
     text: String, size: Float, sending: Boolean = false, onQuote: (String) -> Unit,
     /** 2.2.8: a greyed message's Send immediately, and why it is off (shown disabled with the reason). */
-    onSendNow: (() -> Unit)? = null, sendNowOff: String? = null,
+    onSendNow: (() -> Unit)? = null, sendNowOff: String? = null, sendNowNote: String? = null,
     /** 2.2.18: a greyed message's Remove (out of the agent's own queue), and why it is off. */
     onRemove: (() -> Unit)? = null, removeOff: String? = null,
 ) {
@@ -569,6 +571,7 @@ fun UserBubble(
             )
             MessageMenu(menu, shown, onDismiss = { menu = false }, onQuote = onQuote,
                 sendNow = if (sending && (onSendNow != null || sendNowOff != null)) (onSendNow ?: {}) else null, sendNowOff = sendNowOff,
+                sendNowNote = sendNowNote,
                 remove = if (sending && onRemove != null) onRemove else null, removeOff = removeOff)
         }
     }
@@ -577,7 +580,7 @@ fun UserBubble(
 @Composable
 private fun MessageMenu(
     open: Boolean, text: String, onDismiss: () -> Unit, onQuote: (String) -> Unit,
-    sendNow: (() -> Unit)? = null, sendNowOff: String? = null,
+    sendNow: (() -> Unit)? = null, sendNowOff: String? = null, sendNowNote: String? = null,
     remove: (() -> Unit)? = null, removeOff: String? = null,
 ) {
     val context = LocalContext.current
@@ -588,7 +591,7 @@ private fun MessageMenu(
             text = {
                 androidx.compose.foundation.layout.Column {
                     Text("Send immediately")
-                    Text(sendNowOff ?: "Moves running commands to the background until it goes", fontSize = 12.sp, color = Palette.Muted)
+                    Text(sendNowOff ?: sendNowNote ?: com.billmongan.herdrdroid.herdr.sendImmediatelyNote(null), fontSize = 12.sp, color = Palette.Muted)
                 }
             },
             enabled = sendNowOff == null,

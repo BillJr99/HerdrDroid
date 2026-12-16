@@ -201,7 +201,7 @@ internal fun backgroundStep(agent: String?, screen: String): BackgroundStep? {
 /** The step [screen] passes on the computer: the same rules as [BACKGROUND_CHECK], for tests and the fake. */
 internal fun backgroundCheckPasses(step: BackgroundStep, screen: String): Boolean = when (step) {
     BackgroundStep.CLAUDE -> backgroundStep("claude", screen) == step
-    BackgroundStep.CLAUDE_QUEUED -> !backgroundDialogShown(screen) && claudeRunningTasks(screen).isEmpty() &&
+    BackgroundStep.CLAUDE_QUEUED -> !backgroundDialogShown(screen) && claudeQueuedHint(screen)?.let(::claudeSendNowKey) != null &&
         claudeQueuedMessages(screen).isNotEmpty() && claudeTurnRunning(screen) && claudeComposerRegion(screen) != null
     BackgroundStep.CLAUDE_QUEUED_EDIT -> !backgroundDialogShown(screen) && claudeRunningTasks(screen).isEmpty() &&
         claudeEditableQueue(screen)?.size == 1 && claudeTurnRunning(screen) && claudeComposerRegion(screen) != null
@@ -309,7 +309,7 @@ internal val BACKGROUND_CHECK = """
         return bool(rows) and re.search(r'(^|│|\s)Ctrl\+b:send to bg(\s|│|$)', rows[-1]) is not None
     def queued(loose=False):
         # 2.2.13 (Bill, 2026-12-01): messages Claude holds while a turn runs ("⎿  Queued · ctrl+enter to send now"),
-        # no task with a Ctrl+B hint, the footer's "esc to interrupt", the same queued messages and the same input
+        # the footer's "esc to interrupt", the same queued messages and the same input
         # box as the app saw. Kept in step with claudeQueuedMessages and claudeTurnRunning in ClaudeKeyOffer.kt.
         box = max([i for i, r in enumerate(rows) if r.lstrip().startswith('❯')], default=-1)
         if box < 1 or not BOX_RULE.match(rows[box - 1].lstrip()):
@@ -323,28 +323,75 @@ internal val BACKGROUND_CHECK = """
         if not any(re.search(r'(^|·)\s*esc to interrupt(\s|·|$)', r.strip()) for r in rows[end + 1:]):
             return False
         above = rows[:box]
-        if any(r.startswith(' ') and re.match(r'^\(?\s*ctrl\s*\+\s*b to run in background\s*\)?$', r.strip(), re.I) for r in above):
-            return False
+        # 2.2.18 (Bill: "Yes, send it now"): a running task with its Ctrl+B hint no longer refuses; Ctrl+Enter sends the queue into the turn.
         # Each queued message whole (review round 2): its "❯ " prompt row and its indented wrapped rows down to the
         # Queued row. A marker without that prompt row refuses the key. Kept in step with claudeQueuedMessages.
-        # 2.2.18 (loose, Remove): either wording of the Queued row, a "❯ " row right above a queued message (blank
-        # rows aside) refuses, and exactly one queued message. Kept in step with claudeEditableQueue.
-        marker = r'^⎿\s+Queued · .+ to send now$' if loose else r'^⎿\s+Queued · ctrl\+enter to send now$'
+        # 2.2.18 (loose, Remove): any wording of the Queued row, a running task with its Ctrl+B hint refuses, no stacked
+        # messages (a "❯ " row right above a queued message refuses), and exactly one queued message. Kept in step with claudeEditableQueue.
+        if loose and any(r.startswith(' ') and re.match(r'^\(?\s*ctrl\s*\+\s*b to run in background\s*\)?$', r.strip(), re.I) for r in above):
+            return False
+        # 2.2.18: the row names the send-now key (Ctrl+Enter before Claude Code 2.1.346, then "ctrl+x ctrl+s"); one
+        # key the app knows, on every queued row. Earlier queued messages stack above under one row (2.1.346), each a
+        # muted "❯ " row; without styles a stack can't be told from the sent prompt. Kept in step with claudeQueuedOrNull.
+        MARK = re.compile(r'^⎿\s+Queued · (\S.*?) to send now$')
+        styled = '\x1b' in out
+        def muted(r):
+            at = r.find('❯')
+            if at < 0:
+                return False
+            k = at + 1
+            while k < len(r) and r[k] in ' \u00a0':
+                k += 1
+            return k < len(r) and r[k] != '\x1b'
         names = []
+        hints = set()
         for i, r in enumerate(above):
-            if re.match(marker, r.strip()):
+            m = MARK.match(r.strip())
+            if m:
+                hints.add(m.group(1))
+                # 2.2.18: no row limit, and one blank row at a time inside the message.
                 j = i - 1
-                while j >= 0 and j > i - 13 and above[j].startswith('  ') and above[j].strip() and not above[j].lstrip().startswith('❯'):
+                while j >= 0 and not above[j].lstrip().startswith('❯'):
+                    if not above[j].strip():
+                        if j == 0 or not above[j - 1].strip():
+                            break
+                        j -= 1
+                        continue
+                    if not above[j].startswith('  '):
+                        break
                     j -= 1
-                if j < 0 or j <= i - 13 or not above[j].startswith('❯ '):
+                if j < 0 or not above[j].startswith('❯ '):
                     return False
                 if loose:
                     k = next((k for k in range(j - 1, -1, -1) if above[k].strip()), None)
                     if k is not None and above[k].lstrip().startswith('❯'):
                         return False
-                names.append('\n'.join(above[j:i]))
-        if not names or (loose and len(names) != 1):
+                    names.append('\n'.join(above[j:i]))
+                    continue
+                group = ['\n'.join(above[j:i])]
+                while True:
+                    k = j - 1
+                    if k >= 0 and not above[k].strip():
+                        k -= 1
+                    while (k >= 0 and above[k].startswith('  ') and above[k].strip() and not above[k].lstrip().startswith('❯')
+                           and not MARK.match(above[k].strip())):
+                        k -= 1
+                    if k < 0 or not above[k].startswith('❯ '):
+                        break
+                    if not styled:
+                        return False
+                    if not muted(raw_rows[k]):
+                        break
+                    group.insert(0, '\n'.join(above[k:j]).rstrip('\n'))
+                    j = k
+                names.extend(group)
+        if loose:
+            if len(names) != 1:
+                return False
+        elif not names or len(hints) != 1 or next(iter(hints)).lower() not in ('ctrl+enter', 'ctrl+x ctrl+s'):
             return False
+        if not loose:
+            names.append('Queued · ' + next(iter(hints)))
         if want is not None and hashlib.sha256('\n\n'.join(names).encode('utf-8')).hexdigest() != want:
             return False
         if want_box is not None and hashlib.sha256(region.encode('utf-8')).hexdigest() != want_box:
@@ -391,6 +438,21 @@ internal fun backgroundSupport(agent: String?, agentName: String, manual: Boolea
     "muse" -> if (manual) null else "Use the Background button for $agentName. Send immediately stays queued."
     else -> "$agentName has no key that moves a running task to the background, so this waits until it is idle."
 }
+
+/**
+ * 2.2.18: whether a greyed (agent-queued) message offers Send immediately at all. Agents with no key that sends a
+ * queued message sooner (Codex, whose working-turn messages are already delivered by its steering Enter, and the
+ * rest of [backgroundSupport]'s last group) do not show the item; OpenCode and Muse keep it with their reason.
+ */
+/**
+ * 2.2.18: what Send immediately does, under the item. Claude: its own Ctrl+Enter sends the queue into the running
+ * turn (after a confirmation); the others: the background key, pressed until the message goes.
+ */
+internal fun sendImmediatelyNote(agent: String?): String =
+    if (ruleAgent(agent) == "claude") "Sends queued messages into Claude's running turn (its send-now key, after you confirm)"
+    else "Moves running commands to the background until it goes"
+
+internal fun sendImmediatelyOffered(agent: String?): Boolean = ruleAgent(agent) in setOf("claude", "grok", "agy", "opencode", "muse")
 
 /** True when [screen] shows [agent] running a command in the foreground that Ctrl+B can move (agy: its confirmation). */
 internal fun foregroundHint(agent: String?, screen: String): Boolean = when (backgroundStep(agent, screen)) {
