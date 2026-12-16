@@ -315,15 +315,24 @@ class TerminalArrowKeys2218Test {
     @Test fun acceptedArrowClearsAnEarlierRefusal() {
         val (idle, v) = askHarness()
         readClaudeCard(v)
-        val verified = rule.runOnIdle { v.paneTextTarget }
         rule.runOnIdle { v.clearTerminalFrame(); v.paneTextTarget = null }
         rule.onNodeWithText("↓").performClick()
         assertTrue("the first arrow is refused", settledKeyWrites(idle).isEmpty())
         rule.runOnIdle { assertNotNull("the refusal shows first", v.sendNoticeFor("p1")) }
-        // The card's verified read is back (the same read, so the same occupant and text).
-        rule.runOnIdle { v.clearTerminalFrame(); v.paneTextTarget = verified }
+        // The terminal is read again, so a painted frame is back and the next arrow goes through it.
+        val read = v.viewModelScope.launch { v.readTerminalPane("p1") }
+        val readBy = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < readBy && !read.isCompleted) {
+            rule.mainClock.advanceTimeBy(50); Thread.sleep(10)
+        }
+        rule.runOnIdle { assertNotNull("a painted frame is back", v.terminalFrame("p1")) }
         rule.onNodeWithText("↓").performClick()
-        val sent = settledKeyWrites(idle)
+        val deadline = System.currentTimeMillis() + 10_000
+        fun keyWrites() = idle.writes.filter { it.contains("'pane' 'send-keys'") }
+        while (System.currentTimeMillis() < deadline && keyWrites().isEmpty()) {
+            rule.mainClock.advanceTimeBy(50); Thread.sleep(10)
+        }
+        val sent = runCatching { rule.runOnIdle { keyWrites().toList() } }.getOrElse { emptyList() }
         assertTrue("the second arrow is accepted: ${idle.writes}", sent.isNotEmpty())
         rule.runOnIdle { assertNull("an accepted arrow clears the refusal", v.sendNoticeFor("p1")) }
         rule.onNodeWithText("Couldn't send the key", substring = true).assertDoesNotExist()
