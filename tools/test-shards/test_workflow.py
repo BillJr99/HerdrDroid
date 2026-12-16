@@ -76,9 +76,9 @@ class WorkflowTest(unittest.TestCase):
         uploads = [
             s for s in steps
             if str(s.get("uses", "")).startswith("actions/upload-artifact")
-            and "test-results-shard" in str(s.get("with", {}).get("name", ""))
+            and "shard-${{ matrix.shard }}" in str(s.get("with", {}).get("name", ""))
         ]
-        self.assertTrue(uploads, "the shard result upload step must exist")
+        self.assertEqual(len(uploads), 2, "the shard results and reports uploads must both exist")
         for s in uploads:
             self.assertIs(
                 s["with"].get("overwrite"),
