@@ -4019,6 +4019,19 @@ class SuccessiveCardAnswerTest {
         expectSummaryRefusal(intent)
     }
 
+    /**
+     * hd2218-lows-4 L2: one pane holds one live notification token. A new needs-you alert for the
+     * pane supersedes the waiting summary's binding, so the summary's older token is refused and
+     * sends nothing, even though the question itself is unchanged.
+     */
+    @Test fun aNewAlertForThePaneRetiresTheSummaryToken() = fixture("codex", command("hello")) {
+        val intent = postSummaryApproval()
+        val pane = checkNotNull(vm.pane("p1"))
+        val h = AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }.get(vm) as Herdr
+        assertNotNull(vm.registerAlertOrigin(vm.current!!.id, pane, h, h.connectionIdentity))
+        expectSummaryRefusal(intent)
+    }
+
     private fun fixture(agent: String, frame: String, test: Fixture.() -> Unit) {
         val f = Fixture(agent, frame)
         try {

@@ -210,4 +210,24 @@ class NotifyGroupPosting2217Test {
         assertTrue(mgr().activeNotifications.none { it.id == ("srv|$pane").hashCode() })
         assertEquals(0, AlertGrouping.pending("srv|$pane"))
     }
+
+    /**
+     * hd2218-lows-4 L1: the duplicate check recognises the actionable card by a typed marker in its
+     * extras, never by its title text. The grouped card, the locked card and an unrelated card whose
+     * title happens to read "needs you" are not actionable.
+     */
+    @Test fun theActionableCardIsRecognisedByItsMarkerNotItsTitle() {
+        fun posted(pane: String) = mgr().activeNotifications.single { it.id == ("srv|$pane").hashCode() }.notification
+        Notify.needsYou(app, "srv", "Fixture", "p-kind", "pi", "First?", choices)
+        assertTrue(Notify.isActionableCard(posted("p-kind")))
+        Notify.needsYou(app, "srv", "Fixture", "p-kind", "pi", "Second?", choices)
+        Notify.needsYou(app, "srv", "Fixture", "p-kind", "pi", "Third?", choices)
+        assertEquals("pi: 3 prompts waiting · Fixture", title("p-kind"))
+        assertFalse(Notify.isActionableCard(posted("p-kind")))
+        val lookalike = androidx.core.app.NotificationCompat.Builder(app, Notify.ATTENTION)
+            .setSmallIcon(com.billmongan.herdrdroid.R.drawable.ic_notify)
+            .setContentTitle("pi needs you · Fixture")
+            .build()
+        assertFalse(Notify.isActionableCard(lookalike))
+    }
 }

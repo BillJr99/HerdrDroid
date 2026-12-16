@@ -52,7 +52,9 @@ class ClaudeTwoQuestions214Test {
             shown.map { shownChoiceLabel(q1.answerRows(), it) })
         val plan = alertPlan(q1)
         assertTrue(plan.buttons.none { it.choice?.label == "Chat about this" })
-        assertEquals(listOf("Recommended: Exact path", "Wildcard as written", "Esc"), plan.buttons.map { it.title })
+        // hd2218 L5: Claude's AskUserQuestion is model-authored, so its marker earns no
+        // "Recommended:" promotion; the button reads the option's own label.
+        assertEquals(listOf("Exact path (Recommended)", "Wildcard as written", "Esc"), plan.buttons.map { it.title })
         assertTrue(plan.inApp.toString(), plan.inApp.containsAll(listOf("Don't add it", "Type your own answer")))
     }
 
