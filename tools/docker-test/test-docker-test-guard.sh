@@ -20,15 +20,13 @@ if [ -z "${GUARD_TEST_INNER:-}" ]; then
   echo ok
   exit 0
 fi
-# One fixed work folder, reused by every run, so repeated runs never pile up temp folders in /tmp.
-# Every case rewrites its own files; a lock keeps two runs on one host from sharing it.
-ROOT="${TMPDIR:-/tmp}/docker-test-guard-$(id -u)"
-mkdir -p "$ROOT"
+# A private fixture root made by mktemp -d (owned by this user, mode 700). The test works only inside it
+# and removes it at exit, so nothing is shared with other users or left for the next run.
+ROOT="$(mktemp -d)"
+chmod 700 "$ROOT"
 [ "$(stat -c %a "$ROOT")" = 700 ] && [ -O "$ROOT" ] || { echo "FAIL [root]: fixture root is not a private folder owned by this user: $ROOT" >&2; exit 1; }
-if command -v flock > /dev/null 2>&1; then exec 9> "$ROOT.lock"; flock 9; fi
-# The unreadable-marker case sets mode 000; put it back at exit and before the next run.
-trap 'chmod -R u+rwX "$ROOT" 2>/dev/null || true' EXIT
-chmod -R u+rwX "$ROOT"
+# The unreadable-marker case sets mode 000; put it back so the folder can be removed.
+trap 'chmod -R u+rwX "$ROOT" 2>/dev/null || true; rm -rf "$ROOT"' EXIT
 
 # A fake docker that records any call, so the test can prove the guard ran before docker.
 CALLED="$ROOT/docker-called"
