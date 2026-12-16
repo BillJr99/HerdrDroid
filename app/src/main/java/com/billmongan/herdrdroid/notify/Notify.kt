@@ -80,11 +80,17 @@ internal fun alertIdentity(p: com.billmongan.herdrdroid.herdr.Prompt): String {
         .joinToString("") { "%02x".format(it) }
 }
 
+private const val COMMAND_NOTICE = "A pane proposes a command"
+
+private fun proposesCommand(text: String) =
+    com.billmongan.herdrdroid.herdr.BangCommands.find(text).isNotEmpty()
+
 /**
  * What a "needs you" alert says (2.1.2): the question, and for an approval the command it asks
  * about (Grok's RC review HIGH: "Permission required" alone doesn't say what is being allowed).
  */
 internal fun alertText(p: com.billmongan.herdrdroid.herdr.Prompt): String {
+    if (proposesCommand(p.question)) return COMMAND_NOTICE
     val command = p.parts?.command ?: p.parts?.details?.firstOrNull { it.trimStart().startsWith("$ ") }
     if (command.isNullOrBlank()) return p.question
     // hd2218-lows-4 round 4: masked before it is cut, as in alertBody, so a token across the cut never shows.
@@ -108,6 +114,7 @@ internal fun alertText(p: com.billmongan.herdrdroid.herdr.Prompt): String {
  * so no focus marker, gutter, "●" or "→" row mark or key hint shows, and the command is kept exactly.
  */
 internal fun alertBody(p: com.billmongan.herdrdroid.herdr.Prompt): String {
+    if (proposesCommand(p.question)) return COMMAND_NOTICE
     val parts = p.parts
     // hd2218-lows-4 round 4 M2: the alert can show on the lock screen, so its command is masked like the waiting
     // summary's, and before the preview cut, so a token across the cut never shows. The in-app card keeps it whole.
@@ -188,7 +195,7 @@ internal fun alertOptionsSig(choices: List<Choice>): String =
  * named in the alert's text for the question card that tapping the alert opens.
  */
 internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: String = "", terminalReview: Boolean = prompt.terminalReview, reply: Boolean = true): AlertPlan {
-    if (terminalReview || prompt.terminalReview || prompt.historyReviewOnly || prompt.clipped ||
+    if (proposesCommand(prompt.question) || terminalReview || prompt.terminalReview || prompt.historyReviewOnly || prompt.clipped ||
         prompt.guardedShortcutApproval || prompt.openCodeForm || prompt.codexQueued) return AlertPlan(emptyList(), emptyList())
     // hd2218 L5: the notification's Recommended button is earned only by an app-owned card; a parsed
     // agent prompt's "(Recommended)" marker is model-authored text. The shared picker (take-all,
@@ -488,8 +495,9 @@ object Notify {
         val plan = alertPlan(card, agent, terminalReview, reply)
         // The options with no button of their own (2.1.2): named here, chosen on the question card the alert opens.
         // 2.2.2: the text as the card reads it (no markers, gutters or hints; wrapped lines joined).
-        // hd2218-lows-4 round 4 M2: a question that is itself a command line is masked too (alertBody masks the structured one).
-        val asked = redactCommandText((if (card === prompt) alertBody(card) else com.billmongan.herdrdroid.ui.QuestionText.alert(question)).ifEmpty { question })
+        // hd2218-lows-4 round 4 M2: a question that is itself a command line is masked too (alertBody masks the structured one);
+        // hd2218-run-command-menu: a proposed command shows COMMAND_NOTICE instead of the raw command.
+        val asked = if (proposesCommand(question)) COMMAND_NOTICE else redactCommandText((if (card === prompt) alertBody(card) else com.billmongan.herdrdroid.ui.QuestionText.alert(question)).ifEmpty { question })
         val text = if (plan.inApp.isEmpty()) asked
             else "$asked\n\nMore in HerdrDroid (tap to open the question): " + plan.inApp.joinToString(" · ") { it.take(40) }
         val b = NotificationCompat.Builder(ctx, ATTENTION)
@@ -639,10 +647,12 @@ object Notify {
         val n = NotificationCompat.Builder(ctx, ATTENTION)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("$agent finished · $serverLabel")
-            .setContentText(if (com.billmongan.herdrdroid.store.Vaults.locked()) LOCKED_TEXT else preview.ifBlank { "Ready for your next message." })
+            .setContentText(if (com.billmongan.herdrdroid.store.Vaults.locked()) LOCKED_TEXT else if (proposesCommand(preview)) COMMAND_NOTICE else preview.ifBlank { "Ready for your next message." })
             .setContentIntent(openIntent(ctx, serverId, paneId))
             .setAutoCancel(true)
-            .addAction(replyAction(ctx, serverId, paneId, agent, listOf("Continue", "Yes", "No", "Thanks, that's all")))
+            .apply {
+                if (!proposesCommand(preview)) addAction(replyAction(ctx, serverId, paneId, agent, listOf("Continue", "Yes", "No", "Thanks, that's all")))
+            }
             .build()
         runCatching { post(ctx, id(serverId, paneId), n) }
     }
@@ -794,7 +804,10 @@ object Notify {
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        // Numbered entries, and a proposed command contributes only the generic notice: its text
+        // (which may carry a token) never goes on the lock screen.
         val privateText = if (locked) LOCKED_TEXT else entries.mapIndexed { index, e ->
+            if (proposesCommand(e.prompt?.question.orEmpty())) return@mapIndexed COMMAND_NOTICE
             val pane = e.source.pane
             // Release audit M1 (2.2.17): masked before it is cut, like every other command view.
             val cmd = redactCommandText(e.prompt?.parts?.command?.trim() ?: e.prompt?.question ?: "").take(80)

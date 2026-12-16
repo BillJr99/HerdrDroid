@@ -92,6 +92,25 @@ class BangCard2215UiTest {
         rule.onAllNodesWithTag("bang-command")[1].assertTextEquals("! git status\n! git log -3")
     }
 
+    @Test fun proposedScriptShowsEveryLineAndTheTargetWithoutRunning() {
+        val script = "pwd && date; ls | cat\nprintf $(pwd) `date`"
+        val proposal = card("Run:\n```sh\n$script\n```", "pi")
+        var runs = 0
+        rule.setContent { BangCommandCard(proposal, null, false, { runs++ }, {}, {}) }
+        rule.onNodeWithTag("bang-command").assertTextEquals(script)
+        rule.onNodeWithText("Proposed by p1", substring = true).assertExists()
+        rule.onNodeWithText("New terminal", substring = true).assertExists()
+        rule.onNodeWithTag("bang-run").assertExists()
+        assertEquals(0, runs)
+    }
+
+    @Test fun displayMasksAndMarksTokenLikeText() {
+        val c = card("Please run `! echo token=" + "sampleValue`")
+        rule.setContent { BangCommandCard(c, null, false, {}, {}, {}) }
+        rule.onNodeWithTag("bang-command").assertTextEquals("! echo token=[redacted]")
+        rule.onNodeWithText("Redacted", substring = true).assertExists()
+    }
+
     @Test fun theQuestionsViewListsCommandsToRun() {
         val c = card("`! make test`")
         rule.setContent {

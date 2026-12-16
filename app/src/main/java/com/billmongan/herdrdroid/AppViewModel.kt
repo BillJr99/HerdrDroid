@@ -2776,13 +2776,21 @@ class AppViewModel internal constructor(
         to: CardTarget?,
         onResult: (LoginResult) -> Unit,
         expectedDraft: String = "",
+        commandOrigin: CardTarget? = null,
         submit: suspend (CardTarget, () -> Boolean) -> Boolean,
     ) {
         val target = to ?: return onResult(LoginResult.NOT_SENT)
         val paneId = target.pane.id
         val key = target.server to paneId
-        fun allowed() = foreground && target.isCurrent(target.client) && terminalLaneClear(target.server, paneId, expectedDraft) &&
-            !writeGate.isClosing(key)
+        // A command sheet may target a different pane. Pin both the opening visit and the chosen session.
+        fun allowed(): Boolean {
+            if (!foreground || writeGate.isClosing(key) || !terminalLaneClear(target.server, paneId, expectedDraft)) return false
+            if (commandOrigin == null) return target.isCurrent(target.client)
+            val live = pane(paneId) ?: return false
+            return commandOrigin.isCurrent(target.client) && commandOrigin.server == target.server &&
+                commandOrigin.connection === target.connection && sameOccupant(target.pane, live) &&
+                target.pane.status == live.status && !live.stale && !live.isProbe
+        }
         if (!allowed()) return onResult(LoginResult.NOT_SENT)
         val release = paneDispatch.tryAcquire(key) ?: return onResult(LoginResult.BUSY)
         viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
@@ -10688,7 +10696,7 @@ class AppViewModel internal constructor(
         }
     }
 
-    private suspend fun tmpScriptBytes(): ByteArray = withContext(kotlinx.coroutines.Dispatchers.IO) {
+    internal suspend fun tmpScriptBytes(): ByteArray = withContext(kotlinx.coroutines.Dispatchers.IO) {
         getApplication<Application>().assets.open("tmp_pane.py").use { it.readBytes() }
     }
 
