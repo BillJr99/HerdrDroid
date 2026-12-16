@@ -7678,26 +7678,33 @@ class AppViewModel internal constructor(
      * first fresh read doesn't fit the card (a read taken mid-redraw, or with no dialog at all), so a tap is not
      * lost to one unlucky read. The second read gets every check the first did; keys still go only when a read
      * fits the question the card shows. [onGone] is told only when the last read found no dialog; no second
-     * read is taken once the target is no longer current or another occupant is in the pane.
+     * read is taken when a guard prevents verification ([onUnavailable]) or the target is no longer current.
      */
     private suspend fun CardTarget.freshAnswerRetried(h: Herdr, shown: Prompt,
         onGone: () -> Unit = {},
         onViewport: (String) -> Unit = {},
         fits: (Prompt, Prompt) -> Boolean = ::cardAnswerStillFits,
         onOccupant: () -> Unit = {},
+        onUnavailable: () -> Unit = {},
     ): Pair<Prompt, CardGuard?>? {
         var gone = false
         var otherOccupant = false
-        freshAnswerGuarded(h, shown, onGone = { gone = true }, onViewport = onViewport, fits = fits,
-            onOccupant = { otherOccupant = true })?.let { return it }
-        if (otherOccupant) { onOccupant(); return null }
-        if (!isCurrent(h)) { if (gone) onGone(); return null }
-        com.billmongan.herdrdroid.diag.DiagLog.log("answer", "${pane.id}: the fresh read didn't fit the card; reading once more")
-        gone = false
-        return freshAnswerGuarded(h, shown, onGone = { gone = true }, onViewport = onViewport, fits = fits,
-            onOccupant = { otherOccupant = true }).also {
-            if (it == null && otherOccupant) onOccupant() else if (it == null && gone) onGone()
+        var mismatch = false
+        suspend fun read() = freshAnswerGuarded(h, shown, onGone = { gone = true }, onViewport = onViewport,
+            fits = { old, live -> fits(old, live).also { mismatch = !it } }, onOccupant = { otherOccupant = true })
+        read()?.let { return it }
+        if ((gone || mismatch) && isCurrent(h)) {
+            com.billmongan.herdrdroid.diag.DiagLog.log("answer", "${pane.id}: the fresh read didn't fit the card; reading once more")
+            gone = false
+            mismatch = false
+            read()?.let { return it }
         }
+        when {
+            otherOccupant -> onOccupant()
+            gone -> onGone()
+            !mismatch -> onUnavailable()
+        }
+        return null
     }
 
     private val grokCardExpansion = GrokCardExpansion(
@@ -8206,10 +8213,11 @@ class AppViewModel internal constructor(
         answerOnce(id, feedback, serverId = target.server) { h ->
             var gone = false
             var otherOccupant = false
+            var unavailable = false
             val checked = target.freshAnswerRetried(h, shown, onGone = { gone = true },
                 fits = { old, candidate -> (fits?.invoke(old, candidate) ?: cardAnswerStillFits(old, candidate)) ||
                     retainedDraft != null && claudeChatAnswerFits(old, candidate) },
-                onOccupant = { otherOccupant = true })
+                onOccupant = { otherOccupant = true }, onUnavailable = { unavailable = true })
             val fresh = checked?.first
             onGuard(checked?.second)
             if (fresh == null && gone && shown.ompApproval && retainedDraft?.text?.trim() != label) {
@@ -8227,6 +8235,9 @@ class AppViewModel internal constructor(
                     else { flash(QUESTION_GONE_NOTE); feedback?.invoke(QUESTION_GONE_NOTE) }
                     readAfter(target.server, id)
                     if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$id")
+                } else if (unavailable) {
+                    flash(QUESTION_UNVERIFIED_NOTE); feedback?.invoke(QUESTION_UNVERIFIED_NOTE)
+                    if (target.isCurrent(h)) readAfter(target.server, id)
                 } else {
                     if (retainedDraft == null || shown.codexQueued || shown.codexQuestion) currentCardNote(feedback)
                     cardUpdated(target.server, id)
@@ -8648,11 +8659,12 @@ class AppViewModel internal constructor(
             // Match the displayed card, but calculate its keys from the current highlight.
             var gone = false
             var otherOccupant = false
+            var unavailable = false
             var priorViewport = ""
             // 2.2.18: a first read that doesn't fit is read once more before the tap is refused.
             val checked = target?.freshAnswerRetried(h, prompt, onGone = { gone = true }, onViewport = { priorViewport = it },
                 fits = { shown, candidate -> if (nativeChat) claudeChatAnswerFits(shown, candidate) else cardAnswerStillFits(shown, candidate) },
-                onOccupant = { otherOccupant = true })
+                onOccupant = { otherOccupant = true }, onUnavailable = { unavailable = true })
             val fresh = checked?.first
             val guard = checked?.second
             val liveChoice = if (nativeChat && choice in prompt.answerRows())
@@ -8671,18 +8683,21 @@ class AppViewModel internal constructor(
                 // 2.2.8: the dialog on screen isn't the one the card shows: the card shows it now instead.
                 // 2.2.13: with the tapped answer carried over, one tap on it sends it to this question.
                 // 2.2.18 (Bill: "I can't always respond to question cards"): never silent. A pane with another
-                // occupant, a question no longer on screen, and a changed question with no carried answer each
-                // say why nothing was sent; a carried answer says so on the card itself.
+                // occupant, an unavailable or missing question, and a changed question each give the reason.
+                // A carried answer explains the change on the card. Voice still needs a spoken result.
                 if (otherOccupant) {
                     report(OCCUPANT_REFUSAL)
                     readAfter(target.server, paneId)
                 } else if (gone) {
                     report(QUESTION_GONE_NOTE)
                     readAfter(target.server, paneId)
+                } else if (unavailable) {
+                    report(QUESTION_UNVERIFIED_NOTE)
+                    if (target.isCurrent(h)) readAfter(target.server, paneId)
                 } else {
                     cardUpdated(target.server, paneId, replacement)
                     if (carriedAnswer?.target?.let { it.server == target.server && it.pane.id == paneId } != true) report(CURRENT_CARD_NOTE)
-                    else if (!nativeChat) feedback?.invoke(CURRENT_CARD_NOTE)
+                    else if (voiceAllowed != null) feedback?.invoke(CURRENT_CARD_NOTE)
                     if (target.isCurrent(h)) readAfter(target.server, paneId)
                 }
                 return@answerOnce

@@ -96,6 +96,7 @@ internal const val CARD_UPDATED_NOTE = "Updated to the question on screen now. N
 internal const val OMP_ANSWERED_NOTE = "Not sent. This question is already answered."
 /** The last read at a tap found no question on the screen. */
 internal const val QUESTION_GONE_NOTE = "Not sent. The question is no longer on the screen; it may have been answered in the terminal."
+internal const val QUESTION_UNVERIFIED_NOTE = "Not sent. The question could not be verified. Wait for the card to refresh and try again."
 /** 2.2.18: a tap that reached the answer path while the app was locked. */
 internal const val LOCKED_ANSWER_NOTE = "Not sent. HerdrDroid is locked; unlock it and answer again."
 /** 2.2.15: refusals and notes of the Copilot "Other" and Grok write-in answers. */
