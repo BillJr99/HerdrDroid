@@ -11498,7 +11498,7 @@ class AppViewModel internal constructor(
                     if (box != null) break
                 }
                 val pulled = box
-                if (!same()) return@launch flash("Up went and the message is in $name's input box; it wasn't cleared because the view changed. Clear it there.")
+                if (!same()) return@launch flash("Up went to $name, but the view changed before the input box was checked. Nothing else was typed; check the original pane.")
                 if (pulled == null || !com.billmongan.herdrdroid.herdr.claudeQueuedIs(pulled, ask.text))
                     return@launch flash("Up went, but $name's input box doesn't show only this message. Nothing else was typed; check the pane.")
                 val target = cardTarget(paneId)?.takeIf {
