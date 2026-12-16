@@ -390,6 +390,14 @@ internal fun backgroundSupport(agent: String?, agentName: String, manual: Boolea
  * queued message sooner (Codex, whose working-turn messages are already delivered by its steering Enter, and the
  * rest of [backgroundSupport]'s last group) do not show the item; OpenCode and Muse keep it with their reason.
  */
+/**
+ * 2.2.18: what Send immediately does, under the item. Claude: its own Ctrl+Enter sends the queue into the running
+ * turn (after a confirmation); the others: the background key, pressed until the message goes.
+ */
+internal fun sendImmediatelyNote(agent: String?): String =
+    if (ruleAgent(agent) == "claude") "Sends queued messages into Claude's running turn (Ctrl+Enter, after you confirm)"
+    else "Moves running commands to the background until it goes"
+
 internal fun sendImmediatelyOffered(agent: String?): Boolean = ruleAgent(agent) in setOf("claude", "grok", "agy", "opencode", "muse")
 
 /** True when [screen] shows [agent] running a command in the foreground that Ctrl+B can move (agy: its confirmation). */

@@ -1163,6 +1163,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     // 2.2.18: hidden for agents with no key that sends a queued message sooner.
                     onSendPendingNow = if (com.billmongan.herdrdroid.herdr.sendImmediatelyOffered(pane?.agent)) ({ t, at -> vm.sendPendingImmediately(t, at) }) else null,
                     sendPendingNowOff = vm.sendImmediatelyBlock(paneId),
+                    sendPendingNowNote = com.billmongan.herdrdroid.herdr.sendImmediatelyNote(pane?.agent),
                 ),
                 header = {},
                 footer = promptCard,

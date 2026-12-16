@@ -76,4 +76,11 @@ class SendNowGreyed2218Test {
         for (a in listOf("claude", "grok", "agy", "opencode", "muse")) assertTrue(a, sendImmediatelyOffered(a))
         for (a in listOf("codex", "pi", "omp", "kiro", "vibe", "copilot", null)) assertFalse(a.toString(), sendImmediatelyOffered(a))
     }
+
+    // Coordinator follow-up: the item's subtitle says what Claude's path really does.
+    @Test fun claudesSubtitleSaysItSendsIntoTheTurn() {
+        assertEquals("Sends queued messages into Claude's running turn (Ctrl+Enter, after you confirm)", sendImmediatelyNote("claude"))
+        assertFalse(sendImmediatelyNote("claude").contains("background"))
+        assertEquals("Moves running commands to the background until it goes", sendImmediatelyNote("grok"))
+    }
 }
