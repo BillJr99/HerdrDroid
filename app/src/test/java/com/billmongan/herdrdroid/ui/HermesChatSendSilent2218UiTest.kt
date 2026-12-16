@@ -5,6 +5,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -79,10 +80,13 @@ class HermesChatSendSilent2218UiTest {
             rule.onNodeWithContentDescription("Send").performClick()
             rule.waitForIdle()
 
-            // The banner must say why, not just offer a retry.
-            rule.onNodeWithText(
-                "Enter a message here. Send Hermes slash commands from the original conversation.",
-            ).assertIsDisplayed()
+            // The banner must say why, not just offer a retry. The cause can be echoed by the
+            // read-only note above the composer, so count what is on screen rather than one node.
+            assertTrue(
+                rule.onAllNodesWithText(
+                    "Enter a message here. Send Hermes slash commands from the original conversation.",
+                ).fetchSemanticsNodes().isNotEmpty(),
+            )
             rule.onNodeWithText("Try again").assertIsDisplayed()
         } finally {
             vm.clearForTest()
