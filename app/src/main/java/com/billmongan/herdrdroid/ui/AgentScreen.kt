@@ -346,7 +346,14 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     /** Sends one key with whatever modifiers are on, then lets go of the one-shot ones. */
     fun press(key: String) {
         val chorded = chord(ctrl, alt, shift, key)
+        // An accepted key clears an earlier arrow refusal (only that one, never a held send's notice).
+        fun clearArrowRefusal() {
+            val notice = vm.sendNoticeFor(paneId)
+            if (notice == com.billmongan.herdrdroid.ARROW_UNVERIFIED_CARD_REFUSAL ||
+                notice == com.billmongan.herdrdroid.ARROW_FAILED_READ_REFUSAL) vm.dismissSendNotice(paneId)
+        }
         if (terminalFrame != null) {
+            clearArrowRefusal()
             vm.sendTerminalKeys(paneId, terminalFrame, chorded)
         } else {
             // 2.2.18: a tall-Ask scan clears the painted frame while a dialog shows, so the key bar
@@ -366,8 +373,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // Order matters: "no card" is tested first, so it also covers the case with no target, and
             // only a card with a verified read reaches the card path. Anything else is refused.
             when {
-                card == null -> vm.sendTerminalKeys(paneId, null, chorded)
-                target != null && cardIsFromRead -> vm.sendCardReviewKey(paneId, card, chorded, target.pane)
+                card == null -> { clearArrowRefusal(); vm.sendTerminalKeys(paneId, null, chorded) }
+                target != null && cardIsFromRead -> { clearArrowRefusal(); vm.sendCardReviewKey(paneId, card, chorded, target.pane) }
                 // Shown on this screen as a send notice (vm.error renders only on Servers and Settings).
                 else -> vm.current?.id?.let { sid ->
                     vm.noteSendProblem(
