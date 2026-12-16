@@ -10565,6 +10565,10 @@ class AppViewModel internal constructor(
      * Every agent on every server, sorted by attention; pinned ones first in
      * each group. The open server's agents are live; the others come from the watcher, or the last
      * startup check when the watcher has not reached that server yet.
+     *
+     * 2.2.18: [includeShells] also lists tabs with no agent (a plain shell, such as one made with
+     * `herdr tab create`), but never a "probe-" tab. Only the drawer asks for them; relay, voice,
+     * question and notice callers keep agents only.
      */
     /** Whether [panes] came from a complete snapshot on the current connection. */
     private var panesComplete = false
@@ -10574,13 +10578,14 @@ class AppViewModel internal constructor(
         else -> fleetStates[serverId]?.takeIf { it.error == null && it.complete }?.panes
     }
 
-    fun sessions(): List<Session> {
+    fun sessions(includeShells: Boolean = false): List<Session> {
+        fun listed(p: Pane) = p.agent != null || (includeShells && !p.isProbe)
         val saved = prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet()
         val pins = servers.fold(saved) { acc, s -> completeServerPanes(s.id)?.let { Pins.migrate(acc, s.id, it) } ?: acc }
         if (pins != saved) prefs.pinnedSessions = pins.joinToString("\n")
         val out = mutableListOf<Session>()
         val cur = current
-        if (cur != null) panes.filter { it.agent != null }.forEach { p ->
+        if (cur != null) panes.filter(::listed).forEach { p ->
             val shown = (if (link == Link.CONNECTED) p else p.copy(quotaReading = null)).copy(stale = "${cur.id}|${p.id}" in stalePanes)
             out += Session(cur, shown, shownStatus(p), Pins.isPinned(pins, cur.id, p), true)
         }
@@ -10591,7 +10596,7 @@ class AppViewModel internal constructor(
                 if (watched.server.paneQuotaCommand == s.paneQuotaCommand) panes
                 else panes.map { it.copy(quotaReading = null) }
             } ?: serverPanes[s.id].orEmpty().map { it.copy(quotaReading = null) }
-            list.filter { it.agent != null }.forEach { p -> out += Session(s, p, shownStatus(p, s.id), Pins.isPinned(pins, s.id, p), false) }
+            list.filter(::listed).forEach { p -> out += Session(s, p, shownStatus(p, s.id), Pins.isPinned(pins, s.id, p), false) }
         }
         val pending = out.map { it.server.id }.distinct().associateWith { pendingMessagePaneIds(it) }
         return out.map { session ->
