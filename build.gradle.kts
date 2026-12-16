@@ -1,9 +1,11 @@
-// Roborazzi comes in through the build script classpath rather than the plugins block. A plugins-block
-// lookup that fails on a transient repository error reports only "plugin was not found", which the CI
-// test step's scoped retry cannot recognise; a classpath failure prints the "Could not GET ... Received
-// status code" chain that it retries on.
+// Roborazzi comes in through the build script classpath rather than the plugins block, so a download
+// failure prints the "Could not GET ... Received status code" chain that the CI test step's scoped
+// retry recognises (a plugins-block lookup reports only "plugin was not found"). Maven Central answers
+// GitHub runners with HTTP 429 at times, and Roborazzi is not in the shared CI dependency cache, so its
+// artifacts come first from Google's mirror of Maven Central, then from Google and Maven Central.
 buildscript {
     repositories {
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         google()
         mavenCentral()
     }
