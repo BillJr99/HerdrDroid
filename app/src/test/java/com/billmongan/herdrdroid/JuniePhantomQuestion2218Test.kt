@@ -96,6 +96,7 @@ class JuniePhantomQuestion2218Test {
 
     @Test fun theWorkingTailStillReportsWorking() {
         // The phantom card was not only noise: it promoted a working pane to needs-you.
+        // Keeping the spinner row check pinned ensures answered-in-scrollback stays a real working screen.
         val rows = stripAnsi(answeredInScrollback).lines()
         assertEquals("Running", rows.first { it.contains("Running") }.trim().substringAfter("⠙ ").substringBefore(" cd"))
     }
