@@ -990,7 +990,8 @@ class Herdr internal constructor(
             (if (task != null && composerRegion != null) " " + sha256Hex(composerRegion.toByteArray(Charsets.UTF_8)) else "")
         val full = occupantCheckCommand(paneId, occupant) + " && " + check + " && " +
             "echo $OCCUPANT_PASSED_MARK && " +
-            cmd("pane", "send-keys", paneId, key)
+            // 2.2.18: a key of several presses ("ctrl+x ctrl+s") goes as its keys, in order, in one send-keys.
+            cmd("pane", "send-keys", paneId, *key.split(' ').filter { it.isNotEmpty() }.toTypedArray())
         val r = runWriteResult(full, connection, permit)
         if (r.exit == 0) return true
         val lines = r.out.lines().map { it.trim() }
