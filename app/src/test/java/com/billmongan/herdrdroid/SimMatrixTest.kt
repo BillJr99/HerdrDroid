@@ -634,16 +634,30 @@ class SimMatrixTest {
         return failures
     }
 
-    /** A reconnect banner row: the link state names the banner text, and queued sends stay queued. */
+    /** A reconnect banner row: the link state names the banner text when a reconnect error is present. */
     private fun reconnectCheck(row: Row): List<String> {
         val spec = row.expect.optJSONObject("reconnect") ?: return emptyList()
-        if (spec.length() == 0) return listOf("${row.label} reconnect: the row names no banner or queue")
-        val queued = spec.optInt("queued", 0)
-        val want = spec.optString("banner")
-        if (want.isEmpty()) return listOf("${row.label} reconnect: no banner text")
-        val banner = com.billmongan.herdrdroid.ui.connHealth(com.billmongan.herdrdroid.Link.RECONNECTING, queued).text
+        if (spec.length() == 0) return listOf("${row.label} reconnect: the row names no banner or error")
+        val error = spec.optString("error").ifEmpty { null }
+        val want = spec.optString("banner").ifEmpty { null }
+        val banner = com.billmongan.herdrdroid.ui.connHealth(com.billmongan.herdrdroid.Link.RECONNECTING, error).text
         return if (banner == want) emptyList()
         else listOf("${row.label} reconnect: banner \"$banner\", expected \"$want\"")
+    }
+
+    @Test fun reconnectCheckExercisesErrorAndQuietSpecs() {
+        fun row(reconnect: JSONObject) = Row("claude", "reconnect", "", JSONObject().put("reconnect", reconnect), "")
+        assertEquals(
+            emptyList<String>(),
+            reconnectCheck(row(JSONObject().put("error", "Connection refused").put("banner", "Reconnect failed: Connection refused"))),
+        )
+        assertEquals(
+            emptyList<String>(),
+            reconnectCheck(row(JSONObject().put("error", "").put("banner", ""))),
+        )
+        assertTrue(
+            reconnectCheck(row(JSONObject().put("error", "Connection refused").put("banner", "wrong"))).isNotEmpty(),
+        )
     }
 
     private companion object {

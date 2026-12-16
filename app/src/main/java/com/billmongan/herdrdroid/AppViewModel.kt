@@ -8048,7 +8048,6 @@ class AppViewModel internal constructor(
                 if (draft != null) draftMismatch(target.server, target.pane.id, draft, pane(target.pane.id))
                 else flash(QUEUED_OCCUPANT_CHANGED)
             } else if (enqueueOrSay(CHAT_DRAFT_STILL_WAITING) { enqueue(target.pane.id, text, behindQuestion = true, displayedPane = target.pane, displayedServer = target.server) }) {
-                flashNote(CHAT_DRAFT_QUEUED)
                 delivered()
             }
             readAfter(target.server, target.pane.id)
