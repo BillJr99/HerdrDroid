@@ -319,13 +319,11 @@ class TerminalArrowKeys2218Test {
         rule.onNodeWithText("↓").performClick()
         assertTrue("the first arrow is refused", settledKeyWrites(idle).isEmpty())
         rule.runOnIdle { assertNotNull("the refusal shows first", v.sendNoticeFor("p1")) }
-        // The terminal is read again, so a painted frame is back and the next arrow goes through it.
-        val read = v.viewModelScope.launch { v.readTerminalPane("p1") }
-        val readBy = System.currentTimeMillis() + 5_000
-        while (System.currentTimeMillis() < readBy && !read.isCompleted) {
-            rule.mainClock.advanceTimeBy(50); Thread.sleep(10)
-        }
-        rule.runOnIdle { assertNotNull("a painted frame is back", v.terminalFrame("p1")) }
+        // The dialog is answered elsewhere: the pane is back at its empty prompt and no card is open, so
+        // the next arrow takes the frame-less send, which a fresh read of the idle pane lets through.
+        idle.screen = "──\n❯ \n──"
+        rule.runOnIdle { state(v, "paneText", "") }
+        rule.runOnIdle { assertNull("no card is open", v.openCardText("p1")) }
         rule.onNodeWithText("↓").performClick()
         val deadline = System.currentTimeMillis() + 10_000
         fun keyWrites() = idle.writes.filter { it.contains("'pane' 'send-keys'") }
