@@ -289,6 +289,47 @@ class HermesLeftoverDraft2218Test {
 
     @Test fun prefixThatReplacesTheWholeTextIsNotCleared() = laterPrefixIsNotCleared({ leftoverWith(it) }, Status.WORKING, noted = true)
 
+    /**
+     * Codex's Low on cdd71c8879ac: the watch ends while Hermes is busy with the whole text in the box,
+     * and by the clear's own reread the box holds only the start of the message. The box is kept and
+     * the note is the prefix one, never "still in the input box ... Send draft sends it".
+     */
+    @Test fun prefixAtTheFinalRereadGetsThePrefixNote() = hermesFixture(emptyBox()) {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        val typed = "Please check the board"
+        var box = sentText
+        afterKeys = { keys ->
+            if ("backspace" in keys) {
+                box = box.dropLast(keys.split(' ').count { it == "backspace" })
+                if (box.isBlank()) emptyBox() else leftoverWith(box)
+            } else null
+        }
+        vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
+        drainWithTime { sent.isNotEmpty() }
+        frame = leftoverWith(sentText)
+        status(Status.WORKING)
+        val before = guardedVisibleReads
+        // After the watch's last look, its clear reads the pane again: by then Hermes is idle and the box
+        // holds only the start of the message.
+        onPaneGet = {
+            if (guardedVisibleReads >= before + LostEnter.MAX_LOOKS) {
+                box = typed
+                frame = leftoverWith(typed)
+                agentStatusRaw = "idle"
+            }
+        }
+        drainWithTime { !vm.lostEnterWatching("p1") }
+        onPaneGet = null
+        assertEquals("the box is kept", typed, box)
+        assertTrue("no clear keys", sent.none { "backspace" in it || "ctrl+u" in it })
+        assertEquals("no Enter", 0, sent.count { it == "enter" })
+        val notice = vm.sendNoticeFor("p1")
+        assertTrue("the prefix note: $notice", notice?.contains("in case you typed it") == true)
+        assertFalse("not the whole-message note: $notice", notice?.contains("Send draft sends it") == true)
+    }
+
     /** herdr says idle but the composer shows a running turn: the Hermes composer guard alone must refuse the clear. */
     @Test fun hermesIdleStatusWithBusyComposerIsNotCleared() = hermesFixture(emptyBox()) {
         acceptAgentPrompt = true
