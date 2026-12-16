@@ -178,6 +178,44 @@ class TerminalArrowKeys2218Test {
      * only in vm.error, which this screen does not draw.
      */
     @Test fun refusedTerminalInputShowsOnTheAgentScreen() {
+        val (idle, v) = scanHeldHarness()
+        rule.onNodeWithText("↓").performClick()
+        val sent = settledKeyWrites(idle)
+        assertTrue("an unverified key went out: $sent", sent.isEmpty())
+        rule.runOnIdle {
+            assertEquals("the refusal is the pane's send notice", com.billmongan.herdrdroid.TERMINAL_INPUT_REFUSAL, v.sendNoticeFor("p1"))
+        }
+        rule.onNodeWithText(com.billmongan.herdrdroid.TERMINAL_INPUT_REFUSAL).assertIsDisplayed()
+        // The scan ends: the next key is verified and reaches the pane, and the stale refusal goes.
+        rule.runOnIdle { scanning(v).clear() }
+        rule.onNodeWithText("↓").performClick()
+        val deadline = System.currentTimeMillis() + 10_000
+        fun keyWrites() = idle.writes.filter { it.contains("'pane' 'send-keys'") }
+        while (System.currentTimeMillis() < deadline && keyWrites().isEmpty()) {
+            rule.mainClock.advanceTimeBy(50); Thread.sleep(10)
+        }
+        val delivered = runCatching { rule.runOnIdle { keyWrites().toList() } }.getOrElse { emptyList() }
+        assertTrue("the key after the scan reaches the pane: ${idle.writes}", delivered.isNotEmpty())
+        rule.runOnIdle { assertNull("a delivered key clears the refusal", v.sendNoticeFor("p1")) }
+        rule.onNodeWithText(com.billmongan.herdrdroid.TERMINAL_INPUT_REFUSAL).assertDoesNotExist()
+    }
+
+    /**
+     * The pane keeps one send notice. A refused terminal key must not replace a message-send warning
+     * already there (the user may be checking that delivery in Terminal), or the warning is lost.
+     */
+    @Test fun refusedTerminalInputKeepsAnEarlierSendWarning() {
+        val warning = "Your message may not have been delivered: check the terminal."
+        val (idle, v) = scanHeldHarness()
+        rule.runOnIdle { v.noteSendProblem(server.id, "p1", warning) }
+        rule.onNodeWithText("↓").performClick()
+        assertTrue("an unverified key went out", settledKeyWrites(idle).isEmpty())
+        rule.runOnIdle { assertEquals("the send warning is kept", warning, v.sendNoticeFor("p1")) }
+        rule.onNodeWithText(warning).assertIsDisplayed()
+    }
+
+    /** An idle pane in Terminal view while a tall-Ask scan holds it: no frame is painted and a fresh read is refused. */
+    private fun scanHeldHarness(): Pair<Idle, AppViewModel> {
         val idle = Idle(app)
         val v = rule.runOnUiThread {
             AppViewModel(app).also { v ->
@@ -188,10 +226,8 @@ class TerminalArrowKeys2218Test {
                 state(v, "watching", true)
                 state(v, "panes", listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", terminalId = "t1")))
                 v.openPane("p1")
-                // A tall-Ask scan is running on this pane: no frame is painted and a fresh read is refused.
                 v.terminalScanWaitMs = 0L
-                @Suppress("UNCHECKED_CAST")
-                (field(v, "scanningTallAsk").get(v) as MutableSet<String>).add("${server.id}|p1")
+                scanning(v).add("${server.id}|p1")
             }
         }
         vm = v
@@ -199,14 +235,11 @@ class TerminalArrowKeys2218Test {
         rule.onNodeWithContentDescription("More").performClick()
         rule.onNodeWithText("Terminal view").performClick()
         rule.runOnIdle { state(v, "link", Link.CONNECTED); v.clearTerminalFrame() }
-        rule.onNodeWithText("↓").performClick()
-        val sent = settledKeyWrites(idle)
-        assertTrue("an unverified key went out: $sent", sent.isEmpty())
-        rule.runOnIdle {
-            assertEquals("the refusal is the pane's send notice", com.billmongan.herdrdroid.TERMINAL_INPUT_REFUSAL, v.sendNoticeFor("p1"))
-        }
-        rule.onNodeWithText(com.billmongan.herdrdroid.TERMINAL_INPUT_REFUSAL).assertIsDisplayed()
+        return idle to v
     }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun scanning(v: AppViewModel) = field(v, "scanningTallAsk").get(v) as MutableSet<String>
 
     private fun askHarness(): Pair<Idle, AppViewModel> {
         val idle = Idle(app)
