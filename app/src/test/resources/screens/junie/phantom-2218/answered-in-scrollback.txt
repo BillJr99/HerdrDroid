@@ -1,0 +1,27 @@
+     I’m checking whether you prefer red, green, or blue so I can use your choice.
+
+     Which color do you prefer?
+
+   → ○ Red (recommended)
+       A bold, warm choice.
+     ○ Green
+       A fresh, natural choice.
+     ○ Blue
+       A cool, calming choice.
+
+     >  Or type your own answer…
+     ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+     Chat about this
+
+     enter / space to select
+     esc to cancel
+
+   ⠙ Running cd /home/user/work/junie && ./gradlew :app:testDebugUnitTest  1m 12s
+
+
+   >   Type your prompt...
+
+
+   ~ junie (hd2218/junie)   ⚑ Brave off ctrl + b   ⌘ Junie Lite JetBrains AI   16% context used
+
+   1 notification ctrl + n
