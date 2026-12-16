@@ -59,7 +59,7 @@ import com.billmongan.herdrdroid.store.Server
 import java.time.Instant
 
 /**
- * The drawer: every agent on every server in one list, grouped by status and tagged with its
+ * The drawer: every agent (and, since 2.2.18, every plain shell tab) on every server in one list, grouped by status and tagged with its
  * server, then the servers as a quiet status list, then the app's other places. A row opens its
  * agent; a long press renames, pins, or closes it.
  */
@@ -100,7 +100,8 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             }
         }
     }
-    val all = vm.sessions()
+    // 2.2.18: plain shell tabs too, so a tab made with `herdr tab create` shows on the next poll.
+    val all = vm.sessions(includeShells = true)
     val shown = all.filter { s ->
         (onlyServer == null || s.server.id == onlyServer) &&
             (filter.isBlank() || listOf(s.pane.agentName, s.pane.tabLabel, s.pane.folder, s.server.label).any { it.contains(filter, ignoreCase = true) })
