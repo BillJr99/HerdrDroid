@@ -68,4 +68,17 @@ class FalseUsageLimit2218Test {
         assertEquals("usage limit reached", detectAgentError("■ You've hit your usage limit. Upgrade to Pro or try again at 3:00 PM."))
         assertTrue(detectAgentError("● Quota exceeded for model gemini; retry later")!!.contains("usage limit reached"))
     }
+
+    @Test fun aQuotedHttpErrorOpeningARowIsNotTheAgentsError() {
+        for (q in listOf(
+            "\"HTTP 429 Too Many Requests\" is what the log said.",
+            "'status 503' was the response.",
+            "`HTTP 502 Bad Gateway` was returned.",
+        )) assertNull(q, detectAgentError(opencode("     $q")))
+    }
+
+    @Test fun aProseRateLimitWithZeroPercentLeftIsNotOutOfUsage() {
+        assertNull(usageLimitScreen("  the rate limit: 0% left in the relay"))
+        assertNull(usageLimitScreen("  a limit 0% left mention"))
+    }
 }
