@@ -681,8 +681,7 @@ class SimMatrixTest {
         val REQUIRED_VERBS = listOf("send", "answer", "deny", "key", "send-now")
 
         /** Agent -> the slice that owns its rows, until that slice merges. */
-        val PENDING_SLICES = mapOf(
-        )
+        val PENDING_SLICES = emptyMap<String, String>()
 
         /** Actions an agent cannot do at all: Claude's Send now has no OpenCode or Codex equivalent. */
         val CANNOT_DO = mapOf(
