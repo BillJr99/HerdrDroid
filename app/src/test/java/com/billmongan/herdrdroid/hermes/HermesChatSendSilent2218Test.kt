@@ -42,7 +42,7 @@ class HermesChatSendSilent2218Test {
             // The connection moved on (reconnect, socket swap) after the target was captured.
             gateway.connectionIdentity = Any()
             assertFalse("stale target must not send", chat.send(stale, "hello"))
-            assertTrue("refusal needs a visible cause: ${chat.sendBlocked}", !chat.sendBlocked.isNullOrBlank())
+            assertEquals("This conversation moved on. Reopen it or use the terminal.", chat.sendBlocked)
             assertTrue("nothing may reach the wire", gateway.submits.isEmpty())
         } finally {
             scope.cancel()
@@ -56,7 +56,7 @@ class HermesChatSendSilent2218Test {
             val chat = newChat(gateway, scope)
             // phase CHAT with no session bound: the composer's Send looks enabled but has no target.
             assertFalse(chat.send("hello"))
-            assertTrue("refusal needs a visible cause: ${chat.sendBlocked}", !chat.sendBlocked.isNullOrBlank())
+            assertEquals("No conversation is attached to this chat. Reopen the conversation or use the terminal.", chat.sendBlocked)
             assertTrue(gateway.submits.isEmpty())
         } finally {
             scope.cancel()
@@ -74,7 +74,7 @@ class HermesChatSendSilent2218Test {
             assertTrue(chat.send(target, "first"))
             assertEquals(SubmissionState.SENDING, chat.currentSubmission?.state)
             assertFalse("second send must wait, not vanish", chat.send(target, "second"))
-            assertTrue("in-flight refusal needs a cause: ${chat.sendBlocked}", !chat.sendBlocked.isNullOrBlank())
+            assertEquals("Waiting for the last message to be confirmed.", chat.sendBlocked)
 
             gate.complete(Unit)
             withTimeout(2_000) {
@@ -97,6 +97,23 @@ class HermesChatSendSilent2218Test {
             bind(chat, gateway)
             assertTrue(chat.send("hello"))
             assertNull(chat.sendBlocked)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun aSteerWithNoSessionRefusesAndSaysWhy() = runBlocking {
+        val gateway = FakeGateway()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = boundChat(gateway, scope)
+            val target = checkNotNull(chat.replyTarget)
+            // Working, but the CLI session is gone (it ended, or leaveExternal ran).
+            field(chat, "running").set(chat, true)
+            field(chat, "sessionId").set(chat, null)
+            assertFalse("a steer with no session must not report a send", chat.send(target, "steer this"))
+            assertEquals("This chat lost its session. Reopen the conversation or use the terminal.", chat.sendBlocked)
+            assertTrue("nothing may be steered", gateway.submits.isEmpty())
         } finally {
             scope.cancel()
         }

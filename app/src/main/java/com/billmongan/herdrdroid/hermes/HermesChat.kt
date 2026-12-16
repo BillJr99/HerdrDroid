@@ -478,6 +478,7 @@ class HermesChat internal constructor(
     }
 
     fun reconnect() {
+        sendBlocked = null
         if (connectJob?.isActive == true) return
         // A tap (or a start) begins a fresh run of automatic tries if this one fails too.
         closed = false
@@ -1060,6 +1061,7 @@ class HermesChat internal constructor(
         val selected = ++selection
         val connection = gw.connectionIdentity ?: return
         problem = null
+        sendBlocked = null
         try {
             val r = gw.request("session.resume", JSONObject().put("session_id", id).put("cols", 72), timeoutMs = 60_000)
             if (selected != selection || gw.connectionIdentity !== connection) return
@@ -1083,6 +1085,7 @@ class HermesChat internal constructor(
     }
 
     fun newChat() {
+        sendBlocked = null
         pendingPicker = false
         leaveExternal()
         pendingCreate = false
@@ -1157,7 +1160,12 @@ class HermesChat internal constructor(
         }
         sendBlocked = null
         if (running && !target.external) {
-            steer(text)
+            // A mid-turn steer can still fail: the chat's connection is fine but the CLI session is
+            // gone. Report it instead of clearing the draft for nothing.
+            if (!steer(text)) {
+                sendBlocked = "This chat lost its session. Reopen the conversation or use the terminal."
+                return false
+            }
             return true
         }
         dispatchSubmission(target, HermesSubmission(UUID.randomUUID().toString(), text, target.connection))
@@ -1248,9 +1256,9 @@ class HermesChat internal constructor(
         gw.requestOnConnection(target.connection, "prompt.receipt", JSONObject().put("session_id", target.sessionId).put("admission_id", admissionId),
             timeoutMs = 5_000)
 
-    /** Guidance the agent sees at its next tool boundary, without stopping the turn. */
-    fun steer(text: String) {
-        val sid = sessionId ?: return
+    /** Guidance the agent sees at its next tool boundary, without stopping the turn. False when there is no session to steer. */
+    fun steer(text: String): Boolean {
+        val sid = sessionId ?: return false
         scope.launch {
             try {
                 gw.request("session.steer", JSONObject().put("session_id", sid).put("text", text))
@@ -1259,6 +1267,7 @@ class HermesChat internal constructor(
                 appendLive(NoteItem("n${seq++}", "Couldn't steer: ${e.message}"))
             }
         }
+        return true
     }
 
     fun interrupt() {
