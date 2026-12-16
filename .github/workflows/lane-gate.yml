@@ -93,6 +93,7 @@ jobs:
           name: lint-report
           path: app/build/reports/lint-results-debug.*
           if-no-files-found: ignore
+          overwrite: true
 
   gate:
     runs-on: ubuntu-24.04
@@ -223,6 +224,7 @@ jobs:
           name: test-reports
           path: app/build/reports/tests/
           if-no-files-found: ignore
+          overwrite: true
 
       - name: Clean up
         if: always()
