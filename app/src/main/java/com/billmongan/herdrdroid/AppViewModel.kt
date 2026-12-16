@@ -5910,8 +5910,8 @@ class AppViewModel internal constructor(
                 if (!allowed()) return@launch
                 val verdict = LostEnter.verdict(text, screen, fresh?.agent, fresh?.status)
                 val box = if (screen != null && fresh != null) com.billmongan.herdrdroid.herdr.paneDraftOf(screen, fresh.agent)?.text else null
-                // The whole sent text, or its leading remainder (Backspace deletes from the end).
-                lastLeftover = LostEnter.leftoverOf(text, box)
+                // The whole sent text, or a leading remainder too long to be a fresh draft (Backspace deletes from the end).
+                lastLeftover = LostEnter.sendLeftoverOf(text, box)
                 when (val step = watch.next(verdict, box)) {
                     LostEnter.Step.LookAgain -> delay(LostEnter.LOOK_EVERY_MS)
                     is LostEnter.Step.Stop -> {

@@ -209,6 +209,13 @@ class HermesLeftoverDraft2218Test {
         assertFalse(LostEnter.leftoverOf(sentText, sentText + " and more"))
         assertFalse(LostEnter.leftoverOf(sentText, ""))
         assertFalse(LostEnter.leftoverOf(sentText, null))
+        // The watch clears on its own only the whole text or a leading part that keeps at least half of it.
+        assertTrue(LostEnter.sendLeftoverOf(sentText, sentText))
+        assertTrue(LostEnter.sendLeftoverOf(sentText, sentText.dropLast(14)))
+        assertFalse(LostEnter.sendLeftoverOf(sentText, "Please"))
+        assertFalse(LostEnter.sendLeftoverOf("Please review the draft", "Please"))
+        assertFalse(LostEnter.sendLeftoverOf(sentText, sentText.takeLast(20)))
+        assertFalse(LostEnter.sendLeftoverOf(sentText, null))
     }
 
     @Test fun hermesPartialLeftoverAfterConfirmedSendIsCleared() = hermesFixture(emptyBox()) {

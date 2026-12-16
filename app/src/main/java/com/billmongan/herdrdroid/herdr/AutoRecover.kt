@@ -135,6 +135,16 @@ internal object LostEnter {
         val b = squash(box)
         return b.isNotEmpty() && (a == b || a.startsWith(b))
     }
+
+    /**
+     * A leftover the watch may clear on its own: the whole sent text, or a leading part that keeps at
+     * least half of it. A shorter leading part may be a fresh draft the user started with the same
+     * words ("Please" after "Please review the draft"), so it is left for an explicit Clear.
+     */
+    fun sendLeftoverOf(sent: String, box: String?): Boolean {
+        if (!leftoverOf(sent, box)) return false
+        return squash(box!!).length * 2 >= squash(sent).length
+    }
 }
 
 /**
