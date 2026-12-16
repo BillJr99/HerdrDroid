@@ -146,6 +146,7 @@ fun QuestionsScreen(vm: AppViewModel) {
             IconButton(onClick = { vm.drawerOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "All agents", tint = Palette.Ink) }
             Text("Questions", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(start = 10.dp).weight(1f))
+            // The shared picker trusts the highlight; the notification's Recommended button does not (L5).
             TextButton(
                 onClick = { takeAll = inbox },
                 enabled = inbox.any { e -> e.prompt != null && recommendedChoice(e.prompt) != null },
@@ -154,6 +155,7 @@ fun QuestionsScreen(vm: AppViewModel) {
             IconButton(onClick = { feed.poke() }) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh questions", tint = Palette.Ink) }
         }
         vm.notice?.let { ErrorBanner(it) { vm.notice = null } }
+        CommandOutput(vm)
         QuestionsList(
             entries = vm.visibleInboxQuestions(), now = now,
             policyProposer = { sid -> vm.policyProposerFor(sid) },
@@ -228,6 +230,7 @@ fun QuestionsScreen(vm: AppViewModel) {
         )
     }
     takeAll?.let { snapshot ->
+        // Same split as the notification: the shared picker trusts the highlight, the alert does not (L5).
         val picks = snapshot.mapNotNull { e -> val p = e.prompt ?: return@mapNotNull null; recommendedChoice(p)?.let { Triple(e, p, it) } }
         AlertDialog(
             onDismissRequest = { takeAll = null },

@@ -73,7 +73,6 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent. Voice control stopped or the pane closed.` | A-guard | A-gone: voice control stopped or the pane closed. |
 | `Not sent: Claude no longer shows queued messages behind a running turn.` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
 | `Not sent: Claude now runs a different command than the one you picked. Nothing was sent.` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
-| `Not sent: Claude now shows a task it can move. Use Background instead.` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
 | `Not sent: Claude's queued messages changed since you were asked. Nothing was sent.` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
 | `Not sent: Claude's queued messages couldn't be read whole.` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
 | `Not sent: Claude's screen changed (a different or second task, text in the input box, or a dialog).` | B-open | Claude Background flow; owned by hd2215-background-occupant. |
@@ -115,7 +114,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent: the pane is scrolled back at the computer. Scroll it to the bottom and try again.` | A-guard | Guard 1: a pane scrolled back at the computer means someone is reading it there, and the key's screen check cannot see the live bottom; read three times first, then the dialog offers Show terminal. No longer said as "couldn't be read" in the Background flow (Outcome.SCROLLED). |
 | `Not sent: {} is scrolled back at the computer` | A-guard | Title of the dialog for the scrolled key case above, with Show terminal. |
 | `Not sent: open {}'s chat to run it there.` | A-guard | A-input: a `!` command card runs only from the open chat or Questions view of its pane, so the guarded write can check the occupant; the card stays. |
-| `Not sent: the app is still sending to this pane. Try again in a moment.` | B-soft | `!` command card: another guarded write to the pane is in flight; the card stays with Approve. |
+| `Not sent: the app is still sending to this pane. Try again in a moment.` | B-soft | Run a command and the `!` card share this check when another guarded write to the pane is in flight; the card stays with Approve. |
 | `Not sent: the pane could not be checked, or a message to it is still waiting in the app. Nothing was typed.` | B-soft | `!` command card: the fresh read failed or a queued message comes first; the card stays with Approve. |
 | `Not sent: this pane is on another server. Open it there.` | A-guard | A-gone: the `!` card belongs to another server; it never types into a pane on the current one. |
 | `Not sent: {} is working or showing a question. Tap Approve again once it is idle.` | A-guard | Guard 3: a `!` command typed while the agent shows a question could answer it; the card stays with Approve. |

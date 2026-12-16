@@ -56,6 +56,10 @@ jobs:
       - name: repo-checks on the tree
         run: python3 -I tools/repo-checks/repo_checks.py --all --generic-only
 
+      # Every unit-test run must pass -Proborazzi.test.verify=true, or the board golden is never compared.
+      - name: UI snapshot CI checks
+        run: python3 -I tools/test_ui_snapshots_ci.py
+
       # 2.2.15: every refusal message is registered (docs/refusals.md) with its class and reason.
       - name: refusal registry unit tests
         run: python3 -I tools/refusal-registry/test_check_refusals.py
@@ -67,6 +71,14 @@ jobs:
 
       - name: refusal registry
         run: python3 -I tools/refusal-registry/check_refusals.py
+
+      # 2.2.18: the Robolectric prefetch wiring must stay in both workflows, and its script's
+      # behaviour is pinned by its own tests (checksum, retry, warm cache, workflow guards).
+      - name: Robolectric prefetch check
+        run: bash scripts/check-robolectric-prefetch.sh
+
+      - name: Robolectric prefetch tests
+        run: python3 -I tools/test_prefetch_robolectric.py
 
   # Android lint, as the lane gate runs it (lintDebug). tools/ci/lint_gate.py compares the report
   # against the checked-in baseline in tools/ci/lint-baseline.txt and fails only when the count
@@ -105,6 +117,7 @@ jobs:
           name: lint-report
           path: app/build/reports/lint-results-debug.*
           if-no-files-found: ignore
+          overwrite: true
 
   build:
     runs-on: ubuntu-24.04
@@ -253,14 +266,38 @@ jobs:
         run: python3 -I -m unittest discover -s . -p 'test_*.py'
 
       # Robolectric downloads its android-all jars from Maven Central at test time; a failed download
-      # fails every Robolectric test (1811 at once on 2026-12-11). The jars are cached across runs,
-      # and the test step retries once so a transient fetch error does not fail the build.
-      - name: Cache Robolectric android-all jars
-        uses: actions/cache@v4
+      # fails every Robolectric test (1811 at once on 2026-12-11). Restore the version-keyed cache,
+      # prefetch the jars for the SDK levels the tests use, then save whatever is there even when the
+      # tests fail, so a cold cache plus a bad fetch still fills it. The test step keeps its retry.
+      - name: Robolectric version
+        id: robolectric
+        run: |
+          v=$(sed -n 's/.*org\.robolectric:robolectric:\([0-9][0-9.]*\).*/\1/p' app/build.gradle.kts | head -1)
+          [ -n "$v" ] || { echo "::error::no org.robolectric:robolectric version in app/build.gradle.kts"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Robolectric android-all jars
+        id: robolectric-cache
+        uses: actions/cache/restore@v4
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts', 'gradle/libs.versions.toml') }}
-          restore-keys: robolectric-${{ runner.os }}-
+          key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}
+          # A new train or lane branch sees only its own caches and main's, and main may still hold
+          # an older key; any Robolectric cache beats 275 MB from Maven Central on every shard.
+          restore-keys: |
+            robolectric-${{ runner.os }}-
+
+      - name: Prefetch Robolectric android-all jars
+        run: bash scripts/prefetch-robolectric.sh
+
+      - name: Save Robolectric android-all jars
+        uses: actions/cache/save@v4
+        # A warm cache has the key already (it is immutable), and an empty version means the
+        # prefetch never produced one, so there is nothing to save either way.
+        if: always() && steps.robolectric.outputs.version != '' && steps.robolectric-cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}
 
       - name: Tests
         run: |
@@ -271,7 +308,7 @@ jobs:
           while read -r c; do args+=(--tests "$c"); done < shard-classes.txt
           log=$(mktemp)
           trap 'rm -f "$log"' EXIT
-          if ./gradlew --no-daemon --console=plain testDebugUnitTest "${args[@]}" 2>&1 | tee "$log"; then
+          if ./gradlew --no-daemon --console=plain -Proborazzi.test.verify=true testDebugUnitTest "${args[@]}" 2>&1 | tee "$log"; then
             exit 0
           else
             status=$?
@@ -286,7 +323,7 @@ jobs:
             }
             # Gradle may print an assertion without a test header.
             (detail && NF) || /java[.]lang[.]AssertionError/ {
-              if ($0 !~ /^[[:space:]]+java[.]lang[.]AssertionError at MavenArtifactFetcher[.]java:[0-9]+[[:space:]]*$/) exit 1
+              if ($0 !~ /^[[:space:]]*java[.]lang[.]AssertionError at MavenArtifactFetcher[.]java:[0-9]+[[:space:]]*$/) exit 1
               detail = 0
             }
             END { if (detail) exit 1 }
@@ -300,7 +337,7 @@ jobs:
 
           echo "::warning::Retrying testDebugUnitTest once after a transient dependency download failure"
           sleep 20
-          ./gradlew --no-daemon --console=plain testDebugUnitTest "${args[@]}"
+          ./gradlew --no-daemon --console=plain -Proborazzi.test.verify=true testDebugUnitTest "${args[@]}"
 
       - name: Test results
         if: always()
@@ -309,6 +346,8 @@ jobs:
           name: test-results-shard-${{ matrix.shard }}
           path: app/build/test-results/testDebugUnitTest/
           if-no-files-found: ignore
+          # A rerun (--failed) must replace the failed attempt's artifact, or the summary reads the stale one.
+          overwrite: true
 
       - name: Test reports
         if: always()
@@ -317,6 +356,7 @@ jobs:
           name: test-reports-shard-${{ matrix.shard }}
           path: app/build/reports/tests/
           if-no-files-found: ignore
+          overwrite: true
 
       - name: Clean up
         if: always()
@@ -368,6 +408,8 @@ jobs:
           name: test-results
           path: shard-results/
           if-no-files-found: ignore
+          # A rerun must replace the failed attempt's merged results, or the rerun 409s and stays red.
+          overwrite: true
 
   # A v* tag attaches the APK to a release once every gate job has passed.
   release:
@@ -431,7 +473,7 @@ jobs:
           disable-animations: true
           disk-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: ./gradlew --no-daemon --console=plain connectedDebugAndroidTest
+          script: bash tools/ci/emulator_boot.sh ./gradlew --no-daemon --console=plain connectedDebugAndroidTest
 
       - name: Emulator test reports
         if: always()
@@ -440,3 +482,4 @@ jobs:
           name: emulator-test-reports
           path: app/build/reports/androidTests/
           if-no-files-found: ignore
+          overwrite: true

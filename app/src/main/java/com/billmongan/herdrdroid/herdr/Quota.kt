@@ -31,8 +31,55 @@ private inline fun <T, R : Any> List<T>.lastNotNullOfOrNull(f: (T) -> R?): R? {
 /** What one agent reported, and when. */
 data class QuotaReading(val at: Long, val items: List<QuotaItem>) {
     /** The limit closest to running out, which is the one worth showing on a card. */
-    val tightest: QuotaItem? get() = items.maxByOrNull { it.usedPercent }
+    val tightest: QuotaItem? get() = items.filterNot { it.isContextGauge() }.maxByOrNull { it.usedPercent }
+
+    /**
+     * The percent the server list shows: the highest of the agent's *real* usage windows (weekly,
+     * daily, hourly, per-model, credits), never a session or context figure (Bill, 2026-12-15).
+     * "Current session" is this session's spend, not a plan limit, and a per-pane context gauge is
+     * not the account's quota at all; both would make two panes of one account disagree.
+     *
+     * The filter is English-label and known-shape only: a row labelled exactly "Current session" or "This session", a label carrying
+     * "context", or a token gauge ("9.8k/202k"), is dropped. Any other real window, whatever it is
+     * called, is kept and the highest wins; a window worded in another language is therefore read
+     * as-is rather than silently dropped.
+     */
+    // Only the exact session-row labels are dropped (Bill, 2026-12-15): "Current session" (Claude's screen) and "This session".
+    // A broader match would also drop a real window that merely mentions the word; widen SESSION_LABELS only for a real screen.
+    val plan: QuotaItem?
+        get() = items.filterNot { it.isContextGauge() || isSessionLabel(it.label) }.maxByOrNull { it.usedPercent }
 }
+
+/** A context-window figure or token gauge: never a usage limit, so it neither shows nor holds a pane. */
+private val SESSION_LABELS = setOf("current session", "this session")
+
+/**
+ * The session row: the exact label, or the parser's "Heading · label" form, and nothing wider. A provider-prefixed
+ * "anthropic Current session" (ompUsage) is therefore kept: no omp window is known by that name, and a wider rule
+ * would drop real windows such as "Weekly current session".
+ */
+private fun isSessionLabel(label: String): Boolean = label.substringAfterLast(" · ").trim().lowercase() in SESSION_LABELS
+
+private fun QuotaItem.isContextGauge() = isContextGaugeLabel(label)
+
+/**
+ * The one predicate for "this label is a context gauge", shared by [QuotaReading] and [parseQuota].
+ * It names the gauge shapes ("Context window", "Current context", "ctx ...", a token count over a
+ * token limit) instead of any label containing "context", so a real quota window such as
+ * "Context-aware weekly limit" is kept.
+ */
+internal fun isContextGaugeLabel(label: String): Boolean = CONTEXT_GAUGE.containsMatchIn(label) || TOKEN_GAUGE.containsMatchIn(label)
+
+private val CONTEXT_GAUGE = Regex("""(?i)^\s*(?:current\s+)?context(?:\s+(?:window|used|left|usage|length|remaining))?\s*:?\s*$|\bcontext\s+(?:window|used|left|usage|length)\b|\bctx\b""")
+
+/** The percent text the server list shows for one reading ("70"), or null when nothing was read. */
+internal fun planPercent(r: QuotaReading?): Int? = planPercentExact(r)?.toInt()
+
+/**
+ * The same percent with the reading's own precision, for a surface that renders a decimal (the
+ * session drawer's "Quota 97.3%"). Null when the reading has no real window to show.
+ */
+internal fun planPercentExact(r: QuotaReading?): Double? = r?.plan?.usedPercent
 
 /**
  * How one kind of agent reports its usage limits without a model call: a slash command its own
@@ -411,7 +458,7 @@ private fun clean(line: String) = line.trim().trim { it in BOX || it.isWhitespac
 private fun isStatusBar(line: String) = line.count { it in SEP } >= 4 || line.split(" · ").size >= 5
 
 /** A token count over a token limit ("422K/500K", "~124K/500K"): a context-window gauge, not a usage limit. */
-private val TOKEN_GAUGE = Regex("""~?\d[\d.,]*\s*[KkMm]\s*/\s*\d[\d.,]*\s*[KkMm]\b""")
+private val TOKEN_GAUGE = Regex("""~?\d[\d.,]*\s*[KkMm]\s*(?:used\s*)?/\s*\d[\d.,]*\s*[KkMm]\b""")
 
 /**
  * Reads usage limits out of an agent's screen. It looks for lines with a percentage and either a
@@ -485,7 +532,7 @@ fun parseQuota(text: String, bareMeansLeft: Boolean = false): List<QuotaItem> {
                 .takeIf { it.isNotBlank() && it.length <= 60 && !it.endsWith(".") }
         } ?: continue
         // Context-window gauges are not usage limits.
-        if (label.length > 60 || label.contains("context", true) || TOKEN_GAUGE.containsMatchIn(label)) continue
+        if (label.length > 60 || isContextGaugeLabel(label)) continue
 
         val pct = m.groupValues[1].toDoubleOrNull() ?: continue
         val remaining = when (word) {
@@ -730,7 +777,9 @@ fun shortReset(raw: String, now: java.time.ZonedDateTime = java.time.ZonedDateTi
  * the coordinator's pane list shows the badge here.
  */
 fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime): String? {
-    val tightest = reading?.tightest ?: return null
+    // The same window the list percent shows, so the badge and the number agree (a session or a
+    // context gauge never holds a pane), and its reset text belongs to that window.
+    val tightest = reading?.plan ?: return null
     if (tightest.usedPercent < CrossServerNotice.DEFAULT_QUOTA_THRESHOLD.toDouble()) return null
     val reset = tightest.resets?.takeIf { it.isNotBlank() }?.let { shortReset(it, now) }?.takeIf { it.isNotBlank() }
     return reset?.let { "Held until $it" } ?: "Held"

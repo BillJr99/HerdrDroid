@@ -788,10 +788,11 @@ class HerdrSsh(
      * not block pane reads and transcript work queued on the bulk channel. */
     internal suspend fun execInputNow(
         command: String, input: ByteArray, timeoutSeconds: Long, expectedConnection: Any,
+        permit: com.billmongan.herdrdroid.herdr.WritePermit? = null,
     ): ExecResult = withContext(Dispatchers.IO) {
         capped {
             val (exit, out, err) = runRetrying(
-                command, input, timeoutSeconds, MAX_OUT, expectedConnection, cancelInFlight = true,
+                command, input, timeoutSeconds, MAX_OUT, expectedConnection, permit, cancelInFlight = true,
             )
             ExecResult(exit, out.toString(Charsets.UTF_8), err.toString(Charsets.UTF_8))
         }

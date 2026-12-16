@@ -990,7 +990,8 @@ class Herdr internal constructor(
             (if (task != null && composerRegion != null) " " + sha256Hex(composerRegion.toByteArray(Charsets.UTF_8)) else "")
         val full = occupantCheckCommand(paneId, occupant) + " && " + check + " && " +
             "echo $OCCUPANT_PASSED_MARK && " +
-            cmd("pane", "send-keys", paneId, key)
+            // 2.2.18: a key of several presses ("ctrl+x ctrl+s") goes as its keys, in order, in one send-keys.
+            cmd("pane", "send-keys", paneId, *key.split(' ').filter { it.isNotEmpty() }.toTypedArray())
         val r = runWriteResult(full, connection, permit)
         if (r.exit == 0) return true
         val lines = r.out.lines().map { it.trim() }
@@ -1219,6 +1220,7 @@ class Herdr internal constructor(
         if (occupant != afterOccupant || !sameOccupant(live, after) || !allowed()) return BangSend.NOT_CHECKED
         val agent = after.agent ?: return BangSend.NOT_CHECKED
         if (!BangCommands.runsInComposer(agent)) return BangSend.NOT_CHECKED
+        if (live.status != pane.status || after.status != pane.status) return BangSend.NOT_IDLE
         if (after.status !in setOf(Status.IDLE, Status.DONE) || composerFooterSaysWorking(viewport, agent) ||
             detectPrompt(viewport, blocked = false, agent = agent) != null) return BangSend.NOT_IDLE
         if (claudeSubagentView(viewport) != null) return BangSend.HELPER_VIEW
@@ -1541,7 +1543,7 @@ class Herdr internal constructor(
 
     /** 2.2.12: each agent session's context use by tab label; empty when the report is missing or fails. */
     internal suspend fun contextUse(): Map<String, ContextReading> {
-        val r = ssh.exec(CONTEXT_COMMAND, timeoutSeconds = 45)
+        val r = pollExec(CONTEXT_COMMAND, timeoutSeconds = 45)
         if (r.exit != 0) return emptyMap()
         return parseContextUse(r.out, System.currentTimeMillis())
     }
@@ -1549,7 +1551,7 @@ class Herdr internal constructor(
     private suspend fun cliQuota(profile: QuotaProfile): List<QuotaItem>? {
         val cmd = profile.cliCommand ?: return null
         val parse = profile.parseCli ?: return null
-        val r = ssh.exec("PATH=\"\$HOME/.local/bin:\$PATH\" $cmd", timeoutSeconds = 60)
+        val r = pollExec("PATH=\"\$HOME/.local/bin:\$PATH\" $cmd", timeoutSeconds = 60)
         if (r.exit != 0) return null
         return runCatching { parse(r.out) }.getOrNull()
     }
@@ -1763,6 +1765,26 @@ class Herdr internal constructor(
     }
 
     /**
+     * A read with stdin from the background polls (log models, work counts, the work list, git
+     * status). It goes through the command seam when there is one, like the transcript read, so a
+     * test's fake computer answers it. Before, these reads dialed the fixture host on an IO thread,
+     * and the refusal that came back declared the link lost in the middle of a test
+     * (hd-flaky-stalestatus-1215).
+     */
+    private suspend fun pollInput(command: String, input: ByteArray, timeoutSeconds: Long = 60): com.billmongan.herdrdroid.ssh.ExecResult {
+        val seam = commands
+        return if (seam != null) seam.input(command, input, checkNotNull(seam.connection))
+            else ssh.execInput(command, input, timeoutSeconds = timeoutSeconds)
+    }
+
+    /** The same for a background read without stdin (context use, a CLI usage report). */
+    private suspend fun pollExec(command: String, timeoutSeconds: Long): com.billmongan.herdrdroid.ssh.ExecResult {
+        val seam = commands
+        return if (seam != null) seam.immediate(command, timeoutSeconds, seam.connection)
+            else ssh.exec(command, timeoutSeconds = timeoutSeconds)
+    }
+
+    /**
      * The model each Claude pane last answered with, read from the end of its newest session log
      * ("message":{"model":"claude-…"}), since Claude's footer doesn't show it. One short python3
      * run for all of them; nothing is written. Panes without a log are left out.
@@ -1789,7 +1811,7 @@ for arg in sys.argv[1:]:
 print(json.dumps(out))
 """.trimIndent()
         val args = want.joinToString(" ") { shq(it.id + "\t" + it.cwd) }
-        val r = ssh.execInput("$PY - $args", py.toByteArray())
+        val r = pollInput("$PY - $args", py.toByteArray())
         if (r.exit != 0) return emptyMap()
         val o = runCatching { JSONObject(r.out.trim()) }.getOrNull() ?: return emptyMap()
         return o.keys().asSequence().associateWith { prettyClaudeModel(o.getString(it)) }
@@ -1799,7 +1821,7 @@ print(json.dumps(out))
 
     /** The processes, subagents and background tasks under [pane]. Read-only. */
     suspend fun work(pane: Pane, script: ByteArray): WorkInfo {
-        val r = ssh.execInput("$PYZ __work__ ${shq(pane.id)} ${shq(pane.agent.orEmpty())} ${shq(pane.cwd)} ${shq(pane.sessionId.orEmpty())}", z(script), timeoutSeconds = 30)
+        val r = pollInput("$PYZ __work__ ${shq(pane.id)} ${shq(pane.agent.orEmpty())} ${shq(pane.cwd)} ${shq(pane.sessionId.orEmpty())}", z(script), timeoutSeconds = 30)
         if (r.out.isBlank()) throw HerdrError(r.err.trim().lines().lastOrNull { it.isNotBlank() } ?: "The work list couldn't be read.", r.exit)
         return parseWork(r.out)
     }
@@ -1811,7 +1833,7 @@ print(json.dumps(out))
         val list = panes.filter { !it.agent.isNullOrBlank() }
         if (list.isEmpty()) return emptyMap<String, Int>() to emptyMap()
         val arg = org.json.JSONArray(list.map { org.json.JSONArray(listOf(it.id, it.agent.orEmpty(), it.cwd, it.sessionId.orEmpty())) }).toString()
-        val r = ssh.execInput("$PYZ __workcounts__ ${shq(arg)}", z(script), timeoutSeconds = 30)
+        val r = pollInput("$PYZ __workcounts__ ${shq(arg)}", z(script), timeoutSeconds = 30)
         return runCatching { parseWorkCounts(r.out) to parseBusyCounts(r.out) }.getOrDefault(emptyMap<String, Int>() to emptyMap())
     }
 
@@ -1837,7 +1859,7 @@ print(json.dumps(out))
     suspend fun gitStatus(cwds: List<String>, script: ByteArray): Map<String, GitInfo> {
         if (cwds.isEmpty()) return emptyMap()
         val arg = org.json.JSONArray(cwds).toString()
-        val r = ssh.execInput("$PYZ __git__ ${shq(arg)}", z(script), timeoutSeconds = 40)
+        val r = pollInput("$PYZ __git__ ${shq(arg)}", z(script), timeoutSeconds = 40)
         return runCatching { parseGit(r.out) }.getOrDefault(emptyMap())
     }
 
@@ -2123,6 +2145,18 @@ data class Prompt(
     internal val grokStep: Pair<Int, Int>? = null,
     /** 2.2.15: the longest typed answer (in columns) that fits its one-row field on this width; 0 when unknown. */
     internal val freeTextMax: Int = 0,
+    /**
+     * hd2218 L5: the app built this card itself, not a parser reading an agent's screen, so a
+     * "(Recommended)" marker in its option labels is trusted. A parsed agent prompt is never
+     * app-owned, so a new parser flag cannot silently earn the Recommended button.
+     */
+    val appOwned: Boolean = false,
+    /**
+     * hd2218-lows-4 M1: [selected] is the parser's assumption, not a highlight the terminal showed
+     * (Junie and Codex's queued question start the cursor on row 1 when no marker was captured).
+     * It still drives the arrow keys, but it never vouches for a "(Recommended)" marker.
+     */
+    internal val selectedAssumed: Boolean = false,
 ) {
     internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || claudeExitControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
     internal val historyReviewOnly: Boolean get() = (topOffScreen || rebuiltTallDialog) && terminalReview
@@ -2153,8 +2187,10 @@ data class Prompt(
 
     /** Include the native navigation button in Chat only, not in notifications or answer history. */
     internal fun answerRows(): List<Choice> = claudeCheckboxAction?.let { action ->
-        val (checkboxes, rest) = choices.partition { isCheckbox(it.label) }
-        checkboxes + action + rest
+        val (beforeAction, afterAction) = choices.partition {
+            isCheckbox(it.label) || isClaudeTypeSomethingLabel(it.label)
+        }
+        beforeAction + action + afterAction
     } ?: choices
 }
 
@@ -2506,7 +2542,10 @@ fun parseTabBar(line: String): Pair<List<QTab>, String>? {
     val items = TAB_ITEM.findAll(t).toList()
     if (items.size < 2) return plainTabsOf(unmarked, markAt)?.let { it to "" }
     val titles = items.map { it.groupValues[2].trim() }
-    if (!t.startsWith("←") && titles.none { it.equals("Submit", true) }) return null
+    // A plain 2.2.17 bar with two or more answered tabs ("Ask  Tab one ✔   Tab two ✔   …") reads
+    // as box items whose last title is not "Submit"; it is still the plain bar, so fall back.
+    if (!t.startsWith("←") && titles.none { it.equals("Submit", true) })
+        return plainTabsOf(unmarked, markAt)?.let { it to "" }
     val rest = if (t.contains("→")) t.substringAfterLast("→").trim() else ""
     val marked = items.indexOfFirst { it.range.first == markAt }
     val all = items.mapIndexed { i, m ->
@@ -2532,8 +2571,9 @@ internal fun markCurrentTab(row: String): String? {
     val plain = chars.joinToString("") { it.ch.toString() }
     if (plain != row.replace(ANSI_SEQ, "") || plain.indexOf(TAB_CURRENT_MARK) >= 0) return null
     if (parseTabBar(plain) == null) return null
-    if (TAB_ITEM.findAll(plain).count() < 2) {
-        // 2.2.17: the plain bar draws the current tab in reverse video ([markPlainCurrentTab]).
+    if (parsePlainAskBar(plain) != null) {
+        // 2.2.17: the plain bar draws the current tab in reverse video ([markPlainCurrentTab]),
+        // whether or not its answered tabs read as box items above.
         return markPlainCurrentTab(chars, plain)
     }
     val items = TAB_ITEM.findAll(plain).toList()
@@ -3620,7 +3660,7 @@ internal fun agentWentOn(below: List<String>): Boolean = below.any { l ->
 /** A key hint line ("ctrl+g to edit", "esc to cancel", "enter to submit"), 1.4.9. */
 private val KEY_HINT_LINE = Regex("""^(ctrl|shift|alt|cmd|esc|enter|tab|space|↑|↓|←|→)\b|\b(to|·)\s*(cancel|select|navigate|submit|confirm|edit)\b""", RegexOption.IGNORE_CASE)
 /** A whole keyboard hint, not a sentence that happens to mention an action. */
-private const val CARD_HINT = """(?:(?:(?:ctrl|shift|alt|cmd)[+-][a-z0-9]+|esc|enter|tab(?:/arrow keys)?|space|arrow keys|[↑↓←→/]+)\s+(?:to\s+)?(?:cancel|reject|select|navigate|submit|confirm|toggle|edit(?: in editor)?))"""
+private const val CARD_HINT = """(?:(?:(?:ctrl|shift|alt|cmd)[+-][a-z0-9]+|esc|enter|tab(?:/arrow keys)?|space|arrow keys|[↑↓←→/]+)\s+(?:to\s+)?(?:cancel|reject|select|navigate|submit|confirm|toggle|edit(?: in editor)?|switch))"""
 private val STANDALONE_CARD_HINT = Regex(
     """^$CARD_HINT(?:\s*[·|]\s*$CARD_HINT)*$""",
     RegexOption.IGNORE_CASE,
@@ -6535,6 +6575,14 @@ private fun detectPlainPrompt(
         detectOpenCodeWebSearch(text)?.let { return it }
     }
     if (agent.equals("hermes", true)) {
+        // 2.2.18: a clarify panel stacked under a live approval (HermesClarify.kt): the approval is the card, with
+        // the waiting question shown in it; the clarify gets its own card once the approval closes.
+        hermesClarifyUnderApproval(text)?.let { stacked ->
+            val approval = detectPlainPrompt(stacked.approvalScreen, blocked, agent, version) ?: return null
+            val parts = approval.shownParts()
+            return approval.copy(parts = parts.copy(blocks = parts.blocks + stacked.waiting.map { QBlock(QKind.TEXT, it) }))
+                .withSpanOf(approval)
+        }
         // 2.2.7: the modern layout's rules, session title and footer under a live prompt are chrome,
         // and the "⚠ ❯" input row says Hermes waits whatever herdr reports (HermesComposer.kt).
         hermesWaitingScreen(text)?.let {
@@ -6601,7 +6649,9 @@ private fun detectPlainPrompt(
     val claudeFooterPattern = Regex(QUESTION_FOOTER.pattern + "|\\bEsc to (cancel|reject)\\s*[│┃|]*\\s*$", RegexOption.IGNORE_CASE)
     while (raw.isNotEmpty()) {
         val tab = lastLiveTabBar(raw, clean)
-        if (tab >= 0) raw = raw.drop(tab)
+        if (tab >= 0) raw = raw.drop(
+            if (tab > 0 && plainAskBar(clean(raw[tab])) && CLAUDE_DIALOG_TOP_RULE.matches(raw[tab - 1])) tab - 1 else tab,
+        )
         if (tab < 0 && agent?.lowercase() != "claude") break
         val footer = raw.indices.firstOrNull { claudeFooterPattern.containsMatchIn(raw[it]) || claudeAskFooterAt(raw, it) } ?: break
         val span = claudeAskFooterSpan(raw, footer)
@@ -6923,10 +6973,15 @@ private fun detectPlainPrompt(
     // the final checkbox focuses it; Enter activates only the focused button. The label in the
     // tab bar and the generic Enter hint do not identify that button.
     val checkboxCount = numbered.takeWhile { isCheckbox(it.label) }.size
+    val writeInLabel = numbered.getOrNull(checkboxCount)?.label
+    val hasUncheckedWriteIn = dialogAt >= 0 && writeInLabel != null &&
+        ((plainAskBar(clean(raw[dialogAt])) && isClaudeTypeSomethingLabel(writeInLabel)) ||
+            writeInLabel.equals("Type something else", ignoreCase = true))
+    val beforeActionCount = checkboxCount + if (hasUncheckedWriteIn) 1 else 0
     val actionButton = if (agent.equals("claude", true) && dialogAt >= 0 && checkboxCount >= 2 &&
-        numbered.take(checkboxCount).map { it.keys.toIntOrNull() } == (1..checkboxCount).toList() &&
-        numbered.drop(checkboxCount).let { it.isEmpty() || it.singleOrNull()?.label == "Chat about this" }) {
-        val end = run[checkboxCount - 1].first
+        numbered.take(beforeActionCount).map { it.keys.toIntOrNull() } == (1..beforeActionCount).toList() &&
+        numbered.drop(beforeActionCount).let { it.isEmpty() || it.singleOrNull()?.label == "Chat about this" }) {
+        val end = run[beforeActionCount - 1].first
         val footer = claudeAskFooterStart(lines)
         val validFooter = footer > end && CLAUDE_STANDALONE_CARD_HINT.matches(
             lines.drop(footer).dropLastWhile(String::isBlank).joinToString(" ") { clean(it) },
@@ -6940,7 +6995,7 @@ private fun detectPlainPrompt(
                 // intervening controls or second focus marker can authorize an action.
                 (end + 1 until footer).all { j -> j == i || isChrome(lines[j]) ||
                     j < i && lines[j].startsWith("     ") && !INPUT_ROW_UNDER.containsMatchIn(lines[j]) ||
-                    j > i && checkboxCount < run.size && j == run.last().first } &&
+                    j > i && beforeActionCount < run.size && j == run.last().first } &&
                     run.count { it.first in marked } + (if (button.groupValues[1].isNotEmpty()) 1 else 0) == 1
             }
         }
