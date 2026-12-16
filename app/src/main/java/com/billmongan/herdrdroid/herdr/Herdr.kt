@@ -4753,7 +4753,7 @@ private fun stripResultGutter(line: String) = line.replace(RESULT_GUTTER, "")
  * never a bare number such as a line number ("│ 402│", "Read 402 lines").
  */
 private fun httpStatus(codes: String) =
-    """(?:(?:\bHTTP(?:/\d(?:\.\d)?)?|\bstatus|\bcode|[Ee]rror)\W{0,3}|$LEAD_MARKS|\()(?:$codes)\b(?!\s*(?:lines?|rows?|bytes?|files?|items?|of)\b)"""
+    """(?:$LEAD_MARKS(?:[\w.-]+ ){0,2}[Ee]rror\W{0,3}|$LEAD_MARKS(?:HTTP(?:/\d(?:\.\d)?)?|status|code)\W{0,3}|$LEAD_MARKS|\()(?:$codes)\b(?!\s*(?:lines?|rows?|bytes?|files?|items?|of)\b)"""
 /** Messages the agents print on their own line (from their programs' strings, 2026-11-14). */
 private val AGENT_OWN_ERROR = Regex("""$LEAD_MARKS(You are not logged in|You're not logged in|Not logged in|Please (log|sign) in|Your credit balance is too low|Quota exceeded|Grok is temporarily overloaded|prompt is too long:|Context window exceeded|Compaction failed|Rate limited|Too Many Requests|Service Unavailable|Internal Server Error|Bad Gateway|Token refresh failed|Invalid .{0,40}credentials|Billing error|You've hit your usage limit|Claude usage limit reached|A network error occurred|No model currently qualifies|No '[^']{1,80}' models? (?:is|are) currently available)""", RegexOption.IGNORE_CASE)
 
