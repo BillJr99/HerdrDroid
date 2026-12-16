@@ -267,6 +267,45 @@ class HermesLeftoverDraft2218Test {
         assertEquals(null, vm.recoveryNoteFor("p1"))
     }
 
+    /**
+     * Provenance: a leading part of the message that was not in the box at the watch's first look was
+     * typed afterwards, however long it is. [firstFrame] is what the first look sees, with herdr's
+     * [firstStatus]; then the box holds more than half the sent text and Hermes is idle.
+     */
+    private fun laterPrefixIsNotCleared(firstFrame: (String) -> String, firstStatus: Status, noted: Boolean) = hermesFixture(emptyBox()) {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        val typed = sentText.dropLast(14)
+        assertTrue("over half the message", typed.length * 2 > sentText.length)
+        var box = typed
+        afterKeys = { keys ->
+            if ("backspace" in keys) {
+                box = box.dropLast(keys.split(' ').count { it == "backspace" })
+                if (box.isBlank()) emptyBox() else leftoverWith(box)
+            } else null
+        }
+        vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
+        drainWithTime { sent.isNotEmpty() }
+        frame = firstFrame(sentText)
+        status(firstStatus)
+        val before = guardedVisibleReads
+        drainWithTime { guardedVisibleReads > before }
+        frame = leftoverWith(typed)
+        status(Status.IDLE)
+        drainWithTime { !vm.lostEnterWatching("p1") }
+        assertEquals("the user's typing stays", typed, box)
+        assertTrue("no clear keys", sent.none { "backspace" in it || "ctrl+u" in it })
+        assertEquals("no Enter", 0, sent.count { it == "enter" })
+        assertEquals(null, vm.recoveryNoteFor("p1"))
+        // A watch that saw the prefix arrive says it left it; one that ended on an empty box says nothing.
+        assertEquals(noted, vm.sendNoticeFor("p1")?.contains("in case you typed it") == true)
+    }
+
+    @Test fun prefixTypedAfterAnEmptyFirstLookIsNotCleared() = laterPrefixIsNotCleared({ emptyBox() }, Status.IDLE, noted = false)
+
+    @Test fun prefixThatReplacesTheWholeTextIsNotCleared() = laterPrefixIsNotCleared({ leftoverWith(it) }, Status.WORKING, noted = true)
+
     /** herdr says idle but the composer shows a running turn: the Hermes composer guard alone must refuse the clear. */
     @Test fun hermesIdleStatusWithBusyComposerIsNotCleared() = hermesFixture(emptyBox()) {
         acceptAgentPrompt = true
