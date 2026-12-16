@@ -208,6 +208,41 @@ class QuestionCardRespond2218Test {
         assertEquals(null, vm.cardUpdatedAt)
     }
 
+    private val writeIn get() = checkNotNull(javaClass.getResource("/screens/claude/captured-2214-robust/second.ansi")).readText()
+
+    @Test fun aBlankLiveReadRefusesTypedInputWithoutClaimingAChange() = fixture(writeIn) {
+        val card = shown()
+        val other = card.choices.single { it.label == "Type something." }
+        val feedback = mutableListOf<String>()
+        ansiOverride = ""
+        vm.answerTyped(vm.cardTarget("p1"), card, other, "Compact ledger", { feedback.add(it) }) {
+            error("Unverified answer delivered")
+        }
+        drainUntil { !vm.answerInFlight("p1") }
+
+        assertTrue(sent.toString(), sent.isEmpty())
+        assertEquals(listOf(QUESTION_UNVERIFIED_NOTE), feedback)
+        assertEquals(QUESTION_UNVERIFIED_NOTE, vm.notice)
+        assertEquals(null, vm.cardUpdatedAt)
+    }
+
+    @Test fun aBlankLiveReadKeepsTheStoredDraftAndItsOwnNote() = fixture(writeIn) {
+        val card = shown()
+        val target = checkNotNull(vm.cardTarget("p1"))
+        val draft = AppViewModel.ChatAnswerDraft(target, card, card.choices.single { it.label == "Type something." }, "Compact ledger")
+        vm.setChatAnswerDraft(target.server, "p1", draft)
+        vm.flash(CHAT_DRAFT_STILL_WAITING)
+        ansiOverride = ""
+        vm.sendChatAnswerDraft(target, card, draft) { error("Unverified draft delivered") }
+        drainUntil { !vm.answerInFlight("p1") }
+
+        assertTrue(sent.toString(), sent.isEmpty())
+        assertTrue(vm.queued.isEmpty())
+        assertEquals(draft, vm.chatAnswerDraft(target.server, "p1"))
+        assertEquals(CHAT_DRAFT_STILL_WAITING, vm.notice)
+        assertEquals(null, vm.cardUpdatedAt)
+    }
+
     @Test fun aChangedQuestionWithTheSameOptionCarriesTheAnswerInsteadOfSending() = fixture(proceed) {
         readSelectedPane()
         val card = displayed()
