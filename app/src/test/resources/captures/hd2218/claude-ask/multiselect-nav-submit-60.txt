@@ -1,0 +1,19 @@
+────────────────────────────────────────────────────────────
+←  ☒ Tab one  ☒ Tab two  ☒ Tab three  ✔ Submit  →
+
+Review your answers
+
+ ● Tab one
+   → Option A, Option B
+ ● Tab two
+   → Option A, Option B, Option C, Option D
+ ● Tab three
+   → Option C
+
+Ready to submit your answers?
+
+❯ 1. Submit answers
+  2. Cancel
+
+Enter to select · ↑/↓ to navigate · Esc to
+cancel

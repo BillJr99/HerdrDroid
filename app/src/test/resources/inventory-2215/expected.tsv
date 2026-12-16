@@ -486,3 +486,10 @@ captures/hd2218/claude-ask/multi-ask-q2-single-60	CARD	Which lane should run nex
 captures/hd2218/claude-ask/multi-ask-submit-134	CARD	Ready to submit your answers?	Submit answers | Cancel	
 captures/hd2218/claude-ask/multi-ask-submit-60	CARD	Ready to submit your answers?	Submit answers | Cancel	
 captures/hd2218/claude-ask/multi-ask-submit-cancel-134	CARD	Ready to submit your answers?	Submit answers | Cancel	
+captures/hd2218/claude-ask/multiselect-nav-submit-134	CARD	Ready to submit your answers?	Submit answers | Cancel	
+captures/hd2218/claude-ask/multiselect-nav-submit-60	CARD	Ready to submit your answers?	Submit answers | Cancel	
+captures/hd2218/claude-ask/multiselect-nav-tab2-checked4-134	CARD	Which items should be enabled for Tab two?	[x] Option A | [x] Option B | [x] Option C | [x] Option D | Type something else	
+captures/hd2218/claude-ask/multiselect-nav-tab2-checked4-60	CARD	Which items should be enabled for Tab two?	[x] Option A | [x] Option B | [x] Option C | [x] Option D | Type something else	
+captures/hd2218/claude-ask/multiselect-nav-tab2-next-134	CARD	Which items should be enabled for Tab two?	[x] Option A | [x] Option B | [x] Option C | [x] Option D | Type something else	
+captures/hd2218/claude-ask/multiselect-nav-tab2-next-60	CARD	Which items should be enabled for Tab two?	[x] Option A | [x] Option B | [x] Option C | [x] Option D | Type something else	
+captures/hd2218/claude-ask/multiselect-nav-tab2-typed-134	CARD	Which items should be enabled for Tab two?	[x] Option A | [x] Option B | [x] Option C | [x] Option D | Type something else	
