@@ -24,6 +24,7 @@ import com.billmongan.herdrdroid.questions.runSheetCommand
 
 private fun Pane.destination() = Redact.text("$id · ${tabLabel.ifBlank { agentName }} · $cwd")
 
+/** Secure dialog for running a guarded shell command against [paneId] (re-checks occupant on submit). */
 @Composable
 internal fun RunCommandDialog(vm: AppViewModel, paneId: String, close: () -> Unit) {
     val submitted = remember { mutableStateOf(false) }
