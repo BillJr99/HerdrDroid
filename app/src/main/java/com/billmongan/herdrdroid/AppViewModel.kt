@@ -6984,6 +6984,8 @@ class AppViewModel internal constructor(
                 for (e in entries) {
                     if (gen != takeAllGen) return@launch
                     val prompt = e.prompt ?: continue
+                    // The shared picker trusts the highlight (or an app-owned card); the notification's
+                    // Recommended button is app-owned only, so the two can disagree on a parsed prompt.
                     val choice = recommendedChoice(prompt) ?: continue
                     val target = e.target as? CardTarget ?: continue
                     val current = questionsFeed.aggregator.entry(e.key) ?: continue
@@ -8872,7 +8874,10 @@ class AppViewModel internal constructor(
         }
         if (prompt.codexQueued) { answerCodexQueued(target, prompt, choice, text, feedback, delivered); return }
         if (prompt.guardedShortcutApproval && !(prompt.recoveredClaudeAsk && prompt.isClaudeWriteInChoice(choice))) return
-        if (prompt.claudeWriteIn != null || (prompt.isClaudeWriteInChoice(choice) && prompt.shownParts().tabs.isNotEmpty())) {
+        val useClaudeWriteIn = prompt.claudeWriteIn != null ||
+            (prompt.isClaudeWriteInChoice(choice) && prompt.shownParts().tabs.isNotEmpty() &&
+                (prompt.claudeCheckboxAction == null || prompt.claudeWriteInMax > 0))
+        if (useClaudeWriteIn) {
             editClaudeWriteIn(target, prompt, choice, text, feedback, delivered)
             return
         }
@@ -9762,6 +9767,7 @@ class AppViewModel internal constructor(
         var poked = false
         for (e in due) {
             val prompt = e.prompt ?: continue
+            // Shared picker: the highlight is trusted; the notification's button is app-owned only (L5).
             val choice = com.billmongan.herdrdroid.questions.recommendedChoice(prompt) ?: continue
             val target = e.target as? CardTarget ?: continue
             if (answerInFlight(e.source.serverId, e.source.pane.id)) continue
@@ -10161,6 +10167,9 @@ class AppViewModel internal constructor(
             !alertSourceCurrent(client, server, connection)) return null
         val key = server to pane.id
         alertOrigins.remove(key)
+        // hd2218-lows-4 L2: one live token per pane. A new alert retires the waiting summary's binding,
+        // so the summary's older token is refused; the next summary refresh mints a fresh one.
+        summaryOrigins.remove(key)
         while (alertOrigins.size >= 256) alertOrigins.remove(alertOrigins.keys.first())
         val origin = AlertOrigin(java.util.UUID.randomUUID().toString(), pane, client, connection)
         alertOrigins[key] = origin

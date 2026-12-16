@@ -93,7 +93,8 @@ internal fun alertText(p: com.billmongan.herdrdroid.herdr.Prompt): String {
     if (proposesCommand(p.question)) return COMMAND_NOTICE
     val command = p.parts?.command ?: p.parts?.details?.firstOrNull { it.trimStart().startsWith("$ ") }
     if (command.isNullOrBlank()) return p.question
-    val cmd = command.trim()
+    // hd2218-lows-4 round 4: masked before it is cut, as in alertBody, so a token across the cut never shows.
+    val cmd = redactCommandText(command.trim())
     // 2.1.4 (Bill: "parse them nicely maybe as newlines?"): a question that is its heading and then
     // its command ("Confirm the line: git -C … | awk …") shows the heading, then the command on
     // lines of its own, one per command line, since the alert's big text keeps real newlines.
@@ -115,7 +116,9 @@ internal fun alertText(p: com.billmongan.herdrdroid.herdr.Prompt): String {
 internal fun alertBody(p: com.billmongan.herdrdroid.herdr.Prompt): String {
     if (proposesCommand(p.question)) return COMMAND_NOTICE
     val parts = p.parts
-    val command = parts?.command
+    // hd2218-lows-4 round 4 M2: the alert can show on the lock screen, so its command is masked like the waiting
+    // summary's, and before the preview cut, so a token across the cut never shows. The in-app card keeps it whole.
+    val command = parts?.command?.let(::redactCommandText)
     val heading = parts?.heading
     val commandPreview = command?.takeIf { '\n' !in it && it.length > ALERT_COMMAND_CHARS }
         ?.take(ALERT_COMMAND_CHARS)?.trimEnd()
@@ -194,6 +197,11 @@ internal fun alertOptionsSig(choices: List<Choice>): String =
 internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: String = "", terminalReview: Boolean = prompt.terminalReview, reply: Boolean = true): AlertPlan {
     if (proposesCommand(prompt.question) || terminalReview || prompt.terminalReview || prompt.historyReviewOnly || prompt.clipped ||
         prompt.guardedShortcutApproval || prompt.openCodeForm || prompt.codexQueued) return AlertPlan(emptyList(), emptyList())
+    // hd2218 L5: the notification's Recommended button is earned only by an app-owned card; a parsed
+    // agent prompt's "(Recommended)" marker is model-authored text. The shared picker (take-all,
+    // timed default) also accepts a parsed prompt whose captured highlight is the marked row, so such
+    // a prompt can earn the picker but never this button (see notificationRecommendedChoice).
+    val recommended = com.billmongan.herdrdroid.questions.notificationRecommendedChoice(prompt)
     val escChoice = prompt.choices.firstOrNull { com.billmongan.herdrdroid.herdr.menuKeys(prompt, it) == listOf("esc") }
     // 2.1.4: "Type something." and "Chat about this" are one "Type your answer" reply button.
     val merged = com.billmongan.herdrdroid.herdr.typedChatPair(prompt.choices, prompt.copilotAsk)?.first
@@ -210,7 +218,7 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
         // First review Med (hd2217-notif-answers): the recommended button reads "Recommended: <label>".
         // The marker comes off the display before the 24-char slice, so a long recommended label
         // keeps its start and the marker never survives into the title as a sliced fragment.
-        val recommendedTitle = if (c == com.billmongan.herdrdroid.questions.recommendedChoice(prompt))
+        val recommendedTitle = if (c == recommended)
             "Recommended: " + display.replace(Regex("""\s*\(Recommended\)\s*""", RegexOption.IGNORE_CASE), " ").trim().take(24 - "Recommended: ".length).trimEnd() else null
         val title = recommendedTitle ?: if (c == escChoice && !c.label.contains("esc", ignoreCase = true)) "${com.billmongan.herdrdroid.ui.QuestionText.label(c.label, c.keys).take(18).trimEnd()} (Esc)" else
             display.take(24).trimEnd()
@@ -230,7 +238,6 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
     // hd2217-notif-answers: Allow, Deny and the recommended option keep their own buttons
     // even under overflow, ahead of plain fills; duplicates of a kept slot do not repeat.
     val picks = com.billmongan.herdrdroid.questions.approvalChoices(prompt)
-    val recommended = com.billmongan.herdrdroid.questions.recommendedChoice(prompt)
     // Only real choice buttons can be kept: the typed/reply row staying in its overflow place.
     // Equality, not identity: a copied choices list must not lose the guaranteed slots.
     fun keptButton(c: Choice?) = answers.firstOrNull { it.choice == c && !it.reply && !it.typed }
@@ -319,6 +326,9 @@ object Notify {
     const val EXTRA_QUESTIONS = "herdrdroid.questions"
     const val KEY_REPLY = "herdrdroid.reply"
     internal const val WAITING_NOTIFICATION_ID = 91
+    /** The extras key and value that mark the actionable "needs you" alert (hd2218-lows-4 L1). */
+    private const val EXTRA_CARD_KIND = "herdrdroid.cardKind"
+    private const val CARD_ACTIONABLE = "actionable"
 
     /** A Reply action with a text box: what you type goes to the agent (Android's inline reply). */
     private fun replyAction(
@@ -434,7 +444,7 @@ object Notify {
         /** 2.2.2: this replaces the neutral alert for the same question (same id), so it doesn't sound again. */
         quietUpdate: Boolean = false, origin: String = "") {
         if (!allowed(ctx)) return
-        val card = prompt?.takeIf { it.question == question } ?: com.billmongan.herdrdroid.herdr.Prompt(question, choices)
+        val card = prompt?.takeIf { it.question == question } ?: com.billmongan.herdrdroid.herdr.Prompt(question, choices, appOwned = true)
         val identity = alertIdentity(card)
         val groupKey = "$serverId|$paneId"
         // 2.2.17: many alerts from one pane collapse into one group, and at most one new alert per
@@ -485,13 +495,16 @@ object Notify {
         val plan = alertPlan(card, agent, terminalReview, reply)
         // The options with no button of their own (2.1.2): named here, chosen on the question card the alert opens.
         // 2.2.2: the text as the card reads it (no markers, gutters or hints; wrapped lines joined).
-        val asked = if (proposesCommand(question)) COMMAND_NOTICE else (if (card === prompt) alertBody(card) else com.billmongan.herdrdroid.ui.QuestionText.alert(question)).ifEmpty { question }
+        // hd2218-lows-4 round 4 M2: a question that is itself a command line is masked too (alertBody masks the structured one);
+        // hd2218-run-command-menu: a proposed command shows COMMAND_NOTICE instead of the raw command.
+        val asked = if (proposesCommand(question)) COMMAND_NOTICE else redactCommandText((if (card === prompt) alertBody(card) else com.billmongan.herdrdroid.ui.QuestionText.alert(question)).ifEmpty { question })
         val text = if (plan.inApp.isEmpty()) asked
             else "$asked\n\nMore in HerdrDroid (tap to open the question): " + plan.inApp.joinToString(" · ") { it.take(40) }
         val b = NotificationCompat.Builder(ctx, ATTENTION)
             .setSmallIcon(R.drawable.ic_notify)
             .setColor(Palette.Orange.toArgb())
             .setContentTitle("$agent needs you · $serverLabel")
+            .addExtras(android.os.Bundle().apply { putString(EXTRA_CARD_KIND, CARD_ACTIONABLE) })
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(openIntent(ctx, serverId, paneId))
@@ -550,9 +563,15 @@ object Notify {
         val targetId = id(serverId, paneId)
         val active = runCatching { nm.activeNotifications }.getOrNull() ?: return false
         val n = active.firstOrNull { it.id == targetId }?.notification ?: return false
-        val title = n.extras?.getCharSequence(NotificationCompat.EXTRA_TITLE)?.toString().orEmpty()
-        return title != "HerdrDroid is locked" && title.contains(" needs you")
+        return isActionableCard(n)
     }
+
+    /**
+     * hd2218-lows-4 L1: the actionable "needs you" alert carries a typed marker in its extras. The
+     * grouped card, the locked card and every other card do not, whatever their titles say.
+     */
+    internal fun isActionableCard(n: android.app.Notification): Boolean =
+        n.extras?.getString(EXTRA_CARD_KIND) == CARD_ACTIONABLE
 
     /** The silent card that replaces an actionable alert when the vault locks (review H). */
     private fun postLockedCard(ctx: Context, serverId: String, paneId: String) {
@@ -797,7 +816,9 @@ object Notify {
         }.joinToString("\n")
         // 2.2.18: a lock-screen Approve only for a LOW-risk, non-approve-from-now-on entry with an exact
         // verified origin token. HIGH items, standing approvals and unbound entries open the card instead.
-        val actions = if (locked || Build.VERSION.SDK_INT < 31) emptyList() else entries.take(MAX_ALERT_BUTTONS).mapIndexedNotNull { index, e ->
+        // hd2218-lows-4 L3: the three action slots go to the first rows that can be approved, and each
+        // title names the row's own #N in the text above, so a button never points at another row.
+        val actions = if (locked || Build.VERSION.SDK_INT < 31) emptyList() else entries.asSequence().mapIndexedNotNull { index, e ->
             if (e.prompt?.let(::summaryChoice) == null) return@mapIndexedNotNull null
             val origin = originFor(e)?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
             val pane = e.source.pane
@@ -814,7 +835,7 @@ object Notify {
             NotificationCompat.Action.Builder(0, title, pi)
                 .setAuthenticationRequired(true)
                 .build()
-        }
+        }.take(MAX_ALERT_BUTTONS).toList()
         val publicVersion = NotificationCompat.Builder(ctx, ATTENTION)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("HerdrDroid")
