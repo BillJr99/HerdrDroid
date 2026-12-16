@@ -882,6 +882,7 @@ To keep a new test class safe:
 
 ### 2.2.18
 
+- **A Hermes question and approval at the same time.** When Hermes asks a question while one of its commands waits for approval, its terminal shows both boxes, and the app used to read neither. The approval is now the card, since it is the one that takes your answer first, and the card also shows the waiting question and its choices under the note "Hermes also asks this, to answer after the approval". Once you answer the approval, the question gets its own card with a button for each choice.
 - **The keyboard's Enter makes a new line again.** In the Chat view, the Terminal view and Hermes's chat, Enter on the phone keyboard starts a new line; only the Send button sends. 2.2.17 had made it send.
 - **Oh My Pi 19.4's single-question Ask box is recognized.** The card preserves the checked row and recommendation. Since the box does not show keyboard focus, HerdrDroid displays the full question in terminal review instead of guessing which answer Enter would choose.
 - **Commands in answer buttons are readable.** A command inside an answer button, such as the one in Codex's **Update now (runs `...`)**, keeps its code font but now sits on a light tint of the button's own text colour. It used to keep the page's code background, which made it black on black on the highlighted button in the dark theme and white on near white in the light theme. Option descriptions under a button get the same fix.
