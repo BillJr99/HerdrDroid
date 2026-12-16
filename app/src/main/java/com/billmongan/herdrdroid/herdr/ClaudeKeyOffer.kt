@@ -112,18 +112,19 @@ private fun claudeQueuedOrNull(screen: String): ClaudeQueue? {
             j--
         }
         if (j < 0 || !rows[j].startsWith("❯ ")) return null
-        // 2.2.18 (Claude Code 2.1.346): earlier queued messages stack directly above under the same Queued row, each a
-        // muted "❯ " row with its wrapped rows. The sent prompt above them is not muted. Without styles the two look
+        // 2.2.18 (Claude Code 2.1.346): earlier queued messages stack above under the same Queued row, each a muted
+        // "❯ " row with its wrapped rows, one blank row apart. The sent prompt above them is not muted. Without styles the two look
         // alike, so a "❯ " row there makes the queue unreadable (null), never a guess.
         val group = mutableListOf((j until i).joinToString("\n") { rows[it] })
         while (true) {
             var k = j - 1
+            if (k >= 0 && rows[k].isBlank()) k--
             while (k >= 0 && rows[k].startsWith("  ") && rows[k].isNotBlank() && !rows[k].trimStart().startsWith("❯") &&
                 CLAUDE_QUEUED_ROW.matchEntire(rows[k].trim()) == null) k--
             if (k < 0 || !rows[k].startsWith("❯ ")) break
             if (!styled) return null
             if (!mutedPromptRow(rawAll[k])) break
-            group.add(0, (k until j).joinToString("\n") { rows[it] })
+            group.add(0, (k until j).joinToString("\n") { rows[it] }.trimEnd('\n'))
             j = k
         }
         out += group

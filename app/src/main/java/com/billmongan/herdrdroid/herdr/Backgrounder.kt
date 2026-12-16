@@ -196,7 +196,7 @@ internal fun backgroundStep(agent: String?, screen: String): BackgroundStep? {
 /** The step [screen] passes on the computer: the same rules as [BACKGROUND_CHECK], for tests and the fake. */
 internal fun backgroundCheckPasses(step: BackgroundStep, screen: String): Boolean = when (step) {
     BackgroundStep.CLAUDE -> backgroundStep("claude", screen) == step
-    BackgroundStep.CLAUDE_QUEUED -> !backgroundDialogShown(screen) &&
+    BackgroundStep.CLAUDE_QUEUED -> !backgroundDialogShown(screen) && claudeQueuedHint(screen)?.let(::claudeSendNowKey) != null &&
         claudeQueuedMessages(screen).isNotEmpty() && claudeTurnRunning(screen) && claudeComposerRegion(screen) != null
     BackgroundStep.GROK -> backgroundStep("grok", screen) == step
     BackgroundStep.MUSE -> backgroundStep("muse", screen) == step
@@ -354,6 +354,8 @@ internal val BACKGROUND_CHECK = """
                 group = ['\n'.join(above[j:i])]
                 while True:
                     k = j - 1
+                    if k >= 0 and not above[k].strip():
+                        k -= 1
                     while (k >= 0 and above[k].startswith('  ') and above[k].strip() and not above[k].lstrip().startswith('❯')
                            and not MARK.match(above[k].strip())):
                         k -= 1
@@ -363,7 +365,7 @@ internal val BACKGROUND_CHECK = """
                         return False
                     if not muted(raw_rows[k]):
                         break
-                    group.insert(0, '\n'.join(above[k:j]))
+                    group.insert(0, '\n'.join(above[k:j]).rstrip('\n'))
                     j = k
                 names.extend(group)
         if not names or len(hints) != 1 or next(iter(hints)).lower() not in ('ctrl+enter', 'ctrl+x ctrl+s'):
