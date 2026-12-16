@@ -1212,7 +1212,7 @@ class BackgroundVm228Test {
 
     @Test fun anOccupantSwappedDuringThePollGetsNoBackspace() = fixture("claude", rq("one-queued")) {
         vm.backgroundCheckMs = 10
-        afterKey = { frame = rq("one-after-up"); terminal = "t2"; status(Status.WORKING) }
+        afterKey = { frame = rq("one-after-up"); state("panes", listOf(com.billmongan.herdrdroid.herdr.Pane("p1", "tab", "w1", "codex", Status.WORKING, "", "/fixture", terminalId = terminal))) }
         afterClear = { frame = rq("one-bs8") }
         val p = pending(rqMsg)
         vm.removePendingInAgent(p.text, p.at)
