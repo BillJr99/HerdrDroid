@@ -6238,23 +6238,27 @@ class AppViewModel internal constructor(
     ) {
         if (occupant == null || refuseUnconfirmedSend(paneId, pureKey = true)) return
         val refusal = "Couldn't switch view: the screen changed; try again."
+        // With no server open there is no pane notice to key it to, so only vm.error can carry it.
+        val server = current?.id ?: run { error = refusal; return }
+        // The pane's send notice, so the refusal shows on the agent screen where the switch was asked for.
+        fun refuse() = noteSendProblem(server, paneId, refusal)
         val liveNow = pane(paneId)
         if (liveNow == null || !com.billmongan.herdrdroid.herdr.sameOccupant(occupant, liveNow)) {
-            error = refusal
+            refuse()
             return
         }
         viewModelScope.launch {
-            val fresh = reverifiedTerminalFrame(paneId, shown, typing = false) ?: run { error = refusal; return@launch }
+            val fresh = reverifiedTerminalFrame(paneId, shown, typing = false) ?: run { refuse(); return@launch }
             if (!com.billmongan.herdrdroid.herdr.sameOccupant(occupant, fresh.live)) {
-                error = refusal
+                refuse()
                 return@launch
             }
             if (detectPrompt(fresh.text, blocked = false, fresh.live.agent, versionOf(paneId))?.forCard() != null) {
-                error = refusal
+                refuse()
                 return@launch
             }
             val keys = com.billmongan.herdrdroid.herdr.claudeViewSwitchKeys(fresh.text, targetLabel)
-                ?: run { error = refusal; return@launch }
+                ?: run { refuse(); return@launch }
             dispatchTerminalInput(paneId, fresh, {}, {}) { h, live, connection, current ->
                 h.sendTerminalKeys(live, keys, connection, current)
             }
