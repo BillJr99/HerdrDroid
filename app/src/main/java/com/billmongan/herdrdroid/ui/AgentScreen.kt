@@ -1,6 +1,10 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -191,6 +195,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var closingTmp by remember { mutableStateOf<AppViewModel.Session?>(null) }
     var choosingModel by remember { mutableStateOf(false) }
     var showSnippets by remember { mutableStateOf(false) }
+    var showCommand by remember(vm.current?.id, paneId) { mutableStateOf(false) }
     var showSecret by remember { mutableStateOf(false) }
     var tmpSendOrigin by remember(draftServer, paneId) { mutableStateOf<TmpSendOrigin?>(null) }
     // Cold start on this server: the menu needs the pinned probe, so refresh it once for this
@@ -320,7 +325,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     LaunchedEffect(paneId) {
         if (vm.link == Link.CONNECTED) vm.refreshContextIfNeeded()
         while (true) {
-            if (vm.inFront) vm.refreshWork(paneId)
+            if (vm.inFront) {
+                vm.refreshWork(paneId)
+                // 2.2.18: Claude's screen too, so Send immediately on a queued message is judged on a fresh read in Chat.
+                vm.refreshWorkScreen(paneId)
+            }
             kotlinx.coroutines.delay(5_000)
         }
     }
@@ -695,6 +704,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         PaneUpdateCard(vm, paneId, pane?.agent, pane?.agentName ?: "the agent", liveScreenText, status,
             onOpenTerminal = { hermesLive = false; fullTerminal = true; termFollow = true })
         // 2.2.15: "!" commands the agent asked you to run, each a card with Approve (BangCommandCard).
+        CommandOutput(vm)
         PaneBangCards(vm, paneId, pane, status, questionOpen = prompt != null)
         val questionCoversDraft = prompt != null || (status == Status.NEEDS_YOU && !stuckDraftOnScreen) || visibleDraft?.heldByQuestion == true
         val blockedDraft = when {
@@ -1192,8 +1202,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     onOpen = { t -> opened = t },
                     focusKey = matches.getOrNull(findAt)?.second,
                     // 2.2.8: long-press a greyed message for Send immediately (Ctrl+B until it goes).
-                    onSendPendingNow = { t, at -> vm.sendPendingImmediately(t, at) },
+                    // 2.2.18: hidden for agents with no key that sends a queued message sooner.
+                    onSendPendingNow = if (com.billmongan.herdrdroid.herdr.sendImmediatelyOffered(pane?.agent) && !vm.sendImmediatelyHidden(paneId)) ({ t, at -> vm.sendPendingImmediately(t, at) }) else null,
                     sendPendingNowOff = vm.sendImmediatelyBlock(paneId),
+                    sendPendingNowNote = com.billmongan.herdrdroid.herdr.sendImmediatelyNote(pane?.agent),
                 ),
                 header = {},
                 footer = promptCard,
@@ -1392,7 +1404,17 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     TextButton(onClick = { vm.keepChatDraft() }, modifier = Modifier.testTag("draft-keep")) { Text("Keep draft") }
                 }
             }
-            ChatComposer(
+            if (typingAnswer && answerDraft != null) {
+                ChatTypedAnswerBar(
+                    draft = answerDraft,
+                    sending = vm.answerInFlight(paneId),
+                    canSend = answerDraft.text.isNotBlank() && pane != null && !usageBlocksInput &&
+                        !backgroundDrawer && !vm.answerInFlight(paneId),
+                    onTextChange = { editMessage(it) },
+                    onSend = ::send,
+                    onCancel = { setAnswerDraft(null) },
+                )
+            } else ChatComposer(
                 value = message,
                 onValueChange = { new ->
                     // With Ctrl or Alt on, a typed character becomes a key chord instead of text.
@@ -1453,6 +1475,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         )
                     })
                     add(SEND_SECRET_ITEM to { showSecret = true })
+                    add("Run a command…" to { showCommand = true })
                     // 2.2.17: the typed message wrapped for one subagent, through guarded agent dispatch (no draft pre-mutation).
                     if (!typingAnswer && !pane?.agent.isNullOrBlank()) add(SEND_AS_SUBAGENT_ITEM to {
                         val route = vm.sendAsSubagent(
@@ -1474,6 +1497,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     }
 
     AgentScreenPart {
+        if (showCommand) RunCommandDialog(vm, paneId) { showCommand = false }
         if (showSecret) SendSecretDialog(vm, paneId) { showSecret = false }
         tmpSendOrigin?.let { origin ->
             AgentTmpSendHost(
@@ -1932,12 +1956,13 @@ internal fun KeyPad(
             ArrowKeys(onKey, Modifier.weight(3.4f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            KeyButton("Esc", Modifier.weight(1f)) { onKey("esc") }
-            KeyButton("Tab", Modifier.weight(1f)) { onKey("tab") }
-            KeyButton("⌫", Modifier.weight(1f)) { onKey("backspace") }
-            KeyButton("Enter", Modifier.weight(1.3f)) { onKey("enter") }
-            if (background) KeyButton("Ctrl+B", Modifier.weight(1.3f)) { onKey("ctrl+b") }
-            KeyButton("Ctrl+C", Modifier.weight(1.4f), danger = true) { onCtrlC() }
+            KeyButton("Esc", Modifier.weight(0.9f)) { onKey("esc") }
+            KeyButton("Tab", Modifier.weight(0.9f)) { onKey("tab") }
+            KeyButton("Space", Modifier.weight(1.2f).testTag("key-space")) { onKey("space") }
+            KeyButton("⌫", Modifier.weight(0.9f)) { onKey("backspace") }
+            KeyButton("Enter", Modifier.weight(1.2f)) { onKey("enter") }
+            if (background) KeyButton("Ctrl+B", Modifier.weight(1.2f)) { onKey("ctrl+b") }
+            KeyButton("Ctrl+C", Modifier.weight(1.3f), danger = true) { onCtrlC() }
         }
     }
 }
@@ -2969,3 +2994,69 @@ internal fun nextPickerMenu(screen: String, after: String?, agent: String? = nul
 /** 2.2.15: a picker step that leads to another (Hermes's provider list, "← current" on a provider with "N models"). */
 internal fun pickerHasNextStep(menu: Prompt): Boolean =
     menu.choices.count { Regex("""\(\d+ models?\)""").containsMatchIn(it.label) } >= 2
+
+/**
+ * 2.2.18 (card hd2218-question-type-other): dedicated inline text field shown in Chat when the user taps
+ * a typed-answer row ("Type something else", "Other: type your own", etc.) on a question card.
+ */
+@Composable
+private fun ChatTypedAnswerBar(
+    draft: AppViewModel.ChatAnswerDraft,
+    sending: Boolean,
+    canSend: Boolean,
+    onTextChange: (String) -> Unit,
+    onSend: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(draft.prompt, draft.choice) {
+        focusRequester.requestFocus()
+        keyboard?.show()
+    }
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Palette.Card,
+        border = BorderStroke(2.dp, Palette.Orange),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).testTag("chat-typed-answer"),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    draft.choice?.let { "Through “${it.label}”" } ?: "Type your answer",
+                    color = Palette.OrangeInk,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    enabled = !sending,
+                    onClick = onCancel,
+                    modifier = Modifier.testTag("chat-typed-answer-cancel"),
+                ) { Text("Cancel") }
+            }
+            OutlinedTextField(
+                value = draft.text,
+                onValueChange = onTextChange,
+                enabled = !sending,
+                placeholder = { Text("Type your answer") },
+                minLines = 2,
+                maxLines = 5,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).testTag("chat-typed-answer-input"),
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Button(
+                    enabled = canSend,
+                    onClick = onSend,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
+                    modifier = Modifier.testTag("chat-typed-answer-send"),
+                ) {
+                    Text(if (sending) "Sending…" else "Send")
+                }
+            }
+        }
+    }
+}

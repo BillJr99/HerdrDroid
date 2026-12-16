@@ -53,13 +53,14 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PaneQuotaReading
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.planPercentExact
 import com.billmongan.herdrdroid.quota.QuotaHold
 import com.billmongan.herdrdroid.quota.readQuotaReport
 import com.billmongan.herdrdroid.store.Server
 import java.time.Instant
 
 /**
- * The drawer: every agent on every server in one list, grouped by status and tagged with its
+ * The drawer: every agent (and, since 2.2.18, every plain shell tab) on every server in one list, grouped by status and tagged with its
  * server, then the servers as a quiet status list, then the app's other places. A row opens its
  * agent; a long press renames, pins, or closes it.
  */
@@ -100,7 +101,8 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             }
         }
     }
-    val all = vm.sessions()
+    // 2.2.18: plain shell tabs too, so a tab made with `herdr tab create` shows on the next poll.
+    val all = vm.sessions(includeShells = true)
     val shown = all.filter { s ->
         (onlyServer == null || s.server.id == onlyServer) &&
             (filter.isBlank() || listOf(s.pane.agentName, s.pane.tabLabel, s.pane.folder, s.server.label).any { it.contains(filter, ignoreCase = true) })
@@ -360,8 +362,8 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean,
                 // Both lines read the app's usage reading, so the percent and the badge cannot
                 // disagree about the same pane; the pane's own reading is the fallback when the
                 // app has none.
-                val paneQuota = quota?.tightest?.let {
-                    PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(quota.at))
+                val paneQuota = quota?.let { q ->
+                    planPercentExact(q)?.let { PaneQuotaReading(it, Instant.ofEpochMilli(q.at)) }
                 } ?: s.pane.quotaReading
                 paneQuota?.let { PaneQuotaText(it) }
                 if (quota != null) QuotaHeldBadge(quota)

@@ -1,0 +1,38 @@
+{
+  "agent": "pi",
+  "kind": "idle",
+  "card": "none",
+  "blocked": false,
+  "draft_null": true,
+  "status": "idle",
+  "scrollback_phantom": false,
+  "actions": [
+    {
+      "do": "key",
+      "key": "esc"
+    },
+    {
+      "do": "key",
+      "key": "enter"
+    },
+    {
+      "do": "key",
+      "key": "down"
+    },
+    {
+      "do": "send-now",
+      "keys": [
+        "enter"
+      ]
+    },
+    {
+      "do": "send",
+      "text": "hello there",
+      "keys": [
+        "hello there",
+        "enter"
+      ]
+    }
+  ],
+  "send_now_route": "NORMAL"
+}

@@ -1,0 +1,59 @@
+{
+  "agent": "pi",
+  "kind": "approval",
+  "card": "card",
+  "blocked": true,
+  "options": [
+    "Trust",
+    "Trust parent folder ([home])",
+    "Trust (this session only)",
+    "Do not trust",
+    "Do not trust (this session only)"
+  ],
+  "question_contains": "Trust project folder?",
+  "status": "blocked",
+  "scrollback_phantom": true,
+  "actions": [
+    {
+      "do": "answer",
+      "option": "Trust",
+      "keys": [
+        "enter"
+      ]
+    },
+    {
+      "do": "answer",
+      "option": "Trust (this session only)",
+      "keys": [
+        "down",
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "answer",
+      "option": "Do not trust",
+      "keys": [
+        "down",
+        "down",
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "key",
+      "key": "esc",
+      "ui": {
+        "card": "card"
+      }
+    },
+    {
+      "do": "send",
+      "text": "trust it",
+      "ui": {
+        "card": "card",
+        "draft": "held"
+      }
+    }
+  ]
+}

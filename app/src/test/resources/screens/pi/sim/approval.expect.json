@@ -1,0 +1,42 @@
+{
+  "agent": "pi",
+  "kind": "approval",
+  "card": "card",
+  "blocked": true,
+  "options": [
+    "Yes",
+    "No"
+  ],
+  "question_contains": "Run this shell command?",
+  "status": "blocked",
+  "scrollback_phantom": true,
+  "actions": [
+    {
+      "do": "answer",
+      "option": "Yes",
+      "keys": [
+        "enter"
+      ]
+    },
+    {
+      "do": "answer",
+      "option": "No",
+      "keys": [
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "key",
+      "key": "esc"
+    },
+    {
+      "do": "send",
+      "text": "go ahead anyway",
+      "ui": {
+        "card": "card",
+        "draft": "held"
+      }
+    }
+  ]
+}

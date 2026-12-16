@@ -314,10 +314,10 @@ fun ChatComposer(
             placeholder = { Text(placeholder, color = Palette.Muted, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             textStyle = TextStyle(fontFamily = Fonts.Sans, fontSize = 16.sp, color = Palette.Ink, lineHeight = 22.sp),
             maxLines = lines,
+            // 2.2.18 (Bill: "I want the keyboard enter to be a line break"): the keyboard's Enter key
+            // inserts a newline in this multi-line box; only the Send button sends.
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences,
-                imeAction = androidx.compose.ui.text.input.ImeAction.Send),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                onSend = { if (canSend) onSend() }),
+                imeAction = androidx.compose.ui.text.input.ImeAction.Default),
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = Color.Transparent,
                 unfocusedContainerColor = Color.Transparent,
