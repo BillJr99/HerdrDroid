@@ -17,6 +17,8 @@ class UiSnapshotsCiTest(unittest.TestCase):
             for line in calls:
                 # Every call, the scoped retry included, so the shard that runs BoardSnapshotTest verifies.
                 self.assertIn("-Proborazzi.test.verify=true", line, f"{name}: {line.strip()}")
+            # This file must itself run in CI, or the guard above protects nothing.
+            self.assertIn("python3 -I tools/test_ui_snapshots_ci.py", text, f"{name} must run this check")
 
     def test_docs_match_roborazzi_commands_and_stay_host_agnostic(self) -> None:
         doc = (ROOT / "docs" / "ui-snapshots.md").read_text(encoding="utf-8")

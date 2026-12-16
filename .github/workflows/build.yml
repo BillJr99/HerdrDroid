@@ -56,6 +56,10 @@ jobs:
       - name: repo-checks on the tree
         run: python3 -I tools/repo-checks/repo_checks.py --all --generic-only
 
+      # Every testDebugUnitTest call must pass -Proborazzi.test.verify=true, or the board golden is never compared.
+      - name: UI snapshot CI checks
+        run: python3 -I tools/test_ui_snapshots_ci.py
+
       # 2.2.15: every refusal message is registered (docs/refusals.md) with its class and reason.
       - name: refusal registry unit tests
         run: python3 -I tools/refusal-registry/test_check_refusals.py

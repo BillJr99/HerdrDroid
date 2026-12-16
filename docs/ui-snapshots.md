@@ -2,7 +2,10 @@
 
 `BoardSnapshotTest` renders `BoardScreen` with fixed fake cards under
 Robolectric native graphics and compares the result against the golden
-image at `app/src/test/snapshots/board.png`. A change that moves pixels
+image at `app/src/test/snapshots/board.png`. The test names it as
+`src/test/snapshots/board.png`, a path relative to the `app` module, so
+run it through `:app:` tasks; a task in another project would resolve
+the path elsewhere and compare against a missing file. A change that moves pixels
 (a color, a label, a layout shift) fails verification.
 
 The test pins its environment so the image is stable: SDK 34, the
