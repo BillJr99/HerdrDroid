@@ -1,0 +1,46 @@
+     requested tests and feature note.
+
+     Edited 1 file, 1 command failed ▸
+
+     I’m correcting the stale assertion and checking the repository’s supported Robolectric mirror setting. Then I’ll rerun the
+     targeted suite with that mirror, keeping production changes within the five-file brief.
+
+     1 search, edited 3 files, ran 3 commands, explored 3 files ▸
+
+     I’m checking whether existing server-health tests encode the old reconnect text, then I’ll run the fast pure reconnect tests.
+     This will expose compatibility issues before the commit and required precheck.
+
+     1 search, 1 command failed ▸
+
+     I’m rerunning only the pure ConnHealth tests online; they do not need Robolectric’s external Android artifacts. If precheck
+     requires the stale health assertion to change, I’ll ask before expanding the allowed file scope.
+
+     Ran cd /home/user/work/hd2218-reconnect-banner && ./gradlew --copy . --dockerfile .devcontain… ▸
+
+     The requested server-health behavior conflicts with the brief’s five-file limit because those existing assertions live in a
+     sixth file. May I update that test too, so the required precheck can validate the new behavior without leaving a stale
+     failure?                                                                                                                     —
+                                                                                                                                  —
+     The implementation now suppresses the server-health reconnect line, as the brief requests. That file was not included in the —
+     five-file edit list, but its assertions still expect Reconnecting.                                                           —
+                                                                                                                                  —
+     Asked question "May I update `SmallPacketSession227Test.kt` to expect no server-health text during a normal reconnect?" ▸
+
+     I’m updating only those reconnecting-state assertions; the connected and offline health checks remain unchanged. After that
+     I’ll rerun focused checks, inspect the final diff, commit, and run the required precheck.
+
+     Explored 1 file, edited 1 file ▸
+
+     I’m retrying the focused banner and server-health tests with the configured Maven mirror and warmed build cache. This
+     checks both the normal-reconnect silence and the error-visible path without running the full gate.
+
+   ⠙ Running cd /home/user/work/hd2218-reconnect-banner && ./gradlew --copy . --dockerfile .de…  1m 24s
+
+
+
+      >   Type your prompt...
+
+
+     ~ hd2218-reconnect-banner (hd2218/reconnect-banner)   ⚑ Brave off ctrl + b   ⌘ Junie Lite JetBrains AI   16% context used
+
+     1 notification ctrl + n
