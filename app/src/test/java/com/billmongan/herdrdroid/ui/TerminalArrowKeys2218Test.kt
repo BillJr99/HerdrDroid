@@ -188,6 +188,12 @@ class TerminalArrowKeys2218Test {
         rule.onNodeWithText(com.billmongan.herdrdroid.TERMINAL_INPUT_REFUSAL).assertIsDisplayed()
         // The scan ends: the next key is verified and reaches the pane, and the stale refusal goes.
         rule.runOnIdle { scanning(v).clear() }
+        // The screen's own poll paints a verified frame once the scan is over; the key goes through it.
+        val painted = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < painted && rule.runOnIdle { v.terminalFrame("p1") } == null) {
+            rule.mainClock.advanceTimeBy(250); Thread.sleep(10)
+        }
+        rule.runOnIdle { assertNotNull("a verified frame is painted after the scan", v.terminalFrame("p1")) }
         rule.onNodeWithText("↓").performClick()
         val deadline = System.currentTimeMillis() + 10_000
         fun keyWrites() = idle.writes.filter { it.contains("'pane' 'send-keys'") }
