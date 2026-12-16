@@ -11461,6 +11461,141 @@ class AppViewModel internal constructor(
         }
     }
 
+    // -- Remove on a message in the agent's own queue (2.2.18, card hd2218-remove-queued) ----------------
+
+    /** A Remove confirmation, bound to the server, connection, occupant and the exact queued message it was raised for. */
+    internal data class ClaudeRemoveAsk(val paneId: String, val serverId: String?, val connection: Any, val occupant: Pane,
+                                        val text: String, val pendingId: Long, val identity: String)
+
+    /** The open Remove (from the agent's queue) confirmation, or null. */
+    internal var claudeRemoveAsk by mutableStateOf<ClaudeRemoveAsk?>(null)
+        private set
+
+    fun claudeRemoveAskedFor(paneId: String): Boolean = claudeRemoveAsk?.let { it.paneId == paneId && it.serverId == current?.id } == true
+
+    fun cancelClaudeRemove() { claudeRemoveAsk = null }
+
+    /** Why Remove is off for [paneId]'s greyed messages now, or null when a tap may check the screen and ask. */
+    fun removePendingOff(paneId: String): String? {
+        val p = pane(paneId) ?: return "That pane isn't open on the computer just now."
+        com.billmongan.herdrdroid.herdr.removeQueuedInAgentOff(p.agent, p.agentName)?.let { return "$it." }
+        if (link != Link.CONNECTED || herdr == null) return "Not connected."
+        if (hasPendingQuestion(p)) return "Answer ${p.agentName}'s question first."
+        return null
+    }
+
+    private fun claudeRemoveOfferOn(p: Pane, screen: String, text: String) = com.billmongan.herdrdroid.herdr.claudeRemoveOffer(
+        screen, text, holdReason(p.id, screen),
+        hasPendingQuestion(p) || checkedSendBlocked(p, screen, null) || usageDialogShown(p.agent, screen),
+    )
+
+    /**
+     * Remove on a greyed message (2.2.18): reads the pane fresh and, when Claude shows exactly this message as its
+     * only queued one, asks to confirm ([claudeRemoveAsk]). No key goes before the confirmation.
+     */
+    fun removePendingInAgent(text: String, at: Long) {
+        val paneId = (screen as? Screen.Agent)?.paneId ?: return
+        val ps = pendingSendsShown(paneId).firstOrNull { it.text == text && it.at == at } ?: return
+        removePendingOff(paneId)?.let { flash(it); return }
+        val p = pane(paneId) ?: return
+        val client = herdr ?: return
+        val server = current?.id
+        viewModelScope.launch {
+            val connection = client.connectionIdentity ?: return@launch flash("Not removed: not connected.")
+            val s = quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }?.takeIf { it.isNotBlank() }
+                ?: return@launch flash("Not removed: ${p.agentName}'s screen couldn't be read.")
+            if (current?.id != server || herdr !== client) return@launch
+            when (val o = claudeRemoveOfferOn(p, s, ps.text)) {
+                is com.billmongan.herdrdroid.herdr.ClaudeRemoveOffer.Refused -> flash("Not removed: ${o.why}.")
+                is com.billmongan.herdrdroid.herdr.ClaudeRemoveOffer.Ready ->
+                    claudeRemoveAsk = ClaudeRemoveAsk(paneId, server, connection, p, ps.text, ps.id, o.identity)
+            }
+        }
+    }
+
+    /**
+     * Remove, from its confirmation: Claude's Up (behind the computer's check that the same single message is queued
+     * and the box is empty), then, only when a fresh read shows the box holding that message alone, Clear draft's
+     * checked Backspaces. Never Enter, Esc or Ctrl+C. The greyed message leaves the chat only once the box reads empty.
+     */
+    fun confirmClaudeRemove(paneId: String) {
+        val ask = claudeRemoveAsk?.takeIf { it.paneId == paneId } ?: return
+        claudeRemoveAsk = null
+        val client = herdr ?: return
+        if (ask.serverId != current?.id || client.connectionIdentity !== ask.connection)
+            return flash("Not removed: the connection changed since you were asked. Nothing was typed.")
+        if (paneId in backgroundingPanes) return flash("Not removed: another key action on this pane is still running. Nothing was typed.")
+        val server = ask.serverId ?: return
+        val connection = ask.connection
+        val name = ask.occupant.agentName
+        backgroundingPanes = backgroundingPanes + paneId
+        viewModelScope.launch {
+            try {
+                fun same() = !locked && foreground && herdr === client && client.connectionIdentity === connection &&
+                    current?.id == server && link == Link.CONNECTED
+                val bound = when (val b = bindKeyOn(client, connection, paneId, ask.occupant)) {
+                    is KeyBind.Bound -> b
+                    else -> return@launch refusedKey(paneId, ask.occupant, b, server, retry = null)
+                }
+                suspend fun read() = quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }?.takeIf { it.isNotBlank() }
+                val lane = server to paneId
+                val release = paneDispatch.tryAcquire(lane)
+                    ?: return@launch flash("Not removed: another action on this pane is still running. Nothing was typed.")
+                try {
+                    if (!same()) return@launch flash("Not removed: the view changed. Nothing was typed.")
+                    val before = read() ?: return@launch flash("Not removed: $name's screen couldn't be read. Nothing was typed.")
+                    val o = claudeRemoveOfferOn(bound.pane, before, ask.text)
+                    if (o !is com.billmongan.herdrdroid.herdr.ClaudeRemoveOffer.Ready || o.identity != ask.identity || !sameKeyOccupant(ask.occupant, bound.pane))
+                        return@launch flash("Not removed: $name's queue changed since you were asked. Nothing was typed.")
+                    val went = try {
+                        client.withKeyRebind(paneId, connection, bound) { d ->
+                            val permit = writeGate.open(lane, WritePermit(::same)) ?: return@launch flash("Not removed: this pane is closing.")
+                            try {
+                                client.sendBackgroundKey(paneId, com.billmongan.herdrdroid.herdr.BackgroundStep.CLAUDE_QUEUED_EDIT, before, d,
+                                    connection, permit, key = "up", composerRegion = o.composerRegion)
+                            } finally { writeGate.finish(lane, permit) }
+                        }
+                    } catch (e: KeyRebindRefused) {
+                        return@launch flash(e.refused.why)
+                    } catch (e: com.billmongan.herdrdroid.herdr.OccupantChanged) {
+                        return@launch flash("Not removed: the pane occupant changed. No key went to its new occupant.")
+                    } catch (e: DeliveryUncertain) {
+                        return@launch flash("Up may have reached $name. Nothing else was typed; check the pane.")
+                    } catch (e: CardCheckFailed) {
+                        return@launch flash("Not removed: the check on the computer failed. Nothing was typed.")
+                    }
+                    com.billmongan.herdrdroid.diag.DiagLog.log("send", "to $paneId: Up to edit Claude's queue ${if (went) "went" else "refused by the check"}")
+                    if (!went) return@launch flash("Not removed: $name's screen changed (its queue, a task, text in the input box, or a dialog). Nothing was typed.")
+                } finally {
+                    release()
+                }
+                // Up went: the box must now hold this message alone before anything is deleted.
+                var box: String? = null
+                for (i in 0 until BACKGROUND_CHECKS) {
+                    delay(backgroundCheckMs)
+                    if (!same()) break
+                    val now = read() ?: continue
+                    box = com.billmongan.herdrdroid.herdr.paneDraftOf(now, ask.occupant.agent)?.text
+                    if (box != null) break
+                }
+                val pulled = box
+                if (!same()) return@launch flash("Up went to $name, but the view changed before the input box was checked. Nothing else was typed; check the original pane.")
+                if (pulled == null || !com.billmongan.herdrdroid.herdr.claudeQueuedIs(pulled, ask.text))
+                    return@launch flash("Up went, but $name's input box doesn't show only this message. Nothing else was typed; check the pane.")
+                val target = cardTarget(paneId)?.takeIf {
+                    same() && it.server == server && it.client === client && it.connection === connection && sameKeyOccupant(ask.occupant, it.pane)
+                } ?: return@launch flash("Up went to $name, but the view changed before the input box could be cleared. Nothing else was typed; check the original pane.")
+                clearPaneDraftImpl(PaneDraftShown(target, pulled, actionable = true, clearable = true)) {
+                    pendingSends = pendingSends.filterNot { it.id == ask.pendingId }
+                    com.billmongan.herdrdroid.diag.DiagLog.log("send", "to $paneId: removed a message from Claude's queue")
+                    flash("Removed from $name's queue. $name never received it.")
+                }
+            } finally {
+                backgroundingPanes = backgroundingPanes - paneId
+            }
+        }
+    }
+
     internal var pushLimits = Backgrounder.Limits()
 
     private fun pushUntilTaken(paneId: String, text: String, knownId: Long? = null) {
