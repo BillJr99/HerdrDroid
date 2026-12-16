@@ -1,0 +1,13 @@
+{
+  "agent": "hermes",
+  "kind": "working",
+  "status": "working",
+  "blocked": false,
+  "card": "none",
+  "scrollback_phantom": false,
+  "actions": [
+    {"do": "no-phantom"},
+    {"do": "ask-single", "ui": {"card": "none"}},
+    {"do": "status-working", "ui": {"status": "working"}}
+  ]
+}
