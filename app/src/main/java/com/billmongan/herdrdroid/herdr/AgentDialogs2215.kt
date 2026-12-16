@@ -141,7 +141,7 @@ internal fun grokLimitOffersShown(plain: String): Boolean = grokOffersOnScreen(g
  * "0% left" after a usage window's name: Muse's "5h: 0% left", Codex's "Weekly limit: [...] 0% left", Antigravity's
  * "Gemini Week 0% left". 2.2.18: a bare "0% left" in text (a relayed message naming "usageLimitScreen 0% left") is not one.
  */
-private const val WINDOW_ZERO_LEFT = """(?:\b\d+h|\bweek(?:ly)?|\blimit)\s*:?\s*(?:\[[^\]]*]\s*)?\b0% left\b"""
+private const val WINDOW_ZERO_LEFT = """(?:\b\d+h(?:\s+limit)?|\bweek(?:ly)?(?:\s+limit)?)\s*:?\s*(?:\[[^\]]*]\s*)?\b0% left\b"""
 
 /**
  * 2.2.15 (Bill: the app sent Grok a notice while it was out of credits and the dialog reopened): the screen of an
