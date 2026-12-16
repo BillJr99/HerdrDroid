@@ -102,4 +102,37 @@ class RemoveQueued2218Test {
         // The Send now reader now takes 2.1.346's "ctrl+x ctrl+s" row too (release-base-18), so it sees the same message.
         assertTrue(claudeQueuedMessages(one).isNotEmpty())
     }
+
+    // -- Long and blank-row messages (release-base-18 widened the readers; Remove had no test of its own) --
+
+    private val longRows = listOf(msg) + (1..15).map { "  wrapped row $it" }
+    private val longText = longRows.joinToString(" ")
+    private val blankRows = listOf(msg, "", "  second paragraph")
+    private val blankText = "$msg second paragraph"
+    private fun withRows(screen: String, rows: List<String>) = screen.replace(msg, rows.joinToString("\n"))
+
+    @Test fun aLongOrBlankRowMessageIsOfferedRemoveOnTheApp() {
+        for ((rows, text) in listOf(longRows to longText, blankRows to blankText)) {
+            val s = withRows(one, rows)
+            assertEquals(listOf("❯ " + rows.joinToString("\n")), claudeEditableQueue(s))
+            val offer = claudeRemoveOffer(s, text, null, false)
+            assertTrue(offer.toString(), offer is ClaudeRemoveOffer.Ready)
+            assertTrue(claudeRemoveOffer(s, "$text extra", null, false) is ClaudeRemoveOffer.Refused)
+            assertTrue(backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED_EDIT, s))
+        }
+    }
+
+    @Test fun theComputerGuardAcceptsALongOrBlankRowMessageAndRefusesChanges() {
+        org.junit.Assume.assumeTrue("python3 needed", runGuard(one) != null)
+        for (rows in listOf(longRows, blankRows)) {
+            val s = withRows(one, rows)
+            assertEquals("same message", 0, runGuard(s, s))
+            val changed = s.replace(rows[1].ifBlank { "  second paragraph" }, "  an earlier row changed")
+            assertTrue(changed != s)
+            assertEquals("a changed earlier row", BACKGROUND_REFUSED_EXIT, runGuard(changed, s))
+            // A second queued message appeared before Up: the stacked screen is refused.
+            val stacked = withRows(two, rows)
+            assertEquals("a second queued message", BACKGROUND_REFUSED_EXIT, runGuard(stacked, s))
+        }
+    }
 }
