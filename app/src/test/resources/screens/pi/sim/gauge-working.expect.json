@@ -1,0 +1,29 @@
+{
+  "agent": "pi",
+  "kind": "working",
+  "card": "none",
+  "blocked": false,
+  "draft_null": true,
+  "status": "idle",
+  "scrollback_phantom": false,
+  "actions": [
+    {
+      "do": "key",
+      "key": "down",
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "send",
+      "text": "SAMPLE_STEERING",
+      "keys": [
+        "SAMPLE_STEERING",
+        "enter"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    }
+  ]
+}
