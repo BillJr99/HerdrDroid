@@ -6280,6 +6280,7 @@ class AppViewModel internal constructor(
             }
             val keys = com.billmongan.herdrdroid.herdr.claudeViewSwitchKeys(fresh.text, targetLabel)
                 ?: run { refuse(); return@launch }
+            clearInputRefusal(paneId)
             dispatchTerminalInput(paneId, fresh, {}, {}) { h, live, connection, current ->
                 h.sendTerminalKeys(live, keys, connection, current)
             }
