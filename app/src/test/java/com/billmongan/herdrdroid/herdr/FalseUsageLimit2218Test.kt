@@ -81,4 +81,14 @@ class FalseUsageLimit2218Test {
         assertNull(usageLimitScreen("  the rate limit: 0% left in the relay"))
         assertNull(usageLimitScreen("  a limit 0% left mention"))
     }
+
+    @Test fun aMarkedRowQuotingAProtocolStatusIsNotTheAgentsError() {
+        for (q in listOf(
+            "✗ \"HTTP 429\" was the log line.",
+            "✗ 'Error: 429' is the wording.",
+            "✗ \"status 429\" was the reply.",
+            "✗ \"HTTP 402\" was the log line.",
+            "✗ \"HTTP 401\" was the reply.",
+        )) assertNull(q, detectAgentError("$q\n"))
+    }
 }
