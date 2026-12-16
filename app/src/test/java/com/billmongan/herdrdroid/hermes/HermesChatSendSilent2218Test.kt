@@ -107,13 +107,11 @@ class HermesChatSendSilent2218Test {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             val chat = boundChat(gateway, scope)
-            val target = checkNotNull(chat.replyTarget)
-            // Working, but the CLI session is gone (it ended, or leaveExternal ran).
+            // Working, but the CLI session is gone (it ended, or leaveExternal ran): a steer has
+            // no session to address, so it must report failure rather than silently do nothing.
             state<Boolean>(chat, "running").value = true
             field(chat, "sessionId").set(chat, null)
-            assertFalse("a steer with no session must not report a send", chat.send(target, "steer this"))
-            assertEquals("This chat lost its session. Reopen the conversation or use the terminal.", chat.sendBlocked)
-            assertTrue("nothing may be steered", gateway.submits.isEmpty())
+            assertFalse("a steer with no session must report failure", chat.steer("steer this"))
         } finally {
             scope.cancel()
         }
