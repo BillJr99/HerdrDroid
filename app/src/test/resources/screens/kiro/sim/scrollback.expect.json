@@ -1,0 +1,17 @@
+{
+  "agent": "kiro",
+  "kind": "idle",
+  "blocked": false,
+  "card": "none",
+  "status": "idle",
+  "actions": [
+    {
+      "do": "key",
+      "key": "down",
+      "keys": [
+        "down"
+      ]
+    }
+  ],
+  "scrollback_phantom": false
+}

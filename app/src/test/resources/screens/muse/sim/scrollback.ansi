@@ -1,0 +1,17 @@
+Which folder should I inspect?
+1. Sources
+2. Tests
+You chose Tests.
+Directory checked.
+[0m[1m[38;5;2m[email][0m:[0m[1m[38;5;4m[home][0m$ [home] --trust-workspace --disable-s
+andbox --approval-mode on-request --approval-judge on --reasoning-effort high
+[user-muse-start] using muse-wonder-full-1.0
+
+[0m[38;2;103;108;116m  [0m[1m[38;2;204;211;219mMuse Code[0m[38;2;204;211;219m 1.4.25[0m
+
+[0m[38;2;103;108;116m  [0m[38;2;138;144;152mSkills: 43 loaded · 1 warning · 3 details hidden (ctrl+o to expand)[0m
+
+[0m[2m[38;2;103;108;116m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;90;160;255m❯ [0m
+[0m[2m[38;2;103;108;116m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;103;108;116m  [0m[38;2;90;160;255mmuse-wonder-full-1.0[0m[38;2;138;144;152m · [0m[38;2;90;160;255mhigh[0m[38;2;138;144;152m · [home] · [0m[38;2;90;160;255mLaunch overrides[0m
