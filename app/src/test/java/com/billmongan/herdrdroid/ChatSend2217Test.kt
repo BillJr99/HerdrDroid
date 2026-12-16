@@ -9,7 +9,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Pane
@@ -25,7 +24,7 @@ import org.robolectric.Shadows.shadowOf
  * hd2217-chat-send (Bill 2026-12-12: "not always letting me send chats"):
  * a chat send either goes out or is held with a visible reason and its text
  * kept; never a silent drop. Drives the real [ChatComposer] composable
- * (typing + IME action / Send button) into [AppViewModel.sendMessage] across
+ * (typing + Send button) into [AppViewModel.sendMessage] across
  * all six agent kinds (claude, codex, grok, junie, opencode, pi) and all three
  * scenarios: after a live question card, after denying an approval, and while
  * the agent is working.
@@ -82,7 +81,7 @@ class ChatSend2217Test {
         else -> error("unexpected agent $agent")
     }
 
-    private fun sendViaComposer(vm: AppViewModel, pane: Pane, text: String, useIme: Boolean = true) {
+    private fun sendViaComposer(vm: AppViewModel, pane: Pane, text: String) {
         val questionCard = vm.questionCardFor(pane.id, vm.cardParse(pane.id, vm.paneText), pane.agentName, vm.paneText)
         val placeholder = if (questionCard != null) "Send after answer" else "Message ${pane.agentName}"
         val working = vm.shownStatus(pane) == Status.WORKING
@@ -106,11 +105,8 @@ class ChatSend2217Test {
             }
         }
         compose.onNodeWithText(placeholder).performTextInput(text)
-        if (useIme) {
-            compose.onNodeWithText(text).performImeAction()
-        } else {
-            compose.onNodeWithContentDescription("Send").performClick()
-        }
+        // 2.2.18: the keyboard's Enter is a line break, so only the Send button sends.
+        compose.onNodeWithContentDescription("Send").performClick()
         compose.waitForIdle()
         // Unmount ChatComposer before drainWithTime advances the Robolectric clock so no Compose
         // cursor-blink or frame-clock coroutine runs across clock jumps or outlives the test.
@@ -133,7 +129,7 @@ class ChatSend2217Test {
             readSelectedPane()
             val pane = checkNotNull(vm.pane("p1"))
             assertTrue("$agent: live question must be detected", vm.hasPendingQuestion(pane))
-            sendViaComposer(vm, pane, msg, useIme = true)
+            sendViaComposer(vm, pane, msg)
             drainUntil { vm.pendingSends.any { it.waiting } }
             assertTrue("$agent: held behind live question, nothing sent yet", sent.isEmpty())
             assertHeldVisibly(vm, msg, "$agent after-question")
@@ -166,7 +162,7 @@ class ChatSend2217Test {
             readSelectedPane()
 
             val pane = checkNotNull(vm.pane("p1"))
-            sendViaComposer(vm, pane, msg, useIme = false)
+            sendViaComposer(vm, pane, msg)
             drainUntil { sent.isNotEmpty() || vm.pendingSends.any { it.waiting } }
             if (sent.isEmpty()) {
                 assertHeldVisibly(vm, msg, "$agent after-deny")
@@ -184,7 +180,7 @@ class ChatSend2217Test {
             readSelectedPane()
             status(Status.WORKING)
             val pane = checkNotNull(vm.pane("p1"))
-            sendViaComposer(vm, pane, msg, useIme = true)
+            sendViaComposer(vm, pane, msg)
             drainUntil { sent.isNotEmpty() || vm.pendingSends.any { it.waiting } }
             val wentOut = delivered(msg)
             val heldVisibly = vm.pendingSends.any { it.waiting && !it.held.isNullOrBlank() && it.text == msg }
