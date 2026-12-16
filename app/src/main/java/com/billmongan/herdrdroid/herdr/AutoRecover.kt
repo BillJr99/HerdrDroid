@@ -129,24 +129,14 @@ internal object LostEnter {
         "Recovered: your message to $agentName stayed in the input box; HerdrDroid cleared what it could. Clear the rest in Terminal."
 
     /**
-     * The box still holds the sent text or its leading remainder (Backspace deletes from the
-     * end): a guarded clear may take it. Anything else in the box is not this send's leftover.
+     * The box holds the sent text or its leading part. Only the whole text is ever cleared; a leading
+     * part may be the user's own typing, so it is reported and left. Anything else is not this send's.
      */
     fun leftoverOf(sent: String, box: String?): Boolean {
         if (box.isNullOrBlank()) return false
         val a = squash(sent)
         val b = squash(box)
         return b.isNotEmpty() && (a == b || a.startsWith(b))
-    }
-
-    /**
-     * A leftover the watch may clear on its own: the whole sent text, or a leading part that keeps at
-     * least half of it. A shorter leading part may be a fresh draft the user started with the same
-     * words ("Please" after "Please review the draft"), so it is left for an explicit Clear.
-     */
-    fun sendLeftoverOf(sent: String, box: String?): Boolean {
-        if (!leftoverOf(sent, box)) return false
-        return squash(box!!).length * 2 >= squash(sent).length
     }
 }
 
