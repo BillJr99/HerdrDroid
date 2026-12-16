@@ -78,6 +78,17 @@ class QuestionCardRespond2218Test {
         assertFalse(cardAnswerStillFits(region("Proceed?", "❯ 1. Delete 3 files"), region("Proceed?", "❯ 1. Delete 4 files")))
     }
 
+    @Test fun tabTitlesAndApprovalIdentitiesStayExact() {
+        fun tab(title: String) = com.billmongan.herdrdroid.herdr.QTab(title, done = false, current = true)
+        val prompt = ask("Continue?")
+        val parts = prompt.shownParts()
+        val old = prompt.copy(parts = parts.copy(tabs = listOf(tab("Retry (30s)"))))
+        val next = prompt.copy(parts = parts.copy(tabs = listOf(tab("Retry (60s)"))))
+        assertFalse(cardAnswerStillFits(old, next))
+        assertTrue(shownCard(next, CardDecision(old, Verdict(CardShows.CARD)), "Claude")!!.readingQuestion)
+        assertFalse(cardAnswerStillFits(prompt.copy(approvalIdentity = "first"), prompt.copy(approvalIdentity = "second")))
+    }
+
     @Test fun aCommandBlockStaysExact() {
         val parts = { cmd: String -> com.billmongan.herdrdroid.herdr.QuestionParts(emptyList(), listOf(
             com.billmongan.herdrdroid.herdr.QBlock(com.billmongan.herdrdroid.herdr.QKind.HEADING, "Bash command"),

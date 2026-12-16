@@ -86,8 +86,7 @@ internal val QUESTION_CANDIDATE_AGENTS = setOf("omp", "pi", "agy")
 /** 2.2.8: a card answer whose keys failed after the check passed. */
 internal const val CARD_MAY_HAVE_SENT = "Could not confirm delivery: the answer may have been sent. Check the pane before answering again."
 
-/** 2.2.8: what the app says when the card was brought up to date at a tap instead of sending. */
-/** 2.2.18: it starts "Not sent." and says why (Bill: "I can't always respond to question cards"). */
+/** Shown when the card was refreshed instead of sending the answer. */
 internal const val CURRENT_CARD_NOTE = "Not sent. The question on screen is different now. Choose an answer on the current card."
 /** 2.2.15: an agent's update is approved on its card, never by voice (it quits and restarts the agent). */
 internal const val UPDATE_VOICE_NOTE = "Not sent by voice: approve the update on its card."
@@ -95,7 +94,7 @@ internal const val UPDATE_VOICE_NOTE = "Not sent by voice: approve the update on
 internal const val UPDATE_RUNNING_NOTE = "An update is already running in this pane. Its card shows how it is going."
 internal const val CARD_UPDATED_NOTE = "Updated to the question on screen now. Nothing was sent; check it and tap again."
 internal const val OMP_ANSWERED_NOTE = "Not sent. This question is already answered."
-/** 2.2.18: a tap whose fresh reads (two, one after the other) found no question on the screen. */
+/** The last read at a tap found no question on the screen. */
 internal const val QUESTION_GONE_NOTE = "Not sent. The question is no longer on the screen; it may have been answered in the terminal."
 /** 2.2.18: a tap that reached the answer path while the app was locked. */
 internal const val LOCKED_ANSWER_NOTE = "Not sent. HerdrDroid is locked; unlock it and answer again."

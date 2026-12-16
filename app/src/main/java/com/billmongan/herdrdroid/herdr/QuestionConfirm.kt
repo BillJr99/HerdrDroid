@@ -236,7 +236,7 @@ private fun regionRead(rows: List<String>, p: Prompt, agent: String?): QuestionR
 private fun identityOf(p: Prompt): Any = if (p.claudeExitControl) p.copy(selected = null) else Triple(
     volatileFree(p.question).trim(),
     p.choices.map { it.keys to it.label.replace(CHECKBOX_PREFIX, "").trim() } + listOfNotNull(p.claudeCheckboxAction?.label),
-    p.shownParts().tabs.map { volatileFree(it.title) } to p.region?.map { r -> volatileFreeRow(r).filterNot { it in MOVING_MARKS }.replace(Regex("""\d+"""), "#").replace(Regex("""\s+"""), " ").trim() },
+    p.shownParts().tabs.map { it.title } to p.region?.map { r -> volatileFreeRow(r).filterNot { it in MOVING_MARKS }.replace(Regex("""\d+"""), "#").replace(Regex("""\s+"""), " ").trim() },
 )
 
 /** The dialog a card belongs to: a multi-question dialog by its tab titles (its steps change the question), else its identity. */
