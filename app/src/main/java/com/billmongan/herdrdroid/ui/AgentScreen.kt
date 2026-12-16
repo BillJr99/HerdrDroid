@@ -366,7 +366,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             when {
                 card == null -> vm.sendTerminalKeys(paneId, null, chorded)
                 target != null && cardIsFromRead -> vm.sendCardReviewKey(paneId, card, chorded, target.pane)
-                else -> vm.error = ARROW_UNVERIFIED_CARD_REFUSAL
+                else -> vm.error = com.billmongan.herdrdroid.ARROW_UNVERIFIED_CARD_REFUSAL
             }
         }
         if (fullTerminal) follow.reopen() // an answer shows what the pane did next
