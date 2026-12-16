@@ -681,13 +681,13 @@ class SimMatrixTest {
         val REQUIRED_VERBS = listOf("send", "answer", "deny", "key", "send-now")
 
         /** Agent -> the slice that owns its rows, until that slice merges. */
-        val PENDING_SLICES = mapOf(
-            "junie" to "sim-d", "kiro" to "sim-d", "vibe" to "sim-d", "muse" to "sim-d",
-        )
+        val PENDING_SLICES = emptyMap<String, String>()
 
         /** Actions an agent cannot do at all: Claude's Send now has no OpenCode or Codex equivalent. */
         val CANNOT_DO = mapOf(
             "opencode" to listOf("send-now"), "codex" to listOf("send-now"),
+            "junie" to listOf("send-now"), "vibe" to listOf("send-now"),
+            "kiro" to listOf("send-now", "answer"), "muse" to listOf("send-now", "answer"),
             // The Hermes Telegram pane draws no usage or context gauge, and the app reads none for it:
             // QuotaProfiles.forAgent(null) is null for a pane with no agent.
             "hermes-telegram" to listOf("quota-context"),

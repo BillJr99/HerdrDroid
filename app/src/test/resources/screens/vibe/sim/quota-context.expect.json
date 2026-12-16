@@ -1,0 +1,14 @@
+{
+  "agent": "vibe",
+  "kind": "idle",
+  "card": "none",
+  "blocked": false,
+  "status": "idle",
+  "quota_pct": 42,
+  "context_pct": 17,
+  "actions": [
+    {
+      "do": "status"
+    }
+  ]
+}
