@@ -209,48 +209,18 @@ class HermesLeftoverDraft2218Test {
         assertFalse(LostEnter.leftoverOf(sentText, sentText + " and more"))
         assertFalse(LostEnter.leftoverOf(sentText, ""))
         assertFalse(LostEnter.leftoverOf(sentText, null))
-        // The watch clears on its own only the whole text or a leading part that keeps at least half of it.
-        assertTrue(LostEnter.sendLeftoverOf(sentText, sentText))
-        assertTrue(LostEnter.sendLeftoverOf(sentText, sentText.dropLast(14)))
-        assertFalse(LostEnter.sendLeftoverOf(sentText, "Please"))
-        assertFalse(LostEnter.sendLeftoverOf("Please review the draft", "Please"))
-        assertFalse(LostEnter.sendLeftoverOf(sentText, sentText.takeLast(20)))
-        assertFalse(LostEnter.sendLeftoverOf(sentText, null))
-    }
-
-    @Test fun hermesPartialLeftoverAfterConfirmedSendIsCleared() = hermesFixture(emptyBox()) {
-        acceptAgentPrompt = true
-        status(Status.IDLE)
-        readSelectedPane()
-        var box = sentText.dropLast(14)
-        afterKeys = { keys ->
-            if (keys == "enter") leftoverWith(box)
-            else if ("backspace" in keys) {
-                box = box.dropLast(keys.split(' ').count { it == "backspace" })
-                if (box.isBlank()) emptyBox() else leftoverWith(box)
-            } else null
-        }
-        vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
-        drainWithTime { sent.isNotEmpty() }
-        frame = leftoverWith(box)
-        drainWithTime { sent.any { it.contains("backspace") } && !vm.lostEnterWatching("p1") }
-        assertEquals("", box)
-        // Only part of the message is left, so Enter would send a cut-off message: the leftover is
-        // cleared and Enter is never pressed (Hermes's send goes as an agent prompt, not keys).
-        assertEquals("no Enter into a partial leftover", 0, sent.count { it == "enter" })
-        assertTrue(vm.recoveryNoteFor("p1")?.contains("cleared") == true)
     }
 
     /**
-     * Codex's case: the agent took "Please review the draft", then the user typed "Please" in the same
-     * pane before the first recovery read. A short prefix may be a fresh draft, so it is never cleared.
+     * A leading part of the sent message in the box at the watch's first look. The look comes seconds
+     * after the send, so it cannot tell a leftover from text the user typed or pasted since: the watch
+     * never clears a partial, never presses Enter, and leaves the note that it left the text.
      */
-    @Test fun freshDraftMatchingTheSentPrefixIsNotCleared() = hermesFixture(emptyBox()) {
-        val message = "Please review the draft"
+    private fun prefixBeforeFirstLookIsLeftWithNote(message: String, typed: String) = hermesFixture(emptyBox()) {
         acceptAgentPrompt = true
         status(Status.IDLE)
         readSelectedPane()
-        var box = "Please"
+        var box = typed
         afterKeys = { keys ->
             if ("backspace" in keys) {
                 box = box.dropLast(keys.split(' ').count { it == "backspace" })
@@ -261,11 +231,24 @@ class HermesLeftoverDraft2218Test {
         drainWithTime { sent.isNotEmpty() }
         frame = leftoverWith(box)
         drainWithTime { !vm.lostEnterWatching("p1") }
-        assertEquals("the user's typing stays", "Please", box)
-        assertTrue("no Backspace into a fresh draft", sent.none { "backspace" in it || "ctrl+u" in it })
+        assertEquals("the box is left as it is", typed, box)
+        assertTrue("no clear keys into a partial", sent.none { "backspace" in it || "ctrl+u" in it })
         assertEquals("no Enter", 0, sent.count { it == "enter" })
         assertEquals(null, vm.recoveryNoteFor("p1"))
+        assertTrue("the note says it was left", vm.sendNoticeFor("p1")?.contains("in case you typed it") == true)
     }
+
+    /** Codex's first case: "Please" typed after the agent took "Please review the draft". */
+    @Test fun freshDraftMatchingTheSentPrefixIsNotCleared() =
+        prefixBeforeFirstLookIsLeftWithNote("Please review the draft", "Please")
+
+    /** Codex's second case: "Please review" (over half the message) pasted before the first look. */
+    @Test fun longPastedPrefixBeforeTheFirstLookIsNotCleared() =
+        prefixBeforeFirstLookIsLeftWithNote("Please review the draft", "Please review")
+
+    /** A real partial leftover looks the same, so it gets the note too, and no clear. */
+    @Test fun hermesPartialLeftoverAfterConfirmedSendIsLeftWithNote() =
+        prefixBeforeFirstLookIsLeftWithNote(sentText, sentText.dropLast(14))
 
     /**
      * Provenance: a leading part of the message that was not in the box at the watch's first look was
