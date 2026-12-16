@@ -488,9 +488,9 @@ class ClaudeTallAskScanVm2212Test {
         val enterBefore = sent.size
         vm.screen = Screen.Agent("p1")
         vm.sendTerminalKeys("p1", before, "enter")
-        drainUntil { vm.error != null || sent.drop(enterBefore).isNotEmpty() }
+        drainUntil { vm.sendNoticeFor("p1") != null || sent.drop(enterBefore).isNotEmpty() }
         assertTrue("nothing sent: ${sent.drop(enterBefore)}", sent.drop(enterBefore).isEmpty())
-        assertEquals("Couldn't send terminal input: wait for a verified read and try again.", vm.error)
+        assertEquals("Couldn't send terminal input: wait for a verified read and try again.", vm.sendNoticeFor("p1"))
     }
 
     @Test fun questionsListWithADraftInTheMessageBoxSendsZeroArrowsAndKeepsTheReview() = fixture {

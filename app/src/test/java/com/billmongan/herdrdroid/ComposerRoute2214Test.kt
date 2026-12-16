@@ -108,8 +108,8 @@ class ComposerRoute2214Test {
         dynamicScreen = { liveAsk }
         vm.screen = Screen.Agent("p1")
         vm.sendTerminalText("p1", null, "purple")
-        drainUntil { sent.isNotEmpty() || vm.error != null }
-        assertEquals("Couldn't send terminal input: wait for a verified read and try again.", vm.error)
+        drainUntil { sent.isNotEmpty() || vm.sendNoticeFor("p1") != null }
+        assertEquals("Couldn't send terminal input: wait for a verified read and try again.", vm.sendNoticeFor("p1"))
         assertTrue("nothing typed: $sent", sent.isEmpty())
     }
 

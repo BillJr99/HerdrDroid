@@ -6333,11 +6333,13 @@ class AppViewModel internal constructor(
             dispatchTerminalInput(paneId, shown, delivered, finished, ephemeral, dropped, onUncertain, revoked, stepAdmitted, send)
             return
         }
-        if (current == null) { error = refusal; finished(); return }
+        // With no server open there is no pane notice to key it to, so only vm.error can carry it.
+        val server = current?.id ?: run { error = refusal; finished(); return }
         viewModelScope.launch {
             val fresh = reverifiedTerminalFrame(paneId, shown, typing, expected, occupant)
             if (revoked()) { finished(); return@launch }
-            if (fresh == null) { error = refusal; finished(); return@launch }
+            // The pane's send notice, so the refusal shows on the agent screen where the input was made.
+            if (fresh == null) { noteSendProblem(server, paneId, refusal); finished(); return@launch }
             com.billmongan.herdrdroid.diag.DiagLog.log("terminal", "$paneId: terminal input waited for a fresh verified frame")
             dispatchTerminalInput(paneId, fresh, delivered, finished, ephemeral, dropped, onUncertain, revoked, stepAdmitted, send)
         }

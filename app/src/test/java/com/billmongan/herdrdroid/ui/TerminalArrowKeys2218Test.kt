@@ -363,7 +363,13 @@ class TerminalArrowKeys2218Test {
         rule.runOnIdle { state(v, "paneText", "") }
         rule.runOnIdle { assertNull("no card is open", v.openCardText("p1")) }
         rule.onNodeWithText("↓").performClick()
-        rule.runOnIdle { assertNull("an accepted arrow clears the refusal: ${v.sendNoticeFor("p1")}", v.sendNoticeFor("p1")) }
+        // The send itself may still be refused later with the generic terminal refusal; the arrow
+        // refusal must be gone either way.
+        rule.runOnIdle {
+            val shown = v.sendNoticeFor("p1")
+            assertNotEquals("an accepted arrow clears the refusal", com.billmongan.herdrdroid.ARROW_UNVERIFIED_CARD_REFUSAL, shown)
+            assertNotEquals("an accepted arrow clears the refusal", com.billmongan.herdrdroid.ARROW_FAILED_READ_REFUSAL, shown)
+        }
         rule.onNodeWithText("Couldn't send the key", substring = true).assertDoesNotExist()
     }
 
