@@ -102,6 +102,19 @@ class HermesChatSendSilent2218Test {
         }
     }
 
+    @Test fun aBlankDraftRefusesAndSaysWhy() = runBlocking {
+        val gateway = FakeGateway()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = boundChat(gateway, scope)
+            assertFalse(chat.send("   "))
+            assertEquals("Type a message first.", chat.sendBlocked)
+            assertTrue(gateway.submits.isEmpty())
+        } finally {
+            scope.cancel()
+        }
+    }
+
     @Test fun aSteerWithNoSessionRefusesAndSaysWhy() = runBlocking {
         val gateway = FakeGateway()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -109,9 +122,12 @@ class HermesChatSendSilent2218Test {
             val chat = boundChat(gateway, scope)
             // Working, but the CLI session is gone (it ended, or leaveExternal ran): a steer has
             // no session to address, so it must report failure rather than silently do nothing.
+            val target = checkNotNull(chat.replyTarget)
             state<Boolean>(chat, "running").value = true
             field(chat, "sessionId").set(chat, null)
             assertFalse("a steer with no session must report failure", chat.steer("steer this"))
+            assertFalse(chat.send(target, "steer this"))
+            assertEquals("This chat lost its session. Reopen the conversation or use the terminal.", chat.sendBlocked)
         } finally {
             scope.cancel()
         }
