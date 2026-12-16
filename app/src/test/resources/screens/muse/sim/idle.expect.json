@@ -1,0 +1,47 @@
+{
+  "agent": "muse",
+  "kind": "idle",
+  "blocked": false,
+  "card": "none",
+  "status": "idle",
+  "actions": [
+    {
+      "do": "send",
+      "text": "message",
+      "keys": [
+        "message",
+        "enter"
+      ]
+    },
+    {
+      "do": "key",
+      "key": "down",
+      "keys": [
+        "down"
+      ]
+    },
+    {
+      "do": "key",
+      "key": "esc",
+      "keys": [
+        "esc"
+      ]
+    },
+    {
+      "do": "key",
+      "key": "enter",
+      "keys": [
+        "enter"
+      ]
+    }
+  ],
+  "draft_null": true,
+  "allowlist": {
+    "ask-multi-next-submit": "No tabbed question or Submit control in this agent’s dialog.",
+    "sendnow": "QueuedOnly and Ready are Claude key offers. This agent waits for idle.",
+    "reconnect": "Connection state is covered by the shared s5 scenario.",
+    "tmp-pane": "Pane lifecycle is covered by the shared s5 scenario.",
+    "ask-single": "The captured interactive choices are permissions. Conversation questions have no selectable answer rows.",
+    "answer-opt-rec-other": "The captured interactive choices are permissions. Conversation questions have no selectable answer rows."
+  }
+}
