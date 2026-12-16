@@ -106,6 +106,7 @@ internal object QuestionPills {
         if (focus < 0) return true
         val label = p.choices[focus].label
         if (isTypedAnswerChoice(label) && !CHAT_ROW.matches(label.trim())) return true
+        if (p.claudeCheckboxAction != null && isCheckbox(label)) return false
         return p.preview == null && p.choices.getOrNull(focus + 1)?.label?.trim()?.let(CHAT_ROW::matches) == true
     }
 
