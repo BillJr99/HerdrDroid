@@ -22,10 +22,10 @@ class TimedDefault2217Test {
             state, since, prompt = prompt, target = target,
         )
 
-    private fun prompt(question: String, vararg labels: String, approvalIdentity: String? = null) =
-        Prompt(question, labels.mapIndexed { i, l -> Choice(l, "${i + 1}", false) }, approvalIdentity = approvalIdentity)
+    private fun prompt(question: String, vararg labels: String, approvalIdentity: String? = null, selected: String? = null) =
+        Prompt(question, labels.mapIndexed { i, l -> Choice(l, "${i + 1}", false) }, approvalIdentity = approvalIdentity, selected = selected, appOwned = true)
 
-    private val reversiblePrompt = { prompt("Continue (reversible)?", "Yes, proceed (Recommended)", "No") }
+    private val reversiblePrompt = { prompt("Continue (reversible)?", "Yes, proceed (Recommended)", "No", selected = "1") }
 
     @Test fun offByDefaultPicksNothing() {
         val e = entry("p1", since = now - 30 * 60_000L, prompt = reversiblePrompt())
@@ -70,6 +70,14 @@ class TimedDefault2217Test {
 
     @Test fun nonReadyPicksNothing() {
         val e = entry("p1", since = now - 30 * 60_000L, prompt = reversiblePrompt(), state = EntryState.READING)
+        assertTrue(dueDefaults(listOf(e), now, 10, true, emptySet()).isEmpty())
+    }
+
+    /** hd2218 L5: a model-authored question with no highlight cannot qualify for the timed default. */
+    @Test fun unhighlightedModelAuthoredRecommendedPicksNothing() {
+        val p = Prompt("Continue (reversible)?",
+            listOf(Choice("Yes, proceed (Recommended)", "1", false), Choice("No", "2", false)), claudeAsk = true)
+        val e = entry("p1", since = now - 30 * 60_000L, prompt = p)
         assertTrue(dueDefaults(listOf(e), now, 10, true, emptySet()).isEmpty())
     }
 
