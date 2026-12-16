@@ -224,6 +224,8 @@ private class Queued(
 internal const val TERMINAL_INPUT_REFUSAL = "Couldn't send terminal input: wait for a verified read and try again."
 /** A key bar tap refused because the card on screen has no verified read behind it (not the generic refusal above). */
 internal const val ARROW_UNVERIFIED_CARD_REFUSAL = "Couldn't send the key: the card on screen has no verified read yet. Wait for a refresh and try again."
+/** A Claude Code input view switch refused because the screen changed under it. */
+internal const val VIEW_SWITCH_REFUSAL = "Couldn't switch view: the screen changed; try again."
 /** The same refusal when the pane's last read failed, so the user is not told to wait for a read that came back with a problem. */
 internal const val ARROW_FAILED_READ_REFUSAL = "Couldn't send the key: the last read of this pane failed, so the card on screen can't be checked. Try again once the pane reads."
 /** 2.1.4: how often the cross-server notice loop looks for agents to tell. */
@@ -5561,6 +5563,25 @@ class AppViewModel internal constructor(
         sendNotices = sendNotices.filterNot { it.serverId == sid && it.paneId == paneId }
     }
 
+    /** A refused terminal key, text or view switch: a passing note, unlike a message-send warning. */
+    private fun isInputRefusal(text: String?) = text == TERMINAL_INPUT_REFUSAL || text == ARROW_UNVERIFIED_CARD_REFUSAL ||
+        text == ARROW_FAILED_READ_REFUSAL || text == VIEW_SWITCH_REFUSAL
+
+    /**
+     * Shows a refused terminal input in the pane's notice slot, but never over a message-send warning
+     * already there: the pane keeps one notice, and that warning is the one the user must not lose.
+     */
+    internal fun noteInputRefusal(serverId: String, paneId: String, text: String) {
+        val shown = sendNotices.lastOrNull { it.serverId == serverId && it.paneId == paneId }?.text
+        if (shown != null && !isInputRefusal(shown)) return
+        noteSendProblem(serverId, paneId, text)
+    }
+
+    /** Takes down a refused-input note once input to [paneId] goes through; a send warning stays. */
+    internal fun clearInputRefusal(paneId: String) {
+        if (isInputRefusal(sendNoticeFor(paneId))) dismissSendNotice(paneId)
+    }
+
     internal fun noteSendProblem(serverId: String, paneId: String, text: String) {
         if (probePane(serverId, paneId)) return
         sendNotices = sendNotices.filterNot { it.serverId == serverId && it.paneId == paneId } + SendNotice(serverId, paneId, text)
@@ -6237,11 +6258,11 @@ class AppViewModel internal constructor(
         occupant: Pane? = shown?.live,
     ) {
         if (occupant == null || refuseUnconfirmedSend(paneId, pureKey = true)) return
-        val refusal = "Couldn't switch view: the screen changed; try again."
+        val refusal = VIEW_SWITCH_REFUSAL
         // With no server open there is no pane notice to key it to, so only vm.error can carry it.
         val server = current?.id ?: run { error = refusal; return }
         // The pane's send notice, so the refusal shows on the agent screen where the switch was asked for.
-        fun refuse() = noteSendProblem(server, paneId, refusal)
+        fun refuse() = noteInputRefusal(server, paneId, refusal)
         val liveNow = pane(paneId)
         if (liveNow == null || !com.billmongan.herdrdroid.herdr.sameOccupant(occupant, liveNow)) {
             refuse()
@@ -6334,6 +6355,7 @@ class AppViewModel internal constructor(
         if (revoked() || refuseUnconfirmedSend(paneId, pureKey = !typing)) { finished(); return }
         val refusal = TERMINAL_INPUT_REFUSAL
         if (shown != null && terminalFrameMatches(paneId, shown, shown.source.client)) {
+            clearInputRefusal(paneId)
             dispatchTerminalInput(paneId, shown, delivered, finished, ephemeral, dropped, onUncertain, revoked, stepAdmitted, send)
             return
         }
@@ -6343,8 +6365,9 @@ class AppViewModel internal constructor(
             val fresh = reverifiedTerminalFrame(paneId, shown, typing, expected, occupant)
             if (revoked()) { finished(); return@launch }
             // The pane's send notice, so the refusal shows on the agent screen where the input was made.
-            if (fresh == null) { noteSendProblem(server, paneId, refusal); finished(); return@launch }
+            if (fresh == null) { noteInputRefusal(server, paneId, refusal); finished(); return@launch }
             com.billmongan.herdrdroid.diag.DiagLog.log("terminal", "$paneId: terminal input waited for a fresh verified frame")
+            clearInputRefusal(paneId)
             dispatchTerminalInput(paneId, fresh, delivered, finished, ephemeral, dropped, onUncertain, revoked, stepAdmitted, send)
         }
     }
