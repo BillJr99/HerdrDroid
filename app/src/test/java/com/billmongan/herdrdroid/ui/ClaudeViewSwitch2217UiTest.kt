@@ -31,6 +31,7 @@ import com.billmongan.herdrdroid.store.Server
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -253,6 +254,29 @@ class ClaudeViewSwitch2217UiTest {
             } finally {
                 h.close()
             }
+        }
+    }
+
+    /** A switch that goes through takes down the note an earlier refused switch left on the agent screen. */
+    @Test fun successfulViewSwitchClearsAnEarlierRefusal() {
+        val sub = screen("subagent-view.txt")
+        val h = Harness(sub)
+        try {
+            val first = h.readFrame()
+            h.frame = sub.replace("! Message @general-purpose…", "! Message @team please review")
+            h.vm.sendClaudeViewSwitch("p1", first, "main")
+            h.drain()
+            assertTrue("the draft refuses the switch: ${h.sentKeyCommands}", h.sentKeyCommands.isEmpty())
+            assertEquals("the refusal shows first", VIEW_SWITCH_REFUSAL, h.vm.sendNoticeFor("p1"))
+            // The draft is gone: the next switch goes through.
+            h.frame = sub
+            val shown = h.readFrame()
+            h.vm.sendClaudeViewSwitch("p1", shown, "main")
+            h.drainUntil { h.sentKeyCommands.isNotEmpty() }
+            assertTrue("the switch goes through: ${h.sentKeyCommands}", h.sentKeyCommands.isNotEmpty())
+            assertNull("a switch that goes through clears the refusal", h.vm.sendNoticeFor("p1"))
+        } finally {
+            h.close()
         }
     }
 
