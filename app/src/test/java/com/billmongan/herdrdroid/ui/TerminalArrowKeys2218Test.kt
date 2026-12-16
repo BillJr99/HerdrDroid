@@ -308,11 +308,36 @@ class TerminalArrowKeys2218Test {
         rule.onNodeWithText("read of this pane failed", substring = true).assertIsDisplayed()
     }
 
+    /**
+     * A refusal banner must not outlive the problem: once the card has a verified read again, the next
+     * arrow is accepted and the stale "Couldn't send the key" banner is gone.
+     */
+    @Test fun acceptedArrowClearsAnEarlierRefusal() {
+        val (idle, v) = askHarness()
+        readClaudeCard(v)
+        rule.runOnIdle { v.clearTerminalFrame(); v.paneTextTarget = null }
+        rule.onNodeWithText("↓").performClick()
+        assertTrue("the first arrow is refused", settledKeyWrites(idle).isEmpty())
+        rule.runOnIdle { assertNotNull("the refusal shows first", v.sendNoticeFor("p1")) }
+        readAgain(v)
+        rule.runOnIdle { v.clearTerminalFrame() }
+        rule.onNodeWithText("↓").performClick()
+        val sent = settledKeyWrites(idle)
+        assertTrue("the second arrow is accepted: ${idle.writes}", sent.isNotEmpty())
+        rule.runOnIdle { assertNull("an accepted arrow clears the refusal", v.sendNoticeFor("p1")) }
+        rule.onNodeWithText("Couldn't send the key", substring = true).assertDoesNotExist()
+    }
+
     /** Reads Claude's Ask once with no polling after it, so the card and its read target stay as read. */
     private fun readClaudeCard(v: AppViewModel) {
         rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
         openTerminalView()
         rule.runOnIdle { v.screen = com.billmongan.herdrdroid.Screen.Agent("p1"); state(v, "link", Link.CONNECTED) }
+        readAgain(v)
+    }
+
+    /** One fresh read of the pane, as the screen's own poll would do. */
+    private fun readAgain(v: AppViewModel) {
         val read = v.viewModelScope.launch { v.readPane("p1") }
         val readBy = System.currentTimeMillis() + 5_000
         while (System.currentTimeMillis() < readBy && !read.isCompleted) {
