@@ -193,7 +193,8 @@ class BackgroundVm228Test {
                     // ... and herdr's own status for the pane: only idle or working, as the app requires.
                     if (statusNow != Status.IDLE && statusNow != Status.WORKING) return refuse()
                 } else if (remoteScroll != 0) return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
-                keys += command.trimEnd().substringAfterLast("'p1' '").trimEnd('\'')
+                // 2.2.18: every key of the send, in order ("ctrl+x ctrl+s" for Claude Code 2.1.346's send-now).
+                keys += command.trimEnd().substringAfterLast("'send-keys' 'p1' ").split("' '").joinToString(" ") { it.trim('\'') }
                 afterCtrlB?.let { frame = it }
                 afterKey?.invoke()
                 return ok(com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n")
@@ -881,11 +882,8 @@ class BackgroundVm228Test {
         val behindTask = res("/screens/claude/captured-2.1.334-queued/queued-behind-foreground-task.ansi")
         fixture("claude", behindTask) {
             refreshWorkScreen()
-            // Ready agrees with askClaudeSendNow (QueuedOnly only): disabled with the
-            // Background-button reason, never an enabled tap that is always refused.
-            val reason = vm.sendImmediatelyBlock("p1")
-            assertNotNull("Ready stays on the Background button; Send immediately stays disabled", reason)
-            assertTrue(reason!!, reason.contains("Background button"))
+            // 2.2.18 (Bill: "Yes, send it now"): a running task no longer keeps it off.
+            assertNull(vm.sendImmediatelyBlock("p1"))
         }
     }
 
@@ -1112,19 +1110,65 @@ class BackgroundVm228Test {
 
     private val readyBehindTask get() = res("/screens/claude/captured-2.1.334-queued/queued-behind-foreground-task.ansi")
 
-    @Test fun readyOfferKeepsSendImmediatelyBlockedForClaude() = fixture("claude", readyBehindTask) {
+    // -- 2.2.18 (hd2218-sendnow-greyed, Bill: "Yes, send it now"): these two pinned the old QueuedOnly-only rule --
+
+    @Test fun readyOfferEnablesSendImmediatelyForClaude() = fixture("claude", readyBehindTask) {
         refreshWorkScreen()
-        val reason = vm.sendImmediatelyBlock("p1")
-        assertNotNull("Ready stays on the Background button; Send immediately stays disabled", reason)
-        assertTrue(reason!!, reason.contains("Background button"))
+        assertNull(vm.sendImmediatelyBlock("p1"))
     }
 
-    @Test fun readyOfferTapFlashesReasonAndSendsNothing() = fixture("claude", readyBehindTask) {
+    @Test fun readyOfferTapAsksAndConfirmSendsOneCtrlEnter() = fixture("claude", readyBehindTask) {
+        vm.backgroundCheckMs = 10
+        afterCtrlB = queuedTaken
         refreshWorkScreen()
         startPending()
         drain(rounds = 10)
         assertEquals(emptyList<String>(), keys)
-        assertNull(vm.claudeSendNowAsk)
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("Background button"))
+        assertEquals("p1", vm.claudeSendNowAsk?.paneId)
+        vm.confirmClaudeSendNow("p1")
+        drain(ms = 30, rounds = 120)
+        assertEquals(vm.notice.orEmpty(), listOf("ctrl+enter"), keys)
+    }
+
+    // Claude Code 2.1.346 names its send-now key on the queued row: Ctrl+X then Ctrl+S, never Ctrl+Enter.
+    private val queued346 get() = res("/screens/claude/captured-2.1.346-queued/one-queued.ansi")
+    private val taken346 get() = res("/screens/claude/captured-2.1.346-queued/one-cleared.ansi")
+
+    @Test fun sendNowOnClaude2346SendsTheKeyItsScreenNames() = fixture("claude", queued346) {
+        vm.backgroundCheckMs = 10
+        afterCtrlB = taken346
+        refreshWorkScreen()
+        assertNull(vm.sendImmediatelyBlock("p1"))
+        startPending()
+        drain(rounds = 10)
+        assertEquals("p1", vm.claudeSendNowAsk?.paneId)
+        vm.confirmClaudeSendNow("p1")
+        drain(ms = 30, rounds = 120)
+        assertEquals(vm.notice.orEmpty(), listOf("ctrl+x ctrl+s"), keys)
+    }
+
+    @Test fun anUnknownSendNowKeyHidesTheItem() = fixture("claude", queued346.replace("ctrl+x ctrl+s to send now", "ctrl+q to send now")) {
+        refreshWorkScreen()
+        assertTrue(vm.sendImmediatelyHidden("p1"))
+        assertTrue(checkNotNull(vm.sendImmediatelyBlock("p1")).contains("ctrl+q"))
+    }
+
+    // Cause 1: Chat never refreshed the Running under page's screen, so the item stayed greyed there.
+    @Test fun chatsOwnReadEnablesSendImmediatelyWithNoWorkScreen() = fixture("claude", queuedWriting) {
+        assertTrue(vm.workScreens.isEmpty())
+        state("paneText", queuedWriting)
+        state("paneTextPane", "p1")
+        assertNull(vm.sendImmediatelyBlock("p1"))
+        val p = pending("pick this up")
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertTrue(keys.isEmpty())
+        assertEquals("p1", vm.claudeSendNowAsk?.paneId)
+    }
+
+    @Test fun offReasonIsClaudesOwnNotTheBackgroundButtons() = fixture("claude", queuedTaken) {
+        refreshWorkScreen()
+        val reason = checkNotNull(vm.sendImmediatelyBlock("p1"))
+        assertFalse(reason, reason.contains("Background button"))
     }
 }

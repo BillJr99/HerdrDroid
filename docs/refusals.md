@@ -70,7 +70,6 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent. Voice control stopped or the pane closed.` | A-guard | A-gone: voice control stopped or the pane closed. |
 | `Not sent: Claude no longer shows queued messages behind a running turn.` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
 | `Not sent: Claude now runs a different command than the one you picked. Nothing was sent.` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
-| `Not sent: Claude now shows a task it can move. Use Background instead.` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
 | `Not sent: Claude's queued messages changed since you were asked. Nothing was sent.` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
 | `Not sent: Claude's queued messages couldn't be read whole.` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
 | `Not sent: Claude's screen changed (a different or second task, text in the input box, or a dialog).` | B-open | Claude Background flow; owned by hd2215-background-occupant. |
