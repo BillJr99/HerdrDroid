@@ -227,7 +227,7 @@ fun ServersScreen(vm: AppViewModel) {
                                 }
                                 // The WebSocket address is not shown in the list (it's a public endpoint).
                                 Text(if (s.overWebSocket) "${s.user} · SSH over WebSocket" else "${s.user}@${s.host}:${s.port}", color = Palette.Muted, fontSize = 13.sp)
-                                vm.healthFor(s.id)?.let { h ->
+                                vm.healthFor(s.id)?.takeIf { it.line.isNotEmpty() }?.let { h ->
                                     Text(h.line, color = when (h.health) {
                                         AppViewModel.Health.NEEDS_YOU -> Palette.OrangeInk
                                         AppViewModel.Health.DOWN -> Palette.Red

@@ -79,7 +79,7 @@ class ConnHealthBanner2217UiTest {
         rule.onNodeWithText("Retry now").assertDoesNotExist()
     }
 
-    @Test fun serverHealthShowsReconnectingDuringQuietReconnect() {
+    @Test fun serverHealthStaysBlankDuringQuietReconnectUntilFailure() {
         val server = Server(id = "fixture", name = "Fixture", host = "127.0.0.1", port = 1, user = "fixture", herdrPath = "/fixture/herdr")
         val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
         val v = rule.runOnUiThread {
@@ -94,7 +94,7 @@ class ConnHealthBanner2217UiTest {
         }.also { vm = it }
         val quiet = rule.runOnUiThread { checkNotNull(v.healthFor(server.id)) }
         assertEquals(AppViewModel.Health.CHECKING, quiet.health)
-        assertEquals("Reconnecting", quiet.line)
+        assertEquals("", quiet.line)
         rule.runOnUiThread { state(v, "linkProblem", "Connection refused") }
         val failed = rule.runOnUiThread { checkNotNull(v.healthFor(server.id)) }
         assertEquals(AppViewModel.Health.CHECKING, failed.health)
