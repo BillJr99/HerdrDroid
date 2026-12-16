@@ -15,6 +15,7 @@ class ConnHealth2217Test {
     @Test fun reconnectingWithoutFailureHasNoBanner() {
         assertNull(connHealth(Link.RECONNECTING).text)
         assertNull(connHealth(Link.RECONNECTING, reconnectError = null).text)
+        assertNull(connHealth(Link.RECONNECTING, reconnectError = "   ").text)
     }
 
     @Test fun failedReconnectShowsErrorWithoutQueuedSuffix() {
