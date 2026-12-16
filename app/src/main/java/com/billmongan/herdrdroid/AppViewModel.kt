@@ -500,7 +500,7 @@ class AppViewModel internal constructor(
             val at = serverHealth[serverId]?.at ?: 0L
             if (link != Link.CONNECTED) return ServerHealth(
                 if (link == Link.RECONNECTING) Health.CHECKING else Health.DOWN,
-                if (link == Link.RECONNECTING) linkProblem.orEmpty() else "Can't reach it", at,
+                if (link == Link.RECONNECTING) linkProblem?.takeIf { it.isNotBlank() } ?: "Reconnecting" else "Can't reach it", at,
             )
             val list = panes
             val need = list.count { it.status == Status.NEEDS_YOU && it.id !in paneDrafts }
