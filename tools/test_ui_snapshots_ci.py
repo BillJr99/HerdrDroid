@@ -34,6 +34,12 @@ class UiSnapshotsCiTest(unittest.TestCase):
         self.assertNotIn("agent host", doc.lower())
         self.assertNotIn("build host", doc.lower())
 
+    def test_buildscript_mirror_is_content_filtered(self) -> None:
+        text = (ROOT / "build.gradle.kts").read_text(encoding="utf-8")
+        block = text.split("buildscript {", 1)[1].split("dependencies {", 1)[0]
+        self.assertIn("content {", block)
+        self.assertIn('includeGroup("io.github.takahirom.roborazzi")', block)
+
     def test_board_golden_exists(self) -> None:
         golden = ROOT / "app" / "src" / "test" / "snapshots" / "board.png"
         self.assertTrue(golden.is_file(), f"missing {golden}")

@@ -7,8 +7,11 @@ import com.billmongan.herdrdroid.board.BoardCard
 import com.billmongan.herdrdroid.board.BoardServer
 import com.billmongan.herdrdroid.ui.BoardScreen
 import com.billmongan.herdrdroid.ui.BoardSource
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,6 +37,15 @@ class BoardSnapshotTest {
         card("c", "Charlie", "doing"),
     )
 
+    private fun snapshotTaskType(recordProperty: String?): RoborazziTaskType =
+        if (recordProperty == "true") RoborazziTaskType.Record else RoborazziTaskType.Verify
+
+    @Test fun plainTestRunDefaultsToVerifyMode() {
+        assertEquals(RoborazziTaskType.Verify, snapshotTaskType(null))
+        assertEquals(RoborazziTaskType.Verify, snapshotTaskType("false"))
+        assertEquals(RoborazziTaskType.Record, snapshotTaskType("true"))
+    }
+
     @Test fun boardScreen() {
         rule.setContent {
             BoardScreen(
@@ -44,6 +56,11 @@ class BoardSnapshotTest {
                 onCreate = { _, _ -> }, onEdit = { _, _, _ -> }, onNote = { _, _, _ -> }, onResolve = { _, _, _ -> },
             )
         }
-        rule.onRoot().captureRoboImage(filePath = "src/test/snapshots/board.png")
+        // Force Verify mode on plain testDebugUnitTest runs while still honoring -Proborazzi.test.record=true.
+        val mode = snapshotTaskType(System.getProperty("roborazzi.test.record"))
+        rule.onRoot().captureRoboImage(
+            filePath = "src/test/snapshots/board.png",
+            roborazziOptions = RoborazziOptions(taskType = mode),
+        )
     }
 }
