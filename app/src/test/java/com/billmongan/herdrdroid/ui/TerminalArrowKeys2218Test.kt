@@ -315,12 +315,13 @@ class TerminalArrowKeys2218Test {
     @Test fun acceptedArrowClearsAnEarlierRefusal() {
         val (idle, v) = askHarness()
         readClaudeCard(v)
+        val verified = rule.runOnIdle { v.paneTextTarget }
         rule.runOnIdle { v.clearTerminalFrame(); v.paneTextTarget = null }
         rule.onNodeWithText("↓").performClick()
         assertTrue("the first arrow is refused", settledKeyWrites(idle).isEmpty())
         rule.runOnIdle { assertNotNull("the refusal shows first", v.sendNoticeFor("p1")) }
-        readAgain(v)
-        rule.runOnIdle { v.clearTerminalFrame() }
+        // The card's verified read is back (the same read, so the same occupant and text).
+        rule.runOnIdle { v.clearTerminalFrame(); v.paneTextTarget = verified }
         rule.onNodeWithText("↓").performClick()
         val sent = settledKeyWrites(idle)
         assertTrue("the second arrow is accepted: ${idle.writes}", sent.isNotEmpty())
@@ -333,11 +334,6 @@ class TerminalArrowKeys2218Test {
         rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
         openTerminalView()
         rule.runOnIdle { v.screen = com.billmongan.herdrdroid.Screen.Agent("p1"); state(v, "link", Link.CONNECTED) }
-        readAgain(v)
-    }
-
-    /** One fresh read of the pane, as the screen's own poll would do. */
-    private fun readAgain(v: AppViewModel) {
         val read = v.viewModelScope.launch { v.readPane("p1") }
         val readBy = System.currentTimeMillis() + 5_000
         while (System.currentTimeMillis() < readBy && !read.isCompleted) {
