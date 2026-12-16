@@ -62,7 +62,7 @@ internal fun detectJuniePermission(plain: String): Prompt? {
         choices.add(Choice(JUNIE_REJECT_LABEL, "4", pressEnter = true))
     }
     val text = JUNIE_PERMISSION_QUESTION.find(rows[question])?.groupValues?.get(1) ?: return null
-    return Prompt(text, choices, selected = selected ?: "1")
+    return Prompt(text, choices, selected = selected ?: "1", selectedAssumed = selected == null)
 }
 
 /**
@@ -106,7 +106,7 @@ internal fun detectJunieTrust(plain: String): Prompt? {
         if (r.marker) selected = (n + 1).toString()
     }
     val text = JUNIE_TRUST_QUESTION.find(rows[question])?.groupValues?.get(1) ?: return null
-    return Prompt(text, choices, selected = selected ?: "1")
+    return Prompt(text, choices, selected = selected ?: "1", selectedAssumed = selected == null)
 }
 
 /**
@@ -145,7 +145,7 @@ internal fun detectJunieQuestion(plain: String): Prompt? {
         val label = JUNIE_QUESTION_TYPE.matchEntire(rows[typeAt])!!.groupValues[1]
         choices.add(Choice(label, (opts.size + 1).toString(), pressEnter = true))
     }
-    return Prompt(question, choices, selected = selected ?: "1")
+    return Prompt(question, choices, selected = selected ?: "1", selectedAssumed = selected == null)
 }
 
 /**

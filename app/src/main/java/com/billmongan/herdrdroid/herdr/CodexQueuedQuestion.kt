@@ -95,7 +95,7 @@ internal object CodexQueuedQuestion {
         }
         val choices = block.options.mapIndexed { i, o -> Choice(o, "${i + 1}", false) } +
             Choice(OTHER_LABEL, OTHER_KEYS, false) + Choice(SKIP_LABEL, SKIP_KEYS, false)
-        return Prompt(block.text, choices, selected = "1", parts = questionParts(listOf(QLine(block.text))),
+        return Prompt(block.text, choices, selected = "1", selectedAssumed = true, parts = questionParts(listOf(QLine(block.text))),
             codexQuestion = true, codexQueued = true)
     }
 

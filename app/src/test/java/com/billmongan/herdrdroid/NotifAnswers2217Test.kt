@@ -1,6 +1,8 @@
 package com.billmongan.herdrdroid
 
+import android.Manifest
 import android.app.Application
+import android.app.NotificationManager
 import android.os.Looper
 import androidx.compose.runtime.MutableState
 import androidx.test.core.app.ApplicationProvider
@@ -14,6 +16,7 @@ import com.billmongan.herdrdroid.herdr.QuestionParts
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.notify.AppBus
+import com.billmongan.herdrdroid.notify.Notify
 import com.billmongan.herdrdroid.notify.NotifyAction
 import com.billmongan.herdrdroid.notify.alertIdentity
 import com.billmongan.herdrdroid.notify.alertOptionsSig
@@ -158,6 +161,7 @@ class NotifAnswers2217Test {
             Choice("Red", "1", false),
             Choice("Green", "2", false),
             Choice("Blue (Recommended)", "3", false),
+            selected = "3",
         )
         val plan = alertPlan(p, agent = "claude")
         val titles = plan.buttons.map { it.title }
@@ -170,6 +174,7 @@ class NotifAnswers2217Test {
         val p = prompt("Which build target?",
             Choice("Deploy to the staging cluster now (Recommended)", "1", false),
             Choice("Run the local test suite first", "2", false),
+            selected = "1",
         )
         val plan = alertPlan(p, agent = "codex")
         val titles = plan.buttons.map { it.title }
@@ -180,12 +185,30 @@ class NotifAnswers2217Test {
         assertTrue("title names the option: $rec", rec.contains("Deploy"))
     }
 
+    @Test fun needsYouFallbackCardStillEarnsTheRecommendedButton() {
+        // Finding 1: needsYou's app-owned fallback (no prompt, or a question that differs from the
+        // parsed one) is the only construction site that still earns the Recommended button. Pin it
+        // end to end so a regression in the takeIf cannot silently re-open L5.
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        Notify.channels(app)
+        val nm = shadowOf(app.getSystemService(NotificationManager::class.java))
+        Notify.needsYou(app, "s1", "Fixture", "w1:p1", "OpenCode", "Continue?",
+            listOf(Choice("Yes, proceed (Recommended)", "1", false), Choice("No, cancel", "2", false)),
+            "opencode")
+        val n = nm.allNotifications.single()
+        val title = n.actions!!.first().title.toString()
+        assertTrue("recommended button present: $title", title.startsWith("Recommended:"))
+        assertTrue("recommended names the option: $title", title.contains("Yes, procee"))
+        assertFalse("marker must not survive into the title: $title", title.contains("(Recommended)"))
+    }
+
     @After fun close() {
         vm.clearForTest()
     }
 
-    private fun prompt(question: String, vararg choices: Choice, parts: QuestionParts? = null) =
-        Prompt(question = question, choices = choices.toList(), parts = parts)
+    private fun prompt(question: String, vararg choices: Choice, parts: QuestionParts? = null, selected: String? = null) =
+        Prompt(question = question, choices = choices.toList(), parts = parts, selected = selected, appOwned = true)
 
     @Test fun approvalGetsAllowDenyAndRecommendedButtons() {
         // Six options: the first three shown are fills, so the guaranteed slots
@@ -197,6 +220,7 @@ class NotifAnswers2217Test {
             Choice("Allow once", "4", false),
             Choice("Deny", "5", false),
             Choice("Yes (Recommended)", "6", false),
+            selected = "6",
         )
         val plan = alertPlan(p, agent = "codex")
         val titles = plan.buttons.map { it.title }
@@ -214,6 +238,7 @@ class NotifAnswers2217Test {
             Choice("Purple", "3", false),
             Choice("Blue (Recommended)", "4", false),
             Choice("Yellow", "5", false),
+            selected = "4",
         )
         val plan = alertPlan(p, agent = "claude")
         assertTrue(plan.buttons.any { it.title.contains("Recommended") })
@@ -250,6 +275,7 @@ class NotifAnswers2217Test {
             Choice("Purple", "3", false),
             Choice("Blue (Recommended)", "4", false),
             Choice("Yellow", "5", false),
+            selected = "4",
         )
         val plan = alertPlan(p, agent = "claude")
         val rec = plan.buttons.firstOrNull { it.title.contains("Recommended") }
