@@ -79,8 +79,58 @@ class SendNowGreyed2218Test {
 
     // Coordinator follow-up: the item's subtitle says what Claude's path really does.
     @Test fun claudesSubtitleSaysItSendsIntoTheTurn() {
-        assertEquals("Sends queued messages into Claude's running turn (Ctrl+Enter, after you confirm)", sendImmediatelyNote("claude"))
+        assertEquals("Sends queued messages into Claude's running turn (its send-now key, after you confirm)", sendImmediatelyNote("claude"))
         assertFalse(sendImmediatelyNote("claude").contains("background"))
         assertEquals("Moves running commands to the background until it goes", sendImmediatelyNote("grok"))
+    }
+
+    // -- Claude Code 2.1.346 (captured live by the remove-queued lane): "ctrl+x ctrl+s to send now", stacked queue --
+
+    private fun cap346(n: String) = checkNotNull(javaClass.getResource("/screens/claude/captured-2.1.346-queued/$n.ansi")).readText()
+    private val one346 = cap346("one-queued")
+    private val two346 = cap346("q-two-queued")
+
+    @Test fun newHintSendsCtrlXCtrlS() {
+        val offer = claudeSendNowOffer(one346, null, false)
+        assertTrue(offer.toString(), offer is ClaudeOffer.QueuedOnly)
+        offer as ClaudeOffer.QueuedOnly
+        assertEquals(ClaudeTaskKey.CTRL_X_CTRL_S, offer.sendKey)
+        assertEquals(listOf("❯ queued one: then summarize it in one line"), offer.queued)
+        assertTrue(backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, one346))
+    }
+
+    @Test fun oldHintKeepsCtrlEnter() {
+        assertEquals(ClaudeTaskKey.CTRL_ENTER, (claudeSendNowOffer(writing, null, false) as ClaudeOffer.QueuedOnly).sendKey)
+        assertEquals(ClaudeTaskKey.CTRL_ENTER, (claudeSendNowOffer(behindTask, null, false) as ClaudeOffer.QueuedOnly).sendKey)
+    }
+
+    @Test fun stackedQueueGivesEveryMessageButNotTheSentPrompt() {
+        val offer = claudeSendNowOffer(two346, null, false)
+        assertTrue(offer.toString(), offer is ClaudeOffer.QueuedOnly)
+        assertEquals(listOf("❯ queued one: then summarize it in one line", "❯ queued two: and give it a title"), (offer as ClaudeOffer.QueuedOnly).queued)
+        assertEquals(ClaudeTaskKey.CTRL_X_CTRL_S, offer.sendKey)
+        assertTrue(backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, two346))
+    }
+
+    @Test fun aStackedQueueWithoutStylesIsNotGuessed() {
+        // Without styles the sent prompt and a queued row look alike, so the queue is not read at all.
+        val plain = stripAnsi(two346)
+        assertNull(claudeQueuedIdentity(plain))
+        assertTrue(claudeSendNowOffer(plain, null, false) is ClaudeOffer.Refused)
+    }
+
+    @Test fun anUnknownSendNowKeyIsHiddenWithItsReason() {
+        val s = one346.replace("ctrl+x ctrl+s to send now", "ctrl+q to send now")
+        val offer = claudeSendNowOffer(s, null, false)
+        assertTrue(offer.toString(), offer is ClaudeOffer.Refused)
+        offer as ClaudeOffer.Refused
+        assertTrue(offer.hide)
+        assertTrue(offer.why, offer.why.contains("ctrl+q"))
+        assertFalse(backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, s))
+    }
+
+    @Test fun theConfirmationNamesTheKey() {
+        assertTrue(claudeSendNowConfirmText("Claude", 1, ClaudeTaskKey.CTRL_X_CTRL_S).contains("Ctrl+X Ctrl+S"))
+        assertTrue(claudeSendNowConfirmText("Claude", 1).contains("Ctrl+Enter"))
     }
 }

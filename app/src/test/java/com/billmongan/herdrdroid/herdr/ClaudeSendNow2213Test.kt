@@ -153,4 +153,17 @@ class ClaudeSendNow2213Test {
         val gap = writing.replace(queuedLine, "queued: first paragraph\n\n\n  second paragraph")
         assertEquals("two blank rows", BACKGROUND_REFUSED_EXIT, runGuard(gap))
     }
+
+    // -- Claude Code 2.1.346: "ctrl+x ctrl+s to send now" and a stacked queue, on the computer's check --
+
+    @Test fun theGuardAcceptsTheNewHintAndAStackedQueue() {
+        org.junit.Assume.assumeTrue("python3 needed", runGuard(writing) != null)
+        fun cap346(n: String) = checkNotNull(javaClass.getResource("/screens/claude/captured-2.1.346-queued/$n.ansi")).readText()
+        val one = cap346("one-queued")
+        val two = cap346("q-two-queued")
+        assertEquals("one queued, new hint", 0, runGuard(one, sawScreen = one))
+        assertEquals("two stacked", 0, runGuard(two, sawScreen = two))
+        assertEquals("the stack changed", BACKGROUND_REFUSED_EXIT, runGuard(two.replace("queued two: and give it a title", "queued two: something else"), sawScreen = two))
+        assertEquals("an unknown key", BACKGROUND_REFUSED_EXIT, runGuard(one.replace("ctrl+x ctrl+s to send now", "ctrl+q to send now"), sawScreen = one))
+    }
 }

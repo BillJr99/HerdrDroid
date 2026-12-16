@@ -193,7 +193,8 @@ class BackgroundVm228Test {
                     // ... and herdr's own status for the pane: only idle or working, as the app requires.
                     if (statusNow != Status.IDLE && statusNow != Status.WORKING) return refuse()
                 } else if (remoteScroll != 0) return ExecResult(BACKGROUND_REFUSED_EXIT, "$BACKGROUND_REFUSED_MARK\n", "")
-                keys += command.trimEnd().substringAfterLast("'p1' '").trimEnd('\'')
+                // 2.2.18: every key of the send, in order ("ctrl+x ctrl+s" for Claude Code 2.1.346's send-now).
+                keys += command.trimEnd().substringAfterLast("'send-keys' 'p1' ").split("' '").joinToString(" ") { it.trim('\'') }
                 afterCtrlB?.let { frame = it }
                 afterKey?.invoke()
                 return ok(com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n")
@@ -1127,6 +1128,29 @@ class BackgroundVm228Test {
         vm.confirmClaudeSendNow("p1")
         drain(ms = 30, rounds = 120)
         assertEquals(vm.notice.orEmpty(), listOf("ctrl+enter"), keys)
+    }
+
+    // Claude Code 2.1.346 names its send-now key on the queued row: Ctrl+X then Ctrl+S, never Ctrl+Enter.
+    private val queued346 get() = res("/screens/claude/captured-2.1.346-queued/one-queued.ansi")
+    private val taken346 get() = res("/screens/claude/captured-2.1.346-queued/one-cleared.ansi")
+
+    @Test fun sendNowOnClaude2346SendsTheKeyItsScreenNames() = fixture("claude", queued346) {
+        vm.backgroundCheckMs = 10
+        afterCtrlB = taken346
+        refreshWorkScreen()
+        assertNull(vm.sendImmediatelyBlock("p1"))
+        startPending()
+        drain(rounds = 10)
+        assertEquals("p1", vm.claudeSendNowAsk?.paneId)
+        vm.confirmClaudeSendNow("p1")
+        drain(ms = 30, rounds = 120)
+        assertEquals(vm.notice.orEmpty(), listOf("ctrl+x ctrl+s"), keys)
+    }
+
+    @Test fun anUnknownSendNowKeyHidesTheItem() = fixture("claude", queued346.replace("ctrl+x ctrl+s to send now", "ctrl+q to send now")) {
+        refreshWorkScreen()
+        assertTrue(vm.sendImmediatelyHidden("p1"))
+        assertTrue(checkNotNull(vm.sendImmediatelyBlock("p1")).contains("ctrl+q"))
     }
 
     // Cause 1: Chat never refreshed the Running under page's screen, so the item stayed greyed there.

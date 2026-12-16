@@ -203,7 +203,7 @@ class ChatMenu2215UiTest {
         }
         rule.onNodeWithText("pick this up").performTouchInput { longClick() }
         rule.onNodeWithText("Send immediately").assertIsDisplayed()
-        rule.onNodeWithText("Sends queued messages into Claude's running turn (Ctrl+Enter, after you confirm)").assertIsDisplayed()
+        rule.onNodeWithText("Sends queued messages into Claude's running turn (its send-now key, after you confirm)").assertIsDisplayed()
         rule.onNodeWithText("Moves running commands to the background until it goes").assertDoesNotExist()
     }
 
