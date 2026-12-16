@@ -65,7 +65,8 @@ class ClaudeBackground2213Test {
         assertEquals("No change seen yet.", claudeKeyAfterText(1, 1))
         assertEquals("No change seen yet.", claudeKeyAfterText(null, 2))
         assertEquals("Claude now shows 2 background tasks (it showed 1).", claudeKeyAfterText(1, 2))
-        assertEquals(listOf("ctrl+b", "ctrl+enter"), ClaudeTaskKey.entries.map { it.key })
+        // 2.2.18: Claude Code 2.1.346 names a third key, Ctrl+X then Ctrl+S, for its send-now.
+        assertEquals(listOf("ctrl+b", "ctrl+enter", "ctrl+x ctrl+s"), ClaudeTaskKey.entries.map { it.key })
     }
 
     /** Runs the generated guard for real (python3 and a stub herdr), as the computer would. */
