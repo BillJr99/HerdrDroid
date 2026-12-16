@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 import com.billmongan.herdrdroid.openCardText
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -264,18 +265,22 @@ class TerminalArrowKeys2218Test {
     /**
      * A card on screen with no verified read behind it (the latest read could not confirm the card's
      * occupant) must not fall back to whoever holds the pane id now: the tap is refused, nothing is
-     * sent, and the app says the same thing the card's own keys say when a read is not verified.
+     * sent, and the app says why in words of its own (not the generic terminal refusal), so the two
+     * causes can be told apart. The occupant is left unchanged on purpose: the missing verified read is
+     * the only reason for the refusal, not a changed pane.
      */
     @Test fun arrowRefusedWhenTheCardHasNoVerifiedRead() {
         val (idle, v) = askHarness()
         readClaudeCard(v)
-        replaceOccupant(idle, v)
-        rule.runOnIdle { v.paneTextTarget = null }
+        rule.runOnIdle { v.clearTerminalFrame(); v.paneTextTarget = null }
         rule.runOnIdle { assertNotNull("the card text is still on screen", v.openCardText("p1")) }
         rule.onNodeWithText("↓").performClick()
         val sent = settledKeyWrites(idle)
         assertTrue("an arrow went out with no verified read for its card: $sent", sent.isEmpty())
-        rule.runOnIdle { assertEquals(com.billmongan.herdrdroid.TERMINAL_INPUT_REFUSAL, v.error) }
+        rule.runOnIdle {
+            assertTrue("the refusal names the missing verified read: ${v.error}", v.error?.contains("verified read") == true)
+            assertNotEquals(com.billmongan.herdrdroid.TERMINAL_INPUT_REFUSAL, v.error)
+        }
     }
 
     /** Reads Claude's Ask once with no polling after it, so the card and its read target stay as read. */
