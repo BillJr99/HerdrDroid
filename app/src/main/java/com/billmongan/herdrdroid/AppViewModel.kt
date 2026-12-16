@@ -5898,7 +5898,11 @@ class AppViewModel internal constructor(
         val job = viewModelScope.launch {
             val watch = LostEnter.Watch(text)
             fun allowed() = !locked && link == Link.CONNECTED && herdr === h && current?.id == server && h.connectionIdentity === connection
-            var lastLeftover = false
+            var lastBox: String? = null
+            // What the box held at the watch's first readable look after the send. A partial leftover is
+            // this send's only when that first look already showed it; a prefix that appears later was typed.
+            var firstLook = true
+            var firstBox: String? = null
             delay(LostEnter.FIRST_LOOK_MS)
             while (isActive) {
                 if (!allowed()) return@launch
@@ -5910,17 +5914,24 @@ class AppViewModel internal constructor(
                 if (!allowed()) return@launch
                 val verdict = LostEnter.verdict(text, screen, fresh?.agent, fresh?.status)
                 val box = if (screen != null && fresh != null) com.billmongan.herdrdroid.herdr.paneDraftOf(screen, fresh.agent)?.text else null
-                // The whole sent text, or a leading remainder too long to be a fresh draft (Backspace deletes from the end).
-                lastLeftover = LostEnter.sendLeftoverOf(text, box)
+                if (firstLook && screen != null && fresh != null) { firstLook = false; firstBox = box }
+                lastBox = box
                 when (val step = watch.next(verdict, box)) {
                     LostEnter.Step.LookAgain -> delay(LostEnter.LOOK_EVERY_MS)
                     is LostEnter.Step.Stop -> {
                         com.billmongan.herdrdroid.diag.DiagLog.log("recover", "${sent.id}: lost-Enter watch ended, ${step.why}")
-                        // The sent text (or its leading remainder) is still in the box. With the agent now idle, one guarded
-                        // clear takes the leftover (never another Enter); while it stays busy Bill
-                        // is told why, and Send draft is the way.
-                        if (lastLeftover) {
-                            when (clearLeftoverDraft(server, sent, text, h, connection, ::allowed)) {
+                        // The sent text is still in the box, or a leading remainder (Backspace deletes from the end)
+                        // that the first look already showed and that is long enough not to be a fresh draft. With the
+                        // agent now idle, one guarded clear takes it (never another Enter), and only while the box is
+                        // exactly what was seen; while it stays busy Bill is told why, and Send draft is the way.
+                        val whole = lastBox != null && LostEnter.same(text, lastBox!!)
+                        val ownPartial = !whole && lastBox == firstBox && LostEnter.sendLeftoverOf(text, lastBox)
+                        if (!whole && !ownPartial && LostEnter.leftoverOf(text, lastBox)) {
+                            // A prefix of the message that may be Bill's own typing: never cleared, only reported.
+                            noteSendProblem(server, sent.id, LostEnter.prefixLeft(sent.agentName))
+                        }
+                        if (whole || ownPartial) {
+                            when (clearLeftoverDraft(server, sent, text, h, connection, ::allowed, exact = if (ownPartial) lastBox else null)) {
                                 com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.CLEARED ->
                                     noteRecovery(server, sent.id, LostEnter.cleared(sent.agentName))
                                 com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.PARTIAL -> {
@@ -5953,7 +5964,7 @@ class AppViewModel internal constructor(
      * most [com.billmongan.herdrdroid.herdr.PaneDraftAction.MAX_CLEAR_ROUNDS] rounds. Returns the
      * clear outcome, or null when there was nothing safe to clear.
      */
-    private suspend fun clearLeftoverDraft(server: String, shown: Pane, sent: String, h: Herdr, connection: Any, allowed: () -> Boolean): com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome? {
+    private suspend fun clearLeftoverDraft(server: String, shown: Pane, sent: String, h: Herdr, connection: Any, allowed: () -> Boolean, exact: String? = null): com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome? {
         val lane = server to shown.id
         if (lane in draftActions) return null
         if (!allowed()) return null
@@ -5962,7 +5973,7 @@ class AppViewModel internal constructor(
         if (pane.status != Status.IDLE && pane.status != Status.DONE) return null
         val screen = quietly { if (it === h) it.readStyledViewport(shown.id, connection, timeoutSeconds = 3) else null } ?: return null
         if (pane.agent == "hermes" && com.billmongan.herdrdroid.herdr.hermesScreenWorking(screen)) return null
-        val box = paneDraftOf(screen, pane.agent)?.text?.takeIf { LostEnter.leftoverOf(sent, it) } ?: return null
+        val box = paneDraftOf(screen, pane.agent)?.text?.takeIf { LostEnter.leftoverOf(sent, it) && (exact == null || it == exact) } ?: return null
         draftActions = draftActions + (lane to "clear")
         return try {
             paneDraftAction.clear(server, shown, box, allowed, lostEnterPort(server, shown, h, connection, allowed))

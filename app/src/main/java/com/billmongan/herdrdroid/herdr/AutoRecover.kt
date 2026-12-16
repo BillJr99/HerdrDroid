@@ -122,6 +122,9 @@ internal object LostEnter {
     fun cleared(agentName: String) =
         "Recovered: your message to $agentName stayed in the input box, so HerdrDroid cleared it."
 
+    fun prefixLeft(agentName: String) =
+        "The start of your message to $agentName is in its input box. HerdrDroid left it there in case you typed it; clear it in Terminal if not."
+
     fun partiallyCleared(agentName: String) =
         "Recovered: your message to $agentName stayed in the input box; HerdrDroid cleared what it could. Clear the rest in Terminal."
 
