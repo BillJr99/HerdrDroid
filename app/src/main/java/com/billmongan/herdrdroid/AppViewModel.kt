@@ -11503,7 +11503,7 @@ class AppViewModel internal constructor(
                     return@launch flash("Up went, but $name's input box doesn't show only this message. Nothing else was typed; check the pane.")
                 val target = cardTarget(paneId)?.takeIf {
                     same() && it.server == server && it.client === client && it.connection === connection && sameKeyOccupant(ask.occupant, it.pane)
-                } ?: return@launch flash("Up went and the message is in $name's input box; it wasn't cleared because the view changed. Clear it there.")
+                } ?: return@launch flash("Up went to $name, but the view changed before the input box could be cleared. Nothing else was typed; check the original pane.")
                 clearPaneDraftImpl(PaneDraftShown(target, pulled, actionable = true, clearable = true)) {
                     pendingSends = pendingSends.filterNot { it.id == ask.pendingId }
                     com.billmongan.herdrdroid.diag.DiagLog.log("send", "to $paneId: removed a message from Claude's queue")
