@@ -20,6 +20,7 @@ in use.
 Never-open agents: copilot and hermes are never opened. The pane setup file (~/.config/herdr/agent-startup.json)
 may add more names in an optional "never_open" list of strings, for panes this server keeps private.
 """
+import base64
 import fcntl
 import json
 import os
@@ -375,11 +376,7 @@ def op_open(args):
         tab = pane = None
         written = False
         try:
-            made = herdr("tab", "create", "--workspace", ws, "--cwd", str(cwd), "--label", label, "--no-focus")
-            tab = (made.get("tab") or {}).get("tab_id") or made.get("tab_id")
-            pane = (made.get("root_pane") or {}).get("pane_id") or made.get("pane_id")
-            if not tab or not pane:
-                raise RuntimeError("tab create reply had no tab or pane id")
+            tab, pane = create_tab(ws, cwd, label)
             append_row(label, tab, owner, card)  # before launching, so a crash leaves a record
             written = True
             if len([t for t in live_tabs() if t.get("label") == label]) > 1:
@@ -460,6 +457,54 @@ def op_close(args):
     return {"ok": True, "state": "closed", "label": label, "tab": tab}
 
 
+def create_tab(workspace, cwd, label):
+    made = herdr("tab", "create", "--workspace", workspace, "--cwd", str(cwd), "--label", label, "--no-focus")
+    tab = (made.get("tab") or {}).get("tab_id") or made.get("tab_id")
+    pane = (made.get("root_pane") or {}).get("pane_id") or made.get("pane_id")
+    if not tab or not pane:
+        raise RuntimeError("tab create reply had no tab or pane id")
+    return tab, pane
+
+
+def command_tab():
+    """One explicit command in a new, unfocused shell. Never start an agent or use the tmp registry."""
+    data = json.load(sys.stdin)
+    command, cwd, ws = data["command"], data["cwd"], data["workspace"]
+    if (not command.strip() or len(command.encode("utf-16-le")) > 8000 or not os.path.isabs(cwd)
+            or any((ord(c) < 32 and c not in "\n\t") or 127 <= ord(c) <= 159 for c in command)):
+        raise Fail("validate", "invalid command or folder", 2)
+
+    def check_source():
+        source = herdr("pane", "get", data["source"])["pane"]
+        if (source["pane_id"] != data["source"] or source["workspace_id"] != ws
+                or (source.get("foreground_cwd") or source.get("cwd")) != cwd
+                or source.get("terminal_id") != data.get("terminal")
+                or source["tab_id"] != data["tab"] or source.get("agent_status") != data["status"]
+                or data["status"] not in ("idle", "done")):
+            raise Fail("refused", "source changed")
+
+    check_source()
+    tab, pane = create_tab(ws, cwd, "Command")
+    if pane == data["source"] or tab == data["tab"]:
+        raise Fail("refused", "no new pane")
+    deadline = time.monotonic() + 5
+    while not (fg := foreground(pane)):
+        if time.monotonic() >= deadline:
+            raise Fail("refused", "no shell")
+        time.sleep(0.1)
+    fresh = herdr("pane", "get", pane)["pane"]
+    if (not fg <= SHELLS or fresh.get("agent") or fresh.get("focused") or fresh["pane_id"] != pane
+            or fresh["tab_id"] != tab or fresh["workspace_id"] != ws
+            or (fresh.get("foreground_cwd") or fresh.get("cwd")) != cwd):
+        raise Fail("refused", "new terminal changed")
+    check_source()
+    # Only the destination shell interprets the script. A single terminal line preserves newlines and quotes.
+    payload = base64.b64encode(command.encode()).decode()
+    runner = "import base64,os,sys;os.execl('/bin/sh','sh','-c',base64.b64decode(sys.argv[1]))"
+    herdr("pane", "run", pane, shlex.join(["python3", "-I", "-c", runner, payload]))
+    return {"ok": True, "tab": tab, "pane": pane}
+
+
 OPS = {
     "probe": (op_probe, ()),
     "status": (op_status, ("label",)),
@@ -469,6 +514,14 @@ OPS = {
 
 
 def main(argv):
+    if argv == ["command"]:
+        try:
+            print(json.dumps(command_tab()))
+            return 0
+        except Exception:
+            # Transport errors can contain the launch line. Never echo it or try a second time.
+            print(json.dumps({"ok": False, "phase": "command"}))
+            return 5
     try:
         global SHOW_TIMEOUT
         SHOW_TIMEOUT = parse_show_timeout()
