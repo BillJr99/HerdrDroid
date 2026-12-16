@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -195,6 +196,7 @@ class ChatMenu2215UiTest {
     }
 
     private fun queuedOnlyButtonLabel(busy: Boolean, expected: String, absent: String) {
+        // The button is enabled exactly when the pane is not busy (WorkScreen: enabled = !busy).
         val v = claudeVm(connected = false)
         val screen = res("/screens/claude/sim/sendnow-queued.ansi")
         rule.runOnUiThread {
@@ -206,7 +208,8 @@ class ChatMenu2215UiTest {
         val offer = rule.runOnIdle { v.claudeKeyOffer("p1") }
         assertTrue("expected QueuedOnly offer (busy=$busy), got $offer", offer is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly)
         rule.setContent { WorkScreen(v, Screen.Work("p1")) }
-        rule.onNodeWithText(expected).assertIsDisplayed()
+        val button = rule.onNodeWithText(expected).assertIsDisplayed()
+        if (busy) button.assertIsNotEnabled() else button.assertIsEnabled()
         rule.onNodeWithText(absent).assertDoesNotExist()
         rule.onNodeWithText("Send now (Ctrl+Enter)").assertDoesNotExist()
     }
