@@ -140,7 +140,8 @@ class HermesChatSendSilent2218UiTest {
             rule.onNodeWithText("Try again").performClick()
             rule.waitForIdle()
 
-            rule.onNodeWithText(draft).assertDoesNotExist()
+            // The sent text now sits in the transcript, so check the composer: an empty one shows its placeholder.
+            rule.onNodeWithText("Message Hermes").assertIsDisplayed()
         } finally {
             vm.clearForTest()
             rule.waitForIdle()
