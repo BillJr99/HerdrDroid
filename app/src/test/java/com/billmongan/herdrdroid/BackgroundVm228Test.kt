@@ -72,7 +72,7 @@ class BackgroundVm228Test {
         /** Runs when the computer's own check reads the screen, before it decides (once). */
         var atCheck: (() -> Unit)? = null
         var atClear: (() -> Unit)? = null
-        /** 2.2.18: runs after each checked Clear write, as the agent redraws its box. */
+        /** 2.2.18: runs after each Backspace write, as the agent redraws its box. */
         var afterClear: (() -> Unit)? = null
         var terminal = "t1"
         /** The terminal the computer reports (null: [terminal]). */
@@ -205,7 +205,6 @@ class BackgroundVm228Test {
                 atClear?.also { atClear = null }?.invoke()
                 if (!exactViewportMatches()) return changed()
                 keys += "checked-clear"
-                afterClear?.invoke()
                 return ok("")
             }
             return when {
@@ -222,7 +221,11 @@ class BackgroundVm228Test {
                 }
                 command.contains("'agent' 'prompt' 'p1' ") -> { prompts += command; ok("") }
                 command.contains("'pane' 'send-text' 'p1' ") -> { prompts += command; ok("") }
-                command.contains("'pane' 'send-keys' 'p1' ") -> { keys += Regex("""'pane' 'send-keys' 'p1' '([^']+)'""").find(command)?.groupValues?.get(1).orEmpty(); ok("") }
+                command.contains("'pane' 'send-keys' 'p1' ") -> {
+                    keys += Regex("""'pane' 'send-keys' 'p1' '([^']+)'""").find(command)?.groupValues?.get(1).orEmpty()
+                    if ("'backspace'" in command) afterClear?.invoke()
+                    ok("")
+                }
                 else -> ok("")
             }
         }
@@ -1155,7 +1158,7 @@ class BackgroundVm228Test {
 
     @Test fun removeAsksThenSendsUpAndClearsOnlyThatMessage() = fixture("claude", rq("one-queued")) {
         removeAndConfirm()
-        assertEquals(vm.notice.orEmpty(), listOf("up", "checked-clear", "checked-clear"), keys)
+        assertEquals(vm.notice.orEmpty(), listOf("up", "backspace", "backspace"), keys)
         assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("never received it"))
         assertTrue("the greyed message left the chat", vm.pendingSends.none { it.id == 77L })
         assertNull(vm.claudeRemoveAsk)
