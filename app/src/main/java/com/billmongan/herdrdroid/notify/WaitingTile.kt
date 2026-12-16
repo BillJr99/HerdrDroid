@@ -31,6 +31,9 @@ class WaitingTile : TileService() {
         tile.updateTile()
     }
 
+    // Below API 34 the PendingIntent overload does not exist, so the Intent overload is the only
+    // one there; lint's StartActivityAndCollapseDeprecated is a false positive on that branch.
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
     override fun onClick() {
         super.onClick()
         val intent = openQuestionsIntent(this)
