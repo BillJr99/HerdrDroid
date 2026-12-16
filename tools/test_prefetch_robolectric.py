@@ -276,6 +276,9 @@ class CiDockerAptRetryTest(unittest.TestCase):
                 self.assertIn("Acquire::Retries=", line, rel)
                 self.assertRegex(line, r"for i in [0-9 ]+; do", rel)
                 self.assertIn("sleep", line, rel)
+                if "FROM ubuntu" in text:
+                    # archive.ubuntu.com failed all five tries in one shard (run 49850115339).
+                    self.assertIn("azure.archive.ubuntu.com", line, rel)
 
 
 if __name__ == "__main__":
