@@ -387,7 +387,7 @@ private fun ClaudeKeyButtons(vm: AppViewModel, paneId: String, agentName: String
         when (offer) {
             is com.billmongan.herdrdroid.herdr.ClaudeOffer.Ready -> {
                 OutlinedButton(onClick = { vm.backgroundForeground(paneId) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (busy) "Sending…" else "Background it (Ctrl+B)")
+                    Text(if (busy) "Moving to the background…" else "Background it (Ctrl+B)")
                 }
                 Text(
                     "Sends one key to $agentName, which should move the task it is running to the background.",
