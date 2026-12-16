@@ -8,12 +8,19 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.Health
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.clearForTest
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.holdReconnectForTest
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.Server
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -71,5 +78,27 @@ class ConnHealthBanner2217UiTest {
         banner(Link.CONNECTED)
         rule.onNodeWithText("Reconnecting", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Retry now").assertDoesNotExist()
+    }
+
+    @Test fun serverHealthShowsReconnectingDuringQuietReconnect() {
+        val server = Server(id = "fixture", name = "Fixture", host = "127.0.0.1", port = 1, user = "fixture", herdrPath = "/fixture/herdr")
+        val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
+        val v = rule.runOnUiThread {
+            AppViewModel(app).also {
+                it.holdReconnectForTest()
+                AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }
+                    .set(it, Herdr(ssh, server.herdrPath, Backend.TUI, null))
+                state(it, "current", server)
+                state(it, "link", Link.RECONNECTING)
+                state(it, "linkProblem", null)
+            }
+        }.also { vm = it }
+        val quiet = rule.runOnUiThread { checkNotNull(v.healthFor(server.id)) }
+        assertEquals(Health.CHECKING, quiet.state)
+        assertEquals("Reconnecting", quiet.line)
+        rule.runOnUiThread { state(v, "linkProblem", "Connection refused") }
+        val failed = rule.runOnUiThread { checkNotNull(v.healthFor(server.id)) }
+        assertEquals(Health.CHECKING, failed.state)
+        assertEquals("Connection refused", failed.line)
     }
 }

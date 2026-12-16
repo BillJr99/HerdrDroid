@@ -529,6 +529,21 @@ class SimMatrixTest {
         else listOf("${row.label} reconnect: banner \"$banner\", expected \"$want\"")
     }
 
+    @Test fun reconnectCheckExercisesErrorAndQuietSpecs() {
+        fun row(reconnect: JSONObject) = Row("claude", "reconnect", "", JSONObject().put("reconnect", reconnect), "")
+        assertEquals(
+            emptyList<String>(),
+            reconnectCheck(row(JSONObject().put("error", "Connection refused").put("banner", "Reconnect failed: Connection refused"))),
+        )
+        assertEquals(
+            emptyList<String>(),
+            reconnectCheck(row(JSONObject().put("error", "").put("banner", ""))),
+        )
+        assertTrue(
+            reconnectCheck(row(JSONObject().put("error", "Connection refused").put("banner", "wrong"))).isNotEmpty(),
+        )
+    }
+
     private companion object {
         val SCRUB = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+|/home/|10\.0\.""")
         /**
