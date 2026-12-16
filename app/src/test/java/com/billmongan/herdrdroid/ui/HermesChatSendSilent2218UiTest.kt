@@ -119,6 +119,62 @@ class HermesChatSendSilent2218UiTest {
         }
     }
 
+    @Test fun aSuccessfulTryAgainClearsTheDraft() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        val gateway = FakeGateway()
+        val chat = HermesChat(gateway, vm.viewModelScope, pollDelayMs = 60_000)
+        try {
+            rule.runOnUiThread {
+                state<Boolean>(vm, "foreground").value = false
+                vm.holdReconnectForTest()
+                field(vm, "hermes").set(vm, chat)
+                state<HermesPhase>(chat, "phase").value = HermesPhase.CHAT
+                state<String>(chat, "title").value = "Hermes"
+                state<List<Item>>(chat, "items").value = listOf(TextItem("h1", "Last message"))
+            }
+            rule.setContent { HermesLiveChat(vm, onReturnToPane = {}) }
+            rule.onNodeWithText("Message Hermes").performTextInput(draft)
+            rule.onNodeWithContentDescription("Send").performClick()
+            rule.waitForIdle()
+            rule.onNodeWithText("Try again").assertIsDisplayed()
+
+            rule.runOnUiThread {
+                field(chat, "sessionId").set(chat, "fixture-session")
+                field(chat, "cliConnection").set(chat, gateway.connectionIdentity)
+            }
+            rule.onNodeWithText("Try again").performClick()
+            rule.waitForIdle()
+
+            rule.onNodeWithText(draft).assertDoesNotExist()
+        } finally {
+            vm.clearForTest()
+            rule.waitForIdle()
+        }
+    }
+
+    @Test fun quotingClearsAShownRefusal() {
+        val (vm, chat) = seedChat()
+        try {
+            rule.runOnUiThread {
+                state<HermesPhase>(chat, "phase").value = HermesPhase.CHAT
+                state<String>(chat, "title").value = "Hermes"
+                state<List<Item>>(chat, "items").value = listOf(TextItem("h1", "Last message"))
+            }
+            rule.setContent { HermesLiveChat(vm, onReturnToPane = {}) }
+            rule.onNodeWithText("Message Hermes").performTextInput(draft)
+            rule.onNodeWithContentDescription("Send").performClick()
+            rule.waitForIdle()
+            rule.onNodeWithText("Try again").assertIsDisplayed()
+
+            rule.onNodeWithText("Quote").performClick()
+            rule.waitForIdle()
+            rule.onNodeWithText("Try again").assertDoesNotExist()
+        } finally {
+            vm.clearForTest()
+            rule.waitForIdle()
+        }
+    }
+
     private fun assertSendNeverSilent(useIme: Boolean) {
         val (vm, chat) = seedChat()
         try {
