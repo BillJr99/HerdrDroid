@@ -281,5 +281,34 @@ class CiDockerAptRetryTest(unittest.TestCase):
                     self.assertIn("azure.archive.ubuntu.com", line, rel)
 
 
+class CiDockerRegistryMirrorTest(unittest.TestCase):
+    """GitHub-hosted test jobs must mirror Docker Hub before building fixture images.
+
+    Docker Hub answered 429 to the official Debian and Ubuntu base image pulls on the
+    integration run 49895017619 and the usage lane, before any tests ran.
+    """
+
+    def test_docker_hub_mirror_runs_before_every_fixture_build(self) -> None:
+        import json
+        import yaml
+
+        for name in ("build.yml", "lane-gate.yml"):
+            wf = yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))
+            jobs = [job for job in wf["jobs"].values()
+                    if any("docker build" in str(s.get("run", "")) for s in job["steps"])]
+            self.assertTrue(jobs, f"{name}: no job builds a fixture image")
+            for job in jobs:
+                steps = job["steps"]
+                build = next(i for i, s in enumerate(steps) if "docker build" in str(s.get("run", "")))
+                mirrors = [i for i, s in enumerate(steps)
+                           if str(s.get("uses", "")).startswith("docker/setup-docker-action@")]
+                self.assertEqual(len(mirrors), 1, f"{name}: expected one Docker setup step")
+                self.assertLess(mirrors[0], build, f"{name}: Docker setup must come before docker build")
+                step = steps[mirrors[0]]
+                self.assertEqual(step["uses"], "docker/setup-docker-action@v5", name)
+                config = json.loads(step["with"]["daemon-config"])
+                self.assertIn("https://mirror.gcr.io", config["registry-mirrors"], name)
+
+
 if __name__ == "__main__":
     unittest.main()
