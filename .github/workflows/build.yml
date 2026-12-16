@@ -60,11 +60,25 @@ jobs:
       - name: refusal registry unit tests
         run: python3 -I tools/refusal-registry/test_check_refusals.py
 
+      # 2.2.18: the lint baseline lives in tools/ci/lint-baseline.txt and both workflows call
+      # tools/ci/lint_gate.py; these tests pin that the literal never returns to the workflow text.
+      - name: lint gate unit tests
+        run: python3 -I tools/ci/test_lint_gate.py
+
       - name: refusal registry
         run: python3 -I tools/refusal-registry/check_refusals.py
 
-  # Android lint, as the lane gate runs it (lintDebug). The tree carries 29 known errors, so the job
-  # fails only when the count rises above that baseline. Runs in parallel with the build job.
+      # 2.2.18: the Robolectric prefetch wiring must stay in both workflows, and its script's
+      # behaviour is pinned by its own tests (checksum, retry, warm cache, workflow guards).
+      - name: Robolectric prefetch check
+        run: bash scripts/check-robolectric-prefetch.sh
+
+      - name: Robolectric prefetch tests
+        run: python3 -I tools/test_prefetch_robolectric.py
+
+  # Android lint, as the lane gate runs it (lintDebug). tools/ci/lint_gate.py compares the report
+  # against the checked-in baseline in tools/ci/lint-baseline.txt and fails only when the count
+  # rises above it. Runs in parallel with the build job.
   lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -90,13 +104,7 @@ jobs:
         run: ./gradlew --no-daemon --console=plain lintDebug || true
 
       - name: Lint error count against the baseline
-        run: |
-          f=app/build/reports/lint-results-debug.txt
-          [ -f "$f" ] || { echo "::error::no lint report"; exit 1; }
-          n=$(sed -nE 's/^([0-9]+) errors?, .*/\1/p' "$f" | head -1)
-          n=${n:-0}
-          echo "lint errors: $n (baseline 29)"
-          [ "$n" -le 29 ]
+        run: python3 -I tools/ci/lint_gate.py app/build/reports/lint-results-debug.txt
 
       - name: Lint report
         if: always()
@@ -253,14 +261,34 @@ jobs:
         run: python3 -I -m unittest discover -s . -p 'test_*.py'
 
       # Robolectric downloads its android-all jars from Maven Central at test time; a failed download
-      # fails every Robolectric test (1811 at once on 2026-12-11). The jars are cached across runs,
-      # and the test step retries once so a transient fetch error does not fail the build.
-      - name: Cache Robolectric android-all jars
-        uses: actions/cache@v4
+      # fails every Robolectric test (1811 at once on 2026-12-11). Restore the version-keyed cache,
+      # prefetch the jars for the SDK levels the tests use, then save whatever is there even when the
+      # tests fail, so a cold cache plus a bad fetch still fills it. The test step keeps its retry.
+      - name: Robolectric version
+        id: robolectric
+        run: |
+          v=$(sed -n 's/.*org\.robolectric:robolectric:\([0-9][0-9.]*\).*/\1/p' app/build.gradle.kts | head -1)
+          [ -n "$v" ] || { echo "::error::no org.robolectric:robolectric version in app/build.gradle.kts"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Robolectric android-all jars
+        id: robolectric-cache
+        uses: actions/cache/restore@v4
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts', 'gradle/libs.versions.toml') }}
-          restore-keys: robolectric-${{ runner.os }}-
+          key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}
+
+      - name: Prefetch Robolectric android-all jars
+        run: bash scripts/prefetch-robolectric.sh
+
+      - name: Save Robolectric android-all jars
+        uses: actions/cache/save@v4
+        # A warm cache has the key already (it is immutable), and an empty version means the
+        # prefetch never produced one, so there is nothing to save either way.
+        if: always() && steps.robolectric.outputs.version != '' && steps.robolectric-cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}
 
       - name: Tests
         run: |
@@ -431,7 +459,7 @@ jobs:
           disable-animations: true
           disk-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: ./gradlew --no-daemon --console=plain connectedDebugAndroidTest
+          script: bash tools/ci/emulator_boot.sh ./gradlew --no-daemon --console=plain connectedDebugAndroidTest
 
       - name: Emulator test reports
         if: always()
