@@ -201,7 +201,9 @@ class SimMatrixTest {
      * copilot; sim-c: pi, omp, freehand; sim-d: junie, kiro, vibe, muse; sim-e: hermes,
      * hermes-telegram). Until a slice merges, its agent is listed here, and the list is a ratchet:
      * `everyPendingSliceAgentHasLanded` fails when an agent's rows are already in the tree but the
-     * list still defers it, so the list only ever shrinks.
+     * list still defers it, so the list only ever shrinks. Rule for every slice: delete your agent names
+ * from PENDING_SLICES in the same commit that adds your rows (only names whose rows are on your
+ * branch); otherwise the ratchet silently stops requiring their cells.
      */
     @Test fun everyPendingSliceAgentHasLanded() {
         val byAgent = rows().groupBy { it.agent }
@@ -218,7 +220,6 @@ class SimMatrixTest {
      */
     private fun simCorpusProblems(files: List<Pair<String, JSONObject>>): List<String> {
         val problems = mutableListOf<String>()
-        if (STUBBED) return problems
         for ((rel, json) in files) {
             val agent = rel.substringBefore('/')
             if (agent !in AGENTS) problems += "$rel: unknown agent folder \"$agent\""
@@ -654,7 +655,6 @@ class SimMatrixTest {
         )
         /** Sim expect files (path under screens/) allowed to carry no actions; empty, so none may. */
         val ACTIONLESS_ALLOWED = emptySet<String>()
-        val STUBBED = true
         val REQUIRED_VERBS = listOf("send", "answer", "deny", "key", "send-now")
 
         /** Agent -> the slice that owns its rows, until that slice merges. */
