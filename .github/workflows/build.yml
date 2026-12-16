@@ -113,6 +113,7 @@ jobs:
           name: lint-report
           path: app/build/reports/lint-results-debug.*
           if-no-files-found: ignore
+          overwrite: true
 
   build:
     runs-on: ubuntu-24.04
@@ -337,6 +338,8 @@ jobs:
           name: test-results-shard-${{ matrix.shard }}
           path: app/build/test-results/testDebugUnitTest/
           if-no-files-found: ignore
+          # A rerun (--failed) must replace the failed attempt's artifact, or the summary reads the stale one.
+          overwrite: true
 
       - name: Test reports
         if: always()
@@ -345,6 +348,7 @@ jobs:
           name: test-reports-shard-${{ matrix.shard }}
           path: app/build/reports/tests/
           if-no-files-found: ignore
+          overwrite: true
 
       - name: Clean up
         if: always()
@@ -396,6 +400,8 @@ jobs:
           name: test-results
           path: shard-results/
           if-no-files-found: ignore
+          # A rerun must replace the failed attempt's merged results, or the rerun 409s and stays red.
+          overwrite: true
 
   # A v* tag attaches the APK to a release once every gate job has passed.
   release:
@@ -468,3 +474,4 @@ jobs:
           name: emulator-test-reports
           path: app/build/reports/androidTests/
           if-no-files-found: ignore
+          overwrite: true
