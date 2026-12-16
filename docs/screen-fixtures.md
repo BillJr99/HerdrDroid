@@ -12,6 +12,15 @@ join the same way.
 Older captures live deeper, under `screens/<agent>/<version>/`, and stay covered by
 `ScreenLibraryTest`. The corpus here is the flat, scrubbed set a new capture joins.
 
+## The simulation matrix
+
+`SimMatrixTest` replays the `actions` rows of every `screens/<agent>/sim/*.expect.json`. Two guards
+keep that corpus honest: every such file needs a non-empty `actions` array (a typo such as `action`
+or `Actions` fails instead of being skipped) and a folder named for an agent the app knows. Agents
+whose rows have not merged yet are listed in `SimMatrixTest.PENDING_SLICES`. When you add an agent's
+rows, delete that agent's names from `PENDING_SLICES` in the same commit; leave names whose rows are
+not on your branch.
+
 ## Naming
 
 One screen per file, named for its state: `idle.ansi`, `working.ansi`, `approval.ansi`,
