@@ -38,6 +38,9 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import java.time.Duration
 
+/** The words a refused view switch shows on the agent screen. */
+private const val VIEW_SWITCH_REFUSAL = "Couldn't switch view: the screen changed; try again."
+
 /**
  * 2.2.17 (hd2217-claude-view-switch, Codex H1/L1): exercises the AgentScreen view-switch chip
  * and dropdown through a fake Herdr transport, verifying exact movement keys on a clean screen
@@ -182,6 +185,7 @@ class ClaudeViewSwitch2217UiTest {
                 h.vm.sendClaudeViewSwitch("p1", shown, "main")
                 h.drain()
                 assertTrue("draft must send zero keys: ${h.sentKeyCommands}", h.sentKeyCommands.isEmpty())
+                assertEquals("the refusal shows on the agent screen", VIEW_SWITCH_REFUSAL, h.vm.sendNoticeFor("p1"))
             } finally {
                 h.close()
             }
@@ -196,6 +200,7 @@ class ClaudeViewSwitch2217UiTest {
                 h.vm.sendClaudeViewSwitch("p1", shown, "main")
                 h.drain()
                 assertTrue("cropped capture must send zero keys: ${h.sentKeyCommands}", h.sentKeyCommands.isEmpty())
+                assertEquals("the refusal shows on the agent screen", VIEW_SWITCH_REFUSAL, h.vm.sendNoticeFor("p1"))
             } finally {
                 h.close()
             }
@@ -209,6 +214,7 @@ class ClaudeViewSwitch2217UiTest {
                 h.vm.sendClaudeViewSwitch("p1", shown, "main")
                 h.drain()
                 assertTrue("changed occupant must send zero keys: ${h.sentKeyCommands}", h.sentKeyCommands.isEmpty())
+                assertEquals("the refusal shows on the agent screen", VIEW_SWITCH_REFUSAL, h.vm.sendNoticeFor("p1"))
             } finally {
                 h.close()
             }
@@ -229,6 +235,7 @@ class ClaudeViewSwitch2217UiTest {
                 h.vm.sendClaudeViewSwitch("p1", shown, "main")
                 h.drain()
                 assertTrue("detected dialog must send zero keys: ${h.sentKeyCommands}", h.sentKeyCommands.isEmpty())
+                assertEquals("the refusal shows on the agent screen", VIEW_SWITCH_REFUSAL, h.vm.sendNoticeFor("p1"))
             } finally {
                 h.close()
             }
@@ -242,6 +249,7 @@ class ClaudeViewSwitch2217UiTest {
                 h.vm.sendClaudeViewSwitch("p1", shown, "main")
                 h.drain()
                 assertTrue("vanished list must send zero keys: ${h.sentKeyCommands}", h.sentKeyCommands.isEmpty())
+                assertEquals("the refusal shows on the agent screen", VIEW_SWITCH_REFUSAL, h.vm.sendNoticeFor("p1"))
             } finally {
                 h.close()
             }
