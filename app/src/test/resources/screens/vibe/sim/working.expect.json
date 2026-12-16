@@ -1,0 +1,22 @@
+{
+  "agent": "vibe",
+  "kind": "working",
+  "blocked": false,
+  "card": "none",
+  "status": "working",
+  "actions": [
+    {
+      "do": "status",
+      "ui": {
+        "status": "working"
+      },
+      "keys": []
+    }
+  ],
+  "send_now_route": "WAIT_FOR_IDLE",
+  "queue": {
+    "text": "review the plan",
+    "keys": [],
+    "until": "idle"
+  }
+}
