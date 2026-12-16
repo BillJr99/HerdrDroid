@@ -1210,6 +1210,20 @@ class BackgroundVm228Test {
         assertEquals(1, vm.pendingSends.size)
     }
 
+    @Test fun anOccupantSwappedDuringThePollGetsNoBackspace() = fixture("claude", rq("one-queued")) {
+        vm.backgroundCheckMs = 10
+        afterKey = { frame = rq("one-after-up"); terminal = "t2"; status(Status.WORKING) }
+        afterClear = { frame = rq("one-bs8") }
+        val p = pending(rqMsg)
+        vm.removePendingInAgent(p.text, p.at)
+        drain()
+        state("link", Link.CONNECTED)
+        vm.confirmClaudeRemove("p1")
+        drain(ms = 30, rounds = 200)
+        assertEquals(vm.notice.orEmpty(), listOf("up"), keys)
+        assertEquals(1, vm.pendingSends.size)
+    }
+
     @Test fun otherAgentsShowRemoveOffWithTheReason() = fixture("codex", rq("one-queued")) {
         assertTrue(vm.removePendingOff("p1").orEmpty().contains("no key"))
         val p = pending(rqMsg)
