@@ -2123,6 +2123,18 @@ data class Prompt(
     internal val grokStep: Pair<Int, Int>? = null,
     /** 2.2.15: the longest typed answer (in columns) that fits its one-row field on this width; 0 when unknown. */
     internal val freeTextMax: Int = 0,
+    /**
+     * hd2218 L5: the app built this card itself, not a parser reading an agent's screen, so a
+     * "(Recommended)" marker in its option labels is trusted. A parsed agent prompt is never
+     * app-owned, so a new parser flag cannot silently earn the Recommended button.
+     */
+    val appOwned: Boolean = false,
+    /**
+     * hd2218-lows-4 M1: [selected] is the parser's assumption, not a highlight the terminal showed
+     * (Junie and Codex's queued question start the cursor on row 1 when no marker was captured).
+     * It still drives the arrow keys, but it never vouches for a "(Recommended)" marker.
+     */
+    internal val selectedAssumed: Boolean = false,
 ) {
     internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || claudeExitControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
     internal val historyReviewOnly: Boolean get() = (topOffScreen || rebuiltTallDialog) && terminalReview
