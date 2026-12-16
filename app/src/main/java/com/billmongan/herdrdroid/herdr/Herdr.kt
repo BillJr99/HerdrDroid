@@ -1219,6 +1219,7 @@ class Herdr internal constructor(
         if (occupant != afterOccupant || !sameOccupant(live, after) || !allowed()) return BangSend.NOT_CHECKED
         val agent = after.agent ?: return BangSend.NOT_CHECKED
         if (!BangCommands.runsInComposer(agent)) return BangSend.NOT_CHECKED
+        if (live.status != pane.status || after.status != pane.status) return BangSend.NOT_IDLE
         if (after.status !in setOf(Status.IDLE, Status.DONE) || composerFooterSaysWorking(viewport, agent) ||
             detectPrompt(viewport, blocked = false, agent = agent) != null) return BangSend.NOT_IDLE
         if (claudeSubagentView(viewport) != null) return BangSend.HELPER_VIEW
@@ -1541,7 +1542,7 @@ class Herdr internal constructor(
 
     /** 2.2.12: each agent session's context use by tab label; empty when the report is missing or fails. */
     internal suspend fun contextUse(): Map<String, ContextReading> {
-        val r = ssh.exec(CONTEXT_COMMAND, timeoutSeconds = 45)
+        val r = pollExec(CONTEXT_COMMAND, timeoutSeconds = 45)
         if (r.exit != 0) return emptyMap()
         return parseContextUse(r.out, System.currentTimeMillis())
     }
@@ -1549,7 +1550,7 @@ class Herdr internal constructor(
     private suspend fun cliQuota(profile: QuotaProfile): List<QuotaItem>? {
         val cmd = profile.cliCommand ?: return null
         val parse = profile.parseCli ?: return null
-        val r = ssh.exec("PATH=\"\$HOME/.local/bin:\$PATH\" $cmd", timeoutSeconds = 60)
+        val r = pollExec("PATH=\"\$HOME/.local/bin:\$PATH\" $cmd", timeoutSeconds = 60)
         if (r.exit != 0) return null
         return runCatching { parse(r.out) }.getOrNull()
     }
@@ -1763,6 +1764,26 @@ class Herdr internal constructor(
     }
 
     /**
+     * A read with stdin from the background polls (log models, work counts, the work list, git
+     * status). It goes through the command seam when there is one, like the transcript read, so a
+     * test's fake computer answers it. Before, these reads dialed the fixture host on an IO thread,
+     * and the refusal that came back declared the link lost in the middle of a test
+     * (hd-flaky-stalestatus-1215).
+     */
+    private suspend fun pollInput(command: String, input: ByteArray, timeoutSeconds: Long = 60): com.billmongan.herdrdroid.ssh.ExecResult {
+        val seam = commands
+        return if (seam != null) seam.input(command, input, checkNotNull(seam.connection))
+            else ssh.execInput(command, input, timeoutSeconds = timeoutSeconds)
+    }
+
+    /** The same for a background read without stdin (context use, a CLI usage report). */
+    private suspend fun pollExec(command: String, timeoutSeconds: Long): com.billmongan.herdrdroid.ssh.ExecResult {
+        val seam = commands
+        return if (seam != null) seam.immediate(command, timeoutSeconds, seam.connection)
+            else ssh.exec(command, timeoutSeconds = timeoutSeconds)
+    }
+
+    /**
      * The model each Claude pane last answered with, read from the end of its newest session log
      * ("message":{"model":"claude-…"}), since Claude's footer doesn't show it. One short python3
      * run for all of them; nothing is written. Panes without a log are left out.
@@ -1789,7 +1810,7 @@ for arg in sys.argv[1:]:
 print(json.dumps(out))
 """.trimIndent()
         val args = want.joinToString(" ") { shq(it.id + "\t" + it.cwd) }
-        val r = ssh.execInput("$PY - $args", py.toByteArray())
+        val r = pollInput("$PY - $args", py.toByteArray())
         if (r.exit != 0) return emptyMap()
         val o = runCatching { JSONObject(r.out.trim()) }.getOrNull() ?: return emptyMap()
         return o.keys().asSequence().associateWith { prettyClaudeModel(o.getString(it)) }
@@ -1799,7 +1820,7 @@ print(json.dumps(out))
 
     /** The processes, subagents and background tasks under [pane]. Read-only. */
     suspend fun work(pane: Pane, script: ByteArray): WorkInfo {
-        val r = ssh.execInput("$PYZ __work__ ${shq(pane.id)} ${shq(pane.agent.orEmpty())} ${shq(pane.cwd)} ${shq(pane.sessionId.orEmpty())}", z(script), timeoutSeconds = 30)
+        val r = pollInput("$PYZ __work__ ${shq(pane.id)} ${shq(pane.agent.orEmpty())} ${shq(pane.cwd)} ${shq(pane.sessionId.orEmpty())}", z(script), timeoutSeconds = 30)
         if (r.out.isBlank()) throw HerdrError(r.err.trim().lines().lastOrNull { it.isNotBlank() } ?: "The work list couldn't be read.", r.exit)
         return parseWork(r.out)
     }
@@ -1811,7 +1832,7 @@ print(json.dumps(out))
         val list = panes.filter { !it.agent.isNullOrBlank() }
         if (list.isEmpty()) return emptyMap<String, Int>() to emptyMap()
         val arg = org.json.JSONArray(list.map { org.json.JSONArray(listOf(it.id, it.agent.orEmpty(), it.cwd, it.sessionId.orEmpty())) }).toString()
-        val r = ssh.execInput("$PYZ __workcounts__ ${shq(arg)}", z(script), timeoutSeconds = 30)
+        val r = pollInput("$PYZ __workcounts__ ${shq(arg)}", z(script), timeoutSeconds = 30)
         return runCatching { parseWorkCounts(r.out) to parseBusyCounts(r.out) }.getOrDefault(emptyMap<String, Int>() to emptyMap())
     }
 
@@ -1837,7 +1858,7 @@ print(json.dumps(out))
     suspend fun gitStatus(cwds: List<String>, script: ByteArray): Map<String, GitInfo> {
         if (cwds.isEmpty()) return emptyMap()
         val arg = org.json.JSONArray(cwds).toString()
-        val r = ssh.execInput("$PYZ __git__ ${shq(arg)}", z(script), timeoutSeconds = 40)
+        val r = pollInput("$PYZ __git__ ${shq(arg)}", z(script), timeoutSeconds = 40)
         return runCatching { parseGit(r.out) }.getOrDefault(emptyMap())
     }
 

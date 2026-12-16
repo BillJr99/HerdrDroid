@@ -1,0 +1,33 @@
+{
+  "agent": "vibe",
+  "kind": "question",
+  "blocked": true,
+  "card": "card",
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "answer",
+      "option": 2,
+      "keys": [
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "answer-other",
+      "option": 4,
+      "text": "Otter",
+      "keys": [
+        "down",
+        "down",
+        "down"
+      ]
+    }
+  ],
+  "options": [
+    "Cat - A small, independent companion animal",
+    "Dog - A loyal, social companion animal",
+    "Fox - A clever, wild canine",
+    "Type your answer..."
+  ]
+}

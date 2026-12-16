@@ -25,11 +25,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.diag.Redact
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.BangCard
 import com.billmongan.herdrdroid.questions.runBangCommand
+
+internal const val REDACTION_NOTICE = "Redacted for display. Running or copying uses the original text."
 
 /** Why a "!" card offers Copy and not Approve, or null when it can run. */
 internal fun bangCopyOnlyWhy(card: BangCard): String? = when {
@@ -61,21 +64,24 @@ internal fun BangCommandCard(
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(card.title, color = Palette.OrangeInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.testTag("bang-title"))
+            Text("Proposed by ${card.paneId} · ${card.where}", color = Palette.Muted, fontSize = 13.sp)
+            val displayed = Redact.text(card.displayed)
+            if (displayed != card.displayed) Text(REDACTION_NOTICE, color = Palette.OrangeInk)
             Surface(shape = RoundedCornerShape(8.dp), color = Palette.Code, modifier = Modifier.fillMaxWidth()) {
-                Text("! " + card.request.command, color = Palette.Ink, fontSize = 13.sp,
+                Text(displayed, color = Palette.Ink, fontSize = 13.sp,
                     fontFamily = Fonts.Mono, softWrap = false,
                     modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())
                         .horizontalScroll(rememberScrollState()).padding(8.dp).testTag("bang-command"))
             }
             val copyOnly = bangCopyOnlyWhy(card)
             if (copyOnly != null) Text(copyOnly, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("bang-copy-why"))
-            else Text("Approve sends this into ${card.agentName}'s input box with Enter, which runs it in that pane's shell.",
+            else if (card.composer) Text("Approve sends this into ${card.agentName}'s input box with Enter, which runs it in that pane's shell.",
                 color = Palette.Muted, fontSize = 12.5.sp)
             note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("bang-note")) }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (copyOnly == null) {
                     Button(onClick = onRun, enabled = !sending, modifier = Modifier.testTag("bang-run")) {
-                        Text(if (sending) "Sending…" else "Approve")
+                        Text(if (sending) "Sending…" else if (card.request.explicitBang) "Approve" else "Run")
                     }
                     TextButton(onClick = onCopy, modifier = Modifier.testTag("bang-copy")) { Text("Copy") }
                 } else Button(onClick = onCopy, modifier = Modifier.testTag("bang-copy")) { Text("Copy") }
@@ -88,7 +94,13 @@ internal fun BangCommandCard(
 /** Puts [card]'s command on the clipboard as the card shows it, "!" and all, exactly as the agent wrote it. */
 internal fun copyBangCommand(context: android.content.Context, card: BangCard) {
     val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
-    runCatching { clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Command", "! " + card.request.command)) }
+    runCatching {
+        val clip = android.content.ClipData.newPlainText("Command", card.displayed)
+        if (android.os.Build.VERSION.SDK_INT >= 24) {
+            clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+        }
+        clipboard?.setPrimaryClip(clip)
+    }
 }
 
 /** A "!" card wired to the view model: Approve, Copy and Dismiss. */

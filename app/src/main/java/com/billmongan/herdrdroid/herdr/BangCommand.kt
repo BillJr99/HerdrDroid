@@ -20,7 +20,7 @@ import com.billmongan.herdrdroid.transcript.UserItem
  * keeps all its lines). [sendText] is the one composer message that runs it ("! " and the command on one line), or
  * null when it can only be copied: several commands in one block, control characters, or nothing to run.
  */
-internal data class BangRequest(val command: String, val sendText: String?, val fenced: Boolean) {
+internal data class BangRequest(val command: String, val sendText: String?, val fenced: Boolean, val explicitBang: Boolean = true) {
     val multiLine: Boolean get() = '\n' in command
 }
 
@@ -31,7 +31,7 @@ internal object BangCommands {
     /**
      * The agents whose composer runs a message starting with "!" in the shell: Claude Code, OpenCode (and its
      * variants), Codex, and Grok, Antigravity and Muse (each captured running `sleep 120` in its own shell mode,
-     * see [Backgrounder]). Any other agent gets the card with Copy only.
+     * see [Backgrounder]). Other agents use a new terminal for plain commands.
      */
     fun runsInComposer(agent: String?): Boolean =
         isOpenCode(agent) || agent?.let(::canonicalAgent) in setOf("claude", "codex", "grok", "agy", "muse")
@@ -49,13 +49,39 @@ internal object BangCommands {
     private val QUOTE = Regex("""^ {0,3}>""")
     private val SPAN = Regex("""(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)""")
 
+    private val ASK = Regex("""(?i)^ {0,3}(?:run this(?: command)?|please run(?: this(?: command)?)?|you can run|ask Bill to run|run:)(?::|[ \t]|$)[ \t]*(.*)$""")
+    private val SHELL = setOf("", "sh", "shell", "bash", "zsh")
+    private val BARE = Regex("""(?:[./~][^ ]+|[a-zA-Z0-9_+-]+)(?:[ \t]+[^\r\n]+)?""")
+    private val PROSE = Regex("""(?i)^(?:the|this|these|your|it|a|an|some|that|tests?)\b| (?:to|for example|because|which|when|if|so that) |[.?!]$""")
+
+    /** Preserve the original bytes. Only one safe line can go through an agent's composer. */
+    fun plain(command: String, fenced: Boolean = false): BangRequest {
+        val text = "! $command".takeIf { sendable(it) && !command.trimStart().startsWith("!") }
+        return BangRequest(command, text, fenced, explicitBang = false)
+    }
+
+    fun valid(command: String) = command.isNotBlank() && command.length <= MAX_SEND_CHARS &&
+        command.none { (it.isISOControl() && it != '\n' && it != '\t') || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' }
+
+    private fun requested(line: String): BangRequest? {
+        val rest = ASK.matchEntire(line)?.groupValues?.get(1) ?: return null
+        val span = SPAN.matchEntire(rest.removeSuffix(".").trimEnd())
+        val body = span?.groupValues?.get(2) ?: rest.takeIf {
+            BARE.matches(it) && !PROSE.containsMatchIn(it) && '`' !in it
+        } ?: return null
+        return body.takeUnless { it.isBlank() || it.startsWith("!") || placeholder(it) }?.let { plain(it) }
+    }
+
     /** Every "!" request in [text] (Markdown as the agent wrote it), each command once. */
     fun find(text: String): List<BangRequest> {
         val out = mutableListOf<BangRequest>()
         val lines = text.replace("\r\n", "\n").split('\n')
+        var awaitingBlock = false
         var i = 0
         while (i < lines.size) {
             val line = lines[i]
+            val followsAsk = awaitingBlock
+            if (line.isNotBlank()) awaitingBlock = false
             if (QUOTE.containsMatchIn(line)) {
                 // A quote is someone else's words; a fence opened inside it is skipped with it.
                 i++
@@ -67,10 +93,17 @@ internal object BangCommands {
                 val body = mutableListOf<String>()
                 var j = i + 1
                 while (j < lines.size && !isClose(lines[j], marker)) { body += lines[j]; j++ }
-                fromBlock(body)?.let(out::add)
+                val bang = fromBlock(body)
+                if (bang != null) out += bang
+                else if (followsAsk && j < lines.size && open.groupValues[2].trim().lowercase() in SHELL) {
+                    val command = body.joinToString("\n")
+                    if (command.isNotBlank() && !placeholder(command.trim())) out += plain(command, fenced = true)
+                }
                 i = j + 1
                 continue
             }
+            if (ASK.matchEntire(line)?.groupValues?.get(1) == "") awaitingBlock = true
+            requested(line)?.let(out::add)
             for (m in SPAN.findAll(line)) fromSpan(m.groupValues[2])?.let(out::add)
             i++
         }
@@ -122,6 +155,7 @@ internal object BangCommands {
      * keys), so they are Copy only too.
      */
     internal fun sendTextFor(command: String): String? {
+        if (!valid(command)) return null
         val lines = command.split('\n')
         val joined = if (lines.size == 1) command else {
             if (lines.dropLast(1).any { !it.endsWith("\\") || it.endsWith("\\\\") }) return null
