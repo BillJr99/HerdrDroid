@@ -1,0 +1,23 @@
+{
+  "agent": "pi",
+  "kind": "idle",
+  "card": "none",
+  "blocked": false,
+  "draft": "alpha beta gamma",
+  "status": "idle",
+  "scrollback_phantom": false,
+  "actions": [
+    {
+      "do": "send",
+      "text": "alpha beta gamma",
+      "keys": [
+        "alpha beta gamma",
+        "enter"
+      ]
+    },
+    {
+      "do": "key",
+      "key": "enter"
+    }
+  ]
+}
