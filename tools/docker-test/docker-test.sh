@@ -48,7 +48,10 @@ set -euo pipefail
 NO_LOCAL_DOCKER_TEST="$HOME/.herdrdroid-no-local-docker-test"
 if [ -f "$NO_LOCAL_DOCKER_TEST" ]; then
   # A marker without a trailing newline would otherwise glue the guard line to its last line.
-  while IFS= read -r line || [ -n "$line" ]; do printf '%s\n' "$line"; done < "$NO_LOCAL_DOCKER_TEST" >&2
+  # An unreadable marker still gets the guard line and exit 3, so the file is read only when readable.
+  if [ -r "$NO_LOCAL_DOCKER_TEST" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do printf '%s\n' "$line"; done < "$NO_LOCAL_DOCKER_TEST" >&2
+  fi
   echo "docker-test.sh was not run (local runs are turned off on this computer)" >&2
   exit 3
 fi

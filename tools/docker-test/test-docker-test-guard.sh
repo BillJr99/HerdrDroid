@@ -7,7 +7,14 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT=$(mktemp -d "${TMPDIR:-/tmp}/docker-test-guard.XXXXXX")
+# One fixed work folder, reused by every run, so repeated runs never pile up temp folders in /tmp.
+# Every case rewrites its own files; a lock keeps two runs on one host from sharing it.
+ROOT="${TMPDIR:-/tmp}/docker-test-guard-$(id -u)"
+mkdir -p "$ROOT"
+if command -v flock > /dev/null 2>&1; then exec 9> "$ROOT.lock"; flock 9; fi
+# The unreadable-marker case sets mode 000; put it back at exit and before the next run.
+trap 'chmod -R u+rwX "$ROOT" 2>/dev/null || true' EXIT
+chmod -R u+rwX "$ROOT"
 
 # A fake docker that records any call, so the test can prove the guard ran before docker.
 CALLED="$ROOT/docker-called"
@@ -79,6 +86,17 @@ H=$(mk_home nonl nonl)
 run_case marker-no-newline "$H" -- compile
 [ "$RC" = 3 ] || fail marker-no-newline "expected exit 3, got $RC" "$ROOT/marker-no-newline.out" "$ROOT/marker-no-newline.err"
 check_marker_output marker-no-newline
+
+# Case 1d: an unreadable marker still gets the guard line and exit 3, not bash's own error and exit 1.
+# Skipped when the file stays readable anyway (running as root).
+H=$(mk_home unreadable nl)
+chmod 000 "$H/.herdrdroid-no-local-docker-test"
+if [ ! -r "$H/.herdrdroid-no-local-docker-test" ]; then
+  run_case marker-unreadable "$H" -- compile
+  [ "$RC" = 3 ] || fail marker-unreadable "expected exit 3, got $RC" "$ROOT/marker-unreadable.err"
+  grep -Fqx "$GUARD_LINE" "$ROOT/marker-unreadable.err" || fail marker-unreadable "guard line missing" "$ROOT/marker-unreadable.err"
+  [ ! -s "$CALLED" ] || fail marker-unreadable "docker was called"
+fi
 
 # Case 2: no marker and a valid mode. The script must get PAST the guard (it reaches docker), so the
 # guard did not fire. Its later exit code is its own business.
