@@ -23,7 +23,7 @@ import org.junit.runner.RunWith
  * same time. Hermes's classic CLI then draws both panels: the approval box, the clarify box right under it, and the
  * approval's hint ("Enter to confirm") under both, because the approval owns the arrows and Enter. The app found
  * neither: the clarify parser wants its own hint under its box, and the approval parser read the clarify box as the
- * approval. The fixtures (captures/hd2218-hermes-unparsed) are the 2.2.15 approval capture with the clarify panel drawn
+ * approval. The fixtures (captures/hd2218-hermes-unparsed/hermes) are the 2.2.15 approval capture with the clarify panel drawn
  * by Hermes's own wrapping rules for the exact question, host names replaced with ones of the same length; the
  * answered screen holds the summary lines from the Hermes pane that morning.
  */
@@ -32,7 +32,7 @@ class HermesClarifyUnderApproval2218Test {
     @get:Rule val idleMainLooper = IdleMainLooperRule()
 
     private fun screen(name: String) =
-        checkNotNull(javaClass.getResource("/captures/hd2218-hermes-unparsed/$name.txt")).readText()
+        checkNotNull(javaClass.getResource("/captures/hd2218-hermes-unparsed/hermes/$name.txt")).readText()
 
     private fun card(text: String): Prompt? =
         detectPrompt(sanitizeLivePaneText(stripUntrustedAnsi(text)), blocked = false, agent = "hermes")?.forCard()
