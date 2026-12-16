@@ -1,0 +1,70 @@
+{
+  "agent": "omp",
+  "kind": "question",
+  "card": "card",
+  "blocked": true,
+  "options": [
+    "Leave as CHECK-FIRST",
+    "List the 7 commits and check whether the work landed on a pushed branch under other hashes (read-only)",
+    "The commits are throwaway, so treat them as SAFE-TO-MOVE",
+    "Other: type your own",
+    "Submit all answers",
+    "Cancel the questions (Esc)"
+  ],
+  "question_contains": "project-x builds",
+  "status": "blocked",
+  "scrollback_phantom": true,
+  "actions": [
+    {
+      "do": "answer",
+      "option": "The commits are throwaway, so treat them as SAFE-TO-MOVE",
+      "keys": [
+        "up",
+        "enter"
+      ]
+    },
+    {
+      "do": "answer-other",
+      "option": "Other: type your own",
+      "text": "keep them, they are reproducible"
+    },
+    {
+      "do": "submit",
+      "option": "Submit all answers",
+      "keys": [
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "key",
+      "key": "esc",
+      "ui": {
+        "card": "card"
+      }
+    },
+    {
+      "do": "key",
+      "key": "enter",
+      "ui": {
+        "card": "card"
+      }
+    },
+    {
+      "do": "send",
+      "text": "ship it",
+      "ui": {
+        "card": "card",
+        "draft": "held"
+      }
+    },
+    {
+      "do": "send-now",
+      "keys": [
+        "enter"
+      ]
+    }
+  ],
+  "send_now_route": "NORMAL",
+  "known_bug": "omp-ask-typed-submit"
+}
