@@ -1,0 +1,76 @@
+{
+  "agent": "omp",
+  "kind": "approval",
+  "card": "card",
+  "blocked": true,
+  "options": [
+    "Approve",
+    "Approve bash for this session",
+    "Deny",
+    "Type to deny and steer"
+  ],
+  "question_contains": "Allow tool: bash",
+  "status": "blocked",
+  "scrollback_phantom": true,
+  "actions": [
+    {
+      "do": "answer",
+      "option": "Approve",
+      "keys": [
+        "enter"
+      ]
+    },
+    {
+      "do": "answer",
+      "option": "Approve bash for this session",
+      "keys": [
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "answer",
+      "option": "Deny",
+      "keys": [
+        "down",
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "deny",
+      "option": "Deny",
+      "keys": [
+        "down",
+        "down",
+        "enter"
+      ]
+    },
+    {
+      "do": "key",
+      "key": "esc",
+      "ui": {
+        "card": "card"
+      }
+    },
+    {
+      "do": "send",
+      "text": "hold off on the bash",
+      "ui": {
+        "card": "card",
+        "draft": "held"
+      }
+    },
+    {
+      "do": "send-now",
+      "keys": [
+        "enter"
+      ]
+    }
+  ],
+  "send_now_route": "NORMAL",
+  "notif": {
+    "actions": ["Approve", "Deny"],
+    "lockscreen": "hidden-body"
+  }
+}
