@@ -44,7 +44,7 @@
   ],
   "notif": {
     "actions": [
-      "Recommended: Stop"
+      "Stop and report"
     ],
     "lockscreen": "hidden-body"
   }
