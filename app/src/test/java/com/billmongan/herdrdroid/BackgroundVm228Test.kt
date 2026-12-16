@@ -1234,7 +1234,7 @@ class BackgroundVm228Test {
         drain()
         state("link", Link.CONNECTED)
         vm.confirmClaudeRemove("p1")
-        drain(ms = 30, rounds = 200)
+        drain(ms = 30, rounds = 120) // under the 5 s notice timeout
         assertEquals(vm.notice.orEmpty(), listOf("up"), keys)
         assertEquals(1, vm.pendingSends.size)
         // Before the box is verified the notice must not claim the message is in it.
