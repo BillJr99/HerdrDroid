@@ -8213,11 +8213,10 @@ class AppViewModel internal constructor(
         answerOnce(id, feedback, serverId = target.server) { h ->
             var gone = false
             var otherOccupant = false
-            var unavailable = false
             val checked = target.freshAnswerRetried(h, shown, onGone = { gone = true },
                 fits = { old, candidate -> (fits?.invoke(old, candidate) ?: cardAnswerStillFits(old, candidate)) ||
                     retainedDraft != null && claudeChatAnswerFits(old, candidate) },
-                onOccupant = { otherOccupant = true }, onUnavailable = { unavailable = true })
+                onOccupant = { otherOccupant = true })
             val fresh = checked?.first
             onGuard(checked?.second)
             if (fresh == null && gone && shown.ompApproval && retainedDraft?.text?.trim() != label) {
@@ -8235,9 +8234,6 @@ class AppViewModel internal constructor(
                     else { flash(QUESTION_GONE_NOTE); feedback?.invoke(QUESTION_GONE_NOTE) }
                     readAfter(target.server, id)
                     if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$id")
-                } else if (unavailable) {
-                    flash(QUESTION_UNVERIFIED_NOTE); feedback?.invoke(QUESTION_UNVERIFIED_NOTE)
-                    if (target.isCurrent(h)) readAfter(target.server, id)
                 } else {
                     if (retainedDraft == null || shown.codexQueued || shown.codexQuestion) currentCardNote(feedback)
                     cardUpdated(target.server, id)
@@ -8693,7 +8689,6 @@ class AppViewModel internal constructor(
                     readAfter(target.server, paneId)
                 } else if (unavailable) {
                     report(QUESTION_UNVERIFIED_NOTE)
-                    if (target.isCurrent(h)) readAfter(target.server, paneId)
                 } else {
                     cardUpdated(target.server, paneId, replacement)
                     if (carriedAnswer?.target?.let { it.server == target.server && it.pane.id == paneId } != true) report(CURRENT_CARD_NOTE)
