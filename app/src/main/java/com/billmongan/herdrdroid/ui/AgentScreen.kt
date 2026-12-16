@@ -363,10 +363,19 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             val readText = vm.paneText.takeIf { vm.paneTextPane == paneId }
             val cardIsFromRead = text != null && text == readText
             val target = vm.paneTextTarget?.takeIf { vm.paneTextPane == paneId && vm.paneReadProblem == null && it.pane.id == paneId }
+            // Order matters: "no card" is tested first, so it also covers the case with no target, and
+            // only a card with a verified read reaches the card path. Anything else is refused.
             when {
                 card == null -> vm.sendTerminalKeys(paneId, null, chorded)
                 target != null && cardIsFromRead -> vm.sendCardReviewKey(paneId, card, chorded, target.pane)
-                else -> vm.error = com.billmongan.herdrdroid.ARROW_UNVERIFIED_CARD_REFUSAL
+                // Shown on this screen as a send notice (vm.error renders only on Servers and Settings).
+                else -> vm.current?.id?.let { sid ->
+                    vm.noteSendProblem(
+                        sid, paneId,
+                        if (vm.paneReadProblem != null) com.billmongan.herdrdroid.ARROW_FAILED_READ_REFUSAL
+                        else com.billmongan.herdrdroid.ARROW_UNVERIFIED_CARD_REFUSAL,
+                    )
+                }
             }
         }
         if (fullTerminal) follow.reopen() // an answer shows what the pane did next

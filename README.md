@@ -873,7 +873,7 @@ To keep a new test class safe:
 
 ### 2.2.18
 
-- **Arrow keys in the Terminal view reach the pane.** Up, Down, Left and Right in the key bar move through lists and dialogs, such as a Claude Ask, and Enter chooses the highlighted row, with Shift, Ctrl or Alt applied when armed. While a question card is open, an arrow goes through the same checked path as the card's own keys, so it is refused if the dialog or the agent in the pane has changed.
+- **Arrow keys in the Terminal view reach the pane.** Up, Down, Left and Right in the key bar move through lists and dialogs, such as a Claude Ask, and Enter chooses the highlighted row, with Shift, Ctrl or Alt applied when armed. While a question card is open, an arrow goes through the same checked path as the card's own keys, so it is refused if the dialog or the agent in the pane has changed. A refused arrow says why in a banner on the same screen, above the message box: the card has no checked read yet, or the pane's last read failed. **Dismiss** clears it.
 - **Oh My Pi 19.4's single-question Ask box is recognized.** The card preserves the checked row and recommendation. Since the box does not show keyboard focus, HerdrDroid displays the full question in terminal review instead of guessing which answer Enter would choose.
 
 ### 2.2.17
