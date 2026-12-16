@@ -53,7 +53,11 @@ data class QuotaReading(val at: Long, val items: List<QuotaItem>) {
 /** A context-window figure or token gauge: never a usage limit, so it neither shows nor holds a pane. */
 private val SESSION_LABELS = setOf("current session", "this session")
 
-/** The session row: the exact label, or the parser's "Heading · label" form, and nothing wider. */
+/**
+ * The session row: the exact label, or the parser's "Heading · label" form, and nothing wider. A provider-prefixed
+ * "anthropic Current session" (ompUsage) is therefore kept: no omp window is known by that name, and a wider rule
+ * would drop real windows such as "Weekly current session".
+ */
 private fun isSessionLabel(label: String): Boolean = label.substringAfterLast(" · ").trim().lowercase() in SESSION_LABELS
 
 private fun QuotaItem.isContextGauge() = isContextGaugeLabel(label)

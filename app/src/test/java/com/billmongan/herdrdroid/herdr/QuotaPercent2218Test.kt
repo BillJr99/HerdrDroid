@@ -180,4 +180,10 @@ class QuotaPercent2218Test {
     @Test fun aRealPlanLabelThatMentionsSessionStillCounts() {
         assertEquals(88, planPercent(reading("Session pass weekly limit" to 88.0, "Current session" to 95.0)))
     }
+
+    @Test fun aProviderPrefixedSessionLabelIsKeptOnPurpose() {
+        // omp tmp3: ompUsage prefixes the provider, and no omp window is known to be called "current session";
+        // a wider rule would drop real windows such as "Weekly current session", so this one is accepted as counted.
+        assertEquals(96, planPercent(reading("anthropic Current session" to 96.0, "anthropic Weekly" to 70.0)))
+    }
 }
