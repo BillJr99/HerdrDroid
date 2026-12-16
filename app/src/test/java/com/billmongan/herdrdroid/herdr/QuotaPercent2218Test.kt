@@ -162,4 +162,20 @@ class QuotaPercent2218Test {
         assertNull(quotaHeldLabel(r, java.time.ZonedDateTime.now()))
         assertEquals(70, planPercent(r))
     }
+
+    @Test fun aSectionHeadingBeforeTheSessionRowDoesNotMakeItCount() {
+        // Codex M1: the parser prefixes the heading ("Usage · Current session"); the session row is still dropped.
+        val items = parseQuota("USAGE\nCurrent session 96% used\nCurrent week 70% used")
+        val r = QuotaReading(0L, items)
+        assertEquals(70, planPercent(r))
+        assertNull(quotaHeldLabel(r, java.time.ZonedDateTime.now()))
+    }
+
+    @Test fun aProviderPrefixBeforeTheSessionRowDoesNotMakeItCount() {
+        assertEquals(70, planPercent(reading("anthropic Current session" to 96.0, "anthropic Weekly" to 70.0)))
+    }
+
+    @Test fun aRealPlanLabelThatMentionsSessionStillCounts() {
+        assertEquals(88, planPercent(reading("Session pass weekly limit" to 88.0, "Current session" to 95.0)))
+    }
 }
