@@ -225,6 +225,16 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Docker Hub rate-limits the official Debian and Ubuntu base image pulls for the fixture
+      # images; the Google mirror caches them and misses fall back to Docker Hub.
+      - name: Docker Hub registry mirror
+        uses: docker/setup-docker-action@v5
+        with:
+          daemon-config: |
+            {
+              "registry-mirrors": ["https://mirror.gcr.io"]
+            }
+
       # A throwaway sshd behind websockify, for the SSH-over-WebSocket end-to-end test.
       - name: WebSocket test server
         run: |
@@ -282,6 +292,10 @@ jobs:
         with:
           path: ~/.m2/repository/org/robolectric
           key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}
+          # A new train or lane branch sees only its own caches and main's, and main may still hold
+          # an older key; any Robolectric cache beats 275 MB from Maven Central on every shard.
+          restore-keys: |
+            robolectric-${{ runner.os }}-
 
       - name: Prefetch Robolectric android-all jars
         run: bash scripts/prefetch-robolectric.sh

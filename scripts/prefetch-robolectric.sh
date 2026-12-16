@@ -15,6 +15,10 @@
 # Usage: bash scripts/prefetch-robolectric.sh
 #   M2_REPOSITORY  local Maven repository (default ~/.m2/repository)
 #   ROBOLECTRIC_REPO_URL  Maven base URL (default https://repo.maven.apache.org/maven2)
+#   ROBOLECTRIC_MIRROR_URL  Maven Central mirror tried after each failed attempt on the base URL
+#     (default Google's mirror, https://maven-central.storage-download.googleapis.com/maven2).
+#     Maven Central answers 429 to busy GitHub runners, and the mirror serves the same files;
+#     every jar is still checked against its published sha512.
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -22,6 +26,7 @@ cd "$REPO"
 
 M2=${M2_REPOSITORY:-$HOME/.m2/repository}
 BASE_URL=${ROBOLECTRIC_REPO_URL:-https://repo.maven.apache.org/maven2}
+MIRROR_URL=${ROBOLECTRIC_MIRROR_URL:-https://maven-central.storage-download.googleapis.com/maven2}
 
 ROBO_VERSION=$(sed -n 's/.*org\.robolectric:robolectric:\([0-9][0-9.]*\).*/\1/p' app/build.gradle.kts | head -1)
 if [ -z "$ROBO_VERSION" ]; then
@@ -39,11 +44,13 @@ case "$ROBO_VERSION" in
     ;;
 esac
 
-# The SDK levels the tests use, from @Config(sdk = [N]) in the unit and shared tests.
-SDKS=$(grep -rhoE '@Config\(sdk = \[[0-9]+' app/src/test app/src/sharedTest 2>/dev/null \
-  | grep -oE '[0-9]+' | sort -un || true)
+# The SDK levels the tests use: every level in an @Config(sdk = [N, ...]) in the unit and shared
+# tests, plus targetSdk, which Robolectric uses for a test that names no sdk.
+TARGET_SDK=$(sed -n 's/.*targetSdk[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' app/build.gradle.kts | head -1)
+SDKS=$( { grep -rhoE 'sdk[[:space:]]*=[[:space:]]*\[[0-9, ]+\]' app/src/test app/src/sharedTest 2>/dev/null \
+  | grep -oE '[0-9]+'; [ -n "$TARGET_SDK" ] && echo "$TARGET_SDK"; } | sort -un || true)
 if [ -z "$SDKS" ]; then
-  echo "prefetch-robolectric: no @Config(sdk = [N]) found; defaulting to 34" >&2
+  echo "prefetch-robolectric: no @Config(sdk = [N]) or targetSdk found; defaulting to 34" >&2
   SDKS=34
 fi
 
@@ -88,12 +95,15 @@ fetch() { # fetch URL DEST
   fi
 }
 
-# fetch URL DEST with the same 5 attempts and growing sleep as the jars; DEST is removed on
-# every failed attempt so a partial file is never left behind.
+# fetch URL DEST with the same 5 attempts and growing sleep as the jars, trying the mirror after
+# each failed attempt on the base URL; DEST is removed on every failed attempt so a partial file
+# is never left behind.
 fetch_retry() { # URL DEST
   local url=$1 dest=$2 attempt
   for attempt in 1 2 3 4 5; do
     if fetch "$url" "$dest"; then return 0; fi
+    rm -f "$dest"
+    if [ "${url#"$BASE_URL"/}" != "$url" ] && fetch "$MIRROR_URL/${url#"$BASE_URL"/}" "$dest"; then return 0; fi
     rm -f "$dest"
     [ "$attempt" -lt 5 ] && sleep $((attempt * 5))
   done
