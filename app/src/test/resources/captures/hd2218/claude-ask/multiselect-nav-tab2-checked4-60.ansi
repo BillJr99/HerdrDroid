@@ -1,0 +1,17 @@
+────────────────────────────────────────────────────────────
+  Ask  Tab one ✔   [7mTab two ✔[0m   Tab three   Submit
+
+  Which items should be enabled for Tab two?
+    1. [x] Option A
+           First option description for Tab two.
+    2. [x] Option B
+           Second option description for Tab two.
+    3. [x] Option C
+           Third option description for Tab two.
+  ❯ 4. [x] Option D
+           Fourth option description for Tab two.
+    5. Type something else
+       Next
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to
+  cancel
