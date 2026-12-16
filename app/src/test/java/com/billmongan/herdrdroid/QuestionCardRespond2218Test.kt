@@ -218,7 +218,7 @@ class QuestionCardRespond2218Test {
         vm.answerTyped(vm.cardTarget("p1"), card, other, "Compact ledger", { feedback.add(it) }) {
             error("Unverified answer delivered")
         }
-        drainUntil { !vm.answerInFlight("p1") }
+        drainUntil { vm.cardUpdatedAt != null || !vm.answerInFlight("p1") }
 
         assertTrue(sent.toString(), sent.isEmpty())
         assertEquals(listOf(QUESTION_UNVERIFIED_NOTE), feedback)
@@ -234,7 +234,7 @@ class QuestionCardRespond2218Test {
         vm.flash(CHAT_DRAFT_STILL_WAITING)
         ansiOverride = ""
         vm.sendChatAnswerDraft(target, card, draft) { error("Unverified draft delivered") }
-        drainUntil { !vm.answerInFlight("p1") }
+        drainUntil { vm.cardUpdatedAt != null || !vm.answerInFlight("p1") }
 
         assertTrue(sent.toString(), sent.isEmpty())
         assertTrue(vm.queued.isEmpty())
