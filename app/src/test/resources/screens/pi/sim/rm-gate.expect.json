@@ -51,6 +51,7 @@
     }
   ],
   "notif": {
+    "actions": ["Yes", "No"],
     "lockscreen": "hidden-body"
   }
 }

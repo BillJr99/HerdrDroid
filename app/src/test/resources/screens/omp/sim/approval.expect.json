@@ -70,6 +70,7 @@
   ],
   "send_now_route": "NORMAL",
   "notif": {
+    "actions": ["Approve", "Deny"],
     "lockscreen": "hidden-body"
   }
 }

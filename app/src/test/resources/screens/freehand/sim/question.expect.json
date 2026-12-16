@@ -51,6 +51,7 @@
   ],
   "send_now_route": "NORMAL",
   "notif": {
+    "actions": ["Yes, I trust", "No"],
     "lockscreen": "hidden-body"
   }
 }
