@@ -2,13 +2,13 @@ package com.billmongan.herdrdroid
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.ui.AgentScreen
 import org.junit.Assert.assertEquals
@@ -17,6 +17,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowTrace
 
 /**
  * 2.2.18 (Bill, 2026-12-15, card hd2218-claude-multiselect-nav):
@@ -24,12 +25,13 @@ import org.robolectric.annotation.Config
  * send the exact keys Claude Code expects for checkbox toggles (Space), arrows, Next, Enter, and Submit.
  */
 @RunWith(AndroidJUnit4::class)
-@Config(qualifiers = "w420dp-h1000dp")
+@Config(qualifiers = "w420dp-h2000dp")
 class ClaudeMultiSelectBothViews2218UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
 
     @Before fun plainSeal() {
+        ShadowTrace.setEnabled(false)
         DraftSeal.seal = { it }
         DraftSeal.open = { it }
     }
@@ -64,7 +66,7 @@ class ClaudeMultiSelectBothViews2218UiTest {
             mount(f)
             f.afterSend = toggled
             rule.runOnIdle { f.reconnected() }
-            rule.onNode(hasText("Option B", substring = true) and hasClickAction()).performScrollTo().performClick()
+            rule.onNode(hasText("Option B", substring = true) and hasClickAction()).performClick()
             f.drainWithTime { !f.vm.answerInFlight("p1") }
             assertEquals("notice=${f.vm.notice}", listOf("up up space"), f.sent)
         } finally {
@@ -82,7 +84,7 @@ class ClaudeMultiSelectBothViews2218UiTest {
             mount(f)
             f.afterSend = tabThree
             rule.runOnIdle { f.reconnected() }
-            rule.onNode(hasText("Tab three", substring = true) and hasClickAction()).performScrollTo().performClick()
+            rule.onNode(hasTestTag("question-pill-tappable") and hasText("Tab three", substring = true)).performClick()
             f.drainWithTime { !f.vm.answerInFlight("p1") }
             assertEquals("notice=${f.vm.notice}", listOf("right"), f.sent)
         } finally {
@@ -100,7 +102,7 @@ class ClaudeMultiSelectBothViews2218UiTest {
             mount(f1)
             f1.afterSend = tabThree
             rule.runOnIdle { f1.reconnected() }
-            rule.onNode(hasText("Next", substring = false) and hasClickAction()).performScrollTo().performClick()
+            rule.onNode(hasText("Send: ↓ ↓ Enter -> Next", substring = true) and hasClickAction()).performClick()
             f1.drainWithTime { !f1.vm.answerInFlight("p1") }
             assertEquals("notice=${f1.vm.notice}", listOf("down down enter"), f1.sent)
         } finally {
@@ -118,7 +120,7 @@ class ClaudeMultiSelectBothViews2218UiTest {
             mount(f)
             f.afterSend = tabThree
             rule.runOnIdle { f.reconnected() }
-            rule.onNode(hasText("Next", substring = false) and hasClickAction()).performScrollTo().performClick()
+            rule.onNode(hasText("Send: Enter -> Next", substring = true) and hasClickAction()).performClick()
             f.drainWithTime { !f.vm.answerInFlight("p1") }
             assertEquals("notice=${f.vm.notice}", listOf("enter"), f.sent)
         } finally {
@@ -134,7 +136,7 @@ class ClaudeMultiSelectBothViews2218UiTest {
             mount(f)
             f.afterSend = receipt
             rule.runOnIdle { f.reconnected() }
-            rule.onNode(hasText("Submit answers", substring = true) and hasClickAction()).performScrollTo().performClick()
+            rule.onNode(hasText("Submit answers", substring = true) and hasClickAction()).performClick()
             f.drainWithTime { !f.vm.answerInFlight("p1") }
             assertEquals("notice=${f.vm.notice}", listOf("enter"), f.sent)
         } finally {
