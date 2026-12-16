@@ -6,7 +6,12 @@
 buildscript {
     repositories {
         maven("https://maven-central.storage-download.googleapis.com/maven2/") {
-            content { includeGroup("io.github.takahirom.roborazzi") }
+            content {
+                includeGroup("io.github.takahirom.roborazzi")
+                includeGroup("com.dropbox.differ")
+                includeGroup("org.webjars")
+                includeGroup("org.jetbrains.kotlinx")
+            }
         }
         google()
         mavenCentral()
