@@ -8866,7 +8866,10 @@ class AppViewModel internal constructor(
         }
         if (prompt.codexQueued) { answerCodexQueued(target, prompt, choice, text, feedback, delivered); return }
         if (prompt.guardedShortcutApproval && !(prompt.recoveredClaudeAsk && prompt.isClaudeWriteInChoice(choice))) return
-        if (prompt.claudeWriteIn != null || (prompt.isClaudeWriteInChoice(choice) && prompt.shownParts().tabs.isNotEmpty())) {
+        val useClaudeWriteIn = prompt.claudeWriteIn != null ||
+            (prompt.isClaudeWriteInChoice(choice) && prompt.shownParts().tabs.isNotEmpty() &&
+                (prompt.claudeCheckboxAction == null || prompt.claudeWriteInMax > 0))
+        if (useClaudeWriteIn) {
             editClaudeWriteIn(target, prompt, choice, text, feedback, delivered)
             return
         }
