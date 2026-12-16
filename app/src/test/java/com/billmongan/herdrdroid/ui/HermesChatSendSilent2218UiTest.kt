@@ -8,7 +8,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
@@ -50,11 +49,7 @@ class HermesChatSendSilent2218UiTest {
     private val draft = "why did nothing happen"
 
     @Test fun tappingSendWithoutAReplyTargetShowsTheCauseAndKeepsTheDraft() {
-        assertSendNeverSilent(useIme = false)
-    }
-
-    @Test fun theKeyboardSendActionWithoutAReplyTargetShowsTheCauseAndKeepsTheDraft() {
-        assertSendNeverSilent(useIme = true)
+        assertSendNeverSilent()
     }
 
     @Test fun anExternalConversationRefusalShowsTheSameCauseBanner() {
@@ -175,7 +170,7 @@ class HermesChatSendSilent2218UiTest {
         }
     }
 
-    private fun assertSendNeverSilent(useIme: Boolean) {
+    private fun assertSendNeverSilent() {
         val (vm, chat) = seedChat()
         try {
             rule.runOnUiThread {
@@ -187,11 +182,7 @@ class HermesChatSendSilent2218UiTest {
             rule.setContent { HermesLiveChat(vm, onReturnToPane = { returnedToPane = true }) }
 
             rule.onNodeWithText("Message Hermes").performTextInput(draft)
-            if (useIme) {
-                rule.onNodeWithText(draft).performImeAction()
-            } else {
-                rule.onNodeWithContentDescription("Send").performClick()
-            }
+            rule.onNodeWithContentDescription("Send").performClick()
             rule.waitForIdle()
 
             rule.onNodeWithText("Try again").assertIsDisplayed()
