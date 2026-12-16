@@ -1224,6 +1224,35 @@ class BackgroundVm228Test {
         assertEquals(1, vm.pendingSends.size)
     }
 
+    /** Up went, then [change] runs as the box redraws: no Backspace goes out and the user is pointed at the original pane. */
+    private fun Fixture.removeThenChange(change: Fixture.() -> Unit) {
+        vm.backgroundCheckMs = 10
+        afterKey = { frame = rq("one-after-up"); change() }
+        afterClear = { frame = rq("one-bs8") }
+        val p = pending(rqMsg)
+        vm.removePendingInAgent(p.text, p.at)
+        drain()
+        state("link", Link.CONNECTED)
+        vm.confirmClaudeRemove("p1")
+        drain(ms = 30, rounds = 200)
+        assertEquals(vm.notice.orEmpty(), listOf("up"), keys)
+        assertEquals(1, vm.pendingSends.size)
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("original pane"))
+        assertTrue(vm.notice.orEmpty(), !vm.notice.orEmpty().contains("is in "))
+    }
+
+    @Test fun aServerSwitchDuringThePollGetsNoBackspace() = fixture("claude", rq("one-queued")) {
+        removeThenChange { replaceServer() }
+    }
+
+    @Test fun aConnectionReplacedDuringThePollGetsNoBackspace() = fixture("claude", rq("one-queued")) {
+        removeThenChange { connection = Any() }
+    }
+
+    @Test fun anAgentChangedDuringThePollGetsNoBackspace() = fixture("claude", rq("one-queued")) {
+        removeThenChange { state("panes", listOf(com.billmongan.herdrdroid.herdr.Pane("p1", "tab", "w1", "codex", Status.WORKING, "", "/fixture", terminalId = terminal))) }
+    }
+
     @Test fun otherAgentsShowRemoveOffWithTheReason() = fixture("codex", rq("one-queued")) {
         assertTrue(vm.removePendingOff("p1").orEmpty().contains("no key"))
         val p = pending(rqMsg)
