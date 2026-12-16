@@ -70,6 +70,19 @@ class Base(unittest.TestCase):
 
 
 class GradleRetry(Base):
+    def test_retry_scoping_matches_across_workflows(self):
+        # The retry gate is duplicated in build.yml and lane-gate.yml; a fix
+        # in one copy must land in the other. Compare the gate lines stripped
+        # of YAML indentation so a drift in either copy fails here.
+        gates = {}
+        for workflow in ("build.yml", "lane-gate.yml"):
+            with open(os.path.join(ROOT, ".github", "workflows", workflow), encoding="utf-8") as f:
+                gates[workflow] = sorted(
+                    line.strip() for line in f.read().splitlines()
+                    if "MavenArtifactFetcher" in line or "Could not (resolve|download|GET|HEAD)" in line
+                )
+        self.assertEqual(gates["build.yml"], gates["lane-gate.yml"])
+
     def run_tests_step(self, workflow, first_output, first_status=23, retry_status=0):
         with open(os.path.join(ROOT, ".github", "workflows", workflow), encoding="utf-8") as f:
             step = re.search(r"(?m)^      - name: Tests\n(?:^        \#[^\n]*\n)*^        run: \|\n((?:^          [^\n]*\n|^\n)+)",
