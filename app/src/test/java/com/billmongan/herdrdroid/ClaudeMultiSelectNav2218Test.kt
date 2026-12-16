@@ -182,4 +182,16 @@ class ClaudeMultiSelectNav2218Test {
             keyMap,
         )
     }
+
+    @Test fun boxBarMultiSelectWithTypeSomethingElseStillShowsNext() {
+        // Review L1 (muse): a box-bar ("← ☐ ... →") multi-select with an unchecked
+        // "Type something else" row above Next must still detect Next and move past the write-in row.
+        val screen = raw("multi-ask-q1-multiselect-134.txt")
+            .replace("     Next\n", "  3. Type something else\n     Next\n")
+            .replace("  3. Chat about this", "  4. Chat about this")
+        val p = checkNotNull(detectPrompt(screen, blocked = true, agent = "claude"))
+        val action = checkNotNull(p.claudeCheckboxAction) { "Next missing on box-bar multi-select with Type something else" }
+        assertEquals("Next", action.label)
+        assertEquals(listOf("down", "down", "down", "enter"), menuKeys(p, action))
+    }
 }
