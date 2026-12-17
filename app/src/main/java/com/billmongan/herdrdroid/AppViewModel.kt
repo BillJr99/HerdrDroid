@@ -11648,7 +11648,7 @@ class AppViewModel internal constructor(
         val ps = pendingSendsShown((screen as? Screen.Agent)?.paneId ?: return).firstOrNull { it.text == text && it.at == at } ?: return
         val target = pane(ps.paneId) ?: return flash(PANE_NOT_LISTED)
         // For Claude, a fresh read decides, then it asks for confirmation instead of pushing until taken (2.2.19).
-        if (target.agent.equals("claude", true)) return askClaudeSendNowFresh(ps.paneId)
+        if (target.agent.equals("claude", true)) return askClaudeSendNowFresh(ps.paneId, ps)
         sendImmediatelyBlock(ps.paneId)?.let { flash(it); return }
         pushUntilTaken(ps.paneId, ps.text, ps.id)
     }
@@ -12034,12 +12034,13 @@ class AppViewModel internal constructor(
      * 2.2.19: [fresh] means [screen] was read just now, so the screen alone decides a question: a blocked status that
      * the screen does not back (no question, dialog or panel on it) is stale and does not hold Send immediately.
      */
-    private fun claudeSendNowOfferOn(p: Pane, screen: String, fresh: Boolean = false): ClaudeOffer {
+    private fun claudeSendNowOfferOn(p: Pane, screen: String, fresh: Boolean = false): ClaudeOffer =
+        com.billmongan.herdrdroid.herdr.claudeSendNowOffer(screen, holdReason(p.id, screen), claudeDialogOn(p, screen, fresh))
+
+    /** A question, approval or panel on [screen]; when [fresh], a blocked status the screen does not back is ignored. */
+    private fun claudeDialogOn(p: Pane, screen: String, fresh: Boolean): Boolean {
         val judged = if (fresh && p.status == Status.NEEDS_YOU) p.copy(status = Status.WORKING) else p
-        return com.billmongan.herdrdroid.herdr.claudeSendNowOffer(
-            screen, holdReason(p.id, screen),
-            (!fresh && hasPendingQuestion(p)) || checkedSendBlocked(judged, screen, null) || usageDialogShown(p.agent, screen),
-        )
+        return (!fresh && hasPendingQuestion(p)) || checkedSendBlocked(judged, screen, null) || usageDialogShown(p.agent, screen)
     }
 
     fun ctrlEnterForeground(paneId: String) = ctrlEnterForeground(paneId) { true }
@@ -12088,7 +12089,7 @@ class AppViewModel internal constructor(
      * greyed Claude message reads the pane at the tap, so an old or missing screen or a stale blocked status never
      * keeps it off. A refusal says Claude's reason; the message stays in Claude's queue.
      */
-    private fun askClaudeSendNowFresh(paneId: String) {
+    private fun askClaudeSendNowFresh(paneId: String, greyed: PendingSend? = null) {
         val client = herdr
         val connection = client?.connectionIdentity
         if (link != Link.CONNECTED || client == null || connection == null)
@@ -12100,8 +12101,28 @@ class AppViewModel internal constructor(
             if (current?.id != server || herdr !== client || link != Link.CONNECTED) return@launch
             workScreens = workScreens + (paneId to s)
             val p = pane(paneId) ?: return@launch flash(PANE_NOT_LISTED)
+            // 2.2.19 (Bill, 2026-12-17: "Claude shows no queued message but it won't send my queued message when I do
+            // send immediately fix in 2.2.19"): with no queued copy, no draft and no dialog on the fresh screen, the
+            // message is not waiting in Claude. It is either already on Claude's screen (cleared here) or sent again.
+            if (greyed != null && com.billmongan.herdrdroid.herdr.claudeQueuedMessages(s).isEmpty() &&
+                holdReason(p.id, s) == null && !claudeDialogOn(p, s, fresh = true)) return@launch resendGreyed(greyed, p, s)
             raiseClaudeSendNow(paneId, s, claudeSendNowOfferOn(p, s, fresh = true))
         }
+    }
+
+    /** A greyed message Claude's fresh [screen] shows neither queued nor in its box: cleared if shown as sent, else sent again (2.2.19). */
+    private fun resendGreyed(greyed: PendingSend, p: Pane, screen: String) {
+        val live = pendingSends.firstOrNull { it.id == greyed.id } ?: return
+        val want = norm(live.text)
+        val shown = want.isNotEmpty() && com.billmongan.herdrdroid.herdr.stripAnsi(screen).lines().any { line ->
+            val t = line.trimStart()
+            t.startsWith("❯ ") && norm(t.removePrefix("❯ ")).let { r -> r == want || (r.length >= 20 && want.startsWith(r)) }
+        }
+        pendingSends = pendingSends.filterNot { it.id == live.id }
+        if (shown) return flash("Claude already has this message: it shows on Claude's screen.")
+        com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${p.id}: send immediately found no queued copy; sending it again")
+        flash("Claude showed no queued copy of this message, so it was sent again.")
+        sendMessage(p, live.text, bound = BoundSend(p, live.text))
     }
 
     private fun raiseClaudeSendNow(paneId: String, screen: String?, offer: ClaudeOffer) {
