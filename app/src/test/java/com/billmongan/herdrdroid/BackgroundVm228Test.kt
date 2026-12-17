@@ -1305,4 +1305,62 @@ class BackgroundVm228Test {
         assertNull(vm.claudeRemoveAsk)
         assertEquals(emptyList<String>(), keys)
     }
+
+    // -- 2.2.19 (Bill, 2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19") --
+    // A greyed message (queued by bill-pane-send or the app into Claude's own queue) is judged by a read made at the
+    // tap, never by an old or missing screen or a stale blocked status.
+
+    @Test fun sendImmediatelyBeforeAnyScreenReadReadsFreshAndAsks() = fixture("claude", queuedWriting) {
+        val p = pending("pick this up")
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertTrue(keys.isEmpty())
+        assertEquals(vm.notice.orEmpty(), "p1", vm.claudeSendNowAsk?.paneId)
+    }
+
+    @Test fun sendImmediatelyOnAStaleScreenReadsFreshAndAsks() = fixture("claude", queuedTaken) {
+        refreshWorkScreen()
+        frame = queuedWriting
+        val p = pending("pick this up")
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertTrue(keys.isEmpty())
+        assertEquals(vm.notice.orEmpty(), "p1", vm.claudeSendNowAsk?.paneId)
+    }
+
+    @Test fun sendImmediatelyWithAStaleBlockedStatusReadsFreshAndAsks() = fixture("claude", queuedWriting) {
+        status(Status.NEEDS_YOU)
+        val p = pending("pick this up")
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertTrue(keys.isEmpty())
+        assertEquals(vm.notice.orEmpty(), "p1", vm.claudeSendNowAsk?.paneId)
+    }
+
+    @Test fun sendImmediatelyWithAStateUnknownPaneReadsFreshAndAsks() = fixture("claude", queuedWriting) {
+        status(Status.UNKNOWN)
+        val p = pending("pick this up")
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertEquals(vm.notice.orEmpty(), "p1", vm.claudeSendNowAsk?.paneId)
+    }
+
+    @Test fun sendImmediatelyWithARealQuestionSaysWhyAndSendsNothing() = fixture("claude", dialog) {
+        val p = pending("pick this up")
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertTrue(keys.isEmpty())
+        assertNull(vm.claudeSendNowAsk)
+        assertNotNull(vm.notice)
+    }
+
+    @Test fun sendImmediatelyWhileDisconnectedSaysWhy() = fixture("claude", queuedWriting) {
+        state("link", Link.OFFLINE)
+        val p = pending("pick this up")
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertTrue(keys.isEmpty())
+        assertNull(vm.claudeSendNowAsk)
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("Not connected"))
+    }
 }
