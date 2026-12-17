@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid
 
 import android.app.Application
 import androidx.compose.runtime.MutableState
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -38,12 +39,12 @@ class SendNowMenu227Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
 
-    private class Quiet(private val agent: String = "claude") : Herdr.Commands {
+    private class Quiet(private val agent: String = "claude", private val agentStatus: String = "working") : Herdr.Commands {
         override val connection: Any? = Any()
         val writes = java.util.concurrent.CopyOnWriteArrayList<String>()
         @Volatile var screen = ""
         /** The pane list keeps the working Claude pane listed, so a refresh never drops it. */
-        private val pane = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"working","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
+        private val pane = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"$agentStatus","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
         override suspend fun bulk(command: String) = ExecResult(0, """{"result":{"panes":[$pane]}}
             |@@herdrdroid-tabs@@
             |{"result":{"tabs":[]}}
@@ -66,13 +67,15 @@ class SendNowMenu227Test {
     private fun withClaudeScreen(
         setup: (AppViewModel, Pane) -> Unit,
         agent: String = "claude",
+        status: Status = Status.WORKING,
+        jsonStatus: String = "working",
         test: (AppViewModel, Quiet, (Link) -> Unit) -> Unit,
     ) {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         val server = Server(id = "fixture", name = "Fixture", host = "127.0.0.1", port = 1, user = "u", herdrPath = "herdr")
-        val claude = Pane("p1", "tab", "w1", agent, Status.WORKING, "", "/fixture", terminalId = "t1")
+        val claude = Pane("p1", "tab", "w1", agent, status, "", "/fixture", terminalId = "t1")
         // Notices from Send now show here, so a refusal is visible in the failure message.
-        val commands = Quiet(agent)
+        val commands = Quiet(agent, jsonStatus)
         fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
         fun <T> state(name: String) = field("$name\$delegate").get(vm) as MutableState<T>
@@ -169,6 +172,27 @@ class SendNowMenu227Test {
                     assertNull(vm.sendNowConfirm)
                     assertTrue("no guarded write may go out: ${commands.writes}", commands.writes.isEmpty())
                 }
+        }
+
+
+    /** 2.2.19 (Bill): a queued row never shows a grey, dead button. It always reads Send now and is enabled. */
+    @Test fun queuedRowSendNowIsEnabledWhileTheLinkIsDown() =
+        withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "queued while offline") }) { vm, commands, link ->
+            link(Link.LOST)
+            rule.onNodeWithText("Send now").assertIsEnabled()
+            rule.runOnIdle { assertEquals(listOf("queued while offline"), vm.queued.map { it.text }) }
+        }
+
+    @Test fun queuedRowSendNowIsEnabledWhenThePaneNeedsYou() =
+        withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "queued at a prompt") }, status = Status.NEEDS_YOU, jsonStatus = "blocked") { vm, commands, _ ->
+            rule.onNodeWithText("Send now").assertIsEnabled()
+            rule.onNodeWithText("Send now").performClick()
+            // Tapping explains why it did not go; it never just stays grey, and nothing is typed.
+            rule.runOnIdle {
+                assertTrue(vm.notice != null)
+                assertEquals(listOf("queued at a prompt"), vm.queued.map { it.text })
+                assertTrue(commands.writes.isEmpty())
+            }
         }
 
     @Test fun unconfirmedDeliveryOffersResendButReconnectRowsDoNot() =
