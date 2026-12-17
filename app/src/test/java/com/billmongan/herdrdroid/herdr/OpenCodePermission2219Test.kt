@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid.herdr
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,7 +15,8 @@ import org.junit.Test
  */
 class OpenCodePermission2219Test {
     /** Wide (no sidebar), an edit with its diff, a command wrapped over three rows, and a 130-column pane with the sidebar. */
-    private val ALL = listOf("251-permission-wide", "251-permission-edit", "251-permission-wrapped", "251-permission-sidebar")
+    private val ALL = listOf("251-permission-wide", "251-permission-edit", "251-permission-wrapped", "251-permission-sidebar",
+        "251-permission-sidebar-long")
 
     private fun screen(n: String) =
         checkNotNull(javaClass.getResource("/captures/hd2219/opencode/$n.ansi")) { n }.readText()
@@ -92,11 +94,40 @@ class OpenCodePermission2219Test {
     // A 130-column pane: OpenCode draws its sidebar, and the sidebar's path row sits in the dialog's
     // gutter under the buttons, right of the hints.
     @Test fun openCode251SidebarPermissionMakesAnAnswerableCard() {
-        val p = card("251-permission-sidebar")
+        val p = card("251-permission-sidebar",
+        "251-permission-sidebar-long")
         assertAnswerable("sidebar", p)
         assertEquals("1", p.selected)
         val shown = p.question + p.parts
         assertTrue(shown, shown.contains("lode-m11-codec2/ 2>/dev/null"))
+        assertFalse(shown, shown.contains("claude-hd2219-ocpxxx:main"))
+    }
+
+    // The Chat view's other reads of the same screen: none of them may take the card's place.
+    @Test fun openCode251PermissionIsNotADraftAnErrorOrAStaleBlock() {
+        for (n in ALL) {
+            val raw = screen(n)
+            val plain = stripAnsi(raw)
+            assertNull(n, paneDraftOf(plain, "opencode"))
+            assertNull(n, paneDraftOf(raw, "opencode"))
+            assertFalse(n, isStuckComposerDraft(plain, "opencode"))
+            assertTrue(n, hasRealDialogSignal(raw, "opencode"))
+            assertNull(n, agentErrorNotice(raw, "opencode", "OpenCode"))
+            assertFalse(n, openCodeStaleBlocked(raw))
+            assertFalse(n, openCodeBackgroundDrawer("opencode", plain))
+            val p = card(n)
+            assertEquals(n, p, withNeedsYouCard(Status.NEEDS_YOU, p, suppressed = false, agent = "OpenCode",
+                visibleScreen = raw, agentId = "opencode"))
+        }
+    }
+
+    // Four command rows beside the sidebar: joined for display, every part of the command shown.
+    @Test fun openCode251SidebarLongCommandShowsAllOfIt() {
+        val p = card("251-permission-sidebar-long")
+        assertAnswerable("sidebar-long", p)
+        val shown = p.question + p.parts
+        assertTrue(shown, shown.contains("git diff --stat"))
+        assertTrue(shown, shown.contains("m11s2.diff"))
         assertFalse(shown, shown.contains("claude-hd2219-ocpxxx:main"))
     }
 }
