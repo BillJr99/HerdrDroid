@@ -30,7 +30,7 @@ class RawAnswerPanel2219UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
 
-    private val menu = checkNotNull(javaClass.getResource("/captures/hd2219/chat-robust/shell-select-menu.ansi")).readText().replace("\r", "")
+    private val menu = checkNotNull(javaClass.getResource("/chat-robust-2219/shell-select-menu.ansi")).readText().replace("\r", "")
 
     @Test fun keysAndTextGoOutAsTyped() {
         val keys = mutableListOf<String>()

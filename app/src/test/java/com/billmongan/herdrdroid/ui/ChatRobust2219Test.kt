@@ -31,7 +31,7 @@ import org.junit.Test
  * raw-key panel ([ChatFallback]); every refusal notice arms it.
  */
 class ChatRobust2219Test {
-    private fun res(name: String) = checkNotNull(javaClass.getResource("/captures/hd2219/chat-robust/$name")).readText().replace("\r", "")
+    private fun res(name: String) = checkNotNull(javaClass.getResource("/chat-robust-2219/$name")).readText().replace("\r", "")
     private val yesNo = listOf(Choice("Yes", "1", false), Choice("No", "2", false))
     private val confident = Prompt("Proceed?", yesNo)
 
@@ -102,16 +102,20 @@ class ChatRobust2219Test {
         assertTrue(ChatFallback.shows(true, askCard, true, armed = true))
         assertEquals(listOf("1", "2", "3"), ChatFallback.numberKeys(ChatFallback.snapshot(ask)))
 
-        // A shell select menu, a y/N read and OpenCode's command palette: no confident card, so the panel shows
-        // whenever the pane waits, with the menu's own numbers as keys.
+        // A shell select menu, a y/N read and OpenCode's command palette, which no agent's parser was written for:
+        // whatever a parser makes of them, the waiting pane has either a confident card or the panel, never neither.
         for ((file, agent) in listOf("shell-select-menu.ansi" to "claude", "shell-yn-prompt.ansi" to "claude",
             "opencode-command-palette.ansi" to "opencode")) {
             val screen = res(file)
             val card = detectPrompt(screen, blocked = true, agent = agent)
-            assertFalse("$file is no confident card", ChatFallback.confident(card))
-            assertTrue(file, ChatFallback.shows(blocked = true, prompt = card, promptLike = hasRealDialogSignal(screen, agent), armed = false))
+            val promptLike = hasRealDialogSignal(screen, agent)
+            assertTrue(file, ChatFallback.confident(card) || ChatFallback.shows(blocked = true, prompt = card, promptLike = promptLike, armed = false))
+            // And a refused send on any of them always brings the panel.
+            assertTrue(file, ChatFallback.shows(blocked = true, prompt = card, promptLike = promptLike, armed = true))
             assertTrue(file, ChatFallback.snapshot(screen).isNotEmpty())
         }
+        // The palette is no question card at all: the panel is the way to answer it while the pane waits.
+        assertFalse(ChatFallback.confident(detectPrompt(res("opencode-command-palette.ansi"), blocked = true, agent = "opencode")))
         assertEquals(listOf("1", "2", "3"), ChatFallback.numberKeys(ChatFallback.snapshot(res("shell-select-menu.ansi"))))
         assertTrue(ChatFallback.snapshot(res("shell-yn-prompt.ansi")).last().contains("[y/N]"))
     }

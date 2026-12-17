@@ -71,7 +71,7 @@ internal object ChatFallback {
         prompt?.readingQuestion == true || (promptLike && !confident(prompt) && prompt?.unreadQuestion != true)
 
     private val REFUSAL = Regex(
-        """^(Not sent|Couldn't send|Could not confirm)|could not be verified|couldn['’]t (verify|read|confirm)|""" +
+        """^(Not sent|Couldn['’]t|Could not)|could not be verified|couldn['’]t (verify|read|confirm)|""" +
             """can['’]t verify|cannot verify|could not verify|verified read""",
         RegexOption.IGNORE_CASE,
     )
@@ -210,7 +210,7 @@ internal fun RawAnswerPanel(
                     modifier = Modifier.testTag("raw-answer-send")) { Text("Send") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                onShowTerminal?.let { TextButton(onClick = it) { Text("Show terminal") } }
+                onShowTerminal?.let { TextButton(onClick = it, modifier = Modifier.testTag("raw-answer-terminal")) { Text("Open Terminal view") } }
                 onHide?.let { TextButton(onClick = it, modifier = Modifier.testTag("raw-answer-hide")) { Text("Hide keys") } }
             }
         }
