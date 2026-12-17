@@ -113,8 +113,12 @@ internal fun accountReadings(own: Map<Pane, PaneQuotaReading?>): Map<String, Pan
         .mapValues { (_, rs) -> rs.maxWith(compareBy<PaneQuotaReading> { it.observedAt }.thenBy { it.usedPercent }) }
 
 /**
- * The quick quota figure a pane's row shows: the account figure from the app's own usage reading for that
- * agent (the one the Usage screen lists), else the pane's own reading.
+ * The quick quota figure a pane's row shows (2.2.19, Bill: "Remember you have usage info already via the usage
+ * window, you can refer to that for the quick quota view in the agents left menu"). When the app has a usage
+ * reading for the pane's agent (the one the Usage screen lists), the row shows that reading's account figure,
+ * the same on every pane of the agent, or nothing when it has no plan window; never a figure of the pane's own.
+ * Only an agent the usage window has no data for falls back to the pane's own reading.
  */
 internal fun shownPaneQuota(usage: QuotaReading?, pane: Pane): PaneQuotaReading? =
-    usage?.let { q -> planPercentExact(q)?.let { PaneQuotaReading(it, Instant.ofEpochMilli(q.at)) } } ?: pane.quotaReading
+    if (usage == null) pane.quotaReading
+    else planPercentExact(usage)?.let { PaneQuotaReading(it, Instant.ofEpochMilli(usage.at)) }
