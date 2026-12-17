@@ -99,6 +99,10 @@ internal object ChatFallback {
     }
 
     const val SNAPSHOT_ROWS = 24
+
+    /** Keys that only move a dialog's highlight or tick a box (2.2.19): they need the same occupant, not the same dialog. */
+    private val NAVIGATION = setOf("up", "down", "left", "right", "space", "tab", "shift+tab")
+    fun navigationOnly(keys: List<String>): Boolean = keys.isNotEmpty() && keys.all { it in NAVIGATION }
     private val NUMBERED = Regex("""^[\s│┃|❯›>▶➤●○◉◯]*(\d{1,2})[.)]\s""")
 }
 
