@@ -131,8 +131,8 @@ class OpenCodePermission2219Test {
     }
 
     // Bill, 2026-12-17: "Also test the 3 guesses" and "try to simulate the types of permissions we're having trouble
-    // rendering like opencode command approvals". Real OpenCode 2.5.1 dialogs raised by the shared-policy checker plugin
-    // (bill-script-check), as the vanilla opencode pane runs it.
+    // rendering like opencode command approvals". Real OpenCode 2.5.1 dialogs raised by a policy-checker plugin
+    // (a plugin that turns a shell call into an ask), as a stock OpenCode pane with that plugin runs it.
 
     // A background shell (sleep 900) still running while the next command asks.
     @Test fun openCode251PermissionBesideABackgroundShell() {
