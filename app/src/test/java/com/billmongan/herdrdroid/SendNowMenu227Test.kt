@@ -198,6 +198,17 @@ class SendNowMenu227Test {
             }
         }
 
+    /** 2.2.19 (Bill): Terminal view sent it; Chat held a blocked status on an idle pane. A fresh read shows an empty composer, so Send now goes. */
+    @Test fun sendNowGoesWhenTheBlockedStatusIsStaleOnAnIdleComposer() {
+        val idle = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/ordinary-after-cancel.txt")).readText().trimEnd()
+        withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "stale blocked hello") }, status = Status.NEEDS_YOU, jsonStatus = "blocked") { vm, commands, _ ->
+            commands.screen = idle
+            rule.onNodeWithText("Send now").performClick()
+            rule.waitUntil(5000) { commands.writes.isNotEmpty() }
+            rule.runOnIdle { assertTrue(commands.writes.any { "stale blocked hello" in it }) }
+        }
+    }
+
     @Test fun unconfirmedDeliveryOffersResendButReconnectRowsDoNot() =
         withClaudeScreen(setup = { vm, claude ->
             val unconfirmed = AppViewModel.PendingSend(
