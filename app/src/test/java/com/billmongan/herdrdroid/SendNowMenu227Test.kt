@@ -46,6 +46,8 @@ class SendNowMenu227Test {
         override val connection: Any? = Any()
         val writes = java.util.concurrent.CopyOnWriteArrayList<String>()
         @Volatile var screen = ""
+        /** When set, a pane read waits for it, so a test can tap twice while the read is pending. */
+        @Volatile var readGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         /** The pane list keeps the working Claude pane listed, so a refresh never drops it. */
         private val pane = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"$agentStatus","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
         override suspend fun bulk(command: String) = ExecResult(0, """{"result":{"panes":[$pane]}}
@@ -55,7 +57,7 @@ class SendNowMenu227Test {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             if ("send-" in command || "'agent' 'prompt'" in command || "'pane' 'run'" in command) writes += command
             if (command.endsWith("'pane' 'get' 'p1'")) return ExecResult(0, """{"result":{"pane":$pane}}""", "")
-            if ("'pane' 'read' 'p1'" in command) return ExecResult(0, screen, "")
+            if ("'pane' 'read' 'p1'" in command) { readGate?.await(); return ExecResult(0, screen, "") }
             return ExecResult(0, "", "")
         }
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
@@ -206,6 +208,40 @@ class SendNowMenu227Test {
             rule.onNodeWithText("Send now").performClick()
             rule.waitUntil(5000) { commands.writes.isNotEmpty() }
             rule.runOnIdle { assertTrue(commands.writes.any { "stale blocked hello" in it }) }
+        }
+    }
+
+    /** 2.2.19 review M1: two taps while the fresh read is pending send once; a removed row is not sent. */
+    @Test fun twoSendNowTapsWhileTheFreshReadIsPendingSendOnce() {
+        val idle = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/ordinary-after-cancel.txt")).readText().trimEnd()
+        withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "double tap hello") }, status = Status.NEEDS_YOU, jsonStatus = "blocked") { vm, commands, _ ->
+            commands.screen = idle
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            commands.readGate = gate
+            rule.runOnUiThread {
+                val q = vm.queued.single()
+                vm.sendQueuedNow(q)
+                vm.sendQueuedNow(q)
+            }
+            commands.readGate = null
+            gate.complete(Unit)
+            rule.waitUntil(5000) { commands.writes.isNotEmpty() }
+            Thread.sleep(500)
+            rule.runOnIdle { assertEquals(commands.writes.toString(), 1, commands.writes.count { "double tap hello" in it }) }
+        }
+    }
+
+    @Test fun aRowRemovedWhileTheFreshReadIsPendingIsNotSent() {
+        val idle = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/ordinary-after-cancel.txt")).readText().trimEnd()
+        withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "removed hello") }, status = Status.NEEDS_YOU, jsonStatus = "blocked") { vm, commands, _ ->
+            commands.screen = idle
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            commands.readGate = gate
+            rule.runOnUiThread { vm.sendQueuedNow(vm.queued.single()) }
+            rule.runOnUiThread { vm.cancelQueued(vm.queued.single()) }
+            gate.complete(Unit)
+            Thread.sleep(800)
+            rule.runOnIdle { assertTrue(commands.writes.toString(), commands.writes.none { "removed hello" in it }) }
         }
     }
 
