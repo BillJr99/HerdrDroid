@@ -11360,13 +11360,24 @@ class AppViewModel internal constructor(
             val h = herdr ?: return
             val connection = h.connectionIdentity
             val server = current?.id
+            // Mark the row in flight before the read suspends, so a second tap or the auto-send skips it.
+            val token = System.nanoTime()
+            updateQueued(item.id) { it.copy(sending = true, sendingSince = System.currentTimeMillis(), sendToken = token) }
+            fun release(why: String) {
+                updateQueued(item.id) { if (it.sendToken == token) it.copy(sending = false) else it }
+                flash(why)
+            }
             viewModelScope.launch {
                 val fresh = connection?.let { runCatching { h.readStyledViewport(target.id, it) }.getOrNull() }.orEmpty()
+                val row = queuedById(item.id)?.takeIf { it.sendToken == token } ?: return@launch
                 val now = pane(target.id)
                 if (fresh.isBlank() || now == null || !now.sameCardOccupant(target) || herdr !== h || current?.id != server ||
-                    blocksNormalSend(now, fresh, freshScreen = true)) {
-                    flash("Reconnect or answer the pending question before sending.")
-                } else routeQueuedNow(item, target, fresh)
+                    link != Link.CONNECTED || waitingForHermesComposer(now.id) || blocksNormalSend(now, fresh, freshScreen = true)) {
+                    release("Reconnect or answer the pending question before sending.")
+                } else {
+                    updateQueued(row.id) { it.copy(sending = false) }
+                    routeQueuedNow(row, now, fresh)
+                }
             }
             return
         }
