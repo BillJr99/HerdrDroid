@@ -6970,7 +6970,11 @@ class AppViewModel internal constructor(
             var reviewPreview: Prompt? = null
             for (n in 0..com.billmongan.herdrdroid.herdr.FALLBACK_READS) {
                 if (n > 0) delay(VOICE_CONFIRM_PAUSE_MS)
-                var raw = client.readStyledViewport(pane.id, connection)
+                // 2.2.19: a big pane's read can miss the 5 s limit: one wider read before the read counts as failed.
+                var raw = try { client.readStyledViewport(pane.id, connection) } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                    if (!stillCurrent()) return null
+                    client.readStyledViewport(pane.id, connection, timeoutSeconds = 9)
+                }
                 if (!stillCurrent()) return null
                 var plain = com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(com.billmongan.herdrdroid.herdr.stripUntrustedAnsi(raw))
                 var parseText = when {

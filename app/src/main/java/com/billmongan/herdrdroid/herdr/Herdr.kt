@@ -5959,6 +5959,8 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
         rebuiltClaudeAsk(plain, styled = text)?.let { return it }
         // 2.2.19: before the question parsers, which read the review's summary rows as a question.
         claudePlainSubmitReview(plain)?.let { return it }
+        // 2.2.19: Claude Code 2.1.352's compact view, before the generic parsers misread its visible rows as a list.
+        claudeCompactAskReview(plain)?.let { return it }
         claudeGutteredTabAsk(plain, styled = text)?.let { return it }
         claudeGutteredVisibleAsk(plain, styled = text)?.let { return it }
         claudeLiveCheckboxWriteIn(plain, styled = text)?.let { return it }
@@ -6465,9 +6467,18 @@ private fun detectClippedCodexQuestion(rows: List<String>): Prompt? {
 /** Claude Code's cue for a question held back while text is typed in its input box (2.1.329 bundle). */
 private const val CLAUDE_DRAFT_CUE = "Claude has a question for you. It shows once you send or clear what you're typing."
 
+/**
+ * 2.2.19: Claude Code 2.1.352 draws the held question itself, with no highlight, over the input box and this footer
+ * ("Send or clear your message to answer · ctrl+s to stash"); the one-line cue above is gone.
+ */
+private const val CLAUDE_DRAFT_FOOTER = "Send or clear your message to answer"
+
 /** Whether Claude shows that a question waits behind the draft in its input box. */
 internal fun claudeQuestionBehindDraft(text: String): Boolean =
-    stripAnsi(text).lines().takeLast(80).any { it.trim().trim('│', '┃', '|').trim() == CLAUDE_DRAFT_CUE }
+    stripAnsi(text).lines().takeLast(80).any {
+        val row = it.trim().trim('│', '┃', '|').trim()
+        row == CLAUDE_DRAFT_CUE || row == CLAUDE_DRAFT_FOOTER || row.startsWith("$CLAUDE_DRAFT_FOOTER · ")
+    }
 
 private fun detectPlainPrompt(
     text: String,

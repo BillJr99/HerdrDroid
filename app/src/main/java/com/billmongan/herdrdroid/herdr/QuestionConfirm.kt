@@ -725,7 +725,10 @@ internal fun claudeGutteredTabAsk(
     if (!recovered && (parsedTabs.isEmpty() || plainAskBar(window[bar])) && bar > 0 && !CLAUDE_DIALOG_TOP_RULE.matches(window[bar - 1])) return null
     val hasScrollIndicator = footer > 0 && CLAUDE_SCROLL_INDICATOR.matches(window[footer - 1].trim())
     val hasBottomScrollIndicator = footer > 0 && "↓" in window[footer - 1]
-    val hasClipUpOnly = !recovered && parsedTabs.isEmpty() && footer > 0 && CLAUDE_SMALL_CLIP_COUNT.matches(window[footer - 1].trim())
+    // 2.2.19: Claude Code 2.1.352 in a 28-row pane scrolls only the top rule off a tall question and draws "↑ 1 more
+    // line" over the footer, with the plain tab bar on the screen's top row: that row is chrome, not an option.
+    val hasClipUpOnly = !recovered && footer > 0 && CLAUDE_SMALL_CLIP_COUNT.matches(window[footer - 1].trim()) &&
+        (parsedTabs.isEmpty() || bar == 0 && plainAskBar(window[bar]))
     if (recovered && (bar != 0 || (!allowUnclippedFooter && !CLAUDE_SINGLE_CLIP_COUNT.matches(window[footer - 1].trim())) ||
             parsedTabs.isNotEmpty() && window[bar].count { it == TAB_CURRENT_MARK } != 1)) return null
     val hasAskMargin = (singleHeaderMatch != null || plainAskBar(window[bar])) && window[bar].startsWith("  ")
@@ -878,6 +881,30 @@ private val CLAUDE_SUBMIT_SUMMARY_LINE = Regex("""^(?:Review your answers|Ready 
 internal val CLAUDE_SINGLE_CLIP_COUNT = Regex("""^↑ ([1-9][0-9]*) more lines?$""")
 internal val CLAUDE_SCROLL_INDICATOR = Regex("""^(?:↑ [1-9][0-9]* more lines?(?:\s*·\s*↓ [1-9][0-9]* more lines?)?|↓ [1-9][0-9]* more lines?)$""")
 private val CLAUDE_SMALL_CLIP_COUNT = Regex("""^↑ [1-3] more lines?$""")
+/**
+ * 2.2.19: Claude Code 2.1.352's compact view of an Ask taller than its pane ("↑ 8 more lines · +4 more options"):
+ * options are off screen, so the screen alone never makes an answerable card.
+ */
+private val CLAUDE_COMPACT_ASK_INDICATOR = Regex("""^(?:[↑↓] [1-9][0-9]* more lines?\s*·\s*)?\+[1-9][0-9]* more options?$""")
+
+/**
+ * 2.2.19 (Bill, 2026-12-17: "ClAude says it can't read the pane screen and isn't rendering the question"): an Ask in
+ * Claude's compact view, as a review card with the rows shown and the question's top marked as off screen. Its
+ * [Prompt.topOffScreen] sends it to the tall-question recovery and the session-log question; it is never misread as
+ * a numbered list and never ends as "couldn't read". Null when the screen is not that view.
+ */
+internal fun claudeCompactAskReview(text: String): Prompt? {
+    val rows = withoutClaudeChromeUnderDialog(text).lines().map { it.trimEnd() }.dropLastWhile(String::isBlank)
+    val footer = rows.lastIndex
+    if (footer < 1 || !claudeAskFooter(rows[footer]) || !CLAUDE_COMPACT_ASK_INDICATOR.matches(rows[footer - 1].trim())) return null
+    val top = (footer - 1 downTo 0).firstOrNull { CLAUDE_DIALOG_TOP_RULE.matches(rows[it]) }?.plus(1) ?: 0
+    val region = rows.subList(top, footer + 1).dropWhile(String::isBlank)
+    val shown = region.map { it.trim() }.filter { it.startsWith("│") }.joinToString(" ") { it.removePrefix("│").trim() }.trim()
+    val blocks = listOf(QBlock(QKind.TEXT, QUESTION_CONTINUES_ABOVE_NOTE)) +
+        listOfNotNull(shown.takeIf(String::isNotEmpty)?.let { QBlock(QKind.TEXT, it) })
+    return Prompt(shown.ifEmpty { QUESTION_CONTINUES_ABOVE_NOTE }, emptyList(), region = region, terminalReview = true,
+        topOffScreen = true, claudeAsk = true, parts = QuestionParts(tabs = emptyList(), blocks = blocks))
+}
 private val CLAUDE_CLIPPED_TYPE = Regex("""^  (\d{1,2})\. Type something(?:\.| else)?$""", RegexOption.IGNORE_CASE)
 private val CLAUDE_CLIPPED_TYPE_FOCUSABLE = Regex("""^\s*([❯›]?)\s*(\d{1,2})\. Type something(?:\.| else)?$""", RegexOption.IGNORE_CASE)
 private val CLAUDE_CLIPPED_CHAT_PLAIN = Regex("""^  (\d{1,2})\. Chat about this$""")

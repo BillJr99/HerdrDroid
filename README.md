@@ -895,6 +895,10 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.2.19
+
+- **See tall Claude Code questions.** A Claude Code 2.1.352 question taller than its pane, with its top rule scrolled off, is now a full card you can answer. In a short pane, Claude Code shows only some options, and the app shows the visible rows with **Show terminal** instead of saying it couldn't read the screen. When a draft sits in the input box, the app tells you a question is waiting behind it. A slow screen read gets one longer try before the app says it couldn't read the pane.
+
 ### 2.2.18
 
 - **Run a command from the pane menu.** Choose a pane, check the folder and review the command or script before tapping **Run**. If the app opens a separate terminal, tap **View command tab** for the output. Requests from agents appear in Chat and Questions. An explicit `! git status` request offers **Approve** when the agent supports it and the whole command is visible. The drawer now lists plain shell tabs too.
