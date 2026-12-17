@@ -79,9 +79,29 @@ internal object ChatFallback {
     /** A notice that says an input or answer was refused or not confirmed: it arms the panel. */
     fun isRefusal(text: String?): Boolean = text != null && REFUSAL.containsMatchIn(text)
 
+    /**
+     * A prompt-like screen (2.2.19), whatever the agent: an agent's own dialog signal ([hasRealDialogSignal]),
+     * or a dialog hint among the last rows ("enter to select", "esc to cancel", "[y/N]", "Allow once"...). It only
+     * decides whether Chat offers the terminal's keys, never a card, so a false positive costs a panel, not a send.
+     */
+    fun promptLike(screen: String, agent: String?): Boolean =
+        com.billmongan.herdrdroid.herdr.hasRealDialogSignal(screen, agent) || looksLikePrompt(screen)
+
+    private val PROMPT_HINT = Regex(
+        """enter to (select|confirm|submit|continue)|esc to (cancel|close|go back|dismiss|reject)|space to (toggle|select)|""" +
+            """↑/↓|↑↓|\[y/n]|\(y/n\)|yes/no|allow once|always allow|don't ask again|press enter to|do you want to (proceed|continue|allow|make)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun looksLikePrompt(screen: String): Boolean =
+        stripAnsi(screen).replace("\r", "").lines().map { it.trim() }.filter { it.isNotEmpty() }.takeLast(PROMPT_TAIL_ROWS)
+            .any { PROMPT_HINT.containsMatchIn(it) }
+
+    private const val PROMPT_TAIL_ROWS = 14
+
     /** The bottom of [screen] as plain rows, for the snapshot (the prompt region). */
     fun snapshot(screen: String, rows: Int = SNAPSHOT_ROWS): List<String> =
-        stripAnsi(screen).lines().map { it.trimEnd() }.dropLastWhile { it.isBlank() }.takeLast(rows)
+        stripAnsi(screen).replace("\r", "").lines().map { it.trimEnd() }.dropLastWhile { it.isBlank() }.takeLast(rows)
 
     /** Number keys the snapshot shows as option rows ("1. Yes", "❯ 2) No"), at most nine. */
     fun numberKeys(rows: List<String>): List<String> =

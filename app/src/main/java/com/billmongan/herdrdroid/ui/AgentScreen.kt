@@ -457,7 +457,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // 2.2.19 (Bill: "Terminal view often works when chat view doesn't"): with no confident card, or after a refused
     // send, Chat offers the live terminal's keys and a text field ([ChatRawAnswer]), Terminal's own send path.
     val promptLike = remember(screenText, pane?.agent) {
-        vm.paneReadProblem == null && com.billmongan.herdrdroid.herdr.hasRealDialogSignal(screenText, pane?.agent)
+        vm.paneReadProblem == null && ChatFallback.promptLike(screenText, pane?.agent)
     }
     val rawArmed = vm.rawAnswerNote(paneId) != null
     val rawAnswerWanted = pane != null && !usageBlocksInput && !backgroundDrawer &&

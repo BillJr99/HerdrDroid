@@ -6444,8 +6444,19 @@ class AppViewModel internal constructor(
         // the highlight or tick a box, which the next key can undo, and the highlight a dialog shows changes with
         // every one of them (a multi-select's ticks too). So they need only the same occupant on a fresh read, never
         // the exact dialog the stale frame or card showed. Enter, digits, Esc and text keep the dialog checks below.
-        if (navigation) return fresh.takeIf { (occupant == null || com.billmongan.herdrdroid.herdr.sameOccupant(occupant, it.live)) &&
-            (shown == null || com.billmongan.herdrdroid.herdr.sameOccupant(shown.live, it.live)) }
+        // The dialog itself must still be the one shown, apart from those changes ([sameDialogFamily]): a key never
+        // goes into another question. A card the app could not read options for has nothing to compare, so the
+        // occupant is enough there.
+        if (navigation) return fresh.takeIf {
+            (occupant == null || com.billmongan.herdrdroid.herdr.sameOccupant(occupant, it.live)) && when {
+                expected != null -> expected.choices.isEmpty() ||
+                    listOf(false, true).any { b -> com.billmongan.herdrdroid.herdr.sameDialogFamily(expected,
+                        detectPrompt(it.text, blocked = b, agent, versionOf(paneId))) }
+                shown != null -> com.billmongan.herdrdroid.herdr.sameOccupant(shown.live, it.live) &&
+                    com.billmongan.herdrdroid.herdr.sameDialogFamily(dialog(shown), dialog(it))
+                else -> true
+            }
+        }
         if (shown == null) {
             // Nothing was shown to press against: a key goes only where no dialog is waiting for it.
             // grok's review, finding 4: typed text as a key: never into a dialog the user was not shown.
