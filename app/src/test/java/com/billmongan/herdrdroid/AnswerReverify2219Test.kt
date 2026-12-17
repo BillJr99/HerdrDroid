@@ -140,6 +140,41 @@ class AnswerReverify2219Test {
         assertEquals(QUESTION_UNVERIFIED_NOTE, vm.notice)
     }
 
+    // OpenCode 2.5.1's permission dialog while its tool row spins (three real reads, 0.7 s apart).
+
+    private fun openCode(test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture("opencode", cap("oc-perm-1"))
+        try { f.test() } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test fun allowOnceGoesWhileTheToolRowSpins() = openCode {
+        readSelectedPane()
+        val card = displayed()
+        val allow = card.choices.indexOfFirst { it.label.startsWith("Allow once") }
+        assertTrue(card.choices.map { it.label }.toString(), allow >= 0)
+        afterGuardedVisibleRead = { frame = cap("oc-perm-2") }
+        var redraws = 1
+        beforeCheck = { if (redraws-- > 0) frame = cap("oc-perm-3") }
+        answer(card, index = allow)
+        assertTrue("sent: $sent / notice ${vm.notice}", sent.isNotEmpty())
+        assertFalse(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent"))
+    }
+
+    @Test fun allowOnceGoesAfterABlankReadTakenMidRedraw() = openCode {
+        readSelectedPane()
+        val card = displayed()
+        val allow = card.choices.indexOfFirst { it.label.startsWith("Allow once") }
+        afterGuardedVisibleRead = {
+            ansiOverride = ""
+            afterGuardedVisibleRead = { ansiOverride = null; frame = cap("oc-perm-2") }
+        }
+        answer(card, index = allow)
+        assertTrue("sent: $sent / notice ${vm.notice}", sent.isNotEmpty())
+    }
+
     private fun fixture(test: Fixture.() -> Unit) {
         val f = Fixture()
         try {

@@ -1,0 +1,27 @@
+     For context, this repo has no commits yet and contains permission-prompt captures (
+     claude-perm-before/after*.txt), ask4/ question-flow screenshots, and an opencode.json
+     that sets model opencode/big-pickle with bash: "ask".
+
+     What would you like me to do?
+
+     Build · llmproxy LongCat · 37.2s · 133.0 tok/s
+
+  ┃
+  ┃  Run exactly this shell command with the bash tool and nothing else: ls -1
+  ┃
+
+     + 1 thought
+  ┃
+  ┃  ⠏ ls -1
+  ┃
+
+     Press ctrl+b to move running work to the background
+
+  ┃
+  ┃  △ Permission required
+  ┃
+  ┃  $ ls -1
+  ┃
+  ┃
+  ┃   Allow once   Always allow   Reject       ctrl+f fullscreen  ⇆ select  enter confirm
+  ┃
