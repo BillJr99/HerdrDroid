@@ -44,7 +44,7 @@ import org.robolectric.Shadows.shadowOf
 class AnswerReverify2219Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
 
-    private fun cap(n: String) = checkNotNull(javaClass.getResource("/captures/hd2219/answer-reverify/$n.visible.ansi")) { n }.readText()
+    private fun cap(n: String) = checkNotNull(javaClass.getResource("/reverify-2219/$n.visible.ansi")) { n }.readText()
 
     // Bill, 2026-12-17 (relayed by codex): on the "File names" step he chose "Send something else", typed his
     // answer, and the app said it could not verify the question. Claude's screen had moved to its own input row.
