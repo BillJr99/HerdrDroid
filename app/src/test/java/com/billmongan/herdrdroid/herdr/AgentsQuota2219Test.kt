@@ -81,4 +81,25 @@ class AgentsQuota2219Test {
         assertEquals(emptyList<QuotaItem>(), parse("""{"providers": {}}"""))
         assertEquals(emptyList<QuotaItem>(), parse("not json"))
     }
+
+    // Bill, 2026-12-17: "Remember you have usage info already via the usage window, you can refer to that for the
+    // quick quota view in the agents left menu". The drawer's figure is the usage window's account figure for
+    // the agent; a pane's own figure (here, each session's context use) is only for agents with no usage data.
+    @Test fun twoClaudePanesWithDifferentContextShowTheUsageWindowFigureOnBothRows() {
+        val usage = QuotaReading(1_000L, listOf(QuotaItem("Claude weekly", 2.0, null)))
+        val a = claude1.copy(quotaReading = PaneQuotaReading(92.0, now))
+        val b = claude2.copy(quotaReading = PaneQuotaReading(3.0, now))
+        assertEquals(2.0, shownPaneQuota(usage, a)!!.usedPercent, 0.0)
+        assertEquals(2.0, shownPaneQuota(usage, b)!!.usedPercent, 0.0)
+    }
+
+    @Test fun usageDataWithNoPlanWindowNeverFallsBackToThePanesOwnFigure() {
+        // Only a session row and a context gauge: the usage window has data for Claude but no plan figure.
+        val usage = QuotaReading(1_000L, listOf(QuotaItem("Current session", 40.0, null), QuotaItem("Context window", 88.0, null)))
+        assertNull(shownPaneQuota(usage, claude1.copy(quotaReading = PaneQuotaReading(88.0, now))))
+    }
+
+    @Test fun anAgentWithNoUsageDataKeepsItsOwnFigure() {
+        assertEquals(10.0, shownPaneQuota(null, shellA.copy(quotaReading = PaneQuotaReading(10.0, now)))!!.usedPercent, 0.0)
+    }
 }

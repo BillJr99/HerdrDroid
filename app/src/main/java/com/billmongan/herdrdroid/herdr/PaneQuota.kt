@@ -111,3 +111,10 @@ internal fun accountReadings(own: Map<Pane, PaneQuotaReading?>): Map<String, Pan
     own.entries.mapNotNull { (pane, r) -> r?.let { QuotaProfiles.key(pane.agent)?.to(it) } }
         .groupBy({ it.first }, { it.second })
         .mapValues { (_, rs) -> rs.maxWith(compareBy<PaneQuotaReading> { it.observedAt }.thenBy { it.usedPercent }) }
+
+/**
+ * The quick quota figure a pane's row shows: the account figure from the app's own usage reading for that
+ * agent (the one the Usage screen lists), else the pane's own reading.
+ */
+internal fun shownPaneQuota(usage: QuotaReading?, pane: Pane): PaneQuotaReading? =
+    usage?.let { q -> planPercentExact(q)?.let { PaneQuotaReading(it, Instant.ofEpochMilli(q.at)) } } ?: pane.quotaReading

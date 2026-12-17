@@ -50,14 +50,11 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.Pane
-import com.billmongan.herdrdroid.herdr.PaneQuotaReading
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Status
-import com.billmongan.herdrdroid.herdr.planPercentExact
 import com.billmongan.herdrdroid.quota.QuotaHold
 import com.billmongan.herdrdroid.quota.readQuotaReport
 import com.billmongan.herdrdroid.store.Server
-import java.time.Instant
 
 /**
  * The drawer: every agent (and, since 2.2.18, every plain shell tab) on every server in one list, grouped by status and tagged with its
@@ -362,9 +359,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean,
                 // Both lines read the app's usage reading, so the percent and the badge cannot
                 // disagree about the same pane; the pane's own reading is the fallback when the
                 // app has none.
-                val paneQuota = quota?.let { q ->
-                    planPercentExact(q)?.let { PaneQuotaReading(it, Instant.ofEpochMilli(q.at)) }
-                } ?: s.pane.quotaReading
+                val paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(quota, s.pane)
                 paneQuota?.let { PaneQuotaText(it) }
                 if (quota != null) QuotaHeldBadge(quota)
                 if (s.pane.stale) StaleBadge(Modifier.padding(top = 2.dp).testTag("drawer-pane-stale-${s.server.id}-${s.pane.id}"))
