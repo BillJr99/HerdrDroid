@@ -109,8 +109,9 @@ internal object BangCommands {
                 continue
             }
             // 2.2.19: a line that starts with "! " is a bang command on its own (only that line; prose has "!" elsewhere).
-            if (line.length - line.trimStart(' ').length <= 3) fromBlock(listOf(line))?.let {
-                out += it.copy(fenced = false)
+            val bare = if (line.length - line.trimStart(' ').length <= 3) fromBlock(listOf(line)) else null
+            if (bare != null) {
+                out += bare.copy(fenced = false)
                 i++
                 continue
             }
