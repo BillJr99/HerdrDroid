@@ -27,6 +27,16 @@ object Redact {
         Regex("""\b[A-Za-z0-9+/]{40,}={0,2}""") to "[long value redacted]",
     )
 
+    /**
+     * 2.2.19: the rules above that match a secret itself (keys, tokens, passwords, private keys).
+     * Web and e-mail addresses, IP addresses and long hex or base64 runs (a git commit hash) are
+     * not secrets on their own, so they do not count.
+     */
+    private val SECRET_RULES = RULES.take(8).map { it.first }
+
+    /** Whether [s] holds something [text] would take out as a secret. */
+    fun holdsSecret(s: String): Boolean = SECRET_RULES.any { it.containsMatchIn(s) }
+
     fun text(s: String): String {
         var out = s
         for ((re, with) in RULES) {

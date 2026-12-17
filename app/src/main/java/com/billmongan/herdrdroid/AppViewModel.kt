@@ -301,6 +301,19 @@ class AppViewModel internal constructor(
         updateNoticeLoop()
     }
 
+    /**
+     * 2.2.19 (Bill: "Please stop asking this slop third time I've had to ask"): "Ask before
+     * delivering agent messages". Off by default: a checked agent message is delivered without a
+     * Yes/No question. On brings the 2.2.0 question back. Agents are told again either way.
+     */
+    var askBeforeAgentMessages by mutableStateOf(prefs.askBeforeAgentMessages)
+        private set
+
+    fun changeAskBeforeAgentMessages(on: Boolean) {
+        askBeforeAgentMessages = on
+        prefs.askBeforeAgentMessages = on
+    }
+
     fun changeCrossServerNoticeQuota(percent: Int) {
         val v = com.billmongan.herdrdroid.herdr.CrossServerNotice.clampThreshold(percent)
         crossServerNoticeQuota = v
@@ -6682,6 +6695,10 @@ class AppViewModel internal constructor(
          * when the refusal is one forcing may pass ([crossServerForceable]).
          */
         val refusal: RelayRefusal? = null,
+        /** 2.2.19: when the app last tried it without asking (0: never); a passing refusal is tried again after [RelayFloodLimit.RETRY_MS]. */
+        val autoAt: Long = 0,
+        /** 2.2.19: over the flood limit, so it waits for Approve on the card and is not tried by itself. */
+        val held: Boolean = false,
     )
 
 
@@ -6693,6 +6710,8 @@ class AppViewModel internal constructor(
     internal var crossServerPermit: WritePermit? = null
     /** Proposals whose dialog the user put aside (Back): they stay on their cards, with Approve and Cancel. */
     internal var crossServerDeferred by mutableStateOf<Set<String>>(emptySet())
+    /** 2.2.19: messages delivered without asking, per source pane. */
+    internal val crossServerFlood = com.billmongan.herdrdroid.herdr.RelayFloodLimit()
 
 
 

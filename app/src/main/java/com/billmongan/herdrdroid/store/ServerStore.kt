@@ -244,6 +244,11 @@ class AppPrefs(context: Context) {
         set(v) = prefs.edit().putBoolean("crossServerNotice", v).apply()
 
     /** 2.1.4: agents at or above this percent of their known quota are not told yet (100: never skip). */
+    /** 2.2.19: "Ask before delivering agent messages", off by default (agent messages go without a Yes/No question). */
+    var askBeforeAgentMessages: Boolean
+        get() = prefs.getBoolean("askBeforeAgentMessages", false)
+        set(v) = prefs.edit().putBoolean("askBeforeAgentMessages", v).apply()
+
     var crossServerNoticeQuota: Int
         get() = prefs.getInt("crossServerNoticeQuota", 95)
         set(v) = prefs.edit().putInt("crossServerNoticeQuota", v).apply()

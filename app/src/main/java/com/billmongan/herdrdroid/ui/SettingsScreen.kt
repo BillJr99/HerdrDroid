@@ -124,9 +124,23 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     Switch(checked = vm.agentMessagingEnabled, onCheckedChange = null)
                 }
                 Text(
-                    "Ask an agent in its chat to send a message to an agent on another server. It shows the message on a card with a code. Nothing is sent until you type that code in the same chat on this phone while the app is open and unlocked.",
+                    "Ask an agent in its chat to send a message to an agent on another server. While the app is open and unlocked on that chat, the message is checked and delivered, and its card stays in the chat as a record. A message that looks like it holds a secret is blocked, and one agent can send at most 5 in 10 minutes without your Approve.",
                     color = Palette.Muted, fontSize = 13.sp,
                 )
+                // 2.2.19 (Bill: "Please stop asking this slop"): the Yes/No question is off by default.
+                Row(
+                    Modifier.fillMaxWidth().testTag("ask-before-agent-messages").toggleable(
+                        value = vm.askBeforeAgentMessages,
+                        enabled = vm.agentMessagingEnabled,
+                        role = Role.Switch,
+                        onValueChange = vm::changeAskBeforeAgentMessages,
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Ask before delivering agent messages", color = if (vm.agentMessagingEnabled) Palette.Ink else Palette.Muted,
+                        fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    Switch(checked = vm.askBeforeAgentMessages, enabled = vm.agentMessagingEnabled, onCheckedChange = null)
+                }
                 CrossServerNoticeSettings(vm)
             }
             Section("Coordinator") {
