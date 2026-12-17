@@ -1320,15 +1320,23 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 ) {
                     idleQueue.forEach { q ->
                         androidx.compose.runtime.key(q.id) {
-                            val canSend = !q.inFlight() && vm.link == Link.CONNECTED && !usageBlocksInput && !waitingForHermes && prompt == null && !typingAnswer && status != Status.NEEDS_YOU
+                            // 2.2.19 (Bill): the row's button is always Send now and always enabled. A tap that
+                            // cannot send says why (a flash) and keeps the message queued; it is never grey.
+                            val blockedWhy = when {
+                                q.inFlight() -> "Already sending this message."
+                                usageBlocksInput -> "Close the usage panel before sending."
+                                waitingForHermes -> "Waiting for Hermes to return to its composer after Usage."
+                                typingAnswer -> "Finish or clear your answer before sending."
+                                else -> null
+                            }
                             PendingMessageRow(
                                 title = if (q.inFlight()) "Sending now" else "Queued until idle",
                                 text = q.text,
                                 note = q.note?.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
                                 onRemove = { vm.cancelQueued(q) },
-                                sendLabel = "Send when ready",
-                                onSend = { vm.sendQueuedImmediately(q) },
-                                sendEnabled = canSend,
+                                sendLabel = "Send now",
+                                onSend = { blockedWhy?.let { vm.flashNote(it) } ?: vm.sendQueuedNow(q) },
+                                sendEnabled = true,
                                 // 2.2.7: long-press for Send now (Ctrl+B first where Claude shows its background hint).
                                 // 2.2.8: named Send immediately there, with Share, for agents that background tasks.
                                 forceSendMenu = true,
