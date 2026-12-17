@@ -163,6 +163,8 @@ fun TranscriptChat(
     actions: ChatActions,
     header: (@Composable () -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
+    /** 2.2.19: what the footer's question card is (null for none); a new one brings the chat down to it once. */
+    footerKey: Any? = null,
     state: LazyListState,
     modifier: Modifier = Modifier,
     follow: ChatFollow = remember(state) { ChatFollow() },
