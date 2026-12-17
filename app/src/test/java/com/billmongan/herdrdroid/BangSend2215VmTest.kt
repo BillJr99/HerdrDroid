@@ -175,7 +175,7 @@ class BangSend2215VmTest {
     @Test fun proposedComposerRunIsExactAndSingleUseAndLoggedWithoutTheValue() = fixture("claude", claudeScreen()) {
         val log = com.billmongan.herdrdroid.diag.DiagLog
         log.clear()
-        val body = "echo token=" + "sampleValue && pwd"
+        val body = "echo sampleValue && pwd"
         val c = card("Please run `$body`")
         assertTrue(writes().isEmpty())
         assertEquals(AppViewModel.LoginResult.SENT, run(c))
@@ -183,7 +183,18 @@ class BangSend2215VmTest {
         assertTrue(writes().single().contains("'pane' 'run' 'p1' '! $body'"))
         assertFalse(vm.notice.orEmpty().contains("sampleValue"))
         assertFalse(log.text().contains("sampleValue"))
-        assertTrue(log.text().lines().any { "p1" in it && "composer" in it && "[redacted]" in it })
+        assertTrue(log.text().lines().any { "p1" in it && "composer" in it })
+    }
+
+    @Test fun maskedProposalsCannotRunInEitherDestination() {
+        for (agent in listOf("claude", "pi")) {
+            fixture(agent, if (agent == "claude") claudeScreen() else "idle") {
+                val c = card("Please run `echo https://example.invalid/;pwd`")
+                assertEquals(AppViewModel.LoginResult.NOT_SENT, run(c))
+                assertTrue(writes().isEmpty())
+                assertTrue(inputs.isEmpty())
+            }
+        }
     }
 
     @Test fun terminalUsesOnlyPinnedInputAndNeverRepeats() = fixture("pi", "idle") {

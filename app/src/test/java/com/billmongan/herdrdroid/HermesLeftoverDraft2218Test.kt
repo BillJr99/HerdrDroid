@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import androidx.compose.runtime.MutableState
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.LostEnter
 import com.billmongan.herdrdroid.herdr.Status
@@ -7,6 +8,7 @@ import com.billmongan.herdrdroid.herdr.composerDraftOf
 import com.billmongan.herdrdroid.herdr.inputLineOf
 import com.billmongan.herdrdroid.herdr.paneBoxEmpty
 import com.billmongan.herdrdroid.herdr.hermesScreenWorking
+import com.billmongan.herdrdroid.transcript.UserItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -67,24 +69,51 @@ class HermesLeftoverDraft2218Test {
         }
     }
 
+    @Suppress("UNCHECKED_CAST")
+    private fun AppViewModel.logEntry(key: String, text: String) {
+        transcriptPane = "p1"
+        val field = AppViewModel::class.java.getDeclaredField("transcriptItems\$delegate").apply { isAccessible = true }
+        (field.get(this) as MutableState<Any?>).value = transcriptItems + UserItem(key, text)
+    }
+
+    @Test fun unchangedBoxWithoutANewExactLogEntryIsKept() = hermesFixture(emptyBox()) {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        vm.logEntry("old", sentText)
+        afterKeys = { keys ->
+            if (keys == "enter") vm.logEntry("different", "$sentText!")
+            leftoverWith(sentText)
+        }
+        vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
+        drainWithTime { sent.isNotEmpty() }
+        frame = leftoverWith(sentText)
+        drainWithTime { sent.contains("enter") && !vm.lostEnterWatching("p1") }
+        assertEquals(1, sent.count { it == "enter" })
+        assertTrue(sent.none { "backspace" in it || "ctrl+u" in it })
+        assertTrue(vm.sendNoticeFor("p1")?.contains("Check the agent") == true)
+    }
+
     @Test fun hermesLeftoverAfterConfirmedSendIsCleared() = hermesFixture(emptyBox()) {
         acceptAgentPrompt = true
         status(Status.IDLE)
         readSelectedPane()
+        vm.logEntry("prior", "Previous message")
         var box = sentText
         afterKeys = { keys ->
-            if (keys == "enter") leftoverWith(box)
-            else if ("backspace" in keys) {
+            if ("backspace" in keys) {
                 box = box.dropLast(keys.split(' ').count { it == "backspace" })
                 if (box.isBlank()) emptyBox() else leftoverWith(box)
             } else null
         }
         vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
         drainWithTime { sent.isNotEmpty() }
-        // Confirmed send; Hermes kept the whole text in the composer and now looks idle.
+        // Hermes logged the message before recovery. Sending it again would duplicate it.
         frame = leftoverWith(sentText)
+        drainWithTime { vm.lostEnterWatching("p1") }
+        vm.logEntry("receipt", sentText)
         drainWithTime { sent.any { it.contains("backspace") } && !vm.lostEnterWatching("p1") }
-        assertEquals("one recovery Enter, then a clear", 1, sent.count { it == "enter" })
+        assertEquals("clear only", 0, sent.count { it == "enter" })
         assertTrue(vm.recoveryNoteFor("p1")?.contains("cleared") == true)
         assertEquals(null, vm.sendNoticeFor("p1"))
     }
@@ -112,10 +141,13 @@ class HermesLeftoverDraft2218Test {
                 readSelectedPane()
                 // Hard-coded per agent kind (not read from the code under test): the key write each kind must send.
                 val clearKey = if (expectedWrite == "backspace") "backspace" else "ctrl+u"
+                vm.logEntry("prior", "Previous message")
                 var box = sentText
                 afterKeys = { keys ->
-                    if (keys == "enter") boxFrame(agent, box)
-                    else if (clearKey in keys) {
+                    if (keys == "enter") {
+                        vm.logEntry("receipt", sentText)
+                        boxFrame(agent, box)
+                    } else if (clearKey in keys) {
                         box = if (clearKey == "backspace") box.dropLast(keys.split(' ').count { it == "backspace" }) else ""
                         boxFrame(agent, box.ifBlank { null })
                     } else null
@@ -288,6 +320,24 @@ class HermesLeftoverDraft2218Test {
     @Test fun prefixTypedAfterAnEmptyFirstLookIsNotCleared() = laterPrefixIsNotCleared({ emptyBox() }, Status.IDLE, noted = false)
 
     @Test fun prefixThatReplacesTheWholeTextIsNotCleared() = laterPrefixIsNotCleared({ leftoverWith(it) }, Status.WORKING, noted = true)
+
+    @Test fun idleAtFinalRereadDoesNotConfirmReceipt() = hermesFixture(emptyBox()) {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
+        drainWithTime { sent.isNotEmpty() }
+        frame = leftoverWith(sentText)
+        status(Status.WORKING)
+        val before = guardedVisibleReads
+        onPaneGet = {
+            if (guardedVisibleReads >= before + LostEnter.MAX_LOOKS) agentStatusRaw = "idle"
+        }
+        drainWithTime { !vm.lostEnterWatching("p1") }
+        onPaneGet = null
+        assertTrue(sent.none { it == "enter" || "backspace" in it || "ctrl+u" in it })
+        assertTrue(vm.sendNoticeFor("p1")?.contains("still not settled") == true)
+    }
 
     /**
      * Codex's Low on cdd71c8879ac: the watch ends while Hermes is busy with the whole text in the box,

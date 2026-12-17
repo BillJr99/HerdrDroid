@@ -109,6 +109,8 @@ class BangCard2215UiTest {
         rule.setContent { BangCommandCard(c, null, false, {}, {}, {}) }
         rule.onNodeWithTag("bang-command").assertTextEquals("! echo token=[redacted]")
         rule.onNodeWithText("Redacted", substring = true).assertExists()
+        rule.onNodeWithTag("bang-copy").assertExists()
+        assertEquals(0, rule.onAllNodesWithTag("bang-run").fetchSemanticsNodes().size)
     }
 
     @Test fun theQuestionsViewListsCommandsToRun() {

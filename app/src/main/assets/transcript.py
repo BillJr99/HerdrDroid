@@ -1662,28 +1662,25 @@ def junie_first_user(path):
                     break
                 t = body.strip()
                 if t:
-                    return first_line(t, 120)
+                    return first_line(redact_text(t), 120)
     return None
 
 
 def junie_title(sid, row):
-    """A session's title: session_metadata.json explicitTitle, else the index taskName, else the
-    first ## User prompt in its transcript."""
+    """Mask the title shared by chat, history and Markdown export, including the first prompt fallback."""
+    task = row.get("taskName")
+    task = redact_text(task.strip()) if isinstance(task, str) and task.strip() else None
     if not junie_sid_ok(sid):
-        t = row.get("taskName")
-        return t.strip() if isinstance(t, str) and t.strip() else None
+        return task
     d = os.path.join(junie_home(), "sessions", sid)
     try:
         with open(os.path.join(d, "session_metadata.json"), encoding="utf-8") as fh:
             t = json.load(fh).get("explicitTitle")
         if isinstance(t, str) and t.strip():
-            return t.strip()
+            return redact_text(t.strip())
     except Exception:
         pass
-    t = row.get("taskName")
-    if isinstance(t, str) and t.strip():
-        return t.strip()
-    return junie_first_user(os.path.join(d, "transcript.md"))
+    return task or junie_first_user(os.path.join(d, "transcript.md"))
 
 
 def _is_junie_argv(argv):

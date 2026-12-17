@@ -47,6 +47,10 @@ internal data class BangCard(
     }
     val displayed: String get() = (if (request.explicitBang) "! " else "") + request.command
 
+    // The manual sheet shows the original input. Proposal cards show only this preview.
+    val preview = Redact.text(displayed)
+    val masked get() = preview != displayed
+
     /** The card's heading. */
     val title: String get() = "$agentName asks you to run a command"
 }
@@ -155,7 +159,7 @@ internal fun bangRefusal(result: AppViewModel.LoginResult, why: Herdr.BangSend?,
  * never typed again.
  */
 internal fun AppViewModel.runBangCommand(card: BangCard, onDone: (AppViewModel.LoginResult) -> Unit = {}) {
-    if (!card.runnable || bangCards.isSettled(card) || card !in bangCards.cards) return onDone(AppViewModel.LoginResult.NOT_SENT)
+    if (card.masked || !card.runnable || bangCards.isSettled(card) || card !in bangCards.cards) return onDone(AppViewModel.LoginResult.NOT_SENT)
     if (card.serverId != current?.id) {
         bangCards.note(card, "Not sent: this pane is on another server. Open it there.")
         return onDone(AppViewModel.LoginResult.NOT_SENT)
@@ -193,8 +197,8 @@ private fun AppViewModel.dispatchCommand(card: BangCard, target: AppViewModel.Ca
         if (sent || result == AppViewModel.LoginResult.MAYBE_SENT) {
             if (origin == null) bangCards.settle(card)
             val outcome = if (sent) "submitted" else "uncertain"
-            DiagLog.log("command", "$outcome ${card.paneId} ${card.where} " +
-                Redact.text(card.request.command).replace("\n", "\\n"))
+            val destination = if (card.composer) "composer" else "terminal"
+            DiagLog.log("command", "$outcome ${card.paneId} $destination")
             if (sent && tab != null) {
                 bangCards.output = tab
                 flashNote("Command tab ${tab?.tab}")
@@ -232,7 +236,7 @@ internal fun runTypedBangCommand(vm: AppViewModel, pane: Pane, text: String, onS
         when (result) {
             AppViewModel.LoginResult.SENT -> {
                 onSent()
-                DiagLog.log("command", "submitted ${pane.id} composer ${Redact.text(text)}")
+                DiagLog.log("command", "submitted ${pane.id} composer")
                 vm.flashNote("Sent to ${pane.agentName}.")
             }
             AppViewModel.LoginResult.MAYBE_SENT -> {

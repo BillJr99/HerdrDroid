@@ -47,6 +47,19 @@ class RemoveQueued2218Test {
         assertEquals("queued one: then summarize it in one line\nqueued two: and give it a title", paneDraftOf(twoAfterUp, "claude")?.text)
     }
 
+    @Test fun wrappedEarlierMessageStillBlocksRemovalOfTheLastMessage() {
+        val last = "queued two: and give it a title"
+        val single = one.replace(msg, last)
+        for (wrap in listOf("\n  ", "\n\n  ")) {
+            val stacked = two.replace(msg, msg.replace("one line", wrap + "one line"))
+            assertTrue(stacked != two)
+            assertNull(claudeEditableQueue(stacked))
+            assertTrue(claudeRemoveOffer(stacked, last, null, false) is ClaudeRemoveOffer.Refused)
+            assertFalse(backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED_EDIT, stacked))
+            runGuard(stacked, single)?.let { assertEquals(BACKGROUND_REFUSED_EXIT, it) }
+        }
+    }
+
     @Test fun afterUpTheBoxHoldsTheMessageAndAfterBackspaceItIsEmpty() {
         assertEquals(emptyList<String>(), claudeEditableQueue(afterUp))
         assertEquals(msg, paneDraftOf(afterUp, "claude")?.text)

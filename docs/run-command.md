@@ -19,7 +19,7 @@ For other agents and for scripts that need line breaks, **Run** opens a new **Co
 ## Before you run
 
 - A command longer than 4,000 characters is copy only. The same applies to unsafe control characters.
-- The preview marks redactions. Running or copying uses the original text, including masked values. If you cannot verify the hidden text, dismiss the request. Commands can remain in shell history.
+- If the app hides part of a proposed command, the card offers only **Copy** and **Dismiss**. Copy includes the hidden text. Review the entire command in the editor before running it. Commands can remain in shell history.
 - The app checks the connection, pane and session again. If the pane is busy, shows a question or has changed, check the pane before trying again. A composer must also be empty.
 - A second tap does not resend the command. If the connection drops during submission, check the pane or the new tab before you try again.
-- Notifications for command proposals omit the command and offer no approval action. The diagnostic log records the time, pane, destination and redacted command.
+- Notifications for command proposals omit the command and offer no approval action. The diagnostic log records the time, pane, destination type and outcome. It omits the command text.

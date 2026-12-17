@@ -62,9 +62,11 @@ class TileLockscreen2217Test {
 
     @Test fun commandProposalsStayGenericInTheWaitingSummary() {
         add("p1", "Please run `git status`", "Yes", "No")
-        val n = Notify.waitingSummary(app, agg, locked = false)!!
+        val n = Notify.waitingSummary(app, agg, locked = false, originFor = { "bound" })!!
         assertEquals("A pane proposes a command", n.extras.getCharSequence(NotificationCompat.EXTRA_BIG_TEXT).toString())
         assertFalse(n.publicVersion!!.extras.toString().contains("git status"))
+        assertEquals(0, n.actions.orEmpty().size)
+        assertEquals(0, NotificationCompat.WearableExtender(n).actions.size)
     }
 
     @Test fun theTileLabelFollowsTheCount() {

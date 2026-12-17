@@ -250,7 +250,10 @@ internal fun claudeEditableQueue(screen: String): List<String>? {
             j--
         }
         if (j < 0 || !rows[j].startsWith("❯ ")) return null
-        val above = (j - 1 downTo 0).firstOrNull { rows[it].isNotBlank() }
+        // An earlier stacked message may end with indented continuations or a paragraph break.
+        val above = (j - 1 downTo 0).firstOrNull {
+            rows[it].isNotBlank() && (!rows[it].startsWith("  ") || rows[it].trimStart().startsWith("❯"))
+        }
         if (above != null && rows[above].trimStart().startsWith("❯")) return null
         out += (j until i).joinToString("\n") { rows[it] }
     }

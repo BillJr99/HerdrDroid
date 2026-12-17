@@ -772,6 +772,8 @@ object Notify {
     private val summaryRequest = java.util.concurrent.atomic.AtomicInteger()
 
     internal fun summaryChoice(prompt: com.billmongan.herdrdroid.herdr.Prompt): Choice? {
+        // A generic command notice leaves the user no way to review the request here.
+        if (proposesCommand(prompt.question)) return null
         if (prompt.terminalReview || prompt.historyReviewOnly || prompt.clipped || prompt.guardedShortcutApproval ||
             prompt.openCodeForm || riskOf(prompt) != com.billmongan.herdrdroid.questions.Risk.LOW) return null
         return approvalChoices(prompt).allow?.takeUnless {

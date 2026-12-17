@@ -363,7 +363,9 @@ internal val BACKGROUND_CHECK = """
                 if j < 0 or not above[j].startswith('❯ '):
                     return False
                 if loose:
-                    k = next((k for k in range(j - 1, -1, -1) if above[k].strip()), None)
+                    # Like claudeEditableQueue, look past wrapped rows of an earlier message.
+                    k = next((k for k in range(j - 1, -1, -1) if above[k].strip() and
+                              (not above[k].startswith('  ') or above[k].lstrip().startswith('❯'))), None)
                     if k is not None and above[k].lstrip().startswith('❯'):
                         return False
                     names.append('\n'.join(above[j:i]))

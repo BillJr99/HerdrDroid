@@ -25,7 +25,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
-import com.billmongan.herdrdroid.diag.Redact
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
@@ -36,6 +35,7 @@ internal const val REDACTION_NOTICE = "Redacted for display. Running or copying 
 
 /** Why a "!" card offers Copy and not Approve, or null when it can run. */
 internal fun bangCopyOnlyWhy(card: BangCard): String? = when {
+    card.masked -> "Redacted for display. Copy includes the original text. Review it before running."
     card.runnable -> null
     !BangCommands.runsInComposer(card.agent) -> "${card.agentName} has no \"!\" shell mode in its input box. Copy the command and run it yourself."
     card.request.multiLine -> "These are several commands, not one, so the app will not type them as one message. Copy them and run them yourself."
@@ -64,11 +64,9 @@ internal fun BangCommandCard(
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(card.title, color = Palette.OrangeInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.testTag("bang-title"))
-            Text("Proposed by ${card.paneId} · ${card.where}", color = Palette.Muted, fontSize = 13.sp)
-            val displayed = Redact.text(card.displayed)
-            if (displayed != card.displayed) Text(REDACTION_NOTICE, color = Palette.OrangeInk)
+            Text("Proposed by ${card.paneId} · ${if (card.masked) "Copy only" else card.where}", color = Palette.Muted, fontSize = 13.sp)
             Surface(shape = RoundedCornerShape(8.dp), color = Palette.Code, modifier = Modifier.fillMaxWidth()) {
-                Text(displayed, color = Palette.Ink, fontSize = 13.sp,
+                Text(card.preview, color = Palette.Ink, fontSize = 13.sp,
                     fontFamily = Fonts.Mono, softWrap = false,
                     modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())
                         .horizontalScroll(rememberScrollState()).padding(8.dp).testTag("bang-command"))

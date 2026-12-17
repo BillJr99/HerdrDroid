@@ -72,6 +72,24 @@ class JunieSecurity(unittest.TestCase):
         self.assertNotIn("sk-ant-" + "z" * 20, texts)
         self.assertIn("sk-•••", texts)
 
+    def test_chat_and_history_mask_all_title_sources_before_clipping(self):
+        reader = load_reader(self.home)
+        session = os.path.join(self.home, ".junie", "sessions", "session-ok")
+        row = {"sessionId": "session-ok", "projectDir": PROJECT, "updatedAt": 1000}
+        prefix = "A" * 110 + " "
+        write(os.path.join(session, "transcript.md"), "## User\n" + prefix + SUBAGENT_SECRET)
+        for source in ("prompt", "task", "metadata"):
+            with self.subTest(source=source):
+                if source == "task":
+                    row["taskName"] = "task " + SUBAGENT_SECRET
+                if source == "metadata":
+                    write(os.path.join(session, "session_metadata.json"),
+                          json.dumps({"explicitTitle": "metadata " + SUBAGENT_SECRET}))
+                self._index([row])
+                expected = (prefix if source == "prompt" else source + " ") + "sk-•••"
+                self.assertEqual(expected, reader.junie(PROJECT, {})["title"])
+                self.assertEqual(expected, reader.list_sessions("junie", PROJECT)[0]["title"])
+
     def test_junie_title_rejects_an_unsafe_sid(self):
         t = load_reader(self.home)
         self.assertEqual("safe", t.junie_title("../../escape", {"taskName": "safe"}))

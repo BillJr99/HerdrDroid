@@ -5932,13 +5932,24 @@ class AppViewModel internal constructor(
         lostEnterJobs[lane]?.cancel()
         val job = viewModelScope.launch {
             val watch = LostEnter.Watch(text)
+            // A transport acknowledgement or an unchanged box cannot prove the agent took the message.
+            // Require a new, complete user entry after this chat's last known item before deleting text.
+            val anchor = transcriptItems.lastOrNull()?.key?.takeIf { transcriptPane == sent.id }
+            fun confirmed(): Boolean {
+                if (anchor == null || transcriptPane != sent.id) return false
+                val before = transcriptItems.indexOfLast { it.key == anchor }
+                val latest = transcriptItems.indexOfLast { it is UserItem }
+                if (before < 0 || latest <= before) return false
+                val entry = transcriptItems[latest] as UserItem
+                return !entry.sending && com.billmongan.herdrdroid.herdr.hermesTypedTextOf(entry.text) == text
+            }
             fun allowed() = !locked && link == Link.CONNECTED && herdr === h && current?.id == server && h.connectionIdentity === connection
             var lastBox: String? = null
             delay(LostEnter.FIRST_LOOK_MS)
             while (isActive) {
                 if (!allowed()) return@launch
-                // The agent's log has it (the pending row is gone), or Bill is acting on the draft himself.
-                if (pendingSends.none { it.id == pendingId } || lane in draftActions) return@launch
+                // A removed pending row permits only cleanup backed by an exact log entry.
+                if (lane in draftActions || (pendingSends.none { it.id == pendingId } && !confirmed())) return@launch
                 val fresh = quietly { c -> if (c === h) c.cardPane(sent.id, connection) else null }
                 if (fresh != null && !fresh.sameCardOccupant(sent)) return@launch
                 val screen = if (fresh != null) quietly { c -> if (c === h) c.readStyledViewport(sent.id, connection, timeoutSeconds = 3) else null } else null
@@ -5946,7 +5957,9 @@ class AppViewModel internal constructor(
                 val verdict = LostEnter.verdict(text, screen, fresh?.agent, fresh?.status)
                 val box = if (screen != null && fresh != null) com.billmongan.herdrdroid.herdr.paneDraftOf(screen, fresh.agent)?.text else null
                 lastBox = box
-                when (val step = watch.next(verdict, box)) {
+                val next = if (verdict == LostEnter.Verdict.SUBMIT && confirmed())
+                    LostEnter.Step.Stop("the agent logged this message") else watch.next(verdict, box)
+                when (val step = next) {
                     LostEnter.Step.LookAgain -> delay(LostEnter.LOOK_EVERY_MS)
                     is LostEnter.Step.Stop -> {
                         com.billmongan.herdrdroid.diag.DiagLog.log("recover", "${sent.id}: lost-Enter watch ended, ${step.why}")
@@ -5962,7 +5975,7 @@ class AppViewModel internal constructor(
                             // What the clear's own reread found in the box, when it got that far.
                             var reread = false
                             var rereadBox: String? = null
-                            when (clearLeftoverDraft(server, sent, text, h, connection, ::allowed) { reread = true; rereadBox = it }) {
+                            when (clearLeftoverDraft(server, sent, text, h, connection, ::allowed, ::confirmed) { reread = true; rereadBox = it }) {
                                 com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.CLEARED ->
                                     noteRecovery(server, sent.id, LostEnter.cleared(sent.agentName))
                                 com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.PARTIAL -> {
@@ -5982,7 +5995,7 @@ class AppViewModel internal constructor(
                         return@launch
                     }
                     is LostEnter.Step.Press -> {
-                        pressLostEnter(server, checkNotNull(fresh), pendingId, step.boxText, h, connection, ::allowed)
+                        pressLostEnter(server, checkNotNull(fresh), pendingId, step.boxText, h, connection, ::allowed, ::confirmed)
                         return@launch
                     }
                 }
@@ -6001,7 +6014,7 @@ class AppViewModel internal constructor(
      * clear outcome, or null when there was nothing safe to clear. [reread] is told what the box held
      * when the clear read it, so a caller can say why it did not clear.
      */
-    private suspend fun clearLeftoverDraft(server: String, shown: Pane, sent: String, h: Herdr, connection: Any, allowed: () -> Boolean, reread: ((String?) -> Unit)? = null): com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome? {
+    private suspend fun clearLeftoverDraft(server: String, shown: Pane, sent: String, h: Herdr, connection: Any, allowed: () -> Boolean, confirmed: () -> Boolean, reread: ((String?) -> Unit)? = null): com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome? {
         val lane = server to shown.id
         if (lane in draftActions) return null
         if (!allowed()) return null
@@ -6013,6 +6026,7 @@ class AppViewModel internal constructor(
         val seen = paneDraftOf(screen, pane.agent)?.text
         reread?.invoke(seen)
         val box = seen?.takeIf { LostEnter.same(sent, it) } ?: return null
+        if (!confirmed()) return null
         draftActions = draftActions + (lane to "clear")
         return try {
             paneDraftAction.clear(server, shown, box, allowed, lostEnterPort(server, shown, h, connection, allowed))
@@ -6038,14 +6052,16 @@ class AppViewModel internal constructor(
             override suspend fun pause(ms: Long) = delay(ms)
         }
 
-    private suspend fun pressLostEnter(server: String, shown: Pane, pendingId: Long, boxText: String, h: Herdr, connection: Any, allowed: () -> Boolean) {
+    private suspend fun pressLostEnter(server: String, shown: Pane, pendingId: Long, boxText: String, h: Herdr, connection: Any, allowed: () -> Boolean, confirmed: () -> Boolean) {
         val lane = server to shown.id
         if (lane in draftActions) return
         draftActions = draftActions + (lane to "send")
         noteRecovery(server, shown.id, LostEnter.recovering(shown.agentName))
-        val port = lostEnterPort(server, shown, h, connection, allowed)
+        // A transcript read may finish while the guarded Enter is in flight.
+        fun canPress() = allowed() && !confirmed() && pendingSends.any { it.id == pendingId }
+        val port = lostEnterPort(server, shown, h, connection, ::canPress)
         val outcome = try {
-            paneDraftAction.send(server, shown, boxText, allowed, port)
+            paneDraftAction.send(server, shown, boxText, ::canPress, port)
         } finally {
             draftActions = draftActions - lane
             draftReadFor = null
@@ -6060,9 +6076,8 @@ class AppViewModel internal constructor(
                 noteRecovery(server, shown.id, LostEnter.recovered(shown.agentName), clearAfterMs = 10_000L)
             }
             com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.UNCERTAIN -> {
-                // Enter went in but the box still shows the sent text: the message was already
-                // delivered, so clear the leftover once instead of pressing Enter again.
-                when (clearLeftoverDraft(server, shown, boxText, h, connection, allowed)) {
+                // The log can confirm delivery independently even when Enter's acknowledgement was lost.
+                when (clearLeftoverDraft(server, shown, boxText, h, connection, allowed, confirmed)) {
                     com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.CLEARED ->
                         noteRecovery(server, shown.id, LostEnter.cleared(shown.agentName))
                     com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.PARTIAL -> {
