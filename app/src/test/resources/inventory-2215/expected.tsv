@@ -529,3 +529,16 @@ captures/hd2219/claude-ask/q4-t4-60	CARD	Four cards have had no progress and nee
 captures/hd2218-hermes-unparsed/hermes/answered	NONE			no option card on this screen (the clarify and approval are answered; only their summary lines remain); new 2.2.18 capture
 captures/hd2218-hermes-unparsed/hermes/approval-over-clarify	CARD	⚠️ Dangerous Command Terminal command preview: anna-agent-ta	Allow once | Allow for this session | Add to permanent allowlist | Deny | Show full command	
 captures/hd2218-hermes-unparsed/hermes/clarify-alone	CARD	HostPC can check HostPC2 over SSH, but neither HostPC nor Or	I’ll provision a send-only Telegram command on HostPC (Recommended) | I’ll identify an existing independent sender | Defer reverse alerts and keep the current HostPC monitor | Other	
+captures/hd2219/claude-other/q7-after-0	NONE			Claude's receipt after the typed answer (2.2.19 capture, Claude Code 2.1.352): answered, not a live question
+captures/hd2219/claude-other/q7-after-done	NONE			Claude's receipt after the typed answer (2.2.19 capture, Claude Code 2.1.352): answered, not a live question
+captures/hd2219/claude-other/q7-field	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something else	
+captures/hd2219/claude-other/q7-t1	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something else	
+captures/hd2219/claude-other/q7-typed	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something.	
+captures/hd2219/claude-other/q8-after-0	NONE			Claude's receipt after the typed answer (2.2.19 capture, Claude Code 2.1.352): answered, not a live question
+captures/hd2219/claude-other/q8-after-done	NONE			Claude's receipt after the typed answer (2.2.19 capture, Claude Code 2.1.352): answered, not a live question
+captures/hd2219/claude-other/q8-submit	CARD	Review your answers	Submit answers | Cancel	
+captures/hd2219/claude-other/q8-t1	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something else	
+captures/hd2219/claude-other/q8-t1-field	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something else	
+captures/hd2219/claude-other/q8-t1-typed	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something.	
+captures/hd2219/claude-other/q8-t2-a	CARD	What should the release notes lead with?	The new chat card | The bug fixes | Type something else	
+captures/hd2219/claude-other/q8-t2-typed	CARD	What should the release notes lead with?	The new chat card | The bug fixes | Type something.	

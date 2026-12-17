@@ -1,0 +1,8 @@
+{"questions": [
+ {"question": "Which release channel should this build go to?", "header": "Channel", "multiSelect": false, "options": [
+   {"label": "Beta (Recommended)", "description": "Testers get it first."},
+   {"label": "Stable", "description": "Everyone gets it."}]},
+ {"question": "What should the release notes lead with?", "header": "Notes", "multiSelect": false, "options": [
+   {"label": "The new chat card", "description": "The headline feature."},
+   {"label": "The bug fixes", "description": "What most people asked for."}]}
+]}
