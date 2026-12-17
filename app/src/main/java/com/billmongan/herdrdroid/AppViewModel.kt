@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.ui.armRawAnswerIfRefusal
 import com.billmongan.herdrdroid.notify.alertIdentity
 import com.billmongan.herdrdroid.notify.alertOptionsSig
 import com.billmongan.herdrdroid.board.BoardEndpoint
@@ -3377,6 +3378,8 @@ class AppViewModel internal constructor(
 
     /** Each pane's last read verdict and the card it was for, "server|pane" to decision; memory only. */
     internal val cardDecisions = androidx.compose.runtime.mutableStateMapOf<String, com.billmongan.herdrdroid.herdr.CardDecision>()
+    /** 2.2.19: "server|pane" to the refusal that armed the pane's raw-key answer panel ([com.billmongan.herdrdroid.ui.ChatRawAnswer]). */
+    internal val rawAnswerArmed = androidx.compose.runtime.mutableStateMapOf<String, String>()
 
     /** The status the open pane's card is read with: what the pane shows (2.2.2: the same for the card and its confirmation). */
     /** Only a successful screen read for the current Codex occupant may explain a stale wait. */
@@ -5598,6 +5601,7 @@ class AppViewModel internal constructor(
 
     internal fun noteSendProblem(serverId: String, paneId: String, text: String) {
         if (probePane(serverId, paneId)) return
+        if (serverId == current?.id) armRawAnswerIfRefusal(text, paneId)
         sendNotices = sendNotices.filterNot { it.serverId == serverId && it.paneId == paneId } + SendNotice(serverId, paneId, text)
     }
 
@@ -9021,6 +9025,8 @@ class AppViewModel internal constructor(
 
     internal fun flash(text: String) {
         flashCount++
+        // 2.2.19: a refused or unconfirmed send never ends there: Chat offers the terminal's keys ([ChatRawAnswer]).
+        armRawAnswerIfRefusal(text)
         notice = text
         viewModelScope.launch { delay(5_000); if (notice == text) notice = null }
     }

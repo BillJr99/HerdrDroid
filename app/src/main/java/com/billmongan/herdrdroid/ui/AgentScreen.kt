@@ -301,16 +301,16 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     fun canReadScreen() = vm.inFront && !vm.locked && vm.link == Link.CONNECTED &&
         (vm.screen as? Screen.Agent)?.paneId == paneId
     val screenReadable = canReadScreen()
+    // 2.2.19: set below from the card: the raw-key answer panel is up ([ChatRawAnswer]) and a question is still being read.
+    var rawAnswerOn by remember(paneId) { mutableStateOf(false) }
+    var questionPending by remember(paneId) { mutableStateOf(false) }
+    val cadence = remember(paneId) { ChatCadence() }
     LaunchedEffect(vm, paneId, structured, fullTerminal, screenReadable, pane?.status == Status.NEEDS_YOU) {
         while (!fullTerminal && screenReadable && canReadScreen()) {
             // 2.2.12 crash fix: a failed read is shown and the loop goes on; it never kills the app.
             vm.guardScreenRead(paneId) { readScreen(paneId) }
-            kotlinx.coroutines.delay(when {
-                vm.pane(paneId)?.status == Status.NEEDS_YOU -> 750L
-                !liveNow && vm.pane(paneId)?.status == Status.WORKING && vm.paneReadProblem == null -> 500L
-                structured -> 2_000L
-                else -> 1_500L
-            })
+            // 2.2.19: fast while a question on screen is not yet a confirmed card ([ChatCadence]).
+            kotlinx.coroutines.delay(cadence.gapMs(vm.pane(paneId)?.status, liveNow, vm.paneReadProblem != null, structured, questionPending))
         }
     }
     // The list every 4 s, every 2 s while the drawer and its badges are out (2.1.4); herdr's own
@@ -337,7 +337,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // Terminal text and its key target come from the same occupant-checked read.
     val screenView = !structured && !live
     // 2.2.15: Background and Ctrl+Enter left this menu for the running pill's view, so an open menu no longer reads the pane.
-    val terminalControls = screenView || vm.showKeys || ctrl != Hold.OFF || alt != Hold.OFF || shift != Hold.OFF ||
+    val terminalControls = screenView || (rawAnswerOn && !fullTerminal) || vm.showKeys || ctrl != Hold.OFF || alt != Hold.OFF || shift != Hold.OFF ||
         commandScreen != null || paneId in vm.backgroundingPanes
     val terminalChat = screenView && !fullTerminal
     LaunchedEffect(vm, paneId, draftServer, terminalControls, screenReadable, terminalChat) {
@@ -454,6 +454,21 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         visibleScreen = screenText.takeIf { vm.paneReadProblem == null }, agentId = pane?.agent)
     // The question a parser read; the unread-question card leaves the chat's open questions in place.
     val questionCard: Prompt? = prompt?.takeUnless { it.unreadQuestion || it.readingQuestion }
+    // 2.2.19 (Bill: "Terminal view often works when chat view doesn't"): with no confident card, or after a refused
+    // send, Chat offers the live terminal's keys and a text field ([ChatRawAnswer]), Terminal's own send path.
+    val promptLike = remember(screenText, pane?.agent) {
+        vm.paneReadProblem == null && com.billmongan.herdrdroid.herdr.hasRealDialogSignal(screenText, pane?.agent)
+    }
+    val rawArmed = vm.rawAnswerNote(paneId) != null
+    val rawAnswerWanted = pane != null && !usageBlocksInput && !backgroundDrawer &&
+        ChatFallback.shows(status == Status.NEEDS_YOU, prompt, promptLike, rawArmed)
+    androidx.compose.runtime.SideEffect {
+        rawAnswerOn = rawAnswerWanted
+        questionPending = ChatFallback.pending(prompt, promptLike)
+    }
+    LaunchedEffect(paneId, rawArmed, status, prompt == null, promptLike) {
+        if (rawArmed && status != Status.NEEDS_YOU && prompt == null && !promptLike) vm.disarmRawAnswer(paneId)
+    }
     fun send() {
         if (fullTerminal) {
             val text = terminalDraft
@@ -698,6 +713,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onShowTerminal = if (!fullTerminal) ({ hermesLive = false; fullTerminal = true; termFollow = true }) else null,
             )
         } }
+        if (rawAnswerWanted && !fullTerminal)
+            ChatRawAnswer(vm, paneId, prompt) { hermesLive = false; fullTerminal = true; termFollow = true }
         // 2.2.13: a harness's sign-in or connect flow (its own composable, so this function stays within the dex limit).
         PaneLoginCard(vm, paneId, pane?.agent, pane?.agentName ?: "the agent", liveScreenText, status)
         // 2.2.15: an approved agent update, followed to the end and the agent's restart on its session.
