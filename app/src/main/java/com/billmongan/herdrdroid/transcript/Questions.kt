@@ -296,11 +296,25 @@ object QuestionLog {
         val current = qp?.tabs?.firstOrNull { it.current }
         val upd = when {
             current?.submit == true -> q.copy(action = answer)
-            current != null && q.parts.size >= 2 -> q.copy(parts = q.parts.map { if (it.title == current.title) it.copy(answer = answer) else it })
-            else -> q.copy(parts = q.parts.mapIndexed { n, it -> if (n == q.parts.lastIndex) it.copy(answer = answer) else it })
+            current != null && q.parts.size >= 2 -> q.copy(parts = q.parts.map { if (it.title == current.title) it.copy(answer = toggled(p, it.answer, answer)) else it })
+            else -> q.copy(parts = q.parts.mapIndexed { n, it -> if (n == q.parts.lastIndex) it.copy(answer = toggled(p, it.answer, answer)) else it })
         }
         return log.toMutableList().also { it[i] = upd }
     }
+
+    /**
+     * 2.2.19: a checkbox row the app toggled adds its label to the part's answer, or takes it out when it was there
+     * ("A, B" then B gives "A"), in Claude's own form; before, each toggle replaced the answer, so only the last
+     * box ticked was recorded. Any other answer replaces the old one.
+     */
+    private fun toggled(p: Prompt?, old: String?, answer: String): String? {
+        if (p?.multi != true || !com.billmongan.herdrdroid.herdr.isCheckbox(answer)) return answer
+        val label = answer.trim().replace(CHECKBOX_MARK, "")
+        val picked = old?.split(", ")?.filter { it.isNotBlank() }.orEmpty()
+        val next = if (label in picked) picked - label else picked + label
+        return next.joinToString(", ").ifEmpty { null }
+    }
+    private val CHECKBOX_MARK = Regex("""^\[[ xX✓✔]\]\s+|^[☐☒✔✓☑◉○●◯]\s+""")
 
     // ---- Claude's AskUserQuestion calls in its log ----------------------------------------------
 
@@ -315,8 +329,9 @@ object QuestionLog {
     fun fromTool(t: ToolItem): QuestionItem? {
         val agent = when (t.name) { "AskUserQuestion" -> "Claude"; "question" -> "OpenCode"; else -> return null }
         val qs = runCatching { JSONObject(t.input ?: return null).optJSONArray("questions") }.getOrNull() ?: return null
-        val answers = ANSWER_PAIR.findAll(t.out.orEmpty()).associate { norm(it.groupValues[1]) to it.groupValues[2] }
-        val parts = (0 until qs.length()).mapNotNull { qs.optJSONObject(it) }.map { q ->
+        val asked = (0 until qs.length()).mapNotNull { qs.optJSONObject(it) }
+        val answers = recordedAnswers(t.out.orEmpty(), asked.map { it.optString("question") })
+        val parts = asked.map { q ->
             val opts = q.optJSONArray("options")
             val text = q.optString("question")
             // Each option's label with its description (2.2.13, codex rereview 1e499d33: kept, to match screen rows exactly).
@@ -339,6 +354,67 @@ object QuestionLog {
         }
         return QuestionItem(key = "ask:" + t.key, parts = parts, state = state, agent = agent, recorded = if (t.state == ToolState.OK) raw else null)
     }
+
+    /**
+     * 2.2.19 (Bill, 2026-12-17: the 4-question menu's answers did not show in chat history): the answers in Claude's
+     * tool result, keyed by [norm] of each question. The result quotes every question and answer as it was given
+     * ("Q1"="A1", "Q2"="A2"), without escaping, so a question with its own quotes ("Keep the hold") broke the plain
+     * pair pattern: its answer was lost. The questions are known from the call, so each answer is read from right
+     * after its own quoted question up to the next quoted question (or the last quote); [ANSWER_PAIR] is kept for
+     * questions the result does not quote word for word. A question with no answer (an untouched multi-select)
+     * is simply absent from the result.
+     */
+    internal fun recordedAnswers(out: String, questions: List<String>): Map<String, String> {
+        val found = questions.filter { it.isNotBlank() }.distinct().mapNotNull { q ->
+            val head = "\"$q\"="
+            out.indexOf(head).takeIf { it >= 0 }?.let { Triple(q, it, it + head.length) }
+        }.sortedBy { it.second }
+        val exact = found.mapIndexed { i, (q, _, from) ->
+            val until = found.getOrNull(i + 1)?.second?.let { next -> out.lastIndexOf('"', next - 1) }
+                ?: out.lastIndexOf('"')
+            val body = if (until > from) out.substring(from, until) else ""
+            // [until] is the answer's closing quote (the one before ", " and the next question), so only its
+            // opening quote is left to drop.
+            norm(q) to body.removePrefix("\"")
+        }.toMap()
+        val loose = ANSWER_PAIR.findAll(out).associate { norm(it.groupValues[1]) to it.groupValues[2] }
+        return loose + exact
+    }
+
+    /**
+     * 2.2.19: the options an answer picked. A single answer is one option's label; a multi-select answer joins the
+     * picked labels with ", " in the order they were ticked ("A, B, C"), so it never equals one label and no option
+     * was highlighted. Labels may themselves hold ", ", so the answer is matched label by label from the start;
+     * the empty set when it is not made of the part's labels (a typed answer).
+     */
+    fun picks(p: QPart): Set<String> {
+        val a = p.answer?.trim()?.takeIf { it.isNotEmpty() } ?: return emptySet()
+        val labels = p.options.filter { it.isNotBlank() }
+        if (a in labels) return setOf(a)
+        fun from(i: Int): List<String>? {
+            if (i == a.length) return emptyList()
+            for (l in labels.sortedByDescending { it.length }) {
+                if (!a.startsWith(l, i)) continue
+                val end = i + l.length
+                val rest = when {
+                    end == a.length -> emptyList()
+                    a.startsWith(", ", end) -> from(end + 2)
+                    else -> null
+                } ?: continue
+                return listOf(l) + rest
+            }
+            return null
+        }
+        return from(0)?.toSet().orEmpty()
+    }
+
+    /**
+     * 2.2.19: "Not answered" under a step of an answered multi-question dialog that got no answer (Claude leaves an
+     * untouched multi-select out of its result, as its review step says "Not answered"), so every step shows
+     * where it stands; null otherwise.
+     */
+    fun noAnswerNote(q: QuestionItem, p: QPart): String? =
+        "Not answered".takeIf { q.state == QState.ANSWERED && q.parts.size >= 2 && p.answer.isNullOrBlank() && q.recorded == null }
 
     /**
      * The same question (1.3.2, from a code review: any shared step title, a contained string or
@@ -654,6 +730,7 @@ object QuestionLog {
             p.command?.let { append("    ").append(it).append('\n') }
             if (p.options.isNotEmpty()) p.options.forEach { append("- ").append(it).append('\n') }
             p.answer?.let { append(if (q.btw) "\n" else "Your answer: ").append(it).append('\n') }
+            noAnswerNote(q, p)?.let { append(it).append('\n') }
         }
         q.action?.let { append("\nThen: ").append(it).append('\n') }
         q.recorded?.let { append("\nRecorded answer: ").append(it).append('\n') }

@@ -129,11 +129,19 @@ class ClaudeAsk2217Test {
         )
     }
 
-    @Test fun submitScreenStaysTerminalReview() {
+    /**
+     * 2.2.19 (Bill, 2026-12-17: the Submit answers step "didn't render ... I wanted everything"): the plain review
+     * step is now an answerable card with each question's answer, no longer a Terminal-only review.
+     */
+    @Test fun submitScreenIsAnAnswerableReviewCard() {
         for (ext in listOf("txt", "ansi")) {
             val file = "claude-2.1.339-ask2-submit-134.$ext"
             val prompt = checkNotNull(detectPrompt(raw(file), blocked = true, agent = "claude")) { "$file: null" }
-            assertTrue("$file terminalReview", prompt.terminalReview)
+            assertFalse("$file terminalReview", prompt.terminalReview)
+            assertTrue("$file claudeAsk", prompt.claudeAsk)
+            assertEquals("$file choices", listOf("Submit answers", "Cancel"), prompt.choices.map { it.label })
+            assertEquals("$file answers", listOf("Protect: Policy only (Recommended)", "Rules files: Lead tap required (Recommended)"),
+                prompt.shownParts().details.map { it.replace(Regex("""\s+"""), " ") }.take(2))
         }
     }
 

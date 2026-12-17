@@ -1,0 +1,47 @@
+[48;5;236m  [38;5;231m"description": "Everything waits until you bench s6."}]},[39m
+  [38;5;231m{"question": "The device has only 320 bytes of flash [39m
+  [38;5;231mfree on master. Before more features, how should space be[39m
+  [38;5;231mmade?", "header": "Flash", "multiSelect": false, [39m
+  [38;5;231m"options": [{"label": "Finish slim cuts first [39m
+  [38;5;231m(Recommended)", "description": "Land the ready slim [39m
+  [38;5;231mremovals (5, 7, 20, then the rest in order) before any [39m
+  [38;5;231mnew feature; new features wait for room."}, {"label": [39m
+  [38;5;231m"Propose a rebudget", "description": "I draft a ranked [39m
+  [38;5;231mlist of what to remove and how much each saves, for you [39m
+  [38;5;231mto pick."}, {"label": "Allow features to proceed", [39m
+  [38;5;231m"description": "Keep building; each feature must make its[39m
+  [38;5;231mown room."}]}, {"question": "Four cards have had no [39m
+  [38;5;231mprogress and need keep or drop. Which should I drop?", [39m
+  [38;5;231m"header": "Stale cards", "multiSelect": true, "options": [39m
+  [38;5;231m[{"label": "blog-cloud-1212", "description": "Blog post [39m
+  [38;5;231mabout cloud compute, never started."}, {"label": [39m
+  [38;5;231m"p25-rx", "description": "P25 Phase 2 receive, never [39m
+  [38;5;231mstarted."}, {"label": "slim-33", "description": "A slim [39m
+  [38;5;231mslice stuck in retries."}, {"label": "course-page", [39m
+  [38;5;231m"description": "A course page; needs your OK on an [39m
+  [38;5;231medit."}]}]} . After the user answers, reply with only the[39m
+  [38;5;231mword done. Do nothing else.[39m
+
+[38;5;248m[49m● [39mAnswered Claude's questions:
+  [38;5;248m⎿  · Merge hold (you set it last week, "Keep the hold"):[39m
+[38;5;248m     slim-5, slim-7 and slim-20 are ready, with every review
+     SHIP and quick checks passing, but the merge train[39m
+[38;5;248m     skips them because of the hold. Lift it? → Lift the[39m
+     [38;5;248mhold entirely[39m
+[38;5;248m     · Release 0.9.13 stages 2 to 6 (about 21 slices) all[39m
+     [38;5;248mwait on slice s6. That slice needs a bench test. Drop[39m
+     [38;5;248mthat dependency so the slices that do not need it can[39m
+[38;5;248m     start now? → Only s3 and s4[39m
+     [38;5;248m· The device has only 320 bytes of flash free on[39m
+[38;5;248m     master. Before more features, how should space be made?
+[39m     [38;5;248m→ Finish slim cuts first (Recommended)[39m
+  [38;5;248m⎿  [1m18 [0m[38;5;248mskills available[39m
+
+[38;5;231m● [39mdone
+
+[38;5;248m✻ Sautéed for 6s · done 8:22 AM[39m
+
+[38;5;244m────────────────────────────────────────────────────────────
+[39m❯ 
+[38;5;244m────────────────────────────────────────────────────────────
+  [38;5;220m⏵⏵ auto mode on [38;5;248m(shift+tab to cycle)[39m

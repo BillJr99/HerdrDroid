@@ -49,6 +49,36 @@ internal fun parsePlainAskBar(row: String): List<Pair<QTab, Int>>? {
     }.takeIf { tabs -> tabs.all { (q, _) -> q.title.isNotEmpty() && q.title.length <= PLAIN_TITLE_MAX && q.title.none { it in ".?!:" } } }
 }
 
+/**
+ * 2.2.19 (captured from Claude Code 2.1.351 at 60 columns): a bar too wide for the pane wraps, and its last
+ * tabs go to the next row ("Ask  Lode hold   0913 deps   Flash   Stale cards" over "   Submit"). Neither row
+ * was a bar on its own, so a four-question dialog on a phone-width pane had no card at all. A row under the
+ * dialog's top rule that starts "Ask  " and becomes a whole plain bar with the next row joined to it is
+ * joined, and the next row is left blank, so every other row keeps its index ([cardRows] does the same, so
+ * the card's guard compares like with like). Styles are kept; any other screen comes back unchanged.
+ */
+internal fun unwrapClaudeAskBarRows(rows: List<String>): List<String> {
+    var out: MutableList<String>? = null
+    for (i in 1 until rows.size - 1) {
+        val plain = stripAnsi(rows[i]).trimEnd()
+        if (!plain.trimStart().startsWith("Ask  ") || parsePlainAskBar(plain) != null) continue
+        if (!CLAUDE_DIALOG_TOP_RULE.matches(stripAnsi(rows[i - 1]))) continue
+        val next = stripAnsi(rows[i + 1]).trim()
+        if (next.isEmpty() || parsePlainAskBar("$plain   $next") == null) continue
+        val o = out ?: rows.toMutableList().also { out = it }
+        o[i] = rows[i].trimEnd() + "   " + rows[i + 1].trimStart()
+        o[i + 1] = ""
+    }
+    return out ?: rows
+}
+
+/** [unwrapClaudeAskBarRows] over a whole screen's text. */
+internal fun unwrapClaudeAskBar(text: String): String {
+    val rows = text.split("\n")
+    val joined = unwrapClaudeAskBarRows(rows)
+    return if (joined === rows) text else joined.joinToString("\n")
+}
+
 /** [plain] with [TAB_CURRENT_MARK] before the one tab drawn in reverse video from its first letter, else null. */
 internal fun markPlainCurrentTab(chars: List<Styled>, plain: String): String? {
     val tabs = parsePlainAskBar(plain) ?: return null

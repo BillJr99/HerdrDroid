@@ -1,0 +1,47 @@
+
+ [38;5;174m▐[48;5;16m▛███▛█[39m[49m   [1mClaude Code [0m[38;5;248mv2.1.351[39m
+[38;5;174m▝▜[48;5;16m█████[49m█▀  [38;5;248mHaiku 5.5 with medium effort · Claude Ultra[39m
+[38;5;248m [38;5;174m▝▝   ▝▝   [38;5;248m[home][39m
+
+
+[38;5;248m[48;5;236m❯ [38;5;231mCall the AskUserQuestion tool exactly once, with exactly this input JSON, verbatim (do not change any text): {"questions": [39m
+  [38;5;231m[{"question": "Merge hold (you set it last week, \"Keep the hold\"): slim-5, slim-7 and slim-20 are ready, with every review SHIP [39m
+  [38;5;231mand quick checks passing, but the merge train skips them because of the hold. Lift it?", "header": "Lode hold", "multiSelect": [39m
+  [38;5;231mfalse, "options": [{"label": "Lift for these three (Recommended)", "description": "Lift the hold for slim-5, slim-7 and slim-20 [39m
+  [38;5;231monly; the train merges them on the next run."}, {"label": "Lift the hold entirely", "description": "All ready slim lanes merge as [39m
+  [38;5;231mthey pass the train."}, {"label": "Keep the hold", "description": "Keep waiting until release 0.9.13 lands."}]}, {"question": [39m
+  [38;5;231m"Release 0.9.13 stages 2 to 6 (about 21 slices) all wait on slice s6. That slice needs a bench test. Drop that dependency so the [39m
+  [38;5;231mslices that do not need it can start now?", "header": "0913 deps", "multiSelect": false, "options": [{"label": "Drop it for other [39m
+  [38;5;231mslices (Recommended)", "description": "Slices that do not need the bench test start now; the rest still wait on s6."}, {"label": [39m
+  [38;5;231m"Keep the dependency", "description": "Everything waits until you bench s6."}]}, {"question": "The device has only 320 bytes of [39m
+  [38;5;231mflash free on master. Before more features, how should space be made?", "header": "Flash", "multiSelect": false, "options": [39m
+  [38;5;231m[{"label": "Finish slim cuts first (Recommended)", "description": "Land the ready slim removals (5, 7, 20, then the rest in order) [39m
+  [38;5;231mbefore any new feature; new features wait for room."}, {"label": "Propose a rebudget", "description": "I draft a ranked list of [39m
+  [38;5;231mwhat to remove and how much each saves, for you to pick."}, {"label": "Allow features to proceed", "description": "Keep building; [39m
+  [38;5;231meach feature must make its own room."}]}, {"question": "Four cards have had no progress and need keep or drop. Which should I [39m
+  [38;5;231mdrop?", "header": "Stale cards", "multiSelect": true, "options": [{"label": "blog-cloud-1212", "description": "Blog post about [39m
+  [38;5;231mcloud compute, never started."}, {"label": "p25-rx", "description": "P25 Phase 2 receive, never started."}, {"label": "slim-33", [39m
+  [38;5;231m"description": "A slim slice stuck in retries."}, {"label": "course-page", "description": "A course page; needs your OK on an [39m
+  [38;5;231medit."}]}]} . After the user answers, reply with only the word done. Do nothing else.[39m
+
+
+
+
+
+
+
+
+
+
+[49m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [1mAsk  [0mLode hold ✔   0913 deps ✔   Flash ✔   Stale cards  [1;7m Submit [0m
+
+  [1mLode hold:    [0mLift the hold entirely
+  [1m0913 deps:    [0mOnly s3 and s4
+  [1mFlash:[0m        Finish slim cuts first (Recommended)
+  [1mStale cards:  [0m[38;5;248mNot answered[39m
+
+[38;5;248m  [38;5;153m❯ [38;5;248m1. [38;5;153mSubmit answers[39m
+[38;5;153m    [38;5;248m2. [39mCancel
+
+  [38;5;248m↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel
