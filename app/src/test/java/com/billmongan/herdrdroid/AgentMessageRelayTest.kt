@@ -43,6 +43,8 @@ class AgentMessageRelayTest {
         // 2.1.4's notice to every agent would write to both fixtures as soon as messaging is on;
         // this test is about the relay alone (CrossServerNoticeDeliveryTest covers the notice).
         vm.changeCrossServerNotice(false)
+        // 2.2.19: these tests cover the Yes/No path, which "Ask before delivering agent messages" brings back.
+        vm.changeAskBeforeAgentMessages(true)
         vm.crossServerClock = { now }
         vm.onForeground()
         field(vm, "herdr").set(vm, source.client)
@@ -685,6 +687,92 @@ class AgentMessageRelayTest {
         assertTrue(destination.writes.isEmpty())
     }
 
+    // ---- 2.2.19: delivered without asking by default -------------------------------------------
+
+    @Test fun byDefaultAFrameIsDeliveredOnceWithNoDialog() = runBlocking {
+        assertFalse("the setting is off by default", AppViewModel(ApplicationProvider.getApplicationContext<Application>()).let {
+            try { it.askBeforeAgentMessages } finally { it.clearForTest() } })
+        vm.changeAskBeforeAgentMessages(false)
+        vm.changeAgentMessaging(true)
+        frame()
+        val done = settle()
+        assertEquals(CrossServerState.SENT, done.state)
+        assertNull("no Yes/No question", vm.crossServerDialogFor("p1"))
+        assertEquals(listOf(prompt), destination.writes)
+        assertTrue(checkNotNull(done.note), done.note!!.startsWith("Delivered automatically to Claude on Destination"))
+        vm.readPane("p1")
+        settle()
+        assertEquals("it delivers once", listOf(prompt), destination.writes)
+        assertTrue(source.writes.isEmpty())
+    }
+
+    @Test fun aSecretIsBlockedAndTheUserIsToldInBothModes() = runBlocking {
+        vm.changeAgentMessaging(true)
+        vm.readPane("p1")
+        for (ask in listOf(false, true)) {
+            vm.changeAskBeforeAgentMessages(ask)
+            vm.notice = null
+            val c = if (ask) "K7P3QY" else "K7P3QZ"
+            source.frame = fixtureClaudeReplyFrame(c, "Here it is: token=" + "s3cr3tvalue$ask", sendTo)
+            vm.readPane("p1")
+            val card = settle(c)
+            assertEquals(CrossServerState.REFUSED, card.state)
+            assertTrue(checkNotNull(card.note), card.note!!.contains("looks like it holds a secret"))
+            assertFalse("the card never shows the secret", card.text.contains("s3cr3tvalue"))
+            assertNull(vm.crossServerApprovalOf(card))
+            assertNull(vm.crossServerDialogFor("p1"))
+            assertTrue(checkNotNull(vm.notice), vm.notice!!.contains("secret"))
+            assertTrue(spent(card))
+        }
+        assertTrue(destination.writes.isEmpty())
+    }
+
+    @Test fun aFloodingAgentIsHeldAfterFiveAndNeverAsked() = runBlocking {
+        vm.changeAskBeforeAgentMessages(false)
+        vm.changeAgentMessaging(true)
+        vm.readPane("p1")
+        val codes = listOf("AAAAA2", "AAAAA3", "AAAAA4", "AAAAA5", "AAAAA6", "AAAAA7")
+        for (c in codes) {
+            source.frame = fixtureClaudeReplyFrame(c, exact, sendTo)
+            vm.readPane("p1")
+            settle(c)
+            now += 1_000
+        }
+        assertEquals(5, destination.writes.size)
+        val held = vm.crossServerCardsFor("p1").single { it.code == "AAAAA7" }
+        assertEquals(CrossServerState.PENDING, held.state)
+        assertTrue(checkNotNull(held.note), held.note!!.contains("more than 5 messages in 10 minutes"))
+        assertNull("a held message is never a pop-up question", vm.crossServerDialogFor("p1"))
+        vm.readPane("p1")
+        settle("AAAAA7")
+        assertEquals("a held message is not retried by itself", 5, destination.writes.size)
+        // Approve on the card still sends it, once.
+        assertTrue(vm.approveCrossServer(checkNotNull(vm.crossServerApprovalOf(held))))
+        assertEquals(CrossServerState.SENT, settle("AAAAA7").state)
+        assertEquals(6, destination.writes.size)
+    }
+
+    @Test fun aBusyDestinationIsRetriedAutomaticallyAndSentOnce() = runBlocking {
+        vm.changeAskBeforeAgentMessages(false)
+        vm.changeAgentMessaging(true)
+        destinationStatus(Status.WORKING)
+        frame()
+        val waiting = settle()
+        assertEquals(CrossServerState.PENDING, waiting.state)
+        assertTrue(checkNotNull(waiting.note), waiting.note!!.contains("tried again automatically"))
+        assertNull(vm.crossServerDialogFor("p1"))
+        destinationStatus(Status.IDLE)
+        vm.readPane("p1")
+        settle()
+        assertTrue("not before the retry gap", destination.writes.isEmpty())
+        now += 30_000
+        vm.readPane("p1")
+        assertEquals(CrossServerState.SENT, settle().state)
+        vm.readPane("p1")
+        settle()
+        assertEquals(listOf(prompt), destination.writes)
+    }
+
     private suspend fun frame(to: String = sendTo): AppViewModel.CrossServerCard {
         vm.readPane("p1")
         assertTrue(vm.crossServerCardsFor("p1").isEmpty())
@@ -694,13 +782,14 @@ class AgentMessageRelayTest {
     }
 
     /** Lets a launched delivery finish; returns the card. */
-    private fun settle(): AppViewModel.CrossServerCard {
+    private fun settle(code: String? = null): AppViewModel.CrossServerCard {
+        fun card() = vm.crossServerCardsFor("p1").let { cards -> if (code == null) cards.single() else cards.single { it.code == code } }
         repeat(100) {
             shadowOf(Looper.getMainLooper()).idle()
-            if (vm.crossServerCardsFor("p1").singleOrNull()?.state != CrossServerState.SENDING) return vm.crossServerCardsFor("p1").single()
+            if (vm.crossServerCardsFor("p1").none { it.state == CrossServerState.SENDING }) return card()
             Thread.sleep(5)
         }
-        return vm.crossServerCardsFor("p1").single()
+        return card()
     }
 
     private class Endpoint(name: String) : Herdr.Commands {
