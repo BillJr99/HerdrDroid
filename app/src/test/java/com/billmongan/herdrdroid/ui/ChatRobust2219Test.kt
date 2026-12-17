@@ -114,6 +114,16 @@ class ChatRobust2219Test {
             assertTrue(file, ChatFallback.shows(blocked = true, prompt = card, promptLike = promptLike, armed = true))
             assertTrue(file, ChatFallback.snapshot(screen).isNotEmpty())
         }
+        // Claude Code 2.1.352's one-question multi-select Ask with long descriptions (the one Bill could not answer
+        // in either view, 2026-12-17): a confident card or the panel, and the panel's keys include every row.
+        val multi = res("claude-multiselect-which-ask.ansi")
+        val multiCard = detectPrompt(multi, blocked = true, agent = "claude")
+        assertTrue(hasRealDialogSignal(multi, "claude"))
+        assertTrue(ChatFallback.confident(multiCard) || ChatFallback.shows(true, multiCard, true, armed = false))
+        assertEquals(listOf("1", "2", "3", "4", "5"), ChatFallback.numberKeys(ChatFallback.snapshot(multi)))
+        assertTrue(ChatFallback.navigationOnly(listOf("down")) && ChatFallback.navigationOnly(listOf("space")))
+        assertFalse(ChatFallback.navigationOnly(listOf("enter")) || ChatFallback.navigationOnly(listOf("1")) ||
+            ChatFallback.navigationOnly(listOf("esc")) || ChatFallback.navigationOnly(emptyList()))
         // The palette is no question card at all: the panel is the way to answer it while the pane waits.
         assertFalse(ChatFallback.confident(detectPrompt(res("opencode-command-palette.ansi"), blocked = true, agent = "opencode")))
         assertEquals(listOf("1", "2", "3"), ChatFallback.numberKeys(ChatFallback.snapshot(res("shell-select-menu.ansi"))))
