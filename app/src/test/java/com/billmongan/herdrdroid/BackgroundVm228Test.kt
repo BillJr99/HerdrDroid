@@ -1307,7 +1307,7 @@ class BackgroundVm228Test {
     }
 
     // -- 2.2.19 (Bill, 2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19") --
-    // A greyed message (queued by bill-pane-send or the app into Claude's own queue) is judged by a read made at the
+    // A greyed message (queued by a script on the computer or by the app into Claude's own queue) is judged by a read made at the
     // tap, never by an old or missing screen or a stale blocked status.
 
     @Test fun sendImmediatelyBeforeAnyScreenReadReadsFreshAndAsks() = fixture("claude", queuedWriting) {
