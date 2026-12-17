@@ -51,7 +51,7 @@ fun parseQuotaReport(json: String): List<QuotaHold> {
     return out.sortedBy { it.pane }
 }
 
-private const val QUOTA_REPORT_COMMAND = "python3 -B ~/.hermes/scripts/subscription_quota_entrypoint.py --report"
+private const val QUOTA_REPORT_COMMAND = com.billmongan.herdrdroid.herdr.SAVED_QUOTA_REPORT_COMMAND
 private const val QUOTA_REPORT_TIMEOUT_SECONDS = 30L
 private const val QUOTA_REPORT_OUTPUT_LIMIT = 256 * 1024
 

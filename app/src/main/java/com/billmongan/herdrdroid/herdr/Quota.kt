@@ -165,6 +165,24 @@ fun museUsage(json: String): List<QuotaItem> {
     return out
 }
 
+internal const val SAVED_QUOTA_REPORT_COMMAND = "python3 -B ~/.hermes/scripts/subscription_quota_entrypoint.py --report"
+
+/**
+ * The Claude account's usage windows from the saved quota report (`providers.claude.windows[]`, each with
+ * `used_percent` and `reset_at` in epoch seconds). This is the account's plan usage, never a session's context.
+ */
+fun claudeReportUsage(json: String): List<QuotaItem> {
+    val root = try { org.json.JSONObject(json.trim()) } catch (_: org.json.JSONException) { return emptyList() }
+    val windows = root.optJSONObject("providers")?.optJSONObject("claude")?.optJSONArray("windows") ?: return emptyList()
+    return (0 until windows.length()).mapNotNull { i ->
+        val w = windows.optJSONObject(i) ?: return@mapNotNull null
+        val used = w.optDouble("used_percent", Double.NaN).takeIf { it.isFinite() && it >= 0.0 } ?: return@mapNotNull null
+        val label = if (w.optDouble("duration_seconds", 0.0) == 604800.0) "Claude weekly" else "Claude usage"
+        val resets = w.optDouble("reset_at", 0.0).takeIf { it > 0 }?.let { java.time.Instant.ofEpochSecond(it.toLong()).toString() }
+        QuotaItem(label, used.coerceAtMost(100.0), resets)
+    }
+}
+
 /**
  * `omp usage --json`: `{reports: [{provider, limits: [{label, window: {label, resetLabel, resetsAt},
  * amount: {usedFraction, used, limit, remainingFraction}}]}]}`. Accounts signed in to Oh My Pi
@@ -393,6 +411,10 @@ object QuotaProfiles {
             // Kept to recognize a model picker; never typed or closed by a usage check.
             parseInfo = ::claudeModelScreen,
             everyMinutes = 10,
+            // 2.2.19 (Bill: "each Claude shows a different quota"): Claude's account usage comes from the
+            // server's saved quota report, read without touching any pane, so every Claude pane on the
+            // server shows the same account figure. A server without the report shows no Claude usage.
+            cliCommand = SAVED_QUOTA_REPORT_COMMAND, parseCli = ::claudeReportUsage,
         ),
         QuotaProfile(setOf("codex"), "/status", emptyList(), 2_500),
         QuotaProfile(setOf("copilot"), "/usage", emptyList(), 3_000),
