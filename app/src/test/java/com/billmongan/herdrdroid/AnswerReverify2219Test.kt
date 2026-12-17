@@ -120,8 +120,12 @@ class AnswerReverify2219Test {
         // The computer's check sees a redraw the app's read did not (a split pane clips the dialog); the
         // pane is back to the same prompt on the next read.
         var redraws = 1
-        beforeCheck = { if (redraws-- > 0) frame = cap("perm-split") else frame = cap("perm-after2") }
-        afterGuardedVisibleRead = { afterGuardedVisibleRead = null }
+        beforeCheck = {
+            if (redraws-- > 0) {
+                frame = cap("perm-split")
+                afterGuardedVisibleRead = { frame = cap("perm-after2") }
+            }
+        }
         answer(card)
         assertTrue("sent: $sent / notice ${vm.notice}", sent.isNotEmpty())
         assertFalse(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent"))
