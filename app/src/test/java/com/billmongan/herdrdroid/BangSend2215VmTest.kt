@@ -220,6 +220,26 @@ class BangSend2215VmTest {
         assertTrue(inputs.isEmpty())
     }
 
+    /**
+     * 2.2.19 (Bill: "it says the lane was busy but it wasn't, I sent in terminal view just fine"): a background read
+     * holds the pane's lane for a moment. Terminal view's send waits for it; Execute used to refuse at once.
+     */
+    @Test fun executeWaitsBrieflyForALaneAReadHoldsLikeTerminalSend() = fixture("claude", claudeScreen()) {
+        val release = checkNotNull(vm.paneDispatch.tryAcquire("bang" to pane.id))
+        Thread { Thread.sleep(300); release() }.start()
+        assertTrue("Execute must wait for the lane, notice=${vm.notice}", runTyped("! ls"))
+        assertEquals(1, writes().size)
+    }
+
+    @Test fun executeStillRefusesWhenTheLaneStaysBusyPastTheWait() = fixture("claude", claudeScreen()) {
+        vm.answerLaneWaitMs = 200
+        val release = checkNotNull(vm.paneDispatch.tryAcquire("bang" to pane.id))
+        try {
+            assertFalse(runTyped("! ls"))
+            assertTrue(writes().isEmpty())
+        } finally { release() }
+    }
+
     private class Fixture(agent: String, screen: String) : Herdr.Commands {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         private val server = Server(id = "bang", name = "Bang", host = "example.invalid", port = 1, user = "u", herdrPath = "herdr")
