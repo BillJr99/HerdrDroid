@@ -414,7 +414,7 @@ object QuestionLog {
      * where it stands; null otherwise.
      */
     fun noAnswerNote(q: QuestionItem, p: QPart): String? =
-        "Not answered".takeIf { q.state == QState.ANSWERED && q.parts.size >= 2 && p.answer.isNullOrBlank() && q.recorded == null }
+        com.billmongan.herdrdroid.herdr.CLAUDE_NOT_ANSWERED.takeIf { q.state == QState.ANSWERED && q.parts.size >= 2 && p.answer.isNullOrBlank() && q.recorded == null }
 
     /**
      * The same question (1.3.2, from a code review: any shared step title, a contained string or

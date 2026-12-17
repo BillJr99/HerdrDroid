@@ -11,6 +11,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 
 | Message | Class | Reason |
 |---|---|---|
+| `Not answered` | B-soft | Not a refusal: Claude Code's own label for a step left unanswered on its review screen (2.2.19). The app reads it there and shows it in the chat history under that step; nothing is held or dropped, and Submit answers still goes. |
 | `Not answered.` | B-open | Hermes gateway answer that did not land. Owned by hd2215-hermes-approval (approve button did nothing). |
 | `Not cleared: a command or suggestion list shows in {}'s input box. Nothing was typed. Close it at the computer first.` | A-guard | Guard 3: Backspace with a command or suggestion list open acts on the list, not the draft. The draft card keeps Show terminal. |
 | `Not sent by voice: approve the update on its card.` | A-guard | Guard 4: an update quits and restarts the agent; Bill's rule is that it is approved on its card, never by voice. The card is the way forward. |
