@@ -50,7 +50,7 @@ class ClaudeMultiAskReal2219Test {
     // card at the end, and cards with multiple choices to check off"): four questions, two of them multi-select.
     private val q6 by lazy { questions("q6.json") }
 
-    private class Cap(val name: String, val qs: List<SimQ>, val width: Int, val keys: List<String>)
+    private class Cap(val name: String, val qs: List<SimQ>, val width: Int, val keys: List<String>, val questionBar: Boolean = true)
 
     private val caps by lazy {
         val all3 = listOf("1", "1", "down", "space", "1", "3")
@@ -96,21 +96,21 @@ class ClaudeMultiAskReal2219Test {
         val t4 = checked13 + listOf("down", "down", "down", "enter", "enter")
         val t4checked13 = t4 + listOf("space", "down", "space", "down", "space", "up", "space")
         listOf(
-            Cap("q6-t1-94", q6, 94, emptyList()),
-            Cap("q6-t1-down-94", q6, 94, listOf("down")),
-            Cap("q6-t2-94", q6, 94, t2),
-            Cap("q6-t2-space1-94", q6, 94, t2 + "space"),
-            Cap("q6-t2-checked13-94", q6, 94, checked13),
-            Cap("q6-t2-next-94", q6, 94, checked13 + listOf("down", "down", "down")),
-            Cap("q6-t3-94", q6, 94, checked13 + listOf("down", "down", "down", "enter")),
-            Cap("q6-t4-94", q6, 94, t4),
-            Cap("q6-t4-checked12-94", q6, 94, t4 + listOf("space", "down", "space")),
-            Cap("q6-t4-checked13-94", q6, 94, t4checked13),
-            Cap("q6-submit-94", q6, 94, t4checked13 + listOf("down", "down", "down", "enter")),
+            Cap("q6-t1-94", q6, 94, emptyList(), questionBar = false),
+            Cap("q6-t1-down-94", q6, 94, listOf("down"), questionBar = false),
+            Cap("q6-t2-94", q6, 94, t2, questionBar = false),
+            Cap("q6-t2-space1-94", q6, 94, t2 + "space", questionBar = false),
+            Cap("q6-t2-checked13-94", q6, 94, checked13, questionBar = false),
+            Cap("q6-t2-next-94", q6, 94, checked13 + listOf("down", "down", "down"), questionBar = false),
+            Cap("q6-t3-94", q6, 94, checked13 + listOf("down", "down", "down", "enter"), questionBar = false),
+            Cap("q6-t4-94", q6, 94, t4, questionBar = false),
+            Cap("q6-t4-checked12-94", q6, 94, t4 + listOf("space", "down", "space"), questionBar = false),
+            Cap("q6-t4-checked13-94", q6, 94, t4checked13, questionBar = false),
+            Cap("q6-submit-94", q6, 94, t4checked13 + listOf("down", "down", "down", "enter"), questionBar = false),
         )
     }
 
-    private fun sim(c: Cap) = ClaudeAskSim(c.qs, c.width).also { s -> c.keys.forEach(s::press) }
+    private fun sim(c: Cap) = ClaudeAskSim(c.qs, c.width, c.questionBar).also { s -> c.keys.forEach(s::press) }
 
     /** The captured dialog: from the last full-width rule down to the last row with text, ends trimmed. */
     private fun capturedDialog(screen: String, width: Int): List<String> {
@@ -281,7 +281,8 @@ class ClaudeMultiAskReal2219Test {
                     else -> Want.Pick(q.labels[rnd.nextInt(q.labels.size)])
                 }
             }
-            val s = ClaudeAskSim(qs, width)
+            // Half the runs draw the question as Claude Code 2.1.352 does, with no bar before it.
+            val s = ClaudeAskSim(qs, width, questionBar = run % 2 == 0)
             val seed = "run $run (${qs.size} questions, width $width)"
             answerThroughCards(s, wants, seed)
             val expected = wants.map { w ->
@@ -334,7 +335,7 @@ class ClaudeMultiAskReal2219Test {
 
     /** The 2.1.352 dialog answered from cards: two boxes on each multi-select, one unticked again, then Submit. */
     @Test fun fourQuestionsWithTwoMultiSelectsReplayed() {
-        val s = ClaudeAskSim(q6, 94)
+        val s = ClaudeAskSim(q6, 94, questionBar = false)
         answerThroughCards(s, listOf(Want.Pick("Build host B"), Want.Boxes(listOf("Unit tests", "UI tests")), Want.Pick("Now (Recommended)"),
             Want.Boxes(listOf("The author", "The release owner"))), "q6")
         assertEquals(listOf("Build host B", "Unit tests, UI tests", "Now (Recommended)", "The author, The release owner"), s.submitted)
