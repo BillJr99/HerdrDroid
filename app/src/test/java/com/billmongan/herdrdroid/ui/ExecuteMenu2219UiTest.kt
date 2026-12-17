@@ -11,10 +11,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
 
 /** 2.2.19: the long-press menu of an agent's message lists each "! command" as an Execute item that sends it as written. */
 @RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w420dp-h1000dp")
 class ExecuteMenu2219UiTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
 
     @Test fun eachBangCommandIsAnExecuteItemThatSendsItsExactLine() {
