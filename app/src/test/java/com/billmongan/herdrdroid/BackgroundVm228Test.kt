@@ -1363,4 +1363,36 @@ class BackgroundVm228Test {
         assertNull(vm.claudeSendNowAsk)
         assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("Not connected"))
     }
+
+    // -- 2.2.19 (Bill, 2026-12-17: "Claude shows no queued message but it won't send my queued message when I do send
+    // immediately fix in 2.2.19"): a greyed message that Claude's screen shows neither queued nor delivered is sent again.
+
+    private val idleClaude get() = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/ordinary-after-cancel.txt")).readText().trimEnd()
+
+    @Test fun sendImmediatelyWithNoQueuedCopySendsItAgain() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        val p = pending("pick this up")
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertTrue(keys.isEmpty())
+        assertEquals(vm.notice.orEmpty(), 1, prompts.count { "pick this up" in it })
+    }
+
+    @Test fun sendImmediatelyWithNoQueuedCopyWhileClaudeWorksSendsItAgain() = fixture("claude", queuedTaken) {
+        val p = pending("pick this up")
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertTrue(keys.isEmpty())
+        assertEquals(vm.notice.orEmpty(), 1, prompts.count { "pick this up" in it })
+    }
+
+    @Test fun sendImmediatelyForAMessageClaudeAlreadyShowsClearsItWithoutSending() =
+        fixture("claude", idleClaude.replace("Say hello in one word.", "pick this up")) {
+            status(Status.IDLE)
+            val p = pending("pick this up")
+            vm.sendPendingImmediately(p.text, p.at)
+            drain()
+            assertTrue(prompts.isEmpty())
+            assertTrue(vm.pendingSends.none { it.text == "pick this up" })
+        }
 }
