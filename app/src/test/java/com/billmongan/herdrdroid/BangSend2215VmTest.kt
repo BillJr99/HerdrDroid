@@ -60,7 +60,7 @@ class BangSend2215VmTest {
         assertTrue(w, w.contains("'pane' 'run' 'p1' '! python3 -I /path/to/credits.py anthropic=100 && ~/bin/tool --restart'"))
         // The occupant and the exact idle screen are checked on the computer before anything is typed.
         assertTrue(w.indexOf("&& echo") < w.indexOf("'pane' 'run'"))
-        assertTrue(w.contains(" bottom idle"))
+        assertTrue(w, w.contains(" bottom screenidle"))
         // Sent: the card goes and is never offered again for the same turn.
         assertTrue(vm.bangCards.cards.isEmpty())
         vm.bangCards.seen("bang", pane, BangCommands.find(example), 2)
@@ -220,6 +220,66 @@ class BangSend2215VmTest {
         assertTrue(inputs.isEmpty())
     }
 
+    /**
+     * 2.2.19 (Bill: "it says the lane was busy but it wasn't, I sent in terminal view just fine"): a background read
+     * holds the pane's lane for a moment. Terminal view's send waits for it; Execute used to refuse at once.
+     */
+    @Test fun executeWaitsBrieflyForALaneAReadHoldsLikeTerminalSend() = fixture("claude", claudeScreen()) {
+        val release = checkNotNull(vm.paneDispatch.tryAcquire("bang" to pane.id))
+        Thread { Thread.sleep(300); release() }.start()
+        assertTrue("Execute must wait for the lane, notice=${vm.notice}", runTyped("! ls"))
+        assertEquals(1, writes().size)
+    }
+
+    @Test fun executeStillRefusesWhenTheLaneStaysBusyPastTheWait() = fixture("claude", claudeScreen()) {
+        vm.answerLaneWaitMs = 200
+        val release = checkNotNull(vm.paneDispatch.tryAcquire("bang" to pane.id))
+        try {
+            assertFalse(runTyped("! ls"))
+            assertTrue(writes().isEmpty())
+        } finally { release() }
+    }
+
+    /**
+     * 2.2.19 (Bill: "It says that the pane is busy or asking a question even though it is not when I try to
+     * execute a command"; Terminal view sends fine on the same screen). Each case below is an idle Claude screen
+     * where Terminal view sends and Execute used to say "working or showing a question".
+     */
+    @Test fun executeSendsWhenTheTapSnapshotWasStaleButTheReadIsIdle() = fixture("claude", claudeScreen()) {
+        // The chat row still held "working" from the turn that just ended; herdr and the screen are idle now.
+        assertTrue(runTypedWith(pane.copy(status = Status.WORKING), "! ls"))
+        assertEquals(1, writes().size)
+    }
+
+    @Test fun executeSendsWhenHerdrKeepsAnIdleScreenBlocked() = fixture("claude", claudeScreen()) {
+        // herdr left the pane "blocked" (needs you) after a dialog was dismissed; the screen is an empty idle box.
+        agentStatus = "blocked"
+        setPaneStatus(Status.NEEDS_YOU)
+        assertTrue("notice=${vm.notice}", runTyped("! ls"))
+        assertEquals(1, writes().size)
+    }
+
+    @Test fun executeSendsWithAnOldQuestionInTheScrollbackAboveTheIdleBox() = fixture("claude",
+        "Do you want to proceed?\n❯ 1. Yes\n  2. No\n" + claudeScreen()) {
+        assertTrue("notice=${vm.notice}", runTyped("! ls"))
+        assertEquals(1, writes().size)
+    }
+
+    @Test fun executeStillRefusesAWorkingAgentOnTheFreshRead() = fixture("claude", claudeScreen()) {
+        agentStatus = "working"
+        assertFalse(runTypedWith(pane.copy(status = Status.IDLE), "! ls"))
+        assertTrue(writes().isEmpty())
+        assertTrue(vm.notice.orEmpty().contains("working or showing a question"))
+    }
+
+    @Test fun executeStillRefusesARealDialogOnScreen() = fixture("claude",
+        "Bash command\n  rm -rf build\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No (esc)\n") {
+        agentStatus = "blocked"
+        setPaneStatus(Status.NEEDS_YOU)
+        assertFalse(runTyped("! ls"))
+        assertTrue(writes().isEmpty())
+    }
+
     private class Fixture(agent: String, screen: String) : Herdr.Commands {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         private val server = Server(id = "bang", name = "Bang", host = "example.invalid", port = 1, user = "u", herdrPath = "herdr")
@@ -267,9 +327,11 @@ class BangSend2215VmTest {
             return checkNotNull(result) { "no result" }
         }
 
-        fun runTyped(text: String): Boolean {
+        fun runTyped(text: String): Boolean = runTypedWith(pane, text)
+
+        fun runTypedWith(shown: Pane, text: String): Boolean {
             var sent = false
-            runTypedBangCommand(vm, pane, text) { sent = true }
+            runTypedBangCommand(vm, shown, text) { sent = true }
             repeat(50) {
                 shadowOf(Looper.getMainLooper()).idle()
                 if (sent || vm.notice != null) return sent

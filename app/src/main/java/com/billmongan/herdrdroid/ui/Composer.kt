@@ -177,7 +177,7 @@ fun ChatComposer(
      */
     compact: Boolean = false,
     menuItems: List<Pair<String, () -> Unit>> = emptyList(),
-    /** 2.2.17: explicit send button label (e.g., "Run as command" for a typed "! " shell command). */
+    /** 2.2.17: explicit send button label (e.g., "Execute" for a typed "! " shell command). */
     sendLabel: String? = null,
 ) {
     // The box keeps its caret; text set from outside puts the caret at its end.
@@ -269,9 +269,10 @@ fun ChatComposer(
                 }
             }
         } else if (!stopMode && sendLabel != null) {
+            // 2.2.19: the explicit label ("Execute") is a green button sized to its label, never full width.
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = if (canSend) Palette.Blue else Palette.Gray,
+                color = if (canSend) Palette.Green else Palette.Gray,
                 contentColor = if (canSend) Palette.OnBlue else Palette.Muted,
             ) {
                 Box(

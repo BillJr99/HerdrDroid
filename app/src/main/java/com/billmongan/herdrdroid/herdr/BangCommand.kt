@@ -42,6 +42,12 @@ internal object BangCommands {
         return items.drop(start).filterIsInstance<TextItem>().joinToString("\n\n") { it.text }
     }
 
+    /**
+     * 2.2.19: the commands in [text] the agent wrote as "! <command>" (a bare line, a code block or a span) that one
+     * composer message can run, each once and as written; "please run" asks and Copy-only blocks are left out.
+     */
+    fun executable(text: String): List<BangRequest> = find(text, bareLines = true).filter { it.explicitBang && it.sendText != null }
+
     /** The requests in [items]' newest turn, each command once, in the order written. */
     fun inNewestTurn(items: List<Item>): List<BangRequest> = find(newestTurn(items))
 
@@ -73,7 +79,7 @@ internal object BangCommands {
     }
 
     /** Every "!" request in [text] (Markdown as the agent wrote it), each command once. */
-    fun find(text: String): List<BangRequest> {
+    fun find(text: String, bareLines: Boolean = false): List<BangRequest> {
         val out = mutableListOf<BangRequest>()
         val lines = text.replace("\r\n", "\n").split('\n')
         var awaitingBlock = false
@@ -100,6 +106,14 @@ internal object BangCommands {
                     if (command.isNotBlank() && !placeholder(command.trim())) out += plain(command, fenced = true)
                 }
                 i = j + 1
+                continue
+            }
+            // 2.2.19: only for the long-press Execute ([executable]), never a card: a line that starts with "! " is a
+            // bang command on its own (only that line; prose has "!" elsewhere).
+            val bare = if (bareLines && line.length - line.trimStart(' ').length <= 3) fromBlock(listOf(line)) else null
+            if (bare != null) {
+                out += bare.copy(fenced = false)
+                i++
                 continue
             }
             if (ASK.matchEntire(line)?.groupValues?.get(1) == "") awaitingBlock = true

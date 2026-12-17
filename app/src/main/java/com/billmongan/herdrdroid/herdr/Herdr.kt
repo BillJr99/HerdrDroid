@@ -1096,10 +1096,12 @@ class Herdr internal constructor(
         return if (terminalId != null) terminalId == now.terminalId else sessionId != null && cwd == now.cwd
     }
 
-    internal fun exactViewportCheck(paneId: String, viewport: String, requireBottom: Boolean = false, requireIdle: Boolean = false): String {
+    internal fun exactViewportCheck(paneId: String, viewport: String, requireBottom: Boolean = false, requireIdle: Boolean = false,
+                                    screenIdle: Boolean = false): String {
         val digest = sha256Hex(viewport.toByteArray(Charsets.UTF_8))
         return "$PY -c ${shq(EXACT_VIEWPORT_CHECK)} $herdr ${shq(paneId)} ${shq(digest)}" +
-            (if (requireBottom || requireIdle) " bottom" else "") + if (requireIdle) " idle" else ""
+            (if (requireBottom || requireIdle || screenIdle) " bottom" else "") + (if (requireIdle) " idle" else "") +
+            (if (screenIdle) " screenidle" else "")
     }
 
     /** Draft keys only after the host compares the app's last ANSI viewport byte for byte. */
@@ -1221,13 +1223,16 @@ class Herdr internal constructor(
         if (occupant != afterOccupant || !sameOccupant(live, after) || !allowed()) return BangSend.NOT_CHECKED
         val agent = after.agent ?: return BangSend.NOT_CHECKED
         if (!BangCommands.runsInComposer(agent)) return BangSend.NOT_CHECKED
-        if (live.status != pane.status || after.status != pane.status) return BangSend.NOT_IDLE
-        if (after.status !in setOf(Status.IDLE, Status.DONE) || composerFooterSaysWorking(viewport, agent) ||
-            detectPrompt(viewport, blocked = false, agent = agent) != null) return BangSend.NOT_IDLE
+        // 2.2.19 (Bill: "It says that the pane is busy or asking a question even though it is not"): like Terminal
+        // view's send, the fresh read decides. Not the status the chat row held at the tap (it can be a turn
+        // behind), and not herdr's blocked left over after a dialog was dismissed. Refused: herdr says working, the
+        // footer says working, or a dialog is on the screen now.
+        if (live.status == Status.WORKING || after.status == Status.WORKING || composerFooterSaysWorking(viewport, agent) ||
+            detectPrompt(viewport, blocked = after.status == Status.NEEDS_YOU, agent = agent) != null) return BangSend.NOT_IDLE
         if (claudeSubagentView(viewport) != null) return BangSend.HELPER_VIEW
         val line = inputLineOf(viewport, agent) ?: return BangSend.NOT_CHECKED
         if (line != "" || composerDraftOf(viewport, agent) != null) return BangSend.DRAFT
-        val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true, requireIdle = true)
+        val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true, screenIdle = true)
         val result = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", "run", pane.id, text), connection, WritePermit(allowed))
         if (result.exit == 0) return BangSend.SENT
         if (result.exit == -2 || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK })
@@ -8308,6 +8313,10 @@ internal val EXACT_VIEWPORT_CHECK = """
         # 2.2.13 (codex REVIEW2213LW bd37b2fd BLOCK 2): with the 'idle' flag the pane's own status is read here too,
         # right before the send, so a transition to Working after the app's read refuses the command.
         if 'idle' in flags and record.get('agent_status') not in ('idle', 'done'):
+            return False
+        # 2.2.19: 'screenidle' refuses only a pane herdr says is working; a status herdr left at blocked after a
+        # dialog was dismissed is judged by the app's fresh read of the screen, which this check byte-compares.
+        if 'screenidle' in flags and record.get('agent_status') == 'working':
             return False
         return (record.get('scroll') or {}).get('offset_from_bottom') == 0
 
