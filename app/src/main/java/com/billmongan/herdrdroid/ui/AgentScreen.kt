@@ -1197,6 +1197,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 family = family,
                 actions = ChatActions(
                     onQuote = quote,
+                    // 2.2.19: long-press an agent's "! command" for Execute, through the Execute button's own send.
+                    onExecute = if (pane != null && !fullTerminal && com.billmongan.herdrdroid.herdr.BangCommands.runsInComposer(pane.agent))
+                        ({ line -> com.billmongan.herdrdroid.questions.runTypedBangCommand(vm, pane, line) }) else null,
                     onLoadEarlier = if (vm.canLoadEarlier) ({ vm.loadEarlier(paneId) }) else null, loadingEarlier = vm.loadingEarlier,
                     queuedNote = "Queued in ${pane?.agentName ?: "the agent"} · it reads these when its current step ends",
                     heldNote = vm.heldNoteFor(paneId),
@@ -2231,7 +2234,7 @@ internal fun composerBangSendLabel(
     message: String,
 ): String? = if (!fullTerminal && !typingAnswer && questionCard == null &&
     com.billmongan.herdrdroid.herdr.isTypedBangCommand(agent, message)
-) "Run as command" else null
+) "Execute" else null
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
