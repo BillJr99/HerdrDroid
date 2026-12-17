@@ -60,4 +60,25 @@ class AgentsQuota2219Test {
         assertEquals(40.0, r["p1"]!!, 0.0)
         assertNull(r["p2"])
     }
+
+    // The confirmed path: the app had no usage source for Claude at all (no CLI report, no footer gauge), so a
+    // Claude row showed whatever reading each server had saved long ago, and two servers' Claude rows disagreed.
+    // Claude now reads its account usage from the server's saved quota report, one figure for the account.
+    private val report = """{"observed_at": 1797500000, "providers": {
+        "claude": {"coverage": [], "windows": [{"duration_seconds": 604800.0, "reset_at": 1798099200.0, "scope": "all", "used_percent": 2.0}]},
+        "codex": {"coverage": [], "windows": [{"duration_seconds": 604800.0, "reset_at": 1797893855.0, "used_percent": 71.0}]}}}"""
+
+    @Test fun claudeHasAnAccountUsageSourceThatTypesNothing() {
+        val p = QuotaProfiles.forAgent("claude")!!
+        assertEquals(true, p.hasPassiveSource)
+    }
+
+    @Test fun claudeReadsTheAccountFigureFromTheReportAndNothingElse() {
+        val parse = QuotaProfiles.forAgent("claude")!!.parseCli!!
+        val items = parse(report)
+        assertEquals(1, items.size)
+        assertEquals(2.0, planPercentExact(QuotaReading(0L, items))!!, 0.0)
+        assertEquals(emptyList<QuotaItem>(), parse("""{"providers": {}}"""))
+        assertEquals(emptyList<QuotaItem>(), parse("not json"))
+    }
 }
