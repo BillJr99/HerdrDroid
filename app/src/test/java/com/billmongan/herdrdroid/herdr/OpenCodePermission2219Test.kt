@@ -94,8 +94,7 @@ class OpenCodePermission2219Test {
     // A 130-column pane: OpenCode draws its sidebar, and the sidebar's path row sits in the dialog's
     // gutter under the buttons, right of the hints.
     @Test fun openCode251SidebarPermissionMakesAnAnswerableCard() {
-        val p = card("251-permission-sidebar",
-        "251-permission-sidebar-long")
+        val p = card("251-permission-sidebar")
         assertAnswerable("sidebar", p)
         assertEquals("1", p.selected)
         val shown = p.question + p.parts
