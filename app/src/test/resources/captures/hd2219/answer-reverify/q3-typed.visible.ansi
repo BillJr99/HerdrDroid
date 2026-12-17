@@ -1,0 +1,28 @@
+
+[0m[38;2;215;119;87m ▐[0m[38;2;215;119;87m[48;2;0;0;0m▛███▛█   [0m[1mClaude Code [0m[38;2;168;168;168mv2.1.352[0m
+[0m[38;2;215;119;87m▝▜[0m[38;2;215;119;87m[48;2;0;0;0m█████[0m[38;2;215;119;87m█▀  [0m[38;2;168;168;168mHaiku 5.5 with medium effort · Claude Ultra[0m
+[0m[38;2;215;119;87m ▝▝   ▝▝   [0m[38;2;168;168;168m~/Documents/workspace/active/claude-hd2219-answer-reverify/cap[0m
+
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50mCall the AskUserQuestion tool once with exactly four questions (headers: Scope, Audience, [0m[48;2;50;50;50m [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mFile names, Format), each single-select with two short options. Do nothing else.[0m[48;2;50;50;50m           [0m
+
+
+
+
+
+
+
+
+
+─────────────────────────────────────────────────────────────────────────────────────────────
+  [0m[1mAsk [0m Scope ✔   Audience ✔  [0m[1m[7m File names [0m  Format   Submit
+
+  How should new files be named?
+    [0m[38;2;168;168;168m1. [0mDescriptive
+       [0m[38;2;168;168;168mNames that say what each file holds.[0m
+    [0m[38;2;168;168;168m2. [0mShort
+       [0m[38;2;168;168;168mBrief names, matching the existing repo style.[0m
+  [0m[38;2;177;185;249m❯ [0m[38;2;168;168;168m3. [0mLowercase kebab-case names
+
+  [0m[38;2;168;168;168m↑/↓ to navigate · enter to submit · ctrl+g to edit in Vim · esc to cancel[0m

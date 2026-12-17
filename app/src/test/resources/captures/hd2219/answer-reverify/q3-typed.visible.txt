@@ -1,0 +1,28 @@
+
+ ▐▛███▛█   Claude Code v2.1.352
+▝▜██████▀  Haiku 5.5 with medium effort · Claude Ultra
+ ▝▝   ▝▝   ~/Documents/workspace/active/claude-hd2219-answer-reverify/cap
+
+
+❯ Call the AskUserQuestion tool once with exactly four questions (headers: Scope, Audience,
+  File names, Format), each single-select with two short options. Do nothing else.
+
+
+
+
+
+
+
+
+
+─────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Scope ✔   Audience ✔   File names   Format   Submit
+
+  How should new files be named?
+    1. Descriptive
+       Names that say what each file holds.
+    2. Short
+       Brief names, matching the existing repo style.
+  ❯ 3. Lowercase kebab-case names
+
+  ↑/↓ to navigate · enter to submit · ctrl+g to edit in Vim · esc to cancel
