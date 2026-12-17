@@ -91,9 +91,23 @@ internal class PaneQuotaSource(
             Sample(connection, configured, now, provenReadings).also { cached = it }
         }
         if (currentConnection() !== connection) return@withLock panes
+        val own = panes.associateWith { pane -> sample.readings[Occupant.of(pane)]?.takeUnless { pane.isProbe } }
+        val shared = accountReadings(own)
         panes.map { pane ->
-            val quota = sample.readings[Occupant.of(pane)]?.takeUnless { pane.isProbe }
+            val quota = own[pane]?.let { shared[QuotaProfiles.key(pane.agent)] ?: it }
             if (quota == null) pane else pane.copy(quotaReading = quota)
         }
     }
 }
+
+/**
+ * One figure per account (2.2.19, Bill: "each Claude shows a different quota"). Every pane of one known agent
+ * on a server shares that agent's account, the same rule the app's own readings follow ([QuotaProfiles.key]),
+ * so the newest reading any of them has stands for all of them. A per-pane figure, such as one session's
+ * context use, can then never make two panes of the same account disagree. Agents with no quota profile
+ * (shells, free-route panes on different providers) keep their own figures.
+ */
+internal fun accountReadings(own: Map<Pane, PaneQuotaReading?>): Map<String, PaneQuotaReading> =
+    own.entries.mapNotNull { (pane, r) -> r?.let { QuotaProfiles.key(pane.agent)?.to(it) } }
+        .groupBy({ it.first }, { it.second })
+        .mapValues { (_, rs) -> rs.maxWith(compareBy<PaneQuotaReading> { it.observedAt }.thenBy { it.usedPercent }) }
