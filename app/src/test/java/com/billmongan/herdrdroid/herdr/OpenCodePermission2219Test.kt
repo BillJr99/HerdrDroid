@@ -16,8 +16,14 @@ class OpenCodePermission2219Test {
     private fun screen(n: String) =
         checkNotNull(javaClass.getResource("/captures/hd2219/opencode/$n.ansi")) { n }.readText()
 
-    private fun card(n: String) =
-        checkNotNull(detectPrompt(screen(n), blocked = true, agent = "opencode")) { "$n did not parse" }.forCard()
+    private fun card(n: String, text: String = screen(n), blocked: Boolean = true) =
+        checkNotNull(detectPrompt(text, blocked = blocked, agent = "opencode")) { "$n did not parse" }.forCard()
+
+    private fun assertAnswerable(n: String, p: Prompt) {
+        assertFalse(n, p.terminalReview)
+        assertTrue(n, p.openCodePermission)
+        assertEquals(n, listOf("Allow once", "Always allow", "Reject"), p.choices.map { it.label })
+    }
 
     @Test fun openCode251PermissionMakesAnAnswerableCard() {
         val p = card("251-permission-wide")
@@ -42,5 +48,41 @@ class OpenCodePermission2219Test {
 
     @Test fun openCode251PermissionIsFoundWhileHerdrSaysWorking() {
         assertNotNull(detectPrompt(screen("251-permission-wide"), blocked = false, agent = "opencode"))
+    }
+
+    // herdr 0.9.5 ends each styled row with CR LF, as the app's own styled viewport read gets it.
+    @Test fun openCode251PermissionReadsWithCarriageReturns() {
+        for (n in listOf("251-permission-wide", "251-permission-edit", "251-permission-wrapped")) {
+            val p = card(n, screen(n).replace("\n", "\r\n"))
+            assertAnswerable(n, p)
+            assertEquals(n, "1", p.selected)
+        }
+    }
+
+    // The plain read (no styles) still makes the card; only the highlight is unknown.
+    @Test fun openCode251PermissionReadsFromThePlainScreen() {
+        for (n in listOf("251-permission-wide", "251-permission-edit", "251-permission-wrapped"))
+            assertAnswerable(n, card(n, stripAnsi(screen(n))))
+    }
+
+    @Test fun openCode251EditPermissionShowsTheFileAndAnswers() {
+        val p = card("251-permission-edit")
+        assertAnswerable("edit", p)
+        assertEquals("1", p.selected)
+        assertTrue(p.question + p.parts, (p.question + p.parts).contains("Edit hello.txt"))
+        assertEquals(listOf("esc"), menuKeys(p, p.choices.single { it.label == "Reject" }))
+    }
+
+    @Test fun openCode251WrappedCommandPermissionShowsTheWholeCommand() {
+        val p = card("251-permission-wrapped")
+        assertAnswerable("wrapped", p)
+        assertEquals("1", p.selected)
+        val shown = p.question + p.parts
+        assertTrue(shown, shown.contains("dry-run-listing-finished-for-the-permission-capture"))
+    }
+
+    @Test fun openCode251PermissionPromotesThePaneWhileHerdrSaysWorking() {
+        for (n in listOf("251-permission-wide", "251-permission-edit", "251-permission-wrapped"))
+            assertNotNull(n, openCodeNeedsYouReason(screen(n)))
     }
 }
