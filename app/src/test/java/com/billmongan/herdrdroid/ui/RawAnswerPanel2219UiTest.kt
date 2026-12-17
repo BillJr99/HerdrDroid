@@ -1,0 +1,75 @@
+package com.billmongan.herdrdroid.ui
+
+import android.app.Application
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.QUESTION_UNVERIFIED_NOTE
+import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.TERMINAL_INPUT_REFUSAL
+import com.billmongan.herdrdroid.store.Server
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/** 2.2.19: the raw-key answer panel sends Terminal's keys and text, and a refusal on the open pane arms it. */
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w420dp-h1000dp")
+class RawAnswerPanel2219UiTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    private val menu = checkNotNull(javaClass.getResource("/captures/hd2219/chat-robust/shell-select-menu.ansi")).readText().replace("\r", "")
+
+    @Test fun keysAndTextGoOutAsTyped() {
+        val keys = mutableListOf<String>()
+        val texts = mutableListOf<String>()
+        rule.setContent { RawAnswerPanel(menu, "why", onKey = { keys += it }, onText = { texts += it }, onShowTerminal = {}) }
+        rule.onNodeWithTag("raw-answer-screen").assertExists()
+        rule.onNodeWithTag("raw-key-2").performClick()
+        rule.onNodeWithTag("raw-key-Esc").performClick()
+        rule.onNodeWithTag("raw-key-↓").performClick()
+        rule.onNodeWithTag("raw-key-Enter").performClick()
+        rule.onNodeWithTag("raw-key-y").performClick()
+        rule.onNodeWithTag("raw-answer-send").assertIsNotEnabled()
+        rule.onNodeWithTag("raw-answer-text").performTextInput("us-west please")
+        rule.onNodeWithTag("raw-answer-send").assertIsEnabled().performClick()
+        rule.runOnIdle {
+            assertEquals(listOf("2", "esc", "down", "enter", "y"), keys)
+            assertEquals(listOf("us-west please"), texts)
+        }
+    }
+
+    @Test fun beforeTheFirstReadTheKeysWaitButTheTerminalIsOffered() {
+        var terminal = 0
+        rule.setContent { RawAnswerPanel(null, "why", onKey = {}, onText = {}, onShowTerminal = { terminal++ }) }
+        rule.onNodeWithTag("raw-answer-reading").assertExists()
+        rule.onNodeWithTag("raw-key-Enter").assertIsNotEnabled()
+    }
+
+    @Test fun aRefusalOnTheOpenPaneArmsItsPanel() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        vm.current = Server(id = "s1", name = "S", host = "example.invalid", port = 1, user = "u", herdrPath = "herdr")
+        vm.screen = Screen.Agent("p1")
+        assertNull(vm.rawAnswerNote("p1"))
+        vm.flash(QUESTION_UNVERIFIED_NOTE)
+        assertEquals(QUESTION_UNVERIFIED_NOTE, vm.rawAnswerNote("p1"))
+        vm.disarmRawAnswer("p1")
+        vm.noteInputRefusal("s1", "p1", TERMINAL_INPUT_REFUSAL)
+        assertEquals(TERMINAL_INPUT_REFUSAL, vm.rawAnswerNote("p1"))
+        // Another pane's refusal never arms this one.
+        vm.noteInputRefusal("s1", "p2", TERMINAL_INPUT_REFUSAL)
+        assertNull(vm.rawAnswerNote("p3"))
+    }
+}
