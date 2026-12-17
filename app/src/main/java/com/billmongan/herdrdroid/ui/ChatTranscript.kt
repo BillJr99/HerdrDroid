@@ -251,6 +251,19 @@ fun TranscriptChat(
         if (atBottom) unseen = 0
         lastCount = rows.size
     }
+    // 2.2.19 (Bill, 2026-12-17: "Opencode permission didn't render in chat view"): the question card is drawn in the
+    // last item, so in a long chat you have scrolled up it sat below the fold with nothing to say it was there. A new
+    // card brings the chat down to it once; the same card redrawn (a highlight moving) leaves the chat where it is.
+    var lastFooterKey by remember(state) { mutableStateOf(footerKey) }
+    LaunchedEffect(footerKey) {
+        val fresh = footerKey != null && footerKey != lastFooterKey
+        lastFooterKey = footerKey
+        if (fresh && !first) {
+            stick = true
+            state.animateScrollToItem(total - 1)
+            unseen = 0
+        }
+    }
     // Whenever the list is at the bottom, nothing is unseen: after you scroll down, after new items
     // land while you are there, and after the chat reloads.
     LaunchedEffect(state) {

@@ -1216,6 +1216,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 ),
                 header = {},
                 footer = promptCard,
+                footerKey = prompt?.question,
                 state = listState,
                 modifier = Modifier.fillMaxSize().then(pinchToZoom),
                 follow = chatFollow,
