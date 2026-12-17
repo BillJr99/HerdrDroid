@@ -60,7 +60,7 @@ class BangSend2215VmTest {
         assertTrue(w, w.contains("'pane' 'run' 'p1' '! python3 -I /path/to/credits.py anthropic=100 && ~/bin/tool --restart'"))
         // The occupant and the exact idle screen are checked on the computer before anything is typed.
         assertTrue(w.indexOf("&& echo") < w.indexOf("'pane' 'run'"))
-        assertTrue(w.contains(" bottom idle"))
+        assertTrue(w, w.contains(" bottom screenidle"))
         // Sent: the card goes and is never offered again for the same turn.
         assertTrue(vm.bangCards.cards.isEmpty())
         vm.bangCards.seen("bang", pane, BangCommands.find(example), 2)

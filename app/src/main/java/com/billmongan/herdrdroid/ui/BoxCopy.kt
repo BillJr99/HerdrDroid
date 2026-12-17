@@ -136,9 +136,20 @@ internal fun Modifier.onLongPress(label: String, action: () -> Unit): Modifier =
  * part of the message as before.
  */
 @Composable
-internal fun CopyMenu(open: Boolean, whole: String, boxes: List<String>, onDismiss: () -> Unit, onSelect: (() -> Unit)? = null) {
+internal fun CopyMenu(
+    open: Boolean, whole: String, boxes: List<String>, onDismiss: () -> Unit, onSelect: (() -> Unit)? = null,
+    /** 2.2.19: the "! <command>" lines of the message, each an Execute item that shows exactly what will run. */
+    executes: List<String> = emptyList(), onExecute: ((String) -> Unit)? = null,
+) {
     val copy = rememberCopier()
     DropdownMenu(expanded = open, onDismissRequest = onDismiss, modifier = Modifier.testTag("copy-menu")) {
+        if (onExecute != null) executes.forEach { line ->
+            DropdownMenuItem(
+                text = { Text("Execute: ${line.removePrefix("! ").take(60)}", maxLines = 2) },
+                modifier = Modifier.testTag("execute-item"),
+                onClick = { onDismiss(); onExecute(line) },
+            )
+        }
         DropdownMenuItem(text = { Text("Copy") }, onClick = { copy(whole, "Copied"); onDismiss() })
         boxes.forEach { b ->
             DropdownMenuItem(text = { Text("Copy box: " + BoxCopy.label(b)) }, onClick = { copy(b, "Copied box"); onDismiss() })
