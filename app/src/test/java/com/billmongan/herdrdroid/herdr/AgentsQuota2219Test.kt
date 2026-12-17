@@ -1,0 +1,63 @@
+package com.billmongan.herdrdroid.herdr
+
+import java.time.Instant
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/**
+ * 2.2.19 (Bill, 2026-12-17: "the agents list still shows context for quota I believe because each Claude
+ * shows a different quota"). Panes of one agent on one server share one account, so the agents list,
+ * the drawer and the chat header must show the same usage figure on every one of them, even when the
+ * pane quota command reports a different, per-pane number (such as each session's context use) for each.
+ */
+class AgentsQuota2219Test {
+    private val now = Instant.parse("2026-12-17T08:00:00Z")
+    private val claude1 = Pane("p1", "t1", "w1", "claude", Status.IDLE, "", "", terminalId = "term1")
+    private val claude2 = Pane("p2", "t2", "w1", "claude", Status.IDLE, "", "", terminalId = "term2")
+    private val codex = Pane("p3", "t3", "w1", "codex", Status.IDLE, "", "", terminalId = "term3")
+    private val shellA = Pane("p4", "t4", "w1", "demo", Status.IDLE, "", "", terminalId = "term4")
+    private val shellB = Pane("p5", "t5", "w1", "demo", Status.IDLE, "", "", terminalId = "term5")
+
+    private fun shown(json: String, panes: List<Pane>): Map<String, Double?> = runBlocking {
+        val connection = Any()
+        val source = PaneQuotaSource({ connection }, { _, _ -> 0 to json.toByteArray() }, wallTime = { now })
+        source.decorate(panes, "quota-source", connection) { panes }.associate { it.id to it.quotaReading?.usedPercent }
+    }
+
+    @Test fun twoClaudePanesWithDifferentPerPaneFiguresShowOneAccountFigure() {
+        // Two Claude panes, each with its own context-like figure: 92% in one, 3% in the other.
+        val json = """{"p1":{"used_percent":92,"observed_at":"2026-12-17T07:50:00Z"},""" +
+            """"p2":{"used_percent":3,"observed_at":"2026-12-17T07:55:00Z"}}"""
+        val r = shown(json, listOf(claude1, claude2))
+        assertEquals("every Claude pane shows the same account figure", r["p1"], r["p2"])
+        // The newest observation stands for the account.
+        assertEquals(3.0, r["p1"]!!, 0.0)
+    }
+
+    @Test fun anotherAgentKeepsItsOwnFigure() {
+        val json = """{"p1":{"used_percent":40,"observed_at":"2026-12-17T07:50:00Z"},""" +
+            """"p2":{"used_percent":41,"observed_at":"2026-12-17T07:51:00Z"},""" +
+            """"p3":{"used_percent":70,"observed_at":"2026-12-17T07:59:00Z"}}"""
+        val r = shown(json, listOf(claude1, claude2, codex))
+        assertEquals(41.0, r["p1"]!!, 0.0)
+        assertEquals(41.0, r["p2"]!!, 0.0)
+        assertEquals(70.0, r["p3"]!!, 0.0)
+    }
+
+    @Test fun agentsWithNoKnownAccountStayPerPane() {
+        val json = """{"p4":{"used_percent":10,"observed_at":"2026-12-17T07:50:00Z"},""" +
+            """"p5":{"used_percent":20,"observed_at":"2026-12-17T07:55:00Z"}}"""
+        val r = shown(json, listOf(shellA, shellB))
+        assertEquals(10.0, r["p4"]!!, 0.0)
+        assertEquals(20.0, r["p5"]!!, 0.0)
+    }
+
+    @Test fun aPaneTheCommandDidNotNameStillShowsNothing() {
+        val json = """{"p1":{"used_percent":40,"observed_at":"2026-12-17T07:50:00Z"}}"""
+        val r = shown(json, listOf(claude1, claude2))
+        assertEquals(40.0, r["p1"]!!, 0.0)
+        assertNull(r["p2"])
+    }
+}
