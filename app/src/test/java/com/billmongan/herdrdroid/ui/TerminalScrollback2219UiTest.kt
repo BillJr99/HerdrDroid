@@ -1,6 +1,11 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -53,10 +58,13 @@ class TerminalScrollback2219UiTest {
         val later = (5201..5400).joinToString("\n") { "line $it" }
         rule.setContent {
             HerdrTheme(dark = false) {
-                TerminalView(later, null, 12f, history = history(5000, 4300, 5000), onOlder = {}, onNewer = { newer++ })
+                // In the scrolling column the Terminal view sits in: the button is under 500 rows of history.
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    TerminalView(later, null, 12f, history = history(5000, 4300, 5000), onOlder = {}, onNewer = { newer++ })
+                }
             }
         }
-        rule.onNodeWithText("Load newer lines", substring = true).performClick()
+        rule.onNodeWithText("Load newer lines", substring = true).performScrollTo().performClick()
         assertEquals(1, newer)
     }
 
