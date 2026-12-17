@@ -76,9 +76,9 @@ captures/hd2215-keys/copilot/09-typed-direct	CARD	Which animal do you prefer?	Ca
 captures/hd2215-keys/copilot/10-after-tiger	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2215-keys/copilot/30-narrow-question	CARD	Which animal do you choose?	cat | dog | fox | Other (type your answer)	
 captures/hd2215-keys/copilot/31-narrow-typed	CARD	Which animal do you choose?	cat | dog | fox | Other (type your answer)	
-captures/hd2215-keys/copilot/32-narrow-receipt	CARD	ctrl+x → m switch for this session	Use ask_user to ask which animal: cat, · 12:12 | dog or fox, allow freeform. Wait.	
+captures/hd2215-keys/copilot/32-narrow-receipt	NONE			the echo of your sent message above an empty input box, not a menu (was a one-option card before 2.2.19)
 captures/hd2215-keys/copilot/33-narrow-long-typed	CARD	Which animal do you choose?	cat | dog | Other (type your answer)	
-captures/hd2215-keys/copilot/34-narrow-long-receipt	CARD	You chose tiger.	Ask via ask_user which animal: cat or · 12:13 | dog, allow freeform. Wait.	
+captures/hd2215-keys/copilot/34-narrow-long-receipt	NONE			the echo of your sent message above an empty input box, not a menu (was a one-option card before 2.2.19)
 captures/hd2215-keys/grok/02-question	CARD	Which color do you prefer?	Red | Green | Blue | Type your answer…	
 captures/hd2215-keys/grok/03-pressed-z	CARD	Which color do you prefer?	Red | Green | Blue | Type your answer…	
 captures/hd2215-keys/grok/04-typed	CARD	Which color do you prefer?	Red | Green | Blue | Type your answer…	
@@ -136,7 +136,7 @@ captures/hd2215/agy/31-narrow-writein	REVIEW	Which color?
 captures/hd2215/agy/32-narrow-after	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2215/claude/20-reask-1	CARD	Which color do you choose: red, green, or blue?	Red | Green | Blue | Type something. | Chat about this	
 captures/hd2215/claude/21-reask-2	CARD	Which animal do you choose: cat or dog?	Cat | Dog | Type something. | Chat about this	
-captures/hd2215/claude/22-reask-done	CARD	▝▝	Use AskUserQuestion to ask which color: red, green, blue. After I answer, IMMEDIATELY call | question (which animal: cat, dog) and after that answer in one line what I chose.	
+captures/hd2215/claude/22-reask-done	NONE			the echo of your sent message above an empty input box, not a menu (was a one-option card before 2.2.19)
 captures/hd2215/codex/32-narrow-question	CARD	Which color would you like?	Red (Recommended) | Green | Blue | None of the above	
 captures/hd2215/hermes/20-approval-try	CARD	⚠️ Dangerous Command chmod -R 777 /home/user/Documents/works	Allow once | Deny | Show full command	
 captures/hd2215/hermes/21-on-show-full	CARD	⚠️ Dangerous Command chmod -R 777 /home/user/Documents/works	Allow once | Deny | Show full command	
