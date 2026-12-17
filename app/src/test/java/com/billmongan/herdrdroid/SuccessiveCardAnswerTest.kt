@@ -2371,6 +2371,36 @@ class SuccessiveCardAnswerTest {
         }
     }
 
+    // 2.2.19 (Bill: "Opencode permission didn't render in chat view please fix in 2.2.19"): real OpenCode
+    // 2.5.1 dialogs, styled as herdr 0.9.5 sends them (CR LF row ends), through the Chat view's own card path.
+    @Test fun openCode251PermissionShowsItsChatCardAndAnswers() {
+        val names = listOf("251-permission-wide", "251-permission-edit", "251-permission-wrapped",
+            "251-permission-sidebar", "251-permission-sidebar-long")
+        for (n in names) for (crlf in listOf(false, true)) for (st in listOf(Status.NEEDS_YOU, Status.WORKING, Status.DONE)) {
+            val capture = res("/captures/hd2219/opencode/$n.ansi").let { if (crlf) it.replace("\n", "\r\n") else it }
+            val what = "$n crlf=$crlf $st"
+            fixture("opencode", capture) {
+                status(st)
+                readSelectedPane()
+                val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "OpenCode")) { "$what: no chat card" }
+                assertFalse(what, card.terminalReview)
+                assertFalse(what, card.readingQuestion)
+                assertEquals(what, listOf("Allow once", "Always allow", "Reject"), card.choices.map { it.label })
+                afterSend = "Done."
+                answer(card, checkNotNull(vm.paneTextTarget) { "$what: no answer target" })
+                assertEquals(what, listOf("enter"), sent)
+            }
+            fixture("opencode", capture) {
+                status(st)
+                readSelectedPane()
+                val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "OpenCode")) { "$what: no chat card" }
+                afterSend = "Done."
+                answer(card, checkNotNull(vm.paneTextTarget) { "$what: no answer target" }, index = 2)
+                assertEquals(what, listOf("esc"), sent)
+            }
+        }
+    }
+
     @Test fun wrappedOpenCodePermissionReconstructsTokensAndKeepsGuardedButtons() {
         val capture = checkNotNull(javaClass.getResource(
             "/screens/opencode/derived-2.2.10/permission-wrapped.txt")).readText()
