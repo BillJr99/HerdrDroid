@@ -1348,7 +1348,14 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     }
                     unsent.forEach { p ->
                         androidx.compose.runtime.key(p.id) {
-                            val canForcePending = status != Status.WORKING || pane?.agent == "claude"
+                            // 2.2.19 (Bill, 2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19"):
+                            // never grey. A tap that cannot send says why (a flash) and keeps the message.
+                            val forceWhy = when {
+                                usageBlocksInput -> "Close the usage panel before sending."
+                                waitingForHermes -> "Waiting for Hermes to return to its composer after Usage."
+                                typingAnswer -> "Finish or clear your answer before sending."
+                                else -> null
+                            }
                             PendingMessageRow(
                                 title = when {
                                     p.awaitingLink -> "Waiting to reconnect"
@@ -1360,16 +1367,15 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                                 onRemove = { vm.dismissPending(p.id) },
                                 sendLabel = when {
                                     p.canResend -> "Resend"
-                                    p.waiting && canForcePending -> "Force send immediately"
+                                    p.waiting -> "Force send immediately"
                                     else -> null
                                 },
                                 onSend = when {
-                                    p.canResend -> ({ vm.askPendingResend(p.id) })
-                                    p.waiting && canForcePending -> ({ vm.forceSendPending(p.id) })
-                                    else -> null
+                                    p.canResend -> ({ forceWhy?.let { vm.flashNote(it) } ?: vm.askPendingResend(p.id) })
+                                    else -> ({ forceWhy?.let { vm.flashNote(it) } ?: vm.forceSendPending(p.id) })
                                 },
                                 menuSendLabel = if (p.canResend) "Resend" else "Force send immediately",
-                                sendEnabled = canForcePending && vm.canForceSendPending && !usageBlocksInput && !waitingForHermes && prompt == null && !typingAnswer && status != Status.NEEDS_YOU,
+                                sendEnabled = true,
                                 forceSendMenu = true,
                             )
                         }

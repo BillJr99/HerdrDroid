@@ -119,7 +119,7 @@ class ChatActions(
     val focusKey: String? = null,
     /**
      * 2.2.8: Send immediately on a greyed message (one in the agent's own queue), by its text and
-     * time; null when the agent can't be helped along. [sendPendingNowOff] says why it is off.
+     * time; null when the agent can't be helped along. [sendPendingNowOff] says why a tap may not send now.
      */
     val onSendPendingNow: ((String, Long) -> Unit)? = null,
     val sendPendingNowOff: String? = null,
@@ -532,7 +532,7 @@ private fun QuestionContent(q: QuestionItem, size: Float) {
 @Composable
 fun UserBubble(
     text: String, size: Float, sending: Boolean = false, onQuote: (String) -> Unit,
-    /** 2.2.8: a greyed message's Send immediately, and why it is off (shown disabled with the reason). */
+    /** 2.2.8: a greyed message's Send immediately, and why it is off (2.2.19: shown enabled, with the reason under it). */
     onSendNow: (() -> Unit)? = null, sendNowOff: String? = null, sendNowNote: String? = null,
     /** 2.2.18: a greyed message's Remove (out of the agent's own queue), and why it is off. */
     onRemove: (() -> Unit)? = null, removeOff: String? = null,
@@ -579,7 +579,7 @@ fun UserBubble(
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             )
             MessageMenu(menu, shown, onDismiss = { menu = false }, onQuote = onQuote,
-                sendNow = if (sending && (onSendNow != null || sendNowOff != null)) (onSendNow ?: {}) else null, sendNowOff = sendNowOff,
+                sendNow = if (sending) onSendNow else null, sendNowOff = sendNowOff,
                 sendNowNote = sendNowNote,
                 remove = if (sending && onRemove != null) onRemove else null, removeOff = removeOff)
         }
@@ -603,7 +603,7 @@ private fun MessageMenu(
                     Text(sendNowOff ?: sendNowNote ?: com.billmongan.herdrdroid.herdr.sendImmediatelyNote(null), fontSize = 12.sp, color = Palette.Muted)
                 }
             },
-            enabled = sendNowOff == null,
+            // 2.2.19 (Bill, 2026-12-17): never grey. The reason shows under it, and a tap reads the pane and says why if it can't go.
             onClick = { sendNow(); onDismiss() },
         )
         DropdownMenuItem(text = { Text("Copy") }, onClick = { copy(text, "Copied"); onDismiss() })
