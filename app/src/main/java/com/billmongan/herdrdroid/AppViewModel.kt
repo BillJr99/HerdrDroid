@@ -11350,11 +11350,30 @@ class AppViewModel internal constructor(
         if (occupantChanged(item, target)) return
         if (item.hermesTarget.otherHarness(target)) return offerQueuedAnyway(item.hermesTarget, target, on(item.serverId)) { dispatchQueued(item, target) }
         if (waitingForHermesComposer(target.id)) { flash("Waiting for Hermes to return to its composer after Usage."); return }
-        if (link != Link.CONNECTED || herdr == null || hasPendingQuestion(target)) {
+        if (link != Link.CONNECTED || herdr == null) {
             flash("Reconnect or answer the pending question before sending.")
             return
         }
-        val screen = if (paneTextPane == target.id && paneReadProblem == null) paneText else ""
+        if (hasPendingQuestion(target)) {
+            // 2.2.19 (Bill): Terminal view sent this same message while Chat held it. The Chat view's screen
+            // read can be old or missing, so a blocked status is judged once more by a read made right now.
+            val h = herdr ?: return
+            val connection = h.connectionIdentity
+            val server = current?.id
+            viewModelScope.launch {
+                val fresh = connection?.let { runCatching { h.readStyledViewport(target.id, it) }.getOrNull() }.orEmpty()
+                val now = pane(target.id)
+                if (fresh.isBlank() || now == null || !now.sameCardOccupant(target) || herdr !== h || current?.id != server ||
+                    blocksNormalSend(now, fresh, freshScreen = true)) {
+                    flash("Reconnect or answer the pending question before sending.")
+                } else routeQueuedNow(item, target, fresh)
+            }
+            return
+        }
+        routeQueuedNow(item, target, if (paneTextPane == target.id && paneReadProblem == null) paneText else "")
+    }
+
+    private fun routeQueuedNow(item: QueuedPrompt, target: Pane, screen: String) {
         val route = com.billmongan.herdrdroid.herdr.sendNowRoute(target.agent, com.billmongan.herdrdroid.herdr.inputStatus(target), screen,
             codexSteeringProven = codexSteeringIsCurrent(target))
         com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${target.id}: send now, route ${route.name.lowercase()}")
