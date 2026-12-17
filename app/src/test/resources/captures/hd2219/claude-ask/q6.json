@@ -1,0 +1,18 @@
+{"questions": [
+ {"question": "Which build host should run tonight's batch?", "header": "Host", "multiSelect": false, "options": [
+   {"label": "Build host A (Recommended)", "description": "The usual host; two slots free."},
+   {"label": "Build host B", "description": "Slower, but idle."},
+   {"label": "Cloud runner", "description": "Uses the monthly allowance."}]},
+ {"question": "Which checks should the batch run? Pick every one that applies.", "header": "Checks", "multiSelect": true, "options": [
+   {"label": "Unit tests", "description": "The fast suite."},
+   {"label": "Lint", "description": "Style and static checks."},
+   {"label": "UI tests", "description": "The slow Compose suite."},
+   {"label": "Leak scan", "description": "Names, addresses and keys."}]},
+ {"question": "When should it start?", "header": "Start", "multiSelect": false, "options": [
+   {"label": "Now (Recommended)", "description": "Start as soon as a slot is free."},
+   {"label": "After midnight", "description": "Wait for the quiet hours."}]},
+ {"question": "Who should hear about the result? Pick every one that applies.", "header": "Notify", "multiSelect": true, "options": [
+   {"label": "The author", "description": "Whoever wrote the lane."},
+   {"label": "The reviewer", "description": "Whoever reviewed it."},
+   {"label": "The release owner", "description": "Whoever ships the release."}]}
+]}

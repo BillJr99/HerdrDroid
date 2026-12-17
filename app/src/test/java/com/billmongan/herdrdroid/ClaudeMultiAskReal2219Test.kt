@@ -46,6 +46,9 @@ class ClaudeMultiAskReal2219Test {
 
     private val q3 by lazy { questions("q3.json") }
     private val q4 by lazy { questions("q4.json") }
+    // Claude Code 2.1.352, 94 columns (hd2219-opencode-perm, Bill: "and multi-question claude questions with a submit
+    // card at the end, and cards with multiple choices to check off"): four questions, two of them multi-select.
+    private val q6 by lazy { questions("q6.json") }
 
     private class Cap(val name: String, val qs: List<SimQ>, val width: Int, val keys: List<String>)
 
@@ -84,6 +87,26 @@ class ClaudeMultiAskReal2219Test {
             Cap("q3b-t3-typed-next-60", q3, 60, q3bTyped + "down"),
             Cap("q3b-submit-60", q3, 60, q3bTyped + listOf("down", "enter")),
             Cap("q3b-submit-cancel-60", q3, 60, q3bTyped + listOf("down", "enter", "down")),
+        ) + q6Caps
+    }
+
+    private val q6Caps by lazy {
+        val t2 = listOf("down", "enter")
+        val checked13 = t2 + listOf("space", "down", "down", "space")
+        val t4 = checked13 + listOf("down", "down", "down", "enter", "enter")
+        val t4checked13 = t4 + listOf("space", "down", "space", "down", "space", "up", "space")
+        listOf(
+            Cap("q6-t1-94", q6, 94, emptyList()),
+            Cap("q6-t1-down-94", q6, 94, listOf("down")),
+            Cap("q6-t2-94", q6, 94, t2),
+            Cap("q6-t2-space1-94", q6, 94, t2 + "space"),
+            Cap("q6-t2-checked13-94", q6, 94, checked13),
+            Cap("q6-t2-next-94", q6, 94, checked13 + listOf("down", "down", "down")),
+            Cap("q6-t3-94", q6, 94, checked13 + listOf("down", "down", "down", "enter")),
+            Cap("q6-t4-94", q6, 94, t4),
+            Cap("q6-t4-checked12-94", q6, 94, t4 + listOf("space", "down", "space")),
+            Cap("q6-t4-checked13-94", q6, 94, t4checked13),
+            Cap("q6-submit-94", q6, 94, t4checked13 + listOf("down", "down", "down", "enter")),
         )
     }
 
@@ -158,7 +181,8 @@ class ClaudeMultiAskReal2219Test {
 
     /** The review's answers match the transcript Claude prints after Submit (the app's own receipt check). */
     @Test fun submitReviewMatchesTheReceiptAfterSubmit() {
-        for ((review, after) in listOf("q3-submit-60" to "q3-after-60", "q3b-submit-60" to "q3b-after-60", "q4-submit-60" to "q4-after-60")) {
+        for ((review, after) in listOf("q3-submit-60" to "q3-after-60", "q3b-submit-60" to "q3b-after-60", "q4-submit-60" to "q4-after-60",
+                "q6-submit-94" to "q6-after-94")) {
             val p = card(raw("$review.visible.txt"), review)
             assertNotNull("$review answers", claudeReviewAnswers(p))
             assertTrue("$review receipt", claudeSubmitReceipt(p, raw("$after.visible.txt")))
@@ -306,5 +330,17 @@ class ClaudeMultiAskReal2219Test {
         val b = ClaudeAskSim(q4, 60)
         answerThroughCards(b, listOf(Want.Pick(q4[0].labels[1]), Want.Typed("Only s3 and s4"), Want.Pick(q4[2].labels[0]), Want.Boxes(emptyList())), "q4")
         assertEquals(listOf(q4[0].labels[1], "Only s3 and s4", q4[2].labels[0], null), b.submitted)
+    }
+
+    /** The 2.1.352 dialog answered from cards: two boxes on each multi-select, one unticked again, then Submit. */
+    @Test fun fourQuestionsWithTwoMultiSelectsReplayed() {
+        val s = ClaudeAskSim(q6, 94)
+        answerThroughCards(s, listOf(Want.Pick("Build host B"), Want.Boxes(listOf("Unit tests", "UI tests")), Want.Pick("Now (Recommended)"),
+            Want.Boxes(listOf("The author", "The release owner"))), "q6")
+        assertEquals(listOf("Build host B", "Unit tests, UI tests", "Now (Recommended)", "The author, The release owner"), s.submitted)
+        // The review screen Claude drew shows the same answers the cards gave.
+        val review = card(raw("q6-submit-94.visible.ansi"), "q6-submit-94")
+        assertEquals(listOf("Host: Build host B", "Checks: Unit tests, UI tests", "Start: Now (Recommended)", "Notify: The author, The release owner"),
+            review.shownParts().details.map(::folded))
     }
 }
