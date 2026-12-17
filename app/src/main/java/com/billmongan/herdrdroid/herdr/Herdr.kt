@@ -701,6 +701,23 @@ class Herdr internal constructor(
         }
     }
 
+    /**
+     * 2.2.19: rows [range] of the pane's scrollback, or with no range the last
+     * [TerminalScrollback.INITIAL_ROWS] rows ([TERMINAL_HISTORY_READ]). Null on herdr-core, on a herdr
+     * without the socket method, or when the answer can't be read: the view then keeps its live tail.
+     */
+    internal suspend fun readHistoryRows(paneId: String, range: IntRange?, connection: Any): HistoryPage? {
+        if (core) return null
+        val args = if (range == null) "bottom ${TerminalScrollback.INITIAL_ROWS} 0" else "range ${range.first} ${range.last + 1}"
+        return try {
+            parseHistoryPage(runNow("$PY -I -B -c ${shq(TERMINAL_HISTORY_READ)} ${shq(paneId)} $args", timeoutSeconds = 10,
+                expectedConnection = connection))
+        } catch (e: HerdrError) {
+            if (e.exit == -2) throw e
+            null
+        }
+    }
+
     suspend fun read(paneId: String, lines: Int = 200, preserveGlyphs: Boolean = false, expectedConnection: Any? = null): String =
         if (core) screenText(runNow(hcCmd("read", paneId, "--lines", lines.toString()), timeoutSeconds = 5, expectedConnection = expectedConnection), preserveGlyphs)
         else try {
