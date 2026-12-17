@@ -242,7 +242,7 @@ fun TabsScreen(vm: AppViewModel) {
                                 Text("on ${server.label} · tap to switch", color = Palette.Muted, fontSize = 12.5.sp)
                                 val saved = vm.servers.firstOrNull { it.id == server.id }
                                 if (saved?.paneQuotaCommand == server.paneQuotaCommand && saved != null) {
-                                    p.quotaReading?.let { PaneQuotaText(it) }
+                                    com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(server.id, p, false), p)?.let { PaneQuotaText(it) }
                                 }
                             }
                         }
@@ -265,7 +265,7 @@ fun TabsScreen(vm: AppViewModel) {
                 items(list, key = { it.id }) { p ->
                     PaneCard(
                         p, vm.previews[p.id].orEmpty(), model = vm.modelLine(p.id), quota = vm.quotaFor(p),
-                        paneQuota = p.quotaReading?.takeIf { vm.link == Link.CONNECTED },
+                        paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(p), p)?.takeIf { vm.link == Link.CONNECTED },
                         checking = false, warningCount = vm.warningFor(p),
                         underneath = vm.workCounts[p.id] ?: 0,
                         git = vm.gitInfo[p.cwd], draft = p.id in vm.paneDrafts,

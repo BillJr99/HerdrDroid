@@ -17,7 +17,7 @@ class UsageOverlayTest {
     private val approval = "Approve this tool call\n❯ 1. Yes\n2. No\nEsc to cancel"
 
     @Test fun automaticQuotaUsesOnlyCliAndFooterProfiles() {
-        assertEquals(setOf("vibe", "omp", "muse"), QuotaProfiles.builtIn
+        assertEquals(setOf("vibe", "omp", "muse", "claude"), QuotaProfiles.builtIn
             .filter { it.hasPassiveSource }.flatMap { it.agents }.toSet())
     }
 
