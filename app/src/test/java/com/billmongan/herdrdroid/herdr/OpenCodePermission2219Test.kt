@@ -16,7 +16,7 @@ import org.junit.Test
 class OpenCodePermission2219Test {
     /** Wide (no sidebar), an edit with its diff, a command wrapped over three rows, and a 130-column pane with the sidebar. */
     private val ALL = listOf("251-permission-wide", "251-permission-edit", "251-permission-wrapped", "251-permission-sidebar",
-        "251-permission-sidebar-long")
+        "251-permission-sidebar-long", "251-permission-bgshell", "251-permission-chain", "251-permission-subagent")
 
     private fun screen(n: String) =
         checkNotNull(javaClass.getResource("/captures/hd2219/opencode/$n.ansi")) { n }.readText()
@@ -128,5 +128,35 @@ class OpenCodePermission2219Test {
         assertTrue(shown, shown.contains("git diff --stat"))
         assertTrue(shown, shown.contains("m11s2.diff"))
         assertFalse(shown, shown.contains("claude-hd2219-ocpxxx:main"))
+    }
+
+    // Bill, 2026-12-17: "Also test the 3 guesses" and "try to simulate the types of permissions we're having trouble
+    // rendering like opencode command approvals". Real OpenCode 2.5.1 dialogs raised by the shared-policy checker plugin
+    // (bill-script-check), as the vanilla opencode pane runs it.
+
+    // A background shell (sleep 900) still running while the next command asks.
+    @Test fun openCode251PermissionBesideABackgroundShell() {
+        val p = card("251-permission-bgshell")
+        assertAnswerable("bgshell", p)
+        assertTrue(p.question + p.parts, (p.question + p.parts).contains("git clean -f -n"))
+        assertEquals(listOf("enter"), menuKeys(p, p.choices[0]))
+        assertEquals(listOf("esc"), menuKeys(p, p.choices[2]))
+    }
+
+    // A long multi-line "cd X && git status ... && ls ..." chain: six command rows, all of it shown.
+    @Test fun openCode251PermissionForALongChain() {
+        val p = card("251-permission-chain")
+        assertAnswerable("chain", p)
+        val shown = (p.question + p.parts).replace(Regex("""\s+"""), " ")
+        for (part in listOf("git status", "git log --oneline -3", "git diff --stat HEAD", "git clean -f -n", "chain-finished-for-the-permission-capture"))
+            assertTrue("$part in $shown", shown.contains(part))
+    }
+
+    // A subagent's (task tool) command: its dialog shows in the main session view, with the subagent running.
+    @Test fun openCode251SubagentPermission() {
+        val p = card("251-permission-subagent")
+        assertAnswerable("subagent", p)
+        assertTrue(p.question + p.parts, (p.question + p.parts).contains("date +%s%N"))
+        assertNotNull(detectPrompt(screen("251-permission-subagent"), blocked = false, agent = "opencode"))
     }
 }
