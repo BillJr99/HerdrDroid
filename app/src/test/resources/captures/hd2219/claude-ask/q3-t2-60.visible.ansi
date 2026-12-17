@@ -1,0 +1,47 @@
+[48;5;236m  [38;5;231midle Docker services from host B to host A to free load [39m
+  [38;5;231mand disk. Part B, the Actions-first precheck, is already [39m
+  [38;5;231minstalled. Go ahead with Part A?", "header": "Offload A",[39m
+  [38;5;231m"multiSelect": false, "options": [{"label": "Yes, move [39m
+  [38;5;231mthem (Recommended)", "description": "An agent moves the [39m
+  [38;5;231midle services to host A per the staged plan and verifies [39m
+  [38;5;231meach one still answers."}, {"label": "No, keep them on [39m
+  [38;5;231mhost B", "description": "Close Part A; the card finishes [39m
+  [38;5;231mwith Part B only."}]}, {"question": "The scratch [39m
+  [38;5;231mauto-reclaim job found a home-folder mismatch in its [39m
+  [38;5;231moffline test fixtures. May the helper fix it and retest [39m
+  [38;5;231moffline only, with no deployment and no real cleanup?", [39m
+  [38;5;231m"header": "Disk v4", "multiSelect": false, "options": [39m
+  [38;5;231m[{"label": "Yes, offline fix and retest (Recommended)", [39m
+  [38;5;231m"description": "Test fixtures only; nothing deployed and [39m
+  [38;5;231mno real files touched."}, {"label": "No", "description": [39m
+  [38;5;231m"Leave it as is."}]}, {"question": "Three tooling cards [39m
+  [38;5;231mneed a direction. Since you said not to drop any, pick [39m
+  [38;5;231mhow to finish each.", "header": "Tooling", "multiSelect":[39m
+  [38;5;231mtrue, "options": [{"label": "Start protect-tooling phase[39m
+  [38;5;231m1", "description": "You approved 3 phases last week; [39m
+  [38;5;231mphase 1 never started. Changes to hooks and policy go [39m
+  [38;5;231mthrough staged proposals for your tap."}, {"label": [39m
+  [38;5;231m"Stage approvals follow-ups", "description": "Approvals [39m
+  [38;5;231mfollow-ups: late taps and the button handler check, [39m
+  [38;5;231mstaged through a proposal for your tap."}, {"label": [39m
+  [38;5;231m"Stage rm-wrapper lane check", "description": "The rm [39m
+  [38;5;231mwrapper refuses to move a worktree that a registered lane[39m
+  [38;5;231mstill uses (staged for your tap). No lost work was [39m
+  [38;5;231mfound."}]}]} . After the user answers, reply with only [39m
+  [38;5;231mthe word done. Do nothing else.[39m
+
+[49m────────────────────────────────────────────────────────────
+  [1mAsk [0m Offload A ✔  [1;7m Disk v4 [0m  Tooling   Submit
+
+  [2m│ [0mThe scratch auto-reclaim job found a home-folder
+  [2m│ [0mmismatch in its offline test fixtures. May the helper
+  [2m│ [0mfix it and retest offline only, with no deployment and
+  [2m│ [0mno real cleanup?
+  [38;5;153m❯ [38;5;248m1. [38;5;153mYes, offline fix and retest (Recommended)[39m
+       [38;5;248mTest fixtures only; nothing deployed and no real[39m
+[38;5;248m       files touched.[39m
+[38;5;153m   [38;5;248m 2. [39mNo
+       [38;5;248mLeave it as is.[39m
+    [38;5;248m3. Type something else[39m
+
+  [38;5;248m←/→ to switch · enter to select · esc to cancel[39m

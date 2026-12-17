@@ -2069,7 +2069,10 @@ internal fun PromptQuestion(p: Prompt, agent: String, screen: String? = null,
         if (parts.tabs.isNotEmpty()) QuestionSteps(parts, onStep)
         // The question first, then paragraphs, lists, commands and diffs laid out for the phone
         // (2.1.1); Show raw gives the parser's text as before (1.2.9).
-        CardBody(parts, screen)
+        // 2.2.19: on Claude's review step the parser already joined each answer's wrapped rows; matching them
+        // back to the screen split an answer at its wrap ("Tooling: ... Start" over "protect-tooling phase 1").
+        val review = p.claudeAsk && parts.tabs.lastOrNull()?.let { it.submit && it.current } == true
+        CardBody(parts, screen.takeUnless { review })
         p.preview?.takeIf { it.isNotBlank() }?.let { preview ->
             val focusedLabel = p.choices.firstOrNull { it.keys == p.selected }?.label
             Column(Modifier.fillMaxWidth().testTag("card-preview"), verticalArrangement = Arrangement.spacedBy(4.dp)) {

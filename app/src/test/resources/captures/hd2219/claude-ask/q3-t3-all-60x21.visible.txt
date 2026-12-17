@@ -1,0 +1,21 @@
+────────────────────────────────────────────────────────────
+  Ask  Offload A ✔   Disk v4 ✔   Tooling ✔   Submit
+
+  │ Three tooling cards need a direction. Since you said
+  │ not to drop any, pick how to finish each.
+  ❯ 1. [✔] Start protect-tooling phase 1
+           You approved 3 phases last week; phase 1 never
+           started. Changes to hooks and policy go through
+           staged proposals for your tap.
+    2. [✔] Stage approvals follow-ups
+           Approvals follow-ups: late taps and the button
+           handler check, staged through a proposal for
+           your tap.
+    3. [✔] Stage rm-wrapper lane check
+           The rm wrapper refuses to move a worktree that
+           a registered lane still uses (staged for your
+           tap). No lost work was found.
+    4. [ ] Type something else
+       Next
+
+  ←/→ to switch · space to toggle · esc to cancel

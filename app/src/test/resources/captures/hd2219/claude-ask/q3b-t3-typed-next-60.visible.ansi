@@ -1,0 +1,47 @@
+[48;5;236m  [38;5;231mhost B", "description": "Close Part A; the card finishes [39m
+  [38;5;231mwith Part B only."}]}, {"question": "The scratch [39m
+  [38;5;231mauto-reclaim job found a home-folder mismatch in its [39m
+  [38;5;231moffline test fixtures. May the helper fix it and retest [39m
+  [38;5;231moffline only, with no deployment and no real cleanup?", [39m
+  [38;5;231m"header": "Disk v4", "multiSelect": false, "options": [39m
+  [38;5;231m[{"label": "Yes, offline fix and retest (Recommended)", [39m
+  [38;5;231m"description": "Test fixtures only; nothing deployed and [39m
+  [38;5;231mno real files touched."}, {"label": "No", "description": [39m
+  [38;5;231m"Leave it as is."}]}, {"question": "Three tooling cards [39m
+  [38;5;231mneed a direction. Since you said not to drop any, pick [39m
+  [38;5;231mhow to finish each.", "header": "Tooling", "multiSelect":[39m
+  [38;5;231mtrue, "options": [{"label": "Start protect-tooling phase[39m
+  [38;5;231m1", "description": "You approved 3 phases last week; [39m
+  [38;5;231mphase 1 never started. Changes to hooks and policy go [39m
+  [38;5;231mthrough staged proposals for your tap."}, {"label": [39m
+  [38;5;231m"Stage approvals follow-ups", "description": "Approvals [39m
+  [38;5;231mfollow-ups: late taps and the button handler check, [39m
+  [38;5;231mstaged through a proposal for your tap."}, {"label": [39m
+  [38;5;231m"Stage rm-wrapper lane check", "description": "The rm [39m
+  [38;5;231mwrapper refuses to move a worktree that a registered lane[39m
+  [38;5;231mstill uses (staged for your tap). No lost work was [39m
+  [38;5;231mfound."}]}]} . After the user answers, reply with only [39m
+  [38;5;231mthe word done. Do nothing else.[39m
+
+[49m────────────────────────────────────────────────────────────
+  [1mAsk  [0mOffload A   Disk v4  [1;7m Tooling ✔ [0m  Submit
+
+  [2m│ [0mThree tooling cards need a direction. Since you said
+  [2m│ [0mnot to drop any, pick how to finish each.
+   [38;5;153m [38;5;248m1. [39m[ ] Start protect-tooling phase 1
+           [38;5;248mYou approved 3 phases last week; phase 1 never[39m
+           [38;5;248mstarted. Changes to hooks and policy go through[39m
+           [38;5;248mstaged proposals for your tap.[39m
+[38;5;248m    2. [39m[ ] Stage approvals follow-ups
+           [38;5;248mApprovals follow-ups: late taps and the button[39m
+           [38;5;248mhandler check, staged through a proposal for[39m
+           [38;5;248myour tap.[39m
+[38;5;248m    3. [39m[ ] Stage rm-wrapper lane check
+           [38;5;248mThe rm wrapper refuses to move a worktree that[39m
+           [38;5;248ma registered lane still uses (staged for your[39m
+           [38;5;248mtap). No lost work was found.[39m
+   [38;5;248m 4. [38;5;114m[✔] [39mOnly phase one
+  [38;5;153m❯    [1mNext[0m
+
+[1m[38;5;153m  [0m[38;5;248m↑/↓ to navigate · enter to confirm · esc to cancel[39m
+

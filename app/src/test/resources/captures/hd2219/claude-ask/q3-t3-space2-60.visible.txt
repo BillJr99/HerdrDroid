@@ -1,0 +1,47 @@
+  each one still answers."}, {"label": "No, keep them on
+  host B", "description": "Close Part A; the card finishes
+  with Part B only."}]}, {"question": "The scratch
+  auto-reclaim job found a home-folder mismatch in its
+  offline test fixtures. May the helper fix it and retest
+  offline only, with no deployment and no real cleanup?",
+  "header": "Disk v4", "multiSelect": false, "options":
+  [{"label": "Yes, offline fix and retest (Recommended)",
+  "description": "Test fixtures only; nothing deployed and
+  no real files touched."}, {"label": "No", "description":
+  "Leave it as is."}]}, {"question": "Three tooling cards
+  need a direction. Since you said not to drop any, pick
+  how to finish each.", "header": "Tooling", "multiSelect":
+  true, "options": [{"label": "Start protect-tooling phase
+  1", "description": "You approved 3 phases last week;
+  phase 1 never started. Changes to hooks and policy go
+  through staged proposals for your tap."}, {"label":
+  "Stage approvals follow-ups", "description": "Approvals
+  follow-ups: late taps and the button handler check,
+  staged through a proposal for your tap."}, {"label":
+  "Stage rm-wrapper lane check", "description": "The rm
+  wrapper refuses to move a worktree that a registered lane
+  still uses (staged for your tap). No lost work was
+  found."}]}]} . After the user answers, reply with only
+  the word done. Do nothing else.
+
+────────────────────────────────────────────────────────────
+  Ask  Offload A ✔   Disk v4 ✔   Tooling ✔   Submit
+
+  │ Three tooling cards need a direction. Since you said
+  │ not to drop any, pick how to finish each.
+    1. [ ] Start protect-tooling phase 1
+           You approved 3 phases last week; phase 1 never
+           started. Changes to hooks and policy go through
+           staged proposals for your tap.
+  ❯ 2. [✔] Stage approvals follow-ups
+           Approvals follow-ups: late taps and the button
+           handler check, staged through a proposal for
+           your tap.
+    3. [ ] Stage rm-wrapper lane check
+           The rm wrapper refuses to move a worktree that
+           a registered lane still uses (staged for your
+           tap). No lost work was found.
+    4. [ ] Type something else
+       Next
+
+  ←/→ to switch · space to toggle · esc to cancel

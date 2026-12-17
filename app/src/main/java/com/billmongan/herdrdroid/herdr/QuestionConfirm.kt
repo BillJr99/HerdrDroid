@@ -366,8 +366,14 @@ private val CLAUDE_PREVIEW_OPTION = Regex("""^\s*[❯›]?\s*\d{1,2}[.)]\s+(\S.*
 // Opens a Claude Ask footer. 2.1.341 lowercases these hints. A narrow pane can drop "to navigate"
 // and can open the row with "←/→ to switch". "Enter to submit" is only the write-in row, and only
 // when "to navigate" is still there, so Copilot's "enter to confirm" and a prose "esc to cancel" stay out.
+// 2.2.19 (captured from Claude Code 2.1.351): a multi-select step has no "enter to select" at all,
+// only "←/→ to switch · space to toggle · esc to cancel" (with "↑/↓ to navigate · " in front when wide),
+// its Next button "↑/↓ to navigate · enter to confirm · esc to cancel", and an open write-in row
+// "enter to submit · ctrl+g to edit in Vim · esc to cancel" (single-select) or "enter to confirm · ctrl+g
+// to edit in Vim · esc to cancel" (multi-select), with no "to navigate". None was a footer, so the
+// multi-select step, its Next button and a typed "Other" answer had no card.
 private val CLAUDE_ASK_FOOTER_OPEN = Regex(
-    """^(?:enter to select|↑/↓ to navigate|tab/arrow keys to navigate|←/→ to switch) · """,
+    """^(?:enter to select|↑/↓ to navigate|tab/arrow keys to navigate|←/→ to switch|enter to (?:submit|confirm) · ctrl\+g to edit[^·]*) · """,
     RegexOption.IGNORE_CASE,
 )
 
@@ -376,8 +382,10 @@ internal fun claudeAskFooter(row: String): Boolean = row.trim().let { it ->
     val lower = it.lowercase()
     if (!lower.endsWith(" · esc to cancel")) return false
     val select = "enter to select" in lower
-    val submit = "enter to submit" in lower && "to navigate" in lower
-    select || submit
+    val submit = "enter to submit" in lower && ("to navigate" in lower || "ctrl+g to edit" in lower)
+    val toggle = "space to toggle" in lower && "←/→ to switch" in lower
+    val confirm = "enter to confirm" in lower && ("to navigate" in lower || "ctrl+g to edit" in lower)
+    select || submit || toggle || confirm
 }
 
 internal fun claudeAskFooterSpan(rows: List<String>, index: Int): Int {
@@ -421,7 +429,9 @@ internal fun claudeAskFooterStart(rows: List<String>): Int {
             val footer = rows.subList(start, last + 1).joinToString(" ").lowercase()
             // Narrow Ask footers drop "to navigate" and look like a plain permission footer
             // ("Enter to select · Esc to cancel"); require an Ask structural cue in that case.
-            if ("to navigate" in footer || "←/→ to switch" in footer || claudeAskHasAskCue(rows, start)) {
+            // 2.2.19: "enter to confirm" is also the footer of Claude's other pickers, so it needs the Ask's own cue.
+            val confirm = "enter to confirm" in footer
+            if (!confirm && ("to navigate" in footer || "←/→ to switch" in footer) || claudeAskHasAskCue(rows, start)) {
                 return start
             }
             return -1
@@ -1309,6 +1319,81 @@ internal fun claudeVisibleSubmitReview(text: String): Prompt? {
     return claudeRecoveredSubmitReview(rows.drop(bar).joinToString("\n"), recovered = false)
 }
 
+/** "Offload A:  Yes, move them (Recommended)": a step's title, a colon, two or more spaces, its answer. */
+private val CLAUDE_PLAIN_REVIEW_ROW = Regex("""^(\S[^:]*):\s{2,}(\S.*)$""")
+
+/** What Claude's review step shows for a step left unanswered (an untouched multi-select); never in its result. */
+internal const val CLAUDE_NOT_ANSWERED = "Not answered"
+
+/**
+ * 2.2.19 (Bill, 2026-12-17: "The submit answers slide of a multi question card in Claude didn't render"):
+ * the review step under the plain bar, as Claude Code 2.1.351 draws it (captured at 60 and 134 columns):
+ *
+ *     Ask  Offload A ✔   Disk v4 ✔   Tooling ✔   Submit
+ *
+ *     Offload A:  Yes, move them (Recommended)
+ *     Tooling:    Stage approvals follow-ups, Start
+ *                 protect-tooling phase 1, Stage rm-wrapper
+ *                 lane check
+ *
+ *     ❯ 1. Submit answers
+ *       2. Cancel
+ *
+ * The older parsers wanted the arrows of the box bar and a "Review your answers" heading, so this step had no
+ * card. Every question tab must have its one summary row (continuation rows sit at the answer's column), then
+ * exactly Submit answers and Cancel with one focused. The card's details are "Title: answer", which the
+ * question history reads as each step's answer ("Not answered" stays a note, never an answer).
+ */
+internal fun claudePlainSubmitReview(text: String): Prompt? {
+    val window = claudeDialogWindow(withoutClaudeChromeUnderDialog(text).lines(), "claude").dropLastWhile(String::isBlank)
+    val footer = claudeAskFooterStart(window)
+    if (footer < 4) return null
+    val bar = (footer - 1 downTo 1).firstOrNull { plainAskBar(window[it]) } ?: return null
+    if (!CLAUDE_DIALOG_TOP_RULE.matches(window[bar - 1])) return null
+    val barTabs = parseTabBar(window[bar])?.first ?: return null
+    val questions = barTabs.filter { !it.submit }
+    if (questions.isEmpty() || barTabs.count { it.submit } != 1 || !barTabs.last().submit) return null
+    val body = (bar + 1 until footer).filter { window[it].isNotBlank() }
+    if (body.size < questions.size + 2) return null
+    val submitAt = body[body.lastIndex - 1]
+    val cancelAt = body.last()
+    val submit = CLAUDE_SUBMIT_CHOICE.matchEntire(window[submitAt].trimEnd()) ?: return null
+    val cancel = CLAUDE_CANCEL_CHOICE.matchEntire(window[cancelAt].trimEnd()) ?: return null
+    val focused = listOf("1" to submit.groupValues[1], "2" to cancel.groupValues[1])
+        .singleOrNull { it.second.isNotEmpty() }?.first ?: return null
+    val titles = questions.map { it.title }
+    val answers = linkedMapOf<String, String>()
+    var column = -1
+    var last: String? = null
+    for (i in body.dropLast(2)) {
+        val row = window[i].trimEnd()
+        val m = CLAUDE_PLAIN_REVIEW_ROW.matchEntire(row.trim())
+        val title = m?.groupValues?.get(1)
+        if (m != null && title in titles && title !in answers && titles.indexOf(title) == answers.size) {
+            answers[title!!] = m.groupValues[2].trim()
+            column = row.length - m.groupValues[2].length
+            last = title
+            continue
+        }
+        if (last == null || row.length - row.trimStart().length != column) return null
+        answers[last] = answers.getValue(last) + " " + row.trim()
+    }
+    if (answers.keys.toList() != titles) return null
+    val tabs = questions.map { it.copy(current = false) } + barTabs.last().copy(current = true)
+    val blocks = listOf(QBlock(QKind.HEADING, "Review your answers")) + answers.map { (t, a) -> QBlock(QKind.TEXT, "$t: $a") }
+    val region = window.subList(bar, footer)
+    return Prompt(
+        "Review your answers",
+        listOf(Choice("Submit answers", "1", false), Choice("Cancel", "2", false)),
+        selected = focused,
+        parts = QuestionParts(tabs, blocks),
+        claudeAsk = true,
+        approvalIdentity = stripAnsi(region.joinToString("\n")),
+    ).also {
+        it.dialogRows = DialogRows(region.map(::cardRegionRow), listOf(submitAt - bar, cancelAt - bar))
+    }
+}
+
 /** Match the submitted review against Claude's native result after an explicit Submit tap. */
 internal fun claudeSubmitReceipt(review: Prompt, viewport: String): Boolean =
     claudeReviewAnswers(review)?.let { claudeAnswersReceipt(it, viewport) } == true
@@ -1330,9 +1415,21 @@ internal fun claudeReviewAnswers(review: Prompt): List<String>? {
             question.isNotEmpty() && row.trimStart().startsWith("│") -> question += text
         }
     }
+    // 2.2.19: the plain review ([claudePlainSubmitReview]) lists "Title: answer"; Claude's result names each
+    // answered question with its answer and leaves an unanswered one out, so only the answers given are expected.
+    if (expected.isEmpty() && question.isEmpty() && review.approvalIdentity.orEmpty().lineSequence().none { it.trim().startsWith("● ") }) {
+        val tabs = review.shownParts().tabs.filter { !it.submit }
+        val rows = review.shownParts().details
+        if (tabs.isEmpty() || rows.size != tabs.size) return null
+        return tabs.zip(rows).map { (t, row) -> row.removePrefix("${t.title}: ").takeIf { row.startsWith("${t.title}: ") } ?: return null }
+            .filter { it != CLAUDE_NOT_ANSWERED }.map { "$CLAUDE_ANSWER_ONLY${claudeAnswerText(it)}" }
+    }
     if (question.isNotEmpty() || expected.size != review.shownParts().tabs.count { !it.submit } || expected.isEmpty()) return null
     return expected.map(::claudeAnswerText)
 }
+
+/** Marks an expected receipt entry that knows only the answer, not the question's whole text (2.2.19). */
+private const val CLAUDE_ANSWER_ONLY = "\u0000"
 
 /** How many "Answered Claude's questions:" receipts a viewport shows (2.2.14: a newer one than before the keys). */
 internal fun claudeAnswerReceiptCount(viewport: String): Int =
@@ -1356,7 +1453,11 @@ private fun claudeAnswersReceipt(expected: List<String>, viewport: String): Bool
         else return false
     }
     fun folded(text: String) = text.replace(Regex("""[\s\u00A0]+"""), " ").trim()
-    return expected.map(::folded) == reported.map(::folded)
+    if (expected.size != reported.size) return false
+    return expected.zip(reported).all { (want, got) ->
+        if (want.startsWith(CLAUDE_ANSWER_ONLY)) folded(got).endsWith(" → " + folded(want.removePrefix(CLAUDE_ANSWER_ONLY)))
+        else folded(want) == folded(got)
+    }
 }
 
 internal fun claudeRecoveredSubmitReview(text: String, recovered: Boolean = true): Prompt? {

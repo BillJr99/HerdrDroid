@@ -2545,6 +2545,9 @@ fun parseTabBar(line: String): Pair<List<QTab>, String>? {
     // Where the mark sat, as an index into [t]: the mark goes just before the current tab's box.
     val markAt = line.indexOf(TAB_CURRENT_MARK).takeIf { it >= 0 && line.indexOf(TAB_CURRENT_MARK, it + 1) < 0 }
         ?.let { it - (unmarked.length - unmarked.trimStart().length) }
+    // 2.2.19: a plain bar whose every question is answered ("Ask  A ✔   B ✔   C ✔   Submit") also reads as box
+    // items, each tick a box, with "Submit" among the titles; that dropped the first tab and made Submit current.
+    if (t.startsWith("Ask  ")) plainTabsOf(unmarked, markAt)?.let { return it to "" }
     val items = TAB_ITEM.findAll(t).toList()
     if (items.size < 2) return plainTabsOf(unmarked, markAt)?.let { it to "" }
     val titles = items.map { it.groupValues[2].trim() }
@@ -5899,7 +5902,10 @@ private val COPILOT_PENDING_INPUT_ROW = Regex("""^\s+└ \[pending · ↑ recall
  * that has no options of its own lists the numbered rows Claude draws under its question ([withDrawnOptions]).
  */
 fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? =
-    suppressPromptForStuckDraft(text, agent, detectPromptCore(text, blocked, agent, version))
+    // 2.2.19: a Claude Ask bar wrapped over two rows reads as one ([unwrapClaudeAskBar]).
+    (if (agent.equals("claude", true)) unwrapClaudeAskBar(text) else text).let { screen ->
+        suppressPromptForStuckDraft(screen, agent, detectPromptCore(screen, blocked, agent, version))
+    }
 
 private fun detectPromptCore(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? {
     // 2.2.15: the herdr "Hermes Telegram" pane has no agent herdr knows; its own prompt blocks are its cards.
@@ -5951,6 +5957,8 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
         claudeExitDialog(plain)?.let { return it }
         claudeModelCard(plain)?.let { return it }
         rebuiltClaudeAsk(plain, styled = text)?.let { return it }
+        // 2.2.19: before the question parsers, which read the review's summary rows as a question.
+        claudePlainSubmitReview(plain)?.let { return it }
         claudeGutteredTabAsk(plain, styled = text)?.let { return it }
         claudeGutteredVisibleAsk(plain, styled = text)?.let { return it }
         claudeLiveCheckboxWriteIn(plain, styled = text)?.let { return it }
@@ -7829,7 +7837,8 @@ internal fun codexSteeringGuard(raw: String): String? {
 internal data class CardRegion(val below: Int, val count: Int)
 
 /** A read's rows as the checks count them: split at each newline, with no empty row after the last one. */
-internal fun cardRows(raw: String): List<String> = raw.split("\n").let { if (raw.endsWith("\n")) it.dropLast(1) else it }
+internal fun cardRows(raw: String): List<String> =
+    unwrapClaudeAskBarRows(raw.split("\n").let { if (raw.endsWith("\n")) it.dropLast(1) else it })
 
 /**
  * One dialog row as the region digest takes it: only its ends trimmed, every space inside kept (Grok's

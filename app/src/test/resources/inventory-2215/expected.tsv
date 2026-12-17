@@ -444,7 +444,7 @@ captures/hd2217/claude-ask/claude-2.1.339-ask1-q1-72	CARD	How should Tasks task 
 captures/hd2217/claude-ask/claude-2.1.339-ask2-q1-134	CARD	Which tooling should the protect gate cover first?	Policy only (Recommended) | Policy and bin tools | Type something else	
 captures/hd2217/claude-ask/claude-2.1.339-ask2-q1-52	CARD	Which tooling should the protect gate cover first?	Policy only (Recommended) | Policy and bin tools | Type something else	
 captures/hd2217/claude-ask/claude-2.1.339-ask2-q2-134	CARD	How should edits to the shared rules files be handled?	Lead tap required (Recommended) | Free for subscription panes | Type something else	
-captures/hd2217/claude-ask/claude-2.1.339-ask2-submit-134	REVIEW	Protect:      Policy only (Recommended) Rules files:  Lead tap required (Recommended)		
+captures/hd2217/claude-ask/claude-2.1.339-ask2-submit-134	CARD	Review your answers	Submit answers | Cancel	
 captures/hd2217/claude-ask/claude-2.1.341-ask1-q1-133	CARD	How should Tasks task data be classed for pane routing?	Private: subscription only (Recommended) | Public if task is public | Leave as is | Type something else	
 captures/hd2217/claude-ask/claude-2.1.341-bg-ask1-q1-133	CARD	How should Tasks task data be classed for pane routing?	Private: subscription only (Recommended) | Public if task is public | Leave as is | Type something else	
 captures/hd2217/claude-ask/claude-2.1.341-bg-ask1-q1-52	CARD	How should Tasks task data be classed for pane routing?	Private: subscription only (Recommended) | Public if task is public | Leave as is | Type something else	
@@ -493,6 +493,39 @@ captures/hd2218/claude-ask/multiselect-nav-tab2-checked4-60	CARD	Which items sho
 captures/hd2218/claude-ask/multiselect-nav-tab2-next-134	CARD	Which items should be enabled for Tab two?	[x] Option A | [x] Option B | [x] Option C | [x] Option D | Type something else	
 captures/hd2218/claude-ask/multiselect-nav-tab2-next-60	CARD	Which items should be enabled for Tab two?	[x] Option A | [x] Option B | [x] Option C | [x] Option D | Type something else	
 captures/hd2218/claude-ask/multiselect-nav-tab2-typed-134	CARD	Which items should be enabled for Tab two?	[x] Option A | [x] Option B | [x] Option C | [x] Option D | Type something else	
+captures/hd2219/claude-ask/q3-after-60	NONE			Claude's receipt after Submit (2.2.19 capture): the dialog is answered, not a live question
+captures/hd2219/claude-ask/q3-submit-134	CARD	Review your answers	Submit answers | Cancel	
+captures/hd2219/claude-ask/q3-submit-60	CARD	Review your answers	Submit answers | Cancel	
+captures/hd2219/claude-ask/q3-submit-60x21	CARD	Review your answers	Submit answers | Cancel	
+captures/hd2219/claude-ask/q3-t1-60	CARD	Host offload, Part A: move idle Docker services from host B to host A to free lo	Yes, move them (Recommended) | No, keep them on host B | Type something else	
+captures/hd2219/claude-ask/q3-t1-down-60	CARD	Host offload, Part A: move idle Docker services from host B to host A to free lo	Yes, move them (Recommended) | No, keep them on host B | Type something else	
+captures/hd2219/claude-ask/q3-t2-60	CARD	The scratch auto-reclaim job found a home-folder mismatch in its offline test fi	Yes, offline fix and retest (Recommended) | No | Type something else	
+captures/hd2219/claude-ask/q3-t3-60	CARD	Three tooling cards need a direction. Since you said not to drop any, pick how t	[ ] Start protect-tooling phase 1 | [ ] Stage approvals follow-ups | [ ] Stage rm-wrapper lane check | [ ] Type something else	
+captures/hd2219/claude-ask/q3-t3-all-134	CARD	Three tooling cards need a direction. Since you said not to drop any, pick how t	[✔] Start protect-tooling phase 1 | [✔] Stage approvals follow-ups | [✔] Stage rm-wrapper lane check | [ ] Type something else	
+captures/hd2219/claude-ask/q3-t3-all-60	CARD	Three tooling cards need a direction. Since you said not to drop any, pick how t	[✔] Start protect-tooling phase 1 | [✔] Stage approvals follow-ups | [✔] Stage rm-wrapper lane check | [ ] Type something else	
+captures/hd2219/claude-ask/q3-t3-all-60x21	CARD	Three tooling cards need a direction. Since you said not to drop any, pick how t	[✔] Start protect-tooling phase 1 | [✔] Stage approvals follow-ups | [✔] Stage rm-wrapper lane check | [ ] Type something else	
+captures/hd2219/claude-ask/q3-t3-digit1-60	CARD	Three tooling cards need a direction. Since you said not to drop any, pick how t	[✔] Start protect-tooling phase 1 | [✔] Stage approvals follow-ups | [ ] Stage rm-wrapper lane check | [ ] Type something else	
+captures/hd2219/claude-ask/q3-t3-down-60	CARD	Three tooling cards need a direction. Since you said not to drop any, pick how t	[ ] Start protect-tooling phase 1 | [ ] Stage approvals follow-ups | [ ] Stage rm-wrapper lane check | [ ] Type something else	
+captures/hd2219/claude-ask/q3-t3-space2-60	CARD	Three tooling cards need a direction. Since you said not to drop any, pick how t	[ ] Start protect-tooling phase 1 | [✔] Stage approvals follow-ups | [ ] Stage rm-wrapper lane check | [ ] Type something else	
+captures/hd2219/claude-ask/q3b-after-60	NONE			Claude's receipt after Submit (2.2.19 capture): the dialog is answered, not a live question
+captures/hd2219/claude-ask/q3b-submit-60	CARD	Review your answers	Submit answers | Cancel	
+captures/hd2219/claude-ask/q3b-submit-cancel-60	CARD	Review your answers	Submit answers | Cancel	
+captures/hd2219/claude-ask/q3b-t1-134	CARD	Host offload, Part A: move idle Docker services from host B to host A to free lo	Yes, move them (Recommended) | No, keep them on host B | Type something else	
+captures/hd2219/claude-ask/q3b-t3-134	CARD	Three tooling cards need a direction. Since you said not to drop any, pick how t	[ ] Start protect-tooling phase 1 | [ ] Stage approvals follow-ups | [ ] Stage rm-wrapper lane check | [ ] Type something else	
+captures/hd2219/claude-ask/q3b-t3-next-60	CARD	Three tooling cards need a direction. Since you said not to drop any, pick how t	[ ] Start protect-tooling phase 1 | [ ] Stage approvals follow-ups | [ ] Stage rm-wrapper lane check | [ ] Type something else	
+captures/hd2219/claude-ask/q3b-t3-typed-60	CARD	Three tooling cards need a direction. Since you said not to drop any, pick how t	[ ] Start protect-tooling phase 1 | [ ] Stage approvals follow-ups | [ ] Stage rm-wrapper lane check | [✔] Only phase one	
+captures/hd2219/claude-ask/q3b-t3-typed-next-60	CARD	Three tooling cards need a direction. Since you said not to drop any, pick how t	[ ] Start protect-tooling phase 1 | [ ] Stage approvals follow-ups | [ ] Stage rm-wrapper lane check | [✔] Only phase one	
+captures/hd2219/claude-ask/q3b-t3-typefocus-60	CARD	Three tooling cards need a direction. Since you said not to drop any, pick how t	[ ] Start protect-tooling phase 1 | [ ] Stage approvals follow-ups | [ ] Stage rm-wrapper lane check | [ ] Type something else	
+captures/hd2219/claude-ask/q3b-t3-unanswered-60	CARD	Three tooling cards need a direction. Since you said not to drop any, pick how t	[ ] Start protect-tooling phase 1 | [ ] Stage approvals follow-ups | [ ] Stage rm-wrapper lane check | [ ] Type something else	
+captures/hd2219/claude-ask/q4-after-60	NONE			Claude's receipt after Submit (2.2.19 capture): the dialog is answered, not a live question
+captures/hd2219/claude-ask/q4-submit-134	CARD	Review your answers	Submit answers | Cancel	
+captures/hd2219/claude-ask/q4-submit-60	CARD	Review your answers	Submit answers | Cancel	
+captures/hd2219/claude-ask/q4-t1-60	CARD	Merge hold (you set it last week, "Keep the hold"): slim-5, slim-7 and slim-20 a	Lift for these three (Recommended) | Lift the hold entirely | Keep the hold | Type something else	
+captures/hd2219/claude-ask/q4-t2-60	CARD	Release 0.9.13 stages 2 to 6 (about 21 slices) all wait on slice s6. That slice	Drop it for other slices (Recommended) | Keep the dependency | Type something else	
+captures/hd2219/claude-ask/q4-t2-other-60	CARD	Release 0.9.13 stages 2 to 6 (about 21 slices) all wait on slice s6. That slice	Drop it for other slices (Recommended) | Keep the dependency | Type something else	
+captures/hd2219/claude-ask/q4-t2-other-typed-60	CARD	Release 0.9.13 stages 2 to 6 (about 21 slices) all wait on slice s6. That slice	Drop it for other slices (Recommended) | Keep the dependency | Type something.	
+captures/hd2219/claude-ask/q4-t3-60	CARD	The device has only 320 bytes of flash free on master. Before more features, how	Finish slim cuts first (Recommended) | Propose a rebudget | Allow features to proceed | Type something else	
+captures/hd2219/claude-ask/q4-t4-60	CARD	Four cards have had no progress and need keep or drop. Which should I drop?	[ ] blog-cloud-1212 | [ ] p25-rx | [ ] slim-33 | [ ] course-page | [ ] Type something else	
 captures/hd2218-hermes-unparsed/hermes/answered	NONE			no option card on this screen (the clarify and approval are answered; only their summary lines remain); new 2.2.18 capture
 captures/hd2218-hermes-unparsed/hermes/approval-over-clarify	CARD	⚠️ Dangerous Command Terminal command preview: anna-agent-ta	Allow once | Allow for this session | Add to permanent allowlist | Deny | Show full command	
 captures/hd2218-hermes-unparsed/hermes/clarify-alone	CARD	HostPC can check HostPC2 over SSH, but neither HostPC nor Or	I’ll provision a send-only Telegram command on HostPC (Recommended) | I’ll identify an existing independent sender | Defer reverse alerts and keep the current HostPC monitor | Other	

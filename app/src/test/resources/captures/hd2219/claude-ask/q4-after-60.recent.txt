@@ -1,0 +1,47 @@
+  "description": "Everything waits until you bench s6."}]},
+  {"question": "The device has only 320 bytes of flash
+  free on master. Before more features, how should space be
+  made?", "header": "Flash", "multiSelect": false,
+  "options": [{"label": "Finish slim cuts first
+  (Recommended)", "description": "Land the ready slim
+  removals (5, 7, 20, then the rest in order) before any
+  new feature; new features wait for room."}, {"label":
+  "Propose a rebudget", "description": "I draft a ranked
+  list of what to remove and how much each saves, for you
+  to pick."}, {"label": "Allow features to proceed",
+  "description": "Keep building; each feature must make its
+  own room."}]}, {"question": "Four cards have had no
+  progress and need keep or drop. Which should I drop?",
+  "header": "Stale cards", "multiSelect": true, "options":
+  [{"label": "blog-cloud-1212", "description": "Blog post
+  about cloud compute, never started."}, {"label":
+  "p25-rx", "description": "P25 Phase 2 receive, never
+  started."}, {"label": "slim-33", "description": "A slim
+  slice stuck in retries."}, {"label": "course-page",
+  "description": "A course page; needs your OK on an
+  edit."}]}]} . After the user answers, reply with only the
+  word done. Do nothing else.
+
+● Answered Claude's questions:
+  ⎿  · Merge hold (you set it last week, "Keep the hold"):
+     slim-5, slim-7 and slim-20 are ready, with every review
+     SHIP and quick checks passing, but the merge train
+     skips them because of the hold. Lift it? → Lift the
+     hold entirely
+     · Release 0.9.13 stages 2 to 6 (about 21 slices) all
+     wait on slice s6. That slice needs a bench test. Drop
+     that dependency so the slices that do not need it can
+     start now? → Only s3 and s4
+     · The device has only 320 bytes of flash free on
+     master. Before more features, how should space be made?
+     → Finish slim cuts first (Recommended)
+  ⎿  18 skills available
+
+● done
+
+✻ Sautéed for 6s · done 8:22 AM
+
+────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)

@@ -505,16 +505,19 @@ private fun QuestionContent(q: QuestionItem, size: Float) {
                             modifier = Modifier.onLongPress("Copy this box") { copy(cmd, "Copied box") })
                     }
                 }
+                // 2.2.19: every option a multi-select answer ticked is highlighted, not only an answer equal to one label.
+                val picks = remember(p) { QuestionLog.picks(p) }
                 if (p.options.isNotEmpty()) Column(Modifier.padding(start = 8.dp)) {
                     p.options.forEach { o ->
-                        val picked = p.answer != null && o == p.answer
+                        val picked = o in picks
                         Text("- ${QuestionText.label(o)}" + if (picked) "   (your answer)" else "", color = if (picked) Palette.Blue else Palette.Muted,
                             fontSize = (size * 0.98f).sp, fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal)
                     }
                 }
-                p.answer?.takeIf { it !in p.options }?.let {
+                p.answer?.takeIf { picks.isEmpty() }?.let {
                     Text("Your answer: $it", color = Palette.Blue, fontSize = (size * 1.0f).sp, fontWeight = FontWeight.SemiBold)
                 }
+                QuestionLog.noAnswerNote(q, p)?.let { Text(it, color = Palette.Muted, fontSize = 12.5.sp) }
             }
             q.action?.let { Text("Then: $it", color = Palette.Blue, fontSize = (size * 0.98f).sp) }
             q.recorded?.let { Text("Recorded answer: $it", color = Palette.Muted, fontSize = (size * 0.95f).sp) }
