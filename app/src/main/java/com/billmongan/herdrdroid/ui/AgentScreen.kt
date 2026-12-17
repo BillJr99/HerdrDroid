@@ -2231,7 +2231,7 @@ internal fun composerBangSendLabel(
     message: String,
 ): String? = if (!fullTerminal && !typingAnswer && questionCard == null &&
     com.billmongan.herdrdroid.herdr.isTypedBangCommand(agent, message)
-) "Run as command" else null
+) "Execute" else null
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

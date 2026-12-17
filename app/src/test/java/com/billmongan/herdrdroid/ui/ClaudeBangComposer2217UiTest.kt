@@ -43,7 +43,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.17: a typed "! command" draft in AgentScreen's Chat composer shows "Run as command", routes
+ * 2.2.17: a typed "! command" draft in AgentScreen's Chat composer shows "Execute", routes
  * through submitBangCommand (never ordinary sendComposerText), clears the draft on send, and
  * refuses with zero writes when a helper's view is open.
  */
@@ -116,7 +116,7 @@ class ClaudeBangComposer2217UiTest {
             agent = "claude",
             message = "! ls",
         )
-        assertEquals("Run as command", label)
+        assertEquals("Execute", label)
         assertNull(composerBangSendLabel(false, false, null, "claude", "hello"))
         assertNull(composerBangSendLabel(true, false, null, "claude", "! ls"))
         assertNull(composerBangSendLabel(false, true, null, "claude", "! ls"))
@@ -135,7 +135,7 @@ class ClaudeBangComposer2217UiTest {
                 sendLabel = label,
             )
         }
-        rule.onNodeWithText("Run as command").assertIsDisplayed().performClick()
+        rule.onNodeWithText("Execute").assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(1, sent) }
     }
 
@@ -146,7 +146,7 @@ class ClaudeBangComposer2217UiTest {
         rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
         rule.onNode(hasSetTextAction()).performTextInput("! ls")
         rule.runOnIdle { state(v, "link", Link.CONNECTED) }
-        rule.onNodeWithText("Run as command").assertIsDisplayed().performClick()
+        rule.onNodeWithText("Execute").assertIsDisplayed().performClick()
 
         val deadline = System.currentTimeMillis() + 10_000
         while (System.currentTimeMillis() < deadline && (seam.writes.none { it.contains("'pane' 'run' 'p1' '! ls'") } || rule.runOnIdle { v.composerDraft("p1").isNotEmpty() })) {
@@ -168,7 +168,7 @@ class ClaudeBangComposer2217UiTest {
         rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
         rule.onNode(hasSetTextAction()).performTextInput("! ls")
         rule.runOnIdle { state(v, "link", Link.CONNECTED) }
-        rule.onNodeWithText("Run as command").assertIsDisplayed().performClick()
+        rule.onNodeWithText("Execute").assertIsDisplayed().performClick()
 
         val deadline = System.currentTimeMillis() + 10_000
         while (System.currentTimeMillis() < deadline && rule.runOnIdle { v.notice == null }) {
