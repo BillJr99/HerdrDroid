@@ -13,6 +13,9 @@ import org.junit.Test
  * and a gutter-only row closes the dialog at the bottom of the screen.
  */
 class OpenCodePermission2219Test {
+    /** Wide (no sidebar), an edit with its diff, a command wrapped over three rows, and a 130-column pane with the sidebar. */
+    private val ALL = listOf("251-permission-wide", "251-permission-edit", "251-permission-wrapped", "251-permission-sidebar")
+
     private fun screen(n: String) =
         checkNotNull(javaClass.getResource("/captures/hd2219/opencode/$n.ansi")) { n }.readText()
 
@@ -52,7 +55,7 @@ class OpenCodePermission2219Test {
 
     // herdr 0.9.5 ends each styled row with CR LF, as the app's own styled viewport read gets it.
     @Test fun openCode251PermissionReadsWithCarriageReturns() {
-        for (n in listOf("251-permission-wide", "251-permission-edit", "251-permission-wrapped")) {
+        for (n in ALL) {
             val p = card(n, screen(n).replace("\n", "\r\n"))
             assertAnswerable(n, p)
             assertEquals(n, "1", p.selected)
@@ -61,7 +64,7 @@ class OpenCodePermission2219Test {
 
     // The plain read (no styles) still makes the card; only the highlight is unknown.
     @Test fun openCode251PermissionReadsFromThePlainScreen() {
-        for (n in listOf("251-permission-wide", "251-permission-edit", "251-permission-wrapped"))
+        for (n in ALL)
             assertAnswerable(n, card(n, stripAnsi(screen(n))))
     }
 
@@ -82,7 +85,18 @@ class OpenCodePermission2219Test {
     }
 
     @Test fun openCode251PermissionPromotesThePaneWhileHerdrSaysWorking() {
-        for (n in listOf("251-permission-wide", "251-permission-edit", "251-permission-wrapped"))
+        for (n in ALL)
             assertNotNull(n, openCodeNeedsYouReason(screen(n)))
+    }
+
+    // A 130-column pane: OpenCode draws its sidebar, and the sidebar's path row sits in the dialog's
+    // gutter under the buttons, right of the hints.
+    @Test fun openCode251SidebarPermissionMakesAnAnswerableCard() {
+        val p = card("251-permission-sidebar")
+        assertAnswerable("sidebar", p)
+        assertEquals("1", p.selected)
+        val shown = p.question + p.parts
+        assertTrue(shown, shown.contains("lode-m11-codec2/ 2>/dev/null"))
+        assertFalse(shown, shown.contains("claude-hd2219-ocpxxx:main"))
     }
 }
