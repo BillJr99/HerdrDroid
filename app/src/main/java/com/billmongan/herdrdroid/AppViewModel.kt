@@ -12030,11 +12030,17 @@ class AppViewModel internal constructor(
         return claudeSendNowOfferOn(p, screen)
     }
 
-    /** 2.2.19: [fresh] means [screen] was read just now, so it alone decides a question (a stale blocked status does not). */
-    private fun claudeSendNowOfferOn(p: Pane, screen: String, fresh: Boolean = false) = com.billmongan.herdrdroid.herdr.claudeSendNowOffer(
-        screen, holdReason(p.id, screen),
-        (!fresh && hasPendingQuestion(p)) || checkedSendBlocked(p, screen, null) || usageDialogShown(p.agent, screen),
-    )
+    /**
+     * 2.2.19: [fresh] means [screen] was read just now, so the screen alone decides a question: a blocked status that
+     * the screen does not back (no question, dialog or panel on it) is stale and does not hold Send immediately.
+     */
+    private fun claudeSendNowOfferOn(p: Pane, screen: String, fresh: Boolean = false): ClaudeOffer {
+        val judged = if (fresh && p.status == Status.NEEDS_YOU) p.copy(status = Status.WORKING) else p
+        return com.billmongan.herdrdroid.herdr.claudeSendNowOffer(
+            screen, holdReason(p.id, screen),
+            (!fresh && hasPendingQuestion(p)) || checkedSendBlocked(judged, screen, null) || usageDialogShown(p.agent, screen),
+        )
+    }
 
     fun ctrlEnterForeground(paneId: String) = ctrlEnterForeground(paneId) { true }
 
@@ -12086,7 +12092,7 @@ class AppViewModel internal constructor(
         val client = herdr
         val connection = client?.connectionIdentity
         if (link != Link.CONNECTED || client == null || connection == null)
-            return flash("Not sent: not connected. The message stays in Claude's queue.")
+            return flash("Not connected: not sent. The message stays in Claude's queue.")
         val server = current?.id
         viewModelScope.launch {
             val s = quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }?.takeIf { it.isNotBlank() }
