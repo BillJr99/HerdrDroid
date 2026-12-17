@@ -2377,7 +2377,7 @@ class SuccessiveCardAnswerTest {
         // OpenCode 2.3.2's (hd2215) first, as the control.
         val names = listOf("hd2215/opencode/34-approval-sudo") + listOf("251-permission-wide", "251-permission-edit",
             "251-permission-wrapped", "251-permission-sidebar", "251-permission-sidebar-long", "251-permission-bgshell",
-            "251-permission-chain", "251-permission-subagent").map { "hd2219/opencode/$it" }
+            "251-permission-chain", "251-permission-subagent", "251-permission-mount").map { "hd2219/opencode/$it" }
         val failures = mutableListOf<String>()
         for (n in names) for (crlf in listOf(false, true)) for (st in listOf(Status.NEEDS_YOU, Status.WORKING, Status.DONE)) {
             val capture = res("/captures/$n.ansi").let { if (crlf) it.replace("\n", "\r\n") else it }

@@ -16,7 +16,8 @@ import org.junit.Test
 class OpenCodePermission2219Test {
     /** Wide (no sidebar), an edit with its diff, a command wrapped over three rows, and a 130-column pane with the sidebar. */
     private val ALL = listOf("251-permission-wide", "251-permission-edit", "251-permission-wrapped", "251-permission-sidebar",
-        "251-permission-sidebar-long", "251-permission-bgshell", "251-permission-chain", "251-permission-subagent")
+        "251-permission-sidebar-long", "251-permission-bgshell", "251-permission-chain", "251-permission-subagent",
+        "251-permission-mount")
 
     private fun screen(n: String) =
         checkNotNull(javaClass.getResource("/captures/hd2219/opencode/$n.ansi")) { n }.readText()
@@ -158,5 +159,15 @@ class OpenCodePermission2219Test {
         assertAnswerable("subagent", p)
         assertTrue(p.question + p.parts, (p.question + p.parts).contains("date +%s%N"))
         assertNotNull(detectPrompt(screen("251-permission-subagent"), blocked = false, agent = "opencode"))
+    }
+
+    // A live ask from a lane's pane: "git rm" chained before a container run with a bind mount, five command rows.
+    @Test fun openCode251PermissionForAMountedContainerRun() {
+        val p = card("251-permission-mount")
+        assertAnswerable("mount", p)
+        val shown = (p.question + p.parts).replace(Regex("""\s+"""), " ")
+        for (part in listOf("git rm -q", "docker run --rm", "cargo test -p ferrite-sim --test keymap"))
+            assertTrue("$part in $shown", shown.contains(part))
+        assertEquals(listOf("esc"), menuKeys(p, p.choices[2]))
     }
 }
