@@ -1639,4 +1639,37 @@ class BackgroundVm228Test {
         drain()
         keptByTheLock("held one")
     }
+
+    /** M4: Claude goes idle with its log still behind: the row turns to Resend, but the copy just sent may be on its way. */
+    @Test fun aResendMarkedUndeliveredIsNotSentAgainWithinTheMinute() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        log("something else")
+        val p = pending("pick this up")
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertEquals(1, prompts.count { "pick this up" in it })
+        // Eleven seconds later, as the row sees it.
+        state("pendingSends", vm.pendingSends.map { it.copy(at = it.at - 11_000) })
+        val read = vm.viewModelScope.launch { vm.readTranscript("p1") }
+        drain()
+        assertTrue(read.isCompleted)
+        val row = rows("pick this up").single()
+        assertTrue("marked undelivered: $row", row.canResend)
+
+        vm.askPendingResend(row.id)
+        vm.confirmResend()
+        drain()
+        assertEquals(1, prompts.count { "pick this up" in it })
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("already being sent again"))
+        vm.forceSendPending(row.id)
+        drain()
+        assertEquals(1, prompts.count { "pick this up" in it })
+        assertEquals(listOf(row.id), rows("pick this up").map { it.id })
+
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61))
+        vm.askPendingResend(row.id)
+        vm.confirmResend()
+        drain()
+        assertEquals(2, prompts.count { "pick this up" in it })
+    }
 }
