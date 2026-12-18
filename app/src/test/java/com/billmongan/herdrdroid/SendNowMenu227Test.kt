@@ -11,7 +11,9 @@ import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.viewModelScope
@@ -296,6 +298,20 @@ class SendNowMenu227Test {
                 assertTrue(write, com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK in write)
                 assertFalse(write, "waiting message" in write)
                 assertTrue(vm.pendingSends.any { it.id == 2L && it.awaitingLink })
+            }
+        }
+
+    /** Rows move when one leaves: a press held on a row is that row's or nobody's, never the one now under the finger. */
+    @Test fun aPressHeldWhileItsRowLeavesActsOnNoOtherRow() =
+        withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "first row"); vm.enqueue("p1", "second row") }) { vm, commands, _ ->
+            val first = rule.onAllNodesWithText("Remove").onFirst().fetchSemanticsNode().boundsInRoot.center
+            rule.onRoot().performTouchInput { down(first) }
+            rule.runOnUiThread { vm.cancelQueued(vm.queued.first()) }
+            rule.waitForIdle()
+            rule.onRoot().performTouchInput { up() }
+            rule.runOnIdle {
+                assertEquals(listOf("second row"), vm.queued.map { it.text })
+                assertTrue(commands.writes.toString(), commands.writes.isEmpty())
             }
         }
 

@@ -188,6 +188,9 @@ fun ChatComposer(
     var showCommands by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var sendOptions by remember { mutableStateOf(false) }
+    // 2.2.20: the open menu keeps the items it opened with, so Stop never takes another item's place.
+    var menuSteer by remember { mutableStateOf(false) }
+    var menuStop by remember { mutableStateOf(false) }
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK) {
             val said = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
@@ -226,6 +229,8 @@ fun ChatComposer(
         Spacer(Modifier.width(if (compact) 4.dp else 8.dp))
         // While the agent works, a message steers it: the send button says so itself.
         if (showSplit) {
+            // The menu closes with its button, and does not open again by itself at the next turn.
+            androidx.compose.runtime.DisposableEffect(Unit) { onDispose { sendOptions = false } }
             Box {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -244,7 +249,7 @@ fun ChatComposer(
                         Box(
                             // Stop must stay reachable even when Send itself cannot go right now.
                             Modifier.size(48.dp).clickable(enabled = canSend || onStop != null, role = androidx.compose.ui.semantics.Role.Button,
-                                onClick = { sendOptions = true }),
+                                onClick = { menuSteer = onSteer != null; menuStop = onStop != null; sendOptions = true }),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Send options", modifier = Modifier.size(20.dp))
@@ -257,15 +262,15 @@ fun ChatComposer(
                     onDismissRequest = { sendOptions = false },
                     properties = androidx.compose.ui.window.PopupProperties(focusable = false),
                 ) {
-                    if (onSteer != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Steer (send immediately)") },
-                        enabled = canSend,
-                        onClick = { sendOptions = false; onSteer() })
+                    if (menuSteer) androidx.compose.material3.DropdownMenuItem(text = { Text("Steer (send immediately)") },
+                        enabled = canSend && onSteer != null,
+                        onClick = { sendOptions = false; onSteer?.invoke() })
                     // The split surface is only here while the draft is non-blank, so the square
                     // Stop (blank draft) is hidden: offer the same guarded Stop here, never both.
                     // It stays enabled even when Send cannot go right now: stopping is always allowed.
-                    if (onStop != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Stop") },
-                        enabled = true,
-                        onClick = { sendOptions = false; onStop() })
+                    if (menuStop) androidx.compose.material3.DropdownMenuItem(text = { Text("Stop") },
+                        enabled = onStop != null,
+                        onClick = { sendOptions = false; onStop?.invoke() })
                 }
             }
         } else if (!stopMode && sendLabel != null) {

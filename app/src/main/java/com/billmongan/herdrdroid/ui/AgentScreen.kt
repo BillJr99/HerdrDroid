@@ -1466,8 +1466,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     }
                     // 2.2.20: a menu action (a model change, a new session) that waits for its pane.
                     linkWait?.let {
-                        PendingMessageRow(title = queuedTitle(vm.linkDown), text = it, onRemove = { vm.cancelLinkWait(paneId) }, note = vm.menuWaitWhy(paneId),
-                            sendLabel = null, onSend = null, forceSendMenu = true)
+                        androidx.compose.runtime.key(it) {
+                            PendingMessageRow(title = queuedTitle(vm.linkDown), text = it, note = vm.menuWaitWhy(paneId),
+                                onRemove = { if (vm.linkWaitFor(paneId) == it) vm.cancelLinkWait(paneId) },
+                                sendLabel = null, onSend = null, forceSendMenu = true)
+                        }
                     }
                 }
             }
@@ -2009,6 +2012,9 @@ internal fun PendingMessageRow(
     onEdit: (() -> Unit)? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
+    // 2.2.20: the open menu keeps the items it opened with, so none moves under a finger; one that no longer applies is grey.
+    var menuSend by remember { mutableStateOf<String?>(null) }
+    var menuEdit by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val context = androidx.compose.ui.platform.LocalContext.current
     Column(
@@ -2018,7 +2024,7 @@ internal fun PendingMessageRow(
         val content = if (forceSendMenu) Modifier.combinedClickable(
             onClick = {},
             onLongClickLabel = "Message options",
-            onLongClick = { menu = true },
+            onLongClick = { menuSend = menuSendLabel.takeIf { onMenuSend != null }; menuEdit = onEdit != null; menu = true },
         ) else Modifier
         Box(Modifier.fillMaxWidth()) {
             Column(content.fillMaxWidth().heightIn(min = 48.dp).padding(top = 6.dp)) {
@@ -2028,12 +2034,14 @@ internal fun PendingMessageRow(
             }
             if (forceSendMenu) {
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    if (onMenuSend != null) DropdownMenuItem(
-                        text = { Text(menuSendLabel) },
-                        enabled = sendEnabled,
-                        onClick = { menu = false; onMenuSend() },
-                    )
-                    if (onEdit != null) DropdownMenuItem(text = { Text("Edit") }, onClick = { menu = false; onEdit() })
+                    menuSend?.let { label ->
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            enabled = sendEnabled && onMenuSend != null && label == menuSendLabel,
+                            onClick = { menu = false; onMenuSend?.invoke() },
+                        )
+                    }
+                    if (menuEdit) DropdownMenuItem(text = { Text("Edit") }, enabled = onEdit != null, onClick = { menu = false; onEdit?.invoke() })
                     DropdownMenuItem(text = { Text("Copy") }, onClick = { menu = false; clipboard.setText(androidx.compose.ui.text.AnnotatedString(text)) })
                     // 2.2.8: Share through the Android share sheet.
                     DropdownMenuItem(text = { Text("Share") }, onClick = {
