@@ -90,6 +90,27 @@ class AnswerReverify2219Test {
         assertTrue("no keys: $sent", sent.isEmpty())
     }
 
+    // Claude has not redrawn at the first read after the keys that open its answer field (a slow computer or link).
+    @Test fun aTypedAnswerWaitsForClaudeToOpenItsFieldSlowly() = fixture {
+        frame = cap("q3")
+        onSendKeys = {
+            when (sent.lastOrNull()) {
+                "down down" -> {
+                    var reads = 0
+                    onVisibleRead = { if (++reads == 2) frame = cap("q3-field") }
+                }
+                "enter" -> frame = cap("q4")
+            }
+        }
+        onSendText = { frame = cap("q3-typed") }
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
+        vm.answerTyped(checkNotNull(vm.cardTarget("p1")), card, card.choices.last(), "Lowercase kebab-case names") {}
+        settle()
+        assertEquals("keys $sent / notice ${vm.notice}", listOf("Lowercase kebab-case names"), sentText)
+        assertEquals(listOf("down down", "enter"), sent)
+    }
+
     // A Claude Code permission prompt: Yes goes when a fresh read, taken after a redraw, still shows it.
 
     private fun permission(test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
@@ -129,6 +150,41 @@ class AnswerReverify2219Test {
         answer(card)
         assertTrue("sent: $sent / notice ${vm.notice}", sent.isNotEmpty())
         assertFalse(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent"))
+    }
+
+    /** The same prompt and options, for another command. */
+    private fun otherCommand() = cap("perm-after2").replace("ls -1", "ls -2").also { assertFalse(it == cap("perm-after2")) }
+
+    @Test fun yesNeverGoesToAnotherCommandThatShowsAfterABlankRead() = permission {
+        readSelectedPane()
+        val card = displayed()
+        afterGuardedVisibleRead = {
+            ansiOverride = ""
+            afterGuardedVisibleRead = { ansiOverride = null; frame = otherCommand() }
+        }
+        answer(card)
+        assertTrue(sent.toString(), sent.isEmpty())
+    }
+
+    @Test fun yesNeverGoesToAnotherCommandThatShowsAtTheComputerCheck() = permission {
+        readSelectedPane()
+        val card = displayed()
+        beforeCheck = { frame = otherCommand() }
+        answer(card)
+        assertTrue(sent.toString(), sent.isEmpty())
+        assertEquals(1, cardChecksRefused)
+    }
+
+    @Test fun lockingTheAppDuringTheWaitSendsNothing() = permission {
+        readSelectedPane()
+        val card = displayed()
+        afterGuardedVisibleRead = {
+            ansiOverride = ""
+            locked(true)
+            afterGuardedVisibleRead = { ansiOverride = null }
+        }
+        answer(card)
+        assertTrue(sent.toString(), sent.isEmpty())
     }
 
     @Test fun aBlankScreenThatStaysBlankIsStillRefused() = permission {
@@ -193,6 +249,7 @@ class AnswerReverify2219Test {
         override var connection: Any? = Any()
         var frame: String = "Idle"
         var onSendKeys: (() -> Unit)? = null
+        var onVisibleRead: (() -> Unit)? = null
         val sent = mutableListOf<String>()
         val sentText = mutableListOf<String>()
         var onSendText: ((String) -> Unit)? = null
@@ -245,7 +302,10 @@ class AnswerReverify2219Test {
             }
             return when {
                 command.endsWith("'pane' 'get' 'p1'") -> ok("""{"result":{"pane":$pane}}""")
-                command.contains("'pane' 'read' 'p1'") -> ok(frame)
+                command.contains("'pane' 'read' 'p1'") -> {
+                    if ("'visible'" in command) onVisibleRead?.invoke()
+                    ok(frame)
+                }
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
                     sent += command.substringAfter("'p1' ").replace("'", "")
                     onSendKeys?.invoke()
