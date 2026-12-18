@@ -97,7 +97,9 @@ class ClaudeBangComposer2217UiTest {
 
     private fun openAgent(seam: Seam): AppViewModel = rule.runOnUiThread {
         AppViewModel(app).also { v ->
-            field(v, "herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, seam))
+            // 2.2.19: Execute's reads after "!" pause on the main looper, which Robolectric does not advance here.
+            field(v, "herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, seam)
+                .also { it.bangReadPauseMs = 0 })
             state(v, "current", server)
             state(v, "locked", false)
             state(v, "link", Link.CONNECTED)

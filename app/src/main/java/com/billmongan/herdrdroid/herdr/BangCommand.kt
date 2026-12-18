@@ -193,19 +193,21 @@ internal fun isTypedBangCommand(agent: String?, text: String): Boolean =
 /** Shell-mode signs an agent shows only after "!" in its empty box (Codex, OpenCode, Antigravity, Grok; 2.2.19). */
 private val SHELL_MODE_SIGN = Regex("""(?i)\bshell mode\b|\bbash mode\b|\brun shell command\b""")
 
-/** The bottom rows of [screen] as text, each without the box's side frame. */
-private fun bottomRows(screen: String): List<String> =
-    stripAnsi(screen).lines().map { it.trim().trim('\u2502', '\u2503').trim() }.filter { it.isNotEmpty() }.takeLast(12)
+/** The rows of [screen] as text, each without the box's side frame. */
+private fun frameRows(screen: String): List<String> =
+    stripAnsi(screen).lines().map { it.trim().trim('\u2502', '\u2503').trim() }.filter { it.isNotEmpty() }
 
 /**
  * 2.2.19: true when [after] shows the agent's shell mode, entered by typing "!" into the empty box of [before]
  * (captured from each agent): Claude Code, Codex, Grok, Antigravity and Muse Code show the "!" alone in the box;
- * OpenCode takes the "!" and names its shell mode instead ("Shell", "esc exit shell mode").
+ * OpenCode takes the "!" and names its shell mode instead ("Shell", "esc exit shell mode"). Only a change from
+ * [before] counts, so a "!" row or a hint already on the screen (scrollback, a helper list) does not.
  */
 internal fun bangModeShown(before: String, after: String): Boolean {
-    val now = bottomRows(after)
-    if (now.any { it == "!" }) return true
-    return now.any { SHELL_MODE_SIGN.containsMatchIn(it) } && bottomRows(before).none { SHELL_MODE_SIGN.containsMatchIn(it) }
+    val was = frameRows(before)
+    val now = frameRows(after)
+    if (now.count { it == "!" } > was.count { it == "!" }) return true
+    return now.any { SHELL_MODE_SIGN.containsMatchIn(it) } && was.none { SHELL_MODE_SIGN.containsMatchIn(it) }
 }
 
 /** 2.2.19: true when [screen] shows [command] and the agent's input line no longer holds it (it was submitted). */
