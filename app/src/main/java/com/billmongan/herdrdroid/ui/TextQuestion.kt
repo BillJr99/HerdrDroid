@@ -179,9 +179,11 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
         val pane = vm.pane(paneId)
         if (pane != null && !sending) {
             sending = true
-            // A stream that applied a newer entry meanwhile fails the first read: the second sees it.
-            vm.replyToTextQuestion(pane, q, text, log = items != null,
-                refresh = { if (items == null) readScreen() else if (vm.hasTranscriptReader(paneId) && !vm.readTranscript(paneId)) vm.readTranscript(paneId) }) {
+            // Twice: a stream that applied a newer entry meanwhile fails the first read, and the second sees it.
+            vm.replyToTextQuestion(pane, q, text, log = items != null, refresh = {
+                if (items != null) vm.hasTranscriptReader(paneId) && (vm.readTranscript(paneId) || vm.readTranscript(paneId))
+                else vm.readScreenAnew(readScreen) || vm.readScreenAnew(readScreen)
+            }) {
                 sending = false
                 repliedTo = q.message
             }
@@ -190,33 +192,39 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
 }
 
 /**
- * Sends [text] as an ordinary message, once a fresh read ([refresh]) shows [q] still unanswered, and checks that and
- * the app lock again up to the write. Otherwise nothing is sent and the reply waits in the message box. Text already
- * in the message box stays there either way. [done] says whether the reply went to the send path.
+ * Sends [text] as an ordinary message, once a fresh read ([refresh], false when it didn't work) shows [q] still
+ * unanswered on the open pane, and checks that and the app lock again up to the write. When the app can't tell, nothing
+ * is sent and the reply waits in the message box it was typed beside. Text already in that box stays there either way.
+ * [done] says whether the reply went to the send path.
  */
-internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text: String, log: Boolean, refresh: suspend () -> Unit, done: (Boolean) -> Unit) {
+internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text: String, log: Boolean, refresh: suspend () -> Boolean, done: (Boolean) -> Unit) {
     val server = current?.id
     val agent = canonicalAgent(pane.agent.orEmpty())
-    fun open(): Boolean = !locked && current?.id == server && when {
-        // Another pane is on screen: its own log says nothing about this one.
-        (screen as? Screen.Agent)?.paneId != pane.id -> true
-        log -> transcriptPane != pane.id || TextQuestion.inLog(transcriptItems)?.message == q.message
-        else -> TextQuestion.onScreen(paneText, agent)?.question == q.question
+    fun open(): Boolean = !locked && current?.id == server && (screen as? Screen.Agent)?.paneId == pane.id && when {
+        log -> transcriptPane == pane.id && TextQuestion.inLog(transcriptItems)?.message == q.message
+        else -> paneTextPane == pane.id && paneReadProblem == null &&
+            TextQuestion.onScreen(paneText, agent)?.let { it.question == q.question && it.choices == q.choices } == true
     }
     viewModelScope.launch {
-        refresh()
-        val asked = open()
-        if (asked) sendMessage(pane, text, bound = AppViewModel.BoundSend(pane, text, admitted = ::open, refusedNote = TEXT_QUESTION_CHANGED))
+        val bound = AppViewModel.BoundSend(pane, text, admitted = ::open, refusedNote = TEXT_QUESTION_CHANGED)
+        val asked = refresh() && bound.admit()
+        if (asked) sendMessage(pane, text, bound = bound)
         else {
-            val draft = composerDraft(pane.id)
-            setComposerDraft(pane.id, if (draft.isBlank()) text else draft.trimEnd() + "\n" + text)
-            flash(TEXT_QUESTION_CHANGED)
+            bound.state.denied = true
+            refuseBound(bound, server)
         }
         done(asked)
     }
 }
 
-internal const val TEXT_QUESTION_CHANGED = "That question has moved on, so your reply was not sent. It is in the message box."
+/** Reads the open pane's screen; true once a read that began after this call is the one shown. */
+private suspend fun AppViewModel.readScreenAnew(read: suspend () -> Unit): Boolean {
+    val before = paneReadSequence
+    read()
+    return lastAppliedPaneRead > before && paneReadProblem == null
+}
+
+internal const val TEXT_QUESTION_CHANGED = "Not sent: the app couldn't confirm that question is still open. Your reply is in the message box."
 
 /** A light card under the message: its choices and a text box, both sent as an ordinary message. */
 @Composable
