@@ -1628,7 +1628,8 @@ class Herdr internal constructor(
         val r = pollExec("PATH=\"\$HOME/.local/bin:\$PATH\" $cmd", timeoutSeconds = 60)
         if (r.exit != 0) return null
         val items = runCatching { parse(r.out) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
-        return QuotaReading(System.currentTimeMillis(), items)
+        val at = if (profile.cliReadAt == null) System.currentTimeMillis() else profile.cliReadAt.invoke(r.out) ?: return null
+        return QuotaReading(at, items)
     }
 
     /**
