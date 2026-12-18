@@ -12189,12 +12189,13 @@ class AppViewModel internal constructor(
     /**
      * A greyed message Claude's fresh [screen] shows neither queued nor in its box is sent again (2.2.19), once at a
      * time. Only Claude's log clears a row. The screen can't tell this message from an older one with the same text, so
-     * it counts as shown only when the screen has more copies than the log; then it is neither sent nor dropped.
+     * with any copy on it, or with a log that can't be read now, the message is neither sent nor dropped.
      */
     private suspend fun resendGreyed(greyed: PendingSend, paneId: String, screen: String, client: Herdr, connection: Any) {
         resendUnderWay(greyed.text, greyed.at)?.let { return flash(it) }
         val hasLog = transcriptPane == paneId && transcriptState == TranscriptMode.ON
-        if (hasLog) readTranscript(paneId)
+        // Read once more when the open chat's own refresh landed first, which makes this read count for nothing.
+        val logRead = !hasLog || readTranscript(paneId) || readTranscript(paneId)
         // The same agent it was typed for, as the computer reports it now; a /clear or another folder is still that agent.
         (greyed.bound?.occupant ?: greyed.recipient)?.let { was ->
             val seen = quietly { h ->
@@ -12212,12 +12213,10 @@ class AppViewModel internal constructor(
             return flash("Not connected: not sent. The message stays in Claude's queue.")
         val p = pane(paneId) ?: return flash(PANE_NOT_LISTED)
         val key = firstRowKey(live.text)
-        // The last prompt row is Claude's own input box.
-        val copies = com.billmongan.herdrdroid.herdr.stripAnsi(screen).lines().map { it.trimStart() }
-            .filter { it.startsWith("❯") }.dropLast(1).count { firstRowKey(it.removePrefix("❯")) == key }
-        val logged = if (hasLog) transcriptItems.count { it is UserItem && firstRowKey(it.text) == key } else 0
-        if (copies > logged)
-            return flash("Claude's screen already shows this text, so it was not sent again. It stays here until Claude's log has it.")
+        val shown = com.billmongan.herdrdroid.herdr.stripAnsi(screen).lines().map { it.trimStart() }
+            .any { it.startsWith("❯") && firstRowKey(it.removePrefix("❯")) == key }
+        if (shown) return flash("Claude's screen already shows this text, so it was not sent again. The message stays here until Claude's log has it.")
+        if (!logRead) return flash("Not sent: Claude's log couldn't be read to check for this message. The message stays here.")
         com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${p.id}: send immediately found no queued copy; sending it again")
         flash("Claude showed no queued copy of this message, so it is being sent again.")
         pendingSends = pendingSends.filterNot { it.id == live.id }
