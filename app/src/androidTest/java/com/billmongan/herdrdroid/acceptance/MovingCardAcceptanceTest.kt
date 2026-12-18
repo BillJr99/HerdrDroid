@@ -239,11 +239,11 @@ internal class MovingCardAcceptanceTest(private val card: String, private val vi
             app.settle(500) // a person looks before tapping
             val (aimed, at) = aim(app)
             val hit = tapAt(app, at)
-            val what = "switched back over a 3 s link: card after $took ms ($ticks steps), aimed at <$aimed>, landed on <$hit>, picked $picked, the other agent got ${other.received}"
+            val what = "switched back with 3 s screen reads: card after $ticks steps ($took ms), aimed at <$aimed>, landed on <$hit>, picked $picked, the other agent got ${other.received}"
             note(what)
             assertEquals(what, emptyList<String>(), other.received.toList())
             assertSent(aimed, what)
-            assertTrue("the card was not there at once: $what", took < 1_500)
+            assertTrue("the card was not there at once: $what", ticks <= 5)
         }
     }
 

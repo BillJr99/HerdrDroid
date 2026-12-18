@@ -114,7 +114,7 @@ class ViewsAcceptanceTest {
         host.subagentLogs[file] = """{"ok":true,"cur":{"pin":"$file","off":10},"reset":true,"items":[""" +
             """{"k":"u1","t":"user","text":"Read the three sample files"},{"k":"t1","t":"text","text":"The helper read all three sample files."}]}"""
         OpenApp(rule, host).use { app ->
-            app.tap("1 sub")
+            app.tap("1 subagent")
             app.tap("Read the sample files")
             app.untilShown("the subagent's conversation") {
                 assertTrue(app.has("Read the three sample files") && app.has("The helper read all three sample files."))
@@ -137,7 +137,7 @@ class ViewsAcceptanceTest {
             app.until("the switch to reach Claude") { picked.isNotEmpty() }
             app.settle(1_000)
             assertEquals(app.report(), listOf("main"), picked)
-            app.untilShown("the parent's input") { assertFalse(app.has("Input: general-purpose")) }
+            app.untilShown("the parent's input") { assertTrue(!app.has("Input: general-purpose") && app.boundsOf("Input: general-purpose") == null) }
         }
     }
 
@@ -232,6 +232,8 @@ class ViewsAcceptanceTest {
                     app.tick()
                     for ((name, at) in places()) if (at != still[name]) wrong += "$what: $name went from ${still[name]} to $at"
                 }
+                // What the bar really showed, so that a pass with a badge left out can be told from one with it.
+                println("TITLE $what shows ${app.textsAbove(checkNotNull(app.boundsOf("More")).bottom)}")
             }
             val now = System.currentTimeMillis()
             fun quota(percent: Double) = mapOf("claude" to QuotaReading(now, listOf(QuotaItem("Claude weekly", percent, null))))

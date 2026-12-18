@@ -129,11 +129,12 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
 
     /**
      * The button or row a person would tap for [label]: the label alone first, then one that starts with it, then
-     * one that contains it. The closed side drawer is part of the screen's tree but left of its edge, so it is skipped.
+     * one that contains it, then one a screen reader calls that (the title bar shortens its words). The closed side drawer is part of the screen's tree but left of its edge, so it is skipped.
      */
     private fun button(label: String): SemanticsNodeInteraction {
         val nodes = rule.onAllNodes(hasClickAction() and !hasSetTextAction())
-        val shown = nodes.fetchSemanticsNodes(false).map { node ->
+        val found = nodes.fetchSemanticsNodes(false)
+        val shown = found.map { node ->
             if (node.positionInRoot.x < 0) emptyList()
             else node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text.replace(ROW_NUMBER, "").trim() }
         }
@@ -141,6 +142,7 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         val at = shown.indexOfFirst { it.firstOrNull() == label }.takeIf { it >= 0 }
             ?: listOf<(String) -> Boolean>({ it == label }, { it.startsWith(label) }, { label in it })
                 .firstNotNullOfOrNull { match -> shown.indexOfFirst { it.any(match) }.takeIf { it >= 0 } }
+            ?: found.indexOfFirst { n -> n.positionInRoot.x >= 0 && n.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() }.any { label in it } }.takeIf { it >= 0 }
         return nodes[at ?: throw AssertionError("no \"$label\" button in $shown")]
     }
 
@@ -218,6 +220,11 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
     /** Where the thing a screen reader calls [name] is, or null while it is not there. */
     fun boundsOf(name: String) = rule.onAllNodes(hasContentDescription(name, substring = true)).fetchSemanticsNodes(false)
         .firstOrNull { it.positionInRoot.x >= 0 }?.boundsInRoot
+
+    /** Every text that starts above [bottom], left to right. */
+    fun textsAbove(bottom: Float) = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true).fetchSemanticsNodes(false)
+        .filter { it.positionInRoot.x >= 0 && it.positionInRoot.y < bottom && it.boundsInRoot.width > 0 }
+        .sortedBy { it.positionInRoot.x }.map { n -> n.config[SemanticsProperties.Text].joinToString(" ") { it.text } }
 
     // A finger on one place of the glass: unlike [tap], nothing looks the button up again between down and up.
     fun fingerDown(at: Offset) { rule.onRoot().performTouchInput { down(at) } }
