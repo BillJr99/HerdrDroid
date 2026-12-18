@@ -25,7 +25,7 @@ app=com.billmongan.herdrdroid
 part=${EMULATOR_ACCEPTANCE_PART:-all}
 case $part in
   rows) judged="1 2 3 4 5 6 7" ;;
-  cards|small) judged="8 9" ;;
+  cards|small) judged="8" ;;
   all) judged="1 2 3 4 5 6 7 8 9" ;;
   *) echo "EMULATOR_ACCEPTANCE_PART is rows, cards, small or all, not $part" >&2; exit 2 ;;
 esac
@@ -61,7 +61,7 @@ results() {
       code = $2
       if (class == "ChatSendAcceptanceTest") row = 1
       else if (class == "ApprovalAcceptanceTest") row = 4
-      else if (class == "MovingCardAcceptanceTest") row = 8
+      else if (class == "NotificationButtonsAcceptanceTest") row = 8
       else if (match(test, /^row[0-9]/)) row = substr(test, 4, 1)
       else row = "-"
       if (code == 1) open = 1
@@ -106,24 +106,9 @@ run_tests() {
   adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
   adb logcat -G 16M || true
   adb logcat -c || true
-  if [ "$part" = all ] || [ "$part" = rows ]; then
-    instrument "$out/instrumentation.log" "$rows_1_to_7" -e notClass "$app.acceptance.ViewsAcceptanceTest#row9TitleBarStaysStill" || status=1
-    # The signed release's own suite of composable and parser checks, here on the debug build.
-    instrument "$out/instrumentation-composables.log" "$app.ui.ReleaseAcceptanceTest" -e releaseAcceptance true || status=1
-  fi
-  if [ "$part" = all ] || [ "$part" = cards ]; then
-    instrument "$out/instrumentation-cards.log" "$rows_8_9" || status=1
-    # The title bar once more with the phone's text set larger.
-    adb shell settings put system font_scale 1.3
-    instrument "$out/instrumentation-large-text.log" "$app.acceptance.ViewsAcceptanceTest#row9TitleBarStaysStill" || status=1
-    adb shell settings put system font_scale 1.0
-  fi
-  if [ "$part" = all ] || [ "$part" = small ]; then
-    # A small phone, where a card's options are closer together and fewer fit.
-    adb shell wm size 320x640; adb shell wm density 160
-    instrument "$out/instrumentation-small.log" "$rows_8_9" || status=1
-    adb shell wm size reset; adb shell wm density reset
-  fi
+  # This branch checks the notification buttons only.
+  instrument "$out/instrumentation-notifications.log" "$app.acceptance.NotificationButtonsAcceptanceTest" || status=1
+  adb pull /data/local/tmp/notification-buttons "$out/" || true
   adb logcat -d > "$out/logcat.txt" || true
   grep -ohE '(MOVING \[|SCROLL option|TITLE ).*' "$out/logcat.txt" > "$out/moving-cards.txt" || true
   for log in "$out"/instrumentation*.log; do

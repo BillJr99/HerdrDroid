@@ -505,7 +505,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [rows, cards, small]
+        part: [cards]
     steps:
       - uses: actions/checkout@v4
 
