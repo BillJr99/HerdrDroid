@@ -17,6 +17,7 @@ import com.billmongan.herdrdroid.questions.bangCardsWaiting
 import com.billmongan.herdrdroid.questions.bangRun
 import com.billmongan.herdrdroid.questions.dismissBangCard
 import com.billmongan.herdrdroid.questions.runBangCommand
+import com.billmongan.herdrdroid.questions.runChosen
 import com.billmongan.herdrdroid.questions.runTypedBangCommand
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
@@ -106,9 +107,9 @@ class BangSend2215VmTest {
         assertEquals(listOf(card), vm.bangCards.cards)
         val note = vm.bangRun(card).note.orEmpty()
         assertTrue(note, note.contains("input box is empty"))
-        // Cleared at the computer: it goes by itself, once.
+        // Cleared at the computer: it goes by itself, once, at the next look (every 15 s).
         viewport = claudeScreen()
-        connected(2)
+        connected(6)
         assertEquals(BangState.RAN, vm.bangRun(card).state)
         assertEquals(1, writes().size)
     }
@@ -431,7 +432,7 @@ class BangSend2215VmTest {
         assertEquals(BangState.MAYBE, vm.bangRun(vm.bangCards.cards.single()).state)
     }
 
-    /** 2.2.20 (Bill: "waiting to connect should just show up as queued"): no note, and Execute's own guarded write once connected. */
+    /** 2.2.20: no note, and Execute's own guarded write once connected. */
     @Test fun aCommandRunWithNoLinkIsQueuedAndRunsOnceConnected() = fixture("claude", claudeScreen()) {
         vm.holdReconnectForTest()
         offline("! echo later")
@@ -461,6 +462,55 @@ class BangSend2215VmTest {
         assertEquals("back in the message box", "! echo later", vm.composerDraft("p1"))
     }
 
+    /** The command waits for the connection; a message written after it waits behind it. */
+    @Test fun aMessageWrittenAfterAQueuedCommandDoesNotPassIt() = fixture("claude", claudeScreen()) {
+        vm.holdReconnectForTest()
+        offline("! git stash")
+        assertTrue(vm.enqueue("p1", "now start the refactor"))
+        connected(6)
+        assertTrue(writes().toString(), writes().single().contains("'git stash'"))
+        assertEquals(1, prompted().size)
+        assertTrue(commands.indexOf(writes().single()) < commands.indexOf(prompted().single()))
+    }
+
+    /** Typed with the link up while a message still waits: it goes behind it. */
+    @Test fun aCommandTypedBehindAWaitingMessageIsQueued() = fixture("claude", claudeScreen()) {
+        vm.holdReconnectForTest()
+        assertTrue(vm.enqueue("p1", "first this"))
+        assertFalse(runTyped("! echo then"))
+        assertEquals(listOf("first this", "! echo then"), vm.queued.map { it.text })
+        assertTrue(writes().isEmpty())
+        assertNull(vm.notice)
+        connected(6)
+        assertTrue(commands.indexOf(prompted().single()) < commands.indexOf(writes().single()))
+    }
+
+    private fun Fixture.prompted() = commands.filter { "'agent' 'prompt'" in it }
+
+    /** Held back by a draft, a command looks again only every 15 s, with its title unchanged, and after an hour it needs a tap. */
+    @Test fun aCommandThatKeepsWaitingIsQuietAndDoesNotRunHoursLater() = fixture("claude", claudeScreen("half a message")) {
+        vm.holdReconnectForTest()
+        offline("! echo later")
+        // Counted only once the first try has ended, however slow the machine is.
+        fun tried(times: Int) = vm.queued.single().let { it.tries >= times && !it.sending }
+        repeat(4) { if (!tried(1)) connected(1) }
+        assertTrue(vm.queued.single().toString(), tried(1))
+        val first = commands.size
+        connected(1)
+        assertEquals("no new read in the next 3 s", first, commands.size)
+        repeat(8) { if (!tried(2)) connected(1) }
+        assertTrue(vm.queued.single().toString(), tried(2) && commands.size > first)
+        assertFalse(vm.queued.single().showsSending)
+        viewport = claudeScreen()
+        state("queued", vm.queued.map { it.copy(askedAt = android.os.SystemClock.elapsedRealtime() - 61 * 60_000L) })
+        connected(6)
+        assertTrue(writes().toString(), writes().isEmpty() && bangs().isEmpty())
+        assertTrue(vm.queued.single().toString(), vm.queued.single().needsTap && vm.queued.single().note.orEmpty().contains("over an hour"))
+        vm.sendQueuedNow(vm.queued.single())
+        connected(1)
+        assertEquals(1, writes().size)
+    }
+
     @Test fun aQueuedCommandThatMayHaveRunIsNotRunAgain() = fixture("claude", claudeScreen()) {
         vm.holdReconnectForTest()
         offline("! echo once")
@@ -476,6 +526,93 @@ class BangSend2215VmTest {
         assertEquals(1, writes().size)
         assertEquals("The command may have gone to Claude. Check the chat before running it again.", rowNote())
         assertTrue(vm.queued.single().mayHaveSent)
+    }
+
+    /** 2.2.20: the box holds a "!" that this row did not type: it waits, and goes once the box is free. */
+    @Test fun aBangSomeoneTypedHoldsTheCommand() = fixture("claude", claudeScreen().replace("❯ ", "! ")) {
+        vm.holdReconnectForTest()
+        assertFalse(runTyped("! make test"))
+        assertTrue((writes() + bangs()).toString(), writes().isEmpty() && bangs().isEmpty())
+        assertFalse(vm.queued.single().needsTap)
+        viewport = claudeScreen()
+        connected(6)
+        assertTrue(writes().single().contains("'make test'"))
+    }
+
+    /** The link went right after the "!": nothing is wrong with the agent, and the row goes on from its own "!". */
+    @Test fun aLinkLostAfterTheBangGoesOnByItself() = fixture("claude", claudeScreen()) {
+        vm.holdReconnectForTest()
+        bangExit = -2
+        assertFalse(runTyped("! make test"))
+        assertEquals("", rowNote())
+        assertFalse(vm.queued.single().needsTap)
+        bangExit = 0
+        connected(6)
+        assertEquals("one ! only", 1, bangs().size)
+        assertTrue(writes().toString(), writes().single().contains("'make test'"))
+        assertTrue(vm.queued.isEmpty())
+    }
+
+    /** The command comes back, for a draft or for a running turn: the message written after it keeps waiting. */
+    @Test fun aMessageNeverPassesACommandThatCameBack() {
+        for (busy in listOf(claudeScreen("half a message"), claudeScreen() + " · esc to interrupt")) fixture("claude", busy) {
+            vm.holdReconnectForTest()
+            offline("! git pull")
+            assertTrue(vm.enqueue("p1", "now run the tests"))
+            connected(3)
+            assertTrue("${writes()} ${prompted()}", writes().isEmpty() && prompted().isEmpty())
+            assertEquals(listOf("! git pull", "now run the tests"), vm.queued.map { it.text })
+            viewport = claudeScreen()
+            connected(9)
+            assertTrue(writes().single().contains("'git pull'"))
+            assertTrue(commands.indexOf(writes().single()) < commands.indexOf(prompted().single()))
+        }
+    }
+
+    /** "! ls" with a zero-width space would reach Claude's shell as a message too. */
+    @Test fun aTypedCommandWithAnUnseenCharacterGoesNowhere() = fixture("claude", claudeScreen()) {
+        vm.holdReconnectForTest()
+        for (text in listOf("! ls\u200b", "! rm\u00a0-r build", "!ls \u202etxt")) {
+            assertFalse(runTyped(text))
+            vm.sendComposerText(pane, text, null, null, terminalView = false)
+            vm.sendComposerText(pane, text, null, null, terminalView = true)
+            connected(2)
+            assertTrue((writes() + bangs() + prompted()).toString(), writes().isEmpty() && bangs().isEmpty() && prompted().isEmpty())
+            assertTrue(vm.queued.isEmpty())
+        }
+    }
+
+    /** One tap, also from the Questions view, where no dialog could ask again. */
+    @Test fun runAgainRunsWithOneTapFromQuestions() = fixture("claude", claudeScreen()) {
+        val card = card(example)
+        runExit = -2
+        assertEquals(BangState.MAYBE, run(card))
+        runExit = 0
+        viewport = claudeScreen()
+        vm.screen = Screen.Questions
+        assertEquals(BangState.RAN, run(card))
+        assertEquals(2, writes().size)
+        assertNull(vm.resendConfirm)
+    }
+
+    @Test fun runOnACardDoesNotTypeIntoARunningTurn() = fixture("claude", claudeScreen()) {
+        val card = card(example)
+        runExit = -2
+        assertEquals(BangState.MAYBE, run(card))
+        val before = commands.size
+        agentStatus = "working"
+        viewport = claudeScreen() + " · esc to interrupt"
+        vm.resendConfirm?.let { vm.confirmResend() }
+        assertEquals(BangState.QUEUED, run(card))
+        vm.resendConfirm?.let { vm.confirmResend(); connected(1) }
+        assertTrue(commands.drop(before).none { "'pane' 'run'" in it || "'send-text'" in it })
+    }
+
+    @Test fun aChosenCommandThatCantBeQueuedSaysSo() = fixture("claude", claudeScreen()) {
+        var why: String? = null
+        vm.runChosen(pane.copy(sessionId = "older"), BangCommands.plain("make test"), onRefused = { why = it })
+        assertTrue("$why", why.orEmpty().startsWith("Not run"))
+        assertTrue(vm.queued.isEmpty())
     }
 
     private class Fixture(agent: String, screen: String) : Herdr.Commands {
@@ -496,6 +633,8 @@ class BangSend2215VmTest {
         var agentStatus = "idle"
         /** The exit of the pane write that runs the command (-2: the answer never came back). */
         var runExit = 0
+        /** The same for the write of the "!" alone. */
+        var bangExit = 0
         var paneAgent: String? = agent
         val commands = mutableListOf<String>()
 
@@ -594,19 +733,20 @@ class BangSend2215VmTest {
                     "agent_session":{"kind":"id","agent":"$paneAgent","value":"${pane.sessionId}"},"cwd":"/fixture","terminal_id":"${pane.terminalId}",
                     "scroll":{"offset_from_bottom":0}}}}"""
                 "'pane' 'read'" in command -> viewport
+                "'agent' 'prompt'" in command -> ""
                 "'pane' 'run'" in command || "'pane' 'send-keys'" in command || "'pane' 'send-text'" in command -> {
                     sim.write(command)
                     ""
                 }
                 else -> error("Unexpected command: $command")
             }
-            return ExecResult(if ("'pane' 'run'" in command) runExit else 0, data, "")
+            return ExecResult(if ("'pane' 'run'" in command) runExit else if ("'pane' 'send-text'" in command) bangExit else 0, data, "")
         }
 
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
 
         @Suppress("UNCHECKED_CAST")
-        private fun state(name: String, value: Any) {
+        fun state(name: String, value: Any) {
             (field("${name}\$delegate").get(vm) as MutableState<Any>).value = value
         }
     }
