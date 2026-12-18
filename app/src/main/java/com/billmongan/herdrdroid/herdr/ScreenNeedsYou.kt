@@ -13,8 +13,8 @@ internal fun extraScreenWakeRegex(agent: String?): String? = when (agent?.let(::
     "omp" -> """(?m)↑/↓ choose · ⏎ select\b.*⎋ deny"""
     // Freehand 0.1.5's picker footer; herdr reports the pane unknown, so its screen is read.
     "freehand" -> "(?m)$FREEHAND_PICKER_FOOTER_PATTERN"
-    // Junie 26.12.1's permission dialog; its hooks never report blocked, so the screen is read.
-    "junie" -> """(?m)^\s*(?:Allow (?:running this command|viewing files)\?|Do you trust the contents of this project\?|Or reject with a reason|Or type your own answer…)"""
+    // Junie's dialogs; its hooks never report blocked, so the screen is read. Narrow panes wrap these rows (2.2.20).
+    "junie" -> """(?m)^\s*(?:→\s+)?(?:Allow [a-z][a-zA-Z ]*\?\s*$|Allow once\s*$|Do you trust the contents|(?:>\s+)?Or (?:reject with|type your)|enter / space to)"""
     else -> null
 }
 
@@ -61,7 +61,7 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
         "junie" -> when {
             detectJuniePermission(stripAnsi(screen)) != null -> "a permission dialog is open"
             detectJunieTrust(stripAnsi(screen)) != null -> "a trust dialog is open"
-            detectJunieQuestion(stripAnsi(screen)) != null -> "a question is open"
+            detectJunieDialog(stripAnsi(screen)) != null -> "a question is open"
             else -> null
         }
         "pi" -> "a command approval is open".takeIf {

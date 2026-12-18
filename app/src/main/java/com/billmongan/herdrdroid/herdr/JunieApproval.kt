@@ -1,22 +1,28 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * Junie 26.12.1's permission dialog (card hd2217-junie, fix note 2). Real capture:
- * outputs/hd2217/junie/fixture-permission.txt, copied to captures/hd2217-junie.
+ * Junie's own dialogs: its permission dialog, its trust prompt and its ask_user question (card hd2217-junie; rebuilt in
+ * 2.2.20 from screens recorded on Junie 26.12.2, screens/junie/captured-2.2.20). Its hooks do not report them, so the app
+ * reads the screen and shows them as a card whatever herdr says.
  *
- * The dialog is a question row ("Allow running this command?", or "Allow viewing files?"), then the
- * choices with the focus marked by an arrow ("→ Allow once", "Always allow (<patterns>)", "Deny"),
- * then a free-text row (">  Or reject with a reason"). The hooks do not report it, so the app reads
- * the screen and shows it as a card whatever herdr says.
+ * A dialog counts only while it is the last thing on the screen. From there three outcomes are possible:
+ * - not a live dialog: null;
+ * - a live dialog read whole, with its focus seen: a card with its options;
+ * - a live dialog the app can't read whole (a command cut by "tab to expand", a path split over rows, rows off the
+ *   screen, no visible focus, text already typed): a card that points to the terminal and offers no answer.
  */
 
-private val JUNIE_PERMISSION_QUESTION = Regex("""^\s*(Allow (?:running this command|viewing files)\?)\s*$""")
-private val JUNIE_PERMISSION_ROW = Regex("""^\s*(→|>)\s+(.+?)\s*$""")
-private val JUNIE_PERMISSION_LABELS = listOf("Allow once", "Allow for session", "Always allow", "Deny")
+/** The rule Junie draws in a dialog. */
+private val JUNIE_RULE = Regex("""^( {3}| {5})─{4,}\u2014?$""")
+private val JUNIE_REASON = Regex("""^ {3}> """)
 private const val JUNIE_REJECT_LABEL = "Or reject with a reason"
-
-private val JUNIE_TRUST_QUESTION = Regex("""^\s*(Do you trust the contents of this project\?)\s*$""")
-private val JUNIE_TRUST_ROW = Regex("""^\s*(→)?\s*(Trust this project|Trust all projects in \S.*|Keep untrusted)\s*$""")
+private const val JUNIE_TYPE_LABEL = "Or type your own answer…"
+internal const val JUNIE_RUN_TITLE = "Allow running this command?"
+private val JUNIE_FILE_TITLES = setOf("Allow changes in this file?", "Allow viewing files?")
+private val JUNIE_ACTIVITY = Regex("""^ {3}[!⠀-⣿] \S""")
+private val JUNIE_RUN = Regex("""^ {3}! Trying to run (.+)$""")
+private val JUNIE_FILE = Regex("""^ {3}[⠀-⣿] (\p{L}+) (\S.*?)((?: [+−-]\d+)*)(?:\s{2,}(?:\d+h )?(?:\d+m )?\d+s)?$""")
+private val JUNIE_COLLAPSE = Regex("""\s*▾\s+tab\s+to\s+collapse$""")
 
 /**
  * 2.2.17 review M2: the dialog must be live at the bottom. Rows under the options (a receipt, an
@@ -26,151 +32,232 @@ private val JUNIE_TRUST_ROW = Regex("""^\s*(→)?\s*(Trust this project|Trust al
 internal fun liveAtBottom(rows: List<String>, lastRow: Int): Boolean =
     rows.drop(lastRow + 1).all { it.isBlank() }
 
-private val JUNIE_QUESTION_FOOTER = Regex("""^\s*enter / space to select\s*$""")
-private val JUNIE_QUESTION_ESC = Regex("""^\s*esc to cancel\s*$""")
-private val JUNIE_QUESTION_OPTION = Regex("""^\s*(→)?\s*○\s+(.+?)\s*$""")
-private val JUNIE_QUESTION_TYPE = Regex("""^\s*>\s+(Or type your own answer…)\s*$""")
+internal fun cells(s: String): Int = displayColumn(s, s.length)
+private fun indent(s: String) = s.length - s.trimStart().length
 
-/** Junie's permission dialog as a card, or null when the screen does not show one. */
-internal fun detectJuniePermission(plain: String): Prompt? {
-    val rows = plain.lines().map { it.trimEnd() }
-    val question = rows.indexOfLast { JUNIE_PERMISSION_QUESTION.containsMatchIn(it) }
-    if (question < 0) return null
-    data class Row(val at: Int, val marker: String, val text: String)
-    val found = mutableListOf<Row>()
-    for (i in question + 1 until rows.size) {
-        if (found.size >= 4) break
-        if (rows[i].isBlank()) continue
-        val m = JUNIE_PERMISSION_ROW.matchEntire(rows[i])
-        val rowText = (m?.groupValues?.get(2) ?: rows[i].trim()).trim()
-        // Only consume a fourth row when it is the recognized rejection input; an unrelated
-        // trailing row (receipt, idle prompt) stays outside `found` so liveAtBottom rejects it.
-        if (found.size == 3 && !rowText.startsWith(JUNIE_REJECT_LABEL)) break
-        found.add(Row(i, m?.groupValues?.get(1).orEmpty(), rowText))
+/** [raw] without the dash Junie draws in the screen's last column as its scroll bar. */
+private fun junieRows(raw: List<String>): List<String> {
+    val rule = raw.lastOrNull { JUNIE_RULE.matches(it) } ?: return raw
+    // The permission dialog's rule ends at the scroll bar's column, the question's four columns before it.
+    val edge = cells(rule) + if (indent(rule) == 5) 4 else 0
+    return raw.map { if (it.endsWith('\u2014') && cells(it) == edge && it.dropLast(1).let { t -> t.isEmpty() || t.last() == ' ' }) it.dropLast(1).trimEnd() else it }
+}
+
+/** A live dialog that is not answered from the app: the card says so, shows its rows and points to the terminal. */
+internal fun dialogForTerminal(asks: String, rows: List<String>, agent: String): Prompt = Prompt(
+    "$asks\n$DIALOG_NOT_WHOLE", emptyList(), terminalReview = true,
+    region = rows.map(::stillRow).dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }.takeLast(24).ifEmpty { listOf(UNREAD_SCREEN) },
+    junieDialog = agent == "junie", freehandPicker = agent == "freehand",
+)
+
+internal const val DIALOG_NOT_WHOLE = "The app can't read all of this from the screen, so it offers no answer here. Open the terminal to read it and answer."
+
+/** [row] without its spinner and running time, which change between two reads of one dialog. */
+private fun stillRow(row: String): String =
+    if (JUNIE_ACTIVITY.containsMatchIn(row)) row.replace(Regex("[⠀-⣿]"), "*").replace(Regex("""\s{2,}(?:\d+h )?(?:\d+m )?\d+s$"""), "") else row
+
+/** Any of Junie's dialogs, live at the bottom of the screen: to answer, or to read in the terminal. */
+internal fun detectJunieDialog(plain: String): Prompt? =
+    detectJuniePermission(plain) ?: detectJunieTrust(plain) ?: detectJunieQuestion(plain)
+
+private class JunieOption(val label: String, val at: Int, val focused: Boolean)
+
+/**
+ * The permission options in rows [from] until [to]: "Allow once", any standing ones with the pattern they allow, "Deny".
+ * A long one wraps onto more rows. Null when they are not exactly that, or when a path is broken inside a word, where the
+ * app can't tell whether a space belongs there. [edge]: the cells the dialog's rule ends at.
+ */
+private fun juniePermissionOptions(rows: List<String>, from: Int, to: Int, edge: Int): List<JunieOption>? {
+    val out = mutableListOf<JunieOption>()
+    fun whole(label: String) = label == "Allow once" || label == "Deny" ||
+        Regex("""^(?:Allow for session|Always allow) \S.*""").matches(label) && ('(' !in label || label.endsWith(")"))
+    for (i in from until to) {
+        val focused = rows[i].startsWith("   → ")
+        if (!focused && indent(rows[i]) != 5) return null
+        val text = rows[i].drop(5).trimEnd()
+        val last = out.lastOrNull()
+        if (last != null && !whole(last.label)) {
+            val above = rows[i - 1]
+            if (focused || ' ' !in above.trim() && cells(above) >= edge - 3) return null
+            out[out.lastIndex] = JunieOption(last.label + " " + text, last.at, last.focused)
+        } else out.add(JunieOption(text, i, focused))
     }
-    if (found.size < 3) return null
-    if (!liveAtBottom(rows, found.last().at)) return null
-    val choices = mutableListOf<Choice>()
-    var selected: String? = null
-    for ((n, r) in found.take(3).withIndex()) {
-        val label = r.text.substringBefore(" (").trim()
-        if (label !in JUNIE_PERMISSION_LABELS) return null
-        choices.add(Choice(label, (n + 1).toString(), pressEnter = true))
-        if (r.marker == "→") selected = (n + 1).toString()
-    }
-    if (found.size >= 4 && found[3].text.startsWith(JUNIE_REJECT_LABEL)) {
-        choices.add(Choice(JUNIE_REJECT_LABEL, "4", pressEnter = true))
-    }
-    val text = JUNIE_PERMISSION_QUESTION.find(rows[question])?.groupValues?.get(1) ?: return null
-    return Prompt(text, choices, selected = selected ?: "1", selectedAssumed = selected == null, junieDialog = true)
+    if (out.size < 2 || out.first().label != "Allow once" || out.last().label != "Deny") return null
+    return out.takeIf { o -> o.all { whole(it.label) } && o.drop(1).dropLast(1).none { it.label == "Allow once" || it.label == "Deny" } }
 }
 
 /**
- * Junie 26.12.1's trust prompt (fixture-trust): a question row, an optional path row, then the
- * choices with the focus marked by an arrow. The "Trust all projects in <dir>" label is dynamic;
- * its directory is part of the label, never a key.
+ * Which row has the focus, counted from 1, or null when the screen does not show exactly one. Junie marks an option with
+ * "→"; its text row [typed] has no mark, but the cursor in front of its grey hint makes the gap after ">" one column wider.
+ */
+private fun junieFocus(options: List<Boolean>, typed: String, hint: String, extra: Boolean = false): Int? {
+    val marks = options.withIndex().filter { it.value }.map { it.index + 1 } +
+        listOfNotNull((options.size + 1).takeIf { typed.trimStart().startsWith(">   $hint") }, (options.size + 2).takeIf { extra })
+    return marks.singleOrNull()
+}
+
+/**
+ * Junie's permission dialog. From the top: the row that says what it wants to do ("! Trying to run <command>", or a
+ * spinner with "Editing <file>"), a rule, the question, the options and ">  Or reject with a reason".
+ *
+ * 2.2.20: the command or file is part of the card and of its identity ([Prompt.approvalIdentity]), so an answer given to
+ * one command never reaches another. Deny is Esc, which denies wherever the focus is (seen live).
+ */
+internal fun detectJuniePermission(plain: String): Prompt? {
+    val raw = plain.lines().map { it.trimEnd() }
+    val rows = junieRows(raw)
+    val last = rows.indexOfLast { it.isNotBlank() }
+    val reason = (last downTo maxOf(1, last - 6)).firstOrNull { JUNIE_REASON.containsMatchIn(rows[it]) } ?: return null
+    if (rows[reason - 1].trim().removePrefix("→").trim() != "Deny" || (reason + 1..last).any { indent(rows[it]) < 5 }) return null
+    var top = reason
+    while (top > 0 && rows[top - 1].isNotBlank()) top--
+    fun above(from: Int): Int { var i = from - 1; while (i >= 0 && rows[i].isBlank()) i--; return i }
+    val titleEnd = above(top)
+    var titleTop = titleEnd
+    while (titleTop > 0 && rows[titleTop - 1].isNotBlank() && !JUNIE_RULE.matches(rows[titleTop - 1])) titleTop--
+    val title = if (titleEnd < 0) "" else rows.subList(titleTop, titleEnd + 1).joinToString(" ") { it.trim() }
+    val asked = title.takeIf { it.startsWith("Allow ") && it.endsWith("?") }
+    val rule = if (asked == null) -1 else above(titleTop).takeIf { it >= 0 && JUNIE_RULE.matches(rows[it]) } ?: -1
+    val workEnd = if (rule < 0) -1 else above(rule)
+    var work = workEnd
+    while (work >= 0 && !JUNIE_ACTIVITY.containsMatchIn(rows[work])) work = if (rows[work].isBlank() || indent(rows[work]) >= 5) work - 1 else -1
+    fun forTerminal() = dialogForTerminal(asked ?: "Junie asks for your approval.",
+        rows.subList(if (work >= 0) work else if (asked != null) titleTop else top, last + 1), "junie")
+    if (asked == null || work < 0) return forTerminal()
+    val options = juniePermissionOptions(rows, top, reason, cells(rows[rule])) ?: return forTerminal()
+    val typed = rows.subList(reason, last + 1).joinToString(" ") { it.trim() }
+    if (!Regex("""^> {2,3}$JUNIE_REJECT_LABEL$""").matches(typed)) return forTerminal()
+    val focus = junieFocus(options.map { it.focused }, typed, JUNIE_REJECT_LABEL) ?: return forTerminal()
+    val block = rows.subList(work, workEnd + 1)
+    if (block.any { '▸' in it }) return forTerminal()
+    var spinning = false
+    val what = if (asked == JUNIE_RUN_TITLE) {
+        val first = JUNIE_RUN.find(block.first())?.groupValues?.get(1) ?: return forTerminal()
+        // Rows as drawn: a wrapped row and a new line of the command look the same on the screen.
+        val drawn = (listOf(first) + block.drop(1).map { it.drop(5) }).joinToString("\n")
+        val whole = drawn.replace(JUNIE_COLLAPSE, "")
+        if (whole.isBlank() || whole == drawn && whole.endsWith("…")) return forTerminal()
+        whole
+    } else {
+        val m = JUNIE_FILE.matchEntire(block.singleOrNull().orEmpty())?.takeIf { asked in JUNIE_FILE_TITLES } ?: return forTerminal()
+        val (verb, file, count) = m.destructured
+        if ('…' in file) return forTerminal()
+        val patterns = options.flatMap { o -> Regex(""""([^"]+)"""").findAll(o.label).map { it.groupValues[1] } }
+        // A narrow pane names the file without its folder; the option that allows exactly this file still has both.
+        val path = if (file.startsWith("/") || file.startsWith("~")) file else patterns.filter { it.endsWith("/$file") }.distinct().singleOrNull() ?: return forTerminal()
+        spinning = path in patterns
+        "$verb $path$count"
+    }
+    val choices = options.mapIndexed { n, o -> Choice(o.label, (n + 1).toString(), pressEnter = true) } +
+        Choice(JUNIE_REJECT_LABEL, (options.size + 1).toString(), pressEnter = true)
+    return Prompt(asked, choices, selected = focus.toString(), escRejects = true, junieDialog = true,
+        parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, asked), QBlock(QKind.COMMAND, what))),
+        approvalIdentity = (listOf(what, asked) + options.map { it.label }).joinToString("\n")).also {
+        // The spinner over a file's dialog changes many times a second, so the check on the computer compares the rows from
+        // the question down, and only when they name the file themselves.
+        if (spinning) it.dialogRows = DialogRows(raw.subList(titleTop, last + 1).map(::cardRegionRow), (options.map { o -> o.at } + reason).map { at -> at - titleTop })
+    }
+}
+
+private const val JUNIE_TRUST_TITLE = "Do you trust the contents of this project?"
+private const val JUNIE_TRUST_NOTE = "! Trusting a project loads its MCP servers, skills, commands and Junie configuration " +
+    "If it is not trusted, the files will remain available, but the project configuration will not be loaded."
+private fun packed(s: String) = s.filterNot(Char::isWhitespace)
+
+/**
+ * Junie's trust prompt: the question, the folder, the options and a note under them. 2.2.20: the folder is on the card
+ * and in its identity; a pane too narrow or too short to show all of it points to the terminal.
  */
 internal fun detectJunieTrust(plain: String): Prompt? {
     val rows = plain.lines().map { it.trimEnd() }
-    val question = rows.indexOfLast { JUNIE_TRUST_QUESTION.containsMatchIn(it) }
-    if (question < 0) return null
-    data class Row(val at: Int, val marker: Boolean, val text: String)
-    val found = mutableListOf<Row>()
-    var skippedPath = false
-    for (i in question + 1 until rows.size) {
-        if (found.size >= 3) break
-        val trimmed = rows[i].trim()
-        if (trimmed.isEmpty()) continue
-        val m = JUNIE_TRUST_ROW.matchEntire(rows[i])
-        if (m == null) {
-            if (found.isEmpty() && !skippedPath && (trimmed.startsWith("/") || trimmed.startsWith("~"))) {
-                skippedPath = true
-                continue
-            }
-            return null
-        }
-        found.add(Row(i, m.groupValues[1].isNotEmpty(), m.groupValues[2].trim()))
+    val top = rows.indexOfLast { it.trim().startsWith("Do you trust the") }
+    if (top < 0) return null
+    var at = top
+    var title = ""
+    while (at < rows.size && title.length < JUNIE_TRUST_TITLE.length && rows[at].isNotBlank()) title = (title + " " + rows[at++].trim()).trim()
+    if (title != JUNIE_TRUST_TITLE) return null
+    fun option(i: Int) = rows[i].trim().removePrefix("→").trim().startsWith("Trust this project")
+    val pathTop = at
+    while (at < rows.size && rows[at].isNotBlank() && !option(at)) at++
+    val path = rows.subList(pathTop, at).map { it.trim() }
+    if (path.isNotEmpty() && !path.first().startsWith("/") && !path.first().startsWith("~")) return null
+    while (at < rows.size && rows[at].isBlank()) at++
+    val optionsTop = at
+    while (at < rows.size && rows[at].isNotBlank()) at++
+    val drawn = rows.subList(optionsTop, at)
+    while (at < rows.size && rows[at].isBlank()) at++
+    // Only Junie's own note, as far as the pane shows it, may stand under the options.
+    if (!packed(JUNIE_TRUST_NOTE).startsWith(packed(rows.drop(at).joinToString("")))) return null
+    if (drawn.isEmpty() && path.isEmpty() || drawn.isNotEmpty() && !option(optionsTop)) return null
+    val last = rows.indexOfLast { it.isNotBlank() }
+    val forTerminal = dialogForTerminal(title, rows.subList(top, last + 1), "junie")
+    val labels = mutableListOf<Pair<String, Boolean>>()
+    for (row in drawn) {
+        val text = row.trim().removePrefix("→").trim()
+        if (labels.lastOrNull()?.first == "Trust all projects in") labels[labels.lastIndex] = "Trust all projects in $text" to labels.last().second
+        else labels.add(text to row.trim().startsWith("→"))
     }
-    if (found.size < 3) return null
-    val trailing = rows.drop(found.last().at + 1).map { it.trim() }.filter { it.isNotEmpty() }
-    val onlyTrustNote = trailing.isEmpty() || (
-        trailing.size <= 2 &&
-            trailing.first().startsWith("! Trusting a project ") &&
-            (trailing.size == 1 || trailing[1].startsWith("If it is not trusted,"))
-        )
-    if (!onlyTrustNote) return null
-    val choices = mutableListOf<Choice>()
-    var selected: String? = null
-    for ((n, r) in found.withIndex()) {
-        choices.add(Choice(r.text, (n + 1).toString(), pressEnter = true))
-        if (r.marker) selected = (n + 1).toString()
-    }
-    val text = JUNIE_TRUST_QUESTION.find(rows[question])?.groupValues?.get(1) ?: return null
-    return Prompt(text, choices, selected = selected ?: "1", selectedAssumed = selected == null, junieDialog = true)
+    val folder = path.joinToString("\n")
+    val all = labels.getOrNull(1)?.first.orEmpty().removePrefix("Trust all projects in ")
+    if (path.isEmpty() || labels.size != 3 || labels[0].first != "Trust this project" || labels[2].first != "Keep untrusted" ||
+        all.isEmpty() || !packed(folder).startsWith(packed(all))) return forTerminal
+    val focus = labels.withIndex().singleOrNull { it.value.second } ?: return forTerminal
+    return Prompt(title, labels.mapIndexed { n, l -> Choice(l.first, (n + 1).toString(), pressEnter = true) },
+        selected = (focus.index + 1).toString(), junieDialog = true,
+        parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, title), QBlock(QKind.COMMAND, folder))),
+        approvalIdentity = (listOf(title, folder) + labels.map { it.first }).joinToString("\n"))
 }
 
+private val JUNIE_QUESTION_OPTION = Regex("""^(?: {3}→| {4}) ○ (\S.*)$""")
+
 /**
- * Junie 26.12.1's own ask_user question (fixture-question-single): a prose line, the question,
- * then "○ Label" rows with an indented description, then "> Or type your own answer…", a rule,
- * "Chat about this" and the footer "enter / space to select" / "esc to cancel". The focus row
- * starts with "→". "Chat about this" is not offered. Multi-select is not captured and not parsed.
+ * Junie's own ask_user question: the question, "○ Label" rows with their description under them, ">  Or type your own
+ * answer…", a rule, "Chat about this" and the key hints. "Chat about this" is not offered.
  *
- * 2.2.18 (Bill, 2026-12-15: "Junie had a phantom question card"): the footer and "esc to cancel"
- * must be the last non-blank rows of the screen, as for the permission dialog ([liveAtBottom]). An
- * answered picker stays in scrollback with both rows, so without this a card showed for a question
- * Junie had already left and was working past.
+ * 2.2.18 (Bill, 2026-12-15: "Junie had a phantom question card"): the key hints must be the last rows of the screen, so an
+ * answered picker in the scrollback is no card. 2.2.20: the question is the text block right over the options, never an
+ * older chat row; several answers ("[ ]" rows) and the review step are left to the terminal.
  */
 internal fun detectJunieQuestion(plain: String): Prompt? {
-    val rows = plain.lines().map { it.trimEnd() }
-    val footer = rows.indexOfLast { JUNIE_QUESTION_FOOTER.containsMatchIn(it) }
-    if (footer < 0) return null
-    val esc = rows.indexOfLast { JUNIE_QUESTION_ESC.containsMatchIn(it) }
-    if (esc < 0) return null
-    // The footer closes the picker, so both rows belong to it and the last one is the screen's edge.
-    if (!liveAtBottom(rows, maxOf(footer, esc))) return null
-    // 2.2.18: anchor to the live picker. Junie can ask twice in one pane, so an older answered
-    // picker's "○" rows are still in scrollback; scanning the whole screen merged both pickers'
-    // options and took the older question. Walk up from the footer through the contiguous option
-    // block that ends there, and stop at the first non-option row above it.
-    data class Opt(val marker: Boolean, val label: String, val desc: String?)
-    val opts = mutableListOf<Opt>()
-    var firstOption = -1
-    var i = footer - 1
-    while (i >= 0) {
+    val rows = junieRows(plain.lines().map { it.trimEnd() })
+    val last = rows.indexOfLast { it.isNotBlank() }
+    if (last < 0) return null
+    /** The block of rows with text that ends at or above [from], and the row over it. */
+    fun block(from: Int): IntRange {
+        var end = from
+        while (end >= 0 && rows[end].isBlank()) end--
+        var top = end
+        while (top > 0 && rows[top - 1].isNotBlank()) top--
+        return if (end < 0) IntRange.EMPTY else top..end
+    }
+    fun text(r: IntRange) = r.joinToString(" ") { rows[it].trim() }
+    val hints = block(last)
+    if (!Regex("""(?:^|.* )enter / space to select esc to cancel$""").matches(text(hints))) return null
+    val foot = block(hints.first - 1)
+    if (foot.none { rows[it].trim().removePrefix("→").trim() == "Chat about this" }) return null
+    val rule = foot.firstOrNull { JUNIE_RULE.matches(rows[it]) } ?: return dialogForTerminal("Junie asks a question.", rows.take(last + 1), "junie")
+    val optionsAt = block(foot.first - 1)
+    val asked = if (optionsAt.isEmpty()) optionsAt else block(optionsAt.first - 1)
+    val question = text(asked)
+    fun forTerminal() = dialogForTerminal(question.takeIf { it.isNotEmpty() && asked.all { r -> indent(rows[r]) == 5 } } ?: "Junie asks a question.",
+        rows.subList(if (asked.isEmpty()) 0 else asked.first, last + 1), "junie")
+    // The question has to start on the screen: a blank row over it shows that it does.
+    if (asked.isEmpty() || asked.first == 0 || asked.any { indent(rows[it]) != 5 }) return forTerminal()
+    val typed = (foot.first until rule).joinToString(" ") { rows[it].trim() }
+    val chat = (rule + 1..foot.last).joinToString(" ") { rows[it].trim() }
+    if (!Regex("""^> {2,3}$JUNIE_TYPE_LABEL$""").matches(typed) || chat.removePrefix("→ ") != "Chat about this") return forTerminal()
+    class Opt(val focused: Boolean, val label: String, val about: MutableList<String> = mutableListOf())
+    val options = mutableListOf<Opt>()
+    for (i in optionsAt) {
         val m = JUNIE_QUESTION_OPTION.matchEntire(rows[i])
-        if (m != null) {
-            firstOption = i
-            val desc = rows.getOrNull(i + 1)?.takeIf { it.startsWith("       ") && it.isNotBlank() }?.trim()
-            opts.add(0, Opt(m.groupValues[1].isNotEmpty(), m.groupValues[2].trim(), desc))
-            i--
-            continue
-        }
-        // A description row belongs to the option directly above it, so it is part of the block only
-        // when that row is an option. Anything else above the block is the picker's own framing (its
-        // prose, rule or typed row) or an older picker's rows, and the block ends here.
-        val descriptionOfOption = i > 0 && JUNIE_QUESTION_OPTION.matchEntire(rows[i - 1]) != null
-        if (!descriptionOfOption && firstOption >= 0) break
-        i--
+        if (m != null) options.add(Opt(rows[i].startsWith("   →"), m.groupValues[1]))
+        else (options.lastOrNull()?.takeIf { indent(rows[i]) >= 7 } ?: return forTerminal()).about.add(rows[i].trim())
     }
-    if (opts.size !in 2..20) return null
-    val question = ((firstOption - 1) downTo 0)
-        .map { rows[it].trim() }
-        .firstOrNull { it.endsWith("?") && it.isNotEmpty() }
-        ?: rows.take(firstOption).lastOrNull { it.isNotBlank() }?.trim()
-        ?: "Choose one"
-    val choices = mutableListOf<Choice>()
-    var selected: String? = null
-    for ((n, o) in opts.withIndex()) {
-        choices.add(Choice(o.label, (n + 1).toString(), pressEnter = true, description = o.desc))
-        if (o.marker) selected = (n + 1).toString()
-    }
-    // The typed row sits under the option block, before the footer; take the nearest one.
-    val typeAt = (firstOption + 1 until footer).firstOrNull { JUNIE_QUESTION_TYPE.matchEntire(rows[it]) != null }
-    if (typeAt != null) {
-        val label = JUNIE_QUESTION_TYPE.matchEntire(rows[typeAt])!!.groupValues[1]
-        choices.add(Choice(label, (opts.size + 1).toString(), pressEnter = true))
-    }
-    return Prompt(question, choices, selected = selected ?: "1", selectedAssumed = selected == null, junieDialog = true)
+    if (options.size !in 2..20) return forTerminal()
+    val focus = junieFocus(options.map { it.focused }, typed, JUNIE_TYPE_LABEL, extra = chat.startsWith("→")) ?: return forTerminal()
+    val choices = options.mapIndexed { n, o -> Choice(o.label, (n + 1).toString(), pressEnter = true, description = o.about.joinToString(" ").ifEmpty { null }) } +
+        Choice(JUNIE_TYPE_LABEL, (options.size + 1).toString(), pressEnter = true)
+    return Prompt(question, choices, selected = focus.toString(), junieDialog = true)
 }
 
 /**
@@ -185,9 +272,7 @@ internal fun junieNoteDialog(paneId: String) {
 }
 
 internal fun junieStuckWorking(pane: Pane, screen: String): Boolean {
-    if (junieWorking(screen) || detectJuniePermission(stripAnsi(screen)) != null ||
-        detectJunieTrust(stripAnsi(screen)) != null || detectJunieQuestion(stripAnsi(screen)) != null
-    ) {
+    if (junieWorking(screen) || detectJunieDialog(stripAnsi(screen)) != null) {
         junieNoStopReads.remove(pane.id)
         return false
     }

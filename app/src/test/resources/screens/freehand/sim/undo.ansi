@@ -2,6 +2,10 @@
  │
  ╰─ ✓ Worked for 12s
 
+ › /undo
+  Restore the files to how they were before “tidy up”:
+    restore           main.py
+
  Undo these changes?
 
  ❯ No, keep them

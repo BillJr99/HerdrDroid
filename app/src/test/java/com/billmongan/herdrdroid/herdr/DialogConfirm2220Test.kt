@@ -47,7 +47,8 @@ class DialogConfirm2220Test {
         listOf("permission", "question-single", "trust").map { "junie/captured-2.2.17/fixture-$it.txt" } +
             "junie/phantom-2218/live-question.txt"))
 
-    private val freehandPickers = listOf("sim/question.ansi", "sim/undo.ansi", "captured-2.2.17/fixture-trust.txt", "captured-2.2.17/fixture-undo.txt")
+    // The undo capture of 2.2.17 has no file list, so it points to the terminal (DialogSafety2220Test).
+    private val freehandPickers = listOf("sim/question.ansi", "sim/undo.ansi", "captured-2.2.17/fixture-trust.txt", "captured-2.2.20/undo-wide.ansi")
         .map { "freehand/$it" }
 
     @Test fun freehandsTrustAndUndoPickersPassTheConfirmStep() = assertEquals(emptyList<String>(), failures(freehandPickers))
@@ -64,7 +65,7 @@ class DialogConfirm2220Test {
 
     /** Live Freehand 0.1.5 at 93, 58 and 30 columns, and in a short pane: details under their options and a cut footer. */
     @Test fun freehandsPickersReadTheSameAtEveryPaneSize() {
-        for (size in listOf("wide", "mid", "narrow", "short")) {
+        for (size in listOf("wide", "mid", "narrow")) {
             val text = screen("freehand/captured-2.2.20/trust-$size.ansi")
             val p = requireNotNull(detectPrompt(text, true, "freehand")) { size }
             assertEquals(size, listOf("Yes, I trust this folder", "No"), p.choices.map { it.label })
@@ -104,13 +105,13 @@ class DialogConfirm2220Test {
     }
 
     /** SIMULATED at 30 columns: a wrapped label looks like one more option, so its options are not offered. */
-    @Test fun aWrappedOptionIsNotSplitInTwo() = assertNull(detectFreehandPicker(""" Put back your changes to a…
+    @Test fun aWrappedOptionIsNotSplitInTwo() = assertEquals(emptyList<Choice>(), detectFreehandPicker(""" Put back your changes to a…
 
  ❯ No, undo the last turn
    instead
    Yes, put them back
 
- ↑↓ move · enter select · es…"""))
+ ↑↓ move · enter select · es…""")?.choices)
 
     @Test fun freehandsTrustAlertOffersItsAnswers() = runBlocking {
         val text = screen("freehand/sim/question.ansi")

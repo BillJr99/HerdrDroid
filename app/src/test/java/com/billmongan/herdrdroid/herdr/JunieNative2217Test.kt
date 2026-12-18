@@ -154,11 +154,11 @@ class JunieNative2217Test {
         val prompt = detectPrompt(permission, blocked = true, agent = "junie")
         assertNotNull(prompt)
         assertEquals("Allow running this command?", prompt!!.question)
-        assertEquals(listOf("Allow once", "Always allow", "Deny", "Or reject with a reason"), prompt.choices.map { it.label })
+        assertEquals(listOf("Allow once", "Always allow (\"printf *\", \"herdr tab list *\", \"herdr agent list *\")", "Deny", "Or reject with a reason"), prompt.choices.map { it.label })
         assertEquals("1", prompt.selected)
         assertEquals(listOf("enter"), menuKeys(prompt, prompt.choices[0]))
         assertEquals(listOf("down", "enter"), menuKeys(prompt, prompt.choices[1]))
-        assertEquals(listOf("down", "down", "enter"), menuKeys(prompt, prompt.choices[2]))
+        assertEquals("Deny is Esc (2.2.20)", listOf("esc"), menuKeys(prompt, prompt.choices[2]))
         // The dialog beats herdr's working/idle while it is on screen.
         val working = pane("working")
         assertEquals(Status.NEEDS_YOU, markScreenNeedsYou(listOf(working), mapOf(working.id to permission)).single().status)
@@ -166,13 +166,11 @@ class JunieNative2217Test {
         assertEquals(Status.NEEDS_YOU, markScreenNeedsYou(listOf(idlePane), mapOf(idlePane.id to permission)).single().status)
     }
 
-    @Test fun allowForSessionPermissionBecomesQuestionCard() {
+    /** 2.2.20: this screen has no command row, so it can't be approved from the card, but the pane still needs you. */
+    @Test fun aPermissionWithoutItsCommandPointsToTheTerminal() {
         val prompt = detectPrompt(sessionPermission, blocked = true, agent = "junie")
         assertNotNull(prompt)
-        assertEquals("Allow running this command?", prompt!!.question)
-        assertEquals(listOf("Allow once", "Allow for session", "Deny", "Or reject with a reason"), prompt.choices.map { it.label })
-        assertEquals(listOf("1", "2", "3", "4"), prompt.choices.map { it.keys })
-        assertEquals("1", prompt.selected)
+        assertTrue(prompt!!.terminalReview && prompt.choices.isEmpty())
         val working = pane("working")
         assertEquals(Status.NEEDS_YOU, markScreenNeedsYou(listOf(working), mapOf(working.id to sessionPermission)).single().status)
     }

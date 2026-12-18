@@ -3851,6 +3851,17 @@ fun moveKeys(prompt: Prompt, choice: Choice): List<String>? =
     }
 
 /**
+ * 2.2.20: Junie's and Freehand's rows have no keys of their own, only arrows and Enter. The arrows go alone, and Enter only
+ * once a new read shows the chosen row focused ([chosenRowFocused]): a lost or doubled arrow must never pick another row.
+ */
+internal val Prompt.movesThenConfirms: Boolean get() = junieDialog || freehandPicker
+
+/** Whether [live] is the dialog [shown] with the focus on [choice]. A long Freehand list scrolls as the focus moves. */
+internal fun chosenRowFocused(shown: Prompt, live: Prompt, choice: Choice): Boolean =
+    live.selected == choice.keys && choice in live.choices &&
+        (cardAnswerStillFits(shown, live) || shown.freehandPicker && cardAnswerStillFits(shown.copy(choices = live.choices), live))
+
+/**
  * Looks at the bottom of a pane for a question the agent is waiting on:
  * a numbered menu ("1. Yes"), or a "(y/n)" prompt. herdr's own "blocked" status
  * means the agent is waiting even when no choices can be read from the screen.
@@ -5907,9 +5918,7 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     if (agent.equals("grok", true)) (grokAskQuestion(plain) ?: grokAskReview(plain))?.let { return it }
     // Junie 26.12.1's permission dialog ("Allow running this command?") and trust prompt
     // ("Do you trust the contents of this project?"), read whole from their rows.
-    if (agent.equals("junie", true)) detectJuniePermission(plain)?.let { return it }
-    if (agent.equals("junie", true)) detectJunieTrust(plain)?.let { return it }
-    if (agent.equals("junie", true)) detectJunieQuestion(plain)?.let { return it }
+    if (agent.equals("junie", true)) detectJunieDialog(plain)?.let { return it }
     // 2.2.18 (Bill: "Junie had a phantom question card"): an answered picker keeps its footer and
     // its "○ Label" rows in scrollback, and the generic parser below would still read them as a
     // menu. The footer only exists for Junie's ask_user picker, so it is history when the picker is
@@ -5922,7 +5931,8 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
         detectFreehandPicker(plain)?.let { return it }
         // 2.2.20: a picker footer above newer rows ends an answered picker; only the rows under it can ask anything.
         val old = plain.lines().indexOfLast { FREEHAND_PICKER_FOOTER.matches(it) }
-        if (old >= 0) return detectPrompt(plain.lines().drop(old + 1).joinToString("\n"), blocked, agent, version)
+        val under = plain.lines().drop(old + 1)
+        if (old >= 0) return if (under.all { it.isBlank() }) null else detectPrompt(under.joinToString("\n"), blocked, agent, version)
     }
     val p = detectPlainPrompt(
         if (agent.equals("grok", true)) grokWithoutThinkingPanel(plain) else plain,
@@ -7238,61 +7248,7 @@ internal fun screenAgent(screen: String): String? {
 
 /** A narrow pane cuts the footer ("↑↓ move · enter select · es…"); 17 characters keeps out a longer footer cut past "esc cancel". */
 internal const val FREEHAND_PICKER_FOOTER_PATTERN = """^\s*↑↓ move · enter s(?:elect · esc cancel|[a-z ·]{0,17}…)\s*$"""
-private val FREEHAND_PICKER_FOOTER = Regex(FREEHAND_PICKER_FOOTER_PATTERN)
-
-/**
- * Freehand 0.1.5's picker (tui.py picker_body): a title, then rows " ❯ label  detail" with the chosen
- * one marked, then "↑↓ move · enter select · esc cancel". The label is the first column; the detail
- * after two or more spaces is left off the card. Rows under the footer mean it was answered (2.2.20).
- * In a narrower pane the details go under their labels, indented past them, and are skipped (2.2.20).
- */
-internal fun detectFreehandPicker(text: String): Prompt? {
-    val lines = text.lines().map { it.trimEnd() }
-    val footer = lines.indexOfLast { FREEHAND_PICKER_FOOTER.containsMatchIn(it) }
-    if (footer < 0 || !liveAtBottom(lines, footer)) return null
-    val marked = lines.subList(0, footer).indexOfLast { it.trimStart().startsWith("❯") }
-    if (marked < 0) return null
-    val labelCol = lines[marked].indexOf("❯") + 1
-    fun labelAt(line: String): String? {
-        if (line.length <= labelCol) return null
-        val prefix = line.substring(0, labelCol)
-        if (prefix.any { !it.isWhitespace() && it != '❯' }) return null
-        val rest = line.substring(labelCol).trimStart()
-        if (rest.isEmpty()) return null
-        return Regex("""\s{2,}""").split(rest).first().trim().ifEmpty { null }
-    }
-    fun isDetail(line: String) = line.take(labelCol + 3).isBlank()
-    val rows = mutableListOf<Pair<Int, String>>()
-    var up = marked
-    while (up >= 0) {
-        val label = labelAt(lines[up]) ?: break
-        if (!isDetail(lines[up])) rows.add(0, up to label)
-        up--
-    }
-    var down = marked + 1
-    while (down < footer) {
-        val label = labelAt(lines[down]) ?: break
-        if (!isDetail(lines[down])) rows.add(down to label)
-        down++
-    }
-    if (rows.size !in 2..20) return null
-    // A cut footer is one column short of the pane, and labels wrap four short of it. A row that would not have fitted
-    // after the one above may be the rest of its label, so the options are not certain.
-    if (lines[footer].endsWith("…") && rows.zipWithNext().any { (a, b) ->
-            b.first == a.first + 1 && a.second.length + 1 + b.second.substringBefore(' ').length > lines[footer].length - 3 }) return null
-    val choices = rows.mapIndexed { n, (_, label) -> Choice(label, (n + 1).toString(), pressEnter = true) }
-    // The question is the nearest line above the options that ends in a question mark, so a long
-    // warning line between the question and the list ("Either way, commands run with your
-    // permissions...") does not replace it. Without a question mark the nearest plain line is used.
-    val above = (rows.first().first - 1 downTo 0).map { lines[it].trim() }
-        .filter { it.isNotEmpty() && !it.startsWith("├") && !it.startsWith("│") && !it.startsWith("╰") }
-    // A title cut by a narrow pane has lost its question mark: it is the top row of the text over the options.
-    val cutTitle = lines.subList(0, rows.first().first).dropLastWhile { it.isBlank() }
-        .takeLastWhile { it.length > 1 && it[0] == ' ' && it[1] != ' ' }.firstOrNull()?.trim()?.takeIf { it.endsWith("…") }
-    val question = above.firstOrNull { it.endsWith("?") } ?: cutTitle ?: above.firstOrNull() ?: "Choose"
-    val markedIndex = rows.indexOfFirst { it.first == marked }
-    return Prompt(question, choices, selected = if (markedIndex >= 0) (markedIndex + 1).toString() else "1", freehandPicker = true)
-}
+internal val FREEHAND_PICKER_FOOTER = Regex(FREEHAND_PICKER_FOOTER_PATTERN)
 
 /** The agents the app knows by name; any other program in a herdr-core terminal is a plain shell. */
 private val KNOWN_AGENTS = setOf("claude", "codex", "pi", "omp", "grok", "agy", "copilot", "hermes", "opencode", "gemini", "cursor", "amp", "kiro", "vibe", "muse", "freehand", "junie")
@@ -7778,6 +7734,8 @@ internal fun cardRegion(raw: String, p: Prompt): CardRegion? {
             if (copilotOptionLabel(plain[top + o]) != c.label) return null
             continue
         }
+        // 2.2.20: Junie's rows carry no numbers either; its parser names the rows, and they matched exactly above.
+        if (p.junieDialog) continue
         // 2.2.12: Oh My Pi's approval options carry no numbers: the row is the option's own label.
         if (p.ompApproval) {
             if (ompApprovalOptionLabel(plain[top + o]) != c.label) return null
