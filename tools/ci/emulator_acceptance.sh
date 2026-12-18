@@ -28,8 +28,18 @@ image=eclipse-temurin:17-jdk
 begin=@@emulator-acceptance-results@@
 end=@@emulator-acceptance-end@@
 
+# A library server that answers "too many requests" fails a build for no fault of the code: wait and go on from there.
 build() {
-  ./gradlew --no-daemon --console=plain -Pkotlin.compiler.execution.strategy=in-process assembleDebug assembleDebugAndroidTest
+  local log try
+  log=$(mktemp)
+  for try in 1 2 3; do
+    ./gradlew --no-daemon --console=plain -Pkotlin.compiler.execution.strategy=in-process assembleDebug assembleDebugAndroidTest 2>&1 | tee "$log"
+    [ "${PIPESTATUS[0]}" = 0 ] && return 0
+    grep -q "Received status code 429" "$log" || return 1
+    echo "download refused (429), try $try of 3"
+    sleep 90
+  done
+  return 1
 }
 
 # One line for each test: "row N PASS|FAIL|SKIP class test". A test that never finished is a FAIL.

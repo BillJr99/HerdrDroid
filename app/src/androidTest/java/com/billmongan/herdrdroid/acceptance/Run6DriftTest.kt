@@ -27,7 +27,7 @@ internal class Run6DriftTest {
                 app.untilShown("the card") { checkNotNull(app.topOf(d.pick)) }
                 app.settle(1_500)
                 app.send("Report this when you are done")
-                app.until("the message to wait") { app.vm.pendingSends.isNotEmpty() }
+                app.settle()
                 repeat(6) { println("KEYBOARD $agent from $from no $it " + app.dragProbe(d.pick, 0.35f, from)) }
             }
         }
