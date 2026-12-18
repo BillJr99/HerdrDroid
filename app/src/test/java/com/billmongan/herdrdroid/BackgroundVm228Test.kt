@@ -228,6 +228,9 @@ class BackgroundVm228Test {
                     ok(frame).also { afterRead?.also { afterRead = null }?.invoke() }
                 }
                 command.contains("'agent' 'prompt' 'p1' ") -> { prompts += command; if (promptFails) ExecResult(1, "", "refused") else ok("") }
+                // Refused on the second route too (typed with `pane run`), before anything is typed.
+                promptFails && command.contains("'pane' 'run' 'p1' ") ->
+                    ExecResult(1, "", """{"error":{"code":"pane_not_found","message":"pane p1 not found"}}""")
                 command.contains("'pane' 'send-text' 'p1' ") -> { prompts += command; ok("") }
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
                     keys += Regex("""'pane' 'send-keys' 'p1' '([^']+)'""").find(command)?.groupValues?.get(1).orEmpty()
