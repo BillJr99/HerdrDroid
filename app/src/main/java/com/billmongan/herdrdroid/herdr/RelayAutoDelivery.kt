@@ -22,6 +22,9 @@ internal object RelayText {
         return "[Relay from $from] " + text.split(BREAK).map { plain(it).trim() }.filter { it.isNotEmpty() }.joinToString(" \u23CE ")
     }
 
+    /** Whether [text] has anything to show once framed: a body of only invisible characters has none. */
+    fun hasBody(text: String): Boolean = text.split(BREAK).any { plain(it).isNotBlank() }
+
     private fun plain(s: String) = s.map { c -> if (c.isISOControl() || c.category in UNPRINTED) ' ' else c }.joinToString("")
 }
 

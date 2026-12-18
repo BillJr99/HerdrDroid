@@ -218,7 +218,7 @@ internal class PromptRelay(
             return if (why == RelayRefusal.DRAFT) RelayResult.DRAFT else RelayResult.REFUSED
         }
         val clean = text.isNotBlank() && text.none { it != '\n' && it != '\t' && it.isISOControl() }
-        if (!clean) return refuse(RelayRefusal.TEXT)
+        if (!clean || (from != null && !RelayText.hasBody(text))) return refuse(RelayRefusal.TEXT)
         val text = if (from == null) text else RelayText.framed(from, text)
         invalid()?.let { return refuse(it) }
         val release = dispatch.tryAcquire(key) ?: return refuse(RelayRefusal.IN_FLIGHT)

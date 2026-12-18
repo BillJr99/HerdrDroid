@@ -100,6 +100,11 @@ class RelayNoAsk2219Test {
         assertFalse(RelayText.framed("a", "x\u0007y\u001B[2Jz\tq").any { it.isISOControl() })
     }
 
+    @Test fun aBodyOfOnlyInvisibleCharactersHasNoBody() {
+        for (t in listOf("\u200B", "\u2060\u200B", " \u2028 \u2029 ", "\u200B\n\u200B", "\u0007")) assertFalse(t, RelayText.hasBody(t))
+        for (t in listOf("ok", "\u200Bok", "a\n\u200B")) assertTrue(t, RelayText.hasBody(t))
+    }
+
     @Test fun onlyTheAgentsWholeMessageInItsLatestTurnIsStandalone() {
         val frame = CrossServerFrame("K7P3QX", "Hermes on server1", "Check it")
         val raw = fixtureMessageFrame(frame.code, frame.text)
