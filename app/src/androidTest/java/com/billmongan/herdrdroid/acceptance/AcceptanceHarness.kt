@@ -173,16 +173,20 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
 
     /**
      * Drags the list until the button is in its upper half, clear of the floating "Latest" button. It is a real drag: the
-     * chat follows its latest row until a finger moves it, so a scroll made in code is pulled back.
+     * chat follows its latest row until a finger moves it, so a scroll made in code is pulled back. A drag that moves
+     * nothing is tried again later: with the keyboard open on a small screen, a notice can leave the list no height
+     * until it goes away by itself.
      */
     private fun scrollTo(find: () -> SemanticsNodeInteraction) {
         var before: Offset? = null
-        repeat(30) {
+        var stuck = 0
+        repeat(60) {
             val target = find().fetchSemanticsNode()
             val list = generateSequence(target.parent) { it.parent }.firstOrNull { SemanticsActions.ScrollBy in it.config } ?: return
             val view = list.boundsInRoot
             val by = target.positionInRoot.y + target.size.height / 2f - (view.top + view.height * 0.35f)
-            if (abs(by) < view.height / 8 || target.positionInRoot == before) return
+            if (abs(by) < view.height / 8) return
+            if (target.positionInRoot != before) stuck = 0 else { if (++stuck == 4) return; settle(2_000) }
             before = target.positionInRoot
             rule.onNode(SemanticsMatcher("the list") { it.id == list.id }).performTouchInput {
                 val drag = by.coerceIn(-height * 0.35f, height * 0.35f)
@@ -209,12 +213,18 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
     fun fingerDown(at: Offset) { rule.onRoot().performTouchInput { down(at) } }
     fun fingerUp() { rule.onRoot().performTouchInput { up() } }
 
-    /** Scrolls the chat up by finger, off its latest row, until one of [labels] is wholly on the screen. */
-    fun scrollUpTo(labels: List<String>) {
+    /** Scrolls the chat by finger, off its latest row, until one of [labels] is wholly on the screen. */
+    fun scrollByFingerTo(labels: List<String>) {
         repeat(20) {
-            val list = labels.firstNotNullOf { l -> runCatching { button(l).fetchSemanticsNode() }.getOrNull() }
-                .let { n -> generateSequence(n.parent) { it.parent }.first { SemanticsActions.ScrollBy in it.config } }
-            rule.onNode(SemanticsMatcher("the list") { it.id == list.id }).performTouchInput { drag(minOf(70.dp.toPx(), height * 0.35f)) }
+            untilShown("one of $labels") { checkNotNull(labels.firstNotNullOfOrNull(::topOf)) }
+            val option = labels.firstNotNullOf { l -> runCatching { button(l).fetchSemanticsNode() }.getOrNull() }
+            val list = generateSequence(option.parent) { it.parent }.first { SemanticsActions.ScrollBy in it.config }
+            val (top, view) = option.positionInRoot.y to list.boundsInRoot
+            println("SCROLL option at $top, list ${view.top} to ${view.bottom}")
+            val below = top + option.size.height > view.bottom
+            rule.onNode(SemanticsMatcher("the list") { it.id == list.id }).performTouchInput {
+                minOf(70.dp.toPx(), height * 0.35f).let { drag(if (below) -it else it) }
+            }
             settle(800) // the chat decides 400 ms after the finger whether it still follows its latest row
             if (runCatching { placeOf(labels) }.isSuccess) return
         }
@@ -271,50 +281,6 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         press { rule.onNodeWithContentDescription("More") }
         untilShown("the pane menu") { rule.onNodeWithText("Terminal view").assertExists() }
         press { rule.onNodeWithText("Terminal view") }
-    }
-
-    private fun words(node: androidx.compose.ui.semantics.SemanticsNode) =
-        node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.joinToString(" / ") { it.text }
-    /** Run 6's own steps: one lookup by place in the list, its scroll in code, then the tap. */
-    fun run6Drift(label: String): String {
-        val out = StringBuilder()
-        fun list() = rule.onAllNodes(hasClickAction() and !hasSetTextAction()).fetchSemanticsNodes(false)
-            .filter { it.positionInRoot.x >= 0 }.mapIndexed { i, n -> "$i:${words(n).take(24)}@${n.positionInRoot.y.toInt()}" }
-        val node = button(label)
-        out.append("notice ${vm.notice}; looked up: ${words(node.fetchSemanticsNode())} in ${list()}\n")
-        repeat(10) {
-            val target = node.fetchSemanticsNode()
-            val l = generateSequence(target.parent) { it.parent }.firstOrNull { SemanticsActions.ScrollBy in it.config } ?: return@repeat
-            val view = l.boundsInRoot
-            val top = target.positionInRoot.y - view.top
-            val bottom = target.positionInRoot.y + target.size.height - view.bottom
-            if (top >= 0 && bottom <= 0 || top < 0 && bottom > 0) return@repeat
-            val by = if (abs(top) < abs(bottom)) top else bottom
-            rule.runOnUiThread { l.config[SemanticsActions.ScrollBy].action?.invoke(0f, by) }
-            settle(300)
-            out.append("after scroll by $by: ${words(node.fetchSemanticsNode())} in ${list()}\n")
-        }
-        settle(200)
-        out.append("notice ${vm.notice}; at the tap: ${words(node.fetchSemanticsNode())} in ${list()}\n")
-        node.performClick()
-        settle(4_000)
-        return out.append("sent ${host.received}\n").toString()
-    }
-
-    fun dragProbe(label: String, part: Float, from: Float): String {
-        fun list() = generateSequence(button(label).fetchSemanticsNode().parent) { it.parent }.first { SemanticsActions.ScrollBy in it.config }
-        fun at() = list().let { l -> l.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.let { "${it.value().toInt()}/${it.maxValue().toInt()}" } }
-        val l = list(); val seen = mutableListOf(at())
-        rule.onNode(SemanticsMatcher("the list") { it.id == l.id }).performTouchInput {
-            val by = height * part
-            down(androidx.compose.ui.geometry.Offset(width / 2f, height * from))
-            repeat(10) { moveBy(Offset(0f, by / 10)) }
-            moveBy(Offset.Zero, delayMillis = 200)
-            up()
-        }
-        seen += "up:" + at()
-        repeat(40) { step(); at().let { if (it != seen.last()) seen += it } }
-        return "under ${under(Offset(l.boundsInRoot.center.x, l.boundsInRoot.top + l.size.height * from))} list ${l.boundsInRoot.top.toInt()}..${l.boundsInRoot.bottom.toInt()} drag ${(l.size.height * part).toInt()} px: $seen $label at ${topOf(label)}"
     }
 
     override fun close() { scenario.close() }

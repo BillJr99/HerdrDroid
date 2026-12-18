@@ -41,7 +41,11 @@ internal class MovingCardAcceptanceTest(private val card: String, private val vi
         val host = RecordingHost(shape.agent, first, "blocked")
         val menu = Menu(shape.rows, shape.focus, numbers = true)
         host.react = { entry ->
-            if (picked.isEmpty()) menu.press(entry)?.let { picked += it; host.screen = asset("${shape.agent}/sim/idle.ansi"); host.status = "idle" }
+            // A moved card can put another button under the finger, such as Shift+Tab: that is a pick too.
+            if (picked.isEmpty() && "prompt:" !in entry) runCatching { menu.press(entry) }.getOrElse { "key $entry" }?.let {
+                picked += it
+                host.screen = asset("${shape.agent}/sim/idle.ansi"); host.status = "idle"
+            }
         }
         if (view == "log") host.log = List(14) { "Reply $it of the sample conversation." }
         OpenApp(rule, host).use { app ->
@@ -58,7 +62,7 @@ internal class MovingCardAcceptanceTest(private val card: String, private val vi
     }
 
     private fun aim(app: OpenApp, labels: List<String> = shape.aims): Pair<String, Offset> {
-        if (runCatching { app.placeOf(labels) }.isFailure) app.scrollUpTo(labels)
+        if (runCatching { app.placeOf(labels) }.isFailure) app.scrollByFingerTo(labels)
         val at = app.placeOf(labels)
         return checkNotNull(app.under(at)) to at
     }
@@ -92,7 +96,7 @@ internal class MovingCardAcceptanceTest(private val card: String, private val vi
 
     /** A new row moves the card under a finger that is down: the pressed option is sent, or nothing. */
     @Test fun aPressOnAMovingCardSendsThePressedOptionOrNothing() = open { app, host ->
-        app.scrollUpTo(shape.aims)
+        app.scrollByFingerTo(shape.aims)
         val (aimed, at) = aim(app)
         app.fingerDown(at)
         newRow(host)
@@ -122,7 +126,7 @@ internal class MovingCardAcceptanceTest(private val card: String, private val vi
 
     /** A new row moves the card between seeing and tapping: the aimed option is sent, or nothing. */
     @Test fun aTapAimedBeforeTheCardMovedSendsTheAimedOptionOrNothing() = open { app, host ->
-        app.scrollUpTo(shape.aims)
+        app.scrollByFingerTo(shape.aims)
         val (aimed, at) = aim(app)
         val top = app.topOf(aimed)
         newRow(host)
@@ -134,7 +138,7 @@ internal class MovingCardAcceptanceTest(private val card: String, private val vi
 
     /** A card reached by finger stays where it is when a new row arrives. */
     @Test fun aNewRowDoesNotMoveACardReachedByFinger() = open { app, host ->
-        app.scrollUpTo(shape.aims)
+        app.scrollByFingerTo(shape.aims)
         staysPut(app, "new row") { newRow(host) }
     }
 
@@ -142,7 +146,7 @@ internal class MovingCardAcceptanceTest(private val card: String, private val vi
     @Test fun aBannerThatGoesAwayDoesNotMoveTheCard() = open { app, _ ->
         app.send("Report this when you are done")
         app.hideKeyboard()
-        app.scrollUpTo(shape.aims)
+        app.scrollByFingerTo(shape.aims)
         staysPut(app, "banner") {}
     }
 
