@@ -1,7 +1,7 @@
 
  ▐▛███▛█   Claude Code v2.1.352
 ▝▜██████▀  Haiku 5.5 with medium effort · Claude Pro  
- ▝▝   ▝▝   ~/Documents/workspace/active/claude-hd2219-ocpxxx/askq2
+ ▝▝   ▝▝   ~/work/demo-project/xxxxxxxxxxxxxxxxxxxxxxxxxxxxx/askq2
 
 
 ❯ Read q7.json here, then call the AskUserQuestion tool once with exactly that question and

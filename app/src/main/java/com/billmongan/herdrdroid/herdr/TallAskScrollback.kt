@@ -297,6 +297,8 @@ internal fun claudeTailAskWithVisibleOptions(plain: String, styled: String? = nu
     if (window.take(footer).any { claudeAskTab(it) }) return null
     if (window.subList(footer, window.size).any { "Tab/Arrow keys" in it }) return null
 
+    // 2.2.19: the compact view hides options, so the visible ones alone are never offered as the answers.
+    if (CLAUDE_COMPACT_ASK_INDICATOR.matches(window[footer - 1].trim())) return null
     val hasScroll = CLAUDE_SCROLL_INDICATOR.matches(window[footer - 1].trim())
     val contentEnd = if (hasScroll) footer - 1 else footer
     val extracted = extractClaudeAskPreview(window)
