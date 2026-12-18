@@ -63,8 +63,9 @@ internal fun AppViewModel.ensurePaneReader(pollConnection: Any?): Boolean {
     if (!foreground || locked || !canPoll || h == null || sid == null || pollConnection == null ||
         h.backend != Backend.TUI || h.connectionIdentity !== pollConnection) return false
     if (r.refused === pollConnection) return false
-    if (r.job?.isActive == true && r.connection === pollConnection) return true
     val start = SystemClock.elapsedRealtime()
+    // One that has gone silent (it says something at least every 12 s) is dropped and started again.
+    if (r.connection === pollConnection && r.live(start)) return true
     if (start < r.retryAt) return false
     r.stop()
     r.connection = pollConnection
