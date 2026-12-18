@@ -1,0 +1,319 @@
+package com.billmongan.herdrdroid
+
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.transcript.Item
+import com.billmongan.herdrdroid.transcript.TextItem
+import com.billmongan.herdrdroid.transcript.ToolItem
+import com.billmongan.herdrdroid.transcript.ToolState
+import com.billmongan.herdrdroid.transcript.UserItem
+import com.billmongan.herdrdroid.ui.AgentScreen
+import com.billmongan.herdrdroid.ui.TextQuestion
+import com.billmongan.herdrdroid.ui.replyToTextQuestion
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowTrace
+
+/** 2.2.19 (Bill: "Question only rendered as text in chat view not as a card"): the whole Chat screen, both ways. */
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w420dp-h2000dp")
+class TextQuestionChat2219UiTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    @Before fun plainSeal() {
+        ShadowTrace.setEnabled(false)
+        DraftSeal.seal = { it }
+        DraftSeal.open = { it }
+    }
+
+    private val box = "──────────────────────────────\n❯ \n──────────────────────────────\n  ⏵⏵ auto mode on"
+    private val ask = "The tests pass. Want me to push the branch?"
+
+    private val NOTHING_NEW = """{"ok":true,"cur":{"off":1},"items":[]}"""
+
+    /** Claude's log reader works and prints [json]. */
+    private fun SuccessiveCardAnswerTest.Fixture.reads(json: String) {
+        logRead = { json }
+        rule.runOnUiThread { AppViewModel::class.java.getDeclaredField("readers").apply { isAccessible = true }.set(vm, setOf("claude")) }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun AppViewModel.set(name: String, value: Any?) {
+        (AppViewModel::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }.get(this) as MutableState<Any?>).value = value
+    }
+
+    private fun chat(screen: String, status: Status, log: List<Item>, mode: TranscriptMode = TranscriptMode.ON, test: (SuccessiveCardAnswerTest.Fixture) -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture("claude", screen)
+        try {
+            f.reconnected()
+            f.foreground(true)
+            rule.runOnUiThread {
+                f.status(status)
+                AppViewModel::class.java.getDeclaredField("readers").apply { isAccessible = true }.set(f.vm, emptySet<String>())
+                f.vm.holdReconnectForTest()
+                f.vm.openPane("p1")
+            }
+            f.readSelectedPane()
+            f.readSelectedPane()
+            rule.setContent { AgentScreen(f.vm, "p1", readScreen = { if (mode == TranscriptMode.OFF) f.vm.readPane(it) }) }
+            rule.waitForIdle()
+            rule.runOnIdle {
+                f.reconnected()
+                f.vm.transcriptPane = "p1"
+                f.vm.set("transcriptItems", log)
+                f.vm.set("transcriptState", mode)
+            }
+            rule.waitForIdle()
+            test(f)
+        } finally {
+            rule.runOnUiThread { f.vm.clearForTest() }
+        }
+    }
+
+    private fun gone(tag: String) = rule.onAllNodesWithTag(tag).assertCountEquals(0)
+
+    private fun replies(expected: String, act: () -> Unit) =
+        chat("● $ask\n\n$box", Status.IDLE, listOf(UserItem("u", "Run the tests"), TextItem("t", ask))) { f ->
+            f.recordPrompts = true
+            rule.onNodeWithTag("text-question").assertExists()
+            gone("raw-answer-screen")
+            rule.onAllNodesWithText(ask, substring = true).assertCountEquals(1)
+            f.reads(NOTHING_NEW)
+            act()
+            f.drainWithTime { f.sent.isNotEmpty() }
+            assertTrue("sent=${f.sent} notice=${f.vm.notice}", f.sent.first().endsWith(expected))
+            rule.waitForIdle()
+            gone("text-question")
+        }
+
+    @Test fun aChoiceUnderAQuestionInAMessageSendsAnOrdinaryMessage() =
+        replies("Yes") { rule.onNodeWithTag("text-question-choice-0").performClick() }
+
+    @Test fun aTypedReplyToAQuestionInAMessageSendsAnOrdinaryMessage() = replies("after the review") {
+        rule.onNodeWithTag("text-question-text").performTextInput("after the review")
+        rule.onNodeWithTag("text-question-send").performClick()
+    }
+
+    @Test fun anAnsweredQuestionHasNoReplyCard() =
+        chat("● $ask\n\n❯ yes\n\n$box", Status.IDLE, listOf(TextItem("t", ask), UserItem("u", "yes"))) { gone("text-question") }
+
+    private fun openAsk() = listOf(TextItem("t", "Let me ask."), ToolItem("k", "c", "AskUserQuestion", "AskUserQuestion", "other",
+        capture("q3.json"), null, null, null, ToolState.RUNNING))
+
+    private fun capture(name: String) = checkNotNull(javaClass.getResource("/captures/hd2219/claude-ask/$name")).readText()
+
+    /** The log has the question, the screen read does not show it: the terminal's keys, never its text alone. */
+    @Test fun aDialogOpenInTheLogButNotReadFromTheScreenOffersTheKeys() =
+        chat("● Let me ask.\n", Status.WORKING, openAsk()) {
+            rule.onNodeWithTag("raw-key-Enter").assertExists()
+            gone("text-question")
+        }
+
+    /** The log and the screen both have it: one card, and its question is on screen once. */
+    @Test fun aDialogOpenInTheLogAndOnTheScreenIsOneCard() =
+        chat(capture("q3-t3-60.visible.ansi"), Status.NEEDS_YOU, openAsk()) {
+            assertEquals(1, rule.onAllNodesWithText("Three tooling cards need a direction", substring = true).fetchSemanticsNodes().size)
+            gone("raw-key-Enter")
+            gone("text-question")
+        }
+
+    /** An agent with no log: the question is read from the screen, and read again before the reply goes. */
+    private fun screenReply(test: (SuccessiveCardAnswerTest.Fixture) -> Unit) =
+        chat("● $ask\n\n$box", Status.IDLE, emptyList(), TranscriptMode.OFF) { f ->
+            f.recordPrompts = true
+            rule.onNodeWithTag("text-question").assertExists()
+            test(f)
+        }
+
+    @Test fun aQuestionReadFromTheScreenTakesAReply() = screenReply { f ->
+        rule.onNodeWithTag("text-question-choice-0").performClick()
+        f.drainWithTime { f.sent.isNotEmpty() || f.vm.composerDraft("p1").isNotEmpty() }
+        assertTrue("sent=${f.sent} notice=${f.vm.notice}", f.sent.first().endsWith("Yes"))
+    }
+
+    @Test fun aQuestionWhoseScreenIsLostTakesNoReply() = screenReply { f ->
+        f.readFails = true
+        rule.onNodeWithTag("text-question-choice-0").performClick()
+        f.drainWithTime { f.sent.isNotEmpty() || f.vm.composerDraft("p1").isNotEmpty() }
+        assertEquals(emptyList<String>(), f.sent)
+        assertEquals("Yes", f.vm.composerDraft("p1"))
+    }
+
+    /** A tap whose fresh read of the log did not work sends nothing: the app can't tell the question is still open. */
+    private fun unreadLog(prepare: (SuccessiveCardAnswerTest.Fixture) -> Unit) =
+        chat("● $ask\n\n$box", Status.IDLE, listOf(TextItem("t", ask))) { f ->
+            f.recordPrompts = true
+            prepare(f)
+            rule.onNodeWithTag("text-question-choice-0").performClick()
+            f.drainWithTime { f.sent.isNotEmpty() || f.vm.composerDraft("p1").isNotEmpty() }
+            assertEquals(emptyList<String>(), f.sent)
+            assertEquals("Yes", f.vm.composerDraft("p1"))
+        }
+
+    @Test fun aFailedReadOfTheLogSendsNoReply() = unreadLog { f -> f.reads("""{"ok":false,"why":"gone"}""") }
+
+    @Test fun anAgentWhoseLogCannotBeReadAgainGetsNoReply() = unreadLog { }
+
+    /** The reply is judged again after a fresh read: [change] is what that read brings. */
+    private fun staleReply(q: TextQuestion = checkNotNull(TextQuestion.of(ask)), log: Boolean = true, draft: String = "half typed",
+                           change: (SuccessiveCardAnswerTest.Fixture) -> Unit) =
+        chat("● $ask\n\n$box", Status.IDLE, listOf(TextItem("t", ask))) { f ->
+            f.recordPrompts = true
+            val took = mutableListOf<Boolean>()
+            rule.runOnUiThread {
+                f.vm.setComposerDraft("p1", draft)
+                f.vm.replyToTextQuestion(checkNotNull(f.vm.pane("p1")), q, "Yes", log = log, refresh = { change(f); true }) { took += it }
+            }
+            f.drainWithTime { took.isNotEmpty() }
+            rule.runOnUiThread { f.locked(false) }
+            assertEquals(listOf(false), took)
+            assertEquals(emptyList<String>(), f.sent)
+            assertEquals("$draft\nYes", f.vm.composerDrafts["fixture|p1"])
+            assertEquals(setOf("fixture|p1"), f.vm.composerDrafts.keys.toSet())
+        }
+
+    @Test fun aQuestionAnsweredAtTheComputerTakesNoSecondReply() =
+        staleReply { f -> f.vm.set("transcriptItems", listOf(TextItem("t", ask), UserItem("u", "no"))) }
+
+    @Test fun aLockedAppSendsNoReply() = staleReply { f -> f.locked(true) }
+
+    /** A draft that contains the reply's letters is not the reply. */
+    @Test fun aReplyPutBackStaysWholeBesideADraftThatContainsIt() = staleReply(draft = "Yesterday") { f -> f.locked(true) }
+
+    @Test fun anotherPaneOpenedMeanwhileSendsNoReply() = staleReply { f -> f.vm.screen = Screen.Agent("p2") }
+
+    @Test fun aLogOfAnotherPaneSaysNothingAboutTheQuestion() = staleReply { f -> f.vm.transcriptPane = "p2" }
+
+    @Test fun aReplyGoesBackToTheServerItWasTypedOn() = staleReply { f ->
+        f.vm.set("current", com.billmongan.herdrdroid.store.Server(id = "other", name = "Other", host = "127.0.0.1", port = 1, user = "fixture", herdrPath = "/fixture/herdr"))
+    }
+
+    private fun picks(first: String, second: String) = "● Which one should I do first?\n\n  1. $first\n  2. $second\n\n$box"
+
+    /** The same question over another list is another question: "1." means something else now. */
+    @Test fun aChangedListOfChoicesTakesNoReply() {
+        val q = checkNotNull(TextQuestion.onScreen(picks("Docs", "Tests"), "claude"))
+        assertEquals(2, q.choices.size)
+        staleReply(q, log = false) { f -> f.vm.recordPaneRead(picks("Delete", "Tests"), "p1") }
+    }
+
+    @Test fun aScreenThatCouldNotBeReadTakesNoReply() {
+        val q = checkNotNull(TextQuestion.onScreen(picks("Docs", "Tests"), "claude"))
+        staleReply(q, log = false) { f -> f.vm.recordPaneRead(picks("Docs", "Tests"), "p1"); f.vm.set("paneReadProblem", "lost") }
+    }
+
+    /** The app can lock, or the question be answered, at any step before the write: nothing is typed then. */
+    @Test fun aReplyIsCheckedUpToItsWrite() {
+        for (allowed in 0..3) refused { f, pane ->
+            var checks = 0
+            f.vm.sendMessage(pane, "Yes", bound = AppViewModel.BoundSend(pane, "Yes", admitted = { checks++ < allowed }, refusedNote = "changed"))
+        }
+    }
+
+    /** False only when the transport asks, right before it starts the write: the last moment the app can lock. */
+    private val lockedAtTheWrite = { Throwable().stackTrace.none { it.className.endsWith(".WritePermit") } }
+
+    private fun refused(box: String = this.box, then: (SuccessiveCardAnswerTest.Fixture) -> Unit = {},
+                        send: (SuccessiveCardAnswerTest.Fixture, com.billmongan.herdrdroid.herdr.Pane) -> Unit) = chatDirect(box) { f ->
+        rule.runOnUiThread { f.vm.setComposerDraft("p1", "Yesterday"); send(f, checkNotNull(f.vm.pane("p1"))) }
+        then(f)
+        f.drainWithTime { f.sent.isNotEmpty() || f.vm.composerDraft("p1") != "Yesterday" }
+        assertEquals(emptyList<String>(), f.sent)
+        assertEquals("Yesterday\nYes", f.vm.composerDraft("p1"))
+        assertEquals(emptyList<AppViewModel.PendingSend>(), f.vm.pendingSends)
+    }
+
+    private fun locking(pane: com.billmongan.herdrdroid.herdr.Pane) =
+        AppViewModel.BoundSend(pane, "Yes", admitted = lockedAtTheWrite, refusedNote = "locked")
+
+    @Test fun aLockAtTheWriteStopsADirectSend() = refused { f, pane -> f.vm.sendMessage(pane, "Yes", bound = locking(pane)) }
+
+    /** Force send immediately keeps its row when the app locks (2.2.19); the message box is left alone. */
+    @Test fun aLockAtTheWriteStopsAForcedSend() = chatDirect { f ->
+        rule.runOnUiThread {
+            f.vm.setComposerDraft("p1", "Yesterday")
+            val pane = checkNotNull(f.vm.pane("p1"))
+            f.vm.set("pendingSends", listOf(AppViewModel.PendingSend(7L, "p1", "Yes", 0L, 0, undelivered = true, serverId = "fixture", bound = locking(pane))))
+            f.vm.forceSendPending(7L)
+        }
+        f.drainWithTime { f.sent.isNotEmpty() || f.vm.pendingSends.any { it.held == "locked" } }
+        assertEquals(emptyList<String>(), f.sent)
+        assertEquals("Yesterday", f.vm.composerDraft("p1"))
+        val row = f.vm.pendingSends.single()
+        assertEquals("Yes" to true, row.text to row.canResend)
+    }
+
+    /** [AppViewModel.BoundSend.keepRow] (Force send): refused by its check, the message keeps its row, not sent, and can be tapped again. */
+    @Test fun aForcedSendThatKeepsItsRowWaitsThereWhenTheAppLocks() = chatDirect { f ->
+        var locked = true
+        rule.runOnUiThread {
+            val pane = checkNotNull(f.vm.pane("p1"))
+            f.vm.setComposerDraft("p1", "half typed")
+            f.vm.sendMessage(pane, "Yes", force = true, bound = AppViewModel.BoundSend(pane, "Yes",
+                admitted = { !locked || lockedAtTheWrite() }, refusedNote = "locked", keepRow = true))
+        }
+        f.drainWithTime { f.sent.isNotEmpty() || f.vm.pendingSends.any { it.undelivered } }
+        assertEquals(emptyList<String>(), f.sent)
+        val row = f.vm.pendingSends.single()
+        assertEquals("Yes" to "locked", row.text to row.held)
+        assertEquals("half typed", f.vm.composerDraft("p1"))
+        locked = false
+        rule.runOnUiThread { f.vm.forceSendPending(row.id) }
+        f.drainWithTime { f.sent.isNotEmpty() }
+        assertEquals(1, f.sent.count { it.endsWith("Yes") })
+    }
+
+    /**
+     * Another agent in the pane is not the lock: the text goes back to the message box even with
+     * [AppViewModel.BoundSend.keepRow], whether the app's own read sees the change or only the check on the computer.
+     */
+    private fun agentLeaves(watch: (SuccessiveCardAnswerTest.Fixture, () -> Unit) -> Unit) = refused { f, pane ->
+        watch(f) { f.terminal = "t2" }
+        f.vm.sendMessage(pane, "Yes", force = true, bound = AppViewModel.BoundSend(pane, "Yes", admitted = { true }, refusedNote = "locked", keepRow = true))
+    }
+
+    @Test fun aForcedSendWhoseAgentLeftGoesBackToTheMessageBox() = agentLeaves { f, leave -> f.onPaneGet = leave }
+
+    @Test fun aForcedSendWhoseAgentLeavesAtTheWriteGoesBackToTheMessageBox() = agentLeaves { f, leave -> f.beforeCheck = leave }
+
+    /** Held behind a typed draft, then retried by itself once the box is empty. */
+    @Test fun aLockAtTheWriteStopsAHeldRetry() = refused(box.replace("❯ ", "❯ half a line"), then = { f ->
+        f.drainWithTime { f.vm.pendingSends.any { it.waiting } }
+        f.frame = "● $ask\n\n$box"
+    }) { f, pane -> f.vm.sendMessage(pane, "Yes", bound = locking(pane)) }
+
+    /** One refused send puts its text back once, however often it is refused. */
+    @Test fun aSendRefusedTwicePutsItsTextBackOnce() = refused { f, pane ->
+        val bound = AppViewModel.BoundSend(pane, "Yes", admitted = { false }, refusedNote = "locked")
+        f.vm.sendMessage(pane, "Yes", bound = bound)
+        f.vm.sendMessage(pane, "Yes", bound = bound)
+        f.drainWithTime { f.vm.pendingSends.isEmpty() }
+    }
+
+    private fun chatDirect(box: String = this.box, test: (SuccessiveCardAnswerTest.Fixture) -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture("claude", "● $ask\n\n$box")
+        try {
+            f.reconnected()
+            f.foreground(true)
+            rule.runOnUiThread { f.status(Status.IDLE); f.vm.holdReconnectForTest() }
+            f.recordPrompts = true
+            test(f)
+        } finally {
+            rule.runOnUiThread { f.vm.clearForTest() }
+        }
+    }
+}

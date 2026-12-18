@@ -1,0 +1,28 @@
+     [0m[38;2;168;168;168mlong label to wrap / Option 2.2 with a fairly long label to wrap / Option 2.3 with a [0m
+     [0m[38;2;168;168;168mfairly long label to wrap / Option 2.4 with a fairly long label to wrap)[0m
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50manother checkRead the file c3.json in this folder and call the AskUserQuestion tool exactly[0m[48;2;50;50;50m [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50monce with its contents as the input, verbatim. Do nothing else.[0m[48;2;50;50;50m                             [0m
+
+  [0m[38;2;168;168;168mRead [0m[1m[38;2;168;168;168m1[0m[38;2;168;168;168m file [0m
+     
+──────────────────────────────────────────────────────────────────────────────────────────────
+  [0m[1mAsk[0m [0m[1m[7m P1 ✔ [0m  P2   Submit
+     
+  Which plans should tonight's batch use? Pick every one that fits.
+    [0m[38;2;168;168;168m↑ 1 more[0m
+  [0m[38;2;177;185;249m❯[0m [0m[38;2;168;168;168m2. [0m[38;2;78;186;101m[✔] [0m[38;2;177;185;249mPlan 1.2: small batch[0m
+           [0m[38;2;168;168;168mIt keeps the current batch small and moves the rest to the next train, which [0m
+           [0m[38;2;168;168;168mcosts one more run. It asks each reviewer again for the files that changed, and [0m
+           [0m[38;2;168;168;168mwaits for all of them to reply. It leaves the release base alone and only updates[0m
+           [0m[38;2;168;168;168mthe notes, so there is nothing to undo later. It checks the queue first and then[0m
+           [0m[38;2;168;168;168mreads every log in order, so nothing that failed last night is missed. It keeps [0m
+           [0m[38;2;168;168;168mthe current batch small and moves the rest to the next train, which costs one [0m
+           [0m[38;2;168;168;168mmore run. It asks each reviewer again for the files that changed, and waits for [0m
+           [0m[38;2;168;168;168mall of them to reply. It leaves the release base alone and only updates the [0m
+           [0m[38;2;168;168;168mnotes, so there is nothing to undo later. It checks the queue first and then [0m
+           [0m[38;2;168;168;168mreads every log in order, so nothing that failed last night is missed.[0m
+    [0m[38;2;168;168;168m↓ 3 more[0m
+       [0m[1mNext[0m
+
+  [0m[38;2;168;168;168m↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel[0m
