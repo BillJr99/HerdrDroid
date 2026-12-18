@@ -557,6 +557,98 @@ class ShownPaneAlerts2220Test {
         }
     }
 
+    /** The link drops after the first read: the question was seen, so it is announced rather than lost. */
+    @Test fun anUnreadDialogIsAnnouncedThoughTheLinkDrops() {
+        val fake = Fake(unreadExitDialog())
+        fake.onRead = { n -> if (n == 0) null else "" }
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { shows(here) }
+        assertEquals("Claude may need you · FixtureA", title(here))
+        assertFalse(silent(here))
+    }
+
+    /** A row over the dialog that differs on every read: no two reads agree, and the dialog is open on all of them. */
+    @Test fun anUnreadDialogUnderMovingRowsIsAnnounced() {
+        val fake = Fake("")
+        fake.onRead = { n -> "  Reading file ${'a' + n % 26}${'a' + n / 26}\n" + unreadExitDialog() }
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { shows(here) }
+        assertFalse(silent(here))
+    }
+
+    /** The first read caught the dialog before its key hints: nothing asks yet, so it is looked at once more. */
+    @Test fun aDialogHalfDrawnOnTheFirstReadIsAnnounced() {
+        for ((whole, alert) in listOf(unreadExitDialog() to "Claude may need you · FixtureA", question to "Claude needs you · FixtureA")) {
+            val half = unreadExitDialog().trimEnd().lines().dropLast(1).joinToString("\n")
+            assertTrue(detectPrompt(half, blocked = true, agent = "claude") == null)
+            val fake = Fake(whole)
+            fake.onRead = { n -> if (n == 0) half else null }
+            vm.herdr = fake.client
+            asks(here) { fake.client }
+            waitFor { title(here) == alert }
+            poll(here.copy(status = Status.WORKING)) { fake.client }
+        }
+    }
+
+    /** One odd read, as in a resize, neither clears the alert nor lets the same dialog sound again. */
+    @Test fun oneOddReadDoesNotSoundTheSameDialogAgain() {
+        val fake = Fake(unreadExitDialog())
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { shows(here) }
+        val odd = fake.reads().size
+        fake.onRead = { n -> if (n == odd) DONE else null }
+        waitFor { fake.reads().size > odd + 1 }
+        repeat(10) {
+            repeat(20) { step(); assertTrue("the alert stays", shows(here)) }
+            poll { fake.client }
+        }
+    }
+
+    /** The dialog goes long after its alert, and the pane still says it waits. */
+    @Test fun anUnreadNoticeGoesWithItsDialogHoweverLate() {
+        val fake = Fake(unreadExitDialog())
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { shows(here) }
+        repeat(20) { settle() } // 80 s
+        assertTrue(shows(here))
+        fake.screen = DONE
+        waitFor { !shows(here) }
+    }
+
+    /** Swiped away while the screen is being read: the card that read gives is not announced. */
+    @Test fun aNoticeSwipedDuringAReadStaysGone() {
+        val fake = Fake(unreadExitDialog())
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { shows(here) }
+        fake.onRead = { swipe(); question }
+        val before = fake.reads().size
+        waitFor { fake.reads().size > before }
+        settle()
+        assertFalse(shows(here))
+    }
+
+    /** Copilot's dialog, and one whose only key hint is Esc, take two equal reads too, not a count the alert never reaches. */
+    @Test fun twoEqualReadsAreEnoughForEveryUnreadDialog() {
+        val oneHint = unreadExitDialog().replace("Enter to confirm · Esc to cancel", "Esc to go back")
+        for ((agent, dialog) in listOf("copilot" to unreadCopilotDialog(), "claude" to oneHint)) {
+            assertTrue(detectPrompt(dialog, blocked = true, agent = agent) == null)
+            val fake = Fake(dialog)
+            val pane = here.copy(agent = agent)
+            vm.herdr = fake.client
+            asks(pane) { fake.client }
+            waitFor { shows(pane) }
+            assertTrue("${fake.reads().size} reads", fake.reads().size <= 4)
+            assertFalse(silent(pane))
+            poll(pane.copy(status = Status.WORKING)) { fake.client }
+            assertFalse(shows(pane))
+        }
+    }
+
     /** Grok's row that says it waits for answers looks like Grok at work, so an ask in an unknown shape was silent. */
     @Test fun aGrokQuestionTheAppCannotReadIsAnnounced() {
         val known = res("/captures/hd2217-grok-ask/grok-1.0.106-ask2-q1.txt")
@@ -780,6 +872,8 @@ class ShownPaneAlerts2220Test {
     private fun res(path: String) = checkNotNull(javaClass.getResource(path)).readText()
 
     private class Fake(@Volatile var screen: String) : Herdr.Commands {
+        /** Runs as a pane is read, with the number of reads before it; what it gives is drawn instead of [screen]. */
+        @Volatile var onRead: ((Int) -> String?)? = null
         private val commands = java.util.Collections.synchronizedList(mutableListOf<String>())
         val client = Herdr(HerdrSsh("127.0.0.1", 2, "fake", Credentials(null, null), null, { null }), "/fixture/herdr", Backend.TUI, null, this)
         override var connection: Any? = Any()
@@ -788,8 +882,9 @@ class ShownPaneAlerts2220Test {
         override suspend fun bulk(command: String) = answer(command)
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = answer(command)
         private fun answer(command: String): ExecResult {
+            val drawn = if ("'--source'" in command) onRead?.invoke(reads().size) ?: screen else ""
             commands += command
-            return if ("'--source'" in command) ExecResult(0, screen, "") else if ("'send-keys'" in command) ExecResult(0, "", "") else ExecResult(1, "", "not in the fake")
+            return if ("'--source'" in command) ExecResult(0, drawn, "") else if ("'send-keys'" in command) ExecResult(0, "", "") else ExecResult(1, "", "not in the fake")
         }
     }
 

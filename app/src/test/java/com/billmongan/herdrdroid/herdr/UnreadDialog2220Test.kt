@@ -36,6 +36,25 @@ class UnreadDialog2220Test {
         assertFalse("another agent's screen", unreadDialog(exit, "grok"))
     }
 
+    /** The user opened it with /login; the folder trust dialog, which Claude opens itself, still counts. */
+    @Test fun claudesLoginMenuIsNoQuestion() {
+        assertFalse(unreadDialog(res("/golden/claude/login-method-menu.screen.txt"), "claude"))
+        assertTrue(unreadDialog(res("/screens/claude/derived-1.4.9/0110-trust-this-folder.txt"), "claude"))
+    }
+
+    /** A dialog pasted into the input box, with no status row under the box. */
+    @Test fun aDialogPastedInTheInputBoxIsADraft() {
+        val rule = "─".repeat(60)
+        assertFalse(unreadDialog("● Done.\n\n$rule\n❯ 1. Yes\n  2. No\n  Esc to go back\n$rule\n", "claude"))
+        assertTrue("a dialog between two rules", unreadDialog("● Run.\n\n$rule\n  Continue?\n\n❯ 1. Yes\n  2. No\n\n  Esc to go back\n$rule\n", "claude"))
+    }
+
+    /** Herdr can call Grok working while it asks: its screen decides. */
+    @Test fun anOpenGrokAskNeedsYouWhateverHerdrSays() {
+        assertEquals("an ask dialog is open", extraScreenNeedsYouReason(grok, "grok"))
+        assertEquals(null, extraScreenNeedsYouReason(grok + "\n  ⠧ Thinking… 4.0s  ⇣12k [stop]\n  Shift+Tab:mode  │  Ctrl+x:shortcuts\n", "grok"))
+    }
+
     @Test fun onlyTwoReadsThatAgreeProveIt() {
         val halfDrawn = exit.lines().dropLast(3).joinToString("\n")
         val card = Prompt("Which?", emptyList())
@@ -72,7 +91,6 @@ class UnreadDialog2220Test {
             "captures/hd2215-tall/claude/preview-t1.recent.ansi",
             "captures/hd2215-tall/claude/preview-t1.recent.txt",
             "captures/hd2215-tall/claude/preview-t1.visible.ansi",
-            "golden/claude/login-method-menu.screen.txt",
             "screens/claude/derived-1.4.9/0110-trust-this-folder.txt",
         )
     }
