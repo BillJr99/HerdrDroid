@@ -404,7 +404,7 @@ internal fun QuestionsList(
                 }
             }
             item(key = e.key) {
-                QuestionEntryCard(e, now, sending(e), whole = remember(e.prompt, e.state, e.readAt) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
+                QuestionEntryCard(e, now, sending(e), whole = remember(e.prompt, e.state, e.readAt, now) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
                     carried = carriedAnswer(e),
                     onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
                     onReconnect = if (needsReconnect(e)) ({ onReconnect(e.source.serverId) }) else null,

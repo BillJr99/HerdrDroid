@@ -286,7 +286,7 @@ class Herdr internal constructor(
         return commands?.follow(command, z(script), onLine) ?: try {
             ssh.execStream(command, z(script), onLine)
         } catch (_: net.schmizz.sshj.connection.channel.OpenFailException) {
-            throw IllegalStateException("red")
+            NO_CHANNEL
         }
     }
 

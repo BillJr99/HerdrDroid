@@ -55,6 +55,12 @@ class WholeQuestion2220Test {
             assertNull("$agent/$name", whole(agent, name, loggedAskOf(input.toString())!!))
     }
 
+    @Test fun rowsAboveAGapProveNothing() {
+        val ask = loggedAskOf(inputs().getValue("codex").toString())!!
+        assertNotNull(wholeQuestion(screen("codex", "tall-44x21"), ask))
+        assertNull(wholeQuestion(screen("codex", "tall-44x21") + "\n" + PANE_ROWS_GAP + "\n  › 2. Rebuild nightly", ask))
+    }
+
     @Test fun twoQuestionsThatBothFitShowNeither() {
         val q = LoggedQuestion(null, text, false, options.map { it.first }, options.map { it.second })
         assertNull(whole("codex", "tall-44x21", LoggedAsk(listOf(q, q))))

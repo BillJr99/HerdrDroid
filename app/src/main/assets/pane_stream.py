@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 import re
+import select
 import signal
 import socket
 import sys
@@ -110,8 +111,20 @@ def ticked(old, new):
     return len(old) == len(new) and len(moved) <= CLOCK_ROWS and all(TICKING.sub("", a) == TICKING.sub("", b) for a, b in moved)
 
 
+def end_with_the_channel():
+    """Ends the program as soon as nobody can read its output, with nothing to write too: sshd counts a session until then."""
+    def wait():
+        p = select.poll()
+        p.register(1, 0)  # no events asked for: only an error or a hang-up is told
+        p.poll()
+        os._exit(0)
+    threading.Thread(target=wait, daemon=True).start()
+
+
 def one_reader(phone):
     """Ends the reader an earlier connection of this phone left running, and lets the next one end this. No file."""
+    if not sys.platform.startswith("linux"):
+        return False  # no such sockets there: the old one ends with its channel, or by its alarm
     name = "\0herdrdroid-panes-%d-%s" % (os.getuid(), phone)
     for _ in range(20):
         s = socket.socket(socket.AF_UNIX)
@@ -134,7 +147,7 @@ def one_reader(phone):
             os._exit(0)
         threading.Thread(target=wait, daemon=True).start()
         return True
-    return False  # no such sockets on this system: SECONDS ends the old one
+    return False
 
 
 def stream(seconds, slow, known, out, clock=time.monotonic, sleep=time.sleep, alive=lambda: True):
@@ -213,6 +226,7 @@ def main(argv):
 
     try:
         signal.alarm(int(float(argv[1])) + OVERTIME)
+        end_with_the_channel()
         if len(argv) > 4:
             one_reader(argv[4])
         known = json.loads(argv[3]) if len(argv) > 3 else {}

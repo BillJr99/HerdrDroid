@@ -7,6 +7,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Backend
@@ -65,7 +68,7 @@ class HeldRows2220UiTest {
     @Suppress("UNCHECKED_CAST")
     private fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
 
-    private fun show(terminal: Boolean) {
+    private fun show(terminal: Boolean, rows: List<String> = listOf("row one", "row two")) {
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(1)) // the kept rows are that old
         rule.runOnUiThread {
             vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
@@ -74,7 +77,7 @@ class HeldRows2220UiTest {
             state("link", Link.CONNECTED)
             vm.holdReconnectForTest()
             state("panes", listOf(Pane("p1", "tab", "w1", "codex", Status.IDLE, "", "/fixture", terminalId = "t1", scrollOffset = 0)))
-            vm.paneReader.screens.take("held", PaneNews.Screen("p1", "t1", "", "idle", "d", 0, 0, listOf("row one", "row two"), 2, null, false, agent = "codex"), 1)
+            vm.paneReader.screens.take("held", PaneNews.Screen("p1", "t1", "", "idle", "d", 0, 0, rows, rows.size, null, false, agent = "codex"), 1)
             vm.openPane("p1")
         }
         rule.setContent { AgentScreen(vm, "p1", readScreen = {}) }
@@ -131,6 +134,25 @@ class HeldRows2220UiTest {
         until("the note") { vm.sendNoticeFor("p1") == HELD_KEY_REFUSAL }
         assertTrue("${pane.writes}", pane.writes.isEmpty())
         assertFalse("it must not bring up the raw keys", ChatFallback.isRefusal(HELD_KEY_REFUSAL))
+    }
+
+    @Test fun aPlaceScrolledToWhileTheChatLoadsIsTheChatsPlace() {
+        show(terminal = false, rows = (1..150).map { "row $it" })
+        rule.onRoot().performTouchInput { swipeDown(startY = centerY, endY = centerY + 300f) }
+        rule.waitForIdle()
+        rule.runOnUiThread {
+            state("transcriptItems", (1..80).map { com.billmongan.herdrdroid.transcript.UserItem("u$it", "message $it") })
+            vm.transcriptPane = "p1"
+            vm.transcriptState = TranscriptMode.ON
+        }
+        repeat(20) { rule.mainClock.advanceTimeBy(50) }
+        rule.waitForIdle()
+        val place = vm.viewPlaces.of("held", "p1", vm.pane("p1"))
+        rule.runOnIdle {
+            assertTrue("scrolled up", place.chat.canScrollForward)
+            assertTrue("but not to the start", place.chat.firstVisibleItemIndex > 0)
+            assertFalse(place.chatFollow.stick.value)
+        }
     }
 
     @Test fun theChatShowsWhatTheAppHoldsWhileItsLogIsRead() {

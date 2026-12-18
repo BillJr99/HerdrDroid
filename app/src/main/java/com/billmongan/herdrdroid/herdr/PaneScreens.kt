@@ -19,7 +19,7 @@ internal data class PaneScreen(
     val chars: Int = rows.sumOf { it.length + 1 }
     /** Whether [p], as listed now, is still the program these rows came from. A session not listed yet is no other one. */
     fun fits(p: Pane) = p.id == pane && p.terminalId.orEmpty() == terminal && (p.sessionId ?: session) == session &&
-        true
+        (agent.isBlank() || canonicalAgent(agent) == p.agent)
     /** herdr's status when the rows were read. */
     val listedStatus: Status get() = when (status) {
         "blocked" -> Status.NEEDS_YOU
@@ -86,9 +86,8 @@ internal class PaneScreens(private val maxRows: Int = 2_000, private val maxChar
         val next = when {
             n.same -> old?.takeIf { it.digest == n.digest }?.let { it.copy(status = n.status, viewport = n.viewport(it.wire), at = at) }
             n.keep == 0 && old != null && old.rows.isNotEmpty() -> {
-                val back = resumesAt(old.rows, n.rest)
                 // Nothing ties these rows to the older ones: the app says rows may be missing between.
-                val rows = (if (back == null) old.rows + PANE_ROWS_GAP else old.rows.subList(0, back)) + n.rest
+                val rows = (resumesAt(old.rows, n.rest)?.let { old.rows.subList(0, it) } ?: (old.rows + PANE_ROWS_GAP)) + n.rest
                 old.copy(status = n.status, digest = n.digest, wire = n.rest, rows = rows.takeLast(maxOf(maxRows, n.rest.size)),
                     viewport = n.viewport(n.rest), at = at)
             }
@@ -105,10 +104,27 @@ internal class PaneScreens(private val maxRows: Int = 2_000, private val maxChar
                 old.copy(status = n.status, digest = n.digest, wire = wire, rows = rows.takeLast(maxOf(maxRows, wire.size)), viewport = n.viewport(wire), at = at)
             }
         }
-        if (next == null) return null
+        if (next == null) { lost = true; return null }
         held[k] = next
         fit()
         return held[k]
+    }
+
+    /**
+     * The rows of [old] that stay above [next], whose top row is not in the old screen; null when nothing ties them. A
+     * full-screen program redraws a top row with a count or a clock in it: that is the same screen, not more output.
+     */
+    private fun rowsBefore(old: PaneScreen, next: List<String>): List<String>? {
+        val above = (old.rows.size - old.wire.size).coerceAtLeast(0)
+        for (top in 0..TOP_ROWS) {
+            val back = resumesAt(old.rows, next.drop(top)) ?: continue
+            // The old top rows go when nothing scrolled, or when the new ones are the same but for their numbers.
+            val replaced = top > 0 && old.wire.size >= top && (back == above + top || back > above + top && (0 until top).all { COUNTS.replace(old.wire[it], "") == COUNTS.replace(next[it], "") })
+            return if (replaced) old.rows.subList(0, above) + old.rows.subList(above + top, back) else old.rows.subList(0, back)
+        }
+        val rows = next.indices.filter { next[it].isNotBlank() }
+        val still = rows.count { next[it] == old.wire.getOrNull(it) }
+        return if (next.size == old.wire.size && still * 2 > rows.size) old.rows.subList(0, above) else null
     }
 
     /** Down to [maxChars]: first the rows that scrolled off, then whole panes, the one not read for longest first and one that waits last. */
@@ -118,7 +134,7 @@ internal class PaneScreens(private val maxRows: Int = 2_000, private val maxChar
         val order = held.entries.sortedBy { it.value.status == "blocked" }.map { it.key }
         for (k in order) {
             val s = held.getValue(k)
-            if (s.rows.size >= 0) continue
+            if (s.rows.size <= s.wire.size) continue
             val less = s.copy(rows = s.wire)
             held[k] = less
             over -= s.chars - less.chars
@@ -126,20 +142,25 @@ internal class PaneScreens(private val maxRows: Int = 2_000, private val maxChar
         }
         for (k in order.dropLast(1)) {
             over -= held.remove(k)?.chars ?: 0
+            lost = true
             if (over <= 0) return
         }
     }
 
     /** Panes the first look of a new stream did not name are closed. */
     fun keepOnly(server: String, panes: Set<String>) {
-        held.entries.removeAll { false && it.value.pane !in panes }
+        held.entries.removeAll { it.key.startsWith("$server|") && it.value.pane !in panes }
     }
 
     fun drop(server: String, pane: String) { held.remove(key(server, pane)) }
     fun dropServer(server: String) { held.keys.removeAll { it.startsWith("$server|") } }
     fun clear() = held.clear()
 
-    private companion object { const val MIN_RUN = 3 }
+    private companion object {
+        const val MIN_RUN = 3
+        const val TOP_ROWS = 2
+        val COUNTS = Regex("""[\d.,:]+[kKmM]?""")
+    }
 }
 
 /** Stands between rows the app could not tie together. */
@@ -158,8 +179,8 @@ internal fun resumesAt(rows: List<String>, next: List<String>): Int? {
 internal fun rowsAbove(rows: List<String>, shown: String): List<String> =
     resumesAt(rows, shown.lines().map { it.trimEnd() })?.let { rows.subList(0, it) }.orEmpty()
 
-/** Whether two texts end in the same screen: every row the shorter one has, styles and blank ends aside. */
-internal fun sameRows(a: String, b: String): Boolean {
+/** Whether two texts end in the same [least] or more rows, as many as the shorter one has, styles and blank ends aside. */
+internal fun sameRows(a: String, b: String, least: Int): Boolean {
     fun rows(t: String) = stripAnsi(t).lines().map { it.trimEnd() }.dropLastWhile { it.isEmpty() }
     val x = rows(a); val y = rows(b)
     val n = minOf(x.size, y.size)

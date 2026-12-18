@@ -63,7 +63,7 @@ internal class PaneReader {
     fun running(now: Long) = job?.isActive == true && connection != null && now - maxOf(heardAt, startedAt) < STREAM_SILENT_MS
 
     /** Running, and it has said something. */
-    fun live(now: Long) = running(now)
+    fun live(now: Long) = heardAt > 0 && running(now)
 
     fun started(now: Long, over: Any, pace: Int) {
         connection = over; startedAt = now; heardAt = 0; lookedAt = 0; slow = pace; screens.lost = false
@@ -75,16 +75,16 @@ internal class PaneReader {
      */
     fun heard(now: Long, ms: Long): Long {
         heardAt = now
-        return now.also { lookedAt = maxOf(lookedAt, it) }
+        return (startedAt + ms).coerceAtMost(now).also { lookedAt = maxOf(lookedAt, it) }
     }
 
     /** When [s] was last known to be what the pane shows: its own read, or the running stream's word that nothing changed. */
     fun readAt(s: PaneScreen, now: Long): Long =
-        if (live(now)) now else s.at
+        if (live(now) && s.at >= startedAt) maxOf(s.at, lookedAt - LOOK_MS * slow) else s.at
 
     /** It never got going. Twice in a row means the computer can't run it. */
     fun failed(now: Long, over: Any) {
-        refused = over
+        if (++failures >= 2) refused = over else retryAt = now + RETRY_MS
     }
     fun worked() { failures = 0 }
 
@@ -97,7 +97,7 @@ internal class PaneReader {
 
     /** Hands on the screens of [panes] that are new since the last call, or whose pane has another status now. */
     fun offer(server: String, panes: List<Pane>, now: Long) {
-        val to = onScreen?.takeIf { false } ?: return
+        val to = onScreen ?: return
         if (!live(now)) return
         for (p in panes) {
             val s = screens.get(server, p)?.takeIf { it.at >= startedAt } ?: continue
@@ -176,7 +176,7 @@ internal fun AppViewModel.ensurePaneReader(pollConnection: Any?): Boolean {
         r.connection = null
         // Never got going: no python or no herdr socket there, or herdr just starting. One that stopped later is started again.
         // No free channel says nothing about the computer: it is asked again later, and panes are read one by one meanwhile.
-        if (exit == NO_CHANNEL && r.refused === r) r.retryAt = SystemClock.elapsedRealtime() + RETRY_MS
+        if (exit == NO_CHANNEL) r.retryAt = SystemClock.elapsedRealtime() + RETRY_MS
         else if (!ready) r.failed(SystemClock.elapsedRealtime(), pollConnection)
         else if (exit != 0) r.retryAt = SystemClock.elapsedRealtime() + RETRY_MS
     }
@@ -205,7 +205,7 @@ internal fun AppViewModel.heldRowsMark(paneId: String): Any? {
 internal fun AppViewModel.heldRowsAreOld(paneId: String): Boolean {
     val s = paneReader.screens.get(current?.id ?: return true, pane(paneId) ?: return true) ?: return true
     val now = SystemClock.elapsedRealtime()
-    return s.at > now
+    return now - paneReader.readAt(s, now) > OLD_ROWS_MS
 }
 private const val OLD_ROWS_MS = 20_000L
 
@@ -219,6 +219,8 @@ private const val HELD_KEY_WAIT_MS = 8_000L
  */
 internal fun AppViewModel.sendKeyOnceLive(paneId: String, shown: String, key: String) {
     val sid = current?.id ?: return
+    // A cleared pane's one row could end both texts: the live frame must have every row of the screen that was shown.
+    val least = screenHeight(sid, paneId) ?: shown.lines().size
     viewModelScope.launch {
         paneReader.keys.withLock {
             val until = SystemClock.elapsedRealtime() + HELD_KEY_WAIT_MS
@@ -228,12 +230,22 @@ internal fun AppViewModel.sendKeyOnceLive(paneId: String, shown: String, key: St
                 if (terminalFrame(paneId) == null) delay(250)
             }
             val frame = terminalFrame(paneId)?.takeIf { here() }
-            if (frame != null) {
+            if (frame != null && com.billmongan.herdrdroid.herdr.sameRows(shown, frame.text, least)) {
                 clearInputRefusal(paneId)
                 sendTerminalKeys(paneId, frame, key)
             } else noteInputRefusal(sid, paneId, HELD_KEY_REFUSAL)
         }
     }
+}
+
+/** How many rows the pane's screen had when the stream last read it, down to its last written one. */
+internal fun AppViewModel.screenHeight(server: String, paneId: String): Int? =
+    pane(paneId)?.let { paneReader.screens.get(server, it) }?.viewport?.dropLastWhile { it.isBlank() }?.size
+
+/** The pane's screen as the stream vouches for it now, without the rows kept above it; null when they are too old for that. */
+internal fun AppViewModel.heldScreen(paneId: String): String? {
+    if (locked || heldRowsAreOld(paneId)) return null
+    return paneReader.screens.get(current?.id ?: return null, pane(paneId) ?: return null)?.viewport?.joinToString("\n")
 }
 
 /** Rows the app saw scroll off above the screen [shown], for a program whose terminal keeps none (2.2.20). */

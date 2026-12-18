@@ -141,6 +141,26 @@ class PaneStream2220Test {
         assertNotNull(f.vm.cachedPaneRows("b"))
     }
 
+    @Test fun anAnsweredQuestionAboveTheNextOneIsNotShownForIt() = withFixture { f ->
+        f.refresh()
+        val text = "Should the nightly job delete the old build folders before it starts?"
+        f.state("transcriptItems", listOf<Item>(ToolItem("k", "c", "ask_user", "ask_user", "other",
+            """{"questions":[{"question":"$text","options":["Yes","No"]}]}""", null, null, null, ToolState.RUNNING)))
+        f.vm.transcriptPane = "a"
+        fun draws(digest: String, vararg rows: String) = f.vm.paneReader.screens.take("fixture", com.billmongan.herdrdroid.herdr.PaneNews.Screen(
+            "a", "t1", "", "blocked", digest, 0, 0, rows.toList(), rows.size, null, false), android.os.SystemClock.elapsedRealtime())!!
+        draws("q1", "Question 1, 10k", "", "  $text", "  › 1. Yes")
+        assertNotNull(f.vm.wholeQuestionFor("fixture", "a", null))
+        val next = draws("q2", "Another page, 12k", "  Should the release go out to everyone", "  today?", "  › 2. No")
+        assertTrue("the old one is still kept above", next.rows.any { text in it })
+        assertNull(f.vm.wholeQuestionFor("fixture", "a", null))
+        assertNull("nor from a read that has older rows on top", f.vm.wholeQuestionFor("fixture", "a", next.rows.joinToString("\n")))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(5))
+        draws("q1", "Question 1, 10k", "", "  $text", "  › 1. Yes")
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(5))
+        assertNull("too old to prove it", f.vm.wholeQuestionFor("fixture", "a", null))
+    }
+
     @Test fun aRefusedChannelIsAskedForAgainHoweverOften() = withFixture { f ->
         f.exit = -3
         repeat(4) {
