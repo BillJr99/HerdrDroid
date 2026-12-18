@@ -81,6 +81,9 @@ internal abstract class CardPlace {
 
     protected abstract fun scroll(by: Float): Float
 
+    /** How much of the view is still empty: at most that much more is needed before it scrolls at all. */
+    protected abstract fun empty(): Int
+
     /** The card this chat keeps where it is: the first one that has stood still. */
     var owner by mutableStateOf<Any?>(null)
 
@@ -94,7 +97,7 @@ internal abstract class CardPlace {
         if (abs(by) < 1f) return false
         val left = by - scroll(by)
         if (abs(left) < 1f) return true
-        if (left > 0) { owed = left; room += left }
+        if (left > 0) { owed = left; room += left + empty() }
         return false
     }
 
@@ -139,6 +142,7 @@ internal fun rememberCardPlace(scroll: ScrollState): CardPlace {
         object : CardPlace() {
             private var last: Pair<Any, Float>? = null
             override fun scroll(by: Float) = scroll.dispatchRawDelta(by)
+            override fun empty() = if (scroll.maxValue == 0) scroll.viewportSize else 0
             override val userScrolling get() = user.active
             override fun hold(id: Any, y: Float): Boolean {
                 // Scrolling alone never changes this sum; a row or a banner above the card does.
@@ -161,6 +165,7 @@ internal fun rememberCardPlace(state: LazyListState): CardPlace {
         object : CardPlace() {
             private var last: Triple<Any, Float, Map<Any, Int>>? = null
             override fun scroll(by: Float) = state.dispatchRawDelta(by)
+            override fun empty() = state.layoutInfo.let { i -> i.viewportEndOffset - (i.visibleItemsInfo.lastOrNull()?.let { it.offset + it.size } ?: 0) }.coerceAtLeast(0)
             override val userScrolling get() = user.active
             override fun hold(id: Any, y: Float): Boolean {
                 val rows = state.layoutInfo.visibleItemsInfo.associate { it.key to it.offset }
