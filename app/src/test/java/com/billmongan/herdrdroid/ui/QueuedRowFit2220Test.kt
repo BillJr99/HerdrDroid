@@ -54,13 +54,12 @@ class QueuedRowFit2220Test {
             val layouts = mutableListOf<TextLayoutResult>()
             button.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
             val text = layouts.single()
-            // A long label may wrap inside its button, but no line of it may be cut. Robolectric reports
-            // hasVisualOverflow for text that fits, so compare each drawn line to its box.
-            for (line in 0 until text.lineCount) {
-                assertFalse("$name is shortened", text.isLineEllipsized(line))
-                val drawn = text.getLineRight(line) - text.getLineLeft(line)
-                assertTrue("$name is cut: draws $drawn in ${text.size.width}", drawn <= text.size.width + 1f)
-            }
+            // A long label may wrap inside its button, but no word of it may be cut. Robolectric reports
+            // hasVisualOverflow for text that fits, so compare the space the text got with its longest word.
+            for (line in 0 until text.lineCount) assertFalse("$name is shortened", text.isLineEllipsized(line))
+            val got = rule.onNodeWithText(name, useUnmergedTree = true).fetchSemanticsNode().size.width
+            val needs = text.multiParagraph.minIntrinsicWidth
+            assertTrue("$name is cut: needs $needs, got $got", needs <= got + 1f)
             val at = button.getUnclippedBoundsInRoot()
             assertTrue("$name is inside the row: $at in $row", at.left >= row.left && at.right <= row.right && at.bottom <= row.bottom)
         }
