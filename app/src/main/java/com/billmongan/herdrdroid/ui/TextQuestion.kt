@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Reflow
 import com.billmongan.herdrdroid.herdr.Seg
 import com.billmongan.herdrdroid.herdr.Status
@@ -134,6 +135,9 @@ internal data class TextQuestion(val message: String, val question: String, val 
                 }
             }.takeIf(String::isNotBlank)?.let(::of)
         }
+
+        /** A dialog on the pane always wins: no reply card next to its card, its raw keys or its rows. */
+        fun allowed(card: Prompt?, promptLike: Boolean, rawKeys: Boolean): Boolean = card == null && !promptLike && !rawKeys
 
         /** A question dialog the agent's log says is still open ("AskUserQuestion", OpenCode's "question"). */
         fun dialogOpenInLog(items: List<Item>, status: Status?): Boolean =
