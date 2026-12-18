@@ -100,7 +100,7 @@ class OpenCodePermission2219Test {
         assertEquals("1", p.selected)
         val shown = p.question + p.parts
         assertTrue(shown, shown.contains("demo-m11-report/ 2>/dev/null"))
-        assertFalse(shown, shown.contains("claude-hd2219-ocpxxx:main"))
+        assertFalse(shown, shown.contains("sample-project-demo1:main"))
     }
 
     // The Chat view's other reads of the same screen: none of them may take the card's place.
@@ -128,7 +128,7 @@ class OpenCodePermission2219Test {
         val shown = p.question + p.parts
         assertTrue(shown, shown.contains("git diff --stat"))
         assertTrue(shown, shown.contains("m11s2.diff"))
-        assertFalse(shown, shown.contains("claude-hd2219-ocpxxx:main"))
+        assertFalse(shown, shown.contains("sample-project-demo1:main"))
     }
 
     // Bill, 2026-12-17: "Also test the 3 guesses" and "try to simulate the types of permissions we're having trouble

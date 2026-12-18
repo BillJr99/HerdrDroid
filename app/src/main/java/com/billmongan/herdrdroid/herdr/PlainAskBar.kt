@@ -51,7 +51,7 @@ internal fun parsePlainAskBar(row: String): List<Pair<QTab, Int>>? {
 
 /**
  * 2.2.19 (captured from Claude Code 2.1.351 at 60 columns): a bar too wide for the pane wraps, and its last
- * tabs go to the next row ("Ask  Lode hold   0913 deps   Flash   Stale cards" over "   Submit"). Neither row
+ * tabs go to the next row ("Ask  Main hold   0913 deps   Flash   Stale cards" over "   Submit"). Neither row
  * was a bar on its own, so a four-question dialog on a phone-width pane had no card at all. A row under the
  * dialog's top rule that starts "Ask  " and becomes a whole plain bar with the next row joined to it is
  * joined, and the next row is left blank, so every other row keeps its index ([cardRows] does the same, so
