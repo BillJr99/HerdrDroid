@@ -145,7 +145,7 @@ class PaneStream2220Test {
         f.refresh()
         val text = "Should the nightly job delete the old build folders before it starts?"
         f.state("transcriptItems", listOf<Item>(ToolItem("k", "c", "ask_user", "ask_user", "other",
-            """{"questions":[{"question":"$text","options":["Yes","No"]}]}""", null, null, null, ToolState.RUNNING)))
+            """{"questions":[{"question":"$text","options":["Yes","No","Only on Sundays"]}]}""", null, null, null, ToolState.RUNNING)))
         f.vm.transcriptPane = "a"
         fun draws(digest: String, vararg rows: String) = f.vm.paneReader.screens.take("fixture", com.billmongan.herdrdroid.herdr.PaneNews.Screen(
             "a", "t1", "", "blocked", digest, 0, 0, rows.toList(), rows.size, null, false), android.os.SystemClock.elapsedRealtime())!!
