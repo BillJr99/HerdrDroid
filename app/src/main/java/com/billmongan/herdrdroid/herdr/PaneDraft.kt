@@ -36,7 +36,7 @@ internal val LINE_CLEAR_KEYS = listOf("ctrl+e", "ctrl+u")
 /** Whether Clear draft may run on [draft] in [agent]'s box: a Ctrl+U agent's draft must be one row. */
 internal fun clearableDraft(agent: String?, draft: ComposerDraft): Boolean {
     val key = draftClearKey(agent) ?: return false
-    return !draft.menu && (key != "ctrl+u" || '\n' !in draft.text)
+    return !draft.menu && !draft.partial && (key != "ctrl+u" || '\n' !in draft.text)
 }
 
 /**
@@ -50,7 +50,7 @@ internal fun paneDraftOf(screen: String, agent: String?): ComposerDraft? = when 
     // and clear decision reads the box with [inputLineOf] or [paneBoxEmpty], which count that suggestion as typed.
     AgentComposers.handles(agent) -> AgentComposers.line(screen, agent, display = true)
         ?.takeIf { it.isNotBlank() && it != AgentComposers.UNSURE_BLANK }
-        ?.let { ComposerDraft(it, bounded = true, menu = false) }
+        ?.let { ComposerDraft(it, bounded = true, menu = false) } ?: piPartDraft(screen, agent)
     isOpenCode(agent) -> openCodeComposerDraft(screen)?.let { ComposerDraft(it, bounded = true, menu = false) }
     agent.equals("vibe", true) -> vibePaneDraftOf(screen)
     else -> composerDraftOf(screen, agent)
@@ -393,6 +393,7 @@ internal fun draftSendBlock(draft: ComposerDraft, status: Status?, agent: String
     val text = draft.text.trim()
     val last = text.split(Regex("""\s+""")).lastOrNull().orEmpty()
     return when {
+        draft.partial -> "Send draft is off: the box holds more rows than the screen shows. Send it or clear it at the computer."
         draft.menu || text.startsWith("/") || text.startsWith("!") || last.startsWith("/") || last.startsWith("@") ->
             "Send draft is off: Enter could pick a highlighted command or suggestion instead. Finish it or clear it at the computer."
         status != Status.IDLE && status != Status.DONE -> "Send draft is available when $agent is idle."
