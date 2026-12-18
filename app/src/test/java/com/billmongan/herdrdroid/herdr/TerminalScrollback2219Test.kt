@@ -128,6 +128,80 @@ class TerminalScrollback2219Test {
         assertEquals(listOf("one", "A".repeat(93), "A".repeat(93)), shown.rows)
     }
 
+    private fun held(vararg rows: String) = checkNotNull(TerminalScrollback().withPage(
+        HistoryPage(rows.size, 5, 93, 0, rows.size, rows.toList(), before = null, after = null)))
+
+    @Test
+    fun rowsThatRepeatInNewerOutputNeverHideTheRowsAfterThem() {
+        val all = listOf("start", "A", "B", "C", "important", "end")
+        val sb = held(*all.toTypedArray())
+        for (tail in listOf("A\nB\nC\nnew", "x\ny\nimportant\nz\nend", "other\nrows\nend")) {
+            val shown = sb.display(tail)
+            assertEquals("nothing read is hidden: $tail", all, shown.rows)
+            assertTrue("and the view says rows may be missing: $tail", shown.gap)
+        }
+    }
+
+    @Test
+    fun aBlockRepeatedInTheHistoryJoinsTheTailWhereEveryLaterRowAgrees() {
+        val sb = held("start", "A", "B", "C", "one", "A", "B", "C", "two")
+        val shown = sb.display("A\nB\nC\ntwo\nthree")
+        assertEquals(listOf("start", "A", "B", "C", "one"), shown.rows)
+        assertFalse(shown.gap)
+    }
+
+    @Test
+    fun theSameRowPrintedManyTimesIsNotShownTwice() {
+        val s = Screen(900, text = { "same" })
+        val shown = TerminalScrollback().load(s).display(s.tail())
+        assertEquals(TerminalScrollback.INITIAL_ROWS - TERMINAL_TAIL_ROWS, shown.rows.size)
+        assertFalse(shown.gap)
+    }
+
+    @Test
+    fun aPromptTypedAfterTheHistoryReadAndBlankRowsBelowItStillJoin() {
+        val shown = held("one", "two", "three", "$ ", "", "").display("two\nthree\n$ ls\nfile")
+        assertEquals(listOf("one"), shown.rows)
+        assertFalse(shown.gap)
+    }
+
+    @Test
+    fun aTailInsideTheHeldRowsNeverHidesTheRowsAfterIt() {
+        // The same output ran twice; the history ends part way into the second run and the tail shows that run's end.
+        val run = (1..6).map { "line $it" }
+        val rows = listOf("$ run") + run + listOf("$ run again", "line 1", "line 2")
+        val shown = held(*rows.toTypedArray()).display(run.drop(2).joinToString("\n"))
+        assertEquals(rows, shown.rows)
+        assertTrue(shown.gap)
+    }
+
+    @Test
+    fun aTailReadJustBeforeTheHistoryRepeatsItsRowsUntilItsNextRead() {
+        val rows = listOf("one", "two", "three", "four", "five")
+        val before = held(*rows.toTypedArray()).display("two\nthree\nfour")
+        assertEquals(rows, before.rows)
+        assertTrue(before.gap)
+        val after = held(*rows.toTypedArray()).display("three\nfour\nfive")
+        assertEquals(listOf("one", "two"), after.rows)
+        assertFalse(after.gap)
+    }
+
+    @Test
+    fun aCutFirstRowAndATypedLastRowInOneOverlapNeedEveryRowBetweenToAgree() {
+        val held = held("one", "a long row", "three", "$ ")
+        assertEquals(listOf("one"), held.display("long row\nthree\n$ ls").rows)
+        val other = held.display("long row\nanother\n$ ls")
+        assertEquals(listOf("one", "a long row", "three", "$ "), other.rows)
+        assertTrue(other.gap)
+    }
+
+    @Test
+    fun aTailWhoseFirstRowIsTheEndOfACutLineStillJoins() {
+        val shown = held("one", "a long row", "three", "four").display("long row\nthree\nfour\nfive")
+        assertEquals(listOf("one"), shown.rows)
+        assertFalse(shown.gap)
+    }
+
     @Test
     fun parsesTheHistoryScriptAnswer() {
         val json = JSONObject().put("total", 11542).put("viewport", 28).put("cols", 93).put("first", 100).put("end", 103)

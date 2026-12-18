@@ -189,3 +189,30 @@ internal object BangCommands {
 /** 2.2.17: true when a composer draft for [agent] is a single-line "! <cmd>" shell command. */
 internal fun isTypedBangCommand(agent: String?, text: String): Boolean =
     BangCommands.runsInComposer(agent) && BangCommands.sendable(text.trim())
+
+/** Shell-mode signs an agent shows only after "!" in its empty box (Codex, OpenCode, Antigravity, Grok; 2.2.19). */
+private val SHELL_MODE_SIGN = Regex("""(?i)\bshell mode\b|\bbash mode\b|\brun shell command\b""")
+
+/** The rows of [screen] as text, each without the box's side frame. */
+private fun frameRows(screen: String): List<String> =
+    stripAnsi(screen).lines().map { it.trim().trim('\u2502', '\u2503').trim() }.filter { it.isNotEmpty() }
+
+/**
+ * 2.2.19: true when [after] shows the agent's shell mode, entered by typing "!" into the empty box of [before]
+ * (captured from each agent): Claude Code, Codex, Grok, Antigravity and Muse Code show the "!" alone in the box;
+ * OpenCode takes the "!" and names its shell mode instead ("Shell", "esc exit shell mode"). Only a change from
+ * [before] counts, so a "!" row or a hint already on the screen (scrollback, a helper list) does not.
+ */
+internal fun bangModeShown(before: String, after: String): Boolean {
+    val was = frameRows(before)
+    val now = frameRows(after)
+    if (now.count { it == "!" } > was.count { it == "!" }) return true
+    return now.any { SHELL_MODE_SIGN.containsMatchIn(it) } && was.none { SHELL_MODE_SIGN.containsMatchIn(it) }
+}
+
+/** 2.2.19: true when [screen] shows [command] and the agent's input line no longer holds it (it was submitted). */
+internal fun bangCommandShown(screen: String, command: String, agent: String?): Boolean {
+    val probe = command.take(40)
+    val input = inputLineOf(screen, agent) ?: return false
+    return probe !in input && stripAnsi(screen).lines().any { probe in it }
+}

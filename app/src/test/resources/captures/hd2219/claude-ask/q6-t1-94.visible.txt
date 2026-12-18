@@ -1,0 +1,29 @@
+
+● Your answers:
+
+  - Host: Build host B
+  - Checks: Unit tests, Lint, UI tests, Leak scan
+  - Start: After midnight
+  - Notify: The reviewer, The author, The release owner
+
+  I did only what you asked: read q5.json and asked the four questions once. I have not
+  scheduled or started the batch.
+
+✻ Cooked for 10s · done 3:06 PM
+
+❯ Call the AskUserQuestion tool again with exactly the four questions in q5.json. Do nothing
+  else.
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Host   Checks   Start   Notify   Submit
+
+  Which build host should run tonight's batch?
+  ❯ 1. Build host A (Recommended)
+       The usual host; two slots free.
+    2. Build host B
+       Slower, but idle.
+    3. Cloud runner
+       Uses the monthly allowance.
+    4. Type something else
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel

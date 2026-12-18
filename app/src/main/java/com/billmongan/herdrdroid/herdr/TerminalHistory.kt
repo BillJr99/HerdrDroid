@@ -124,30 +124,36 @@ internal data class TerminalScrollback(
 
     /**
      * The held rows that come before [tail] (the live tail's text). The two overlap when the history
-     * was read up to the bottom; the rows the tail repeats are cut. When no overlap is found, more
-     * output came than the tail holds (or newer pages were let go), and [Shown.gap] says so.
+     * was read up to the bottom; the rows the tail repeats are cut. Rows are cut only when the tail
+     * agrees with every held row it overlaps: output often repeats, so a few matching rows alone could
+     * hide rows that show nowhere else. When no such overlap is found, [Shown.gap] says rows may be
+     * missing in between.
      */
     fun display(tail: String): Shown {
         val rows = rows()
         if (rows.isEmpty()) return Shown(rows, gap = false)
-        val r = rows.map { it.trimEnd() }
-        val t = tail.split('\n').map { it.trimEnd() }
-        // Try a few starting rows of the tail: its first row may be the end of a line cut at the top.
-        for (j in 0 until minOf(ANCHOR_TRIES, t.size)) {
-            val k = minOf(ANCHOR_ROWS, t.size - j)
-            val seq = t.subList(j, j + k)
-            if (seq.all { it.isEmpty() }) continue
-            var i = r.size - k
-            while (i >= 0) {
-                if ((0 until k).all { r[i + it] == seq[it] }) {
-                    val cut = i - j
-                    if (cut >= 0) return Shown(rows.subList(0, cut), gap = false)
-                    break
-                }
-                i--
-            }
+        // Blank rows below the last output are the empty part of the screen: the tail may leave them out.
+        val r = rows.map { it.trimEnd() }.dropLastWhile { it.isEmpty() }
+        val t = tail.split('\n').map { it.trimEnd() }.dropLastWhile { it.isEmpty() }
+        val least = minOf(ANCHOR_ROWS, r.size, t.size)
+        if (least == 0) return Shown(rows, gap = true)
+        // The held rows end inside the tail: the longest overlap first, so a repeated row isn't shown twice.
+        // A tail that ends before the held rows do is never joined: the held rows after it would show nowhere.
+        val first = maxOf(0, r.size - t.size)
+        val at = (first..r.size - least).firstOrNull { joins(r, it, t) }
+        return if (at == null) Shown(rows, gap = true) else Shown(rows.subList(0, at), gap = false)
+    }
+
+    /** Whether the tail [t] starts at held row [i] and agrees with the held rows [r] to their end. */
+    private fun joins(r: List<String>, i: Int, t: List<String>): Boolean {
+        val n = minOf(r.size - i, t.size)
+        return (0 until n).any { t[it].isNotEmpty() } && (0 until n).all {
+            t[it] == r[i + it] ||
+                // The tail's first row may be the end of a line cut at the top.
+                (it == 0 && t[it].isNotEmpty() && r[i].endsWith(t[it])) ||
+                // The last held row may have had more typed on it since (a prompt).
+                (i + it == r.lastIndex && r[i + it].isNotEmpty() && t[it].startsWith(r[i + it]))
         }
-        return Shown(rows, gap = true)
     }
 
     companion object {
@@ -160,8 +166,8 @@ internal data class TerminalScrollback(
         /** The first read, from the bottom: one page above the live tail, plus the tail's rows to join on. */
         const val INITIAL_ROWS = PAGE_ROWS + TERMINAL_TAIL_ROWS
 
+        /** The fewest rows that count as an overlap. */
         private const val ANCHOR_ROWS = 3
-        private const val ANCHOR_TRIES = 20
     }
 }
 

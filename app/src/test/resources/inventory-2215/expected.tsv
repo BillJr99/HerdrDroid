@@ -529,6 +529,36 @@ captures/hd2219/claude-ask/q4-t4-60	CARD	Four cards have had no progress and nee
 captures/hd2218-hermes-unparsed/hermes/answered	NONE			no option card on this screen (the clarify and approval are answered; only their summary lines remain); new 2.2.18 capture
 captures/hd2218-hermes-unparsed/hermes/approval-over-clarify	CARD	⚠️ Dangerous Command Terminal command preview: anna-agent-ta	Allow once | Allow for this session | Add to permanent allowlist | Deny | Show full command	
 captures/hd2218-hermes-unparsed/hermes/clarify-alone	CARD	HostPC can check HostPC2 over SSH, but neither HostPC nor Or	I’ll provision a send-only Telegram command on HostPC (Recommended) | I’ll identify an existing independent sender | Defer reverse alerts and keep the current HostPC monitor | Other	
+captures/hd2219-pi-draft/pi-busy-scrolled	NONE			not a live question: an empty working composer, pinned in PiPhantomDraft2219Test
+captures/hd2219-pi-draft/pi-compacting	NONE			not a live question: an empty composer while pi compacts, pinned in PiPhantomDraft2219Test
+captures/hd2219-pi-draft/pi-reported-scrolled	NONE			not a live question: an empty composer, scrolled back, pinned in PiPhantomDraft2219Test
+captures/hd2219-pi-draft/pi-scrolled-draft	NONE			not a live question: a typed draft, scrolled back, pinned in PiPhantomDraft2219Test
+captures/hd2219-pi-draft/pi-scrolled-draft-multi	NONE			not a live question: a typed two-row draft, scrolled back, pinned in PiPhantomDraft2219Test
+captures/hd2219-pi-draft/pi-scrolled-empty	NONE			not a live question: an empty composer, scrolled back, pinned in PiPhantomDraft2219Test
+captures/hd2219-pi-tall/pi-tall-bottom	NONE			not a live question: a typed draft taller than the box, pinned in PiTallDraft2219Test
+captures/hd2219-pi-tall/pi-tall-middle	NONE			not a live question: a typed draft taller than the box, pinned in PiTallDraft2219Test
+captures/hd2219-pi-tall/pi-tall-top	NONE			not a live question: a typed draft taller than the box, pinned in PiTallDraft2219Test
+captures/hd2219/claude-ask/q6-after-94	NONE			Claude's receipt after Submit (2.2.19 capture, Claude Code 2.1.352): the dialog is answered, not a live question
+captures/hd2219/claude-ask/q6-submit-94	CARD	Review your answers	Submit answers | Cancel	
+captures/hd2219/claude-ask/q6-t1-94	CARD	Which build host should run tonight	Build host A (Recommended) | Build host B | Cloud runner | Type something else	
+captures/hd2219/claude-ask/q6-t1-down-94	CARD	Which build host should run tonight	Build host A (Recommended) | Build host B | Cloud runner | Type something else	
+captures/hd2219/claude-ask/q6-t2-94	CARD	Which checks should the batch run?	[ ] Unit tests | [ ] Lint | [ ] UI tests | [ ] Leak scan | [ ] Type something else	
+captures/hd2219/claude-ask/q6-t2-checked13-94	CARD	Which checks should the batch run?	[✔] Unit tests | [ ] Lint | [✔] UI tests | [ ] Leak scan | [ ] Type something else	
+captures/hd2219/claude-ask/q6-t2-next-94	CARD	Which checks should the batch run?	[✔] Unit tests | [ ] Lint | [✔] UI tests | [ ] Leak scan | [ ] Type something else	
+captures/hd2219/claude-ask/q6-t2-space1-94	CARD	Which checks should the batch run?	[✔] Unit tests | [ ] Lint | [ ] UI tests | [ ] Leak scan | [ ] Type something else	
+captures/hd2219/claude-ask/q6-t3-94	CARD	When should it start?	Now (Recommended) | After midnight | Type something else	
+captures/hd2219/claude-ask/q6-t4-94	CARD	Who should hear about the result?	[ ] The author | [ ] The reviewer | [ ] The release owner | [ ] Type something else	
+captures/hd2219/claude-ask/q6-t4-checked12-94	CARD	Who should hear about the result?	[✔] The author | [✔] The reviewer | [ ] The release owner | [ ] Type something else	
+captures/hd2219/claude-ask/q6-t4-checked13-94	CARD	Who should hear about the result?	[✔] The author | [ ] The reviewer | [✔] The release owner | [ ] Type something else	
+captures/hd2219/opencode/251-permission-bgshell	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-chain	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-edit	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-sidebar	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-sidebar-long	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-subagent	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-wide	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-wrapped	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-mount	CARD	Permission required	Allow once | Always allow | Reject	
 captures/hd2219/claude-other/q7-after-0	NONE			Claude's receipt after the typed answer (2.2.19 capture, Claude Code 2.1.352): answered, not a live question
 captures/hd2219/claude-other/q7-after-done	NONE			Claude's receipt after the typed answer (2.2.19 capture, Claude Code 2.1.352): answered, not a live question
 captures/hd2219/claude-other/q7-field	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something else	
@@ -542,3 +572,13 @@ captures/hd2219/claude-other/q8-t1-field	CARD	Which release channel should this 
 captures/hd2219/claude-other/q8-t1-typed	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something.	
 captures/hd2219/claude-other/q8-t2-a	CARD	What should the release notes lead with?	The new chat card | The bug fixes | Type something else	
 captures/hd2219/claude-other/q8-t2-typed	CARD	What should the release notes lead with?	The new chat card | The bug fixes | Type something.	
+captures/hd2219/claude-screen-read/q4long-draft-typed-94x28	NONE			Claude holds the question until the draft is sent or cleared; the draft card says a question waits
+captures/hd2219/claude-screen-read/q4long-submit-94x28	CARD	Review your answers	Submit answers | Cancel	
+captures/hd2219/claude-screen-read/q4long-t1-94x28	CARD	Question 1: which of these long options should the release lane take next	Option 1.1 with a fairly long label to wrap | Option 1.2 with a fairly long label to wrap | Option 1.3 with a fairly long label to wrap | Option 1.4 with a fairly long label to wrap | Type something else	
+captures/hd2219/claude-screen-read/q4long-t1-narrow-short	REVIEW	now?		compact view: options are off screen and this capture has no session log
+captures/hd2219/claude-screen-read/q4long-t1-wide-short	REVIEW	Question 1: which of these long options should the release lane take next		compact view: options are off screen and this capture has no session log
+captures/hd2219/claude-screen-read/qtall-draft-94x28	NONE			Claude holds the question until the draft is sent or cleared; the draft card says a question waits
+captures/hd2219/claude-screen-read/qtall-draft-after-esc	NONE			Esc closed the question; only the draft is left
+captures/hd2219/claude-screen-read/qtall-t1-94x28	CARD	Lane 1: before the batch runs tonight, the coordinator needs one decision	Choice 1.1: a fairly long option label for lane 1 | Choice 1.2: a fairly long option label for lane 1 | Choice 1.3: a fairly long option label for lane 1 | Choice 1.4: a fairly long option label for lane 1 | Type something else	
+captures/hd2219/claude-screen-read/qtall-t1-down3-94x28	CARD	Lane 1: before the batch runs tonight, the coordinator needs one decision	Choice 1.1: a fairly long option label for lane 1 | Choice 1.2: a fairly long option label for lane 1 | Choice 1.3: a fairly long option label for lane 1 | Choice 1.4: a fairly long option label for lane 1 | Type something else	
+captures/hd2219/claude-screen-read/qtall-t1-down4-94x28	CARD	Lane 1: before the batch runs tonight, the coordinator needs one decision	Choice 1.1: a fairly long option label for lane 1 | Choice 1.2: a fairly long option label for lane 1 | Choice 1.3: a fairly long option label for lane 1 | Choice 1.4: a fairly long option label for lane 1 | Type something else	

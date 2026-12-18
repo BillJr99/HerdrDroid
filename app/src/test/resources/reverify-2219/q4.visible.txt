@@ -1,0 +1,28 @@
+
+ ▐▛███▛█   Claude Code v2.1.352
+▝▜██████▀  Haiku 5.5 with medium effort · Claude Ultra
+ ▝▝   ▝▝   ~/work/demo
+
+
+❯ Call the AskUserQuestion tool once with exactly four questions (headers: Scope, Audience,
+  File names, Format), each single-select with two short options. Do nothing else.
+
+
+
+
+
+
+
+
+
+─────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Scope ✔   Audience ✔   File names ✔   Format   Submit
+
+  What format should the output take?
+  ❯ 1. Plain text
+       Simple text or Markdown in the reply.
+    2. Web page
+       A published HTML page you can share by link.
+    3. Type something else
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel

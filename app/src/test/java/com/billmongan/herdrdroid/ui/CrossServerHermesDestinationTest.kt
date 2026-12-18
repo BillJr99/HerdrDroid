@@ -96,6 +96,7 @@ class CrossServerHermesDestinationTest {
     }
 
     @Test fun aFrameNamingHermesResolvesToHermesOnTheOtherServer() = runBlocking {
+        vm.changeAskBeforeAgentMessages(true) // 2.2.19: this covers the Yes/No path
         vm.changeAgentMessaging(true)
         val card = frame("Hermes on server1")
         val chosen = checkNotNull(card.choice)
@@ -112,6 +113,7 @@ class CrossServerHermesDestinationTest {
     /** Grok's RC review 4: agents call an unnamed server "server 2", with no account, host or port. */
     @Test fun anUnnamedServerIsNamedOnlyByItsPlaceForAgents() = runBlocking {
         unnameServer1()
+        vm.changeAskBeforeAgentMessages(true) // 2.2.19: this covers the Yes/No path
         vm.changeAgentMessaging(true)
         val card = frame("Hermes on server 2")
         assertEquals("w2:p9", checkNotNull(card.choice).pane.id)
@@ -123,6 +125,7 @@ class CrossServerHermesDestinationTest {
     /** The card is seen only by the phone user: it keeps the full label of an unnamed server. */
     @Test fun theCardKeepsTheFullLabelOfAnUnnamedServer() {
         unnameServer1()
+        vm.changeAskBeforeAgentMessages(true) // 2.2.19: this covers the Yes/No path
         vm.changeAgentMessaging(true)
         runBlocking { frame("Somebody") }
         rule.setContent { CrossServerPanel(vm, "p1") }
@@ -132,6 +135,7 @@ class CrossServerHermesDestinationTest {
 
     /** 2.2.0: the frame opens a Yes/No dialog with the whole message; Yes delivers it to Hermes once, nothing typed anywhere. */
     @Test fun theDialogShowsTheWholeMessageAndYesSendsItOnce() {
+        vm.changeAskBeforeAgentMessages(true) // 2.2.19: this covers the Yes/No path
         vm.changeAgentMessaging(true)
         runBlocking { frame("Hermes on server1") }
         rule.setContent { CrossServerPanel(vm, "p1") }
@@ -155,6 +159,7 @@ class CrossServerHermesDestinationTest {
     }
 
     @Test fun noOnTheDialogCancelsAndSendsNothing() {
+        vm.changeAskBeforeAgentMessages(true) // 2.2.19: this covers the Yes/No path
         vm.changeAgentMessaging(true)
         runBlocking { frame("Hermes on server1") }
         rule.setContent { CrossServerPanel(vm, "p1") }
@@ -167,6 +172,7 @@ class CrossServerHermesDestinationTest {
 
     /** Back leaves the proposal on its card; Approve there sends it once. */
     @Test fun approveOnTheCardSendsOnceAfterTheDialogIsPutAside() {
+        vm.changeAskBeforeAgentMessages(true) // 2.2.19: this covers the Yes/No path
         vm.changeAgentMessaging(true)
         runBlocking { frame("Hermes on server1") }
         rule.setContent { CrossServerPanel(vm, "p1") }
@@ -180,6 +186,7 @@ class CrossServerHermesDestinationTest {
     }
 
     @Test fun cancelOnTheCardSendsNothing() {
+        vm.changeAskBeforeAgentMessages(true) // 2.2.19: this covers the Yes/No path
         vm.changeAgentMessaging(true)
         runBlocking { frame("Hermes on server1") }
         rule.setContent { CrossServerPanel(vm, "p1") }
@@ -196,6 +203,7 @@ class CrossServerHermesDestinationTest {
      * measured 0 by 0 in 2.1.5. The cards now take a share of the window and the box always fits.
      */
     @Test fun theMessageBoxStillFitsUnderATallCardInAShortWindow() {
+        vm.changeAskBeforeAgentMessages(true) // 2.2.19: this covers the Yes/No path
         vm.changeAgentMessaging(true)
         val long = (1..14).joinToString("\n") { "Line $it of a longer cross-server message for Hermes." }
         runBlocking { frame("Hermes on server1", long) }
@@ -218,6 +226,7 @@ class CrossServerHermesDestinationTest {
     }
 
     @Test fun anUnmatchedDestinationOffersTheReachableAgentsToChooseFrom() {
+        vm.changeAskBeforeAgentMessages(true) // 2.2.19: this covers the Yes/No path
         vm.changeAgentMessaging(true)
         runBlocking { frame("Somebody") }
         rule.setContent { CrossServerPanel(vm, "p1") }
