@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -137,7 +138,7 @@ class PaneStreamTest(unittest.TestCase):
         with open(spec.origin, encoding="utf-8") as f:
             tree = ast.parse(f.read())
         imports = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-        self.assertEqual({"hashlib", "json", "os", "re", "signal", "socket", "sys", "threading", "time"}, imports)
+        self.assertEqual({"hashlib", "json", "os", "re", "select", "signal", "socket", "sys", "threading", "time"}, imports)
         self.assertFalse([n for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)])
         calls = [ast.unparse(n) for n in ast.walk(tree) if isinstance(n, ast.Call)]
         opens = [c for c in calls if re.match(r"(os\.)?(open|fdopen|system|popen|exec\w*|spawn\w*)\(", c)]
@@ -160,8 +161,8 @@ class PaneStreamTest(unittest.TestCase):
         m = f.run(8)[1]
         self.assertEqual(("grok", 0, ["a", "b"]), (m["g"], m["k"], m["r"]))
 
-    def serve(self, folder):
-        """A herdr socket with one pane whose long rows change on every look."""
+    def serve(self, folder, quiet=False):
+        """A herdr socket with one pane whose long rows change on every look, or never."""
         path = os.path.join(folder, "herdr.sock")
         s = socket.socket(socket.AF_UNIX)
         s.bind(path)
@@ -176,7 +177,7 @@ class PaneStreamTest(unittest.TestCase):
                     return
                 with c:
                     m = json.loads(c.makefile().readline())["method"]
-                    n[0] += 1
+                    n[0] += not quiet
                     c.sendall((json.dumps({"result": {"panes": [{"pane_id": "p", "agent_status": "blocked"}]} if m == "pane.list" else
                                            {"read": {"text": "\n".join("\u00e9%d %d %s" % (n[0], i, "x" * 900) for i in range(200))}}}) + "\n").encode())
         threading.Thread(target=answer, daemon=True).start()
@@ -204,6 +205,21 @@ class PaneStreamTest(unittest.TestCase):
             self.assertTrue(self.start(path, 60, me).stdout.readline())
             self.assertEqual(0, old.wait(timeout=10))
             self.assertIsNone(other.poll())
+
+    def test_nothing_is_left_after_20_quick_rounds_with_quiet_panes(self):
+        # sshd frees a session's place only when its program exits, and a quiet pane gives nothing to write.
+        with tempfile.TemporaryDirectory() as d:
+            path, rounds = self.serve(d, quiet=True), []
+            for i in range(20):
+                p = self.start(path, 60, "q%d-%d" % (os.getpid(), i))
+                if i % 2:
+                    self.assertTrue(p.stdout.readline())
+                p.stdout.close()
+                rounds.append(p)
+            end = time.monotonic() + 2
+            while time.monotonic() < end and any(p.poll() is None for p in rounds):
+                time.sleep(0.05)
+            self.assertEqual(0, sum(p.poll() is None for p in rounds))
 
     def test_a_plain_locale_still_gets_every_letter(self):
         with tempfile.TemporaryDirectory() as d:

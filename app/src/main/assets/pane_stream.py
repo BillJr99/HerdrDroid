@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 import re
+import select
 import signal
 import socket
 import sys
@@ -108,6 +109,16 @@ def ticked(old, new):
     """Only a clock or a spinner moved: output whose new rows differ in a number is not that."""
     moved = [(a, b) for a, b in zip(old, new) if a != b]
     return len(old) == len(new) and len(moved) <= CLOCK_ROWS and all(TICKING.sub("", a) == TICKING.sub("", b) for a, b in moved)
+
+
+def end_with_the_channel():
+    """Ends the program as soon as nobody can read its output, with nothing to write too: sshd counts a session until then."""
+    def wait():
+        p = select.poll()
+        p.register(1, 0)  # no events asked for: only an error or a hang-up is told
+        p.poll()
+        os._exit(0)
+    threading.Thread(target=wait, daemon=True).start()
 
 
 def one_reader(phone):
@@ -213,6 +224,7 @@ def main(argv):
 
     try:
         signal.alarm(int(float(argv[1])) + OVERTIME)
+        end_with_the_channel()
         if len(argv) > 4:
             one_reader(argv[4])
         known = json.loads(argv[3]) if len(argv) > 3 else {}
