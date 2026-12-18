@@ -1672,4 +1672,28 @@ class BackgroundVm228Test {
         drain()
         assertEquals(2, prompts.count { "pick this up" in it })
     }
+
+    /** M4: the row turns undelivered while a second tap's read is on its way: still the copy just sent, so nothing goes twice. */
+    @Test fun aTapWhoseReadOutlivesTheIdleCheckSendsNothing() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        log("something else")
+        val p = pending("pick this up")
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertEquals(1, prompts.count { "pick this up" in it })
+        val row = rows("pick this up").single()
+        assertFalse(row.removable)
+        afterRead = { state("pendingSends", vm.pendingSends.map { it.copy(at = it.at - 11_000, undelivered = true) }) }
+        vm.sendPendingImmediately(row.text, row.at)
+        drain()
+        assertEquals(1, prompts.count { "pick this up" in it })
+        assertEquals(listOf(row.id), rows("pick this up").map { it.id })
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("already being sent again"))
+
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61))
+        vm.askPendingResend(row.id)
+        vm.confirmResend()
+        drain()
+        assertEquals(2, prompts.count { "pick this up" in it })
+    }
 }
