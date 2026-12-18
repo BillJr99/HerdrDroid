@@ -1382,6 +1382,7 @@ class BackgroundVm228Test {
     private val idleClaude get() = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/ordinary-after-cancel.txt")).readText().trimEnd()
 
     @Test fun sendImmediatelyWithNoQueuedCopySendsItAgain() = fixture("claude", idleClaude) {
+        log("something else")
         status(Status.IDLE)
         val p = pending("pick this up")
         vm.sendPendingImmediately(p.text, p.at)
@@ -1394,6 +1395,7 @@ class BackgroundVm228Test {
     }
 
     @Test fun sendImmediatelyWithNoQueuedCopyWhileClaudeWorksSendsItAgain() = fixture("claude", queuedTaken) {
+        log("something else")
         val p = pending("pick this up")
         vm.sendPendingImmediately(p.text, p.at)
         drain()
@@ -1405,6 +1407,7 @@ class BackgroundVm228Test {
     }
 
     @Test fun aResendThatIsHeldKeepsAWaitingRowAndGoesOnceTheHoldClears() = fixture("claude", idleClaude) {
+        log("something else")
         status(Status.IDLE)
         val p = pending("pick this up")
         // A question opens between the tap's own read and the resend's read.
@@ -1432,6 +1435,7 @@ class BackgroundVm228Test {
 
     /** The screen shows the text but the log does not yet say whose it is: never typed twice, and never dropped. */
     @Test fun sendImmediatelyForAMessageClaudeAlreadyShowsKeepsItWithoutSending() = fixture("claude", showing("pick this up")) {
+        log("something else")
         status(Status.IDLE)
         val p = pending("pick this up")
         vm.sendPendingImmediately(p.text, p.at)
@@ -1478,6 +1482,7 @@ class BackgroundVm228Test {
 
     /** M3: a screen whose only prompt row is the message (no input row drawn under it) still counts as showing it. */
     @Test fun aMessageOnTheOnlyPromptRowCounts() = fixture("claude", "❯ pick this up\n\n● Working") {
+        log("something else")
         status(Status.IDLE)
         val p = pending("pick this up")
         vm.sendPendingImmediately(p.text, p.at)
@@ -1500,6 +1505,7 @@ class BackgroundVm228Test {
 
     /** M3: only a short first row of a message with several lines is compared. */
     @Test fun aShortFirstLineOnTheScreenCountsAsTheMessage() = fixture("claude", showing("Fix it")) {
+        log("something else")
         status(Status.IDLE)
         val p = pending("Fix it\nand run the sample again")
         vm.sendPendingImmediately(p.text, p.at)
@@ -1510,6 +1516,7 @@ class BackgroundVm228Test {
 
     /** M4: one resend at a time; it can be tapped again when Claude still has not shown the message a minute later. */
     @Test fun aSecondTapWhileTheResendIsUnderWaySendsNothing() = fixture("claude", queuedTaken) {
+        log("something else")
         val p = pending("pick this up")
         vm.sendPendingImmediately(p.text, p.at)
         vm.sendPendingImmediately(p.text, p.at)
@@ -1529,6 +1536,7 @@ class BackgroundVm228Test {
 
     /** M4: a resend the computer refused is not under way; the row stays and the next tap sends. */
     @Test fun aFailedResendCanBeTappedAgain() = fixture("claude", idleClaude) {
+        log("something else")
         status(Status.IDLE)
         promptFails = true
         val p = pending("pick this up")
@@ -1545,6 +1553,7 @@ class BackgroundVm228Test {
 
     /** M1: the app locks while the tap's read is on its way. */
     @Test fun aResendStopsWhenTheAppLocksDuringTheRead() = fixture("claude", idleClaude) {
+        log("something else")
         status(Status.IDLE)
         val p = pending("pick this up")
         afterRead = { state("locked", true) }
@@ -1567,6 +1576,7 @@ class BackgroundVm228Test {
 
     /** M2: the pane held another agent when this message was typed. */
     @Test fun aResendStopsWhenThePaneHasAnotherAgentNow() = fixture("claude", idleClaude) {
+        log("something else")
         status(Status.IDLE)
         val was = vm.panes.single().copy(agent = "codex")
         val p = pending("pick this up").copy(recipient = was).also { state("pendingSends", listOf(it)) }
@@ -1580,6 +1590,7 @@ class BackgroundVm228Test {
 
     /** M2: the computer reports another agent that the app's list does not show yet. */
     @Test fun aResendStopsWhenTheComputerReportsAnotherAgent() = fixture("claude", idleClaude) {
+        log("something else")
         status(Status.IDLE)
         val p = pending("pick this up").copy(recipient = vm.panes.single()).also { state("pendingSends", listOf(it)) }
         remoteAgent = "codex"
@@ -1603,6 +1614,7 @@ class BackgroundVm228Test {
 
     /** M1: the lock lands in the send's own read, after the tap's read passed. */
     @Test fun aResendStopsWhenTheAppLocksDuringTheSecondRead() = fixture("claude", idleClaude) {
+        log("something else")
         status(Status.IDLE)
         val p = pending("pick this up")
         beforeNthRead = { n -> if (n == 2) state("locked", true) }
@@ -1613,6 +1625,7 @@ class BackgroundVm228Test {
 
     /** M1: the lock lands in the last check before the write. */
     @Test fun aResendStopsWhenTheAppLocksJustBeforeTheWrite() = fixture("claude", idleClaude) {
+        log("something else")
         status(Status.IDLE)
         val p = pending("pick this up")
         beforeNthRead = { n -> if (n == 2) afterFirstGet = { state("locked", true) } }
@@ -1708,6 +1721,7 @@ class BackgroundVm228Test {
 
     /** A tap on the greyed [text] inside the minute types nothing and says why; after the minute it sends. */
     private fun Fixture.tapWaitsTheMinute(text: String) {
+        log("something else")
         assertEquals("the first copy went", 1, copies(text))
         val row = rows(text).single()
         assertFalse("greyed: $row", row.removable)
@@ -1733,6 +1747,7 @@ class BackgroundVm228Test {
 
     /** The tap comes before herdr has even answered the first write. */
     @Test fun aTapWhileTheFirstSendIsGoingOutSendsNoSecondCopy() = fixture("claude", idleClaude) {
+        log("something else")
         status(Status.IDLE)
         vm.sendMessage(vm.panes.single(), "pick this up")
         val row = rows("pick this up").single()
@@ -1796,6 +1811,7 @@ class BackgroundVm228Test {
 
     /** The minute only stops typing the text again: a copy Claude shows as queued still goes with Claude's own key. */
     @Test fun aQueuedCopyStillGoesWithClaudesKeyInsideTheMinute() = fixture("claude", idleClaude) {
+        log("something else")
         status(Status.IDLE)
         vm.backgroundCheckMs = 10
         vm.sendMessage(vm.panes.single(), "pick this up")
@@ -1817,6 +1833,7 @@ class BackgroundVm228Test {
 
     /** A send the computer refused is not a copy: the next tap sends at once. */
     @Test fun aFirstSendThatFailedCanBeTappedAtOnce() = fixture("claude", idleClaude) {
+        log("something else")
         status(Status.IDLE)
         promptFails = true
         vm.sendMessage(vm.panes.single(), "pick this up")
@@ -1848,6 +1865,7 @@ class BackgroundVm228Test {
 
     /** A message sent offline, whose replay after the reconnect is now being written. */
     private fun Fixture.replayOut(text: String): AppViewModel.PendingSend {
+        log("something else")
         status(Status.IDLE)
         state("link", Link.OFFLINE)
         vm.sendMessage(vm.panes.single(), text)
@@ -1893,6 +1911,7 @@ class BackgroundVm228Test {
     }
 
     @Test fun aTapWhileTheReplayIsBeingWrittenSendsNoSecondCopy() = fixture("claude", idleClaude) {
+        log("something else")
         val row = replayOut("pick this up")
         assertFalse("greyed: $row", row.removable)
         vm.sendPendingImmediately(row.text, row.at)
@@ -1935,4 +1954,28 @@ class BackgroundVm228Test {
     @Test fun aHeldWriteThatFailedCanBeTappedAtOnce() = fixture("claude", idleClaude) { refusedThenTapped(heldWriteOut("pick this up")) }
 
     @Test fun aReplayThatFailedCanBeTappedAtOnce() = fixture("claude", idleClaude) { refusedThenTapped(replayOut("pick this up")) }
+
+    // A greyed message is drawn in Chat, from Claude's log, so leaving that chat or losing its log stops the tap.
+
+    /** Claude works and may have this message in its log; the app's copy of the log is behind and the screen shows no copy. */
+    private fun tapInterrupted(interrupt: Fixture.() -> Unit) = fixture("claude", idleClaude) {
+        status(Status.WORKING)
+        log("something else")
+        val p = pending("pick this up").copy(at = System.currentTimeMillis() - 61_000, recipient = vm.panes.single())
+            .also { state("pendingSends", listOf(it)) }
+        interrupt()
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertEquals(vm.notice.orEmpty(), 0, copies("pick this up"))
+        assertEquals(listOf(p.id), rows("pick this up").map { it.id })
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("chat was closed"))
+    }
+
+    @Test fun openingAnotherPaneDuringTheTapsScreenReadSendsNothing() = tapInterrupted { afterRead = { vm.openPane("p2") } }
+
+    /** After the log was read: the last read, of the pane's agent, is still out. */
+    @Test fun openingAnotherPaneDuringTheTapsLastReadSendsNothing() = tapInterrupted { afterFirstGet = { vm.openPane("p2") } }
+
+    @Test fun losingTheLogDuringTheTapSendsNothing() =
+        tapInterrupted { afterRead = { state("transcriptState", TranscriptMode.OFF) } }
 }
