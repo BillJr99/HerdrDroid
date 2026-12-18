@@ -43,7 +43,7 @@ import org.robolectric.annotation.Config
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w420dp-h1400dp")
-class DrawerTmpClose2217UiTest {
+open class DrawerTmpClose2217UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
 
