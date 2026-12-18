@@ -318,7 +318,8 @@ class StableLayout2220Test {
         tabs(v)
         rule.onNodeWithText("server a").performClick()
         step(); step()
-        fun places() = listOf("server c", "All servers…").map { rule.onNode(hasText(it, substring = true) and inMenu).middle() }
+        // The first row may change its own words; every edge must stay.
+        fun places() = listOf("server b", "server c", "All servers…").map { it to rule.onNode(hasText(it, substring = true) and inMenu).fetchSemanticsNode().box() }
         val before = places()
         rule.runOnUiThread {
             state<Map<String, AppViewModel.ServerHealth>>(v, "serverHealth").value =

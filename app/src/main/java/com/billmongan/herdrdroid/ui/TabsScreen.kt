@@ -134,8 +134,8 @@ fun TabsScreen(vm: AppViewModel) {
                                     text = {
                                         Column {
                                             Text(s.label)
-                                            // Always one line, so a check that comes in does not move the rows below.
-                                            Text(if (here) h?.line.orEmpty() else "No longer in the list", fontSize = 12.sp, color = Palette.Muted,
+                                            // Always one line (an empty text is lower than a line), so a check that comes in does not move the rows below.
+                                            Text(if (here) h?.line?.ifBlank { null } ?: " " else "No longer in the list", fontSize = 12.sp, color = Palette.Muted,
                                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     },
