@@ -26,8 +26,9 @@ The gate is the `build` workflow (`.github/workflows/build.yml`). It runs on eve
 - **unit tests shard 0 to 3**: every unit test and Robolectric Compose test, split into four shards (see below). The shards run the same reader and plugin tests as `build` but not the tmp-pane test.
 - **unit tests summary**: adds the shards up and fails if any shard failed or uploaded no results, or if a class ran in two shards or no test ran at all.
 - **ui-emulator**: the Compose UI tests again on an Android emulator.
+- **acceptance-rows**: the release acceptance rows on an emulator in a container (`tools/ci/emulator_acceptance.sh docker`). The `acceptance-rows` artifact holds the result of each row. A tag release does not wait for this job.
 
-A change passes the gate when every job passes.  A v* tag release publishes only after every one of these jobs has passed. A test that already fails on the base branch is reported as known, not charged to the change.
+A change passes the gate when every job passes.  A v* tag release publishes only after every one of these jobs except **acceptance-rows** has passed. A test that already fails on the base branch is reported as known, not charged to the change.
 
 ### 3. Test shards
 
