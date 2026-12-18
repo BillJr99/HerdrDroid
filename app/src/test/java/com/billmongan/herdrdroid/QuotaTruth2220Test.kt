@@ -23,10 +23,12 @@ import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.AppPrefs
 import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.ui.AgentScreen
 import com.billmongan.herdrdroid.ui.ServersScreen
 import com.billmongan.herdrdroid.ui.SessionDrawer
 import com.billmongan.herdrdroid.ui.paneQuotaLabel
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -114,14 +116,30 @@ class QuotaTruth2220Test {
     private inner class Fake(val report: String) : Herdr.Commands {
         val client = Herdr(HerdrSsh("127.0.0.1", 3, "fake", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, this)
         var reportReads = 0
+        /** Every command in order: "list", "log", "muse", "omp", "report", "screen" or "other". */
+        val sent: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+        /** Set to hold the chat's log read, or the report, until it completes. */
+        var logGate: CompletableDeferred<Unit>? = null
+        var reportGate: CompletableDeferred<Unit>? = null
+        var reportAnswer: () -> ExecResult = { ExecResult(0, report, "") }
+        val quotaReads get() = sent.toList().filter { it in setOf("muse", "omp", "report") }
         override val connection: Any? = Any()
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            if ("__" !in command) { sent += "log"; logGate?.await() }
+            return ExecResult(0, """{"ok":false,"why":"no log"}""", "")
+        }
+        override suspend fun follow(command: String, input: ByteArray, onLine: suspend (String) -> Unit): Int = 0
         override suspend fun bulk(command: String) = ExecResult(0, """{"result":{"panes":[""" + panes.joinToString(",") {
             """{"pane_id":"${it.id}","tab_id":"${it.tabId}","workspace_id":"w1","agent":"${it.agent}","agent_status":"idle","cwd":"${it.cwd}","terminal_id":"${it.terminalId}"}"""
         } + """]}}
 @@herdrdroid-tabs@@ 0
-{"result":{"tabs":[]}}""", "")
-        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = ExecResult(0, when {
-            "--report" in command -> report.also { reportReads++ }
+{"result":{"tabs":[]}}""", "").also { sent += "list" }
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            sent += when { "--report" in command -> "report"; "muse usage" in command -> "muse"; "omp usage" in command -> "omp"; "read" in command -> "screen"; else -> "other" }
+            if ("--report" in command) { reportReads++; reportGate?.await(); return reportAnswer() }
+            return answer(command)
+        }
+        private fun answer(command: String) = ExecResult(0, when {
             "muse usage" in command -> """{"allowance":{"asOfMs":$start,"source":"mint","tier":"Muse Code","weekly":{"resetsAtMs":${start + 2 * day},"usedPercent":9},"window":{"resetsAtMs":${start + day / 6},"usedPercent":0}},"hint":null,"reason":null,"schemaVersion":1}"""
             "omp usage" in command -> """{"generatedAt": $start, "reports": [], "accountsWithoutUsage": [], "disabledCredentials": [], "capacity": {}}"""
             "read" in command -> "← sessions · ~/agents/vibe                             usage █████▉ 98% · ctx ████▍  147k/202k"
@@ -250,6 +268,8 @@ class QuotaTruth2220Test {
         assertEquals("Quota Gemini week 55%", label("Gemini weekly", 0))
         assertEquals("Quota Sonnet week 55%", label("Claude sonnet weekly", 0))
         assertEquals("Quota 55%", label("Vibe usage", 0))
+        assertEquals("Quota 30 days 55%", label("30-day limit", 0))
+        assertEquals("Quota week 55%", label("7-day limit", 0))
     }
 
     @Test fun antigravitysGroupsAreReadFromTheReportAndTheFullestIsNamed() {
@@ -270,15 +290,111 @@ class QuotaTruth2220Test {
         assertEquals(older, mapOf("vibe" to newer.getValue("vibe").copy(at = 900_000_000)).withNewest(older, 3_000))
     }
 
-    @Test fun comingBackAsksAgainAfterTwoMinutesButNotSooner() {
-        round()
+    /** Moves every quota check and reading [minutes] back, as if that long had passed. */
+    private fun age(fake: Fake, minutes: Long) {
         @Suppress("UNCHECKED_CAST") val tries = field("lastQuotaTry").get(vm) as MutableMap<String, Long>
-        val now = System.currentTimeMillis()
-        tries["codex"] = now - 3 * 60_000L
-        tries["claude"] = now - 60_000L
+        tries.keys.toList().forEach { tries[it] = tries.getValue(it) - minutes * 60_000L }
+        state("quotas", vm.quotas.mapValues { (_, r) -> r.copy(at = r.at - minutes * 60_000L) })
+        fake.client.javaClass.getDeclaredField("lastReport").apply { isAccessible = true }.set(fake.client, null)
+    }
+
+    private fun settle(ms: Long) = repeat((ms / 50).toInt()) {
+        rule.mainClock.advanceTimeBy(50)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
+        Thread.sleep(2)
+    }
+
+    /** Opens the pane of [agent] on the chat screen and lets [ms] pass. */
+    private fun open(fake: Fake, agent: String, ms: Long) {
+        state("foreground", true); state("locked", false)
+        state("panes", panes)
+        fake.sent.clear()
+        val id = panes.first { it.agent == agent }.id
+        vm.openPane(id)
+        rule.setContent { AgentScreen(vm, id, readScreen = {}) }
+        state("paneViewSettled", true)
+        settle(ms)
+    }
+
+    @Test fun openingAnAgentAsksForItsUsageOnlyAfterTheChatsFirstRead() {
+        val fake = round()
+        age(fake, 5)
+        fake.logGate = CompletableDeferred()
+        open(fake, "codex", 2_500)
+        val before = fake.sent.toList()
+        println("SSH commands while the chat's first read runs: $before")
+        assertTrue("the chat must have started its first read: $before", "log" in before)
+        assertEquals("quota reads started before the chat's first read was done: $before", emptyList<String>(), fake.quotaReads)
+        fake.logGate!!.complete(Unit)
+        settle(1_500)
+        assertEquals("only the opened agent's own source: ${fake.sent}", listOf("report"), fake.quotaReads)
+    }
+
+    @Test fun openingAnAgentWithAFreshFigureCostsNoExtraRead() {
+        val fake = round()
+        open(fake, "codex", 1_500)
+        println("SSH commands on an open with a fresh figure: ${fake.sent}")
+        assertEquals("${fake.sent}", emptyList<String>(), fake.sent.filter { it == "list" } + fake.quotaReads)
+    }
+
+    @Test fun anAgentWithoutAnAccountIsNotAskedAgainOnEveryOpen() {
+        val fake = round()
+        assertTrue("the round must have asked once", "omp" in fake.sent)
+        age(fake, 5)
+        open(fake, "omp", 2_500)
+        assertEquals("${fake.sent}", emptyList<String>(), fake.quotaReads)
+    }
+
+    @Test fun roundsNeverQueueUp() {
+        val fake = round()
+        age(fake, 5)
+        state("foreground", true); state("locked", false)
+        fake.sent.clear()
+        fake.reportGate = CompletableDeferred()
+        repeat(6) { vm.refreshQuotasSoon(force = true); settle(100); age(fake, 5) }
+        fake.reportGate!!.complete(Unit)
+        settle(2_000)
+        val lists = fake.sent.count { it == "list" }
+        assertTrue("one round running and one waiting at most, but $lists ran: ${fake.sent}", lists in 1..2)
+    }
+
+    @Test fun aNamedOpenCodeLaunchHasNoPlanEither() {
+        val p = panes.first { it.agent == "opencode" }
+        assertNull(shownPaneQuota(null, p.copy(agent = "opencode-work")))
+        assertNull(shownPaneQuota(null, p.copy(agent = "OpenCode-2")))
+    }
+
+    @Test fun aReportThatFailsIsBrokenOrTooLongGivesNoFigureAndIsNotReadAgainForAMinute() {
+        val codex = checkNotNull(com.billmongan.herdrdroid.herdr.QuotaProfiles.forAgent("codex"))
+        val good = report()
+        for ((name, answer) in mapOf(
+            "failed" to ExecResult(1, good, "boom"), "missing" to ExecResult(2, "", "No such file"), "cut off" to ExecResult(0, good.take(400), ""),
+            "not a report" to ExecResult(0, "[]", ""), "empty" to ExecResult(0, "", ""), "too long" to ExecResult(0, good + " ".repeat(256 * 1024), ""),
+        )) {
+            val fake = Fake(good)
+            fake.reportAnswer = { answer }
+            repeat(2) { assertNull(name, runBlocking { fake.client.readQuota(emptyList(), codex) }) }
+            assertEquals(name, 1, fake.reportReads)
+        }
+    }
+
+    @Test fun aReportThatArrivesAfterAServerSwitchIsDropped() {
+        val fake = round()
+        age(fake, 5)
+        fake.reportGate = CompletableDeferred()
+        vm.refreshQuotasSoon(force = true)
+        settle(300)
+        val other = server.copy(id = "other", name = "Other")
+        state("servers", listOf(server, other)); state("current", other); state("quotas", emptyMap<String, QuotaReading>())
         field("herdr").set(vm, null)
-        vm.refreshQuotasOnReturn()
-        assertNull(tries["codex"])
-        assertEquals(now - 60_000L, tries["claude"])
+        fake.reportGate!!.complete(Unit)
+        settle(500)
+        assertEquals(emptySet<String>(), vm.quotas.keys)
+    }
+
+    @Test fun beforeTheFirstCheckNoStandInFigureShows() {
+        state("servers", listOf(server)); state("current", server); state("link", Link.CONNECTED); state("showQuotas", true)
+        val agy = panes.first { it.agent == "agy" }
+        assertNull(shownPaneQuota(vm.quotaFor(agy), agy))
     }
 }

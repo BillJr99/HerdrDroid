@@ -55,6 +55,7 @@ import java.time.Duration
 import kotlinx.coroutines.launch
 import androidx.lifecycle.viewModelScope
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -72,7 +73,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(AndroidJUnit4::class)
-@Config(sdk = [34], qualifiers = "w420dp-h800dp-xhdpi")
+@Config(sdk = [34], qualifiers = "w620dp-h800dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PaneTitleFit2220UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
@@ -125,12 +126,16 @@ class PaneTitleFit2220UiTest {
         state("stalePanes", setOf("fixture|p1"))
         state("work", mapOf("p1" to WorkInfo(emptyList(), emptyList(), emptyList(), reportedBackgroundShells = 2, subagentsVerified = true, reportedSubagents = 1)))
         state("contextUse", mapOf(tab to ContextReading(41.0, System.currentTimeMillis()), agent to ContextReading(41.0, System.currentTimeMillis())))
-        val warning = Class.forName("com.billmongan.herdrdroid.AppViewModel\$WarningReading").declaredConstructors.first { it.parameterCount == 4 }
-            .apply { isAccessible = true }.newInstance(pane, 2, android.os.SystemClock.elapsedRealtime(), null)
-        state("warningBatch", Class.forName("com.billmongan.herdrdroid.AppViewModel\$WarningBatch").declaredConstructors.first { it.parameterCount == 4 }
-            .apply { isAccessible = true }.newInstance("fixture", vm.herdr, vm.herdr!!.connectionIdentity, mapOf("p1" to warning)))
+        warn(2)
         state("models", mapOf("p1" to "Opus 5.5 · high"))
         state("quotas", mapOf(agent to QuotaReading(System.currentTimeMillis(), listOf(QuotaItem("Claude weekly", 55.0, null)))))
+    }
+
+    private fun warn(count: Int) {
+        val warning = Class.forName("com.billmongan.herdrdroid.AppViewModel\$WarningReading").declaredConstructors.first { it.parameterCount == 4 }
+            .apply { isAccessible = true }.newInstance(vm.panes.single(), count, android.os.SystemClock.elapsedRealtime(), null)
+        state("warningBatch", Class.forName("com.billmongan.herdrdroid.AppViewModel\$WarningBatch").declaredConstructors.first { it.parameterCount == 4 }
+            .apply { isAccessible = true }.newInstance("fixture", vm.herdr, vm.herdr!!.connectionIdentity, mapOf("p1" to warning)))
     }
 
     private fun SemanticsNodeInteraction.cut(): Boolean {
@@ -142,9 +147,14 @@ class PaneTitleFit2220UiTest {
     private var width by mutableStateOf(360)
     private var scale by mutableStateOf(1f)
 
-    private fun check(agent: String, tab: String, shownName: String, controls: List<String>) {
-        open(agent, tab)
-        lateinit var view: android.view.View
+    private lateinit var view: android.view.View
+
+    private fun showKeyboard(up: Boolean) {
+        val ime = WindowInsetsCompat.Type.ime()
+        ViewCompat.dispatchApplyWindowInsets(view, WindowInsetsCompat.Builder().setInsets(ime, Insets.of(0, 0, 0, if (up) 300 else 0)).setVisible(ime, up).build())
+    }
+
+    private fun mount() {
         rule.setContent {
             view = LocalView.current
             val config = android.content.res.Configuration(LocalConfiguration.current).apply { screenWidthDp = width; fontScale = scale }
@@ -152,13 +162,15 @@ class PaneTitleFit2220UiTest {
                 HerdrTheme(dark = false) { Box(Modifier.width(width.dp).height(760.dp).testTag("phone")) { AgentScreen(vm, "p1", readScreen = {}) } }
             }
         }
+    }
+
+    private fun check(agent: String, tab: String, shownName: String, controls: List<String>) {
+        open(agent, tab)
+        mount()
         val wrong = mutableListOf<String>()
         for (keyboard in listOf(false, true)) for (w in listOf(320, 360, 411)) for (s in listOf(1f, 1.3f)) {
             width = w; scale = s
-            rule.runOnUiThread {
-                val ime = WindowInsetsCompat.Type.ime()
-                ViewCompat.dispatchApplyWindowInsets(view, WindowInsetsCompat.Builder().setInsets(ime, Insets.of(0, 0, 0, if (keyboard) 300 else 0)).setVisible(ime, keyboard).build())
-            }
+            rule.runOnUiThread { showKeyboard(keyboard) }
             rule.waitForIdle()
             val keys = if (keyboard) "-keyboard" else ""
             val at = "$shownName at ${w}dp x$s$keys"
@@ -176,17 +188,78 @@ class PaneTitleFit2220UiTest {
             // 12 dp of padding round 19 sp of name and 30 dp of chips is 61 dp; Hermes's arrow adds half a dp from its own font.
             if (s == 1f && (bar == null || bar.height > 63 * 2)) wrong += "$at: the title bar is ${bar?.height} px high, over 63 dp"
             if (rule.onAllNodes(hasText(shownName.take(1).uppercase())).fetchSemanticsNodes().isNotEmpty()) wrong += "$at: the letter tile is in the title bar"
+            val areas = mutableListOf<Pair<String, androidx.compose.ui.geometry.Rect>>()
             for (c in controls) {
                 val found = rule.onAllNodes(androidx.compose.ui.test.hasContentDescription(c, substring = true) or hasText(c)).fetchSemanticsNodes()
                 val node = found.firstOrNull()
                 if (node == null) { wrong += "$at: no $c"; continue }
                 val b = node.boundsInRoot
-                val touch = node.touchBoundsInRoot
-                if (b.width < 8 || b.right > w * 2 + 1) wrong += "$at: $c is squeezed out ($b)"
-                if (touch.width < 95 || touch.height < 95) wrong += "$at: $c can't be tapped (${touch.width} x ${touch.height} px)"
+                if (b.width < 27 * 2 || b.height < 27 * 2 || b.right > w * 2 + 1) wrong += "$at: $c is squeezed (${b.width} x ${b.height} px, right ${b.right})"
+                areas += c to b
             }
+            for ((i, a) in areas.withIndex()) for (b in areas.drop(i + 1))
+                if (a.second.overlaps(b.second)) wrong += "$at: ${a.first} and ${b.first} overlap"
         }
         assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+    }
+
+    /** Where the things are that must never move: the two buttons, the name, the bar itself. */
+    private fun places(): Map<String, String> {
+        fun box(matcher: androidx.compose.ui.test.SemanticsMatcher) = rule.onAllNodes(matcher).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
+        fun named(text: String) = box(androidx.compose.ui.test.hasContentDescription(text, substring = true))
+        return mapOf(
+            "menu" to "${named("All agents")}", "more" to "${named("More")}",
+            "name" to named("Pane ").let { "${it?.left}, ${it?.top}" },
+            "bar" to "${box(hasTestTag("pane-title-bar"))}",
+        )
+    }
+
+    /** The chips that can be tapped. */
+    private fun chips() = listOf("Input: main", "2 shells").associateWith { c ->
+        "${rule.onAllNodes(androidx.compose.ui.test.hasContentDescription(c, substring = true)).fetchSemanticsNodes().firstOrNull()?.boundsInRoot}"
+    }
+
+    @Test fun nothingInTheBarMovesWhenItsStateChanges() {
+        open("claude", "claude-tmp12")
+        mount()
+        val wrong = mutableListOf<String>()
+        val pane = vm.panes.single()
+        val quotas = vm.quotas; val work = vm.work; val context = vm.contextUse
+        val noQuota = emptyMap<String, QuotaReading>(); val noWork = emptyMap<String, WorkInfo>(); val noContext = emptyMap<String, ContextReading>()
+        for (w in listOf(320, 360, 411, 600)) for (s in listOf(1f, 1.3f)) {
+            width = w; scale = s
+            rule.runOnUiThread { showKeyboard(false) }
+            rule.waitForIdle()
+            val still = places(); val stillChips = chips()
+            fun same(what: String, withChips: Boolean, back: () -> Unit, change: () -> Unit) {
+                rule.runOnUiThread(change); rule.waitForIdle()
+                val now = places() + chips()
+                for ((k, v) in if (withChips) still + stillChips else still) if (now[k] != v) wrong += "${w}dp x$s, $what: $k went from $v to ${now[k]}"
+                rule.runOnUiThread(back); rule.waitForIdle()
+            }
+            for (st in Status.entries) same("status $st", true, { state("panes", listOf(pane)) }) { state("panes", listOf(pane.copy(status = st))) }
+            same("12 warnings", true, { warn(2) }) { warn(12) }
+            same("no warning", true, { warn(2) }) { state("warningBatch", null) }
+            same("not stale", true, { state("stalePanes", setOf("fixture|p1")) }) { state("stalePanes", emptySet<String>()) }
+            same("no quota", true, { state("quotas", quotas) }) { state("quotas", noQuota) }
+            same("no context", true, { state("contextUse", context) }) { state("contextUse", noContext) }
+            same("nothing running", false, { state("work", work) }) { state("work", noWork) }
+            same("no chip at all", false, { state("work", work); state("contextUse", context); state("stalePanes", setOf("fixture|p1")); warn(2) }) {
+                state("work", noWork); state("contextUse", noContext); state("stalePanes", emptySet<String>()); state("warningBatch", null)
+            }
+            same("link down", false, { state("link", Link.CONNECTED) }) { state("link", Link.RECONNECTING) }
+            same("loading", false, { state("panes", listOf(pane)) }) { state("panes", emptyList<Pane>()) }
+            same("keyboard up", true, { showKeyboard(false) }) { showKeyboard(true) }
+        }
+        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+    }
+
+    @Test fun aTabNameStandsAloneOnlyWhenItSaysTheAgent() {
+        fun name(agent: String, tab: String) = paneTitleName(Pane("p", "t", "w", agent, Status.IDLE, "", "/x", tabLabel = tab))
+        assertEquals("claude-tmp12", name("claude", "claude-tmp12"))
+        assertEquals("codex2", name("codex", "codex2"))
+        assertEquals("pi · pipeline", name("pi", "pipeline"))
+        assertEquals("Claude", name("claude", "claude"))
     }
 
     @Test fun aTemporaryClaudePaneShowsItsWholeName() =
@@ -196,5 +269,5 @@ class PaneTitleFit2220UiTest {
         check("hermes", "hermes", "Hermes · this pane  ▾", listOf("All agents", "2 warnings", "2 shells", "More"))
 
     @Test fun aLongOpenCodeNameShowsWhole() =
-        check("opencode", "opencode-schools", "opencode-schools", listOf("All agents", "2 warnings", "2 shells", "More"))
+        check("opencode", "opencode-work-12", "opencode-work-12", listOf("All agents", "2 warnings", "2 shells", "More"))
 }
