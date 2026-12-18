@@ -153,9 +153,23 @@ class DrawerTmpClose2217UiTest {
     // Background script reads resume on Robolectric's paused main looper. The status read runs on
     // Dispatchers.IO in real time, so this is a cap, not a delay: 5 s timed out once on a loaded CI
     // runner (run 49677079873, hd-flaky-stalestatus-1215), and a passing run still returns at once.
-    private fun waitCondition(cond: () -> Boolean) = rule.waitUntil(20_000) {
-        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-        cond()
+    private fun waitCondition(cond: () -> Boolean) = try {
+        rule.waitUntil(20_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            cond()
+        }
+    } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+        throw AssertionError("${e.message}; ${seen()}", e)
+    }
+
+    /** What the drawer and the fake computer had done when a wait ran out, so a rare timeout names its step. */
+    private fun seen(): String {
+        val v = checkNotNull(vm)
+        val h = field(v, "herdr").get(v) as Herdr?
+        val wire = h?.let { Herdr::class.java.getDeclaredField("commands").apply { isAccessible = true }.get(it) } as? TmpWire
+        return "menu=${rule.onAllNodesWithText("Close session…").fetchSemanticsNodes().size} client=${h != null} " +
+            "statusReads=${wire?.statusReads?.get()} link=${v.link} panes=${v.panes.map { "${it.id}/${it.tabId}/${it.tabLabel}/${it.status}" }} screen=${v.screen} " +
+            "commands=${wire?.commands?.let { c -> synchronized(c) { c.map { x -> x.take(60) } } }?.takeLast(12)}"
     }
 
     @Test fun registeredTemporaryPaneOffersGuardedCloseAndRetainsGeneric() {
