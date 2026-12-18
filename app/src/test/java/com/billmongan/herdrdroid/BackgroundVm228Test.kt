@@ -1997,7 +1997,10 @@ class BackgroundVm228Test {
      * p2 shows nothing, and no global banner carries it.
      */
     private fun Fixture.refusalGoesToItsPane() {
+        status(Status.WORKING)
         log("something else")
+        val question = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/question.txt")).readText().trimEnd()
+        frame = question
         val p = pending("pick this up")
         // p1 stays the pane on screen; p2 exists, so a notice written for p1 must not reach it.
         secondPane()
