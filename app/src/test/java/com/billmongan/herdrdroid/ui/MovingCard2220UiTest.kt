@@ -1,0 +1,163 @@
+package com.billmongan.herdrdroid.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.transcript.OneRow
+import com.billmongan.herdrdroid.transcript.TextItem
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import kotlin.math.abs
+
+/**
+ * 2.2.20, seen on the emulator: after the chat was dragged up a little, one new row above pushed the question card
+ * down by more than one option, and a finger aimed at Green sent Red. Here the finger goes down where the option was,
+ * right after the move. The chat made from the terminal's screen is in InstantCards2220UiTest.
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w360dp-h640dp")
+class MovingCard2220UiTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    private val taps = mutableListOf<String>()
+    private val colours = Prompt("Which colour?", listOf("Red", "Green", "Blue").mapIndexed { i, c -> Choice(c, "${i + 1}", false) }, selected = "1")
+    // Grok's approval: the answer that refuses sits right under the one that runs the command.
+    private val grok = Prompt("Run rm -r build?", listOf(Choice("Yes, proceed", "1", false), Choice("No, reject", "2", false)), selected = "1")
+
+    private var rows by mutableIntStateOf(14)
+    private var banner by mutableStateOf(false)
+    private var height by mutableIntStateOf(600)
+    private val state = LazyListState()
+
+    private fun option(label: String) = rule.onNode(hasText(label, substring = true) and hasClickAction())
+    private fun middle(label: String) = option(label).getUnclippedBoundsInRoot().let { (it.top + it.height / 2).value }
+
+    /** A tap at [y] on the screen, wherever the options are now. */
+    private fun tapAt(y: Float) = rule.onNodeWithTag("frame").performTouchInput {
+        down(Offset(width / 2f, y * density)); advanceEventTime(40); up()
+    }
+
+    private fun logChat(p: Prompt, agent: String) {
+        rule.setContent {
+            Box(Modifier.size(360.dp, 640.dp).testTag("frame")) { Column(Modifier.height(height.dp)) {
+                if (banner) Text("No link", Modifier.fillMaxWidth().height(60.dp))
+                TranscriptChat(
+                    (1..rows).map { OneRow(TextItem("r$it", "Reply number $it")) }, working = true, workingLabel = "Waiting", agentName = agent,
+                    pending = emptyList(), more = false, size = 15f, family = Fonts.Reading,
+                    actions = ChatActions({}, {}, {}, {}, {}, { Result.failure(Exception()) }, {}, false, null, {}, {}),
+                    footer = { PromptCard(p, agent = agent, onChoice = { taps += it.label }, onKey = {}, onTypeAnswer = {}) },
+                    footerKey = p.question, state = state,
+                )
+            } }
+        }
+        rule.waitForIdle()
+        dragUpALittle()
+    }
+
+    /** The user looks a little further up, with the whole card still in view. */
+    private fun dragUpALittle() {
+        rule.onNodeWithTag("frame").performTouchInput {
+            down(Offset(width / 2f, 60f)); repeat(6) { advanceEventTime(16); moveBy(Offset(0f, 12f)) }; advanceEventTime(300); up()
+        }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        taps.clear()
+    }
+
+    private fun movedUnderTheFinger(aimed: String, change: () -> Unit) {
+        val was = middle(aimed)
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread(change)
+        repeat(3) { rule.mainClock.advanceTimeByFrame() }
+        tapAt(was)
+        repeat(3) { rule.mainClock.advanceTimeByFrame() }
+        assertTrue("aimed at $aimed, pressed $taps", taps.all { it == aimed })
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertTrue("$aimed moved from $was to ${middle(aimed)}", abs(was - middle(aimed)) < 2f)
+        // And the card still works.
+        rule.mainClock.advanceTimeBy(400)
+        taps.clear()
+        tapAt(middle(aimed))
+        rule.waitForIdle()
+        assertEquals(listOf(aimed), taps)
+    }
+
+    @Test fun aNewRowAboveDoesNotMoveTheCardInTheLogChat() { logChat(colours, "Claude"); movedUnderTheFinger("Green") { rows++ } }
+
+    @Test fun aNewRowAboveNeverTurnsGroksRejectIntoProceed() { logChat(grok, "Grok"); movedUnderTheFinger("No, reject") { rows++ } }
+
+    @Test fun aBannerAboveDoesNotMoveTheCard() { logChat(colours, "Claude"); movedUnderTheFinger("Green") { banner = true } }
+
+    @Test fun aBannerThatLeavesDoesNotMoveTheCard() {
+        banner = true
+        logChat(colours, "Claude"); movedUnderTheFinger("Green") { banner = false }
+    }
+
+    @Test fun theKeyboardDoesNotMoveTheCard() { logChat(colours, "Claude"); movedUnderTheFinger("Red") { height = 560 } }
+
+    @Test fun theUsersOwnDragLeavesTheButtonsReady() {
+        logChat(colours, "Claude")
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("frame").performTouchInput {
+            down(Offset(width / 2f, 60f)); repeat(6) { advanceEventTime(16); moveBy(Offset(0f, -8f)) }; advanceEventTime(300); up()
+        }
+        repeat(6) { rule.mainClock.advanceTimeByFrame() }
+        tapAt(middle("Green"))
+        repeat(3) { rule.mainClock.advanceTimeByFrame() }
+        assertEquals(listOf("Green"), taps)
+    }
+
+    /** A card in a place that can't hold it (the Questions list, a following chat): a tap right after it moved is ignored. */
+    @Test fun aCardThatMovedIgnoresTapsForAMoment() {
+        var top by mutableIntStateOf(0)
+        rule.setContent {
+            Column(Modifier.size(360.dp, 640.dp).testTag("frame")) {
+                Box(Modifier.height(top.dp))
+                PromptCard(colours, agent = "Claude", onChoice = { taps += it.label }, onKey = {}, onTypeAnswer = {})
+            }
+        }
+        rule.waitForIdle()
+        val green = middle("Green")
+        val step = (green - middle("Red")).toInt()
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread { top = step }
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        tapAt(green)
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        assertEquals("aimed at Green", emptyList<String>(), taps)
+        rule.mainClock.advanceTimeBy(400)
+        tapAt(green)
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        assertEquals(listOf("Red"), taps)
+    }
+}

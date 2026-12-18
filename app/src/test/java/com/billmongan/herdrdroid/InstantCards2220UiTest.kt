@@ -11,7 +11,11 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.geometry.Offset
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.ui.AgentScreen
@@ -258,5 +262,30 @@ class InstantCards2220UiTest {
         rule.setContent { AgentScreen(vm, "p1", readScreen = {}) }
         rule.waitForIdle()
         assertTrue("an old card is not drawn", !shown("choice-label-focused"))
+    }
+
+    /** Seen on the emulator: output above pushed the card down and a finger aimed at one option pressed the other. */
+    @Config(qualifiers = "w360dp-h900dp")
+    @Test fun newOutputAboveDoesNotMoveTheCardInTheScreenChat() {
+        fun output(n: Int) = (1..n).joinToString("") { "● Step $it of the build finished.\n\n" } + approval
+        run(output(30)) {
+            show()
+            readTerminal(); rule.waitForIdle()
+            rule.onRoot().performTouchInput {
+                down(Offset(width / 2f, height * 0.4f)); repeat(6) { advanceEventTime(16); moveBy(Offset(0f, 12f)) }
+                advanceEventTime(300); up()
+            }
+            rule.mainClock.advanceTimeBy(1_000)
+            rule.waitForIdle()
+            val was = option("No").getUnclippedBoundsInRoot()
+            frame = output(33)
+            readSelectedPane(); readTerminal()
+            rule.waitForIdle()
+            assertEquals("the option stays under the finger", was.top.value, option("No").getUnclippedBoundsInRoot().top.value, 2f)
+            rule.onRoot().performTouchInput { click(Offset(width / 2f, (was.top.value + was.bottom.value) / 2 * density)) }
+            afterSend = answered
+            settle()
+            assertTrue("aimed at No, sent $sent", sent.isEmpty() || sent == listOf("down enter"))
+        }
     }
 }
