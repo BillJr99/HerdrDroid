@@ -3032,7 +3032,15 @@ internal fun junieWorking(screen: String): Boolean = stripAnsi(screen).lines().a
  * Enter would pick the highlighted one. Null when the input box is empty, shows only a placeholder,
  * or can't be found.
  */
-internal data class ComposerDraft(val text: String, val bounded: Boolean, val menu: Boolean = false)
+internal data class ComposerDraft(
+    val text: String, val bounded: Boolean, val menu: Boolean = false,
+    /** 2.2.19: the box holds more rows than the screen shows, so no key is ever offered for it. */
+    val partial: Boolean = false,
+)
+
+/** A pi draft taller than its box ([AgentComposers.piPart]): shown, and holding every send, but never sent or cleared. */
+internal fun piPartDraft(screen: String, agent: String?): ComposerDraft? =
+    if (!agent.equals("pi", true)) null else AgentComposers.piPart(screen)?.let { ComposerDraft(it, bounded = false, partial = true) }
 
 private const val MAX_DRAFT_ROWS = 30
 /** A box rule: only box-drawing lines (no ASCII "-"), at least 20 wide; a corner may start or end it. */
@@ -3158,7 +3166,7 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
     // 2.2.19 (hd2219-pi-phantom-draft): pi, Oh My Pi and Copilot draw no prompt glyph; their boxes are read by shape
     // only, so a transcript row that starts with a glyph ("❯ git status" in a tool's output) is never their draft.
     if (AgentComposers.handles(agent)) return AgentComposers.line(screen, agent)
-        ?.takeIf { it.isNotBlank() }?.let { ComposerDraft(it, bounded = true, menu = false) }
+        ?.takeIf { it.isNotBlank() }?.let { ComposerDraft(it, bounded = true, menu = false) } ?: piPartDraft(screen, agent)
     if (agent.equals("claude", true)) claudeBashModeDraft(screen)?.let { return it }
     val rawRows = withoutClaudeAgentList(screen.lines().map { it.replace("\r", "") }).takeLast(48)
     val rows = rawRows.map { it.replace(ANSI_SEQ, "") }
