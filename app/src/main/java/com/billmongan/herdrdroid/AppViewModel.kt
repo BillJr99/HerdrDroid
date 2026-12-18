@@ -4212,7 +4212,7 @@ class AppViewModel internal constructor(
      */
     fun forceSendPending(id: Long) {
         val p = pendingSends.firstOrNull { it.id == id && it.removable } ?: return
-        if (sentOrWriting(id)) return flash(JUST_SENT)
+        if (sentOrWriting(id)) return paneFlash(p.serverId, p.paneId, JUST_SENT)
         if (!canForceSendPending) return flash("Not sent: not connected. The message stays here until the link is back.")
         // A send for another server's pane is never resent here, where the same pane id names another pane (2.1.1).
         if (p.serverId != current?.id) return
@@ -4268,7 +4268,7 @@ class AppViewModel internal constructor(
 
     private fun forceSendHeld(p: PendingSend, target: Pane) {
         val id = p.id
-        if (sentOrWriting(id)) return flash(JUST_SENT)
+        if (sentOrWriting(id)) return paneFlash(p.serverId, p.paneId, JUST_SENT)
         val then = heldThen[id] ?: {}
         dismissPending(id)
         // A deliberate force send bypasses the input-line guard, never the app lock.
@@ -4287,7 +4287,7 @@ class AppViewModel internal constructor(
     }
 
     private fun resendPending(pending: PendingSend) {
-        if (sentOrWriting(pending.id)) return flash(JUST_SENT)
+        if (sentOrWriting(pending.id)) return paneFlash(pending.serverId, pending.paneId, JUST_SENT)
         val target = pane(pending.paneId) ?: return
         val client = herdr ?: return
         val connection = client.connectionIdentity ?: return
