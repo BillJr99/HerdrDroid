@@ -321,7 +321,7 @@ Agents finish, lists refresh and questions get answered elsewhere while your fin
 - **An open question stays.** When an agent proposes a second message while you read the first, the first question stays open and the dialog says that another one is waiting.
 - **An open menu or list keeps its rows.** An agent, server or menu item that has gone stays in its row, in grey, and can't be tapped. New ones appear the next time you open the list. In the **More** menu of a chat, one that arrives late goes at the end.
 - **Stop everything** stops only the agents it listed when you opened it, and leaves out those that have finished since. An agent that starts working later is not stopped.
-- **The steps of stopping a process have their own places.** **Stop…**, **Stop it** and **Force stop** are side by side, and only the next step can be tapped, so a double tap on **Stop…** no longer confirms it.
+- **The steps of stopping a process have their own places.** **Stop…**, **Stop it** and **Force stop** are side by side. Only the next step can be tapped, and the buttons do not move from step to step.
 - **Background it** and **Send now (interrupt)** are both always shown when Claude has something running or queued. The one that can't be used is grey.
 - **The card of a temporary pane** keeps **Open** and **Close it** where they were when the agent finishes. **Keep** comes after them.
 

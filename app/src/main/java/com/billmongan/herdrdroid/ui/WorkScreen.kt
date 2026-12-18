@@ -501,7 +501,7 @@ private fun ProcessDialog(vm: AppViewModel, paneId: String, p: ProcInfo, canStop
         },
         confirmButton = {
             // 2.2.20: the three steps each have their own place from the start, and only the next one is enabled. They
-            // used to follow each other in one place, so a double tap on "Stop…" also confirmed it.
+            // used to replace each other in one slot, which also moved up and down with the text above it.
             if (canStop) {
                 TextButton(enabled = !confirm, onClick = { confirm = true }) { Text("Stop…") }
                 Button(
