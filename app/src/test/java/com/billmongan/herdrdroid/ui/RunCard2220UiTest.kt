@@ -144,14 +144,14 @@ class RunCard2220UiTest {
 
     @Test fun takingTheSelectionLeavesTheClipboardAlone() {
         val real = object : androidx.compose.ui.platform.ClipboardManager {
-            var text: androidx.compose.ui.text.AnnotatedString? = null
-            override fun getText() = text
-            override fun setText(annotatedString: androidx.compose.ui.text.AnnotatedString) { text = annotatedString }
+            var held: androidx.compose.ui.text.AnnotatedString? = null
+            override fun getText() = held
+            override fun setText(annotatedString: androidx.compose.ui.text.AnnotatedString) { held = annotatedString }
         }
         val clipboard = CapturingClipboard(real)
         assertEquals("make", clipboard.capture { clipboard.setText(androidx.compose.ui.text.AnnotatedString("make")) })
-        assertEquals(null, real.text)
+        assertEquals(null, real.held)
         clipboard.setText(androidx.compose.ui.text.AnnotatedString("copied"))
-        assertEquals("copied", real.text?.text)
+        assertEquals("copied", real.held?.text)
     }
 }
