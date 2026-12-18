@@ -1986,7 +1986,10 @@ class BackgroundVm228Test {
     /** A second pane (p2) on the same server, so an open p2 has a real chat of its own; p1 stays the computer's reported pane. */
     private fun Fixture.secondPane() {
         status(Status.IDLE)
-        state("panes", vm.panes + com.billmongan.herdrdroid.herdr.Pane("p2", "tab", "w1", "claude", Status.IDLE, "", "/fixture", terminalId = "t2"))
+        // `paneOn` always answers p1, so a second pane is added by hand; the computer's list also carries it.
+        val p2 = com.billmongan.herdrdroid.herdr.Pane("p2", "tab", "w1", "claude", Status.IDLE, "", "/fixture", terminalId = "t2")
+        state("panes", vm.panes + p2)
+        state("serverPanes", mapOf("fixture" to vm.panes + p2))
     }
 
     /**
