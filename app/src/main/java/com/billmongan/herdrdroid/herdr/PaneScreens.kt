@@ -87,7 +87,7 @@ internal class PaneScreens(private val maxRows: Int = 2_000, private val maxChar
             n.same -> old?.takeIf { it.digest == n.digest }?.let { it.copy(status = n.status, viewport = n.viewport(it.wire), at = at) }
             n.keep == 0 && old != null && old.rows.isNotEmpty() -> {
                 // Nothing ties these rows to the older ones: the app says rows may be missing between.
-                val rows = (resumesAt(old.rows, n.rest)?.let { old.rows.subList(0, it) } ?: (old.rows + PANE_ROWS_GAP)) + n.rest
+                val rows = (rowsBefore(old, n.rest) ?: (old.rows + PANE_ROWS_GAP)) + n.rest
                 old.copy(status = n.status, digest = n.digest, wire = n.rest, rows = rows.takeLast(maxOf(maxRows, n.rest.size)),
                     viewport = n.viewport(n.rest), at = at)
             }
@@ -170,8 +170,11 @@ private const val RESUME_RUN = 5
 
 /** Where [next] takes up [rows] again, as when a menu that covered the screen closes; null when nothing proves it. */
 internal fun resumesAt(rows: List<String>, next: List<String>): Int? {
-    val run = next.take(next.takeWhile { it.isBlank() }.size + RESUME_RUN)
-    if (run.filter { it.isNotBlank() }.distinct().size < RESUME_RUN) return null
+    // As far as it takes to hold enough different written rows; blank ones between them must match in place too.
+    val seen = HashSet<String>()
+    val last = next.indexOfFirst { it.isNotBlank() && seen.add(it) && seen.size == RESUME_RUN }
+    if (last < 0 || (0..last).any { next[it].isBlank() && it > next.indexOfFirst(String::isNotBlank) }) return null
+    val run = next.subList(0, last + 1)
     return (rows.size - run.size downTo 0).firstOrNull { rows.subList(it, it + run.size) == run }
 }
 
