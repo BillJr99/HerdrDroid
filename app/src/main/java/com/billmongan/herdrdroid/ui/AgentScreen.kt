@@ -2526,7 +2526,8 @@ internal fun PromptCard(
                 }
                 if (p.hermesClarify && !p.hermesTypedClarify) Text("Choose Other to open the answer field.",
                     color = Palette.Muted, fontSize = 12.5.sp)
-                if (p.multi) Text("Several can be picked. Tapping a checkbox only turns that choice on or off.",
+                if (p.multi) Text("Several can be picked. Tapping a checkbox only turns that choice on or off." +
+                    (if (p.compactAsk != null) " The pane is too short to show every tick; the Submit step lists all of them." else ""),
                     color = Palette.Muted, fontSize = 12.5.sp)
                 // 2.1.4: "Type something." and "Chat about this" show as one "Type your answer".
                 val allRows = p.answerRows()
@@ -2561,6 +2562,8 @@ internal fun PromptCard(
                         typed -> "opens an answer field in Chat"
                         p.codexQueued -> if (c.keys == com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.SKIP_KEYS)
                             "opens the picker and skips the question" else "opens the picker and verifies this answer"
+                        p.compactAsk != null -> "moves to it and checks the screen before " +
+                            (if (p.multi && c != p.claudeCheckboxAction) "turning it on or off" else "pressing Enter")
                         p.openCodePermission && c.keys == "1" -> "checks the live selection before confirming"
                         else -> keysLabel(com.billmongan.herdrdroid.herdr.menuKeys(p, c), c)
                     }

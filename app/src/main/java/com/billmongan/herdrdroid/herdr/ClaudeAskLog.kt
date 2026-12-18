@@ -513,6 +513,8 @@ internal fun enrichAskWithLog(card: Prompt, ask: LoggedAsk?): Prompt {
 
 /** 2.2.15: [card] for a Claude pane, or the log's read-only card when [card] is missing or only the top-off review. */
 internal fun withLoggedAskReview(card: Prompt?, screen: String, ask: LoggedAsk?): Prompt? {
+    // 2.2.19: options hidden by a short pane: the whole question, answered by [ClaudeCompactAsk.answer].
+    ClaudeCompactAsk.card(screen, ask)?.let { return it }
     val logReview = if (ask != null && (card == null || card.topOffScreen)) {
         claudeAskLogReview(screen, ask)
     } else {

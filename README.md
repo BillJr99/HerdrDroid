@@ -902,7 +902,7 @@ To keep a new test class safe:
 
 ### 2.2.19
 
-- **See tall Claude Code questions.** A Claude Code 2.1.352 question taller than its pane, with its top rule scrolled off, is now a full card you can answer. When Claude Code hides some options because the pane is too short, the app shows the whole question and every option from Claude’s session log; tap **Show terminal** to answer. Without the log, it shows the visible rows. When a draft sits in the input box, the app tells you a question is waiting behind it. A slow screen read gets one longer try before the app says it couldn't read the pane.
+- **See tall Claude Code questions.** A Claude Code 2.1.352 question taller than its pane, with its top rule scrolled off, is now a full card you can answer. When Claude Code hides some options because the pane is too short, the app shows the whole question and every option from Claude’s session log, and you answer it in Chat: pick an option, tick several, tap **Next**, or type your own answer. The app moves Claude’s highlight and reads the screen again, and it presses **Enter** or **Space** only when your option is the highlighted one. If it can’t confirm that, it stops and shows the terminal’s keys in Chat. Without the log, it shows the visible rows and the same keys. When a draft sits in the input box, the app tells you a question is waiting behind it. A slow screen read gets one longer try before the app says it couldn't read the pane.
 
 ### 2.2.18
 

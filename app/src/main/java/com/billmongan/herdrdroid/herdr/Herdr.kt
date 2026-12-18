@@ -2067,6 +2067,8 @@ data class Prompt(
     internal val openCodeForm: Boolean = false,
     /** Claude renders this unnumbered button between the checkboxes and "Chat about this". */
     internal val claudeCheckboxAction: Choice? = null,
+    /** 2.2.19: a Claude question whose pane hides some options; answered by [ClaudeCompactAsk.answer], never by [menuKeys]. */
+    internal val compactAsk: CompactAsk? = null,
     /** Native Hermes clarify choices are available only from a guarded Chat card. */
     internal val hermesClarify: Boolean = false,
     internal val hermesTypedClarify: Boolean = false,
@@ -2211,7 +2213,7 @@ data class Prompt(
     /** Include the native navigation button in Chat only, not in notifications or answer history. */
     internal fun answerRows(): List<Choice> = claudeCheckboxAction?.let { action ->
         val (beforeAction, afterAction) = choices.partition {
-            isCheckbox(it.label) || isClaudeTypeSomethingLabel(it.label)
+            isCheckbox(it.label) || isClaudeTypeSomethingLabel(it.label) || compactAsk != null
         }
         beforeAction + action + afterAction
     } ?: choices
@@ -3700,7 +3702,7 @@ private val SHORTCUT_LABEL = Regex("""\(([a-z])\)\s*$""")
 
 /** The keys that pick [choice]: arrows from the highlighted option, then Enter; null to type it. */
 fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
-    if (prompt.terminalReview || prompt.historyReviewOnly) return null
+    if (prompt.terminalReview || prompt.historyReviewOnly || prompt.compactAsk != null) return null
     // 2.2.15: the Hermes Telegram pane is answered by its typed command ([Choice.keys], then Enter), never by keys.
     if (prompt.hermesTelegram) return null
     // 2.2.12: Oh My Pi's form: Enter (in its one field, or on Submit) submits it; the rest is typed.

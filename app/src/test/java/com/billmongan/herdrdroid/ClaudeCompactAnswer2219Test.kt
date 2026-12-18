@@ -179,6 +179,26 @@ class ClaudeCompactAnswer2219Test {
         }
     }
 
+    /** Claude redraws the same question between the read and the key: refused on the computer, read again, then sent. */
+    @Test fun aHarmlessRedrawBeforeTheKeyIsReadAgain() =
+        fixture("w1-at3", "c1", Sim(single, 3) { k, _ -> "w1-after".takeIf { k == "enter" } }) {
+            val p = chat()
+            var once = true
+            beforeCheck = { if (once) { once = false; frame = raw("w1-at3").replace("\u276f", "\u001B[1m\u276f\u001B[0m") } }
+            assertEquals(null, tap(p, "3"))
+            assertEquals(1, cardChecksRefused)
+            assertEquals(listOf("enter"), sent)
+        }
+
+    /** The highlight moved between the read and Enter: nothing is entered on the other option. */
+    @Test fun aHighlightMovedBeforeEnterIsNeverEntered() =
+        fixture("w1-at3", "c1", Sim(single, 3) { _, _ -> null }) {
+            val p = chat()
+            beforeCheck = { frame = raw("w1-at2") }
+            tap(p, "3")
+            assertTrue("$sent", sent.isEmpty())
+        }
+
     /** Arrows that change nothing: no Enter, and the terminal's keys are offered in Chat. */
     @Test fun anUnconfirmedHighlightSendsNoEnterAndOffersTheRawKeys() =
         fixture("w1-0", "c1", Sim(single, 1) { _, _ -> null }) {

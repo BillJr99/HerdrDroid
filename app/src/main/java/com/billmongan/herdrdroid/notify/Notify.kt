@@ -196,7 +196,7 @@ internal fun alertOptionsSig(choices: List<Choice>): String =
  */
 internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: String = "", terminalReview: Boolean = prompt.terminalReview, reply: Boolean = true): AlertPlan {
     if (proposesCommand(prompt.question) || terminalReview || prompt.terminalReview || prompt.historyReviewOnly || prompt.clipped ||
-        prompt.guardedShortcutApproval || prompt.openCodeForm || prompt.codexQueued) return AlertPlan(emptyList(), emptyList())
+        prompt.guardedShortcutApproval || prompt.openCodeForm || prompt.codexQueued || prompt.compactAsk != null) return AlertPlan(emptyList(), emptyList())
     // hd2218 L5: the notification's Recommended button is earned only by an app-owned card; a parsed
     // agent prompt's "(Recommended)" marker is model-authored text. The shared picker (take-all,
     // timed default) also accepts a parsed prompt whose captured highlight is the marked row, so such
