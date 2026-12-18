@@ -19,18 +19,16 @@ internal class Run6DriftTest {
     @Test fun codex() = drift("codex", AGENT_CASES.single { it.agent == "codex" }.question!!)
     @Test fun grok() = drift("grok", AGENT_CASES.single { it.agent == "grok" }.approval!!)
 
-    /** With the keyboard open after a message: does a finger drag move the chat, and does it stay? */
+    /** Row 1's own steps at the bottom of the chat with the keyboard open: what does each drag do to the list? */
     @Test fun keyboardOpenDrag() {
-        for (agent in listOf("claude", "pi")) {
+        for (agent in listOf("claude", "pi")) for (from in listOf(0.5f, 0.1f)) {
             val d = AGENT_CASES.single { it.agent == agent }.approval!!
             OpenApp(rule, RecordingHost(agent, asset(d.asset), "blocked")).use { app ->
                 app.untilShown("the card") { checkNotNull(app.topOf(d.pick)) }
                 app.settle(1_500)
-                for (keyboard in listOf("before", "open", "hidden")) {
-                    if (keyboard == "open") { app.send("Report this when you are done"); app.settle(6_000) }
-                    if (keyboard == "hidden") { app.hideKeyboard(); app.settle(2_000) }
-                    for (part in listOf(0.35f, 0.8f, 0.35f)) println("KEYBOARD $agent $keyboard " + app.dragProbe(d.pick, part))
-                }
+                app.send("Report this when you are done")
+                app.until("the message to wait") { app.vm.pendingSends.isNotEmpty() }
+                repeat(6) { println("KEYBOARD $agent from $from no $it " + app.dragProbe(d.pick, 0.35f, from)) }
             }
         }
     }
