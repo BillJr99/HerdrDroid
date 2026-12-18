@@ -91,7 +91,7 @@ internal class GrokCardExpansion(
             val closeEpoch = writeGate.epoch(key)
             fun gateOk(c: Herdr): GrokExpand? = when {
                 !mayRead() || (target.pane.scrollOffset ?: 0) != 0 ||
-                    writeGate.isClosing(key) || writeGate.epoch(key) != closeEpoch -> GrokExpand.Refused
+                    writeGate.isClosing(key) -> GrokExpand.Refused
                 clientFor(server) !== c || !vm.serverLive(server) -> GrokExpand.Retry
                 c.backend != Backend.TUI || !isCurrent(target, c) -> GrokExpand.Refused
                 else -> null
