@@ -3516,7 +3516,7 @@ internal fun museLiteralLabel(screen: String, agent: String?, draft: ComposerDra
     val raw = screen.lines().map { it.replace("\r", "") }.takeLast(48)
     val rules = raw.indices.filter { DRAFT_BOX_RULE.matches(raw[it].replace(ANSI_SEQ, "")) }
     if (rules.size < 2) return false
-    val labels = Regex("""\[(?:Pasted [^\]\n]{1,60}|Image #\d+)\]""")
+    val labels = Regex(PASTE_LABEL_BODY)
     var found = 0
     for (row in raw.subList(rules[rules.size - 2] + 1, rules.last())) {
         val chars = styledChars(row)

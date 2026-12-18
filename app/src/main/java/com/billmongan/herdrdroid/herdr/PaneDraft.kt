@@ -59,13 +59,18 @@ internal fun paneDraftOf(screen: String, agent: String?): ComposerDraft? = when 
 }
 
 /**
- * 2.2.20: the stand-in an agent draws for pasted text it keeps out of sight, as Muse's "[Pasted Content 1341 chars]",
- * Claude Code's "[Pasted text #1 +12 lines]", Codex's "[Pasted Content 1234 chars]" or an "[Image #1]". The real text
- * is not on the screen, so the app can show, save, retype or copy nothing but the label.
+ * 2.2.20: the stand-in an agent draws for pasted text it keeps out of sight. The real text is not on the screen, so the
+ * app can show, save, retype or copy nothing but the label. Forms found in the installed agents (2026-12-18): Claude Code,
+ * Agy, Oh My Pi and Freehand "[Pasted text #1 +12 lines]", "[Pasted text #2]", "[Pasted text #3 900 chars]"; Codex and
+ * Muse "[Pasted Content 1341 chars]"; pi "[paste #1 +4 lines]", "[paste #1 1341 chars]", "[paste #2]"; OpenCode
+ * "[Pasted ~12 lines]"; Vibe "[Pasted 1341 characters]"; images "[Image #1]" and OpenCode's "[Image 1]". Kiro, Junie and
+ * Grok pastes are not confirmed. The pattern is narrow so ordinary bracketed text ("[todo]", "[Image]") is not a label.
  */
 internal fun hasPasteLabel(text: String?): Boolean = text != null && PASTE_LABEL_ANYWHERE.containsMatchIn(text)
 
-private const val PASTE_LABEL_BODY = """\[(?:Pasted [^\]\n]{1,60}|Image #\d+)\]"""
+internal const val PASTE_LABEL_BODY =
+    """\[(?:Pasted (?:text #\d+(?: (?:\+\d+ lines|\d+ chars))?|Content \d+ chars|~\d+ lines|\d+ characters)""" +
+        """|paste #\d+(?: (?:\+\d+ lines|\d+ chars))?|Image #?\d+)\]"""
 private val PASTE_LABEL_ANYWHERE = Regex(PASTE_LABEL_BODY)
 private val PASTE_LABEL_ONLY = Regex("^$PASTE_LABEL_BODY(?:\\s+$PASTE_LABEL_BODY)*$")
 
