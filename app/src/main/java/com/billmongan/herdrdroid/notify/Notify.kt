@@ -253,6 +253,20 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
 }
 
 /**
+ * Whether a tap on this question's alert could do harm ([riskOf]). OpenCode titles every approval "Permission
+ * required", which says nothing about the risk, so there only the command and the options count.
+ */
+internal fun riskyAlert(prompt: com.billmongan.herdrdroid.herdr.Prompt): Boolean {
+    val title = "Permission required"
+    val parts = prompt.parts?.takeIf { prompt.openCodePermission }
+    val judged = if (parts?.command == null) prompt else prompt.copy(
+        question = prompt.question.replace(title, ""),
+        parts = parts.copy(blocks = parts.blocks.map { it.copy(text = it.text.replace(title, "")) }),
+    )
+    return riskOf(judged) != com.billmongan.herdrdroid.questions.Risk.LOW
+}
+
+/**
  * Whether a "needs you" alert for [prompt] may carry a Reply box (2.1.1, Grok's RC review H1).
  * Claude's sessions list has no options, but typed text there starts a new session, so its alert
  * gets Esc only.
@@ -331,6 +345,11 @@ object Notify {
     private const val CARD_ACTIONABLE = "actionable"
     /** An alert that says a pane waits, without its question: grouped, locked or unread. */
     private const val CARD_WAITING = "waiting"
+    /** The identity ([alertIdentity]) of the question an alert's buttons belong to. */
+    private const val EXTRA_BUTTONS_FOR = "herdrdroid.buttonsFor"
+    /** The alert has one button, Open, in place of its answers ([openOnly]). */
+    private const val EXTRA_OPEN_ONLY = "herdrdroid.openOnly"
+    private const val OTHER_BUTTONS_MS = 10_000L
     private fun cardKind(kind: String) = android.os.Bundle().apply { putString(EXTRA_CARD_KIND, kind) }
 
     /** A Reply action with a text box: what you type goes to the agent (Android's inline reply). */
@@ -405,6 +424,7 @@ object Notify {
      * false.
      */
     private fun post(ctx: Context, id: Int, notification: android.app.Notification, tag: String? = null): Boolean {
+        if (tag == null) buttonsLeave(ctx, id, notification)
         return try {
             NotificationManagerCompat.from(ctx).notify(tag, id, notification)
             true
@@ -412,6 +432,33 @@ object Notify {
             // Permission can be revoked after the caller checked.
             false
         }
+    }
+
+    /** When the last question's buttons under each alert id went away. */
+    private val buttonsLeft = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+
+    private fun shown(ctx: Context, id: Int): android.app.Notification? = runCatching {
+        ctx.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull { it.id == id && it.tag == null }?.notification
+    }.getOrNull()
+
+    private fun buttonsFor(n: android.app.Notification?): String? =
+        n?.takeIf { !it.actions.isNullOrEmpty() }?.extras?.getString(EXTRA_BUTTONS_FOR)
+
+    /** The alert [id] is about to be removed, or replaced by [next]. */
+    private fun buttonsLeave(ctx: Context, id: Int, next: android.app.Notification? = null) {
+        val old = buttonsFor(shown(ctx, id)) ?: return
+        if (old != buttonsFor(next)) buttonsLeft[id] = android.os.SystemClock.elapsedRealtime()
+    }
+
+    /**
+     * 2.2.20 (Bill, 2026-12-18: "a yes turns into a no"): another question's buttons are at this alert's place, or
+     * were a moment ago, so a finger may still be on its way to them. The question [identity] then gets no answer
+     * button for as long as its alert shows: buttons that come late would only move the same slip to a later moment.
+     */
+    private fun openOnly(ctx: Context, id: Int, identity: String): Boolean {
+        val now = shown(ctx, id)
+        buttonsFor(now)?.let { return it != identity || now?.extras?.getBoolean(EXTRA_OPEN_ONLY) == true }
+        return buttonsLeft[id]?.let { android.os.SystemClock.elapsedRealtime() - it in 0 until OTHER_BUTTONS_MS } == true
     }
 
     private fun id(serverId: String, paneId: String) = (serverId + "|" + paneId).hashCode()
@@ -491,7 +538,7 @@ object Notify {
                     .setSilent(true)
                     .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                     .build()
-                runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), grouped) }
+                runCatching { post(ctx, id(serverId, paneId), grouped) }
                 return
             }
         }
@@ -520,10 +567,22 @@ object Notify {
             runCatching { post(ctx, id(serverId, paneId), b.build()) }
             return
         }
+        b.addExtras(android.os.Bundle().apply { putString(EXTRA_BUTTONS_FOR, identity) })
+        val alert = id(serverId, paneId)
+        if (openOnly(ctx, alert, identity)) {
+            // One button, so the alert keeps its height and the old Yes spot opens the app instead of sending.
+            b.addExtras(android.os.Bundle().apply { putBoolean(EXTRA_OPEN_ONLY, true) })
+                .addAction(0, "Open", openIntent(ctx, serverId, paneId))
+            runCatching { post(ctx, alert, b.build()) }
+            return
+        }
         // One set of answer buttons (1.4.2, Bill: the pill-shaped quick replies above the buttons
         // didn't answer, and the buttons then said the question had changed), all through the same
         // checked path, each carrying the alert's whole option set (2.1.2).
         val options = alertOptionsSig(card.choices)
+        // 2.2.20: a risky question is declined from the alert, but every other answer to it is given in the app.
+        val inAppOnly = if (!riskyAlert(card)) emptyList()
+            else card.choices - setOfNotNull(approvalChoices(card).deny)
         var slot = 0
         for (button in plan.buttons) {
             val c = button.choice
@@ -531,7 +590,7 @@ object Notify {
                 button.typed && c != null -> b.addAction(typedReplyAction(ctx, serverId, paneId, agent, agentKind, question, c, options, identity, origin))
                 // Bill (2026-11-25): an approve-from-now-on option is confirmed in the app first: its
                 // button opens the question card, where tapping it asks "Approve everything from now on?".
-                c != null && com.billmongan.herdrdroid.herdr.approvesFromNowOn(c) -> b.addAction(0, button.title, openIntent(ctx, serverId, paneId))
+                c != null && (c in inAppOnly || com.billmongan.herdrdroid.herdr.approvesFromNowOn(c)) -> b.addAction(0, button.title, openIntent(ctx, serverId, paneId))
                 c != null -> {
                     val n = slot++
                     val i = Intent(ctx, ActionReceiver::class.java)
@@ -557,7 +616,7 @@ object Notify {
                 ))
             }
         }
-        runCatching { post(ctx, id(serverId, paneId), b.build()) }
+        runCatching { post(ctx, alert, b.build()) }
     }
 
 
@@ -755,6 +814,7 @@ object Notify {
 
     fun clear(ctx: Context, serverId: String, paneId: String) {
         AlertGrouping.clear("$serverId|$paneId")
+        buttonsLeave(ctx, id(serverId, paneId))
         NotificationManagerCompat.from(ctx).cancel(id(serverId, paneId))
     }
 
