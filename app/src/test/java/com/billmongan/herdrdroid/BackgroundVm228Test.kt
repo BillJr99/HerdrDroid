@@ -1376,6 +1376,9 @@ class BackgroundVm228Test {
         drain()
         assertTrue(keys.isEmpty())
         assertEquals(vm.notice.orEmpty(), 1, prompts.count { "pick this up" in it })
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("being sent again"))
+        val row = vm.pendingSends.single { it.text == "pick this up" }
+        assertTrue("the resend has its own row, delivered and not held", row.id != p.id && !row.waiting && !row.undelivered)
     }
 
     @Test fun sendImmediatelyWithNoQueuedCopyWhileClaudeWorksSendsItAgain() = fixture("claude", queuedTaken) {
@@ -1384,6 +1387,27 @@ class BackgroundVm228Test {
         drain()
         assertTrue(keys.isEmpty())
         assertEquals(vm.notice.orEmpty(), 1, prompts.count { "pick this up" in it })
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("being sent again"))
+        val row = vm.pendingSends.single { it.text == "pick this up" }
+        assertTrue("the resend has its own row, delivered and not held", row.id != p.id && !row.waiting && !row.undelivered)
+    }
+
+    @Test fun aResendThatIsHeldKeepsAWaitingRowAndGoesOnceTheHoldClears() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        val p = pending("pick this up")
+        // A question opens between the tap's own read and the resend's read.
+        val question = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/question.txt")).readText().trimEnd()
+        afterRead = { frame = question }
+        vm.sendPendingImmediately(p.text, p.at)
+        drain(rounds = 20)
+        assertTrue(prompts.isEmpty())
+        val held = vm.pendingSends.single { it.text == "pick this up" }
+        assertTrue("held: ${held.held}", held.waiting)
+        assertFalse(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was sent again"))
+        frame = idleClaude
+        drain(ms = 100)
+        assertEquals(1, prompts.count { "pick this up" in it })
+        assertTrue(vm.pendingSends.none { it.text == "pick this up" && it.waiting })
     }
 
     @Test fun sendImmediatelyForAMessageClaudeAlreadyShowsClearsItWithoutSending() =
