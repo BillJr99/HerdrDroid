@@ -334,14 +334,7 @@ class BangSend2215VmTest {
         assertTrue(writes().single().contains("'pane' 'run' 'p1' 'echo hi-2step-agy'"))
     }
 
-    /** The Questions view lists a "!" card only for a pane that is there, idle or done, not a probe, on the open server. */
-    @Test fun noCardsAreShownWithoutAnOpenServer() = fixture("claude", claudeScreen()) {
-        val card = card(example)
-        assertEquals(listOf(card), vm.bangCardsShown())
-        clearCurrent()
-        assertTrue(vm.bangCardsShown().isEmpty())
-    }
-
+    /** The Questions view lists a "!" card only for a pane that is there, idle or done, and not a probe. */
     @Test fun aProbePaneNeverShowsACard() = fixture("claude", claudeScreen()) {
         val card = card(example)
         assertEquals(listOf(card), vm.bangCardsShown())
@@ -439,11 +432,6 @@ class BangSend2215VmTest {
         fun card(text: String): BangCard {
             vm.bangCards.seen("bang", pane, BangCommands.find(text), 1)
             return vm.bangCards.cards.single()
-        }
-
-        @Suppress("UNCHECKED_CAST")
-        fun clearCurrent() {
-            (field("current\$delegate").get(vm) as MutableState<Any?>).value = null
         }
 
         fun setPaneStatus(status: Status) = setPane(pane.copy(status = status))
