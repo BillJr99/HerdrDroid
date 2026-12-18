@@ -654,9 +654,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             Spacer(Modifier.height(10.dp))
         }
         prompt?.let { p ->
-          // In the terminal view the card shrinks to one line with the way back (1.4.8, Bill: "the show
-          // terminal button doesn't actually do anything"), so the terminal itself is what you see.
-          CardOrTerminalBar(showingTerminal = fullTerminal, agent = pane?.agentName ?: "The agent", onBackToQuestion = { fullTerminal = false }) {
+          // In the terminal view the question is on the terminal itself, so nothing is drawn over it (2.2.19).
+          CardInChat(showingTerminal = fullTerminal) {
             // The transcript already shows prose and attachments. The parsed question has no
             // transcript tool-call ID, so a running tool's plan or diff may belong to another turn.
             // The screen the card was read from, for its layout only (2.1.1); never while a read failed.
@@ -873,7 +872,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 server = vm.current?.name,
                 model = if (!live && identity.known) headerModelText else null,
                 modifier = Modifier.weight(1f).padding(start = 10.dp),
-                status = if (vm.link == Link.CONNECTED && identity.known) look(status, pane?.backgroundBusy == true, pane?.updatePrompt == true).label else null,
+                // 2.2.19: no "Needs you" over the terminal that shows the question.
+                status = if (vm.link == Link.CONNECTED && identity.known &&
+                    !(fullTerminal && status == Status.NEEDS_YOU && pane?.updatePrompt != true)) look(status, pane?.backgroundBusy == true, pane?.updatePrompt == true).label else null,
                 statusInk = look(status).ink,
                 compact = keyboardUp,
                 quota = pane?.let { com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(it), it) }?.takeIf { vm.link == Link.CONNECTED },
@@ -1439,14 +1440,15 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
             if (fullTerminal) {
                 val found = remember(terminalFrame?.text) { screenLinks(terminalFrame?.text.orEmpty()) }
-                if (commandScreen != null || found.urls.isNotEmpty() || found.codes.isNotEmpty()) {
+                if (commandScreen != null || prompt != null || found.urls.isNotEmpty() || found.codes.isNotEmpty()) {
                     val clipboard = LocalClipboardManager.current
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        // With a question open, its card is one tap away.
+                        if (commandScreen != null || prompt != null) ComposerChip("Back to chat", false) { fullTerminal = false }
                         commandScreen?.let { c ->
-                            ComposerChip("Back to chat", false) { fullTerminal = false }
                             Text(if (c == "/usage" && pane?.agent == "hermes") "$c: usage report" else "$c: use the keys to choose",
                                 color = Palette.Muted, fontSize = 12.5.sp, maxLines = 1, softWrap = false)
                         }
@@ -1502,7 +1504,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 },
                 placeholder = if (modifiersOn) "Type a letter to send it with ${listOfNotNull("Ctrl".takeIf { ctrl != Hold.OFF }, "Alt".takeIf { alt != Hold.OFF }, "Shift".takeIf { shift != Hold.OFF }).joinToString("+")}"
                 else if (fullTerminal && (usageBlocksInput || backgroundDrawer)) "Paste into Terminal. Use Enter to submit."
-                else if (fullTerminal && questionCard != null) "Send after answer"
                 else if (fullTerminal) "Message ${pane?.agentName ?: "this tab"}"
                 else if (typingAnswer) if (vm.answerInFlight(paneId)) "Checking answer…" else "Type your answer"
                 else if (backgroundDrawer) "Close the background drawer to send"
@@ -2279,18 +2280,13 @@ internal fun regionText(view: CardFormat.RegionView): androidx.compose.ui.text.A
     }
 }
 
-/** The question card, or in the terminal view a one-line bar that leads back to it (1.4.8). */
+/**
+ * The question card, in the chat view only. 2.2.19 (Bill: "don't say xxx is waiting for your question when I'm in
+ * that agents terminal view"): the terminal view had a bar here that said so (1.4.8). "Back to chat" leads back.
+ */
 @Composable
-internal fun CardOrTerminalBar(showingTerminal: Boolean, agent: String, onBackToQuestion: () -> Unit, card: @Composable () -> Unit) {
-    if (!showingTerminal) { card(); return }
-    Surface(shape = RoundedCornerShape(14.dp), color = Palette.OrangeSoft, border = BorderStroke(1.dp, Palette.Orange)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Warning, contentDescription = null, tint = Palette.OrangeInk, modifier = Modifier.size(18.dp))
-            Text("$agent is waiting for your answer", color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f).padding(start = 8.dp))
-            TextButton(onClick = onBackToQuestion) { Text("Back to the question") }
-        }
-    }
+internal fun CardInChat(showingTerminal: Boolean, card: @Composable () -> Unit) {
+    if (!showingTerminal) card()
 }
 
 /** 2.2.15: automatic live reads of a card that is not yet the whole question, before Refresh question is offered. */

@@ -239,14 +239,4 @@ class StopButtonColor2211UiTest {
         assertEquals(Color(0xFF2E1F14), Palette.OrangeSoft)
         assertEquals(Color(0xFF5C3A20), Palette.OrangeEdge)
     }
-
-    @Test fun questionBarStillShowsOnItsCard() {
-        rule.setContent {
-            HerdrTheme(dark = false) {
-                CardOrTerminalBar(showingTerminal = true, agent = "claude", onBackToQuestion = {}, card = {})
-            }
-        }
-        rule.onNodeWithText("claude is waiting for your answer").assertIsDisplayed()
-        rule.onNodeWithText("Stop").assertDoesNotExist()
-    }
 }
