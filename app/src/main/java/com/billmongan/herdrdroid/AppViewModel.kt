@@ -358,7 +358,10 @@ class AppViewModel internal constructor(
                 if (approveAllPending?.target?.questionsVisit?.let { it >= 0 } == true) cancelApproveAll()
             }
             currentScreen = value
+            screenServer = current?.id
         }
+    /** The server [screen] was opened on: through a switch the old screen stays, and pane ids repeat across servers. */
+    private var screenServer by mutableStateOf<String?>(null)
     var servers by mutableStateOf(store.all().sortedBy { it.label.lowercase() }.also {
         prefs.migrateSmallPackets(it, System.currentTimeMillis())
     })
@@ -1840,7 +1843,8 @@ class AppViewModel internal constructor(
             linkLost(null, "background")
         } else {
             if (!watching) stopHermesPromptWatch()
-            alertHermesPrompts()
+            // With a pane on screen, [watchShownPane] does this once it is really gone: a rotation only passes through here.
+            if (screen !is Screen.Agent) alertHermesPrompts()
         }
     }
 
@@ -6262,7 +6266,10 @@ class AppViewModel internal constructor(
         // Bill 2026-12-06: navigation and answer keys always reach the pane; only typed text is held while unconfirmed.
         if (refuseUnconfirmedSend(paneId, pureKey = true)) return
         act(paneId, "Couldn't send the key", input = true) { h ->
+            val answers = pane(paneId)?.let { shownStatus(it) } == Status.NEEDS_YOU && !com.billmongan.herdrdroid.ui.ChatFallback.navigationOnly(keys.toList())
+            val key = current?.id.orEmpty() to paneId
             h.sendKeys(paneId, *keys)
+            if (answers) terminalAnswers[key] = android.os.SystemClock.elapsedRealtime()
             readPane(paneId)
         }
     }
@@ -6685,7 +6692,7 @@ class AppViewModel internal constructor(
         val refusal = TERMINAL_INPUT_REFUSAL
         if (shown != null && terminalFrameMatches(paneId, shown, shown.source.client)) {
             clearInputRefusal(paneId)
-            dispatchTerminalInput(paneId, shown, delivered, finished, ephemeral, dropped, onUncertain, revoked, stepAdmitted, send)
+            dispatchTerminalInput(paneId, shown, delivered, finished, ephemeral, dropped, onUncertain, revoked, stepAdmitted, navigation, send)
             return
         }
         // With no server open there is no pane notice to key it to, so only vm.error can carry it.
@@ -6697,13 +6704,14 @@ class AppViewModel internal constructor(
             if (fresh == null) { noteInputRefusal(server, paneId, refusal); finished(); return@launch }
             com.billmongan.herdrdroid.diag.DiagLog.log("terminal", "$paneId: terminal input waited for a fresh verified frame")
             clearInputRefusal(paneId)
-            dispatchTerminalInput(paneId, fresh, delivered, finished, ephemeral, dropped, onUncertain, revoked, stepAdmitted, send)
+            dispatchTerminalInput(paneId, fresh, delivered, finished, ephemeral, dropped, onUncertain, revoked, stepAdmitted, navigation, send)
         }
     }
 
     private fun dispatchTerminalInput(paneId: String, frame: TerminalFrame, delivered: () -> Unit, finished: () -> Unit,
         ephemeral: Boolean = false, dropped: (() -> Unit)? = null,
         onUncertain: (() -> Unit)? = null, revoked: () -> Boolean = { false }, stepAdmitted: () -> Boolean = { false },
+        navigation: Boolean = false,
         send: suspend (Herdr, Pane, Any, () -> Boolean) -> Unit,
     ) {
         fun stillShowing(h: Herdr) = !revoked() && terminalFrameMatches(paneId, frame, h)
@@ -6716,7 +6724,9 @@ class AppViewModel internal constructor(
                 val alertKey = frame.source.server to paneId
                 val alert = alertOrigins[alertKey]
                 val alertJob = alertJobs[alertKey]
+                val answers = !navigation && (previous != null || shownStatus(frame.source.pane) == Status.NEEDS_YOU)
                 send(h, frame.live, frame.source.connection) { stillShowing(h) }
+                if (answers) terminalAnswers[alertKey] = android.os.SystemClock.elapsedRealtime()
                 delivered()
                 if (!stillShowing(h)) return@act
                 if (h.backend == Backend.TUI && hasStableOccupant(frame.live) &&
@@ -6749,6 +6759,13 @@ class AppViewModel internal constructor(
 
     /** Keep dispatch identity, not the history signature (which groups different steps of a dialog). */
     private val answeredCards = mutableMapOf<Pair<String, String>, Pair<Prompt, Long>>()
+
+    /** When keys or text other than highlight moves last went from the terminal into a pane that asked (2.2.20). */
+    private val terminalAnswers = HashMap<Pair<String, String>, Long>()
+
+    /** The pane's question was answered moments ago, on its card or in the terminal. */
+    private fun justAnswered(key: Pair<String, String>): Boolean = recentAnswerAge(key.first, key.second) { true } != null ||
+        terminalAnswers[key]?.let { android.os.SystemClock.elapsedRealtime() - it < ANSWER_HOLD_MS } == true
 
     private fun rememberCardAnswer(serverId: String, paneId: String, card: Prompt) {
         answeredCards[serverId to paneId] = card to android.os.SystemClock.elapsedRealtime()
@@ -10524,7 +10541,7 @@ class AppViewModel internal constructor(
 
     /** The user is looking at [paneId] of [serverId] now, in the chat or the terminal view. */
     private fun paneOnScreen(serverId: String, paneId: String): Boolean =
-        foreground && !locked && serverId == current?.id && (screen as? Screen.Agent)?.paneId == paneId
+        foreground && !locked && serverId == current?.id && serverId == screenServer && (screen as? Screen.Agent)?.paneId == paneId
 
     /** The pane on screen. [hermesAsks]: its Hermes chat shows a prompt, which herdr's status doesn't tell. */
     private data class ShownPane(val key: Pair<String, String>, val hermesAsks: Boolean)
@@ -10541,28 +10558,49 @@ class AppViewModel internal constructor(
     /** "server|pane" keys that left the screen: the next look at one that waits announces it, change or no change. */
     private val leftPanes = HashSet<Pair<String, String>>()
 
-    /** "server|pane" keys whose current wait is an error, not a question. */
-    private val knownErrors = HashSet<Pair<String, String>>()
+    /** "server|pane" keys whose look after leaving found nothing asked: one more look, as the agent may have been drawing. */
+    private val lookAgain = HashSet<Pair<String, String>>()
+
+    /** "server|pane" keys whose current wait was seen to be an error, or to ask nothing. */
+    private val notAsking = HashSet<Pair<String, String>>()
+
+    /** When the pane on screen last changed state there; a screen read before that doesn't show what it waits on. */
+    private var shownStateAt = 0L
+
+    /** The last screen read of the pane [key] while it was shown, in either view, with its time. */
+    private fun lastScreenOf(key: Pair<String, String>): Pair<String, Long>? = listOfNotNull(
+        (paneText to paneTextAt).takeIf { paneTextPane == key.second && it.first.isNotBlank() },
+        paintedTerminal?.takeIf { it.source.server == key.first && it.source.pane.id == key.second && it.text.isNotBlank() }?.let { it.text to it.capturedAt },
+    ).maxByOrNull { it.second }
 
     /**
      * 2.2.20 (Bill: "don't say xxx is waiting for your question when I'm in that agents terminal view"): the pane
      * on screen has no alert beside it, and one left with its question still open is announced then. Everything
      * that puts a pane on screen or takes it off (navigation, the app's place, the lock, the open server) is
-     * state, so this one watcher sees every way in and out.
+     * state, so this one watcher sees every way in and out. The Questions view shows the question too, so a pane
+     * left for it counts as left once that view is.
      */
     private suspend fun watchShownPane() {
         var shown: ShownPane? = null
-        androidx.compose.runtime.snapshotFlow { shownPane() }.collect { now ->
+        var inQuestions = false
+        androidx.compose.runtime.snapshotFlow {
+            shownPane() to (foreground && !locked && screen == Screen.Questions)
+        }.collect { (now, questions) ->
+            val fromQuestions = inQuestions
+            inQuestions = questions
+            if (questions) return@collect
             val left = shown
             shown = now
-            if (left?.key == now?.key) return@collect
+            if (left?.key == now?.key && !fromQuestions) return@collect
             guardAlertJob("screen alerts") {
-                left?.let(::announceLeft)
+                left?.takeIf { it.key != now?.key }?.let(::announceLeft)
                 now?.key?.let { key ->
                     leftPanes -= key
+                    lookAgain -= key
                     alertJobs.remove(key)?.cancel()
                     Notify.withdrawWaiting(getApplication(), key.first, key.second)
                     lastOnScreen = panes.firstOrNull { it.id == key.second }?.let { key to it }
+                    shownStateAt = 0L
                 }
             }
             alertHermesPrompts()
@@ -10573,20 +10611,23 @@ class AppViewModel internal constructor(
         val key = left.key
         leftPanes += key
         val server = servers.firstOrNull { it.id == key.first } ?: return
-        val pane = lastOnScreen?.takeIf { it.first == key }?.second ?: return
+        var pane = lastOnScreen?.takeIf { it.first == key }?.second ?: return
+        // With no live link the alert comes at once, without the question, rather than wait for a reconnect.
+        // A WebSocket server is never read in the background: that would open its connection again.
+        fun live() = herdr?.takeIf { current?.id == server.id && link == Link.CONNECTED && (foreground || !server.overWebSocket) }
+        val screen = lastScreenOf(key)
         if (pane.status == Status.NEEDS_YOU) {
-            // The screen just shown tells an error from a question where the pane can't be read any more.
-            if (paneTextPane == pane.id && detectPrompt(paneText, blocked = true, agent = pane.agent) == null &&
-                com.billmongan.herdrdroid.herdr.agentErrorNotice(paneText, pane.agent, pane.agentName) != null) knownErrors += key
+            if (screen != null && screen.second >= shownStateAt) {
+                if (detectPrompt(screen.first, blocked = true, agent = pane.agent) == null) notAsking += key else notAsking -= key
+            }
+        } else if (live() == null && screen != null && detectPrompt(screen.first, blocked = false, agent = pane.agent) != null) {
+            // The question was on screen before the pane list said so, and nothing will read that list now.
+            pane = pane.copy(status = Status.NEEDS_YOU)
         } else if (watching && left.hermesAsks && (hermesPromptCards.isEmpty() || current?.id != server.id)) {
             // Hermes's own alert went with the connection.
             Notify.unread(getApplication(), server.id, server.label, pane.id, pane.agentName)
         }
-        // With no live link the alert comes at once, without the question, rather than wait for a reconnect.
-        // A WebSocket server is never read in the background: that would open its connection again.
-        noticeChanges(server.id, server.label, listOf(pane)) {
-            herdr?.takeIf { current?.id == server.id && link == Link.CONNECTED && (foreground || !server.overWebSocket) }
-        }
+        noticeChanges(server.id, server.label, listOf(pane)) { live() }
     }
 
     /** Each pane's running alert confirmation (2.2.2), "server|pane" to job: one at a time per pane. */
@@ -10623,7 +10664,8 @@ class AppViewModel internal constructor(
             val live = seen.mapTo(hashSetOf()) { it.id }
             fun closed(key: Pair<String, String>) = key.first == serverId && key.second !in live
             leftPanes.removeAll(::closed)
-            knownErrors.removeAll(::closed)
+            lookAgain.removeAll(::closed)
+            notAsking.removeAll(::closed)
             if (lastOnScreen?.first?.let(::closed) == true) lastOnScreen = null
             val tracked = (lastStatus.keys + alertJobs.keys + alertOrigins.keys + summaryOrigins.keys + terminalDismissals.keys)
             for (key in tracked) {
@@ -10640,6 +10682,7 @@ class AppViewModel internal constructor(
         if (!watching) {
             alertOrigins.keys.removeAll { it.first == serverId }
             leftPanes.removeAll { it.first == serverId }
+            lookAgain.removeAll { it.first == serverId }
             seen.forEach { lastStatus[serverId to it.id] = terminalAnswerStatus(it, serverId) ?: it.status }
             return
         }
@@ -10648,10 +10691,14 @@ class AppViewModel internal constructor(
             val key = serverId to p.id
             val before = lastStatus[key]
             lastStatus[key] = p.status
-            if (before != null && before != p.status) knownErrors -= key
             val onScreen = paneOnScreen(serverId, p.id)
-            if (onScreen) lastOnScreen = key to raw
-            val left = leftPanes.remove(key) && !onScreen && p.status == Status.NEEDS_YOU
+            if (before != null && before != p.status) {
+                notAsking -= key
+                if (onScreen) shownStateAt = System.currentTimeMillis()
+            }
+            if (onScreen || lastOnScreen?.first == key) lastOnScreen = key to p
+            val firstLook = leftPanes.remove(key)
+            val left = (lookAgain.remove(key) || firstLook) && !onScreen && p.status == Status.NEEDS_YOU
             if (p.isProbe) {
                 alertOrigins.remove(serverId to p.id)
                 summaryOrigins.remove(serverId to p.id)
@@ -10687,9 +10734,11 @@ class AppViewModel internal constructor(
             when {
                 p.status == Status.NEEDS_YOU -> alertJobs.put(key, viewModelScope.launch {
                     if (left) {
-                        // An answer on its way, or just gone in, may already have settled the question.
+                        // An answer on its way, or just gone in, may already have settled the question. Keys from
+                        // the terminal have no flag of their own, but hold the pane's lane until they went.
                         androidx.compose.runtime.snapshotFlow { answerInFlight(serverId, p.id) }.first { !it }
-                        if (recentAnswerAge(serverId, p.id) { true } != null) delay(ANSWER_REDRAW_MS)
+                        kotlinx.coroutines.withTimeoutOrNull(ANSWER_HOLD_MS) { paneDispatch.run(key) { } }
+                        if (justAnswered(key)) delay(ANSWER_REDRAW_MS)
                     }
                     // Glyphs kept (2.1.2), as the tap's read keeps them, so the question identity the
                     // alert carries is computed from the same text the tap compares it with.
@@ -10706,10 +10755,10 @@ class AppViewModel internal constructor(
                     var text = live ?: runCatching { alertClient?.read(p.id, NOTIFY_READ_LINES, preserveGlyphs = true) }.getOrNull().orEmpty()
                     if (!isActive || probePane(serverId, p.id)) return@launch
                     // A screen that couldn't be read: one plain notice, no question and no Reply (1.4.2, from review).
-                    // Silent where it most likely repeats a known error or a question just answered (2.2.20).
+                    // Silent where most likely nothing is asked: an error, a stale status, a question just answered (2.2.20).
                     if (text.isBlank()) {
                         Notify.unread(app, serverId, serverLabel, p.id, p.agentName,
-                            quiet = left && (key in knownErrors || recentAnswerAge(serverId, p.id) { true } != null))
+                            quiet = left && (key in notAsking || justAnswered(key)))
                         return@launch
                     }
                     val prompt = HermesTelegramPrompt.forPane(detectPrompt(text, blocked = true, agent = p.agent), p)?.let { if (it.historyReviewOnly) it.forCard() else it }
@@ -10717,14 +10766,19 @@ class AppViewModel internal constructor(
                     // 2.2.0: OpenCode's failed turn too, read whole; one already acknowledged raises nothing.
                     val notice = if (prompt == null) com.billmongan.herdrdroid.herdr.agentErrorNotice(text, p.agent, p.agentName) else null
                     if (notice != null) {
-                        knownErrors += key
+                        notAsking += key
                         // Left on screen, it was seen there.
                         if (!left && !errorAcknowledged(serverId, p, notice)) Notify.agentError(app, serverId, serverLabel, p.id, p.agentName, notice.summary)
                         return@launch
                     }
                     // "Blocked" with nothing on screen that asks is a stale status, not a question (1.4.2):
                     // no alert. A screen that couldn't be read still alerts, saying so.
-                    if (prompt == null && text.isNotBlank()) { com.billmongan.herdrdroid.diag.DiagLog.log("watch", "${p.id}: herdr says blocked, but nothing on screen asks; no alert"); return@launch }
+                    if (prompt == null && text.isNotBlank()) {
+                        com.billmongan.herdrdroid.diag.DiagLog.log("watch", "${p.id}: herdr says blocked, but nothing on screen asks; no alert")
+                        if (firstLook) lookAgain += key
+                        return@launch
+                    }
+                    notAsking -= key
                     // 2.2.2: a question read before its dialog finished drawing could carry chat text. The
                     // alert comes at once, saying only that a question is asked, and is updated in place
                     // (no second sound) once two reads in a row give the same complete dialog.
