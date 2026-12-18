@@ -30,6 +30,7 @@ import org.junit.runner.RunWith
 class QuestionsFeedTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     private var now = 1_000_000L
+    private val READ_TIMEOUT = 777L
 
     private fun pane(id: String) = Pane(id, "tab-$id", "w1", "claude", Status.NEEDS_YOU, "", "/work", tabLabel = id, terminalId = "t-$id")
     private fun src(server: String, id: String) = QuestionSource(server, server, server == "open", pane(id))
@@ -276,11 +277,12 @@ class QuestionsFeedTest {
     @Test fun aListWithNothingAnsweredKeepsTheFullFallbackWait() {
         val recorder = WaitRecorder()
         val scope = CoroutineScope(recorder + SupervisorJob())
-        val feed = QuestionsFeed(scope, { listOf(src("open", "p1")) }, { QuestionRead(prompt("Run it?", "Yes"), null) }, { false }) { now }
+        val feed = QuestionsFeed(scope, { listOf(src("open", "p1")) }, { QuestionRead(prompt("Run it?", "Yes"), null) }, { false }, readTimeoutMs = READ_TIMEOUT) { now }
         try {
             feed.show()
             assertEquals(EntryState.READY, feed.entries.single().state)
-            assertEquals(QuestionsFeed.POLL_MS, recorder.waits.first())
+            // The read's own time limit is also a timeout the loop asks for; the loop's wait is the other one.
+            assertEquals(QuestionsFeed.POLL_MS, recorder.waits.first { it != READ_TIMEOUT })
         } finally {
             feed.hide()
         }
