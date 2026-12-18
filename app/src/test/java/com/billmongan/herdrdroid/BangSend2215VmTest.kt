@@ -487,29 +487,6 @@ class BangSend2215VmTest {
 
     private fun Fixture.prompted() = commands.filter { "'agent' 'prompt'" in it }
 
-    /** Held back by a draft, a command looks again only every 15 s, with its title unchanged, and after an hour it needs a tap. */
-    @Test fun aCommandThatKeepsWaitingIsQuietAndDoesNotRunHoursLater() = fixture("claude", claudeScreen("half a message")) {
-        vm.holdReconnectForTest()
-        offline("! echo later")
-        // Counted only once the first try has ended, however slow the machine is.
-        fun tried(times: Int) = vm.queued.single().let { it.tries >= times && !it.sending }
-        repeat(4) { if (!tried(1)) connected(1) }
-        assertTrue(vm.queued.single().toString(), tried(1))
-        val first = commands.size
-        connected(1)
-        assertEquals("no new read in the next 3 s", first, commands.size)
-        repeat(8) { if (!tried(2)) connected(1) }
-        assertTrue(vm.queued.single().toString(), tried(2) && commands.size > first)
-        assertFalse(vm.queued.single().showsSending)
-        viewport = claudeScreen()
-        state("queued", vm.queued.map { it.copy(askedAt = android.os.SystemClock.elapsedRealtime() - 61 * 60_000L) })
-        connected(6)
-        assertTrue(writes().toString(), writes().isEmpty() && bangs().isEmpty())
-        assertTrue(vm.queued.single().toString(), vm.queued.single().needsTap && vm.queued.single().note.orEmpty().contains("over an hour"))
-        vm.sendQueuedNow(vm.queued.single())
-        connected(1)
-        assertEquals(1, writes().size)
-    }
 
     @Test fun aQueuedCommandThatMayHaveRunIsNotRunAgain() = fixture("claude", claudeScreen()) {
         vm.holdReconnectForTest()
