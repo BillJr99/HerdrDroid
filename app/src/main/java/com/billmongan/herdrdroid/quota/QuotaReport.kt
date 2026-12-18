@@ -2,11 +2,12 @@ package com.billmongan.herdrdroid.quota
 
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.ago
+import kotlin.math.roundToLong
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
-/** One pane's quota hold state, read from Hermes's saved subscription report. */
-data class QuotaHold(val pane: String, val usedPercent: Double, val held: Boolean)
+/** One pane's quota hold state, read from Hermes's saved subscription report; [observedAtMs] is its provider's own time, if it has one. */
+data class QuotaHold(val pane: String, val usedPercent: Double, val held: Boolean, val observedAtMs: Long? = null)
 
 /** The saved report's holds, when it was made ([observedAtMs], null when it doesn't say) and whether that check [failed]. */
 data class QuotaReport(val holds: List<QuotaHold> = emptyList(), val observedAtMs: Long? = null, val failed: Boolean = false) {
@@ -15,8 +16,7 @@ data class QuotaReport(val holds: List<QuotaHold> = emptyList(), val observedAtM
 
     /** Why the figures don't describe the holds now, with the report's age; null when they do. */
     fun note(nowMs: Long): String? {
-        // A time more than five minutes ahead is no time at all, as for a pane's own reading.
-        val age = observedAtMs?.takeIf { it <= nowMs + 5 * 60_000L }?.let { ago(it, nowMs) }
+        val age = usableTime(observedAtMs, nowMs)?.let { ago(it, nowMs) }
         return when {
             failed -> "Quota check failed · ${age ?: "time unknown"}"
             age == null -> "Quota report of unknown age"
@@ -24,6 +24,34 @@ data class QuotaReport(val holds: List<QuotaHold> = emptyList(), val observedAtM
             else -> null
         }
     }
+
+    /**
+     * The age of one provider's figure when it was read long before the rest (some are read once a day), else null.
+     * Under a [note] the report's age is already shown, so only a figure older than the report itself gets one.
+     */
+    fun ageOf(hold: QuotaHold, nowMs: Long): String? {
+        val shownAt = if (note(nowMs) == null) nowMs else usableTime(observedAtMs, nowMs) ?: nowMs
+        return hold.observedAtMs?.takeIf { shownAt - it > QUOTA_REPORT_MAX_AGE_MS }?.let { ago(it, nowMs) }
+    }
+}
+
+/** [atMs], or null when it is missing or more than five minutes ahead, which is no time at all (as for a pane's own reading). */
+private fun usableTime(atMs: Long?, nowMs: Long): Long? = atMs?.takeIf { it <= nowMs + 5 * 60_000L }
+
+/** An `observed_at` of the report, in epoch seconds there and milliseconds here. */
+private fun observedAt(o: JSONObject): Long? =
+    o.optDouble("observed_at", Double.NaN).takeIf { it.isFinite() && it > 0.0 }?.let { (it * 1000).roundToLong() }
+
+private fun failed(root: JSONObject): Boolean = root.opt("error").let { it != null && it != JSONObject.NULL && it != false && it != "" }
+
+/**
+ * When [provider]'s figures in the saved report were read: its own time, else the report's. Null when the check
+ * failed or there is no usable time, so the figures can't be dated and must not pass for new ones.
+ */
+internal fun savedReportTime(json: String, provider: String, nowMs: Long = System.currentTimeMillis()): Long? {
+    val root = try { JSONObject(json.trim()) } catch (_: org.json.JSONException) { return null }
+    if (failed(root)) return null
+    return usableTime(root.optJSONObject("providers")?.optJSONObject(provider)?.let(::observedAt) ?: observedAt(root), nowMs)
 }
 
 /** The report is made every hour, so one older than this has missed at least one run. */
@@ -56,10 +84,7 @@ fun parseQuotaReport(json: String): QuotaReport {
     } catch (_: org.json.JSONException) {
         return QuotaReport()
     }
-    val at = root.optDouble("observed_at", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
-    val error = root.opt("error")
-    return QuotaReport(quotaHolds(root), at?.let { (it * 1000).toLong() },
-        failed = error != null && error != JSONObject.NULL && error != false && error != "")
+    return QuotaReport(quotaHolds(root), observedAt(root), failed(root))
 }
 
 private fun quotaHolds(root: JSONObject): List<QuotaHold> {
@@ -67,7 +92,8 @@ private fun quotaHolds(root: JSONObject): List<QuotaHold> {
     val out = mutableListOf<QuotaHold>()
     for (key in providers.keys()) {
         val pane = PROVIDER_PANES[key] ?: continue
-        val windows = providers.optJSONObject(key)?.optJSONArray("windows") ?: continue
+        val provider = providers.optJSONObject(key) ?: continue
+        val windows = provider.optJSONArray("windows") ?: continue
         var used: Double? = null
         for (i in 0 until windows.length()) {
             val window = windows.optJSONObject(i) ?: continue
@@ -76,7 +102,7 @@ private fun quotaHolds(root: JSONObject): List<QuotaHold> {
             if (used == null || percent > used) used = percent
         }
         val value = used ?: continue
-        out += QuotaHold(pane, value, value >= QUOTA_HOLD_PERCENT)
+        out += QuotaHold(pane, value, value >= QUOTA_HOLD_PERCENT, observedAt(provider))
     }
     return out.sortedBy { it.pane }
 }
