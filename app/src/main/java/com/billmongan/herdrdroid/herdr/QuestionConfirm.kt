@@ -410,6 +410,7 @@ private fun claudeAskHasAskCue(rows: List<String>, before: Int): Boolean {
         val r = rows[i]
         if (CLAUDE_DIALOG_TOP_RULE.matches(r)) break
         if (claudeAskTab(r) ||
+            CLAUDE_COMPACT_ASK_INDICATOR.matches(r.trim()) ||
             CLAUDE_TABBED_CHECKBOX.containsMatchIn(r) ||
             CLAUDE_CARD_UNNUMBERED_CHAT.matches(r.trim()) ||
             CLAUDE_PREVIEW_OPTION.matchEntire(r)?.groupValues?.get(1)?.let {
@@ -885,7 +886,7 @@ private val CLAUDE_SMALL_CLIP_COUNT = Regex("""^↑ [1-3] more lines?$""")
  * 2.2.19: Claude Code 2.1.352's compact view of an Ask taller than its pane ("↑ 8 more lines · +4 more options"):
  * options are off screen, so the screen alone never makes an answerable card.
  */
-private val CLAUDE_COMPACT_ASK_INDICATOR = Regex("""^(?:[↑↓] [1-9][0-9]* more lines?\s*·\s*)?\+[1-9][0-9]* more options?$""")
+internal val CLAUDE_COMPACT_ASK_INDICATOR = Regex("""^(?:[↑↓] ([1-9][0-9]*) more lines?\s*·\s*)?\+[1-9][0-9]* more options?$""")
 
 /**
  * 2.2.19 (Bill, 2026-12-17: "ClAude says it can't read the pane screen and isn't rendering the question"): an Ask in
@@ -900,7 +901,10 @@ internal fun claudeCompactAskReview(text: String): Prompt? {
     val top = (footer - 1 downTo 0).firstOrNull { CLAUDE_DIALOG_TOP_RULE.matches(rows[it]) }?.plus(1) ?: 0
     val region = rows.subList(top, footer + 1).dropWhile(String::isBlank)
     val shown = region.map { it.trim() }.filter { it.startsWith("│") }.joinToString(" ") { it.removePrefix("│").trim() }.trim()
-    val blocks = listOf(QBlock(QKind.TEXT, QUESTION_CONTINUES_ABOVE_NOTE)) +
+    // Three rows off screen are the rule, the tab bar and a blank row: the question itself is whole.
+    val off = CLAUDE_COMPACT_ASK_INDICATOR.matchEntire(rows[footer - 1].trim())?.groupValues?.get(1)?.toIntOrNull()
+    val note = QBlock(QKind.TEXT, QUESTION_CONTINUES_ABOVE_NOTE).takeUnless { shown.isNotEmpty() && off != null && off <= 3 }
+    val blocks = listOfNotNull(note) +
         listOfNotNull(shown.takeIf(String::isNotEmpty)?.let { QBlock(QKind.TEXT, it) })
     return Prompt(shown.ifEmpty { QUESTION_CONTINUES_ABOVE_NOTE }, emptyList(), region = region, terminalReview = true,
         topOffScreen = true, claudeAsk = true, parts = QuestionParts(tabs = emptyList(), blocks = blocks))

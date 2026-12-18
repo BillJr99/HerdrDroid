@@ -412,8 +412,10 @@ internal fun claudeAskLogReview(screen: String, ask: LoggedAsk?): Prompt? {
     val leadRows = cleanRows.take(firstOpt).filter { !CLAUDE_DIALOG_TOP_RULE.matches(it) && !claudeAskTab(it) }
     val isOptionContinuation = gutterTail.isEmpty() && shownOpts.firstOrNull()?.num?.let { it > 1 } == true &&
         leadRows.all { it.isBlank() || it.startsWith("   ") }
-    val plainLead = if (gutterTail.length >= 12 || isOptionContinuation) "" else squash(leadRows.joinToString(" "))
-    val qTail = if (gutterTail.length >= 12) gutterTail else plainLead
+    // 2.2.19: the compact view may show one option and only the last word of the question.
+    val compact = CLAUDE_COMPACT_ASK_INDICATOR.matches(rows[footer - 1].trim())
+    val plainLead = if (gutterTail.length >= 12 || isOptionContinuation || compact) "" else squash(leadRows.joinToString(" "))
+    val qTail = if (gutterTail.length >= 12 || compact) gutterTail else plainLead
     val nonMetaShown = shownOpts.filterNot { opt -> isClaudeTypeSomethingLabel(opt.label) || opt.label == "Chat about this" }
     val matches = ask.questions.withIndex().filter { (_, q) ->
         if (qTail.isNotEmpty() && !squash(q.question).endsWith(qTail)) return@filter false
@@ -422,7 +424,7 @@ internal fun claudeAskLogReview(screen: String, ask: LoggedAsk?): Prompt? {
                 logLabelMatchesLive(logged, opt.label, opt.truncatedByEllipsis, opt.rowLength, wrapWidth)
             }) return@filter false
         qTail.length >= 12 && squash(q.question).endsWith(qTail) ||
-            (shownOpts.size >= 2 && nonMetaShown.isNotEmpty())
+            ((shownOpts.size >= 2 || compact) && nonMetaShown.isNotEmpty())
     }
     val (index, q) = matches.singleOrNull() ?: return null
     val heading = listOfNotNull(q.header).map { QBlock(QKind.HEADING, it) }
