@@ -105,8 +105,14 @@ internal abstract class CardPlace {
         // shows its end moves down by itself when its view grows or a row goes, and that is put back.
         if (!(others > 0 && atEnd)) target += others
         if (abs(y - target) < 1f) return false
-        if (!due && owed == 0f) { due = true; soon { due = false; putBack(at - target) } }
+        if (owed == 0f) schedule()
         return true
+    }
+
+    private fun schedule() {
+        if (due) return
+        due = true
+        soon { due = false; putBack(at - target) }
     }
 
     /** The card is off its place and about to be put back. */
@@ -133,13 +139,22 @@ internal abstract class CardPlace {
 
     /** Scrolls by [by]. With nowhere to scroll to, the room for it comes with the next frame. */
     private fun putBack(by: Float) {
+        scrolling = true
         val done = scroll(by)
+        scrolling = false
         own += done
-        if (by - done >= 1f) { owed += by - done; room += by - done + empty() }
+        if (by - done >= 1f) { owed = by - done; room += by - done + empty() }
+        after?.let { after = null; it() }
     }
 
+    /** True inside [scroll]. A lazy list can lay itself out there, before [own] knows how far it went. */
+    var scrolling = false
+        private set
+    /** What to do once that scroll is over. */
+    var after: (() -> Unit)? = null
+
     /** The new room is laid out. */
-    fun roomMade() { val by = owed; owed = 0f; if (by > 0) soon { own += scroll(by) } }
+    fun roomMade() { if (owed > 0f) { owed = 0f; schedule() } }
 
     fun release(card: Any) { if (owner === card) { owner = null; held = null; room = 0f; owed = 0f } }
 
@@ -237,6 +252,9 @@ internal class PressGuard(private val slop: Float) {
     private var away by mutableIntStateOf(0)
     /** [Settle] is at work. A chat that puts its card back does not start it afresh: with steady output it would never end. */
     private var settling = true
+    /** Since when the card has been at [calmY]; kept here, as a screen may build the card anew on every read. */
+    private var since = -1L
+    private var calmY = 0f
 
     /** Whether a tap that ends now counts. */
     fun allows(): Boolean = down ?: still
@@ -272,7 +290,9 @@ internal class PressGuard(private val slop: Float) {
         scrolled = now
     }
 
-    private fun stir() { still = false; if (down == true) down = false; settling = true; stirs++ }
+    private fun stir() { still = false; if (down == true) down = false; settle(); stirs++ }
+
+    private fun settle() { settling = true; since = -1L }
 
     fun at(now: Float, place: CardPlace?, held: Boolean) {
         this.place = place
@@ -280,10 +300,11 @@ internal class PressGuard(private val slop: Float) {
         scrolls(place?.userScrolling == true)
         claim()
         y = now
+        if (place?.scrolling == true) { place.after = { at(now, place, held) }; return }
         // Being put back, which takes a frame: nothing may be pressed in it, but a press that began before goes on.
         if (place != null && place.owner === this && place.hold(card, now)) {
             still = false
-            if (!settling) { settling = true; away++ }
+            if (!settling) { settle(); away++ }
             return
         }
         val rest = restY
@@ -298,19 +319,17 @@ internal class PressGuard(private val slop: Float) {
     @Composable
     fun Settle() {
         LaunchedEffect(stirs, away) {
-            var from = -1L
-            var at = y
+            if (!settling) return@LaunchedEffect
             var out = 0
-            while (true) {
+            while (settling) {
                 val now = withFrameMillis { it }
                 // Off its place for a frame or two is being put back; longer, and the chat could not: this is its place now.
                 if (place?.let { it.owner === this@PressGuard && it.off } == true && ++out <= PUT_BACK_FRAMES) continue
                 if (out > PUT_BACK_FRAMES) place?.rests(y)
                 out = 0
-                if (from < 0 || abs(y - at) > slop) { from = now; at = y }
-                if (now - from >= CARD_STILL_MS) break
+                if (since < 0 || abs(y - calmY) > slop) { since = now; calmY = y }
+                if (now - since >= CARD_STILL_MS) settling = false
             }
-            settling = false
             restY = y
             place?.let { if (it.owner === this) it.rests(y) }
             fresh = false
