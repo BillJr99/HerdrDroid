@@ -30,6 +30,13 @@ class PasteLabelDraft2220Test {
         "vibe" to "[Pasted 1341 characters]",
         "freehand" to "[Pasted text #1 +60 lines]",
         "grok" to "[Image #1]",
+        "claude-truncated" to "[...Truncated text #1 +40 lines...]",
+        "claude-one-line" to "[Pasted text #1 +1 line]",
+        "claude-team" to "[✦ Team setup guide #2]",
+        "claude-team-lines" to "[✦ Team setup guide #2 +3 lines]",
+        "grok-path" to "[Image #1: shots/a.png]",
+        "agy-unknown" to "[Screenshot #3]",
+        "muse-unknown" to "[Voice note 2048 bytes]",
     )
 
     private class Port(var text: String?) : DraftStash.Port {
@@ -53,7 +60,8 @@ class PasteLabelDraft2220Test {
         }
         assertTrue(isPasteLabelOnly("[Pasted text #1 +3 lines] [Pasted text #2 +4 lines]"))
         for (plain in listOf("alpha beta gamma", "[todo] fix", "Pasted Content 12 chars", "[Pasted", "[Image]", "[Pasted]", "[paste]",
-            "[paste bin]", "[Pasted notes] here", "see [1] and [2]", "[Image attached]")) {
+            "[paste bin]", "[Pasted notes] here", "see [1] and [2]", "[Image attached]", "[v2]", "[a1]", "[see 3]", "[PR #12]",
+            "[todo] fix 3 lines", "[x] done")) {
             assertFalse(plain, hasPasteLabel(plain))
             assertFalse(plain, isPasteLabelOnly(plain))
         }
@@ -137,5 +145,45 @@ class PasteLabelDraft2220Test {
         assertEquals(false, literal(museScreen("x", plain + " " + real)))
         assertEquals(false, literal(museScreen("x", real + " " + plain)))
         assertEquals(true, literal(museScreen("x", plain + " " + label("38;2;204;211;219", 20))))
+    }
+
+    // ---- Review of d32809ed4 (2026-12-18) -------------------------------------------------------
+
+    /** Every way an agent can break a row inside [label]: at each space (the space ends the row or starts the next) and inside words. */
+    private fun wraps(label: String): List<String> = (1 until label.length).filter { label[it - 1] != ' ' }.flatMap { cut ->
+        val head = label.substring(0, cut).trimEnd()
+        val tail = label.substring(cut).trimStart()
+        listOf("$head\n$tail", "$head\n  $tail")
+    }
+
+    @Test fun aLabelWrappedOverTwoRowsIsStillALabelAndIsNeverStashed() = runBlocking {
+        for ((name, label) in labels) for (wrapped in wraps(label)) {
+            val text = "compare this with $wrapped"
+            assertTrue("$name: $text", hasPasteLabel(text))
+            val port = Port(text)
+            val outcome = DraftStash.stashAround(name.substringBefore('-'), ComposerDraft(text, bounded = true), DraftStash.STABLE_MS, port) { }
+            assertEquals("$name: $text", DraftStash.Outcome.Failed(null), outcome)
+            assertEquals("$name: nothing saved", null, port.saved)
+            assertTrue("$name: no key, nothing typed", port.keys.isEmpty() && port.typed.isEmpty())
+        }
+    }
+
+    @Test fun aWrappedLabelAloneIsLabelOnly() {
+        for ((name, label) in labels) for (wrapped in wraps(label)) assertTrue("$name: $wrapped", isPasteLabelOnly(wrapped))
+    }
+
+    @Test fun aWrappedLabelIsNeverCalledLiteral() {
+        val a = "$e[0m$e[38;2;204;211;219m[Pasted Content$e[0m"
+        val b = "$e[0m$e[38;2;204;211;219m1341 chars]$e[0m"
+        val screen = listOf("x", "", rule, lead + a, "  " + b, rule, "  muse-spark-1.3 · medium").joinToString("\n")
+        assertEquals("[Pasted Content\n1341 chars]", paneDraftOf(screen, "muse")?.text)
+        assertEquals(false, literal(screen))
+    }
+
+    @Test fun theLiteralVerdictNeedsTheBoxsOwnPromptRow() {
+        val plainLabel = "$e[0m$e[38;2;204;211;219m[Pasted Content 1400 chars]$e[0m"
+        val noPrompt = listOf("x", "", rule, "  $plainLabel", rule, "  footer").joinToString("\n")
+        assertFalse(museLiteralLabel(noPrompt, "muse", ComposerDraft("[Pasted Content 1400 chars]", true)))
+        assertTrue(museLiteralLabel(museScreen("x", plain), "muse", ComposerDraft("[Pasted Content 1400 chars]", true)))
     }
 }

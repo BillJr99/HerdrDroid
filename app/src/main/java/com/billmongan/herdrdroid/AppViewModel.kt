@@ -4267,6 +4267,12 @@ class AppViewModel internal constructor(
         refusedNote = bound.refusedNote ?: LOCKED_KEPT, keepRow = bound.restoreDraft,
     )
 
+    /** 2.2.20: a Force send that would clear a folded paste (Oh My Pi, Copilot press Ctrl+U first) waits for a tap that names the loss. */
+    internal var forceLossConfirm by mutableStateOf<PendingSend?>(null)
+        private set
+    internal fun confirmForceLoss() {}
+    internal fun cancelForceLoss() { forceLossConfirm = null }
+
     private fun forceSendHeld(p: PendingSend, target: Pane) {
         val id = p.id
         if (sentOrWriting(id)) return flash(JUST_SENT)

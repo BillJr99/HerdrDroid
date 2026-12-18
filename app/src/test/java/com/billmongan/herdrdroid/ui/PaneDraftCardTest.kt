@@ -153,7 +153,7 @@ class PaneDraftCardTest {
         text.value = "[Pasted Content 1341 chars]"
         show()
         rule.onNodeWithTag("pane-draft-note").assertIsDisplayed()
-        rule.onNodeWithText("shows only a label for pasted text", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("shows only a label for pasted content", substring = true).assertIsDisplayed()
         rule.onNodeWithTag("pane-draft-send").assertIsDisplayed()
         rule.onNodeWithTag("pane-draft-send").performClick()
         rule.onNodeWithText("Send the draft?").assertIsDisplayed()
@@ -175,5 +175,30 @@ class PaneDraftCardTest {
     @Test fun anOrdinaryDraftHasNoLabelNote() {
         show()
         rule.onAllNodesWithTag("pane-draft-note").assertCountEquals(0)
+    }
+
+    @Test fun aLiteralLabelsDialogsUseTheOrdinaryWordsAndNeverSayTheAppCannotShowIt() {
+        text.value = "[Pasted Content 1341 chars]"
+        show(literalLabel = true)
+        rule.onNodeWithTag("pane-draft-send").performClick()
+        rule.onNodeWithText("This presses Enter once to send this text", substring = true).assertIsDisplayed()
+        rule.onAllNodesWithText("can't show it", substring = true).assertCountEquals(0)
+        rule.onNodeWithText("Cancel").performClick()
+        rule.onNodeWithTag("pane-draft-clear").performClick()
+        rule.onNodeWithText("This deletes this text", substring = true).assertIsDisplayed()
+        rule.onAllNodesWithText("can't show or copy", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun theNoteOnlyOffersClearWhenClearIsOn() {
+        text.value = "[Pasted Content 1341 chars]"
+        show(literalLabel = true, canClear = false)
+        rule.onAllNodesWithText("Clear draft removes them", substring = true).assertCountEquals(0)
+        rule.onNodeWithTag("pane-draft-note").assertIsDisplayed()
+    }
+
+    @Test fun anImageLabelIsCalledPastedContentNotPastedText() {
+        text.value = "[Image #1]"
+        show()
+        rule.onNodeWithText("label for pasted content", substring = true).assertIsDisplayed()
     }
 }
