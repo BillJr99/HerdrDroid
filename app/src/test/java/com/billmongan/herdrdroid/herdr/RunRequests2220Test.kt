@@ -157,6 +157,24 @@ class RunRequests2220Test {
             assertNull(c, BangCommands.warning(c))
     }
 
+    @Test fun aCommandWithACharacterYouCantSeeIsCopyOnly() {
+        val unseen = listOf(0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x061C, 0x2060, 0xFEFF, 0x00AD, 0x2028, 0x2029, 0x00A0, 0x2003, 0x202F, 0x3000,
+            0x202E, 0x2066, 0xE0041, 0xE0020, 0x3164, 0x2800, 0xFE0F, 0x034F, 0x1B, 0x07)
+        val wrong = unseen.filter { c ->
+            val command = "rm -rf ./build" + String(Character.toChars(c)) + " ./cache"
+            BangCommands.valid(command) || BangCommands.sendable("! $command") || BangCommands.plain(command).sendText != null ||
+                BangCommands.offered("```sh\n$command\n```").isNotEmpty() || BangCommands.find("Please run `$command`").any { BangCommands.valid(it.command) }
+        }
+        assertEquals(emptyList<String>(), wrong.map { "U+%04X".format(it) })
+        for (c in listOf("git commit -m 'Grüße, 世界 🚀'", "printf 'a\tb'", "ls\n\tpwd")) assertTrue(c, BangCommands.valid(c))
+    }
+
+    @Test fun neverMindAboutSomethingElseKeepsTheRequest() {
+        fun left(text: String) = BangCommands.requests(listOf(TextItem("a", "Please run `! make`"), TextItem("b", text))).size
+        for (t in listOf("Never mind the deprecation warning.", "Nevermind how it is built.")) assertEquals(t, 1, left(t))
+        for (t in listOf("Never mind, I found it.", "Never mind that command.", "Nevermind.", "Never mind")) assertEquals(t, 0, left(t))
+    }
+
     @Test fun aLongPressOffersCommandsThatAreNoRequest() {
         assertEquals(listOf("make test"), BangCommands.offered("The hook runs `make test` on `main.kt` with `--fast` and `count = 3`.").map { it.command })
         assertEquals(listOf("make a\nmake b"), BangCommands.offered(block("make a\nmake b", "sh", "It does this:")).map { it.command })

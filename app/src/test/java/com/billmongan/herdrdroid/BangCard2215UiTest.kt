@@ -41,7 +41,7 @@ class BangCard2215UiTest {
         var dismissed = 0
         rule.setContent { BangCommandCard(c, BangRun(BangState.READY), onRun = { runs++ }, onCopy = {}, onDismiss = { dismissed++ }) }
         rule.onNodeWithTag("bang-title").assertTextEquals("Claude asks you to run a command")
-        // Never cut: the text node holds every character (it scrolls sideways on screen).
+        // Never cut: the text node holds every character.
         rule.onNodeWithTag("bang-command").assertTextEquals("! $long")
         rule.onNodeWithText("Run").assertIsDisplayed()
         rule.onNodeWithTag("bang-run").performClick()
@@ -96,6 +96,7 @@ class BangCard2215UiTest {
         rule.setContent { BangCommandCard(proposal, BangRun(BangState.READY), { runs++ }, {}, {}) }
         rule.onNodeWithTag("bang-command").assertTextEquals(script)
         rule.onNodeWithTag("bang-where").assertTextEquals("Folder . · runs in a new Command tab")
+        rule.onNodeWithText("Proposed by p1", substring = true).assertExists()
         rule.onNodeWithTag("bang-run").assertExists()
         assertEquals(0, runs)
     }
