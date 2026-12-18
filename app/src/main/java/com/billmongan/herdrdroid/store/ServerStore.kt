@@ -263,6 +263,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("crossServerCodes", "{}") ?: "{}"
         set(v) = prefs.edit().putString("crossServerCodes", v).apply()
 
+    /** 2.2.19: the agent messages taken without asking lately ([com.billmongan.herdrdroid.herdr.RelayFloodLimit]). */
+    var crossServerFlood: String
+        get() = prefs.getString("crossServerFlood", "{}") ?: "{}"
+        set(v) = prefs.edit().putString("crossServerFlood", v).apply()
+
     var theme: String
         get() = prefs.getString("theme", "SYSTEM") ?: "SYSTEM"
         set(v) = prefs.edit().putString("theme", v).apply()

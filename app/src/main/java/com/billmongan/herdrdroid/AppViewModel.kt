@@ -6697,9 +6697,17 @@ class AppViewModel internal constructor(
         val refusal: RelayRefusal? = null,
         /** 2.2.19: when the app last tried it without asking (0: never); a passing refusal is tried again after [RelayFloodLimit.RETRY_MS]. */
         val autoAt: Long = 0,
-        /** 2.2.19: over the flood limit, so it waits for Approve on the card and is not tried by itself. */
-        val held: Boolean = false,
-    )
+        /** 2.2.19: why it waits for Deliver on its card: never sent by itself, never asked about in a dialog. */
+        val hold: RelayHold? = null,
+        /** 2.2.19: the chat log shows the frame as the agent's own whole message ([com.billmongan.herdrdroid.herdr.standaloneFrame]). */
+        val standalone: Boolean = false,
+        /** 2.2.19: the message as the card shows it, when that is not [text]: a suspected secret is taken out. */
+        val shown: String = text,
+    ) {
+        val held get() = hold != null
+    }
+
+    internal enum class RelayHold { FLOOD, SECRET, NOT_STANDALONE }
 
 
     internal var crossServerCards by mutableStateOf<List<CrossServerCard>>(emptyList())
@@ -6711,7 +6719,8 @@ class AppViewModel internal constructor(
     /** Proposals whose dialog the user put aside (Back): they stay on their cards, with Approve and Cancel. */
     internal var crossServerDeferred by mutableStateOf<Set<String>>(emptySet())
     /** 2.2.19: messages delivered without asking, per source pane. */
-    internal val crossServerFlood = com.billmongan.herdrdroid.herdr.RelayFloodLimit()
+    internal val crossServerFlood = com.billmongan.herdrdroid.herdr.RelayFloodLimit(
+        { prefs.crossServerFlood }, { prefs.crossServerFlood = it })
 
 
 

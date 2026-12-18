@@ -1,34 +1,113 @@
 package com.billmongan.herdrdroid.herdr
 
 import com.billmongan.herdrdroid.diag.Redact
+import org.json.JSONObject
 
 /**
- * 2.2.19: an agent's message to
- * an agent on another server is delivered without a Yes/No question unless "Ask before delivering
- * agent messages" is on. These two checks stay in front of every delivery, asked or not.
+ * 2.2.19: an agent's message to an agent on another server is delivered without a Yes/No question
+ * unless "Ask before delivering agent messages" is on. What is in this file keeps that safe: the
+ * text can't act as a command, and a message that may hold a secret, or one of too many, waits.
+ */
+internal object RelayText {
+    private val BREAK = Regex("[\\n\\r\\u000B\\u000C\\u0085\\u2028\\u2029]")
+
+    /**
+     * What is typed at the destination: one line that starts with "[Relay from <source>] ". An
+     * agent's box reads "/" or "!" at the start of a line as a command, and a line break can be
+     * Enter, so neither ever reaches it; a line break shows as "\u23CE".
+     */
+    fun framed(source: String, text: String): String {
+        val from = plain(source).replace('[', '(').replace(']', ')').trim().take(80).trim().ifEmpty { "another agent" }
+        return "[Relay from $from] " + text.split(BREAK).map { plain(it).trim() }.filter { it.isNotEmpty() }.joinToString(" \u23CE ")
+    }
+
+    private fun plain(s: String) = s.map { c -> if (c.isISOControl() || c.category == CharCategory.FORMAT) ' ' else c }.joinToString("")
+}
+
+/**
+ * Whether a message may hold a key, token, password or private key. It catches a secret sent by
+ * mistake; an agent that means to hide one can always write it in a way no pattern knows.
  */
 internal object RelaySecretScan {
-    /** Whether [text] holds a key, token, password or private key in a shape [Redact] knows. */
-    fun found(text: String): Boolean = Redact.holdsSecret(text)
+    private val RUN = Regex("""(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{32,}={0,2}""")
+    private val COMMIT = Regex("""(?<![A-Za-z0-9])[0-9a-f]{7,40}(?![A-Za-z0-9])""")
+    private val WORD = Regex("""[A-Z]?[a-z]+|[A-Z]+|[0-9]+""")
+
+    fun found(text: String): Boolean = Redact.holdsSecret(text) || bare(text) || split(text)
+
+    /** [text] for the screen, with what looks like a secret taken out; nothing of it when the secret is in pieces. */
+    fun hidden(text: String): String =
+        RUN.replace(Redact.text(text)) { if (random(it.value)) "[long value redacted]" else it.value }
+            .let { if (found(it)) "[message hidden: it looks like it holds a secret]" else it }
+
+    /** A long run of letters and digits with no label. */
+    private fun bare(text: String) = RUN.findAll(text).any { random(it.value) }
+
+    /**
+     * A key or token reads as random: cut at each change between capitals, small letters and digits,
+     * its pieces are short (under 3 characters on average), where a path, a branch or a name has
+     * words. A 40-digit hex run is a git commit, which agents send all the time, and passes.
+     */
+    private fun random(run: String): Boolean {
+        if (run.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return run.length != 40
+        val pieces = WORD.findAll(COMMIT.replace(run.trimEnd('='), "")).map { it.value.length }.toList()
+        return pieces.sum() >= 24 && pieces.sum() < 3 * pieces.size
+    }
+
+    /** A key or token broken over lines, or one with a known prefix broken by spaces. */
+    private fun split(text: String): Boolean {
+        val lines = text.lines().map(String::trim)
+        if ((0 until lines.size - 1).any { bare(lines.drop(it).joinToString("")) }) return true
+        val words = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        return (0 until words.size - 1).any { i ->
+            val joined = words.drop(i).joinToString("")
+            Redact.TOKENS.any { (re, _) -> re.find(joined)?.let { it.range.first < words[i].length } == true }
+        }
+    }
 }
 
 /**
  * At most [MAX] proposals from one source pane are taken without asking in any [WINDOW_MS], whether
- * or not the destination could accept them, so a looping agent can't flood another. A message over the limit stays on its card for Approve.
+ * or not the destination could accept them, so a looping agent can't flood another. A message over
+ * the limit stays on its card. Saved with each proposal's code and its last try, so leaving or
+ * restarting the app neither resets the count, counts a proposal twice, nor skips [RETRY_MS].
  */
-internal class RelayFloodLimit {
-    private val sent = mutableMapOf<String, ArrayDeque<Long>>()
+internal class RelayFloodLimit(private val load: () -> String = { "" }, private val save: (String) -> Unit = {}) {
+    private class Taken(val at: Long, var tried: Long = 0)
 
-    /** True, and counted, when one more message from [source] may go now. */
-    fun take(source: String, now: Long): Boolean {
-        val times = sent.getOrPut(source) { ArrayDeque() }
-        while (times.isNotEmpty() && now - times.first() >= WINDOW_MS) times.removeFirst()
-        if (times.size >= MAX) return false
-        times.addLast(now)
+    /** By source pane, then by code. */
+    private val taken: MutableMap<String, MutableMap<String, Taken>> = runCatching {
+        val o = JSONObject(load().ifBlank { "{}" })
+        o.keys().asSequence().associateWith { source ->
+            val codes = o.getJSONObject(source)
+            codes.keys().asSequence().associateWith { c -> codes.getJSONObject(c).let { Taken(it.getLong("at"), it.getLong("tried")) } }.toMutableMap()
+        }.toMutableMap()
+    }.getOrDefault(mutableMapOf())
+
+    /** True, and counted once, when proposal [code] from [source] may go now. */
+    fun take(source: String, code: String, now: Long): Boolean {
+        taken.values.forEach { codes -> codes.values.removeAll { now - it.at >= WINDOW_MS } }
+        taken.values.removeAll { it.isEmpty() }
+        val codes = taken.getOrPut(source) { mutableMapOf() }
+        if (code in codes) return true
+        if (codes.size >= MAX) return false
+        codes[code] = Taken(now)
+        persist()
         return true
     }
 
-    fun clear() = sent.clear()
+    /** When the app last tried [code] by itself (0: never). */
+    fun lastTry(source: String, code: String): Long = taken[source]?.get(code)?.tried ?: 0
+
+    fun tried(source: String, code: String, now: Long) {
+        taken[source]?.get(code)?.let { it.tried = now; persist() }
+    }
+
+    private fun persist() = save(JSONObject().apply {
+        taken.forEach { (source, codes) -> put(source, JSONObject().apply {
+            codes.forEach { (code, t) -> put(code, JSONObject().put("at", t.at).put("tried", t.tried)) }
+        }) }
+    }.toString())
 
     companion object {
         const val MAX = 5

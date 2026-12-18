@@ -124,7 +124,7 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     Switch(checked = vm.agentMessagingEnabled, onCheckedChange = null)
                 }
                 Text(
-                    "Ask an agent in its chat to send a message to an agent on another server. While the app is open and unlocked on that chat, the message is checked and delivered, and its card stays in the chat as a record. A message that looks like it holds a secret is blocked, and one agent can propose at most 5 in 10 minutes without your Approve.",
+                    "Ask an agent in its chat to send a message to an agent on another server. While the app is open and unlocked on that chat, the message is checked and delivered, and its card stays in the chat as a record. A message waits for Deliver on its card when it looks like it holds a secret, when it may be quoted text, or when the agent has already proposed 5 in 10 minutes.",
                     color = Palette.Muted, fontSize = 13.sp,
                 )
                 // 2.2.19: the Yes/No question is off by default.

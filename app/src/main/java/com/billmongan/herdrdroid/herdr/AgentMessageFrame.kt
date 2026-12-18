@@ -108,6 +108,20 @@ internal fun crossServerProposalFrames(output: String, agent: String?, items: Li
     }
 }
 
+/**
+ * 2.2.19: whether [frame] is the whole of one message the agent wrote in its latest turn, bare or in
+ * one code fence, as the notice asks for it. A frame quoted among other text, or seen only on the
+ * screen, may be somebody else's (a file, a test, an old reply), so it is never sent by itself.
+ */
+internal fun standaloneFrame(frame: CrossServerFrame, items: List<Item>): Boolean =
+    items.drop(items.indexOfLast { it is UserItem } + 1).filterIsInstance<TextItem>().any { reply ->
+        var lines = reply.text.trim().lines().map { it.trim() }
+        if (lines.size > 2 && lines.first().startsWith("```") && lines.last() == "```")
+            lines = lines.subList(1, lines.size - 1).dropWhile { it.isEmpty() }.dropLastWhile { it.isEmpty() }
+        val head = lines.firstOrNull()?.takeIf { it.startsWith("HDMSG2 ") } ?: return@any false
+        parseFrame(lines, 0, head.removePrefix("HDMSG2 "))?.let { (found, next) -> found == frame && next == lines.size } == true
+    }
+
 /** One frame starting at [start], with the index after its end line, or null. */
 private fun parseFrame(lines: List<String>, start: Int, code: String): Pair<CrossServerFrame, Int>? {
     if (!CrossServerCode.valid(code)) return null

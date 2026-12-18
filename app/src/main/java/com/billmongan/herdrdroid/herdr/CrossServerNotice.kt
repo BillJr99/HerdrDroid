@@ -32,7 +32,7 @@ internal object CrossServerNotice {
             }
         }.map(String::trim).filter { it.length in 1..120 }.distinct().sorted()
         val prefix = """HerdrDroid notice, for information only. No reply is needed; if you must answer, reply only "ok".
-When the user asks you in chat to send a message to an agent on another server, do not send it yourself. Render only this frame in a plain fenced code block, then wait:
+When the user asks you in chat to send a message to an agent on another server, do not send it yourself. Render only this frame in a plain fenced code block, with no other text, then wait:
 HDMSG2 <code>
 HDTO <destination>
 HD> <standard padded Base64 of your UTF-8 message, chunks of at most 40 characters, each with its own HD> prefix>

@@ -1,5 +1,8 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.transcript.Item
+import com.billmongan.herdrdroid.transcript.TextItem
+import com.billmongan.herdrdroid.transcript.UserItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -60,15 +63,65 @@ class RelayNoAsk2219Test {
 
     @Test fun aLoopingAgentIsHeldAfterFiveMessagesInTenMinutes() {
         val limit = RelayFloodLimit()
-        var now = 1_000_000L
-        repeat(RelayFloodLimit.MAX) { assertTrue("message ${it + 1}", limit.take("s|p1", now)); now += 1_000 }
-        assertFalse("the sixth in ten minutes is held", limit.take("s|p1", now))
-        assertFalse(limit.take("s|p1", now + 1))
+        val start = 1_000_000L
+        repeat(RelayFloodLimit.MAX) { assertTrue("message ${it + 1}", limit.take("s|p1", "C$it", start + it * 1_000)) }
+        assertFalse("the sixth in ten minutes is held", limit.take("s|p1", "C5", start + 5_000))
         // Another pane has its own allowance.
-        assertTrue(limit.take("s|p2", now))
+        assertTrue(limit.take("s|p2", "C5", start + 5_000))
         // A held try does not use up the allowance: once the first one is ten minutes old, one more goes.
-        assertTrue(limit.take("s|p1", 1_000_000L + RelayFloodLimit.WINDOW_MS))
-        assertFalse(limit.take("s|p1", 1_000_000L + RelayFloodLimit.WINDOW_MS))
+        assertTrue(limit.take("s|p1", "C6", start + RelayFloodLimit.WINDOW_MS))
+        assertFalse(limit.take("s|p1", "C7", start + RelayFloodLimit.WINDOW_MS))
         assertEquals(5, RelayFloodLimit.MAX)
+    }
+
+    @Test fun theLimitAndTheLastTrySurviveARestart() {
+        var saved = ""
+        fun limit() = RelayFloodLimit({ saved }, { saved = it })
+        limit().let { l ->
+            repeat(5) { assertTrue(l.take("s|p1", "C$it", 1_000L)) }
+            l.tried("s|p1", "C0", 2_000L)
+        }
+        val again = limit()
+        assertFalse("still held after a restart", again.take("s|p1", "C5", 3_000L))
+        assertTrue("a proposal already counted is not counted twice", again.take("s|p1", "C0", 3_000L))
+        assertEquals(2_000L, again.lastTry("s|p1", "C0"))
+        assertEquals(0L, again.lastTry("s|p1", "C5"))
+        saved = "not json"
+        assertTrue("a damaged record starts over", limit().take("s|p1", "C9", 3_000L))
+    }
+
+    @Test fun relayedTextIsOneLineThatNamesItsSource() {
+        assertEquals("[Relay from Claude on A] !id", RelayText.framed("Claude on A", "!id"))
+        assertEquals("[Relay from Claude on A] a \u23CE /clear", RelayText.framed("Claude on A", "\r\n a\r\n\n\u2028/clear\u0085"))
+        // A name can't close the bracket, break the line or leave it empty.
+        assertEquals("[Relay from x) !id (y] hi", RelayText.framed("x] !id\n[y", "hi").replace("  ", " "))
+        assertEquals("[Relay from another agent] hi", RelayText.framed(" \n", "hi"))
+        assertFalse(RelayText.framed("a", "x\u0007y\u001B[2Jz\tq").any { it.isISOControl() })
+    }
+
+    @Test fun onlyTheAgentsWholeMessageInItsLatestTurnIsStandalone() {
+        val frame = CrossServerFrame("K7P3QX", "Hermes on server1", "Check it")
+        val raw = fixtureMessageFrame(frame.code, frame.text)
+        fun shown(vararg items: Item) = standaloneFrame(frame, items.toList())
+        assertTrue(shown(UserItem("u", "send"), TextItem("t", raw)))
+        assertTrue(shown(UserItem("u", "send"), TextItem("t", "```\n$raw\n```"), TextItem("t2", "Done.")))
+        assertTrue(shown(UserItem("u", "send"), TextItem("t", "```text\n\n$raw\n\n```\n")))
+        assertFalse("other text around it", shown(UserItem("u", "send"), TextItem("t", "The test has:\n$raw")))
+        assertFalse("other text after it", shown(UserItem("u", "send"), TextItem("t", "$raw\nas an example")))
+        assertFalse("two frames", shown(UserItem("u", "send"), TextItem("t", "$raw\n" + fixtureMessageFrame("M4N5P6", "b"))))
+        assertFalse("an older turn", shown(UserItem("u", "send"), TextItem("t", raw), UserItem("u2", "thanks")))
+        assertFalse("the user's own text", shown(UserItem("u", raw)))
+        assertFalse("another message under the same code", shown(UserItem("u", "send"), TextItem("t", fixtureMessageFrame(frame.code, "Else"))))
+        assertFalse(shown(TextItem("t", "```\n\n\n```")))
+        assertFalse(standaloneFrame(frame, emptyList()))
+    }
+
+    @Test fun theCardNeverShowsTheSecret() {
+        val token = "ghp_" + "Ab1".repeat(12)
+        for (s in listOf("use $token now", "use ${token.take(20)}\n${token.drop(20)} now", "use ${token.take(12)} ${token.drop(12)} now")) {
+            val shown = RelaySecretScan.hidden(s)
+            assertFalse(shown, "Ab1Ab1" in shown)
+            assertFalse(shown, RelaySecretScan.found(shown))
+        }
     }
 }

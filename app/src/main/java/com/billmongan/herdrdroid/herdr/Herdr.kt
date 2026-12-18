@@ -442,7 +442,9 @@ class Herdr internal constructor(
         override val owner get() = this@Herdr
         override val connectionIdentity get() = this@Herdr.connectionIdentity
         // 2.2.2: a scrolled-back pane comes back with its offset, so the relay can say so (SCROLLED) instead of "not reachable".
-        override suspend fun pane(id: String, connection: Any) = relayPane(id, connection)
+        override suspend fun pane(id: String, connection: Any) = relayPane(id, connection) { occupants[id] = it }
+        /** 2.2.19: each pane's occupant digest, from the same reply as [pane]'s last read of it. */
+        private val occupants = java.util.concurrent.ConcurrentHashMap<String, String>()
         override suspend fun viewport(id: String, connection: Any) =
             runNow(cmd("pane", "read", id, "--source", "visible", "--format", "ansi"), 5, connection)
         override suspend fun noticeHistory(pane: Pane, cursor: String, connection: Any): TranscriptRead? =
@@ -466,6 +468,9 @@ class Herdr internal constructor(
         // 2.2.2: Force Send's prompt to a working agent, still herdr's agent prompt (it reaches a working agent), never --force.
         override suspend fun sendForced(pane: Pane, text: String, connection: Any, permit: WritePermit) =
             sendMessage(pane, text, allowTerminalFallback = false, expectedConnection = connection, permit = permit, busyOk = true)
+        override suspend fun sendRelayed(pane: Pane, text: String, connection: Any, permit: WritePermit, force: Boolean) =
+            sendMessage(pane, text, allowTerminalFallback = false, expectedConnection = connection, permit = permit, busyOk = force,
+                occupant = occupants[pane.id])
         // 2.2.7: a message too long to type, as a checked file in this computer's inbox.
         override suspend fun upload(name: String, bytes: ByteArray, connection: Any) = uploadVerified(name, bytes, connection)
     }
@@ -585,10 +590,11 @@ class Herdr internal constructor(
     }
 
     /** [cardPane], but a scrolled-back pane is returned with its offset rather than as null (2.2.2: the relay refuses it as SCROLLED). */
-    internal suspend fun relayPane(id: String, connection: Any): Pane? {
+    internal suspend fun relayPane(id: String, connection: Any, occupant: (String) -> Unit = {}): Pane? {
         if (core) return cardPane(id, connection)
         val p = JSONObject(runNow(cmd("pane", "get", id), 5, connection)).getJSONObject("result").getJSONObject("pane")
         val pane = tuiPane(p).takeIf { it.id == id } ?: return null
+        occupant(cardOccupantDigest(p))
         val offset = p.optJSONObject("scroll")?.opt("offset_from_bottom")
         return if (offset == 0) pane else pane.copy(scrollOffset = (offset as? Number)?.toInt()?.takeIf { it != 0 } ?: -1)
     }
