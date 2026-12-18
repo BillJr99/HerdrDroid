@@ -247,9 +247,9 @@ class CrossServerHermesDestinationTest {
     private val later = "M4N5P6"
 
     /** The agent proposes a second message, under [later], while the first one still waits. */
-    private suspend fun secondFrame() {
+    private suspend fun secondFrame(text: String = "Second message.") {
         source.frame = "⏺ Here is the request:\n" + (fixtureMessageFrame(code, exact, "Hermes on server1") + "\n\n" +
-            fixtureMessageFrame(later, "Second message.", "Hermes on server1")).prependIndent("  ")
+            fixtureMessageFrame(later, text, "Hermes on server1")).prependIndent("  ")
         vm.readPane("p1")
         assertEquals(2, vm.crossServerCardsFor("p1").size)
     }
@@ -272,7 +272,8 @@ class CrossServerHermesDestinationTest {
     @Test fun aHeldApproveNeverSendsTheNextProposal() {
         vm.changeAskBeforeAgentMessages(true)
         vm.changeAgentMessaging(true)
-        runBlocking { frame("Hermes on server1"); secondFrame() }
+        // As long as the first message, so that the next card's Approve lands right under the finger.
+        runBlocking { frame("Hermes on server1"); secondFrame(exact.replace("cron", "sync")) }
         // Both questions put aside: the cards themselves are what the finger is on.
         vm.crossServerCardsFor("p1").forEach(vm::deferCrossServerDialog)
         rule.setContent { CrossServerPanel(vm, "p1") }
@@ -281,6 +282,7 @@ class CrossServerHermesDestinationTest {
         rule.onRoot().performTouchInput { down(at) }
         rule.runOnUiThread { vm.cancelCrossServerCard(first); vm.closeCrossServerCard(first) }
         rule.waitForIdle()
+        assertEquals("the next Approve is under the finger", at, rule.onNodeWithText("Approve").fetchSemanticsNode().boundsInRoot.center)
         rule.onRoot().performTouchInput { up() }
         rule.waitForIdle()
         assertEquals(AppViewModel.CrossServerState.PENDING, vm.crossServerCardsFor("p1").single().state)

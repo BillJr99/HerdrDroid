@@ -332,7 +332,8 @@ class StableLayout2220Test {
     @Test fun sendNowNeverTakesThePlaceOfBackground() {
         val v = model(pane("p1", "claude"))
         rule.runOnUiThread { v.openPane("p1") }
-        work(v)
+        // A shell that keeps running, so the group and its heading stay while Claude's own task ends.
+        work(v, ProcInfo(10, 1, 1, "sleeper", "sleeper 100", 5, 0.0, 1024))
         rule.runOnUiThread { state<Map<String, String>>(v, "workScreens").value = mapOf("p1" to screen("captured-2.1.332-background/foreground-tick-a.txt")) }
         rule.setContent { WorkScreen(v, Screen.Work("p1")) }
         val background = rule.onNodeWithText("Background it (Ctrl+B)").assertIsDisplayed().middle()
