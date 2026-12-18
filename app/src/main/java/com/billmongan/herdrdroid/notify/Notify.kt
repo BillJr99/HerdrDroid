@@ -331,6 +331,10 @@ object Notify {
     private const val CARD_ACTIONABLE = "actionable"
     /** An alert that says a pane waits, without its question: grouped, locked or unread. */
     private const val CARD_WAITING = "waiting"
+    /** The identity ([alertIdentity]) of the question an alert's answer buttons belong to. */
+    private const val EXTRA_BUTTONS_FOR = "herdrdroid.buttonsFor"
+    private const val OTHER_BUTTONS_MS = 10_000L
+    internal const val BUTTONS_WAIT_MS = 2_000L
     private fun cardKind(kind: String) = android.os.Bundle().apply { putString(EXTRA_CARD_KIND, kind) }
 
     /** A Reply action with a text box: what you type goes to the agent (Android's inline reply). */
@@ -405,6 +409,7 @@ object Notify {
      * false.
      */
     private fun post(ctx: Context, id: Int, notification: android.app.Notification, tag: String? = null): Boolean {
+        if (tag == null) buttonsLeave(ctx, id, notification)
         return try {
             NotificationManagerCompat.from(ctx).notify(tag, id, notification)
             true
@@ -412,6 +417,34 @@ object Notify {
             // Permission can be revoked after the caller checked.
             false
         }
+    }
+
+    private val main by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    /** When the last answer buttons under each alert id went away, and the ones still to come. */
+    private val buttonsLeft = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+    private val buttonsDue = java.util.concurrent.ConcurrentHashMap<Int, Runnable>()
+
+    private fun shown(ctx: Context, id: Int): android.app.Notification? = runCatching {
+        ctx.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull { it.id == id && it.tag == null }?.notification
+    }.getOrNull()
+
+    private fun buttonsFor(n: android.app.Notification?): String? =
+        n?.takeIf { !it.actions.isNullOrEmpty() }?.extras?.getString(EXTRA_BUTTONS_FOR)
+
+    /** The alert [id] is about to be removed, or replaced by [next]. */
+    private fun buttonsLeave(ctx: Context, id: Int, next: android.app.Notification? = null) {
+        buttonsDue.remove(id)?.let(main::removeCallbacks)
+        val old = buttonsFor(shown(ctx, id)) ?: return
+        if (old != buttonsFor(next)) buttonsLeft[id] = android.os.SystemClock.elapsedRealtime()
+    }
+
+    /**
+     * 2.2.20 (Bill, 2026-12-18: "a yes turns into a no"): another question's buttons are at this alert's place, or
+     * were a moment ago, so a finger may still be on its way to them.
+     */
+    private fun otherButtonsJustHere(ctx: Context, id: Int, identity: String): Boolean {
+        buttonsFor(shown(ctx, id))?.let { return it != identity }
+        return buttonsLeft[id]?.let { android.os.SystemClock.elapsedRealtime() - it in 0 until OTHER_BUTTONS_MS } == true
     }
 
     private fun id(serverId: String, paneId: String) = (serverId + "|" + paneId).hashCode()
@@ -491,7 +524,7 @@ object Notify {
                     .setSilent(true)
                     .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                     .build()
-                runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), grouped) }
+                runCatching { post(ctx, id(serverId, paneId), grouped) }
                 return
             }
         }
@@ -520,6 +553,8 @@ object Notify {
             runCatching { post(ctx, id(serverId, paneId), b.build()) }
             return
         }
+        b.addExtras(android.os.Bundle().apply { putString(EXTRA_BUTTONS_FOR, identity) })
+        val withoutButtons = b.build()
         // One set of answer buttons (1.4.2, Bill: the pill-shaped quick replies above the buttons
         // didn't answer, and the buttons then said the question had changed), all through the same
         // checked path, each carrying the alert's whole option set (2.1.2).
@@ -557,7 +592,20 @@ object Notify {
                 ))
             }
         }
-        runCatching { post(ctx, id(serverId, paneId), b.build()) }
+        val alert = id(serverId, paneId)
+        if (!otherButtonsJustHere(ctx, alert, identity)) {
+            runCatching { post(ctx, alert, b.build()) }
+            return
+        }
+        // 2.2.20: the text and the sound come at once; the buttons follow, silently, once they can't be taken for the
+        // last question's. Whatever replaces or removes the alert before that also drops them ([buttonsLeave]).
+        runCatching { post(ctx, alert, withoutButtons) }
+        val add = Runnable {
+            if (!com.billmongan.herdrdroid.store.Vaults.locked() && shown(ctx, alert)?.extras?.getString(EXTRA_BUTTONS_FOR) == identity)
+                runCatching { post(ctx, alert, b.setOnlyAlertOnce(true).setSilent(true).build()) }
+        }
+        buttonsDue[alert] = add
+        main.postDelayed(add, BUTTONS_WAIT_MS)
     }
 
 
@@ -755,6 +803,7 @@ object Notify {
 
     fun clear(ctx: Context, serverId: String, paneId: String) {
         AlertGrouping.clear("$serverId|$paneId")
+        buttonsLeave(ctx, id(serverId, paneId))
         NotificationManagerCompat.from(ctx).cancel(id(serverId, paneId))
     }
 
