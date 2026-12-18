@@ -100,20 +100,27 @@ class RenderMatrix2219Test {
         var cells = 0
         var cards = 0
         var panels = 0
+        var quiet = 0
         val failures = mutableListOf<String>()
         val degraded = mutableListOf<String>()
         for (c in QuestionCaptures.all() + extra) {
             val base = runCatching { QuestionCaptures.card(c) }.getOrNull()
             if (!ChatFallback.confident(base)) continue
             val raw = c.screen.readText().replace("\r", "")
+            // A template that is a card only while herdr says the pane waits, with no dialog hint on screen (an echoed
+            // message read as a menu in the negative corpus, a typed field): quiet is right while herdr says otherwise.
+            val statusOnly = !ChatFallback.promptLike(raw, c.agent) &&
+                runCatching { QuestionCaptures.pipelineCard(raw, c.agent, false, null, null) { null } }.getOrNull() == null
             for ((name, screen) in variants(c.agent, raw)) for (blocked in listOf(true, false)) {
                 val cell = Cell(c.id, c.agent, name, blocked)
                 cells++
+                // As the app reads it: herdr's status, or a dialog hint on screen ([ChatFallback.effectiveBlocked]).
+                val effective = ChatFallback.effectiveBlocked(blocked, screen, c.agent)
                 val card = runCatching {
-                    QuestionCaptures.pipelineCard(screen, c.agent, blocked, null, null) { null }
+                    QuestionCaptures.pipelineCard(screen, c.agent, effective, null, null) { null }
                 }.getOrNull()
                 val parse = sanitizeStyledLivePaneText(screen).takeIf { c.agent == "claude" } ?: stripAnsi(screen)
-                val read = card?.let { runCatching { questionRead(parse, it, c.agent, null, blocked) }.getOrNull() }
+                val read = card?.let { runCatching { questionRead(parse, it, c.agent, null, effective) }.getOrNull() }
                 val ms = read?.let(::cardMs)
                 val accurate = ChatFallback.confident(card) && labels(card) == labels(base) && ms != null && ms <= 1_000L
                 val promptLike = ChatFallback.promptLike(screen, c.agent)
@@ -121,12 +128,13 @@ class RenderMatrix2219Test {
                 when {
                     accurate -> cards++
                     panel -> { panels++; degraded += "$cell: card=${labels(card)} ms=$ms" }
+                    !blocked && statusOnly && card == null -> quiet++
                     else -> failures += "$cell: card=${labels(card)} base=${labels(base)} ms=$ms promptLike=$promptLike"
                 }
             }
         }
         val report = "2.2.19 render matrix: $cells cells, $cards the template's card within 1 s, $panels the raw-key panel, " +
-            "${failures.size} nothing or a wrong card"
+            "$quiet quiet while herdr says no wait (status-only templates), ${failures.size} nothing or a wrong card"
         println(report)
         degraded.take(400).forEach { println("panel: $it") }
         assertTrue("no capture fed the matrix", cells > 0)
