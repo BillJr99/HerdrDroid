@@ -113,6 +113,10 @@ run_tests() {
   fi
   if [ "$part" = all ] || [ "$part" = cards ]; then
     instrument "$out/instrumentation-cards.log" "$rows_8_9" || status=1
+    # The title bar once more with the phone's text set larger.
+    adb shell settings put system font_scale 1.3
+    instrument "$out/instrumentation-large-text.log" "$app.acceptance.ViewsAcceptanceTest#row9TitleBarStaysStill" || status=1
+    adb shell settings put system font_scale 1.0
   fi
   if [ "$part" = all ] || [ "$part" = small ]; then
     # A small phone, where a card's options are closer together and fewer fit.
@@ -123,7 +127,7 @@ run_tests() {
   adb logcat -d > "$out/logcat.txt" || true
   grep -ohE '(MOVING \[|SCROLL option|TITLE ).*' "$out/logcat.txt" > "$out/moving-cards.txt" || true
   for log in "$out"/instrumentation*.log; do
-    case $log in *-small.log) results "$log" | sed 's/$/ (320x640)/' ;; *) results "$log" ;; esac
+    case $log in *-small.log) results "$log" | sed 's/$/ (320x640)/' ;; *-large-text.log) results "$log" | sed 's/$/ (text 1.3)/' ;; *) results "$log" ;; esac
   done > "$out/results.txt"
   verdict "$out/results.txt" | tee "$out/summary.txt" || status=1
   return "$status"

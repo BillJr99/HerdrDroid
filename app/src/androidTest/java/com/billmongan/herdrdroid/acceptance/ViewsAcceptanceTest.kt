@@ -5,14 +5,15 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.ClaudeAskSim
+import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.SimQ
 import com.billmongan.herdrdroid.herdr.ContextReading
+import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.QuotaItem
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.WorkInfo
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -246,6 +247,11 @@ class ViewsAcceptanceTest {
             for (count in listOf(2, 12)) change("$count warnings") { app.state("warningBatch", warnings(app, count)) }
             change("stale") { app.state("stalePanes", setOf("${app.vm.current!!.id}|p1")) }
             change("status working with all of them") { host.status = "working" }
+            change("link down") { app.state("link", Link.RECONNECTING) }
+            change("link back") { app.state("link", Link.CONNECTED) }
+            val panes = app.vm.panes
+            change("loading") { app.state("panes", emptyList<Pane>()) }
+            change("loaded") { app.state("panes", panes) }
             change("all gone") {
                 app.state("quotas", emptyMap<String, QuotaReading>()); app.state("contextUse", emptyMap<String, ContextReading>())
                 app.state("work", emptyMap<String, WorkInfo>()); app.state("warningBatch", null); app.state("stalePanes", emptySet<String>())
