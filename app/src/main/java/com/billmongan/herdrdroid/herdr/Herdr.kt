@@ -3429,7 +3429,7 @@ internal fun composerBoxStart(screen: String, agent: String?): Int? {
 }
 
 /** One character of a styled row and how it is drawn (1.4.6). */
-internal data class Styled(val ch: Char, val faint: Boolean, val italic: Boolean, val grey: Boolean, val background: List<Int>, val colored: Boolean = false, val reverse: Boolean = false, val rgb: Int = -1, val idx: Int = -1)
+internal data class Styled(val ch: Char, val faint: Boolean, val italic: Boolean, val grey: Boolean, val background: List<Int>, val colored: Boolean = false, val reverse: Boolean = false, val rgb: Int = -1, val idx: Int = -1, val bold: Boolean = false)
 
 /** A colour that reads as grey: the three channels within 28 of each other, of middle brightness. */
 private fun greyRgb(r: Int, g: Int, b: Int): Boolean =
@@ -3447,6 +3447,8 @@ private fun grey256(n: Int): Boolean = when (n) {
 internal fun styledChars(row: String): List<Styled> {
     val out = ArrayList<Styled>(row.length)
     var faint = false; var italic = false; var grey = false
+    // Bold (SGR 1), which Muse draws a real paste label in (2.2.20).
+    var bold = false
     // A foreground colour other than the terminal's default is set (2.1.1).
     var colored = false
     // Reverse video (SGR 7): how Kiro draws its cursor block (2.1.2).
@@ -3466,9 +3468,10 @@ internal fun styledChars(row: String): List<Styled> {
                 var k = 0
                 while (k < ps.size) {
                     when (val c = ps[k]) {
-                        0 -> { faint = false; italic = false; grey = false; colored = false; reverse = false; rgb = -1; idx = -1; background = emptyList() }
+                        0 -> { bold = false; faint = false; italic = false; grey = false; colored = false; reverse = false; rgb = -1; idx = -1; background = emptyList() }
+                        1 -> bold = true
                         2 -> faint = true
-                        22 -> faint = false
+                        22 -> { faint = false; bold = false }
                         3 -> italic = true
                         23 -> italic = false
                         7 -> reverse = true
@@ -3495,10 +3498,35 @@ internal fun styledChars(row: String): List<Styled> {
             i = m.range.last + 1
             continue
         }
-        out += Styled(row[i], faint, italic, grey, background, colored, reverse, rgb, idx)
+        out += Styled(row[i], faint, italic, grey, background, colored, reverse, rgb, idx, bold)
         i++
     }
     return out
+}
+
+/**
+ * 2.2.20 (live check on a throwaway Muse 1.5.0 tab): a real Muse paste label is drawn bold in grey 138,144,152; the
+ * same words typed as text are drawn in the ordinary 204,211,219, not bold. True only for a label-only Muse draft whose
+ * every label, in the composer's own rows (between the last two box rules, never the transcript above), is drawn exactly
+ * in that plain style, read through [styledChars] so combined codes and escape order do not matter. Any other style, a
+ * screen without styles or a box the rows of which can't be told is unknown: false, and the card keeps its cautious words.
+ */
+internal fun museLiteralLabel(screen: String, agent: String?, draft: ComposerDraft): Boolean {
+    if (!agent.equals("muse", true) || !isPasteLabelOnly(draft.text) || '\u001B' !in screen) return false
+    val raw = screen.lines().map { it.replace("\r", "") }.takeLast(48)
+    val rules = raw.indices.filter { DRAFT_BOX_RULE.matches(raw[it].replace(ANSI_SEQ, "")) }
+    if (rules.size < 2) return false
+    val labels = Regex("""\[(?:Pasted [^\]\n]{1,60}|Image #\d+)\]""")
+    var found = 0
+    for (row in raw.subList(rules[rules.size - 2] + 1, rules.last())) {
+        val chars = styledChars(row)
+        for (m in labels.findAll(chars.joinToString("") { it.ch.toString() })) {
+            found++
+            val plain = m.range.all { k -> chars[k].let { c -> c.rgb == (204 shl 16 or (211 shl 8) or 219) && !c.bold && !c.faint && !c.italic && !c.reverse } }
+            if (!plain) return false
+        }
+    }
+    return found > 0 && found == labels.findAll(draft.text).count()
 }
 
 /**

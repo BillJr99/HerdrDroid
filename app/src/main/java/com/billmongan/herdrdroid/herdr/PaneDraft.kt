@@ -72,18 +72,6 @@ private val PASTE_LABEL_ONLY = Regex("^$PASTE_LABEL_BODY(?:\\s+$PASTE_LABEL_BODY
 /** True when [text] is nothing but paste labels. */
 internal fun isPasteLabelOnly(text: String?): Boolean = text != null && PASTE_LABEL_ONLY.matches(text.trim())
 
-/**
- * 2.2.20 (live check on a throwaway Muse 1.5.0 tab): a real Muse paste is drawn bold in grey 138,144,152; the same
- * words typed as text are drawn in the ordinary 204,211,219 with no bold. True only for a label-only Muse draft
- * whose label is not in the paste style, so a leftover typed label can be named as such. Anything else, or a
- * screen without styles, is false: the app does not guess.
- */
-internal fun museLiteralLabel(screen: String, agent: String?, draft: ComposerDraft): Boolean {
-    if (!agent.equals("muse", true) || !isPasteLabelOnly(draft.text) || '\u001B' !in screen) return false
-    val styles = Regex("((?:\u001B\\[[0-9;]*m)*)" + Regex.escape(draft.text.trim())).find(screen)?.groupValues?.get(1) ?: return false
-    return !(styles.contains("\u001B[1m") && styles.contains("38;2;138;144;152"))
-}
-
 /** 2.2.8: [agent]'s input box positively found empty on [screen] (a placeholder counts as empty). */
 internal fun paneBoxEmpty(screen: String?, agent: String?, display: Boolean = false): Boolean {
     if (screen.isNullOrBlank()) return false
