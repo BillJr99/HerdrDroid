@@ -12056,6 +12056,18 @@ class AppViewModel internal constructor(
     }
 
     /**
+     * 2.2.20: what the queue takes [p] to be doing. The only place that decides it, for Send ([sendWaits]), the queue's
+     * own pass, Send immediately and the menu actions that wait in the same line.
+     * herdr calls Claude Code working while only its background agents run; its title's idle mark
+     * ([com.billmongan.herdrdroid.herdr.inputStatus]) or, for the pane on screen, its free input box says otherwise.
+     */
+    internal fun queueStatus(p: Pane): Status {
+        val listed = com.billmongan.herdrdroid.herdr.inputStatus(p)
+        if (listed != Status.WORKING || !takesInputDuringBackgroundWork(p.agent) || paneTextPane != p.id || paneReadProblem != null) return listed
+        return if (com.billmongan.herdrdroid.herdr.claudeBoxRegion(paneText) != null && !com.billmongan.herdrdroid.herdr.claudeBusy(paneText)) Status.IDLE else listed
+    }
+
+    /**
      * One pass (2.2.20): a pane's messages, "! commands" and menu actions ([menuPlace]) go strictly in the order asked
      * for, one a pass, and the next only when a list read after the last one went shows the agent ready again. The
      * oldest row that has to wait holds the later ones of its pane, never another pane's.
@@ -12082,7 +12094,7 @@ class AppViewModel internal constructor(
                 pendingSends.any { it.isFor(server, p.id) && (it.waiting || it.awaitingLink) }) continue
             // 2.2.0: an OpenCode pane herdr keeps blocked with no dialog on screen counts as ready; the send still checks.
             // 2.2.15: a Claude pane whose only activity is a background task takes it now.
-            val ready = inputState(p).let { it == Status.IDLE || it == Status.DONE } ||
+            val ready = queueStatus(p).let { it == Status.IDLE || it == Status.DONE } ||
                 p.status == Status.NEEDS_YOU && (currentHermesUsage(p)?.composerReady == true || p.openCodeStaleBlock ||
                     // 2.2.14: herdr still says blocked, but the open pane's latest read shows its empty composer and no dialog.
                     paneTextPane == p.id && paneReadProblem == null && staleNeedsYouScreen(p.agent, paneText, p.id))
@@ -12309,7 +12321,7 @@ class AppViewModel internal constructor(
             updateQueued(item.id) { it.copy(askedAt = android.os.SystemClock.elapsedRealtime(), tries = 0) }
             return runQueuedCommand(item, target, force = true)
         }
-        val route = com.billmongan.herdrdroid.herdr.sendNowRoute(target.agent, inputState(target), screen,
+        val route = com.billmongan.herdrdroid.herdr.sendNowRoute(target.agent, queueStatus(target), screen,
             codexSteeringProven = codexSteeringIsCurrent(target))
         com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${target.id}: send now, route ${route.name.lowercase()}")
         when (route) {
@@ -13664,7 +13676,7 @@ class AppViewModel internal constructor(
         val p = pane(paneId) ?: return null to null
         if (link != Link.CONNECTED || herdr == null) return null to "$what: not connected."
         // 2.2.15: a Claude pane whose only activity is a background task or shell is idle for this.
-        val status = inputState(p)
+        val status = queueStatus(p)
         if (status == Status.WORKING) return null to "${p.agentName} is working. $what once it's done."
         if (status == Status.NEEDS_YOU) return null to "${p.agentName} is waiting for an answer. $what after that."
         if (paneControlBusy[ck(paneId)] != null) return null to "$what: the last change is still being checked."
@@ -13691,8 +13703,8 @@ class AppViewModel internal constructor(
         val p = pane(paneId) ?: return null
         return when {
             link != Link.CONNECTED || herdr == null -> "the server isn't connected"
-            inputState(p) == Status.WORKING -> "${p.agentName} is working"
-            inputState(p) == Status.NEEDS_YOU -> "${p.agentName} is waiting for an answer"
+            queueStatus(p) == Status.WORKING -> "${p.agentName} is working"
+            queueStatus(p) == Status.NEEDS_YOU -> "${p.agentName} is waiting for an answer"
             paneControlBusy[ck(paneId)] != null -> "the last change is still being checked"
             rowsAhead(paneId) -> "what you sent before it goes first"
             else -> null
@@ -14495,7 +14507,7 @@ class AppViewModel internal constructor(
     /** Types a model command into an idle pane and presses Enter (the agent's own picker answers it). */
     fun runCommand(paneId: String, command: String, sent: () -> Unit = {}) {
         val p = paneIdle(paneId, "Change the model") { runCommand(paneId, command, sent) } ?: return
-        if (!com.billmongan.herdrdroid.herdr.idleForInput(p)) return
+        if (queueStatus(p) != Status.IDLE && queueStatus(p) != Status.DONE) return
         val t = menuTarget(p) ?: return
         viewModelScope.launch {
             val why = controlling(paneId, "model") {
@@ -14747,22 +14759,11 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * 2.2.20: the one answer to "can [p] take input now", for a message, a "! command" and a menu action, at the tap and
-     * in the queue. herdr calls Claude Code working while only its background agents run; its title's idle mark
-     * ([com.billmongan.herdrdroid.herdr.inputStatus]) or, for the pane on screen, its free input box says otherwise.
-     */
-    internal fun inputState(p: Pane): Status {
-        val listed = com.billmongan.herdrdroid.herdr.inputStatus(p)
-        if (listed != Status.WORKING || !takesInputDuringBackgroundWork(p.agent) || paneTextPane != p.id || paneReadProblem != null) return listed
-        return if (com.billmongan.herdrdroid.herdr.claudeBoxRegion(paneText) != null && !com.billmongan.herdrdroid.herdr.claudeBusy(paneText)) Status.IDLE else listed
-    }
-
-    /**
      * 2.2.20: Send puts the message in this app's queue because the agent is working, or because it goes behind
      * something else ([goesBehind]).
      */
     internal fun sendWaits(pane: Pane): Boolean = goesBehind(pane) ||
-        (pane(pane.id) ?: pane).let { !it.agent.isNullOrBlank() && inputState(it) == Status.WORKING }
+        (pane(pane.id) ?: pane).let { !it.agent.isNullOrBlank() && queueStatus(it) == Status.WORKING }
 
     /**
      * 2.2.20: a new message or "! command" for [pane] is queued because the link is down, or because something sent or

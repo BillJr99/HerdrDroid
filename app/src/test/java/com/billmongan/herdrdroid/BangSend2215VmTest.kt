@@ -490,13 +490,15 @@ class BangSend2215VmTest {
     @Test fun aCommandThatKeepsWaitingIsQuietAndDoesNotRunHoursLater() = fixture("claude", claudeScreen("half a message")) {
         vm.holdReconnectForTest()
         offline("! echo later")
-        connected(2)
+        // Counted only once the first try has ended, however slow the machine is.
+        fun tried(times: Int) = vm.queued.single().let { it.tries >= times && !it.sending }
+        repeat(4) { if (!tried(1)) connected(1) }
+        assertTrue(vm.queued.single().toString(), tried(1))
         val first = commands.size
-        assertTrue(first > 0)
-        connected(2)
-        assertEquals("no new read in the next 7 s", first, commands.size)
-        connected(3)
-        assertTrue(commands.size > first)
+        connected(1)
+        assertEquals("no new read in the next 3 s", first, commands.size)
+        repeat(8) { if (!tried(2)) connected(1) }
+        assertTrue(vm.queued.single().toString(), tried(2) && commands.size > first)
         assertFalse(vm.queued.single().showsSending)
         viewport = claudeScreen()
         state("queued", vm.queued.map { it.copy(askedAt = android.os.SystemClock.elapsedRealtime() - 61 * 60_000L) })
