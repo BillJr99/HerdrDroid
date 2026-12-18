@@ -248,6 +248,9 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("askBeforeAgentMessages", false)
         set(v) = prefs.edit().putBoolean("askBeforeAgentMessages", v).apply()
 
+    /** Whether [askBeforeAgentMessages] was ever chosen, or its default told (the banner in the app). */
+    val askBeforeAgentMessagesChosen: Boolean get() = prefs.contains("askBeforeAgentMessages")
+
     /** 2.1.4: agents at or above this percent of their known quota are not told yet (100: never skip). */
     var crossServerNoticeQuota: Int
         get() = prefs.getInt("crossServerNoticeQuota", 95)

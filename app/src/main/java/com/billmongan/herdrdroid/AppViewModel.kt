@@ -281,6 +281,8 @@ class AppViewModel internal constructor(
     }
 
     fun changeAgentMessaging(on: Boolean) {
+        // Turned on in this version, next to the setting that says messages go without asking: nothing more to tell.
+        if (on && !agentMessagingEnabled && !prefs.askBeforeAgentMessagesChosen) changeAskBeforeAgentMessages(askBeforeAgentMessages)
         agentMessagingEnabled = on
         updateAgentMessagingSession()
         prefs.agentMessagingEnabled = on
@@ -309,7 +311,15 @@ class AppViewModel internal constructor(
     var askBeforeAgentMessages by mutableStateOf(prefs.askBeforeAgentMessages)
         private set
 
+    /**
+     * 2.2.19: cross-server messaging was on before this version, whose default stops its Yes/No question, and
+     * the user hasn't been told: a banner says so, with no dialog, until it is answered or the setting is changed.
+     */
+    var agentMessagesDefaultUntold by mutableStateOf(prefs.agentMessagingEnabled && !prefs.askBeforeAgentMessagesChosen)
+        private set
+
     fun changeAskBeforeAgentMessages(on: Boolean) {
+        agentMessagesDefaultUntold = false
         askBeforeAgentMessages = on
         prefs.askBeforeAgentMessages = on
     }

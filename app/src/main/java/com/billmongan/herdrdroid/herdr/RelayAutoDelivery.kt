@@ -9,6 +9,7 @@ import org.json.JSONObject
  * text can't act as a command, and a message that may hold a secret, or one of too many, waits.
  */
 internal object RelayText {
+    private val UNPRINTED = setOf(CharCategory.FORMAT, CharCategory.LINE_SEPARATOR, CharCategory.PARAGRAPH_SEPARATOR)
     private val BREAK = Regex("[\\n\\r\\u000B\\u000C\\u0085\\u2028\\u2029]")
 
     /**
@@ -21,7 +22,7 @@ internal object RelayText {
         return "[Relay from $from] " + text.split(BREAK).map { plain(it).trim() }.filter { it.isNotEmpty() }.joinToString(" \u23CE ")
     }
 
-    private fun plain(s: String) = s.map { c -> if (c.isISOControl() || c.category == CharCategory.FORMAT) ' ' else c }.joinToString("")
+    private fun plain(s: String) = s.map { c -> if (c.isISOControl() || c.category in UNPRINTED) ' ' else c }.joinToString("")
 }
 
 /**

@@ -401,6 +401,10 @@ fun ServerBanners(vm: AppViewModel) {
         ErrorBanner("Couldn't attach ${f.name}: ${f.why}", actionLabel = "Retry",
             secondLabel = "Dismiss", onSecond = { vm.attachFailure = null }) { vm.retryAttach() }
     }
+    if (vm.agentMessagesDefaultUntold && vm.agentMessagingEnabled) {
+        ErrorBanner("Agent messages to other servers now go without asking you first.", actionLabel = "OK",
+            secondLabel = "Ask first", onSecond = { vm.changeAskBeforeAgentMessages(true) }) { vm.changeAskBeforeAgentMessages(false) }
+    }
     // A one-time note (1.4.0: "Debug bundle copied").
     vm.notice?.let { ErrorBanner(it) { vm.notice = null } }
 }
