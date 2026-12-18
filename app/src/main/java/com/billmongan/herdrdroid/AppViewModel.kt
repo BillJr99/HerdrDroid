@@ -7956,10 +7956,10 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * The whole of the question [p] shows a part of, from the pane's log as the chat last read it (2.2.20). To read only.
-     * [screen] is the live screen the card came from; null matches against the card's own words.
+     * The whole of the question the live [screen] shows a part of, from the pane's log as the chat last read it
+     * (2.2.20). To read only. A null [screen] means the pane's latest one from [paneReader].
      */
-    internal fun wholeQuestionFor(serverId: String?, paneId: String, p: Prompt, screen: String?): com.billmongan.herdrdroid.herdr.LoggedQuestion? {
+    internal fun wholeQuestionFor(serverId: String?, paneId: String, screen: String?): com.billmongan.herdrdroid.herdr.LoggedQuestion? {
         val items = if (serverId == current?.id && transcriptPane == paneId) transcriptItems
             else transcriptCache["$serverId|$paneId"]?.items ?: return null
         val at = items.indexOfLast { it is com.billmongan.herdrdroid.transcript.ToolItem && com.billmongan.herdrdroid.herdr.loggedAskOf(it.input) != null }
@@ -7967,7 +7967,9 @@ class AppViewModel internal constructor(
         // Codex logs a result for its asking call before the answer; your next message ends it.
         val open = call.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING ||
             call.name.endsWith("_async") && items.drop(at + 1).none { it is com.billmongan.herdrdroid.transcript.UserItem }
-        return if (open) com.billmongan.herdrdroid.herdr.wholeQuestion(p, screen ?: p.question + p.shownParts().blocks.joinToString(" ") { it.text }, com.billmongan.herdrdroid.herdr.loggedAskOf(call.input) ?: return null) else null
+        val ask = com.billmongan.herdrdroid.herdr.loggedAskOf(call.input)?.takeIf { open } ?: return null
+        val shown = screen ?: cachedPaneRows(paneId)?.takeIf { serverId == current?.id } ?: return null
+        return com.billmongan.herdrdroid.herdr.wholeQuestion(shown, ask)
     }
 
     private fun pendingClaudeToolUse(serverId: String?, paneId: String): com.billmongan.herdrdroid.herdr.LoggedToolUse? {

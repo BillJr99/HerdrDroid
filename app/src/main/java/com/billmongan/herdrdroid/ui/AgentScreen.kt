@@ -685,8 +685,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 } else null
             // 2.2.0: a question pill moves Claude's dialog to that question (QuestionPills), never answers.
             PromptQuestion(p, agent = pane?.agentName ?: "The agent", screen = cardScreen, onStep = stepHandler)
-            val whole = remember(p, cardScreen, vm.transcriptItems) { cardScreen?.let { vm.wholeQuestionFor(vm.current?.id, paneId, p, it) } }
-            if (whole != null) WholeQuestion(whole)
             Spacer(Modifier.height(10.dp))
             val canRescan = pane != null && openingPreview == null
             // 2.2.15 (Bill: "No need to prompt me to see the entire question or to refresh a question just do it"):
@@ -762,6 +760,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText) { readScreen(paneId) }
         if (rawAnswerWanted && !fullTerminal)
             ChatRawAnswer(vm, paneId, prompt) { hermesLive = false; fullTerminal = true; termFollow = true }
+        // 2.2.20: below the card and the keys, so nothing to tap moves when it comes.
+        if (!fullTerminal && !live && vm.paneReadProblem == null) PaneWholeQuestion(vm, paneId, screenText)
         // 2.2.13: a harness's sign-in or connect flow (its own composable, so this function stays within the dex limit).
         PaneLoginCard(vm, paneId, pane?.agent, pane?.agentName ?: "the agent", liveScreenText, status)
         // 2.2.15: an approved agent update, followed to the end and the agent's restart on its session.

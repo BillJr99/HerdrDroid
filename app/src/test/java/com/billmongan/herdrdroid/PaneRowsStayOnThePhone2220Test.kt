@@ -33,6 +33,8 @@ class PaneRowsStayOnThePhone2220Test {
             // Drawn in the agent's own view.
             "ui/AgentScreen.kt: val heldRows = if (terminalFrame == null) vm.cachedPaneRows(paneId) else null",
             "ui/AgentScreen.kt: val seenAbove = if (fullTerminal) remember(paneId, readingText) { vm.rowsSeenAbove(paneId, readingText) } else emptyList()",
+            // Only compared with the logged question, which is then shown to read.
+            "AppViewModel.kt: val shown = screen ?: cachedPaneRows(paneId)?.takeIf { serverId == current?.id } ?: return null",
         )
         assertEquals(known, uses(Regex("""\b(paneReader|PaneReader|PaneScreens?|PaneNews|cachedPaneRows|rowsSeenAbove|rowsAbove|ensurePaneReader)\b""")))
     }
