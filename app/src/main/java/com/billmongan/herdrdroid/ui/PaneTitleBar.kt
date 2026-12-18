@@ -77,6 +77,7 @@ internal fun PaneTitleLines(
     statusLine: (@Composable () -> Unit)? = null,
     quota: com.billmongan.herdrdroid.herdr.PaneQuotaReading? = null,
     chipTexts: List<String> = emptyList(),
+    stale: Boolean = false,
     chips: (@Composable RowScope.(ChipFit) -> Unit)? = null,
 ) = BoxWithConstraints(modifier) {
     val measurer = rememberTextMeasurer()
@@ -90,6 +91,15 @@ internal fun PaneTitleLines(
     // A line's height grows with its own font size: Android makes small text grow more than large text.
     fun lineOf(font: TextUnit, line: Float) = with(density) { font.toDp() } * (line / font.value)
     val gap = with(density) { 8.dp.roundToPx() }
+    // By the longest status, so a change of status never changes a chip's width.
+    val fit = run {
+        val words = chipTexts.sumOf { width(it, TITLE_CHIP, chipDensity) + 2 * gap }
+        val longest = width(listOfNotNull(server, "Update waiting").joinToString(" · "), MaterialTheme.typography.bodySmall) + 3 * gap
+        val least = chipTexts.size * 34 * chipDensity.fontScale + 48
+        ChipFit(short = words + longest > room, tight = least > room / density.density)
+    }
+    // No room for the stale badge: the status dot turns orange and TalkBack says it, and nothing moves.
+    val staleHidden = stale && chips != null && fit.tight
     Column(if (chips == null) Modifier else Modifier.fillMaxWidth()) {
         // 20 sp: the arrow in "Hermes · this pane ▾" comes from a taller font than the name's 19 sp.
         Row(if (chips == null) Modifier else Modifier.height(lineOf(TITLE_NAME.fontSize, 20f)), verticalAlignment = Alignment.CenterVertically) {
@@ -100,7 +110,7 @@ internal fun PaneTitleLines(
                     modifier = Modifier.clickable(onClick = onName).semantics {
                         contentDescription = "Pane $name"
                         // The letter tile used to show the status; with the keyboard up nothing else says it.
-                        status?.let { stateDescription = it }
+                        listOfNotNull(status, "stale".takeIf { staleHidden }).joinToString(", ").ifEmpty { null }?.let { stateDescription = it }
                     },
                 )
                 nameAnchor()
@@ -115,7 +125,7 @@ internal fun PaneTitleLines(
                 // The link's state takes the model line's place and height.
                 ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = 14.sp)) { statusLine() }
             } else if (serverText.isNotEmpty()) {
-                ServerLine(serverText, statusInk, server?.trim()?.ifBlank { null }, status)
+                ServerLine(serverText, if (staleHidden) Palette.Orange else statusInk, server?.trim()?.ifBlank { null }, status)
             }
             if (statusLine == null && !model.isNullOrBlank()) {
                 Text(
@@ -132,17 +142,12 @@ internal fun PaneTitleLines(
             Modifier.height(maxOf(30.dp, lineOf(MaterialTheme.typography.bodySmall.fontSize, 15f) + lineOf(MaterialTheme.typography.labelSmall.fontSize, 14f))), verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) { lines() }
-            // By the longest status, so a change of status never changes a chip's width.
-            val words = chipTexts.sumOf { width(it, TITLE_CHIP, chipDensity) + 2 * gap }
-            val longest = width(listOfNotNull(server, "Update waiting").joinToString(" · "), MaterialTheme.typography.bodySmall) + 3 * gap
-            val least = with(chipDensity) { chipTexts.size * 34 * fontScale + 48 }
-            val fit = ChipFit(short = words + longest > room, tight = least > room / density.density)
             CompositionLocalProvider(LocalDensity provides chipDensity) { chips(fit) }
         }
     }
 }
 
-/** [short]: names and counts only. [tight]: hardly room even for those, so the stale badge is left to the list and the drawer. */
+/** [short]: names and counts only. [tight]: hardly room even for those, so the status dot shows stale instead of the badge. */
 internal data class ChipFit(val short: Boolean, val tight: Boolean)
 
 private val TITLE_NAME = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 19.sp, letterSpacing = 0.sp)

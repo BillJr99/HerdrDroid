@@ -1870,15 +1870,22 @@ class Herdr internal constructor(
 
     private val pollLock = kotlinx.coroutines.sync.Mutex()
 
+    /** Counts the background reads that got no answer (no connection, no free channel, out of time), as opposed to an answer without a figure. */
+    @Volatile internal var pollsWithoutAnswer = 0
+        private set
+
     /**
      * The same for a background read without stdin (context use, a CLI usage report). 2.2.20: on a channel of its own,
      * one at a time, so a slow report never holds up the chat, the pane list or another read.
      */
     private suspend fun pollExec(command: String, timeoutSeconds: Long): com.billmongan.herdrdroid.ssh.ExecResult = pollLock.withLock {
         val seam = commands
-        if (seam != null) return@withLock seam.immediate(command, timeoutSeconds, seam.connection)
-        val connection = ssh.connectionIdentity ?: return@withLock com.billmongan.herdrdroid.ssh.ExecResult(-1, "", "not connected")
-        ssh.execInputNow(command, ByteArray(0), timeoutSeconds, connection)
+        val connection = ssh.connectionIdentity
+        val r = if (seam != null) seam.immediate(command, timeoutSeconds, seam.connection)
+            else if (connection == null) com.billmongan.herdrdroid.ssh.ExecResult(-1, "", "not connected")
+            else ssh.execInputNow(command, null, timeoutSeconds, connection, optional = true)
+        if (r.exit < 0) pollsWithoutAnswer++
+        r
     }
 
     /**

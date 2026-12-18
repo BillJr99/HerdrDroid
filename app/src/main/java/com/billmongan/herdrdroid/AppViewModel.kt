@@ -855,7 +855,8 @@ class AppViewModel internal constructor(
     private val lastQuotaTry = mutableMapOf<String, Long>()
     /** When an agent's source last answered without a reading (no account, no report), by "server/agent". */
     private val lastQuotaEmpty = mutableMapOf<String, Long>()
-    private var quotaRunning = false
+    /** The connection whose usage round is running; a round left behind by a server switch holds up nothing. */
+    private var quotaRunning: Herdr? = null
     /** What the round that waits behind the running one is to ask for; never more than one. */
     private var quotaNext: QuotaAsk? = null
     private var quotaReturnJob: Job? = null
@@ -10262,14 +10263,19 @@ class AppViewModel internal constructor(
 
     /** Refresh due usage from CLI reports and visible footers, never from typed commands. */
     private suspend fun quotaRound(ask: QuotaAsk) {
-        if (quotaRunning) { quotaNext = quotaNext?.plus(ask) ?: ask; return }
-        quotaRunning = true
+        val client = herdr ?: return
+        if (quotaRunning === client) { quotaNext = quotaNext?.plus(ask) ?: ask; return }
+        quotaRunning = client
+        quotaNext = null
         try {
             var next: QuotaAsk? = ask
-            while (next != null) { runQuotaRound(next); next = quotaNext; quotaNext = null }
+            while (next != null && herdr === client) {
+                runQuotaRound(next)
+                if (quotaRunning !== client) return
+                next = quotaNext; quotaNext = null
+            }
         } finally {
-            quotaRunning = false
-            quotaNext = null
+            if (quotaRunning === client) { quotaRunning = null; quotaNext = null }
         }
     }
 
@@ -10317,11 +10323,12 @@ class AppViewModel internal constructor(
             jobs += viewModelScope.launch {
                 val profile = QuotaProfiles.forAgent(list.first().agent) ?: return@launch
                 if (!quotaDue(agentKey, list.first().agent, ask, now) || !canPoll || herdr !== client) return@launch
+                val unanswered = client.pollsWithoutAnswer
                 val reading = quietly { it.readQuota(list.map { pane -> pane.id }, profile) }
                 if (current?.id != serverId) return@launch
                 lastQuotaTry[agentKey] = now
                 if (reading != null) { lastQuotaEmpty.remove("$serverId/$agentKey"); takeQuotas(serverId, mapOf(agentKey to reading)) }
-                else lastQuotaEmpty["$serverId/$agentKey"] = now
+                else if (client.pollsWithoutAnswer == unanswered) lastQuotaEmpty["$serverId/$agentKey"] = now
             }
         }
         jobs.joinAll()

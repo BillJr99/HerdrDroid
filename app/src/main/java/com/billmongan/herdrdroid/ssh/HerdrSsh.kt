@@ -91,6 +91,12 @@ class CommandTimeout(seconds: Long) : Exception("$PREFIX $seconds s") {
 }
 /** A command that printed more than the app takes; its channel was closed (1.3.0). */
 class OutputTooLarge(max: Int) : Exception("the command printed more than ${max / (1024 * 1024)} MB")
+/** The computer refused one more channel on a working connection (sshd's MaxSessions): the command was never sent. */
+private class ChannelRefused : Exception("The computer has no free channel right now. Nothing was sent.")
+
+/** How long a command waits before it asks for a channel again, about four seconds in all. */
+private val CHANNEL_WAITS_MS = longArrayOf(150, 300, 600, 1_000, 2_000)
+
 /** A failure after the command reached the computer: reported, never retried. */
 private class AfterStart(cause: Exception) : Exception(cause.message, cause)
 
@@ -542,13 +548,14 @@ class HerdrSsh(
      * open) gets one fresh retry; one after it started is reported and never retried, so a message
      * or a key press is never sent twice.
      */
-    private fun runOn(c: SSHClient, command: String, input: ByteArray?, timeoutSeconds: Long, maxOut: Int, label: String? = null, trace: SendTrace? = null): Triple<Int, ByteArray, ByteArray> {
+    private fun runOn(c: SSHClient, command: String, input: ByteArray?, timeoutSeconds: Long, maxOut: Int, label: String? = null, trace: SendTrace? = null,
+                      permit: com.billmongan.herdrdroid.herdr.WritePermit? = null): Triple<Int, ByteArray, ByteArray> {
         // 2.2.6: bytes and timings of each read, logged for a labelled one (list-read, log-read, probe).
         val meter = com.billmongan.herdrdroid.diag.ReadMeter()
         var exit: Int? = null
         var timedOut = false
         try {
-            return runMetered(c, command, input, timeoutSeconds, maxOut, meter, trace, label).also { exit = it.first }
+            return runMetered(c, command, input, timeoutSeconds, maxOut, meter, trace, label, permit).also { exit = it.first }
         } catch (e: CommandTimeout) {
             timedOut = true
             stalls.incrementAndGet()
@@ -558,9 +565,13 @@ class HerdrSsh(
         }
     }
 
-    private fun runMetered(c: SSHClient, command: String, input: ByteArray?, timeoutSeconds: Long, maxOut: Int, meter: com.billmongan.herdrdroid.diag.ReadMeter, trace: SendTrace?, label: String? = null): Triple<Int, ByteArray, ByteArray> {
-        val session = c.startSession()
+    private fun runMetered(c: SSHClient, command: String, input: ByteArray?, timeoutSeconds: Long, maxOut: Int, meter: com.billmongan.herdrdroid.diag.ReadMeter, trace: SendTrace?, label: String? = null,
+                           permit: com.billmongan.herdrdroid.herdr.WritePermit? = null): Triple<Int, ByteArray, ByteArray> {
+        val session = try { c.startSession() } catch (_: net.schmizz.sshj.connection.channel.OpenFailException) { throw ChannelRefused() }
         meter.channelOpen()
+        // The last check before the command starts: a lock, the end of hands-free or a confirmed
+        // close revokes the permit while this send waited, for a channel too (2.0.1 finding 4).
+        try { permit.admit() } catch (e: com.billmongan.herdrdroid.herdr.WriteRevoked) { runCatching { session.close() }; throw e }
         // A failure from exec itself may come after the computer accepted the command (1.3.2,
         // from a code review), so it is reported, never retried; only a session that wouldn't
         // open is retried.
@@ -628,30 +639,27 @@ class HerdrSsh(
     private suspend fun runRetrying(
         command: String, input: ByteArray?, timeoutSeconds: Long, maxOut: Int, expectedConnection: Any? = null,
         permit: com.billmongan.herdrdroid.herdr.WritePermit? = null,
-        cancelInFlight: Boolean = false,
+        cancelInFlight: Boolean = false, optional: Boolean = false,
     ): Triple<Int, ByteArray, ByteArray> {
         val ctx = currentCoroutineContext()
         var attempt = 0
+        var refused = 0
         while (true) {
             var connection: SSHClient? = null
             try {
                 val opened = lock.withLock {
-                    val c = if (expectedConnection == null) open()
+                    if (expectedConnection == null) open()
                     else requireCurrentConnection(expectedConnection, client?.takeIf {
                         it.isConnected && it.isAuthenticated && bridge?.isOpen != false
                     })
-                    // The last check before the command starts: a lock, the end of hands-free or a
-                    // confirmed close revokes the permit while this send waited (2.0.1 finding 4).
-                    permit.admit()
-                    c
                 }
                 connection = opened
                 val label = ctx[com.billmongan.herdrdroid.diag.ReadLabel]?.label
                 val trace = if (ctx[WriteCommand] != null) ctx[SendTrace] else null
                 if (cancelInFlight) {
-                    return runInterruptible { runOn(opened, command, input, timeoutSeconds, maxOut, label, trace) }
+                    return runInterruptible { runOn(opened, command, input, timeoutSeconds, maxOut, label, trace, permit) }
                 }
-                return runOn(opened, command, input, timeoutSeconds, maxOut, label, trace)
+                return runOn(opened, command, input, timeoutSeconds, maxOut, label, trace, permit)
             } catch (e: UnconfirmedHostKey) {
                 throw e
             } catch (e: HostKeyChanged) {
@@ -668,6 +676,11 @@ class HerdrSsh(
                 throw e
             } catch (e: com.billmongan.herdrdroid.herdr.WriteRevoked) {
                 throw e
+            } catch (e: ChannelRefused) {
+                // One command that didn't run, not a lost link: the other channels go on. It never
+                // left the phone, so asking again can't send it twice.
+                if (optional || refused == CHANNEL_WAITS_MS.size) throw e
+                kotlinx.coroutines.delay(CHANNEL_WAITS_MS[refused++])
             } catch (e: AfterStart) {
                 if (cancelInFlight) ctx.ensureActive()
                 // It reached the computer: the connection is suspect, but the command is not sent again.
@@ -697,11 +710,13 @@ class HerdrSsh(
         }
     }
 
-    /** A command that ran out of time or printed too much: a failed command (exit -2), not a lost connection. */
+    /** A command that ran out of time or printed too much (exit -2), or that got no channel and never ran (-3): a failed command, not a lost connection. */
     private inline fun capped(block: () -> ExecResult): ExecResult = try { block() } catch (e: CommandTimeout) {
         ExecResult(-2, "", e.message.orEmpty())
     } catch (e: OutputTooLarge) {
         ExecResult(-2, "", e.message.orEmpty())
+    } catch (e: ChannelRefused) {
+        ExecResult(-3, "", e.message.orEmpty())
     }
 
     suspend fun exec(command: String, timeoutSeconds: Long = 30): ExecResult = withContext(Dispatchers.IO) {
@@ -768,6 +783,8 @@ class HerdrSsh(
             -2 to ByteArray(0)
         } catch (e: OutputTooLarge) {
             -2 to ByteArray(0)
+        } catch (e: ChannelRefused) {
+            -3 to ByteArray(0)
         }
     }
 
@@ -786,14 +803,15 @@ class HerdrSsh(
     }
 
     /** Sends stdin on an independent, already authenticated channel. A Board long poll must
-     * not block pane reads and transcript work queued on the bulk channel. */
+     * not block pane reads and transcript work queued on the bulk channel. [optional]: a read that can
+     * wait for its next turn, so it gives up at once when the computer has no free channel. */
     internal suspend fun execInputNow(
-        command: String, input: ByteArray, timeoutSeconds: Long, expectedConnection: Any,
-        permit: com.billmongan.herdrdroid.herdr.WritePermit? = null,
+        command: String, input: ByteArray?, timeoutSeconds: Long, expectedConnection: Any,
+        permit: com.billmongan.herdrdroid.herdr.WritePermit? = null, optional: Boolean = false,
     ): ExecResult = withContext(Dispatchers.IO) {
         capped {
             val (exit, out, err) = runRetrying(
-                command, input, timeoutSeconds, MAX_OUT, expectedConnection, permit, cancelInFlight = true,
+                command, input, timeoutSeconds, MAX_OUT, expectedConnection, permit, cancelInFlight = true, optional = optional,
             )
             ExecResult(exit, out.toString(Charsets.UTF_8), err.toString(Charsets.UTF_8))
         }

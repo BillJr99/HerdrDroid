@@ -922,6 +922,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 },
                 statusLine = if (vm.link == Link.CONNECTED) null else ({ LinkLabel(vm, "") }),
                 chipTexts = chips.texts,
+                stale = chips.stale,
                 chips = { fit -> PaneTitleChips(vm, paneId, pane, terminalFrame, chips, fit) },
             )
             // 2.2.7: the agent is still unknown after the wait: the terminal is the honest view.
