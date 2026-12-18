@@ -6,12 +6,14 @@ import android.app.NotificationManager
 import android.os.Looper
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.hermes.HermesNativePrompt
 import com.billmongan.herdrdroid.hermes.HermesNativePromptKind
 import com.billmongan.herdrdroid.hermes.HermesNativePromptTarget
@@ -264,12 +266,234 @@ class ShownPaneAlerts2220Test {
             vm.answeringCards = emptySet()
         }
         val reads = fake.reads().size
-        answerAndLeave(after = "● Done.\n\n❯ \n")
+        answerAndLeave(after = DONE)
         settle()
         assertFalse("answered", shows(here))
         answerAndLeave(after = question)
         waitFor { title(here)?.contains("needs you") == true }
         assertTrue(fake.reads().size > reads)
+    }
+
+    /** An answer that went in a moment ago: the agent gets time to redraw before its screen is read. */
+    @Test fun aQuestionJustAnsweredOnItsCardGetsTimeToClose() {
+        val fake = Fake(question)
+        vm.openPane(here.id)
+        asks(here)
+        vm.herdr = fake.client
+        answeredOnCard()
+        vm.screen = Screen.Tabs
+        idle()
+        Thread.sleep(50)
+        idle()
+        fake.screen = DONE
+        settle()
+        assertFalse("answered", shows(here))
+    }
+
+    /** Where the screen can't be read again, a question just answered brings a silent notice, not a second sound. */
+    @Test fun aQuestionJustAnsweredIsSilentWhereTheScreenCannotBeRead() {
+        vm.openPane(here.id)
+        asks(here)
+        answeredOnCard()
+        vm.onBackground()
+        settle()
+        assertTrue("never lost", shows(here))
+        assertTrue(silent(here))
+    }
+
+    private fun answeredOnCard() {
+        val card = checkNotNull(detectPrompt(question, blocked = true, agent = "claude"))
+        AppViewModel::class.java.getDeclaredMethod("rememberCardAnswer", String::class.java, String::class.java, card.javaClass)
+            .apply { isAccessible = true }.invoke(vm, server.id, here.id, card)
+    }
+
+    /**
+     * The view Bill named: a key answers the question in the terminal, and the app is left while the key is on its
+     * way. The dialog is still drawn then, and closes when the key is in.
+     */
+    @Test fun aQuestionAnsweredWithATerminalKeyIsNotAnnounced() = terminalKey("enter", after = DONE) { f ->
+        assertFalse("answered in the terminal", f.terminalAlertIsShowing())
+    }
+
+    /** The key left the question open (a refused number, say): it is announced after all. */
+    @Test fun aTerminalKeyThatDoesNotCloseTheQuestionDoesNotLoseIt() = terminalKey("enter", after = question) { f ->
+        assertTrue(f.terminalAlertIsShowing())
+    }
+
+    private fun terminalKey(key: String, after: String, check: (SuccessiveCardAnswerTest.Fixture) -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture("claude", question)
+        try {
+            state("servers", listOf(checkNotNull(f.vm.current)), f.vm)
+            f.vm.changeWatching(true)
+            f.pollTerminalPaneStatus()
+            idle()
+            val frame = f.readTerminal()
+            f.afterSend = after
+            f.delayKeysMs = 100
+            f.vm.sendTerminalKeys("p1", frame, key)
+            idle()
+            f.foreground(false) // Home at once
+            repeat(40) { step() }
+            assertEquals(listOf(key), f.sent)
+            check(f)
+        } finally {
+            f.clearTerminalAlert()
+            f.vm.clearForTest()
+            idle()
+        }
+    }
+
+    /** The same on a WebSocket server, which can't be read again: a silent notice. */
+    @Test fun aTerminalKeyOnAWebSocketServerMakesTheNoticeSilent() {
+        assertTrue(silentAfterKey("1"))
+    }
+
+    /** Moving the highlight answers nothing, so the notice sounds. */
+    @Test fun movingTheHighlightIsNotAnAnswer() {
+        assertFalse(silentAfterKey("down"))
+    }
+
+    private fun silentAfterKey(key: String): Boolean {
+        open(server.copy(wsUrl = "ws://127.0.0.1:1/"))
+        val fake = Fake(question)
+        vm.openPane(here.id)
+        asks(here)
+        vm.herdr = fake.client
+        vm.sendKeys(here.id, key)
+        waitFor { fake.sent("send-keys") }
+        repeat(3) { step() }
+        vm.onBackground()
+        settle()
+        assertTrue("never lost", shows(here))
+        return silent(here)
+    }
+
+    /** The look after leaving came between two questions: the next question is announced, and nothing loops. */
+    @Test fun aLookThatFindsNothingAskedDoesNotSpendTheNextQuestion() {
+        val fake = Fake(WORKING)
+        leaveWith(fake)
+        assertFalse(shows(here))
+        fake.screen = question
+        poll { fake.client }
+        waitFor { title(here)?.contains("needs you") == true }
+    }
+
+    @Test fun aStaleWaitIsLookedAtTwiceAndNoMore() {
+        val fake = Fake(WORKING)
+        leaveWith(fake)
+        val first = fake.reads().size
+        assertTrue(first > 0)
+        poll { fake.client }
+        settle()
+        val second = fake.reads().size
+        assertTrue("one more look", second > first)
+        repeat(3) { poll { fake.client }; settle() }
+        assertEquals("and no loop", second, fake.reads().size)
+        assertFalse(shows(here))
+    }
+
+    private fun leaveWith(fake: Fake) {
+        vm.openPane(here.id)
+        asks(here)
+        vm.herdr = fake.client
+        vm.screen = Screen.Tabs
+        waitFor { fake.reads().isNotEmpty() }
+        settle()
+    }
+
+    // ---- edges ------------------------------------------------------------------------------------
+
+    /** The question was on screen before the pane list said so, and a WebSocket server's list is not read again. */
+    @Test fun aQuestionOnlyTheScreenShowedIsAnnouncedOnAWebSocketServer() {
+        open(server.copy(wsUrl = "ws://127.0.0.1:1/"))
+        vm.openPane(here.id)
+        poll(here.copy(status = Status.WORKING))
+        vm.recordPaneRead(question, here.id)
+        vm.onBackground()
+        idle()
+        assertTrue(shows(here))
+        assertFalse(silent(here))
+    }
+
+    @Test fun aWorkingScreenIsNotAnnouncedOnAWebSocketServer() {
+        open(server.copy(wsUrl = "ws://127.0.0.1:1/"))
+        vm.openPane(here.id)
+        poll(here.copy(status = Status.WORKING))
+        vm.recordPaneRead(WORKING, here.id)
+        vm.onBackground()
+        idle()
+        assertFalse(shows(here))
+    }
+
+    /** herdr can keep a pane at "blocked" with nothing asked. The notice still comes, without a sound. */
+    @Test fun aStaleWaitIsSilentWhereTheScreenCannotBeReadAgain() {
+        open(server.copy(wsUrl = "ws://127.0.0.1:1/"))
+        vm.openPane(here.id)
+        asks(here)
+        vm.recordPaneRead(WORKING, here.id)
+        vm.onBackground()
+        idle()
+        assertTrue(shows(here))
+        assertTrue(silent(here))
+    }
+
+    /** Pane ids repeat across servers: through a switch, the new server's pane of that id was not opened by anyone. */
+    @Test fun theSamePaneIdOnTheNextServerIsNotOnScreen() {
+        val next = server.copy(id = "fixture-b", name = "FixtureB")
+        vm.openPane(here.id)
+        idle()
+        Notify.unread(app, next.id, next.label, here.id, here.agentName)
+        state("servers", listOf(server, next))
+        state("current", null)
+        idle()
+        state("current", next)
+        state("panes", listOf(here))
+        idle()
+        assertTrue(Notify.isShowing(app, next.id, here.id))
+        vm.openPane(here.id)
+        idle()
+        assertFalse("opened now", Notify.isShowing(app, next.id, here.id))
+    }
+
+    /** The Questions view shows the question, so the alert waits until that view is left too. */
+    @Test fun theQuestionsViewHoldsTheAlertUntilItIsLeft() {
+        vm.openPane(here.id)
+        asks(here)
+        vm.screen = Screen.Questions
+        idle()
+        assertFalse(shows(here))
+        vm.screen = Screen.Tabs
+        idle()
+        assertTrue(shows(here))
+        staysGoneOnceSwiped()
+    }
+
+    @Test fun aQuestionAnsweredInTheQuestionsViewIsNotAnnounced() {
+        vm.openPane(here.id)
+        asks(here)
+        vm.screen = Screen.Questions
+        idle()
+        poll(here.copy(status = Status.WORKING))
+        vm.onBackground()
+        idle()
+        assertFalse(shows(here))
+    }
+
+    /** A rotation stops and starts the activity in one step: no alert comes and goes. */
+    @Test fun aRotationSoundsNothing() {
+        val hermes = here.copy(agent = "hermes", status = Status.IDLE)
+        poll(hermes)
+        vm.openPane(hermes.id)
+        state("hermesPromptCards", listOf(hermesCard()))
+        idle()
+        vm.onBackground()
+        assertEquals("not posted on the way through", 0, hermesAlerts())
+        vm.onForeground()
+        idle()
+        assertEquals(0, hermesAlerts())
+        vm.onBackground()
+        idle()
+        assertEquals("really gone", 1, hermesAlerts())
     }
 
     // ---- Hermes -------------------------------------------------------------------------------------
@@ -343,6 +567,9 @@ class ShownPaneAlerts2220Test {
     private fun title(p: Pane): String? =
         if (!shows(p)) null else active().single { it.tag == null }.notification.extras.getCharSequence("android.title")?.toString()
 
+    private fun silent(p: Pane) =
+        active().single { it.tag == null && it.id == "${server.id}|${p.id}".hashCode() }.notification.group == NotificationCompat.GROUP_KEY_SILENT
+
     /** The user swipes the alert away (a tap removes it the same way): the app is not told. */
     private fun swipe() = app.getSystemService(NotificationManager::class.java).cancelAll()
 
@@ -380,17 +607,23 @@ class ShownPaneAlerts2220Test {
         private val commands = java.util.Collections.synchronizedList(mutableListOf<String>())
         val client = Herdr(HerdrSsh("127.0.0.1", 2, "fake", Credentials(null, null), null, { null }), "/fixture/herdr", Backend.TUI, null, this)
         override var connection: Any? = Any()
+        fun sent(verb: String) = synchronized(commands) { commands.any { "'$verb'" in it } }
         fun reads() = synchronized(commands) { commands.filter { "'--source'" in it } }
         override suspend fun bulk(command: String) = answer(command)
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = answer(command)
         private fun answer(command: String): ExecResult {
             commands += command
-            return if ("'--source'" in command) ExecResult(0, screen, "") else ExecResult(1, "", "not in the fake")
+            return if ("'--source'" in command) ExecResult(0, screen, "") else if ("'send-keys'" in command) ExecResult(0, "", "") else ExecResult(1, "", "not in the fake")
         }
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun state(name: String, value: Any?) {
+    private fun state(name: String, value: Any?, vm: AppViewModel = this.vm) {
         (AppViewModel::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Any?>).value = value
+    }
+
+    private companion object {
+        const val DONE = "● Done.\n\n❯ \n"
+        const val WORKING = "● Reading the fixture.\n\n✻ Working…\n"
     }
 }
