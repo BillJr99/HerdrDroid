@@ -1,12 +1,9 @@
 package com.billmongan.herdrdroid.herdr
 
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
 
 /** 2.2.20: the rows kept for every pane. */
-@RunWith(AndroidJUnit4::class)
 class PaneScreens2220Test {
     private val s = PaneScreens()
     private fun whole(rows: List<String>, d: String = "d1", session: String = "a") =
