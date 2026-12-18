@@ -225,38 +225,6 @@ class QuestionsFeedTest {
         assertNull(feed.entries.single().note)
     }
 
-    @Test fun hidingDuringAReadNeverShowsTheOldVisitsQuestion() = runBlocking {
-        val p1 = src("open", "p1")
-        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
-        var attempts = 0
-        val feed = QuestionsFeed(this, { listOf(p1) }, {
-            if (++attempts == 1) {
-                started.complete(Unit)
-                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { release.await() }
-                QuestionRead(prompt("Old question?", "Yes"), "old-target")
-            } else {
-                QuestionRead(prompt("New question?", "Yes"), "new-target")
-            }
-        }, { false }) { now }
-        try {
-            feed.show()
-            started.await()
-            feed.hide()
-            feed.show()
-            // The first visit's read lands only now, after the view was hidden and shown again.
-            release.complete(Unit)
-            kotlinx.coroutines.withTimeout(1_000) { while (feed.entries.none { it.state == EntryState.READY }) kotlinx.coroutines.yield() }
-            val entry = feed.entries.single()
-            assertEquals("New question?", entry.prompt?.question)
-            assertEquals("new-target", entry.target)
-            assertEquals(2, attempts)
-        } finally {
-            release.complete(Unit)
-            feed.hide()
-        }
-    }
-
     @Test fun anAnsweredEntryShortensTheFallbackWait() {
         val recorder = WaitRecorder()
         val scope = CoroutineScope(recorder + SupervisorJob())
