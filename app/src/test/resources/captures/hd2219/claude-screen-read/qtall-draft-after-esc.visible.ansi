@@ -1,0 +1,28 @@
+     [0m[38;2;168;168;168mdisk on the build host is at seventy percent. Which way should lane 2 go next? (Choice [0m
+     [0m[38;2;168;168;168m2.1: a fairly long option label for lane 2 / Choice 2.2: a fairly long option label for [0m
+     [0m[38;2;168;168;168mlane 2 / Choice 2.3: a fairly long option label for lane 2 / Choice 2.4: a fairly long [0m
+     [0m[38;2;168;168;168moption label for lane 2)[0m
+     
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50mRun the shell command sleep 30 first. Then read qtall.json and call AskUserQuestion exactly[0m[48;2;50;50;50m [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50monce with its contents verbatim. Do nothing else.[0m[48;2;50;50;50m                                           [0m
+  
+  [0m[38;2;168;168;168mRead [0m[1m[38;2;168;168;168m1[0m[38;2;168;168;168m file, ran [0m[1m[38;2;168;168;168m1[0m[38;2;168;168;168m shell command [0m
+       
+[0m[38;2;168;168;168m●[0m Declined to answer Claude's questions:
+[0m[38;2;168;168;168m  ⎿  · Lane 1: before the batch runs tonight, the coordinator needs one decision about this [0m
+     [0m[38;2;168;168;168mrelease lane. The gate queue has three lanes waiting, two reviews are pending, and the [0m
+     [0m[38;2;168;168;168mdisk on the build host is at seventy percent. Which way should lane 1 go next? (Choice [0m
+     [0m[38;2;168;168;168m1.1: a fairly long option label for lane 1 / Choice 1.2: a fairly long option label for [0m
+     [0m[38;2;168;168;168mlane 1 / Choice 1.3: a fairly long option label for lane 1 / Choice 1.4: a fairly long [0m
+     [0m[38;2;168;168;168moption label for lane 1)[0m
+     [0m[38;2;168;168;168m· Lane 2: before the batch runs tonight, the coordinator needs one decision about this [0m
+     [0m[38;2;168;168;168mrelease lane. The gate queue has three lanes waiting, two reviews are pending, and the [0m
+     [0m[38;2;168;168;168mdisk on the build host is at seventy percent. Which way should lane 2 go next? (Choice [0m
+     [0m[38;2;168;168;168m2.1: a fairly long option label for lane 2 / Choice 2.2: a fairly long option label for [0m
+     [0m[38;2;168;168;168mlane 2 / Choice 2.3: a fairly long option label for lane 2 / Choice 2.4: a fairly long [0m
+     [0m[38;2;168;168;168moption label for lane 2)[0m
+
+[0m[38;2;136;136;136m──────────────────────────────────────────────────────────────────────────────────────────────[0m
+❯ [Pasted text #2]
+[0m[38;2;136;136;136m──────────────────────────────────────────────────────────────────────────────────────────────[0m
+  [0m[38;2;255;193;7m⏵⏵ auto mode on[0m[38;2;168;168;168m (shift+tab to cycle)[0m

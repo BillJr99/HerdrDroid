@@ -1,0 +1,28 @@
+
+
+  [0m[38;2;168;168;168mRead [0m[1m[38;2;168;168;168m1[0m[38;2;168;168;168m file [0m
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+  [0m[1mAsk [0m[1m[7m Q1   [0mQ2   Q3   Q4   Submit
+
+  [0m[2m│ [0mQuestion 1: which of these long options should the release lane take next, given
+  [0m[2m│ [0meverything we know about the batch, the gate queue and the review backlog right now?
+  [0m[38;2;177;185;249m❯ [0m[38;2;168;168;168m1. [0m[38;2;177;185;249mOption 1.1 with a fairly long label to wrap[0m
+       [0m[38;2;168;168;168mThis option has a deliberately long description so that it wraps over several rows in[0m
+       [0m[38;2;168;168;168mthe terminal, the way User's real menus do when an agent explains each choice in [0m
+       [0m[38;2;168;168;168mfull detail before asking.[0m
+    [0m[38;2;168;168;168m2. [0mOption 1.2 with a fairly long label to wrap
+       [0m[38;2;168;168;168mThis option has a deliberately long description so that it wraps over several rows in[0m
+       [0m[38;2;168;168;168mthe terminal, the way User's real menus do when an agent explains each choice in [0m
+       [0m[38;2;168;168;168mfull detail before asking.[0m
+    [0m[38;2;168;168;168m3. [0mOption 1.3 with a fairly long label to wrap
+       [0m[38;2;168;168;168mThis option has a deliberately long description so that it wraps over several rows in[0m
+       [0m[38;2;168;168;168mthe terminal, the way User's real menus do when an agent explains each choice in [0m
+       [0m[38;2;168;168;168mfull detail before asking.[0m
+    [0m[38;2;168;168;168m4. [0mOption 1.4 with a fairly long label to wrap
+       [0m[38;2;168;168;168mThis option has a deliberately long description so that it wraps over several rows in[0m
+       [0m[38;2;168;168;168mthe terminal, the way User's real menus do when an agent explains each choice in [0m
+       [0m[38;2;168;168;168mfull detail before asking.[0m
+    [0m[38;2;168;168;168m5. Type something else[0m
+
+  [0m[38;2;168;168;168m↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel[0m
