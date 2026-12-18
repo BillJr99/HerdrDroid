@@ -84,6 +84,17 @@ class PromptRelayTest {
         assertTrue(remote.writes.isEmpty())
     }
 
+    @Test fun `a Claude that only waits for its background agents takes a message`() = runBlocking {
+        val claude = pane.copy(agent = "claude", status = Status.WORKING, backgroundBusy = true)
+        remote.pane = claude
+        val target = checkNotNull(relay.bind("remote", claude))
+        assertEquals(RelayResult.SENT, relay.send(target, "go on") { true })
+        val rule = "─".repeat(60)
+        remote.viewport = "● Working on it.\n\n✶ Crafting… (11s · ↓ 166 tokens)\n\n$rule\n❯ \n$rule\n  ? for shortcuts"
+        assertEquals("a turn", RelayResult.REFUSED, relay.send(target, "not now") { true })
+        assertEquals(listOf(pane.id to "go on"), remote.writes)
+    }
+
     @Test fun `unclear input busy status background work queued input and expiry refuse`() = runBlocking {
         val target = checkNotNull(relay.bind("remote", pane))
         for (status in listOf(Status.NEEDS_YOU, Status.WORKING, Status.UNKNOWN)) {

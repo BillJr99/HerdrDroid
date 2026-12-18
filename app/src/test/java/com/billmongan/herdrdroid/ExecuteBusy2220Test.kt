@@ -197,6 +197,67 @@ class ExecuteBusy2220Test {
         assertTrue(vm.queued.isEmpty())
     }
 
+    /** A menu action too: by the title's idle mark, and without one by the screen. */
+    @Test fun aMenuActionGoesWhileOnlyBackgroundAgentsRun() {
+        state("panes", listOf(pane.copy(backgroundBusy = true)))
+        vm.runCommand("p1", "/model sonnet")
+        settle(1_500)
+        assertEquals("waits=${vm.menuWaitWhy("p1")}", listOf("prompt|/model sonnet"), prompts())
+        file("title").writeText("Fixture")
+        state("panes", listOf(pane)); state("paneTextPane", "p1"); state("paneText", res("idle").replace("@@", "11"))
+        vm.runCommand("p1", "/model opus")
+        settle(1_500)
+        assertEquals("waits=${vm.menuWaitWhy("p1")}", listOf("prompt|/model sonnet", "prompt|/model opus"), prompts())
+    }
+
+    /** The title can be late: a turn on the fresh screen holds the menu action. */
+    @Test fun aMenuActionWaitsForARunningTurn() {
+        phase("idle", res("idle").midTurn())
+        state("panes", listOf(pane.copy(backgroundBusy = true)))
+        vm.runCommand("p1", "/model sonnet")
+        settle(1_500)
+        assertEquals(0, writes().size)
+        assertTrue(vm.menuActionWaiting("p1"))
+    }
+
+    /** With its chat closed, a waiting command still goes, and so does the message behind it. */
+    @Test fun aQueuedCommandGoesWithoutItsChatOpen() {
+        phase("idle", res("idle").midTurn())
+        file("title").writeText("◑ Fixture")
+        execute("! echo bg-bang; date +%T")
+        assertTrue(vm.enqueue("p1", "last"))
+        vm.screen = Screen.Home
+        queuePass(1)
+        assertEquals(0, writes().size)
+        phase("idle", res("idle"))
+        file("title").writeText("✳ Fixture")
+        queuePass(10)
+        assertEquals(listOf("send-text|!", "run|echo bg-bang; date +%T", "prompt|last"), writes())
+    }
+
+    /** A message from another chat or server goes to it as well, and not into a running turn. */
+    @Test fun aRelayedMessageGoesWhileOnlyBackgroundAgentsRun() = kotlinx.coroutines.runBlocking {
+        val h = field("herdr").get(vm) as Herdr
+        val target = com.billmongan.herdrdroid.herdr.Occupant.of(pane)
+        var screen = res("idle")
+        val sent = mutableListOf<String>()
+        val port = object : com.billmongan.herdrdroid.herdr.LocalPromptSend.Port {
+            override suspend fun pane(id: String) = h.panes().single { it.id == id }
+            override suspend fun viewport(id: String) = screen
+            override fun blocked(fresh: Pane, viewport: String) = false
+            override suspend fun send(fresh: Pane, text: String, permit: com.billmongan.herdrdroid.herdr.WritePermit) {
+                h.sendPermitted(fresh, text, checkNotNull(h.connectionIdentity), permit); sent += text
+            }
+        }
+        for (title in listOf("✳ Fixture", "Fixture")) {
+            file("title").writeText(title)
+            assertEquals(title, com.billmongan.herdrdroid.herdr.LocalPromptSend.Outcome.SENT, vm.localPromptSend.send("busy", target, "note $title", { true }, port).outcome)
+        }
+        assertEquals(listOf("note ✳ Fixture", "note Fixture"), sent)
+        screen = res("idle").midTurn()
+        assertEquals(com.billmongan.herdrdroid.herdr.LocalPromptSend.Outcome.REFUSED, vm.localPromptSend.send("busy", target, "no", { true }, port).outcome)
+    }
+
     /** No idle mark in the title: the screen on the phone shows the free box, for a message and a command alike. */
     @Test fun theScreenDecidesForMessagesAndCommandsAlike() {
         file("title").writeText("Fixture")
