@@ -35,6 +35,7 @@ of the report). Exit 0 clean, 1 findings, 2 usage or config error.
 | `readme-path` | Relative links and backticked paths in `README*.md` and `docs/*.md` that are not in the tree (fenced code is skipped). |
 | `size-budget` | Files over their budget: `size_budget_kb` (default 500), or the first matching `size_budgets` entry (0 means no budget). |
 | `test-idle-rule` | Like `ComposeRuleGuardTest`, this check scans Kotlin files under `app/src/test/java` and `app/src/sharedTest/java`. Robolectric tests need `IdleMainLooperRule()` or `idleMainLooperRule()` with no arguments. Compose tests must put `@get:Rule(order = OUTERMOST_RULE)` on the idle rule. Full scans require at least 40 Robolectric and 15 Compose test classes. Staged and range scans check individual files only. |
+| `loop-key` | Compose loops under `app/src/main/java` (`forEach`, `for`, `items`) whose body can be tapped (a click modifier or an `on...` callback) and that give their rows no `key`. Without one, a press held while a row goes acts on the row that takes its place. A loop that cannot change while it is shown goes under `loop_key_exceptions`, by name and with its reason. Full scans also report an exception that matches no loop any more. |
 
 Matched values print masked (two characters, stars, length). Env-style files (a dot, then `env`, except
 the `.example` one) are never read. Binary files and files over 2 MB are not text-scanned; the size budget
@@ -57,6 +58,7 @@ Never commit it. Without one, only the generic rules run and a note goes to stde
       "exempt_spans": [{"regex": "com[./][a-z]+[./]app\\b", "reason": "..."}],
       "size_budget_kb": 500,
       "size_budgets": [{"paths": ["release/*.apk"], "kb": 65536, "reason": "..."}],
+      "loop_key_exceptions": [{"file": "Keys.kt", "loop": "arrows.forEach", "reason": "a fixed list"}],
       "allowlist": [
         {"paths": ["app/src/test/resources/screens/"], "rules": ["em-dash"], "reason": "..."},
         {"paths": ["app/src/test/X.kt"], "rules": ["token"], "lines": ["0123456789abcdef"], "reason": "..."}
@@ -70,6 +72,7 @@ Never commit it. Without one, only the generic rules run and a note goes to stde
   private pattern's NAME; `*` is refused) and a `reason`. With `lines`, it covers only the occurrences
   with those fingerprints (16 hex characters of a SHA-256 of the file path, rule and trimmed line text),
   so a line can move but a new one is still caught. `token` and `private-key` need `lines`.
+- A `loop_key_exceptions` entry needs the `file` name, a piece of the `loop`'s own line and a `reason`.
 - `--suggest` prints entries with fingerprints for the current findings; fill in each `reason`.
   `--all` with the private patterns notes fingerprints that matched nothing (stale entries to remove).
 
