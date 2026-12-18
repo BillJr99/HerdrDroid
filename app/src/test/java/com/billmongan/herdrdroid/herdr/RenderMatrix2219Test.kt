@@ -40,6 +40,9 @@ class RenderMatrix2219Test {
         "  ↓ 13 more",
     )
 
+    private val noticeVariants = setOf("update-installed-above", "update-failed-above", "context-low-above", "mcp-status-above",
+        "ide-above", "waiting-agents-above", "waiting+update-above", "agent-list-under", "update-under", "update-over-footer")
+
     private val footerHint = Regex("""esc to cancel|enter to select|enter to confirm|space to toggle|to navigate""", RegexOption.IGNORE_CASE)
     private val optionRow = Regex("""^\s*[❯›>]?\s*1[.)]\s""")
     private val ruleRow = Regex("""^\s*─{20,}\s*$""")
@@ -101,6 +104,7 @@ class RenderMatrix2219Test {
         var cards = 0
         var panels = 0
         var quiet = 0
+        val cardAsCaptured = mutableSetOf<Cell>()
         val failures = mutableListOf<String>()
         val degraded = mutableListOf<String>()
         for (c in QuestionCaptures.all() + extra) {
@@ -125,7 +129,12 @@ class RenderMatrix2219Test {
                 val accurate = ChatFallback.confident(card) && labels(card) == labels(base) && ms != null && ms <= 1_000L
                 val promptLike = ChatFallback.promptLike(screen, c.agent)
                 val panel = !accurate && ChatFallback.shows(blocked, card?.takeIf { ms != null && ms <= 1_000L }, promptLike, armed = false)
+                if (name == "as-captured" && accurate) cardAsCaptured += cell.copy(variant = "")
                 when {
+                    // Claude's own status rows (the update notice Bill saw, the agent list...) never cost a card the
+                    // screen without them gives.
+                    !accurate && name in noticeVariants && cell.copy(variant = "") in cardAsCaptured ->
+                        failures += "$cell: lost the card under a status row: card=${labels(card)} ms=$ms"
                     accurate -> cards++
                     panel -> { panels++; degraded += "$cell: card=${labels(card)} ms=$ms" }
                     !blocked && statusOnly && card == null -> quiet++
