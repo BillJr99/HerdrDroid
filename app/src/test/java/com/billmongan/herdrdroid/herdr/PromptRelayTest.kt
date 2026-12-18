@@ -92,6 +92,9 @@ class PromptRelayTest {
         val rule = "─".repeat(60)
         remote.viewport = "● Working on it.\n\n✶ Crafting… (11s · ↓ 166 tokens)\n\n$rule\n❯ \n$rule\n  ? for shortcuts"
         assertEquals("a turn", RelayResult.REFUSED, relay.send(target, "not now") { true })
+        // Behind an empty "!" the shell would run it.
+        remote.viewport = "● Done.\n\n$rule\n! \n$rule\n  ! for shell mode"
+        assertEquals("shell mode", RelayResult.DRAFT, relay.send(target, "nor now") { true })
         assertEquals(listOf(pane.id to "go on"), remote.writes)
     }
 

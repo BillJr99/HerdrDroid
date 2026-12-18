@@ -258,6 +258,18 @@ class ExecuteBusy2220Test {
         assertEquals(com.billmongan.herdrdroid.herdr.LocalPromptSend.Outcome.REFUSED, vm.localPromptSend.send("busy", target, "no", { true }, port).outcome)
     }
 
+    /** Behind an empty "!" the shell would run it. */
+    @Test fun aMenuActionIsNeverTypedIntoTheShellMode() {
+        phase("idle", res("bang"))
+        for (status in listOf("idle", "working")) {
+            file("status").writeText(status)
+            state("panes", listOf(pane.copy(status = if (status == "idle") Status.IDLE else Status.WORKING, backgroundBusy = status == "working")))
+            vm.runCommand("p1", "/model sonnet")
+            settle(1_500)
+            assertEquals(status, emptyList<String>(), writes())
+        }
+    }
+
     /** No idle mark in the title: the screen on the phone shows the free box, for a message and a command alike. */
     @Test fun theScreenDecidesForMessagesAndCommandsAlike() {
         file("title").writeText("Fixture")
