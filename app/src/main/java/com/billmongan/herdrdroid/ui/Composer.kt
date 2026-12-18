@@ -166,7 +166,8 @@ fun ChatComposer(
     working: Boolean = false,
     onStop: (() -> Unit)? = null,
     steerLabel: String? = null,
-    onQueueWhenIdle: (() -> Unit)? = null,
+    /** 2.2.20: Send waits here until a working agent is ready; this menu item sends to it now. */
+    onSteer: (() -> Unit)? = null,
     onAttach: ((Uri) -> Unit)? = null,
     attachBusy: Boolean = false,
     commands: List<SlashCommand> = emptyList(),
@@ -217,12 +218,11 @@ fun ChatComposer(
     val sendButton: @Composable () -> Unit = {
         val stopMode = working && onStop != null && value.isBlank()
         val label = sendLabel ?: if (working && steerLabel != null && value.isNotBlank()) steerLabel else null
-        // The split surface shows for every working draft that carries Stop or a steer+queue
-        // pair. Without it a working draft in Hermes, full Terminal, or an answering chat (where
-        // steerLabel is null) would have no Stop at all; with it, Stop is always exactly one
+        // The split surface shows for every working draft that carries Stop or Steer. Without
+        // it a working draft in Hermes, full Terminal, or an answering chat (no Steer) would have no Stop at all; with it, Stop is always exactly one
         // accessible control: the square when blank, this menu when a draft is present.
         val showSplit = working && value.isNotBlank() &&
-            (onStop != null || (label != null && onQueueWhenIdle != null))
+            (onStop != null || onSteer != null)
         Spacer(Modifier.width(if (compact) 4.dp else 8.dp))
         // While the agent works, a message steers it: the send button says so itself.
         if (showSplit) {
@@ -235,7 +235,7 @@ fun ChatComposer(
                     Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             Modifier.fillMaxHeight().clickable(enabled = canSend, role = androidx.compose.ui.semantics.Role.Button,
-                                onClickLabel = "Send immediately", onClick = onSend).padding(horizontal = 14.dp),
+                                onClickLabel = if (onSteer != null) "Send when ready" else "Send immediately", onClick = onSend).padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(label ?: "Send", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
@@ -257,9 +257,9 @@ fun ChatComposer(
                     onDismissRequest = { sendOptions = false },
                     properties = androidx.compose.ui.window.PopupProperties(focusable = false),
                 ) {
-                    if (onQueueWhenIdle != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Send when idle") },
+                    if (onSteer != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Steer (send immediately)") },
                         enabled = canSend,
-                        onClick = { sendOptions = false; onQueueWhenIdle() })
+                        onClick = { sendOptions = false; onSteer() })
                     // The split surface is only here while the draft is non-blank, so the square
                     // Stop (blank draft) is hidden: offer the same guarded Stop here, never both.
                     // It stays enabled even when Send cannot go right now: stopping is always allowed.
@@ -377,7 +377,7 @@ fun ChatComposer(
                 }
             }
         }
-        // The chips (Keys, Snippets, When idle…) get their own row above the box, so the bottom row
+        // The chips (Keys, Snippets…) get their own row above the box, so the bottom row
         // holds only the round tools and the send button and nothing can overlap.
         if (compact) {
             Surface(

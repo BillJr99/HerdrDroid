@@ -60,8 +60,7 @@ class ChatComposerEnterNewline2218UiTest {
                     canSend = draft.isNotBlank(),
                     onSend = { sent += draft },
                     working = layout.working,
-                    steerLabel = if (layout.working) "Steer" else null,
-                    onQueueWhenIdle = if (layout.working) ({ }) else null,
+                    onSteer = if (layout.working) ({ }) else null,
                     compact = layout.compact,
                 )
             }
