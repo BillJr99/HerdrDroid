@@ -1,6 +1,8 @@
 package com.billmongan.herdrdroid.acceptance
 
 import android.content.Context
+import android.os.Looper
+import android.util.Log
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -35,6 +37,7 @@ import com.billmongan.herdrdroid.holdReconnectForTest
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
+import kotlin.concurrent.thread
 
 internal fun asset(name: String): String =
     InstrumentationRegistry.getInstrumentation().context.assets.open(name).bufferedReader().use { it.readText() }
@@ -46,6 +49,20 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         private set
     private val server = Server(id = "acceptance-${System.nanoTime()}", name = "Fixture", host = "127.0.0.1", port = 1,
         user = "fixture", herdrPath = "/fixture/herdr")
+
+    /** A screen that never goes idle would stop the whole run: after two minutes, log what the app is doing and fail this test. */
+    private val watchdog = Thread.currentThread().let { test ->
+        thread(isDaemon = true, name = "acceptance watchdog") {
+            runCatching {
+                Thread.sleep(120_000)
+                repeat(5) {
+                    Log.e("Acceptance", "stuck; main thread:\n" + Looper.getMainLooper().thread.stackTrace.take(60).joinToString("\n") { "  at $it" })
+                    Thread.sleep(50)
+                }
+                test.interrupt()
+            }
+        }
+    }
 
     init {
         // The app reads its pane for as long as it is open. With the test clock left to run by itself, waiting for an
@@ -178,6 +195,7 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         untilShown("the message box") { messageBox().assertExists() }
         messageBox().performTextInput(text)
         untilShown("the Send button") { rule.onNode(SEND).assertIsEnabled() }
+        settle(500) // the keyboard moves the button
         rule.onNode(SEND).performClick()
     }
 
@@ -187,7 +205,7 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         rule.onNodeWithText("Terminal view").performClick()
     }
 
-    override fun close() { scenario.close() }
+    override fun close() { watchdog.interrupt(); scenario.close() }
 }
 
 /** The round Send button, or the Send half of the split button a working agent's pane shows. */
