@@ -93,6 +93,8 @@ class BackgroundVm228Test {
         val prompts = mutableListOf<String>()
         /** The computer refuses the message write (nothing is typed). */
         var promptFails = false
+        /** The computer has the message write, but its answer waits for this. */
+        var writeReply: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         var afterRead: (() -> Unit)? = null
         var afterKey: (() -> Unit)? = null
         var beforeNthRead: ((Int) -> Unit)? = null
@@ -227,7 +229,7 @@ class BackgroundVm228Test {
                     beforeNthRead?.invoke(reads)
                     ok(frame).also { afterRead?.also { afterRead = null }?.invoke() }
                 }
-                command.contains("'agent' 'prompt' 'p1' ") -> { prompts += command; if (promptFails) ExecResult(1, "", "refused") else ok("") }
+                command.contains("'agent' 'prompt' 'p1' ") -> { prompts += command; writeReply?.await(); if (promptFails) ExecResult(1, "", "refused") else ok("") }
                 // Refused on the second route too (typed with `pane run`), before anything is typed.
                 promptFails && command.contains("'pane' 'run' 'p1' ") ->
                     ExecResult(1, "", """{"error":{"code":"pane_not_found","message":"pane p1 not found"}}""")
@@ -1826,4 +1828,111 @@ class BackgroundVm228Test {
         drain()
         assertEquals(vm.notice.orEmpty(), 1, copies("pick this up"))
     }
+
+    // A write that starts later (a held message's retry, a replay after a reconnect) counts from its start.
+
+    /** A message held by an open question, whose retry is now writing it: the computer has it, the answer is still out. */
+    private fun Fixture.heldWriteOut(text: String): AppViewModel.PendingSend {
+        status(Status.IDLE)
+        frame = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/question.txt")).readText().trimEnd()
+        vm.sendMessage(vm.panes.single(), text)
+        drain(rounds = 20)
+        val row = rows(text).single()
+        assertTrue("held: $row", row.waiting)
+        writeReply = kotlinx.coroutines.CompletableDeferred()
+        frame = idleClaude
+        drain(ms = 100)
+        assertEquals("the held copy is being written", 1, copies(text))
+        return row
+    }
+
+    /** A message sent offline, whose replay after the reconnect is now being written. */
+    private fun Fixture.replayOut(text: String): AppViewModel.PendingSend {
+        status(Status.IDLE)
+        state("link", Link.OFFLINE)
+        vm.sendMessage(vm.panes.single(), text)
+        drain()
+        assertEquals(0, copies(text))
+        assertTrue(rows(text).single().awaitingLink)
+        writeReply = kotlinx.coroutines.CompletableDeferred()
+        state("link", Link.CONNECTED)
+        vm.viewModelScope.launch { vm.flushQueue() }
+        drain()
+        assertEquals("the replay is being written", 1, copies(text))
+        return rows(text).single()
+    }
+
+    /** The computer answers the write; whatever a tap put behind it in the pane's queue goes too. */
+    private fun Fixture.answerTheWrite() {
+        checkNotNull(writeReply).complete(Unit)
+        drain(ms = 100)
+    }
+
+    @Test fun aForceSendWhileTheHeldMessageIsBeingWrittenSendsNoSecondCopy() = fixture("claude", idleClaude) {
+        val row = heldWriteOut("pick this up")
+        vm.forceSendPending(row.id)
+        drain(rounds = 20)
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was just sent"))
+        answerTheWrite()
+        assertEquals(1, copies("pick this up"))
+        assertEquals(listOf(row.id), rows("pick this up").map { it.id })
+    }
+
+    /** With a draft set aside, the row stays held after the write until the draft is back. */
+    @Test fun aForceSendBeforeAHeldMessageIsMarkedSentSendsNoSecondCopy() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        val row = heldRow("pick this up")
+        val write = vm.viewModelScope.launch { vm.deliverHeld(row) }
+        drain()
+        assertTrue(write.isCompleted)
+        assertEquals(1, copies("pick this up"))
+        assertTrue(rows("pick this up").single().waiting)
+        vm.forceSendPending(row.id)
+        drain()
+        assertEquals(1, copies("pick this up"))
+    }
+
+    @Test fun aTapWhileTheReplayIsBeingWrittenSendsNoSecondCopy() = fixture("claude", idleClaude) {
+        val row = replayOut("pick this up")
+        assertFalse("greyed: $row", row.removable)
+        vm.sendPendingImmediately(row.text, row.at)
+        drain(rounds = 20)
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was just sent"))
+        answerTheWrite()
+        assertEquals(1, copies("pick this up"))
+        assertEquals(listOf(row.id), rows("pick this up").map { it.id })
+    }
+
+    private fun replayMarkedUndelivered(tap: Fixture.(Long) -> Unit) = fixture("claude", idleClaude) {
+        val row = replayOut("pick this up")
+        state("pendingSends", vm.pendingSends.map { it.copy(undelivered = true) })
+        tap(row.id)
+        drain(rounds = 20)
+        answerTheWrite()
+        assertEquals(1, copies("pick this up"))
+        assertEquals(listOf(row.id), rows("pick this up").map { it.id })
+    }
+
+    @Test fun aResendWhileTheReplayIsBeingWrittenSendsNoSecondCopy() =
+        replayMarkedUndelivered { vm.askPendingResend(it); vm.confirmResend() }
+
+    @Test fun aForceSendWhileTheReplayIsBeingWrittenSendsNoSecondCopy() =
+        replayMarkedUndelivered { vm.forceSendPending(it) }
+
+    /** A refused write is no copy: the next tap sends at once. */
+    private fun Fixture.refusedThenTapped(row: AppViewModel.PendingSend) {
+        promptFails = true
+        answerTheWrite()
+        promptFails = false
+        prompts.clear()
+        val now = rows("pick this up").single()
+        assertEquals(row.id, now.id)
+        if (now.canResend) vm.forceSendPending(now.id) else vm.sendPendingImmediately(now.text, now.at)
+        drain()
+        assertEquals(vm.notice.orEmpty(), 1, copies("pick this up"))
+    }
+
+    @Test fun aHeldWriteThatFailedCanBeTappedAtOnce() = fixture("claude", idleClaude) { refusedThenTapped(heldWriteOut("pick this up")) }
+
+    @Test fun aReplayThatFailedCanBeTappedAtOnce() = fixture("claude", idleClaude) { refusedThenTapped(replayOut("pick this up")) }
 }

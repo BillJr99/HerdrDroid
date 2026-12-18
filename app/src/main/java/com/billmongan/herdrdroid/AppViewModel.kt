@@ -2178,7 +2178,7 @@ class AppViewModel internal constructor(
         if (herdr != null && link == Link.CONNECTED) linkLost(null, "queued-send")
     }
 
-    private suspend fun flushQueue() {
+    internal suspend fun flushQueue() {
         while (queue.isNotEmpty() && link == Link.CONNECTED) {
             val q = queue.removeFirst()
             queuedCount = queue.size
@@ -5927,7 +5927,7 @@ class AppViewModel internal constructor(
         }
     }
 
-    private suspend fun deliverHeld(p: PendingSend) {
+    internal suspend fun deliverHeld(p: PendingSend) {
         if (hermesUnconfirmed(p.paneId)) throw HermesSessionUnconfirmed()
         val h = herdr ?: throw IllegalStateException("not connected")
         val pn = pane(p.paneId) ?: throw IllegalStateException("the pane closed")
