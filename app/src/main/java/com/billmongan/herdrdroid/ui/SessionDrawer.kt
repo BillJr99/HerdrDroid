@@ -53,6 +53,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.quota.QuotaHold
+import com.billmongan.herdrdroid.quota.QuotaReport
 import com.billmongan.herdrdroid.quota.readQuotaReport
 import com.billmongan.herdrdroid.store.Server
 
@@ -105,8 +106,8 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             (filter.isBlank() || listOf(s.pane.agentName, s.pane.tabLabel, s.pane.folder, s.server.label).any { it.contains(filter, ignoreCase = true) })
     }
     val openId = (vm.screen as? Screen.Agent)?.paneId
-    val quotaHolds by produceState<List<QuotaHold>>(emptyList(), opening, vm.link, vm.current?.id) {
-        value = if (opening && vm.link == Link.CONNECTED && vm.current != null) vm.herdr?.readQuotaReport() ?: emptyList() else emptyList()
+    val quotaReport by produceState(QuotaReport(), opening, vm.link, vm.current?.id) {
+        value = if (opening && vm.link == Link.CONNECTED && vm.current != null) vm.herdr?.readQuotaReport() ?: QuotaReport() else QuotaReport()
     }
     Column(Modifier.fillMaxHeight().width(320.dp).background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -208,10 +209,9 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                     )
                 }
             }
-            if (quotaHolds.isNotEmpty()) item(key = "quota-holds") {
+            if (quotaReport.shown) item(key = "quota-holds") {
                 HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(top = 8.dp))
-                GroupLabel("Quota holds")
-                for (hold in quotaHolds) QuotaHoldRow(hold)
+                QuotaHoldsSection(quotaReport, activityNowMs)
             }
             item(key = "links") {
                 HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(top = 8.dp))
@@ -281,6 +281,15 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
 @Composable
 private fun GroupLabel(text: String) {
     Text(text.uppercase(), color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
+}
+
+/** The drawer's "Quota holds" from the server's saved quota report. */
+@Composable
+internal fun QuotaHoldsSection(report: QuotaReport, nowMs: Long) {
+    Column {
+        GroupLabel("Quota holds")
+        for (hold in report.holds) QuotaHoldRow(hold)
+    }
 }
 
 @Composable
