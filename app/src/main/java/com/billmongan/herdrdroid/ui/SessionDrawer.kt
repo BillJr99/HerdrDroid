@@ -357,7 +357,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean,
             Box(
                 Modifier.size(9.dp).background(statusDot, CircleShape)
                     .semantics { contentDescription = statusDesc },
-            )
+            ) { HeldAnswerMark(vm.heldAnswers[s.server.id to s.pane.id], s.pane.id) }
             Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     (if (s.status == Status.NEEDS_YOU) "! " else "") + paneName + (if (s.pinned) "  ★" else ""),

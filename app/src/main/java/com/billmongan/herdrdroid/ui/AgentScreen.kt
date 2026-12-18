@@ -477,7 +477,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val logItems = if (vm.transcriptPane == paneId) vm.transcriptItems else emptyList()
     val promptLike = promptOnScreen || remember(logItems, status) { TextQuestion.dialogOpenInLog(logItems, status) }
     val rawArmed = vm.rawAnswerNote(paneId) != null
-    // 2.2.20 (Bill: it "comes up when not needed just the card hasn't finished rendering yet"): only once the question
+    // 2.2.20 (it "comes up when not needed just the card hasn't finished rendering yet"): only once the question
     // is proven unreadable; until then the card's place says that it is being read ([QuestionState]).
     val fallbackInUse = remember(paneId) { FallbackInUse() }
     val questionView = vm.questionState(paneId, status == Status.NEEDS_YOU, readPrompt, promptLike).let { state ->
@@ -700,7 +700,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             val autoReads = rememberQuestionAutoReads(p, paneId, enabled = pane != null && openingPreview == null) {
                 vm.readPane(paneId, forceLive = true)
             }
-            PromptCard(
+            androidx.compose.runtime.key(paneId) { PromptCard(
                 p,
                 agent = pane?.agentName ?: "The agent",
                 agentId = pane?.agent,
@@ -742,9 +742,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 }) else null,
                 // Terminal navigation is explicit and separate from the answer controls.
                 onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
-            )
+            ) }
           } }
-        } ?: vm.heldCard(vm.current?.id, paneId)?.let { HeldAnswerRow(it) } ?: if (backgroundDrawer && !fullTerminal) {
+        } ?: vm.heldCard(vm.current?.id, paneId)?.takeIf { !fullTerminal }?.let { HeldAnswerRow(it) } ?: if (backgroundDrawer && !fullTerminal) {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
                 Text("OpenCode's background drawer is open. Close it in Terminal to resume chat.", color = Palette.Muted)
                 TextButton(onClick = { hermesLive = false; fullTerminal = true; termFollow = true }) { Text("Show terminal") }
@@ -1298,6 +1298,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             Column(
                 Modifier
                     .fillMaxSize()
+                    .cardView(cardPlace)
                     .then(pinchToZoom)
                     .verticalScroll(scroll)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -1367,7 +1368,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 if (cardPlace.room > 0) CardRoom(cardPlace)
             }
             if (vm.paneUpdating(paneId) && !fullTerminal) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
-            if (!termFollow && scrollingScreenText.isNotBlank()) {
+            if ((!termFollow || cardPlace.owner != null && !cardPlace.whole) && scrollingScreenText.isNotBlank()) {
                 TerminalJumpToBottom(scroll, follow, termScope, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
                     target = terminalFollowTarget(scroll, scrollingScreenText, terminalFocusedLine))
             }
@@ -1459,8 +1460,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
             // 2.2.19: Claude never draws the cut-off top of a tall permission, so Terminal view shows the whole of it here.
             // 2.2.20: under what comes and goes, since this column stands on the bottom of the screen.
+            // An answer that waits, or was dropped, shows here whatever the terminal shows.
+            if (fullTerminal) vm.heldCard(vm.current?.id, paneId)?.let { HeldAnswerRow(it) }
             if (fullTerminal) prompt?.takeIf(::terminalPermissionShown)?.let { p ->
-                vm.heldCard(vm.current?.id, paneId)?.let { HeldAnswerRow(it) }
                 TerminalPermission(p, sending = vm.answerInFlight(paneId)) { c ->
                     vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Pick(c), c.label)
                 }
@@ -2569,11 +2571,11 @@ internal fun PromptCard(
                     }
                     val numbers = region.mapNotNull { Regex("""^[❯›>▶➤\s]*(\d{1,2})[.)]\s""").find(it)?.groupValues?.get(1) }.distinct().take(9)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        numbers.forEach { n -> KeyButton(n, selected = n == view.focusedKey) { onKey(n) } }
-                        KeyButton("↑") { onKey("up") }
-                        KeyButton("↓") { onKey("down") }
-                        KeyButton("Space") { onKey("space") }
-                        KeyButton("Enter") { onKey("enter") }
+                        numbers.forEach { n -> KeyButton(n, Modifier.pressSpot(guard, "key $n"), selected = n == view.focusedKey) { onKey(n) } }
+                        KeyButton("↑", Modifier.pressSpot(guard, "↑")) { onKey("up") }
+                        KeyButton("↓", Modifier.pressSpot(guard, "↓")) { onKey("down") }
+                        KeyButton("Space", Modifier.pressSpot(guard, "Space")) { onKey("space") }
+                        KeyButton("Enter", Modifier.pressSpot(guard, "Enter")) { onKey("enter") }
                     }
                 }
                 if (p.hermesClarify && !p.hermesTypedClarify) Text("Choose Other to open the answer field.",
@@ -2712,17 +2714,17 @@ internal fun PromptCard(
             held?.let { HeldAnswerLine(it) }
             QuestionBacktrackRow(p = p, sending = sending, onStep = onStep, onBack = onBack)
             if (!p.guardedShortcutApproval && !p.hermesClarify && !p.openCodePermission && !p.codexQueued && !sending && !(p.choices.isEmpty() && p.region == listOf(com.billmongan.herdrdroid.herdr.UNREAD_SCREEN))) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                KeyButton("Esc") { onKey("esc") }
+                KeyButton("Esc", Modifier.pressSpot(guard, "Esc")) { onKey("esc") }
                 // OpenCode's question dialog takes Esc ("esc dismiss") and its digits, nothing else from here (2.1.2).
                 if (p.openCodeQuestionFrame == null) {
-                    if (CardKeys.tab(p)) KeyButton("Tab") { onKey("tab") }
-                    if (CardKeys.shiftTab(p)) KeyButton("Shift+Tab") { onKey("shift+tab") }
-                    KeyButton("Ctrl+C", danger = true) { onKey("ctrl+c") }
+                    if (CardKeys.tab(p)) KeyButton("Tab", Modifier.pressSpot(guard, "Tab")) { onKey("tab") }
+                    if (CardKeys.shiftTab(p)) KeyButton("Shift+Tab", Modifier.pressSpot(guard, "Shift+Tab")) { onKey("shift+tab") }
+                    KeyButton("Ctrl+C", Modifier.pressSpot(guard, "Ctrl+C"), danger = true) { onKey("ctrl+c") }
                 }
             }
             if (p.hermesTypedClarify) {
                 TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type your answer") }
-                if (!sending) KeyButton("Ctrl+C", danger = true) { onKey("ctrl+c") }
+                if (!sending) KeyButton("Ctrl+C", Modifier.pressSpot(guard, "Ctrl+C"), danger = true) { onKey("ctrl+c") }
             } else if (offersUnboundTypedAnswer(p) && p.choices.isEmpty()) {
                 // 2.2.17 safe-answers: the unbound "Type a different answer" field only remains
                 // on a prompt with no options (the ordinary composer path). A choice prompt is

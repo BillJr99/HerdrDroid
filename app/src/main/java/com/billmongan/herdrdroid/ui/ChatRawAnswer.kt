@@ -227,8 +227,6 @@ internal fun ChatRawAnswer(vm: AppViewModel, paneId: String, prompt: Prompt?, in
     )
 }
 
-private val MENU_ROW = Regex("""^\s*\d{1,2}[.)]\s""")
-
 /** The live prompt region with tap-to-send keys and a text field that sends text then Enter. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -246,7 +244,7 @@ internal fun RawAnswerPanel(
     val rows = remember(screen) { screen?.let { ChatFallback.snapshot(it) } }
     val ready = rows != null
     // 2.2.20: a menu that changed or keys that moved ignore taps for a moment; a running timer above them does not count.
-    val guard = rememberPressGuard(rows?.let { r -> CardFormat.regionView(r).rows.filter { MENU_ROW.containsMatchIn(it) } }.orEmpty())
+    val guard = rememberPressGuard(rows?.let(::menuRows).orEmpty())
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = Palette.Card,

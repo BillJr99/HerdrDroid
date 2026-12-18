@@ -3,7 +3,7 @@ package com.billmongan.herdrdroid.herdr
 import com.billmongan.herdrdroid.ui.ChatFallback
 
 /*
- * 2.2.20 (Bill, 2026-12-18: "The answer from the terminal card comes up while the question is rendering. I like the
+ * 2.2.20 (asked for: "The answer from the terminal card comes up while the question is rendering. I like the
  * fallback but it comes up when not needed just the card hasn't finished rendering yet rather than failed").
  * Up to 2.2.19 a waiting pane with no confirmed card got the fallback at once, so every question showed it for as long
  * as its dialog took to draw and to be read twice. Now a question is being read until it is read or proven unreadable.
@@ -32,7 +32,8 @@ internal fun answersItself(p: Prompt?): Boolean =
  * Memory only. Any agent's fallback card can use it.
  */
 internal class QuestionReads {
-    private class Seen(var rows: List<String>) { var same = 1; var failed = false }
+    /** [reads]: every read since this question came up, however its rows changed. */
+    private class Seen(var rows: List<String>, var reads: Int = 0) { var same = 1; var failed = false; var gaveUp = false }
     private val panes = HashMap<String, Seen>()
 
     /**
@@ -48,13 +49,15 @@ internal class QuestionReads {
         val rows = questionRows(screen)
         val seen = panes[key]
         when {
-            seen == null || !related(seen.rows, rows) -> panes[key] = Seen(rows)
-            // Keys pressed in the fallback move the highlight or type text: it is still that question, still unread.
-            seen.failed -> seen.rows = rows
+            seen == null -> panes[key] = Seen(rows)
             seen.rows == rows -> seen.same++
-            else -> panes[key] = Seen(rows)
+            seen.gaveUp -> seen.rows = rows
+            // Keys pressed in the fallback move the highlight or type text: it is still that question, still unread.
+            seen.failed -> if (nearly(seen.rows, rows)) seen.rows = rows else panes[key] = Seen(rows)
+            else -> panes[key] = Seen(rows, seen.reads)
         }
         val s = panes.getValue(key)
+        if (++s.reads >= if (sign || whole) SIGN_CAP else CAP) { s.failed = true; s.gaveUp = true }
         val need = when {
             whole -> WHOLE_READS
             sign -> SIGN_READS
@@ -64,6 +67,9 @@ internal class QuestionReads {
         if (s.same >= need) s.failed = true
         return if (s.failed) QuestionState.FAILED else QuestionState.READING
     }
+
+    /** Enough reads of the pane [key] proved no dialog, though a card was parsed from them: that has failed too. */
+    fun fail(key: String): QuestionState { panes[key]?.failed = true; return QuestionState.FAILED }
 
     fun forget(key: String) { panes.remove(key) }
 
@@ -79,6 +85,13 @@ internal class QuestionReads {
         const val STATUS_READS = 16
         /** And the agent's input box stands empty: most likely a status left from the last question. About 20 s. */
         const val STALE_READS = 40
+        /**
+         * Rows that change on every read (running output over the dialog) never give equal reads. After this many the
+         * question has failed all the same, and stays so until it is answered or gone. Reads, not time: some callers
+         * read every half minute.
+         */
+        const val SIGN_CAP = 24
+        const val CAP = 48
         private const val ROWS = 14
         private val MOVES = Regex("""[❯›>▶➤●◉○◯▸☐☒✔✓]|\[[ xX✓✔]]""")
         private val BOX_END = setOf('╰', '└', '┗', '╚')
@@ -88,7 +101,8 @@ internal class QuestionReads {
             stripAnsi(screen).replace("\r", "").lines().filter { it.isNotBlank() }.takeLast(ROWS)
                 .map { volatileFreeRow(it).replace(MOVES, "").replace(Regex("""\d+"""), "#").replace(Regex("""\s+"""), " ").trim() }
 
-        private fun related(a: List<String>, b: List<String>): Boolean = a == b || a.count { it in b } * 2 > maxOf(a.size, b.size)
+        /** At most one row differs. */
+        private fun nearly(a: List<String>, b: List<String>): Boolean = a.count { it !in b } <= 1 && b.count { it !in a } <= 1
 
         /**
          * Whether the dialog's own key hints are drawn near the bottom: a dialog draws them last. Not Copilot's, which

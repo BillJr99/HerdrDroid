@@ -9,15 +9,22 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
+import com.billmongan.herdrdroid.herdr.rowsAboveAsk
+import com.billmongan.herdrdroid.herdr.sameAskInstance
 import com.billmongan.herdrdroid.ui.armRawAnswerIfRefusal
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /*
- * 2.2.20 (Bill: "cache my response in case you can't send right away and then seamlessly send asynchronously"): a tap
+ * 2.2.20 (asked for: "cache my response in case you can't send right away and then seamlessly send asynchronously"): a tap
  * on a card is taken at once and belongs to its question (server, pane, occupant, the whole question), not to the
  * screen it was tapped on. It goes through the same checked answer path as always ([AppViewModel.answerChoice] and the
  * others): the live screen is read and must show that very question right before the keys. Memory only.
+ *
+ * One that has waited (no link, a lock, the app away, or more than [BRIEF_MS]) also needs proof that the question is the
+ * one it was given to and not a later one with the same words ([sameAskInstance]); without it nothing is sent and the
+ * card asks for a new tap. A question with steps is never held: one answer is kept per pane, so a later step would go
+ * without the earlier ones.
  */
 
 internal sealed interface AnswerAct {
@@ -40,6 +47,11 @@ internal class HeldAnswer(
     var note by mutableStateOf<String?>(null)
     /** It has waited, so the box it was typed in is gone. */
     var waited = false
+    /** The screen rows above the question when it was tapped, and the agent's open tool call then, if known. */
+    var above: List<String>? = null
+    var call: String? = null
+    /** It waited long enough for another question to have come up, so [above] must still be there. */
+    var strict = false
     var job: Job? = null
     val choice: Choice? get() = when (act) { is AnswerAct.Pick -> act.choice; is AnswerAct.Typed -> act.choice; is AnswerAct.Key -> null }
 }
@@ -54,7 +66,18 @@ internal class AnswerAttempt {
     var wrote = false
     var said: String? = null
     var delivered = false
+    /** Set when the answer needs proof of its question; cleared by the read that gives it. */
+    var toProve: HeldAnswer? = null
+
+    /** Right before anything is typed. */
+    fun writing() {
+        if (toProve != null) throw AskIsNew()
+        wrote = true
+    }
 }
+
+/** The question on the screen is not proven to be the one this answer was given to. Nothing was typed. */
+internal class AskIsNew : Exception()
 
 internal val answerAttempt = ThreadLocal<AnswerAttempt?>()
 
@@ -65,14 +88,19 @@ internal const val ANSWER_PANE_UNCHECKED = "The pane could not be checked. Refre
 internal const val ANSWER_UNCONFIRMED = "Could not confirm delivery. Refresh the question before trying again."
 internal const val ANSWER_WAITED_TOO_LONG = "Not sent. This answer waited 10 minutes and could not go. Answer again if the question is still open."
 
+internal const val ANSWER_ASK_IS_NEW = "Not sent. The question may be new since you answered. Tap again to answer this one."
+internal const val ANSWER_NEEDS_LINK = "Not sent. This question needs the connection. Answer again once it is back."
+
 /** Reasons that can pass by themselves. Any other reason, known or not, ends the answer. */
 private val PASSING = setOf(ANSWER_NO_LINK, ANSWER_LANE_BUSY, ANSWER_LINK_CHANGED, ANSWER_UNCONFIRMED, LOCKED_ANSWER_NOTE)
 /** Reasons that can pass, but not for ever: the screen could not be read in full. */
 private val UNREADABLE = setOf(QUESTION_UNVERIFIED_NOTE, ANSWER_PANE_UNCHECKED)
 /** Reasons that mean the question is over for this answer. */
-private val OVER = setOf(CURRENT_CARD_NOTE, QUESTION_GONE_NOTE, OCCUPANT_REFUSAL, OMP_ANSWERED_NOTE)
+private val OVER = setOf(CURRENT_CARD_NOTE, QUESTION_GONE_NOTE, OCCUPANT_REFUSAL, OMP_ANSWERED_NOTE, ANSWER_ASK_IS_NEW, ANSWER_NEEDS_LINK)
 private const val UNREADABLE_TRIES = 3
 private const val HOLD_MS = 10 * 60_000L
+/** The same question is still up after so short a wait. */
+private const val BRIEF_MS = 10_000L
 /** How long a pane may be missing from a connected server's list (it is filled again after a reconnect). */
 private const val MISSING_MS = 10_000L
 
@@ -100,11 +128,32 @@ internal fun AppViewModel.giveCardAnswer(paneId: String, drawn: Pane?, prompt: P
     giveAnswer(HeldAnswer(server, drawn ?: paneOn(server, paneId) ?: return flash(ANSWER_NO_LINK), prompt, act, label))
 }
 
+private val STEP = Regex("""^Question \d+/\d+""")
+
+/** A question with steps, ticks or a form behind it: an answer to it makes sense only after the ones before. */
+internal fun isForm(p: Prompt): Boolean = p.multi || p.ompAsk != null || p.ompForm != null || p.compactAsk != null || p.openCodeForm ||
+    p.claudeCheckboxAction != null || p.codexQueued || p.shownParts().tabs.size >= 2 || STEP.containsMatchIn(p.question)
+
+/** What tells [a]'s question from a later one with the same words, as the app saw it at the tap. */
+private fun AppViewModel.noteInstance(a: HeldAnswer) {
+    if (a.above != null) return
+    val open = paneText.takeIf { a.server == current?.id && paneTextPane == a.pane.id && it.isNotEmpty() }
+    a.above = open?.let { rowsAboveAsk(it, a.prompt) } ?: cardCache.get(a.server, a.pane.id, null)?.let { rowsAboveAsk(it.screen, a.prompt) }
+    a.call = runningCall(a.server, a.pane.id)
+}
+
+/** Another way answered the pane's question (an alert, the terminal's keys): an answer that still waits is spent. */
+internal fun AppViewModel.answeredElsewhere(server: String, paneId: String) {
+    if (answerAttempt.get() != null) return
+    heldAnswer(server, paneId)?.takeIf { it.phase == AnswerPhase.HELD }?.let { it.job?.cancel(); forget(it) }
+}
+
 /** Takes a tapped answer. A new one replaces one that still waits; one being sent can't be changed. */
 internal fun AppViewModel.giveAnswer(a: HeldAnswer, confirmed: Boolean = false) {
     val key = a.server to a.pane.id
     val old = heldAnswers[key]
     if (old?.phase == AnswerPhase.SENDING) return
+    noteInstance(a)
     (a.act as? AnswerAct.Pick)?.choice?.let { c ->
         // A choice the app never sends says why at once, connected or not.
         val never = com.billmongan.herdrdroid.herdr.cardChoiceBlockedReason(a.prompt, c) ?: CLIPPED_NOTE.takeIf { a.prompt.clipped }
@@ -159,11 +208,16 @@ private suspend fun AppViewModel.carry(a: HeldAnswer) {
     var unreadable = 0
     var seen = 0L
     var first = true
+    var link: Any? = null
     while (true) {
+        if (waited() > HOLD_MS) return drop(a, ANSWER_WAITED_TOO_LONG)
         // The tap itself goes at once; later tries only with the app in front, where its checks can run.
         val target = if (first || foreground) heldTarget(a) else null
+        if (first) link = target?.connection
         first = false
+        if (target == null || target.connection !== link || waited() > BRIEF_MS) a.strict = true
         var pause = HELD_LOOK_MS
+        var refused: String? = null
         if (target != null) {
             seen = waited()
             if (!target.pane.sameCardOccupant(a.pane)) return drop(a, OCCUPANT_REFUSAL)
@@ -176,11 +230,13 @@ private suspend fun AppViewModel.carry(a: HeldAnswer) {
                 if (why !in PASSING && why !in UNREADABLE) return drop(a, why)
                 if ((why in UNREADABLE || why == ANSWER_UNCONFIRMED && serverLive(a.server)) && ++unreadable >= UNREADABLE_TRIES) return drop(a, why)
                 pause = HELD_RETRY_MS
+                refused = why
             }
         } else if (!serverLive(a.server) || locked || !foreground) seen = waited()
         else if (waited() - seen > MISSING_MS) return drop(a, QUESTION_GONE_NOTE)
-        if (waited() > HOLD_MS) return drop(a, ANSWER_WAITED_TOO_LONG)
         a.waited = true
+        // Nothing to prove it by later, or steps before it: say so now instead of promising to send it.
+        if (isForm(a.prompt) || a.strict && a.above == null) return drop(a, refused?.takeIf { serverLive(a.server) } ?: ANSWER_NEEDS_LINK)
         a.phase = AnswerPhase.HELD
         heldAnswerPause(pause)
     }
@@ -191,6 +247,7 @@ private const val HELD_RETRY_MS = 2_000L
 
 private suspend fun AppViewModel.attempt(a: HeldAnswer, target: AppViewModel.CardTarget): AnswerAttempt {
     val t = AnswerAttempt()
+    if (a.strict) t.toProve = a
     answerAttempt.set(t)
     try {
         when (val act = a.act) {

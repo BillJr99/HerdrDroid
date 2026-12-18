@@ -17,7 +17,7 @@ import com.billmongan.herdrdroid.herdr.sanitizeLivePaneText
 internal data class CachedCard(val pane: Pane, val prompt: Prompt, val screen: String, val at: Long)
 
 /**
- * 2.2.20 (Bill: "cache the question cards in memory so they can appear immediately when I switch to them"): the last
+ * 2.2.20 (asked for: "cache the question cards in memory so they can appear immediately when I switch to them"): the last
  * question read in each pane. Memory only. Every read the app already makes feeds it, and nothing is ever sent on its
  * word: an answer reads the live screen first ([HeldAnswer]).
  */
@@ -43,6 +43,8 @@ internal class CardCache(private val clock: () -> Long = android.os.SystemClock:
     fun drop(server: String, pane: String) { cards.remove(key(server, pane)) }
 
     fun dropServer(server: String) { cards.keys.filter { it.startsWith("$server|") }.forEach(cards::remove) }
+
+    fun clear() = cards.clear()
 
     /** A fresh pane list: an agent that stopped waiting, was replaced or (in a [complete] list) is gone takes its card with it. */
     fun listed(server: String, panes: List<Pane>, complete: Boolean) {

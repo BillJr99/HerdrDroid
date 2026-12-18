@@ -63,6 +63,7 @@ import com.billmongan.herdrdroid.HeldAnswer
 import com.billmongan.herdrdroid.HeldCard
 import com.billmongan.herdrdroid.giveAnswer
 import com.billmongan.herdrdroid.heldCard
+import com.billmongan.herdrdroid.isForm
 import com.billmongan.herdrdroid.questions.HermesPromptCard
 import com.billmongan.herdrdroid.questions.QuestionEntry
 import com.billmongan.herdrdroid.questions.Risk
@@ -376,7 +377,7 @@ internal fun QuestionsList(
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     // Several cards share this list: the first on screen is held in place, and one that moves ignores taps ([PressGuard]).
     val place = rememberCardPlace(listState)
-    HeldInPlace(place) { LazyColumn(Modifier.fillMaxSize().testTag("questions-list"), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    HeldInPlace(place) { LazyColumn(Modifier.fillMaxSize().cardView(place).testTag("questions-list"), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items(serverProblems, key = { "problem:" + it.serverId }) { p ->
             Surface(shape = RoundedCornerShape(16.dp), color = Palette.Card,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("server-problem")) {
@@ -422,7 +423,7 @@ internal fun QuestionsList(
                         modifier = Modifier.padding(start = 16.dp, top = 8.dp))
                 }
             }
-            item(key = e.key) { KeepGuard {
+            item(key = e.key) { Column { KeepGuard {
                 QuestionEntryCard(e, now, sending(e), policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
                     carried = carriedAnswer(e),
                     onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
@@ -434,9 +435,11 @@ internal fun QuestionsList(
                     onKeepWaiting = { onKeepWaiting(e) },
                     onStep = onStep?.let { step -> { i, t -> step(e, i, t) } },
                     onBack = onBack?.let { back -> { back(e) } }, held = held(e))
+            }
+                // In the last entry's own item: an item of its own below the view would never be drawn.
+                if (index == entries.lastIndex && place.room > 0) CardRoom(place)
             } }
         }
-        if (place.room > 0) item(key = "card-room") { CardRoom(place) }
     } }
 }
 
@@ -584,18 +587,21 @@ private fun QuestionEntryCard(
         val latestSending by androidx.compose.runtime.rememberUpdatedState(sending)
         val latestOnChoice by androidx.compose.runtime.rememberUpdatedState(onChoice)
         val latestOnSwipeRejected by androidx.compose.runtime.rememberUpdatedState(onSwipeRejected)
+        val guard = LocalKeptGuard.current
         androidx.compose.runtime.key(e.key, prompt, e.target) {
             val pinnedPrompt = prompt
             val pinnedTarget = e.target
             val state = rememberSwipeToDismissBoxState(
                 confirmValueChange = { value ->
-                    confirmSwipeChange(
+                    // 2.2.20: a swipe that began on an entry that had just moved there was meant for another.
+                    if (value != SwipeToDismissBoxValue.Settled && guard?.allowsSwipe() == false) false
+                    else confirmSwipeChange(
                         value, latestEntry, pinnedPrompt, latestSending, latestOnChoice, latestOnSwipeRejected,
                         expectedPrompt = pinnedPrompt, expectedTarget = pinnedTarget,
                     )
                 },
             )
-            SwipeToDismissBox(state = state, backgroundContent = { Box(Modifier.fillMaxSize().background(Palette.Ground)) }) {
+            SwipeToDismissBox(state = state, modifier = guard?.watchSwipe ?: Modifier, backgroundContent = { Box(Modifier.fillMaxSize().background(Palette.Ground)) }) {
                 QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting, held)
             }
         }
@@ -681,7 +687,8 @@ private fun QuestionEntryCardContent(
                     // 2.2.20: with no link the answers stay: one tapped now waits and goes by itself.
                     val offline = needsReconnect(e) && !p.terminalReview && !p.clipped && !p.readingQuestion
                     if (why != null) {
-                        Text(if (offline) "${e.source.serverLabel} isn't connected right now. An answer you give waits here and goes when it is." else why, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("question-why"))
+                        Text(if (!offline) why else if (isForm(p)) "${e.source.serverLabel} isn't connected right now. This question has steps, so answering it needs the connection."
+                            else "${e.source.serverLabel} isn't connected right now. An answer you give waits here and goes when it is.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("question-why"))
                         if (onReconnect != null) OutlinedButton(onClick = onReconnect, modifier = Modifier.testTag("question-reconnect")) { Text("Reconnect") }
                         OutlinedButton(onClick = onOpen) { Text("Open pane") }
                     }

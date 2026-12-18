@@ -502,7 +502,7 @@ class Herdr internal constructor(
     internal class CardRead(val pane: Pane, val occupant: String?, val viewport: String?)
 
     /**
-     * 2.2.20 (Bill: "fewer network calls for live user interactions means less latency"): the pane's details and its
+     * 2.2.20 (asked for: "fewer network calls for live user interactions means less latency"): the pane's details and its
      * live screen in one command, so an answer takes one read and one checked send. The send still compares both on
      * the computer ([CARD_SEND_CHECK]), so a pane that changed between or after these two reads gets nothing.
      */

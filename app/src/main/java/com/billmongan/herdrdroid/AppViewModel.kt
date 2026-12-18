@@ -1717,7 +1717,9 @@ class AppViewModel internal constructor(
         linkProblem = null
     }
 
-    fun disconnect() {
+    /** [byUser]: an answer that waits for this server goes with it; after a problem it stays and says what became of it. */
+    fun disconnect(byUser: Boolean = true) {
+        current?.id?.let { cardCache.dropServer(it); if (byUser) dropAnswers(it) }
         endLinkSession("disconnect")
         smallPacketFallback.disarm()
         fleet?.stop()
@@ -1803,6 +1805,7 @@ class AppViewModel internal constructor(
             writeGate.revokeAll()
             locked = true
             summaryOrigins.clear()
+            cardCache.clear()
             com.billmongan.herdrdroid.diag.ParserGaps.kept.clear()
             stopHermesGatewayObserver()
             stopHermesPromptWatch()
@@ -1957,7 +1960,7 @@ class AppViewModel internal constructor(
 
     private fun stopForProblem(message: String) {
         val server = current
-        disconnect()
+        disconnect(byUser = false)
         error = message
         if (server != null) reloadServers()
     }
@@ -6273,6 +6276,7 @@ class AppViewModel internal constructor(
         if (refuseUnconfirmedSend(paneId, pureKey = true)) return
         act(paneId, "Couldn't send the key", input = true) { h ->
             h.sendKeys(paneId, *keys)
+            answeredByKeys(paneId, keys.toList())
             readPane(paneId)
         }
     }
@@ -6562,7 +6566,12 @@ class AppViewModel internal constructor(
         sendTerminalInput(paneId, frame, delivered, finished, typing = false,
             navigation = com.billmongan.herdrdroid.ui.ChatFallback.navigationOnly(keys.toList())) { h, live, connection, current ->
             h.sendTerminalKeys(live, keys.toList(), connection, current)
+            answeredByKeys(paneId, keys.toList())
         }
+
+    private fun answeredByKeys(paneId: String, keys: List<String>) {
+        if (!com.billmongan.herdrdroid.ui.ChatFallback.navigationOnly(keys)) current?.id?.let { answeredElsewhere(it, paneId) }
+    }
 
     /**
      * 2.2.17 round 3: switch the Claude Code input view. The keys are never computed from the
@@ -7898,6 +7907,13 @@ class AppViewModel internal constructor(
         return com.billmongan.herdrdroid.herdr.LoggedAsk.parse(call.input)
     }
 
+    /** The tool call the agent's log has open on [paneId], if the app has read that far. */
+    internal fun runningCall(serverId: String, paneId: String): String? {
+        val items = if (serverId == current?.id && transcriptPane == paneId) transcriptItems else transcriptCache["$serverId|$paneId"]?.items
+        return items?.lastOrNull { it is com.billmongan.herdrdroid.transcript.ToolItem && it.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING }
+            ?.let { (it as com.billmongan.herdrdroid.transcript.ToolItem).id }
+    }
+
     private fun pendingClaudeToolUse(serverId: String?, paneId: String): com.billmongan.herdrdroid.herdr.LoggedToolUse? {
         val items = if (serverId == current?.id && transcriptPane == paneId) transcriptItems
             else transcriptCache["$serverId|$paneId"]?.items ?: return null
@@ -7998,6 +8014,13 @@ class AppViewModel internal constructor(
                 com.billmongan.herdrdroid.herdr.cardScreenDigest(raw, currentPane.agent)
             else com.billmongan.herdrdroid.herdr.cardGuardScreen(raw, live, currentPane.agent)) }
         return live?.takeIf { !it.terminalReview && !it.historyReviewOnly && fits(shown, it) }?.let {
+            // 2.2.20: an answer that waited goes only to the question it was given to, not to a later one with the same words.
+            answerAttempt.get()?.let { t -> t.toProve?.let { a ->
+                val call = runningCall(server, pane.id)
+                val above = com.billmongan.herdrdroid.herdr.rowsAboveAsk(h.readCardHistory(pane.id, 200, connection) ?: raw, it)
+                if (a.call != null && call != null && a.call != call || !com.billmongan.herdrdroid.herdr.sameAskInstance(a.above, above)) throw AskIsNew()
+                t.toProve = null
+            } }
             onViewport(raw)
             it to guard
         }
@@ -8185,10 +8208,11 @@ class AppViewModel internal constructor(
         }
         val attempt = answerAttempt.get()
         val wroteBefore = attempt?.wrote == true
-        attempt?.wrote = true
+        attempt?.writing()
         try {
             h.sendCardInput(paneId, input, guard, connection, permit, shellOnly = server in noPython3,
                 onShellFallback = { shellCheckFallback(server) })
+            answeredElsewhere(server, paneId)
         } catch (e: Exception) {
             // 2.2.20: only a refusal made before the keys leaves an answer that may be tried again.
             if (e is com.billmongan.herdrdroid.herdr.CardChanged || e is CardCheckFailed ||
@@ -8673,6 +8697,10 @@ class AppViewModel internal constructor(
                     if (carriedAnswer?.target?.let { it.server == server && it.pane.id == paneId } != true) say(CURRENT_CARD_NOTE)
                     if (same()) readAfter(server, paneId)
                 }
+            } catch (e: AskIsNew) {
+                com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$paneId: an answer that waited has no proof of its question; nothing typed")
+                say(ANSWER_ASK_IS_NEW)
+                if (same()) readAfter(server, paneId)
             } catch (e: HermesSessionUnconfirmed) {
                 // The chat and the pane disagree: sendCheckedCardInput already said so; not "could not confirm delivery".
                 feedback?.invoke(hermesUnconfirmedNote)
@@ -9391,7 +9419,7 @@ class AppViewModel internal constructor(
             val left = com.billmongan.herdrdroid.herdr.grokInputText(screen)
                 ?: return "Grok's input box isn't showing, so /privacy wasn't typed. Close what is open in Grok and try again."
             if (left.isNotEmpty()) return "Grok's input box already has text, so /privacy wasn't typed."
-            answerAttempt.get()?.wrote = true
+            answerAttempt.get()?.writing()
             h.typeAndEnter(paneId, "/privacy", connection, settleMillis = 700)
             delay(1500)
             screen = h.read(paneId, 60)
@@ -9400,7 +9428,7 @@ class AppViewModel internal constructor(
             ?: return "Grok's privacy settings didn't open."
         val target = dialog.choices.firstOrNull { it.label == if (optIn) "Opt in" else "Opt out" } ?: return "Grok's privacy settings changed shape."
         val keys = com.billmongan.herdrdroid.herdr.menuKeys(dialog, target) ?: return "Grok's privacy settings have no highlighted choice."
-        answerAttempt.get()?.wrote = true
+        answerAttempt.get()?.writing()
         h.sendKeys(paneId, *keys.toTypedArray(), expectedConnection = connection)
         return null
     }
@@ -9881,7 +9909,7 @@ class AppViewModel internal constructor(
             val moves = moveKeys(fresh, choice) ?: return@answerCardInput false
             fun key(vararg keys: String) = CardInput.Keys(keys.toList())
             suspend fun send(input: CardInput, proof: CardGuard) {
-                answerAttempt.get()?.wrote = true
+                answerAttempt.get()?.writing()
                 h.sendCardInput(id, input, proof, t.connection,
                     WritePermit { foreground && t.isCurrent(h) })
             }
@@ -11053,6 +11081,7 @@ class AppViewModel internal constructor(
             sendAlertInput(a, origin, destination, destinationPrompt, input)
             if (!stillLatest()) return
             rememberCardAnswer(a.serverId, a.paneId, now)
+            answeredElsewhere(a.serverId, a.paneId)
             answered()
             if (origin.summary != null) {
                 Notify.sending(app, a.serverId, a.paneId, "Answered", "")
@@ -11098,7 +11127,7 @@ class AppViewModel internal constructor(
      */
     fun switchServer(s: Server) {
         if (canSignInSilently(s) && s.fingerprint != null) switchTo(s.id, null)
-        else disconnect()
+        else disconnect(byUser = false)
     }
 
     /** Switches to another watched server from the "needs you" list. */

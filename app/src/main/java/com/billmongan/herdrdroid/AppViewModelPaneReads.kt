@@ -940,7 +940,7 @@ internal fun AppViewModel.offerQuestionRead(serverId: String?, paneId: String, t
     if (verdict.gaveUp) com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "$paneId: the dialog kept changing; showing the newest complete read")
     val d = com.billmongan.herdrdroid.herdr.CardDecision(parsed, verdict)
     if (cardDecisions[key] != d) cardDecisions[key] = d
-    noteQuestionState(serverId, paneId, parseText, parsed, verdict.shows == com.billmongan.herdrdroid.herdr.CardShows.CARD)
+    noteQuestionState(serverId, paneId, parseText, parsed, verdict.shows)
     return parsed to verdict.shows
 }
 
@@ -948,7 +948,7 @@ internal fun AppViewModel.offerQuestionRead(serverId: String?, paneId: String, t
 internal data class OpenQuestion(val server: String?, val pane: String, val visit: Any, val connection: Any?,
     val state: com.billmongan.herdrdroid.herdr.QuestionState)
 
-private fun AppViewModel.noteQuestionState(serverId: String?, paneId: String, screen: String, parsed: Prompt?, confirmed: Boolean) {
+private fun AppViewModel.noteQuestionState(serverId: String?, paneId: String, screen: String, parsed: Prompt?, shows: com.billmongan.herdrdroid.herdr.CardShows) {
     val pane = pane(paneId)
     val link = herdr?.connectionIdentity
     val was = openQuestion
@@ -956,7 +956,9 @@ private fun AppViewModel.noteQuestionState(serverId: String?, paneId: String, sc
     if (was == null || was.server != serverId || was.pane != paneId || was.visit != paneVisit || was.connection !== link) questionReads.clear()
     val status = pane?.let(::cardStatus)
     val logged = transcriptPane == paneId && com.billmongan.herdrdroid.ui.TextQuestion.dialogOpenInLog(transcriptItems, status)
-    val state = questionReads.onRead("$serverId|$paneId", screen, pane?.agent, parsed, confirmed, status == Status.NEEDS_YOU, logged)
+    val key = "$serverId|$paneId"
+    val state = questionReads.onRead(key, screen, pane?.agent, parsed, shows == com.billmongan.herdrdroid.herdr.CardShows.CARD, status == Status.NEEDS_YOU, logged)
+        .let { if (it == com.billmongan.herdrdroid.herdr.QuestionState.READING && shows == com.billmongan.herdrdroid.herdr.CardShows.UNREAD) questionReads.fail(key) else it }
     if (state == com.billmongan.herdrdroid.herdr.QuestionState.FAILED && (was?.state != state || was.pane != paneId))
         com.billmongan.herdrdroid.diag.ParserGaps.add(com.billmongan.herdrdroid.diag.ParserGap(System.currentTimeMillis(),
             pane?.agent ?: "unknown agent", versionOf(paneId), com.billmongan.herdrdroid.ui.ChatFallback.snapshot(screen, 60)))

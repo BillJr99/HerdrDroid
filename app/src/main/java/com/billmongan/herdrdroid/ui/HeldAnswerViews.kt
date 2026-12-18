@@ -1,21 +1,29 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AnswerPhase
+import com.billmongan.herdrdroid.HeldAnswer
 import com.billmongan.herdrdroid.HeldCard
 
 /**
@@ -48,5 +56,26 @@ internal fun HeldAnswerRow(held: HeldCard) {
     Column(Modifier.fillMaxWidth().background(Palette.BlueSoft, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 6.dp)) {
         held.title?.let { Text(it, color = Palette.Blue, fontSize = 12.sp) }
         HeldAnswerLine(held)
+    }
+}
+
+/**
+ * The agent lists' mark for an answer that waits or was not sent, over the agent's tile or dot. It takes no room there,
+ * so nothing moves when it comes or goes.
+ */
+@Composable
+internal fun BoxScope.HeldAnswerMark(answer: HeldAnswer?, paneId: String, size: Dp = 15.dp, at: Alignment = Alignment.Center) {
+    val (ink, dropped, says) = when (answer?.phase) {
+        AnswerPhase.HELD -> Triple(Palette.Blue, false, "Answer waiting")
+        AnswerPhase.DROPPED -> Triple(Palette.Red, true, "Answer not sent")
+        else -> return
+    }
+    Canvas(Modifier.align(at).requiredSize(size).testTag("held-mark-$paneId").semantics { contentDescription = says }) {
+        drawCircle(ink)
+        val dot = this.size.minDimension
+        if (dropped) {
+            drawLine(Palette.Card, Offset(dot / 2, dot * 0.22f), Offset(dot / 2, dot * 0.55f), dot * 0.14f)
+            drawCircle(Palette.Card, dot * 0.08f, Offset(dot / 2, dot * 0.74f))
+        } else for (x in 1..3) drawCircle(Palette.Card, dot * 0.08f, Offset(dot * x / 4, dot / 2))
     }
 }

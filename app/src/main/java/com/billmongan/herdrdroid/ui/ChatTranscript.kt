@@ -280,7 +280,7 @@ fun TranscriptChat(
             state = state,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().cardView(place),
         ) {
             item(key = "_head") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -377,7 +377,7 @@ fun TranscriptChat(
             if (grokQueue) item(key = "_pending") { pendingMessages() }
         }
         AnimatedVisibility(
-            !atBottom && rows.isNotEmpty() && !(stick && place.owner != null),
+            !atBottom && rows.isNotEmpty() && !(stick && place.owner != null && place.whole),
             enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
         ) {

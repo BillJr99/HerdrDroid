@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowTrace
 
 /**
- * 2.2.20 (Bill, 2026-12-18: "The answer from the terminal card comes up while the question is rendering. I like the
+ * 2.2.20 (asked for: "The answer from the terminal card comes up while the question is rendering. I like the
  * fallback but it comes up when not needed just the card hasn't finished rendering yet rather than failed"): the open
  * agent's screen while a question is drawn piece by piece, as Chat shows it after every read.
  */
