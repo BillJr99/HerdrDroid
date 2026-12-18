@@ -142,12 +142,18 @@ internal fun AppViewModel.bangCardsShown(): List<BangCard> {
     return cards.filter { c -> panes[c.paneId]?.let { s -> s.status.idle() && !s.pane.isProbe && c.sameOccupant(s.pane) } == true }
 }
 
+/** 2.2.19: what the app says once a "!" command went: it ran on screen, or it went but the screen did not show it yet. */
+internal fun bangSentNote(why: Herdr.BangSend?, agentName: String): String =
+    if (why == Herdr.BangSend.UNCONFIRMED) "Sent to $agentName, but its screen does not show the command yet. Check the chat before running it again."
+    else "Ran in $agentName's shell mode."
+
 /** What the card says when Approve typed nothing. */
 internal fun bangRefusal(result: AppViewModel.LoginResult, why: Herdr.BangSend?, agentName: String): String = when {
     result == AppViewModel.LoginResult.BUSY -> "Not sent: the app is still sending to this pane. Try again in a moment."
     why == Herdr.BangSend.DRAFT -> "Not sent: $agentName's input box has text in it. Send or clear that first, then tap Approve again."
     why == Herdr.BangSend.NOT_IDLE -> "Not sent: $agentName is working or showing a question. Tap Approve again once it is idle."
     why == Herdr.BangSend.HELPER_VIEW -> "Not sent: Claude Code is showing a helper's view, not the main session; switch it back to main in Terminal first."
+    why == Herdr.BangSend.NO_SHELL_MODE -> "Not sent: $agentName did not show its shell mode after the ! key, so the command was not typed. Clear any ! left in its input box in Terminal, then try again."
     else -> "Not sent: the pane could not be checked, or a message to it is still waiting in the app. Nothing was typed."
 }
 
@@ -202,7 +208,7 @@ private fun AppViewModel.dispatchCommand(card: BangCard, target: AppViewModel.Ca
             if (sent && tab != null) {
                 bangCards.output = tab
                 flashNote("Command tab ${tab?.tab}")
-            } else if (sent) flashNote("Sent to ${card.agentName}.")
+            } else if (sent) flashNote(bangSentNote(why, card.agentName))
             else flashNote("The command may have run. Check the pane before trying again.")
         } else {
             val note = bangRefusal(result, why, card.agentName)
@@ -215,7 +221,7 @@ private fun AppViewModel.dispatchCommand(card: BangCard, target: AppViewModel.Ca
         if (!current()) return@runGuardedPaneWrite false
         if (card.composer) {
             why = t.client.submitBangCommand(t.pane, checkNotNull(card.request.sendText), t.connection, ::current)
-            why == Herdr.BangSend.SENT
+            why == Herdr.BangSend.SENT || why == Herdr.BangSend.UNCONFIRMED
         } else {
             tab = t.client.runInCommandTab(t.server, t.pane, card.request.command, t.connection, tmpScriptBytes(), ::current)
             tab != null
@@ -237,7 +243,7 @@ internal fun runTypedBangCommand(vm: AppViewModel, pane: Pane, text: String, onS
             AppViewModel.LoginResult.SENT -> {
                 onSent()
                 DiagLog.log("command", "submitted ${pane.id} composer")
-                vm.flashNote("Sent to ${pane.agentName}.")
+                vm.flashNote(bangSentNote(why, pane.agentName))
             }
             AppViewModel.LoginResult.MAYBE_SENT -> {
                 onSent()
@@ -248,6 +254,6 @@ internal fun runTypedBangCommand(vm: AppViewModel, pane: Pane, text: String, onS
     }, expectedDraft = draftSnapshot) { t, allowed ->
         val r = t.client.submitBangCommand(t.pane, text, t.connection, allowed)
         why = r
-        r == Herdr.BangSend.SENT
+        r == Herdr.BangSend.SENT || r == Herdr.BangSend.UNCONFIRMED
     }
 }

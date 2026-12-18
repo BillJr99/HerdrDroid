@@ -1223,13 +1223,36 @@ class Herdr internal constructor(
     }
 
     /** 2.2.15: why a "!" command card typed nothing, or that it went ([submitBangCommand]). */
-    internal enum class BangSend { SENT, DRAFT, NOT_IDLE, NOT_CHECKED, HELPER_VIEW }
+    internal enum class BangSend { SENT, DRAFT, NOT_IDLE, NOT_CHECKED, HELPER_VIEW, NO_SHELL_MODE, UNCONFIRMED }
+
+    /** 2.2.19: reads after "!" (for the shell mode) and after Enter (for the command), [bangReadPauseMs] apart. */
+    @Volatile internal var bangReads = 6
+    @Volatile internal var bangReadPauseMs = 250L
+
+    /** The first fresh read of [paneId] that [ok] accepts, or null after [bangReads] reads. */
+    private suspend fun readUntil(paneId: String, connection: Any, ok: (String) -> Boolean): String? {
+        repeat(bangReads) {
+            delay(bangReadPauseMs)
+            val screen = try {
+                readStyledViewport(paneId, connection, timeoutSeconds = 2)
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                null
+            }
+            if (screen != null && ok(screen)) return screen
+        }
+        return null
+    }
 
     /**
-     * 2.2.15: a "!" command an agent asked you to run ([BangCommands]): [text] ("! " and one line) typed with Enter
-     * into [pane] only when a fresh read shows an agent whose composer runs "!" in the shell, idle, with its input
-     * box positively empty and no question open, and the occupant and screen are byte for byte what that read saw
-     * (the checks of an update's quit command). [DeliveryUncertain] when it may have gone.
+     * 2.2.15: a "!" command an agent asked you to run ([BangCommands]): [text] ("! " and one line) typed into [pane]
+     * only when a fresh read shows an agent whose composer runs "!" in the shell, idle, with its input box
+     * positively empty and no question open, and the occupant and screen are byte for byte what that read saw (the
+     * checks of an update's quit command). 2.2.19: "!" goes first and alone; the command, with Enter, only once a
+     * fresh read shows the agent's shell mode ([NO_SHELL_MODE][BangSend.NO_SHELL_MODE] otherwise); [SENT][BangSend.SENT]
+     * only once a read shows it ran ([UNCONFIRMED][BangSend.UNCONFIRMED] otherwise). [DeliveryUncertain] when the
+     * command may have gone.
      */
     internal suspend fun submitBangCommand(pane: Pane, text: String, connection: Any, allowed: () -> Boolean): BangSend {
         if (core || !allowed() || !BangCommands.sendable(text)) return BangSend.NOT_CHECKED
@@ -1249,12 +1272,26 @@ class Herdr internal constructor(
         if (claudeSubagentView(viewport) != null) return BangSend.HELPER_VIEW
         val line = inputLineOf(viewport, agent) ?: return BangSend.NOT_CHECKED
         if (line != "" || composerDraftOf(viewport, agent) != null) return BangSend.DRAFT
+        // 2.2.19 (Bill: "Run as command doesn't work"): typed in one write, "! cmd" reached OpenCode and Antigravity
+        // as a message to their model, because their shell mode starts only when "!" is typed into an empty box. So
+        // "!" goes alone, a fresh read must show the shell mode, and only then the command goes, with Enter. A last
+        // read confirms the command left the input box and shows on the screen.
         val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true, screenIdle = true)
-        val result = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", "run", pane.id, text), connection, WritePermit(allowed))
-        if (result.exit == 0) return BangSend.SENT
-        if (result.exit == -2 || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK })
-            throw DeliveryUncertain("The command may have gone through.")
-        return BangSend.NOT_CHECKED
+        val bang = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", "send-text", pane.id, "!"), connection, WritePermit(allowed))
+        if (bang.exit != 0) {
+            return if (bang.exit == -2 || bang.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK }) BangSend.NO_SHELL_MODE
+            else BangSend.NOT_CHECKED
+        }
+        val mode = readUntil(pane.id, connection) { bangModeShown(viewport, it) } ?: return BangSend.NO_SHELL_MODE
+        val command = text.removePrefix("!").trim()
+        val modeCheck = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, mode, requireBottom = true)
+        val result = runWriteResult("$modeCheck && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", "run", pane.id, command), connection, WritePermit(allowed))
+        if (result.exit != 0) {
+            if (result.exit == -2 || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK })
+                throw DeliveryUncertain("The command may have gone through.")
+            return BangSend.NO_SHELL_MODE
+        }
+        return if (readUntil(pane.id, connection) { bangCommandShown(it, command, agent) } != null) BangSend.SENT else BangSend.UNCONFIRMED
     }
 
     /** How a resume launch after an update ended. */
