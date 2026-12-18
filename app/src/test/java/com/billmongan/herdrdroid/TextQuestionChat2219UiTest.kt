@@ -242,9 +242,19 @@ class TextQuestionChat2219UiTest {
 
     @Test fun aLockAtTheWriteStopsADirectSend() = refused { f, pane -> f.vm.sendMessage(pane, "Yes", bound = locking(pane)) }
 
-    @Test fun aLockAtTheWriteStopsAForcedSend() = refused { f, pane ->
-        f.vm.set("pendingSends", listOf(AppViewModel.PendingSend(7L, "p1", "Yes", 0L, 0, undelivered = true, serverId = "fixture", bound = locking(pane))))
-        f.vm.forceSendPending(7L)
+    /** Force send immediately keeps its row when the app locks (2.2.19); the message box is left alone. */
+    @Test fun aLockAtTheWriteStopsAForcedSend() = chatDirect { f ->
+        rule.runOnUiThread {
+            f.vm.setComposerDraft("p1", "Yesterday")
+            val pane = checkNotNull(f.vm.pane("p1"))
+            f.vm.set("pendingSends", listOf(AppViewModel.PendingSend(7L, "p1", "Yes", 0L, 0, undelivered = true, serverId = "fixture", bound = locking(pane))))
+            f.vm.forceSendPending(7L)
+        }
+        f.drainWithTime { f.sent.isNotEmpty() || f.vm.pendingSends.any { it.held == "locked" } }
+        assertEquals(emptyList<String>(), f.sent)
+        assertEquals("Yesterday", f.vm.composerDraft("p1"))
+        val row = f.vm.pendingSends.single()
+        assertEquals("Yes" to true, row.text to row.canResend)
     }
 
     /** [AppViewModel.BoundSend.keepRow] (Force send): refused by its check, the message keeps its row, not sent, and can be tapped again. */
