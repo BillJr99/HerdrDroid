@@ -9378,7 +9378,7 @@ class AppViewModel internal constructor(
                     val view = compact.view(raw, ask)
                     val screen = view?.let { com.billmongan.herdrdroid.herdr.cardGuardScreen(raw, it.region, live.agent) }
                         ?: com.billmongan.herdrdroid.herdr.cardScreenDigest(raw, live.agent)
-                    compact.Look(view, CardGuard(occupant, screen))
+                    com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.Look(view, CardGuard(occupant, screen))
                 },
                 pause = submitReceiptPause))
             com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$id: question with hidden options, row $goal: ${if (outcome.sent) "taken" else "stopped"}")

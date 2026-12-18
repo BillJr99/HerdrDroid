@@ -4,11 +4,11 @@ package com.billmongan.herdrdroid.herdr
  * 2.2.19: the logged question a card with hidden options was made from: its place in the call and the question itself.
  * Two cards with the same value ask the same thing, wherever the highlight or the ticks are.
  */
-internal data class CompactAsk(val index: Int, val question: LoggedQuestion) {
+data class CompactAsk(val index: Int, val question: LoggedQuestion) {
     /** The rows as the arrows reach them: the options from 1, the typed row, then Next or Submit on a multi-select. */
-    val typedRow: Int get() = question.labels.size + 1
-    val actionRow: Int get() = question.labels.size + 2
-    fun rowOf(c: Choice): Int? = if (c.keys == CLAUDE_CHECKBOX_ACTION) actionRow.takeIf { question.multi }
+    internal val typedRow: Int get() = question.labels.size + 1
+    internal val actionRow: Int get() = question.labels.size + 2
+    internal fun rowOf(c: Choice): Int? = if (c.keys == CLAUDE_CHECKBOX_ACTION) actionRow.takeIf { question.multi }
         else c.keys.toIntOrNull()?.takeIf { it in 1..typedRow }
 }
 

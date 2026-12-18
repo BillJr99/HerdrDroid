@@ -17,7 +17,7 @@ import org.json.JSONObject
  */
 
 /** One question of a logged AskUserQuestion call. */
-internal data class LoggedQuestion(
+data class LoggedQuestion(
     val header: String?,
     val question: String,
     val multi: Boolean,
