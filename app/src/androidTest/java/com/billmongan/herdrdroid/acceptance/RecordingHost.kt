@@ -11,6 +11,7 @@ import com.billmongan.herdrdroid.herdr.cardOccupantDigest
 import com.billmongan.herdrdroid.herdr.draftRegionArgs
 import com.billmongan.herdrdroid.herdr.sha256Hex
 import com.billmongan.herdrdroid.ssh.ExecResult
+import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 /**
@@ -36,6 +37,8 @@ internal class RecordingHost(val agent: String, @Volatile var screen: String, @V
     /** How often the app has read this pane's screen. */
     @Volatile var reads = 0
 
+    /** How long the link takes to bring this pane's screen. */
+    @Volatile var linkMs = 0L
     val terminal get() = "t" + id.drop(1)
     private val panes get() = listOfNotNull(this, other).joinToString(",") { it.pane }
     private val pane: String get() = """{"pane_id":"$id","workspace_id":"w1","tab_id":"tab","agent":"$agent",""" +
@@ -47,8 +50,12 @@ internal class RecordingHost(val agent: String, @Volatile var screen: String, @V
     }
     private fun got(entry: String) { received += entry; react(entry) }
 
-    override suspend fun bulk(command: String) = run(command)
-    override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = run(command)
+    private suspend fun overLink(command: String): ExecResult {
+        listOfNotNull(this, other).firstOrNull { "'pane' 'read' '${it.id}'" in command }?.let { delay(it.linkMs) }
+        return run(command)
+    }
+    override suspend fun bulk(command: String) = overLink(command)
+    override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = overLink(command)
 
     private fun run(command: String): ExecResult {
         if (other != null && "'${other.id}'" in command) return other.run(command)

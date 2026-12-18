@@ -214,29 +214,36 @@ internal class MovingCardAcceptanceTest(private val card: String, private val vi
         }
     }
 
-    /** Two agents ask at the same time: going back to one shows its card at once, and the tap answers that agent only. */
+    /**
+     * Two agents ask at the same time: going back to one shows its card at once, before a slow link has brought its
+     * screen again, and the tap answers that agent only.
+     */
     @Test fun switchingAgentsShowsTheCardAtOnceAndAnswersTheRightOne() {
         val other = RecordingHost(shape.agent, second, "blocked", id = "p2")
-        open(other = other) { app, _ ->
+        open(other = other) { app, host ->
             app.switchTo("p2")
             app.untilShown("the other agent's card") {
                 assertTrue(app.shows(shape.mark)); checkNotNull(shape.nextAims.firstNotNullOfOrNull { app.topOf(it) })
             }
             app.settle(2_000)
+            host.linkMs = 3_000
+            val since = System.currentTimeMillis()
             app.switchTo("p1")
             var ticks = 0
             while (ticks < 200) {
                 app.tick(); ticks++
                 if (!app.shows(shape.mark) && shape.aims.any { app.topOf(it) != null }) break
             }
+            val took = System.currentTimeMillis() - since
+            host.linkMs = 0
             app.settle(500) // a person looks before tapping
             val (aimed, at) = aim(app)
             val hit = tapAt(app, at)
-            val what = "switched back: card after ${ticks * 100} ms, aimed at <$aimed>, landed on <$hit>, picked $picked, the other agent got ${other.received}"
+            val what = "switched back over a 3 s link: card after $took ms ($ticks steps), aimed at <$aimed>, landed on <$hit>, picked $picked, the other agent got ${other.received}"
             note(what)
             assertEquals(what, emptyList<String>(), other.received.toList())
             assertSent(aimed, what)
-            assertTrue("the card was not there at once: $what", ticks <= 3)
+            assertTrue("the card was not there at once: $what", took < 1_500)
         }
     }
 
