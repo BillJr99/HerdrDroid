@@ -14,16 +14,22 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun PaneQuotaText(reading: PaneQuotaReading) {
+    Text(
+        paneQuotaText(reading), color = Palette.Muted, fontSize = 12.sp,
+        maxLines = 1, overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** [paneQuotaLabel] with an age that keeps counting. */
+@Composable
+internal fun paneQuotaText(reading: PaneQuotaReading): String {
     val now by produceState(Instant.now(), reading) {
         while (true) {
             value = Instant.now()
             delay(30_000)
         }
     }
-    Text(
-        paneQuotaLabel(reading, now), color = Palette.Muted, fontSize = 12.sp,
-        maxLines = 1, overflow = TextOverflow.Ellipsis,
-    )
+    return paneQuotaLabel(reading, now)
 }
 
 internal fun paneQuotaLabel(reading: PaneQuotaReading, now: Instant): String =
