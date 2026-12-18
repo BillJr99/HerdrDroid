@@ -166,6 +166,7 @@ internal class MovingCardAcceptanceTest(private val card: String, private val vi
         val hit = tapAt(app, at)
         val what = "stays put, $why: aimed at <$aimed>, tops $seen, a tap there landed on <$hit> and picked $picked"
         note(what); assertTrue(what, !moved)
+        assertTrue("a tap on a card that stood still was lost: $what", picked.size == 1 && aimed.startsWith(picked[0]))
     }
 
     companion object {
