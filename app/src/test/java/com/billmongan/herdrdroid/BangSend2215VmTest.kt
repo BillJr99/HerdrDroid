@@ -6,6 +6,7 @@ import androidx.compose.runtime.MutableState
 import androidx.test.core.app.ApplicationProvider
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.BangCommands
+import com.billmongan.herdrdroid.herdr.BangSim
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
@@ -57,10 +58,14 @@ class BangSend2215VmTest {
         val sent = writes()
         assertEquals(1, sent.size)
         val w = sent.single()
-        assertTrue(w, w.contains("'pane' 'run' 'p1' '! python3 -I /path/to/credits.py anthropic=100 && ~/bin/tool --restart'"))
-        // The occupant and the exact idle screen are checked on the computer before anything is typed.
+        assertTrue(w, w.contains("'pane' 'run' 'p1' 'python3 -I /path/to/credits.py anthropic=100 && ~/bin/tool --restart'"))
+        // The occupant and the exact idle screen are checked on the computer before the "!" is typed, and the
+        // occupant and the shell-mode screen before the command.
+        val b = bangs().single()
+        assertTrue(b, b.indexOf("&& echo") < b.indexOf("'pane' 'send-text' 'p1' '!'"))
+        assertTrue(b, b.contains(" bottom screenidle"))
         assertTrue(w.indexOf("&& echo") < w.indexOf("'pane' 'run'"))
-        assertTrue(w, w.contains(" bottom screenidle"))
+        assertTrue(w, w.contains(" bottom"))
         // Sent: the card goes and is never offered again for the same turn.
         assertTrue(vm.bangCards.cards.isEmpty())
         vm.bangCards.seen("bang", pane, BangCommands.find(example), 2)
@@ -76,7 +81,7 @@ class BangSend2215VmTest {
         assertEquals(AppViewModel.LoginResult.SENT, run(card))
         val sent = writes()
         assertEquals(1, sent.size)
-        assertTrue(sent.single(), sent.single().contains("'pane' 'run' 'p1' '! $command'"))
+        assertTrue(sent.single(), sent.single().contains("'pane' 'run' 'p1' '$command'"))
         // A second tap on the settled card types nothing more.
         assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
         assertEquals(1, writes().size)
@@ -168,7 +173,7 @@ class BangSend2215VmTest {
         val mainScreen = checkNotNull(javaClass.getResource("/screens/claude/subagent-view-2.1.341/main-view.txt")) { "fixture" }.readText()
         fixture("claude", mainScreen) {
             assertTrue(runTyped("! ls"))
-            assertTrue(writes().single().contains("'pane' 'run' 'p1' '! ls'"))
+            assertTrue(writes().single().contains("'pane' 'run' 'p1' 'ls'"))
         }
     }
 
@@ -180,7 +185,7 @@ class BangSend2215VmTest {
         assertTrue(writes().isEmpty())
         assertEquals(AppViewModel.LoginResult.SENT, run(c))
         assertEquals(AppViewModel.LoginResult.NOT_SENT, run(c))
-        assertTrue(writes().single().contains("'pane' 'run' 'p1' '! $body'"))
+        assertTrue(writes().single().contains("'pane' 'run' 'p1' '$body'"))
         assertFalse(vm.notice.orEmpty().contains("sampleValue"))
         assertFalse(log.text().contains("sampleValue"))
         assertTrue(log.text().lines().any { "p1" in it && "composer" in it })
@@ -280,21 +285,77 @@ class BangSend2215VmTest {
         assertTrue(writes().isEmpty())
     }
 
+    /**
+     * 2.2.19 (Bill: "Run as command doesn't work"). Captured in each agent (screens/<agent>/run-as-command-2219/):
+     * "! cmd" typed in one write went to OpenCode's and Antigravity's model as a message, because their shell mode
+     * starts only on a "!" typed into an empty box. Execute now types "!" alone, reads the shell mode on the screen,
+     * then types the command with Enter, and says it ran only once the screen shows it.
+     */
+    @Test fun executeTypesBangAloneThenTheCommandAndConfirmsItForEveryAgent() {
+        for (agent in listOf("claude", "codex", "grok", "agy", "muse", "opencode")) {
+            fun screen(name: String) = checkNotNull(javaClass.getResource("/screens/$agent/run-as-command-2219/$name.ansi")) { "$agent $name" }.readText()
+            fixture(agent, screen("idle")) {
+                bangScreen = screen("bang")
+                afterScreen = screen("after")
+                assertTrue("$agent notice=${vm.notice}", runTyped("! echo hi-2step-$agent"))
+                val bang = bangs().single()
+                assertTrue(bang, bang.contains("'pane' 'send-text' 'p1' '!'"))
+                val run = writes().single()
+                assertTrue(run, run.contains("'pane' 'run' 'p1' 'echo hi-2step-$agent'"))
+                assertTrue(commands.indexOf(bang) < commands.indexOf(run))
+                assertEquals(agent, "Ran in ${pane.agentName}'s shell mode.", vm.notice)
+            }
+        }
+    }
+
+    @Test fun executeTypesNoCommandWhenTheShellModeDoesNotShowAndSaysWhy() = fixture("opencode",
+        checkNotNull(javaClass.getResource("/screens/opencode/run-as-command-2219/idle.ansi")).readText()) {
+        bangScreen = viewport
+        assertFalse(runTyped("! echo hi"))
+        assertEquals(1, bangs().size)
+        assertTrue("the command must not be typed: ${writes()}", writes().isEmpty())
+        assertTrue("notice=${vm.notice}", vm.notice.orEmpty().contains("did not show its shell mode"))
+    }
+
+    @Test fun executeSaysSoWhenTheCommandWentButDoesNotShowOnTheScreen() = fixture("claude", claudeScreen()) {
+        afterScreen = claudeScreen()
+        assertTrue(runTyped("! ls"))
+        assertEquals(1, writes().size)
+        assertTrue("notice=${vm.notice}", vm.notice.orEmpty().contains("does not show the command yet"))
+    }
+
+    @Test fun approveOnACardAlsoTypesBangAloneFirst() = fixture("agy",
+        checkNotNull(javaClass.getResource("/screens/agy/run-as-command-2219/idle.ansi")).readText()) {
+        bangScreen = checkNotNull(javaClass.getResource("/screens/agy/run-as-command-2219/bang.ansi")).readText()
+        val card = card("Run this yourself:\n\n```\n! echo hi-2step-agy\n```")
+        afterScreen = checkNotNull(javaClass.getResource("/screens/agy/run-as-command-2219/after.ansi")).readText()
+        assertEquals(AppViewModel.LoginResult.SENT, run(card))
+        assertTrue(bangs().single().contains("'pane' 'send-text' 'p1' '!'"))
+        assertTrue(writes().single().contains("'pane' 'run' 'p1' 'echo hi-2step-agy'"))
+    }
+
     private class Fixture(agent: String, screen: String) : Herdr.Commands {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         private val server = Server(id = "bang", name = "Bang", host = "example.invalid", port = 1, user = "u", herdrPath = "herdr")
         private val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
         override val connection = Any()
         private val client = Herdr(ssh, server.herdrPath, Backend.TUI, null, this)
+        private val sim = BangSim(screen)
         var pane = Pane("p1", "tab", "w1", agent, Status.IDLE, "", "/fixture", scrollOffset = 0, sessionId = "session-1", terminalId = "terminal-1")
             private set
-        var viewport: String = screen
+        var viewport: String
+            get() = sim.screen
+            set(v) { sim.screen = v }
+        /** The screen after "!" and after the command (null: the default simulation, see [BangSim]). */
+        var bangScreen: String? by sim::bang
+        var afterScreen: String? by sim::after
         var agentStatus = "idle"
         var paneAgent: String? = agent
         val commands = mutableListOf<String>()
 
         init {
             field("herdr").set(vm, client)
+            client.bangReadPauseMs = 0
             state("current", server)
             state("link", Link.CONNECTED)
             state("panes", listOf(pane))
@@ -319,6 +380,7 @@ class BangSend2215VmTest {
         }
 
         fun writes() =commands.filter { it.contains("'pane' 'run'") || it.contains("'pane' 'send-keys'") }
+        fun bangs() = commands.filter { it.contains("'pane' 'send-text'") }
 
         fun run(card: BangCard): AppViewModel.LoginResult {
             var result: AppViewModel.LoginResult? = null
@@ -356,7 +418,10 @@ class BangSend2215VmTest {
                     "agent_session":{"kind":"id","agent":"$paneAgent","value":"${pane.sessionId}"},"cwd":"/fixture","terminal_id":"${pane.terminalId}",
                     "scroll":{"offset_from_bottom":0}}}}"""
                 "'pane' 'read'" in command -> viewport
-                "'pane' 'run'" in command || "'pane' 'send-keys'" in command -> ""
+                "'pane' 'run'" in command || "'pane' 'send-keys'" in command || "'pane' 'send-text'" in command -> {
+                    sim.write(command)
+                    ""
+                }
                 else -> error("Unexpected command: $command")
             }
             return ExecResult(0, data, "")
