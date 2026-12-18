@@ -1,0 +1,27 @@
+  - Host: Build host B
+  - Checks: Unit tests, Lint, UI tests, Leak scan
+  - Start: After midnight
+  - Notify: The reviewer, The author, The release owner
+
+  I did only what you asked: read q5.json and asked the four questions once. I have not
+  scheduled or started the batch.
+
+✻ Cooked for 10s · done 3:06 PM
+
+❯ Call the AskUserQuestion tool again with exactly the four questions in q5.json. Do nothing
+  else.
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Host ✔   Checks ✔   Start ✔   Notify ✔   Submit
+
+  Who should hear about the result? Pick every one that applies.
+    1. [✔] The author
+           Whoever wrote the lane.
+  ❯ 2. [ ] The reviewer
+           Whoever reviewed it.
+    3. [✔] The release owner
+           Whoever ships the release.
+    4. [ ] Type something else
+       Next
+
+  ↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel

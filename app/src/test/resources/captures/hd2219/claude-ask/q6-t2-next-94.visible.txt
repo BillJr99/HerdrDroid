@@ -1,0 +1,29 @@
+  - Host: Build host B
+  - Checks: Unit tests, Lint, UI tests, Leak scan
+  - Start: After midnight
+  - Notify: The reviewer, The author, The release owner
+
+  I did only what you asked: read q5.json and asked the four questions once. I have not
+  scheduled or started the batch.
+
+✻ Cooked for 10s · done 3:06 PM
+
+❯ Call the AskUserQuestion tool again with exactly the four questions in q5.json. Do nothing
+  else.
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Host ✔   Checks ✔   Start   Notify   Submit
+
+  Which checks should the batch run? Pick every one that applies.
+    1. [✔] Unit tests
+           The fast suite.
+    2. [ ] Lint
+           Style and static checks.
+    3. [✔] UI tests
+           The slow Compose suite.
+    4. [ ] Leak scan
+           Names, addresses and keys.
+    5. [ ] Type something else
+  ❯    Next
+
+  ↑/↓ to navigate · enter to confirm · esc to cancel

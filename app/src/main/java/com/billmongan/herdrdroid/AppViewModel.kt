@@ -6135,6 +6135,62 @@ class AppViewModel internal constructor(
         lastTerminalRead = ++terminalReadSequence
         paintedTerminal = null
         terminalReadProblem = null
+        terminalHistoryState = null
+    }
+
+    /**
+     * 2.2.19 (Bill: "Make sure I can scroll up in terminal view as far as I want"): the Terminal view's
+     * rows above its live tail, read from herdr's scrollback a page at a time
+     * ([com.billmongan.herdrdroid.herdr.TerminalScrollback]). [prepended] rows were just added above
+     * (the view keeps its place by that much); [seq] counts loads.
+     */
+    internal data class TerminalHistory(
+        val paneId: String,
+        val client: Herdr,
+        val livePane: String,
+        val scrollback: com.billmongan.herdrdroid.herdr.TerminalScrollback = com.billmongan.herdrdroid.herdr.TerminalScrollback(),
+        val loading: Boolean = false,
+        val problem: String? = null,
+        val prepended: Int = 0,
+        val seq: Int = 0,
+    )
+    private var terminalHistoryState by mutableStateOf<TerminalHistory?>(null)
+
+    internal fun terminalHistory(paneId: String): TerminalHistory? = terminalHistoryState?.takeIf { h ->
+        terminalFrame(paneId)?.let { it.source.client === h.client && it.live.id == h.livePane } == true && h.paneId == paneId
+    }
+
+    /** Reads the next older page of the Terminal view's history ([older]), or the next newer one after a gap. */
+    internal fun loadTerminalHistory(paneId: String, older: Boolean = true) {
+        val frame = terminalFrame(paneId) ?: return
+        val held = terminalHistory(paneId)
+        if (held?.loading == true) return
+        val start = held ?: TerminalHistory(paneId, frame.source.client, frame.live.id)
+        val sb = start.scrollback
+        val range = when {
+            !sb.loaded -> null
+            older -> sb.olderRange() ?: return
+            else -> sb.newerRange() ?: return
+        }
+        terminalHistoryState = start.copy(loading = true, problem = null)
+        viewModelScope.launch {
+            val page = quietly { h ->
+                if (h !== frame.source.client) null else h.readHistoryRows(frame.live.id, range, frame.source.connection)
+            }
+            val now = terminalHistoryState
+            if (now == null || now.paneId != paneId || now.client !== start.client || now.livePane != start.livePane) return@launch
+            val next = page?.let { sb.withPage(it) }
+            terminalHistoryState = when {
+                page == null -> now.copy(loading = false, problem = "herdr didn't send its older lines")
+                // herdr let go of its oldest rows and the row numbers moved: start again from the bottom.
+                next == null -> now.copy(loading = false, scrollback = com.billmongan.herdrdroid.herdr.TerminalScrollback(), seq = now.seq + 1, prepended = 0)
+                else -> now.copy(loading = false, scrollback = next, seq = now.seq + 1,
+                    // Rows just added above where he is reading: the new older page, or on the first read every
+                    // row shown above the tail (-1, which the view counts itself).
+                    prepended = if (!sb.loaded) -1 else if (older) next.pages.first().let {
+                        com.billmongan.herdrdroid.herdr.TerminalScrollback(listOf(it), cols = next.cols).rows().size } else 0)
+            }
+        }
     }
 
     internal suspend fun readTerminalPane(paneId: String, chatView: Boolean = false) {

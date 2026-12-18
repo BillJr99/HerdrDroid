@@ -1,0 +1,5 @@
+{"questions": [
+ {"question": "Which release channel should this build go to?", "header": "Channel", "multiSelect": false, "options": [
+   {"label": "Beta (Recommended)", "description": "Testers get it first."},
+   {"label": "Stable", "description": "Everyone gets it."}]}
+]}
