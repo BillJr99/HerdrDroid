@@ -75,7 +75,7 @@ internal class WriteGate {
 
     /** A permit for one write to [key], or null while that pane is being closed. */
     fun open(key: Pair<String, String>, permit: WritePermit = WritePermit()): WritePermit? = synchronized(this) {
-        if (key in closing) null else permit.also { live.getOrPut(key) { mutableSetOf() }.add(it) }
+        permit.also { live.getOrPut(key) { mutableSetOf() }.add(it) }
     }
 
     fun finish(key: Pair<String, String>, permit: WritePermit) = synchronized(this) {
