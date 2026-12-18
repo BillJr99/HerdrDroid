@@ -37,10 +37,11 @@ internal class QuestionReads {
 
     /**
      * One read of the pane [key]: its [screen], the [card] parsed from it and whether that card is [confirmed].
-     * [waits]: herdr says that the agent waits. [logged]: the agent's own log has the question open.
+     * [waits]: herdr says that the agent waits. [logged]: the agent's own log has the question open. [whole]: nothing
+     * more of the dialog is to come; a caller that knows this in another way says so.
      */
     fun onRead(key: String, screen: String, agent: String?, card: Prompt?, confirmed: Boolean,
-        waits: Boolean, logged: Boolean = false): QuestionState {
+        waits: Boolean, logged: Boolean = false, whole: Boolean = wholeDialog(screen, agent)): QuestionState {
         if (confirmed && answersItself(card)) { forget(key); return QuestionState.READ }
         val sign = card != null || ChatFallback.promptLike(screen, agent)
         if (!waits && !sign && !logged) { forget(key); return QuestionState.NONE }
@@ -55,7 +56,7 @@ internal class QuestionReads {
         }
         val s = panes.getValue(key)
         val need = when {
-            wholeDialog(screen, agent) -> WHOLE_READS
+            whole -> WHOLE_READS
             sign -> SIGN_READS
             !logged && paneBoxEmpty(screen, agent) -> STALE_READS
             else -> STATUS_READS

@@ -65,6 +65,18 @@ class QuestionReadState2220Test {
         assertEquals(QuestionState.READING, r.read("● Other work entirely\n● And more\n Name the file\n\n Enter to confirm · Esc to cancel"))
     }
 
+    /** Copilot's hints are not its last row, but the caller may know that all of it is there. */
+    @Test fun aCallerCanSayTheDialogIsWhole() {
+        val own = QuestionReads()
+        fun known() = own.onRead("p", whole, "copilot", null, confirmed = false, waits = true, whole = true)
+        known()
+        assertEquals(QuestionState.FAILED, known())
+        val chat = QuestionReads()
+        fun inChat() = chat.onRead("p", whole, "copilot", null, confirmed = false, waits = true)
+        inChat()
+        assertEquals(QuestionState.READING, inChat())
+    }
+
     @Test fun aChangedRowStartsTheCountAgain() {
         val r = QuestionReads()
         r.read(whole)
