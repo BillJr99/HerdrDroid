@@ -5,9 +5,9 @@ import org.json.JSONObject
 
 /*
  * 2.2.20: on a short pane Codex, Copilot and Grok draw one option at a time and may cut the question's text, and their
- * terminals keep no rows above. Their session logs hold the whole call. When the live card is provably that question,
- * the app shows the logged text and options beside it, to read only: the card, its buttons and what an answer sends
- * stay as the live screen gives them.
+ * terminals keep no rows above. Their session logs hold the whole call. When the live screen provably shows that
+ * question, the app shows the logged text and options too, to read only: the card, its buttons and what an answer
+ * sends stay as the live screen gives them.
  */
 
 private fun JSONArray.items(): List<Any?> = List(length()) { opt(it) }
@@ -46,29 +46,45 @@ internal fun loggedAskOf(input: String?): LoggedAsk? {
 private fun flat(s: String) = buildString { s.forEach { if (it.isLetterOrDigit()) append(it.lowercaseChar()) } }
 
 private val OWN_ROWS = setOf("noneoftheabove", "chataboutthis")
+private val NUMBERED = Regex("""^[\s┃│]*[❯›>]?\s*(\d{1,2})\s?(?:[.)]|[(\[][^)\]]{0,2}[)\]])\s+(\S.*)$""")
+private val POINTED = Regex("""^[\s┃│]*[❯›]\s+(\S.*)$""")
 
 /**
- * The question of [ask] the live card [p] shows a part of, when the card shows less than all of it. Null unless every
- * option on the card is one of that question's, at its number and in its order, and the question's words are on
- * [screen]; null too when more than one question fits.
+ * The question of [ask] that the live [screen] shows a part of, or null when it is all there already or nothing proves
+ * it is that one. Proof: the question's words are on the screen, and below them every option row (numbered, or with
+ * the pointer) is that question's option, at its number and in order, at least one of them. Two that fit are none.
  */
-internal fun wholeQuestion(p: Prompt, screen: String, ask: LoggedAsk): LoggedQuestion? {
-    val live = p.choices.filterNot { isTypedAnswerChoice(it.label) || flat(it.label) in OWN_ROWS }
-    if (live.size < 99) return null // red: not completed
-    val seen = flat(stripAnsi(screen))
-    val fit = ask.questions.filter { q ->
-        val words = flat(q.question)
-        val shown = words.length >= MIN_WORDS && (words.takeLast(TAIL) in seen || words.take(HEAD) in seen)
-        val full = q.labels.indices.map { flat(q.labels[it]) to flat(q.labels[it] + q.descriptions.getOrElse(it) { "" }) }
-        val at = live.map { c ->
-            val v = flat(c.label)
-            full.indices.filter { i -> v.length >= 2 && full[i].second.startsWith(v) && (v.startsWith(full[i].first) || full[i].first.startsWith(v)) }
-                .singleOrNull()?.takeIf { i -> c.keys.toIntOrNull()?.let { it == i + 1 } != false }
-        }
-        shown && null !in at && at.filterNotNull().zipWithNext().all { (a, b) -> a < b }
-    }.singleOrNull() ?: return null
-    val card = flat(p.question + p.shownParts().blocks.joinToString(" ") { it.text })
-    return fit.takeIf { live.size < it.labels.size || flat(it.question) !in card }
+internal fun wholeQuestion(screen: String, ask: LoggedAsk): LoggedQuestion? {
+    val rows = stripAnsi(screen).lines().take(0) // red: not completed
+    val fit = ask.questions.filter { showsPartOf(rows, it) }.singleOrNull() ?: return null
+    val text = flat(rows.joinToString("\n"))
+    return fit.takeUnless { q -> flat(q.question) in text && q.labels.indices.all { flat(q.labels[it] + q.descriptions.getOrElse(it) { "" }) in text } }
+}
+
+/** Whether [rows] are proven to show [q], or a part of it. */
+private fun showsPartOf(rows: List<String>, q: LoggedQuestion): Boolean {
+    val words = flat(q.question)
+    if (words.length < MIN_WORDS) return false
+    val text = StringBuilder()
+    val ends = rows.map { text.append(flat(it)); text.length }
+    val end = listOf(words.takeLast(TAIL), words.take(HEAD)).firstNotNullOfOrNull { w ->
+        text.lastIndexOf(w).takeIf { it >= 0 }?.let { it + w.length }
+    } ?: return false
+    val below = rows.drop(ends.indexOfFirst { it >= end } + 1)
+    val options = q.labels.indices.map { flat(q.labels[it]) to flat(q.labels[it] + q.descriptions.getOrElse(it) { "" }) }
+    fun fits(i: Int, row: String): Boolean {
+        val (label, whole) = options.getOrNull(i) ?: return false
+        val v = flat(row)
+        return v.length >= 2 && (whole.startsWith(v) || v.startsWith(whole)) && (label.startsWith(v) || v.startsWith(label))
+    }
+    val at = below.mapNotNull { row ->
+        val n = NUMBERED.find(row)
+        val label = n?.groupValues?.get(2) ?: POINTED.find(row)?.groupValues?.get(1) ?: return@mapNotNull null
+        if (isTypedAnswerChoice(label) || OWN_ROWS.any { flat(label).startsWith(it) }) return@mapNotNull null
+        if (n != null) (n.groupValues[1].toInt() - 1).takeIf { fits(it, label) } ?: return false
+        else options.indices.filter { fits(it, label) }.singleOrNull() ?: return false
+    }
+    return at.isNotEmpty() && at.zipWithNext().all { (a, b) -> a < b }
 }
 
 private const val MIN_WORDS = 15

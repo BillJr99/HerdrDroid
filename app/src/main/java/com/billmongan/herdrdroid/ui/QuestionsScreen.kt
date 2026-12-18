@@ -163,7 +163,7 @@ fun QuestionsScreen(vm: AppViewModel) {
             sending = { vm.answerInFlight(it.source.serverId, it.source.pane.id) },
             serverProblems = vm.serverProblems(), onReconnect = { vm.reconnectServer(it) },
             carriedAnswer = { vm.carriedAnswerFor(it) },
-            whole = { e -> e.prompt?.let { vm.wholeQuestionFor(e.source.serverId, e.source.pane.id, it, null) } },
+            whole = { e -> vm.wholeQuestionFor(e.source.serverId, e.source.pane.id, null) },
             scanningTallAsk = { vm.isScanningTallAsk(it.source.serverId, it.source.pane.id) },
             onScanTallAsk = { vm.scanTallClaudeAskForQuestion(it) },
             onOpen = { e -> vm.drawerOpen = false; vm.switchTo(e.source.serverId, e.source.pane.id) },
@@ -404,7 +404,7 @@ internal fun QuestionsList(
                 }
             }
             item(key = e.key) {
-                QuestionEntryCard(e, now, sending(e), whole = remember(e.prompt, e.state) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
+                QuestionEntryCard(e, now, sending(e), whole = remember(e.prompt, e.state, e.readAt) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
                     carried = carriedAnswer(e),
                     onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
                     onReconnect = if (needsReconnect(e)) ({ onReconnect(e.source.serverId) }) else null,
@@ -656,7 +656,6 @@ private fun QuestionEntryCardContent(
                     // 2.2.13: always the whole question; a long one scrolls inside the card (CardBody).
                     val stepHandler = onStep?.takeIf { com.billmongan.herdrdroid.herdr.QuestionPills.tappable(pane.agent, p) }
                     PromptQuestion(p, pane.agentName, onStep = stepHandler)
-                    if (whole != null) WholeQuestion(whole)
                     val why = cannotAnswerWhy(e)
                     val canRescan = onScanTallAsk != null && !p.readingQuestion
                     if (why != null) {
@@ -681,6 +680,8 @@ private fun QuestionEntryCardContent(
                     AlwaysAllowButton(policyProposer(e.source.serverId), p, pane, card = policyCard(e.source.serverId, policyPaneLabel(pane)))
                 }
             }
+            // 2.2.20: last, so nothing to tap moves when it comes.
+            if (whole != null && e.state != EntryState.ANSWERED && e.state != EntryState.READING) WholeQuestion(whole)
         }
     }
 }

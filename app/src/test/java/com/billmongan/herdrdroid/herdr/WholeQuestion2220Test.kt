@@ -28,9 +28,7 @@ class WholeQuestion2220Test {
         checkNotNull(javaClass.getResource("/captures/hd2215-tall/$agent/$name.visible.ansi")) { "$agent/$name" }.readText()
 
     private fun whole(agent: String, name: String, ask: LoggedAsk): LoggedQuestion? {
-        val s = screen(agent, name)
-        val p = checkNotNull(detectPrompt(s, blocked = true, agent = agent)) { "$agent/$name has no card" }
-        return wholeQuestion(p, s, ask)
+        return wholeQuestion(screen(agent, name), ask)
     }
 
     @Test fun everyOptionAndTheWholeTextAreThereForEachAgent() {
@@ -50,6 +48,11 @@ class WholeQuestion2220Test {
             // The same options in another order: the number on the screen decides.
             if (agent != "copilot") assertNull(agent, whole(agent, "tall-44x21", loggedAskOf(inputs(opts = options.reversed())[agent].toString())!!))
         }
+    }
+
+    @Test fun aScreenThatShowsItAllOrNoQuestionGetsNothing() {
+        for ((agent, input) in inputs()) for (name in listOf("tall-134x47", "after-esc"))
+            assertNull("$agent/$name", whole(agent, name, loggedAskOf(input.toString())!!))
     }
 
     @Test fun twoQuestionsThatBothFitShowNeither() {

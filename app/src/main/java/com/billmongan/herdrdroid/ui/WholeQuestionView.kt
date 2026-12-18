@@ -10,12 +10,21 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.LoggedQuestion
+
+/** [WholeQuestion] under the open pane's card, when the live [screen] shows only a part of it. */
+@Composable
+internal fun PaneWholeQuestion(vm: AppViewModel, paneId: String, screen: String) {
+    val whole = remember(screen, vm.transcriptItems) { if (screen.isBlank()) null else vm.wholeQuestionFor(vm.current?.id, paneId, screen) }
+    if (whole != null) WholeQuestion(whole)
+}
 
 /** 2.2.20: the whole question as the agent logged it, where its pane shows only a part. Nothing here answers it. */
 @Composable
@@ -34,7 +43,7 @@ internal fun WholeQuestion(q: LoggedQuestion) {
                         q.descriptions.getOrNull(i)?.takeIf { it.isNotBlank() }?.let { Text(it, color = Palette.Muted, fontSize = 14.sp) }
                     }
                 }
-                Text("The pane shows only part of this. The buttons below answer what it shows now.", color = Palette.Muted, fontSize = 12.5.sp)
+                Text("To read only. Answers go to what the pane shows now.", color = Palette.Muted, fontSize = 12.5.sp)
             }
         }
     }

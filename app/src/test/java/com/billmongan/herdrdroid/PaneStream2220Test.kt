@@ -11,6 +11,10 @@ import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.transcript.Item
+import com.billmongan.herdrdroid.transcript.ToolItem
+import com.billmongan.herdrdroid.transcript.ToolState
+import com.billmongan.herdrdroid.transcript.UserItem
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -98,6 +102,26 @@ class PaneStream2220Test {
         assertTrue("the one-pane read ahead goes on", f.onePaneReads.isNotEmpty())
     }
 
+    @Test fun theLoggedQuestionShowsOnlyWhileItIsOpenAndOnTheScreen() = withFixture { f ->
+        val text = "Which of the two colours should the new start page use from now on?"
+        val screen = "  $text\n  › 1. Blue  Calm, as the\n"
+        fun call(name: String, state: ToolState) = ToolItem("k", "c", name, name, "other",
+            """{"questions":[{"question":"$text","options":["Blue","Orange"]}]}""", null, null, null, state)
+        fun whole(vararg items: Item, on: String = screen): List<String>? {
+            f.state("transcriptItems", items.toList())
+            return f.vm.wholeQuestionFor("fixture", "a", on)?.labels
+        }
+        f.vm.transcriptPane = "a"
+        assertEquals(listOf("Blue", "Orange"), whole(call("ask_user", ToolState.RUNNING)))
+        assertNull("answered", whole(call("ask_user", ToolState.OK)))
+        assertNull("not on the screen", whole(call("ask_user", ToolState.RUNNING), on = "$ make\n1. Blue"))
+        // Codex logs a result at once; the answer ends the question.
+        val codex = call("request_user_input_async", ToolState.OK)
+        assertEquals(listOf("Blue", "Orange"), whole(codex))
+        assertNull(whole(codex, UserItem("u", "Blue")))
+        assertNull("another pane", f.vm.wholeQuestionFor("fixture", "b", screen))
+    }
+
     private fun withFixture(body: (Fixture) -> Unit) {
         val f = Fixture()
         try {
@@ -155,6 +179,6 @@ class PaneStream2220Test {
 
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
-        private fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
+        fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
     }
 }
