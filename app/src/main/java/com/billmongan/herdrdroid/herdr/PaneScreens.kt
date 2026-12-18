@@ -46,7 +46,7 @@ internal sealed interface PaneNews {
 }
 
 /**
- * 2.2.20 (Bill: "actively cache pane text for all panes"): the last rows of every pane, for showing only. What is asked
+ * 2.2.20: the last rows of every pane, for showing only. What is asked
  * and every answer are still decided by a fresh read. Memory only: never saved, logged or backed up. Main thread.
  */
 internal class PaneScreens(private val maxRows: Int = 2_000, private val maxChars: Int = 3_000_000) {

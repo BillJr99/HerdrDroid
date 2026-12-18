@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.20 (Bill: the app may read every pane "as long as it doesn't forward that data to an agent"): the rows read ahead
+ * 2.2.20: the app may read every pane as long as no agent is given that text. The rows read ahead
  * are drawn on the phone and go nowhere else. Every line of the app that touches them is listed here, so a new use,
  * such as a message, a relay, a log or a saved file, fails this test until someone has looked at it.
  */

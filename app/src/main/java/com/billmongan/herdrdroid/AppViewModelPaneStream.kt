@@ -24,7 +24,7 @@ private const val SLOW_LINK_MS = 4_000L
 private const val RETRY_MS = 10_000L
 
 /**
- * 2.2.20 (Bill: "actively cache pane text for all panes ... fewer network calls for live user interactions"): one
+ * 2.2.20, so that switching panes and views waits for no network call: one
  * command for the whole server (`pane_stream.py`) that keeps [screens] current while the app is in front. What it
  * brings is for showing only: cards, questions and answers still come from a read of the live pane. Main thread.
  */
