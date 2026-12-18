@@ -2097,7 +2097,6 @@ class AppViewModel internal constructor(
         // the fallback's reconnect can't reset the connection in between (Grok's re-review).
         // 2.2.19: a replay's own job ended long ago, so its row is claimed again here, before it reads or waits for anything.
         val claimed = q.pendingId?.takeIf { id -> pendingSends.any { it.id == id && it.recipient?.agent.equals("claude", true) } }
-        if (claimed != null) writing = writing + claimed
         val lane = h.transport
         var executing: Herdr? = null
         suspend fun runOn(client: Herdr) {
@@ -2116,7 +2115,8 @@ class AppViewModel internal constructor(
             }
         }
         lane.beginSend()
-        try { kotlinx.coroutines.withContext(trace) {
+        try { if (claimed != null) writing = writing + claimed
+        kotlinx.coroutines.withContext(trace) {
             val key = q.dispatchKey
             if (key == null) runOn(h)
             else {
@@ -5931,8 +5931,8 @@ class AppViewModel internal constructor(
     /** Writes held message [p], its row claimed for the whole write; a copy herdr took counts at once, before a draft goes back. */
     internal suspend fun deliverHeld(p: PendingSend) {
         if (!pane(p.paneId)?.agent.equals("claude", true)) return writeHeld(p)
-        writing = writing + p.id
         try {
+            writing = writing + p.id
             writeHeld(p)
             tookCopy(p.id)
         } finally { writing = writing - p.id }
@@ -12407,6 +12407,7 @@ class AppViewModel internal constructor(
         if (link != Link.CONNECTED || client == null || connection == null)
             return flash("Not connected: not sent. The message stays in Claude's queue.")
         val server = current?.id
+        val visit = paneVisit
         viewModelScope.launch {
             val s = quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }?.takeIf { it.isNotBlank() }
                 ?: return@launch flash("Not sent: Claude's screen couldn't be read. The message stays in its queue.")
@@ -12418,7 +12419,7 @@ class AppViewModel internal constructor(
             // send immediately fix in 2.2.19"): with no queued copy, no draft and no dialog on the fresh screen, the
             // message is not waiting in Claude. It is sent again, unless the log or the screen shows Claude has it.
             if (greyed != null && com.billmongan.herdrdroid.herdr.claudeQueuedMessages(s).isEmpty() &&
-                holdReason(p.id, s) == null && !claudeDialogOn(p, s, fresh = true)) return@launch resendGreyed(greyed, paneId, s, client, connection)
+                holdReason(p.id, s) == null && !claudeDialogOn(p, s, fresh = true)) return@launch resendGreyed(greyed, paneId, s, client, connection, visit)
             raiseClaudeSendNow(paneId, s, claudeSendNowOfferOn(p, s, fresh = true))
         }
     }
@@ -12432,6 +12433,8 @@ class AppViewModel internal constructor(
     private var justSent by mutableStateOf<Set<Long>>(emptySet())
     private val SENT_AGAIN_MS = 60_000L
     private val JUST_SENT = "This message was just sent. Waiting for Claude to show it; you can send it again after a minute."
+
+    private val CHAT_LEFT = "Not sent: the message's chat was closed before Claude's log could be checked. The message stays there."
 
     /** No tap types row [id] again now; asked in the same step that starts the new send, with nothing read in between. */
     private fun sentOrWriting(id: Long) = id in writing || id in justSent
@@ -12457,14 +12460,16 @@ class AppViewModel internal constructor(
     /**
      * A greyed message Claude's fresh [screen] shows neither queued nor in its box is sent again (2.2.19), once at a
      * time. Only Claude's log clears a row. The screen can't tell this message from an older one with the same text, so
-     * with any copy on it, or with a log that can't be read now, the message is neither sent nor dropped.
+     * with any copy on it, or with a log that can't be read now, the message is neither sent nor dropped. The log can be
+     * checked only while the chat of the tap ([visit]) is open, so leaving it stops the send too.
      */
-    private suspend fun resendGreyed(greyed: PendingSend, paneId: String, screen: String, client: Herdr, connection: Any) {
+    private suspend fun resendGreyed(greyed: PendingSend, paneId: String, screen: String, client: Herdr, connection: Any, visit: Long) {
         // By id, whatever the row looks like now: an idle refresh can mark it undelivered during the reads.
         if (sentOrWriting(greyed.id)) return flash(JUST_SENT)
-        val hasLog = transcriptPane == paneId && transcriptState == TranscriptMode.ON
+        fun chatOpen() = paneVisit == visit && transcriptPane == paneId && transcriptState == TranscriptMode.ON
+        if (!chatOpen()) return flash(CHAT_LEFT)
         // Read once more when the open chat's own refresh landed first, which makes this read count for nothing.
-        val logRead = !hasLog || readTranscript(paneId) || readTranscript(paneId)
+        val logRead = readTranscript(paneId) || readTranscript(paneId)
         // The same agent it was typed for, as the computer reports it now; a /clear or another folder is still that agent.
         (greyed.bound?.occupant ?: greyed.recipient)?.let { was ->
             val seen = quietly { h ->
@@ -12476,7 +12481,8 @@ class AppViewModel internal constructor(
             if (seen.isNotEmpty()) return flash("Not sent: the pane has another agent now. The message stays here.")
         }
         val live = pendingSends.firstOrNull { it.id == greyed.id }
-            ?: return if (hasLog) flash("Claude already has this message: it is in Claude's log.") else Unit
+            ?: return if (chatOpen()) flash("Claude already has this message: it is in Claude's log.") else Unit
+        if (!chatOpen()) return flash(CHAT_LEFT)
         if (sentOrWriting(live.id)) return flash(JUST_SENT)
         if (locked) return flash(LOCKED_KEPT)
         if (herdr !== client || link != Link.CONNECTED || !live.isFor(current?.id, paneId))
