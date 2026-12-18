@@ -495,11 +495,14 @@ class BangSend2215VmTest {
         fun tried(times: Int) = vm.queued.single().let { it.tries >= times && !it.sending }
         repeat(4) { if (!tried(1)) connected(1) }
         assertTrue(vm.queued.single().toString(), tried(1))
-        val first = commands.size
+        // The agent's own reads: the app's list refresh reads other things meanwhile.
+        fun reads() = commands.filter { "'p1'" in it }
+        val first = reads().size
+        assertTrue(first > 0)
         connected(1)
-        assertEquals("no new read in the next 3 s", emptyList<String>(), commands.drop(first))
+        assertEquals("no new read in the next 3 s", emptyList<String>(), reads().drop(first))
         repeat(8) { if (!tried(2)) connected(1) }
-        assertTrue(vm.queued.single().toString(), tried(2) && commands.size > first)
+        assertTrue(vm.queued.single().toString(), tried(2) && reads().size > first)
         assertFalse(vm.queued.single().showsSending)
         viewport = claudeScreen()
         state("queued", vm.queued.map { it.copy(askedAt = android.os.SystemClock.elapsedRealtime() - 61 * 60_000L) })
