@@ -96,7 +96,7 @@ private fun Modifier.tapsOnlyAtRest(identity: Any): Modifier {
     }
     return onGloballyPositioned {
         val y = it.positionInRoot().y
-        if (!(abs(y - place[0]) <= slop)) { place[0] = y; moves++ }
+        if (!(abs(y - place[0]) <= slop)) { place[0] = y; rest.value = null; moves++ }
     }.pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)

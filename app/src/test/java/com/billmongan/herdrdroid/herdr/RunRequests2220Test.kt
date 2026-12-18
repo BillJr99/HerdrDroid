@@ -27,7 +27,7 @@ class RunRequests2220Test {
             block("npm install -g example", "sh", "Install with:") to "npm install -g example",
             block("./deploy.sh --yes", "", "Next, run:") to "./deploy.sh --yes",
             block("./deploy.sh --yes", "shell", "You'll need to run this on your machine:") to "./deploy.sh --yes",
-            block("example login", "zsh", "Could you run this in your terminal and paste the output?:") to "example login",
+            block("example login", "zsh", "Could you run this in your terminal and paste the output?") to "example login",
             block("example login", "sh", "The login is missing.", "Run that in your terminal, then tell me.") to "example login",
             block("cd /srv/example\n./configure && make", "sh", "Then execute the following:") to "cd /srv/example\n./configure && make",
             "1. Open a terminal.\n2. Run this:\n\n   ```sh\n   example setup\n   ```" to "example setup",
@@ -72,6 +72,7 @@ class RunRequests2220Test {
             "! <command> is the syntax.",
             "The `--force` flag skips the check.",
             block("+ ! make install", "diff", "The change:"),
+            block("make install", "sh", "Should I run this?"),
         )
         val wrong = others.filter { BangCommands.find(it).isNotEmpty() }.map { it + "\n=> " + BangCommands.find(it).map { r -> r.command } }
         assertTrue(wrong.joinToString("\n-----\n"), wrong.isEmpty())

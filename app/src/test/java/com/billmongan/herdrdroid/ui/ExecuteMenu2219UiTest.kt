@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -32,9 +33,9 @@ class ExecuteMenu2219UiTest {
 
     @Test fun eachCommandIsAnItemThatRunsExactlyTheTextItShows() {
         menu("! pwd\n\n```sh\nls -la  \"a  b\"\n```\n\nand `git log -3`")
-        rule.onNodeWithText("pwd").assertIsDisplayed()
-        rule.onNodeWithText("git log -3").assertIsDisplayed()
-        rule.onNodeWithText("ls -la  \"a  b\"").assertIsDisplayed().performClick()
+        rule.onNodeWithText("pwd").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("git log -3").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("ls -la  \"a  b\"").performScrollTo().assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(listOf("ls -la  \"a  b\""), ran); assertEquals(emptyList<String>(), checked) }
     }
 

@@ -101,7 +101,7 @@ internal object BangCommands {
         }
         var fence: String? = null
         for (line in text.lines()) {
-            val marker = FENCE.matchEntire(line)?.groupValues?.get(2)
+            val marker = FENCE.matchEntire(line)?.groupValues?.get(1)
             if (fence != null) { if (isClose(line, fence)) fence = null; continue }
             if (marker != null) { fence = marker; continue }
             for (m in SPAN.findAll(line)) {
@@ -159,25 +159,29 @@ internal object BangCommands {
     private val ORDER_TAIL = Regex("""(?i)^\s*(?:[.:!]?\s*$|[.!]\s|yourself\b|(?:in|from|on) (?:a|your|the)\b|and (?:then )?(?:tell|let|send|paste|reply|share|report|say)\b|,? (?:then|and then)\b|(?:when|once) you\b|now\b|for me\b)""")
     /** An example, a report of what ran, someone's output or a file's content: never a request. */
     private val NOT_ORDER = Regex("""(?i)\bfor (?:example|instance)\b|\be\.g\.|\bexamples?\b|\bsuch as\b|\b(?:I|we|it|he|she|they|you|CI|which|that|script|hook|job|workflow|test|step|agent)(?:'ve|'ll|'d| have| has| had| will| would| just| already| also| then| can| could)* (?:run|ran|runs|executed?s?|typed?|used|installed)\b(?! it yourself)|\b(?:do not|don't|never|avoid|instead of|rather than|without|if you (?:ever|want|like|prefer|would))\b|\b(?:contains?|contents?|reads|outputs?|prints?|printed|shows?|showed|says|said|returns?|returned|results?|looks? like|logs?|failed|see|quoted?)\b[^.]*:\W*$""")
-    private val YOU_RUN = Regex("""(?i)\byou (?:can|could|will|'ll) (?:now |then )?(?:run|execute)\b|\byou(?:'ll| will)? (?:need|have) to (?:run|execute|type|paste)\b""")
+    private val YOU_RUN = Regex("""(?i)\b(?:can|could|would|will) you (?:please )?(?:run|execute)\b|\byou (?:can|could|will|'ll) (?:now |then )?(?:run|execute)\b|\byou(?:'ll| will)? (?:need|have) to (?:run|execute|type|paste)\b""")
     private val ASKED_AFTER = Regex("""(?i)^\W*(?:please )?run (?:it|that|this|them|these)\b(?! (?:to|will|would))""")
     private val FIRST_WORD = Regex("""^\s*(?:#|[A-Za-z_][A-Za-z0-9_]*=|\(?\s*(?:[./~]\S*|[a-z][A-Za-z0-9_.+-]*)(?:\s+\S|\s*$))""")
 
-    private fun notOrder(line: String) = NOT_ORDER.containsMatchIn(YOU_RUN.replace(line, "run"))
+    /** Judged by the words around a command, not by the command's own. */
+    private fun notOrder(line: String) = NOT_ORDER.containsMatchIn(YOU_RUN.replace(SPAN.replace(line, "`"), "run"))
+
+    /** [text] without bold marks, each "you can run" read as the order it is. */
+    private fun orderText(text: String) = YOU_RUN.replace(text.replace("**", "").replace("__", ""), "please run")
 
     /** The line before a block, or the one after it, asks the reader to run the block. */
     private fun asksFor(before: String, after: String, body: List<String>): Boolean {
         val first = body.firstOrNull { it.isNotBlank() } ?: return false
         if (!FIRST_WORD.containsMatchIn(first) || PROSE.containsMatchIn(first) && ' ' in first.trim() && first.trim().last() in ".?!") return false
         if (notOrder(before)) return false
-        return before.trimEnd().trimEnd('*', '_').endsWith(":") && ORDERS.containsMatchIn(YOU_RUN.replace(before, "please run")) ||
+        return before.trimEnd().trimEnd('*', '_').lastOrNull().let { it == ':' || it == '?' } && ORDERS.containsMatchIn(orderText(before)) ||
             ASKED_AFTER.containsMatchIn(after) && !notOrder(after)
     }
 
     /** "Please run `make install` yourself": the spans of [line] the reader is told to run. */
     private fun ordered(line: String): List<BangRequest> = if (notOrder(line)) emptyList() else SPAN.findAll(line).mapNotNull { m ->
         val c = m.groupValues[2].trim()
-        c.takeIf { !it.startsWith("!") && !placeholder(it) && BARE.matches(it) && ORDER_SPAN.containsMatchIn(YOU_RUN.replace(line.substring(0, m.range.first), "please run")) &&
+        c.takeIf { !it.startsWith("!") && !placeholder(it) && BARE.matches(it) && ORDER_SPAN.containsMatchIn(orderText(line.substring(0, m.range.first))) &&
             ORDER_TAIL.containsMatchIn(line.substring(m.range.last + 1)) }?.let { plain(it) }
     }.toList()
 
