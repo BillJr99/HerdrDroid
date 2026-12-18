@@ -25,7 +25,7 @@ class QuotaReportAge2219UiTest {
     @get:Rule val rule = createComposeRule()
 
     private val sample = checkNotNull(javaClass.getResource("/quota/sample-report.json")).readText()
-    private val sampleAt = 1796915208350L
+    private val sampleAt = 1796915208351L
     private val minute = 60_000L
 
     private fun show(json: String, now: Long) {
