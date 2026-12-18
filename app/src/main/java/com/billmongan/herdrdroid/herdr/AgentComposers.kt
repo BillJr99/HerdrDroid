@@ -53,6 +53,7 @@ internal object AgentComposers {
 
     /** pi's "↑ 3 more" or "↓ 3 more" in a border: the box holds rows the screen doesn't show. */
     private val PI_HIDDEN_ROWS = Regex("""[↑↓] \d+ more\b""")
+    private val PI_HIDDEN_BORDER = Regex("""^[─━]{2,} [↑↓] \d+ more [─━]{2,}$""")
 
     /** A row whose first cell is drawn in reverse video (SGR 7) after any resets: pi's cursor at column 0. */
     private val CURSOR_AT_START = Regex("""^(?:\u001B\[0?m)*\u001B\[7m """)
@@ -77,6 +78,23 @@ internal object AgentComposers {
         if (text.isNotEmpty()) return text
         if (bottom - top != 2) return null
         return if (CURSOR_AT_START.containsMatchIn(raw[top + 1])) "" else null
+    }
+
+    /**
+     * 2.2.19 (hd2219-pi-tall-draft): what shows of a pi draft taller than its box, with pi's own "↑ 16 more" and
+     * "↓ 16 more" as its first and last row. Null when the box shows its whole text ([pi]) or isn't found.
+     */
+    internal fun piPart(screen: String): String? {
+        val r = rows(screen)
+        val bottom = r.indices.lastOrNull { PLAIN_RULE.matches(r[it]) || PI_HIDDEN_BORDER.matches(r[it]) } ?: return null
+        val under = r.drop(bottom + 1)
+        if (under.count { it.isNotBlank() } !in 1..4 || under.any(::completionRow)) return null
+        val top = (bottom - 1 downTo maxOf(0, bottom - 31)).firstOrNull { PI_BORDER.matches(r[it]) } ?: return null
+        if (kotlin.math.abs(r[top].length - r[bottom].length) > 2 || bottom - top < 2) return null
+        val above = PI_HIDDEN_ROWS.find(r[top])?.value
+        val below = PI_HIDDEN_ROWS.find(r[bottom])?.value
+        if (above == null && below == null) return null
+        return (listOfNotNull(above) + r.subList(top + 1, bottom).map { it.trim() } + listOfNotNull(below)).joinToString("\n")
     }
 
     private val COPILOT_TOP = Regex("""^╻▄{20,}$""")

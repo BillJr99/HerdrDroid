@@ -22,6 +22,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent to {}: {} opens {}.` | A-guard | Guard 3: a slash command typed into another agent's chat would open that agent's own panel; the user is told which, nothing is lost (message stays in its row). |
 | `Not sent to {}: {} waited ` | B-soft | A usage command waited the bounded 10 minutes (no-refusals lane) and keeps Resend. |
 | `Not sent to {}: {}, for {} minutes. Tap Resend to send it anyway.` | B-soft | Auto-recover tried for its window and keeps Resend, which sends it anyway. |
+| `Not sent to {} yet: {}. Nothing was typed. It will be tried again automatically until the proposal expires.` | B-soft | Cross-server proposal delivered without asking (2.2.19): a passing refusal (the destination busy) is tried again every 30 seconds until the proposal expires; the card keeps Retry and Cancel. |
 | `Not sent to {}: {}. Nothing was typed. ` | B-soft | Cross-server proposal: Retry, and Force Send where the agent queues typed text; the proposal stays pending. |
 | `Not sent to {}: {}. Nothing was typed. This proposal can't be sent; ask the agent for a new one.` | A-guard | Cross-server proposal whose target cannot take it (expired or bound to another pane); the agent is asked for a new one. |
 | `Not sent to {}: {}. Tap Resend to try again.` | B-soft | Send failed before any key; the row keeps Resend. |
