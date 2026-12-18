@@ -1004,7 +1004,7 @@ class AgentMessageRelayTest {
      */
     private fun show(code: String, text: String, to: String = sendTo) {
         source.frame = fixtureClaudeReplyFrame(code, text, to)
-        if (!vm.askBeforeAgentMessages) transcript("```\n" + com.billmongan.herdrdroid.herdr.fixtureMessageFrame(code, text, to) + "\n```")
+        if (!vm.askBeforeAgentMessages || vm.transcriptState == TranscriptMode.ON) transcript("```\n" + com.billmongan.herdrdroid.herdr.fixtureMessageFrame(code, text, to) + "\n```")
     }
 
     /** The source pane's chat log: a question from the user, then [replies], one message each. */
@@ -1064,10 +1064,10 @@ class AgentMessageRelayTest {
                 command.endsWith("'pane' 'get' 'p1'") -> ok("""{"result":{"pane":{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"$status","cwd":"/fixture","terminal_id":"$terminal","scroll":{"offset_from_bottom":$scroll}}}}""")
                 "'--source' 'recent'" in command -> ok(frame)
                 "'--source' 'visible'" in command -> ok(visibleNext.removeFirstOrNull() ?: visible)
-                "'agent' 'prompt' 'p1'" in command && promptError != null -> ExecResult(1, "", promptError!!)
+                "'agent' 'prompt' 'p1'" in command && promptError != null -> ExecResult(1, OCCUPANT_PASSED_MARK + "\n", promptError!!)
                 "'agent' 'prompt' 'p1'" in command && occupantRefused ->
                     ExecResult(com.billmongan.herdrdroid.herdr.OCCUPANT_CHANGED_EXIT, com.billmongan.herdrdroid.herdr.OCCUPANT_REFUSED_MARK + "\n", "")
-                "'agent' 'prompt' 'p1'" in command -> { commands += command; writes += command.substringAfter("$OCCUPANT_PASSED_MARK && "); if (loseAck) ExecResult(1, "", "lost acknowledgement") else ok("") }
+                "'agent' 'prompt' 'p1'" in command -> { commands += command; writes += command.substringAfter("$OCCUPANT_PASSED_MARK && "); if (loseAck) ExecResult(1, OCCUPANT_PASSED_MARK + "\n", "lost acknowledgement") else ok("") }
                 else -> error("Unexpected fixture command: $command")
             }
         }
