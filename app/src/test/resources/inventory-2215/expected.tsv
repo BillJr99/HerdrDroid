@@ -535,3 +535,6 @@ captures/hd2219-pi-draft/pi-reported-scrolled	NONE			not a live question: an emp
 captures/hd2219-pi-draft/pi-scrolled-draft	NONE			not a live question: a typed draft, scrolled back, pinned in PiPhantomDraft2219Test
 captures/hd2219-pi-draft/pi-scrolled-draft-multi	NONE			not a live question: a typed two-row draft, scrolled back, pinned in PiPhantomDraft2219Test
 captures/hd2219-pi-draft/pi-scrolled-empty	NONE			not a live question: an empty composer, scrolled back, pinned in PiPhantomDraft2219Test
+captures/hd2219-pi-tall/pi-tall-bottom	NONE			not a live question: a typed draft taller than the box, pinned in PiTallDraft2219Test
+captures/hd2219-pi-tall/pi-tall-middle	NONE			not a live question: a typed draft taller than the box, pinned in PiTallDraft2219Test
+captures/hd2219-pi-tall/pi-tall-top	NONE			not a live question: a typed draft taller than the box, pinned in PiTallDraft2219Test
