@@ -166,7 +166,7 @@ class OpenCodePermission2219Test {
         val p = card("251-permission-mount")
         assertAnswerable("mount", p)
         val shown = (p.question + p.parts).replace(Regex("""\s+"""), " ")
-        for (part in listOf("git rm -q", "docker run --rm", "cargo test -p ferrite-sim --test keymap"))
+        for (part in listOf("git rm -q", "docker run --rm", "cargo test -p sample-sim1 --test keymap"))
             assertTrue("$part in $shown", shown.contains(part))
         assertEquals(listOf("esc"), menuKeys(p, p.choices[2]))
     }
