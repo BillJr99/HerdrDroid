@@ -168,7 +168,7 @@ class PaneTitleFit2220UiTest {
         open(agent, tab)
         mount()
         val wrong = mutableListOf<String>()
-        for (keyboard in listOf(false, true)) for (w in listOf(320, 360, 411)) for (s in listOf(1f, 1.3f)) {
+        for (keyboard in listOf(false, true)) for (w in listOf(320, 360, 411, 600)) for (s in listOf(1f, 1.3f, 2f)) {
             width = w; scale = s
             rule.runOnUiThread { showKeyboard(keyboard) }
             rule.waitForIdle()
@@ -188,6 +188,8 @@ class PaneTitleFit2220UiTest {
             // 12 dp of padding round 19 sp of name and 30 dp of chips is 61 dp; Hermes's arrow adds half a dp from its own font.
             if (s == 1f && (bar == null || bar.height > 63 * 2)) wrong += "$at: the title bar is ${bar?.height} px high, over 63 dp"
             if (rule.onAllNodes(hasText(shownName.take(1).uppercase())).fetchSemanticsNodes().isNotEmpty()) wrong += "$at: the letter tile is in the title bar"
+            rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Model ", substring = true)).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
+                .let { if (it == null || it.width < 28 * 2) wrong += "$at: the model line has no room (${it?.width} px)" }
             val areas = mutableListOf<Pair<String, androidx.compose.ui.geometry.Rect>>()
             for (c in controls) {
                 val found = rule.onAllNodes(androidx.compose.ui.test.hasContentDescription(c, substring = true) or hasText(c)).fetchSemanticsNodes()

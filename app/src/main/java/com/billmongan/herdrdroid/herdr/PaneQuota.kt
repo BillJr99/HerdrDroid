@@ -121,6 +121,6 @@ internal fun accountReadings(own: Map<Pane, PaneQuotaReading?>): Map<String, Pan
  */
 internal fun shownPaneQuota(usage: QuotaReading?, pane: Pane): PaneQuotaReading? = when {
     usage != null -> usage.plan?.let { PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(usage.at), quotaWindowName(it.label)) }
-    pane.agent?.lowercase()?.trim() in QuotaProfiles.NO_PLAN -> null
+    ruleAgent(pane.agent?.trim()) in QuotaProfiles.NO_PLAN -> null
     else -> pane.quotaReading
 }

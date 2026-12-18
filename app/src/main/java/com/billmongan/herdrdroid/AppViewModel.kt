@@ -151,6 +151,7 @@ import com.billmongan.herdrdroid.herdr.recoverPaneRead
 import com.billmongan.herdrdroid.herdr.QuotaProfile
 import com.billmongan.herdrdroid.herdr.QuotaProfiles
 import com.billmongan.herdrdroid.herdr.QuotaReading
+import com.billmongan.herdrdroid.herdr.resetsInZone
 import com.billmongan.herdrdroid.herdr.current
 import com.billmongan.herdrdroid.herdr.withNewest
 import com.billmongan.herdrdroid.herdr.UsageOverlay
@@ -851,8 +852,15 @@ class AppViewModel internal constructor(
     private var reconnectJob: Job? = null
     private var quotaJob: Job? = null
     private val queue = ArrayDeque<Queued>()
-    private val quotaLock = Mutex()
     private val lastQuotaTry = mutableMapOf<String, Long>()
+    /** When an agent's source last answered without a reading (no account, no report), by "server/agent". */
+    private val lastQuotaEmpty = mutableMapOf<String, Long>()
+    private var quotaRunning = false
+    /** What the round that waits behind the running one is to ask for; never more than one. */
+    private var quotaNext: QuotaAsk? = null
+    private var quotaReturnJob: Job? = null
+    /** The server whose agents have all been asked for their usage once: nothing stands in for a figure before then. */
+    private var quotasAsked by mutableStateOf<String?>(null)
     /** Duplicate explicit dismissals must not enqueue another key. */
     internal val dismissingUsage = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     /** When a background check last tried each agent ("server/agent"), read or not, so a screen with no limits on it isn't asked again every round. */
@@ -10185,7 +10193,7 @@ class AppViewModel internal constructor(
             while (isActive) {
                 // 2.1.4: a usage dialog the app left open is closed before anything else.
                 if (canPoll) runCatching { retryLeftOpenUsage() }
-                if (showQuotas && canPoll) runCatching { quotaRound(force = false) }
+                if (showQuotas && canPoll) runCatching { quotaRound(QuotaAsk()) }
                 delay(30_000)
             }
         }
@@ -10207,14 +10215,29 @@ class AppViewModel internal constructor(
     /** The refresh button: check again now, but not more than once every two minutes per agent. */
     fun refreshQuotasSoon(force: Boolean = true) {
         if (!showQuotas || herdr == null) return
-        viewModelScope.launch { runCatching { quotaRound(force = force) } }
+        viewModelScope.launch { runCatching { quotaRound(QuotaAsk(force)) } }
     }
 
-    /** An agent was opened, or the app came back to the front: usage last asked for over two minutes ago is due again. */
-    internal fun refreshQuotasOnReturn() {
-        val now = System.currentTimeMillis()
-        lastQuotaTry.entries.removeAll { now - it.value > 2 * 60_000L }
-        refreshQuotasSoon(force = false)
+    /**
+     * The agent in [paneId] was opened, or with null the app came back to the front: usage last asked for over two
+     * minutes ago is due again. The screen shows what is in memory and never waits for this: it starts once the open
+     * chat's first read is done, asks only for the opened agent, and gives up when that read takes too long.
+     */
+    internal fun refreshQuotasOnReturn(paneId: String? = null) {
+        quotaReturnJob?.cancel()
+        quotaReturnJob = viewModelScope.launch {
+            repeat(40) {
+                val open = (screen as? Screen.Agent)?.paneId
+                if (paneId != null && open != paneId) return@launch
+                if (open == null || (paneViewSettled && (!hasTranscriptReader(open) || transcriptAnsweredVisit == paneVisit || transcriptGaveUp))) {
+                    val only = if (paneId == null) null else QuotaProfiles.key(pane(paneId)?.agent) ?: return@launch
+                    // A job of its own: opening another agent ends the wait, never a round that has started.
+                    if (showQuotas) viewModelScope.launch { runCatching { quotaRound(QuotaAsk(soon = true, only = only?.let(::setOf))) } }
+                    return@launch
+                }
+                delay(500)
+            }
+        }
     }
 
     /** The saved quota report for the drawer; its figures also go to every other place that shows them. */
@@ -10227,7 +10250,8 @@ class AppViewModel internal constructor(
     }
 
     /** Keeps each of [new] that was read later than the one shown now. */
-    private fun takeQuotas(serverId: String, new: Map<String, QuotaReading>) {
+    private fun takeQuotas(serverId: String, read: Map<String, QuotaReading>) {
+        val new = read.mapValues { (_, r) -> r.resetsInZone(hostTzs[serverId]) }
         val before = quotas
         val next = before.withNewest(new, System.currentTimeMillis())
         if (next == before) return
@@ -10237,20 +10261,52 @@ class AppViewModel internal constructor(
     }
 
     /** Refresh due usage from CLI reports and visible footers, never from typed commands. */
-    private suspend fun quotaRound(force: Boolean) = quotaLock.withLock {
-        val serverId = current?.id ?: return@withLock
+    private suspend fun quotaRound(ask: QuotaAsk) {
+        if (quotaRunning) { quotaNext = quotaNext?.plus(ask) ?: ask; return }
+        quotaRunning = true
+        try {
+            var next: QuotaAsk? = ask
+            while (next != null) { runQuotaRound(next); next = quotaNext; quotaNext = null }
+        } finally {
+            quotaRunning = false
+            quotaNext = null
+        }
+    }
+
+    /** [force]: the refresh button. [soon]: an agent was opened or the app came back. [only]: these agents, null for all. */
+    private data class QuotaAsk(val force: Boolean = false, val soon: Boolean = false, val only: Set<String>? = null) {
+        operator fun plus(o: QuotaAsk) = QuotaAsk(force || o.force, soon || o.soon, if (only == null || o.only == null) null else only + o.only)
+    }
+
+    /** Due by the newest of the last try and the shown reading (a startup check or an earlier session counts). */
+    private fun quotaDue(agentKey: String, agent: String?, ask: QuotaAsk, now: Long): Boolean {
+        val profile = QuotaProfiles.forAgent(agent)?.takeIf { it.hasPassiveSource } ?: return false
+        if (ask.only != null && agentKey !in ask.only) return false
+        // A source without an answer for this account is not asked again on every open.
+        if (ask.soon && !ask.force && now - (lastQuotaEmpty["${current?.id}/$agentKey"] ?: 0L) < 30 * 60_000L) return false
+        val last = maxOf(lastQuotaTry[agentKey] ?: 0L, quotas[agentKey]?.at ?: 0L)
+        return now - last > if (ask.force || ask.soon) 2 * 60_000L else profile.everyMinutes * 60_000L
+    }
+
+    private suspend fun runQuotaRound(ask: QuotaAsk) {
+        val serverId = current?.id ?: return
         // A limit that has reset, or a reading too old to mean anything, leaves the screen at once.
         val still = quotas.current(System.currentTimeMillis())
         if (still != quotas) quotas = still
-        val client = herdr ?: return@withLock
-        val readConnection = client.connectionIdentity
-        val sequence = ++paneInventorySequence
-        val snap = quietly { it.paneSnapshot() } ?: return@withLock
-        if (herdr !== client || current?.id != serverId || client.connectionIdentity !== readConnection ||
-            sequence < appliedPaneInventorySequence) return@withLock
-        appliedPaneInventorySequence = sequence
-        val fresh = publishForegroundInventory(serverId, snap.panes, snap.complete)
+        val client = herdr ?: return
         val now = System.currentTimeMillis()
+        // The panes in memory say whether anything is due, before any read. A round for an opened agent goes by them
+        // alone; the others read the list again first.
+        val due = panes.isEmpty() || panes.any { p -> QuotaProfiles.key(p.agent)?.let { quotaDue(it, p.agent, ask, now) } == true }
+        val fresh = if (!due || ask.soon && !ask.force) panes.takeIf { due }.orEmpty() else {
+            val readConnection = client.connectionIdentity
+            val sequence = ++paneInventorySequence
+            val snap = quietly { it.paneSnapshot() } ?: return
+            if (herdr !== client || current?.id != serverId || client.connectionIdentity !== readConnection ||
+                sequence < appliedPaneInventorySequence) return
+            appliedPaneInventorySequence = sequence
+            publishForegroundInventory(serverId, snap.panes, snap.complete)
+        }
         // Agents with no reading yet first, then the oldest readings.
         val byAgent = fresh.mapNotNull { p -> QuotaProfiles.key(p.agent)?.let { it to p } }.groupBy({ it.first }, { it.second })
             .entries.sortedBy { quotas[it.key]?.at ?: 0L }
@@ -10259,24 +10315,20 @@ class AppViewModel internal constructor(
         val jobs = mutableListOf<Job>()
         for ((agentKey, list) in byAgent) {
             jobs += viewModelScope.launch {
-                // Due by the newest of: the last try here, and the saved reading (a startup check or
-                // an earlier session counts), so a fresh reading is never asked for again.
-                val last = maxOf(lastQuotaTry[agentKey] ?: 0L, quotas[agentKey]?.at ?: 0L)
-                val every = (QuotaProfiles.forAgent(list.first().agent)?.everyMinutes ?: 30) * 60_000L
-                val due = if (force) now - last > 2 * 60_000 else now - last > every
-                if (!due) return@launch
                 val profile = QuotaProfiles.forAgent(list.first().agent) ?: return@launch
-                if (!profile.hasPassiveSource || !canPoll || current?.id != serverId) return@launch
+                if (!quotaDue(agentKey, list.first().agent, ask, now) || !canPoll || herdr !== client) return@launch
                 val reading = quietly { it.readQuota(list.map { pane -> pane.id }, profile) }
                 if (current?.id != serverId) return@launch
                 lastQuotaTry[agentKey] = now
-                if (reading != null) takeQuotas(serverId, mapOf(agentKey to reading))
+                if (reading != null) { lastQuotaEmpty.remove("$serverId/$agentKey"); takeQuotas(serverId, mapOf(agentKey to reading)) }
+                else lastQuotaEmpty["$serverId/$agentKey"] = now
             }
         }
         jobs.joinAll()
+        if (herdr === client && ask.only == null) quotasAsked = serverId
         // 2.2.12: context use rides the same cadence (every 30 minutes, or the two-minute floor on a refresh).
         val lastCtx = lastContextTry
-        if (canPoll && current?.id == serverId && now - lastCtx > (if (force) 2 * 60_000L else 30 * 60_000L)) {
+        if (canPoll && current?.id == serverId && now - lastCtx > (if (ask.force) 2 * 60_000L else 30 * 60_000L)) {
             lastContextTry = now
             val read = quietly { it.contextUse() }
             if (current?.id == serverId && read != null) contextUse = read
@@ -10288,14 +10340,15 @@ class AppViewModel internal constructor(
     /**
      * What is known now of the account [pane]'s agent uses on [serverId]: the live reading when that server is the
      * open one, else its stored copy. Null when the agent has no profile. 2.2.20: on a server with the saved quota
-     * report, an agent nobody could read has an empty reading, so no other figure stands in for it.
+     * report, an agent nobody could read has an empty reading, so no other figure stands in for it; and none does
+     * before the first check of the open server is done, so a figure never changes its meaning on screen.
      */
     internal fun quotaFor(serverId: String, pane: Pane?, isCurrent: Boolean): QuotaReading? {
         val profile = QuotaProfiles.forAgent(pane?.agent)?.takeIf { showQuotas } ?: return null
         val now = System.currentTimeMillis()
         val all = if (isCurrent) quotas else serverQuotas[serverId].orEmpty()
         return all[profile.agents.first()]?.current(now) ?: QuotaReading(now, emptyList()).takeIf {
-            all.any { (key, r) -> QuotaProfiles.forAgent(key)?.reportOnly == true && r.current(now) != null }
+            (isCurrent && quotasAsked != serverId) || all.any { (key, r) -> QuotaProfiles.forAgent(key)?.reportOnly == true && r.current(now) != null }
         }
     }
 

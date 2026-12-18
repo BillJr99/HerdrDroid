@@ -1868,11 +1868,17 @@ class Herdr internal constructor(
             else ssh.execInput(command, input, timeoutSeconds = timeoutSeconds)
     }
 
-    /** The same for a background read without stdin (context use, a CLI usage report). */
-    private suspend fun pollExec(command: String, timeoutSeconds: Long): com.billmongan.herdrdroid.ssh.ExecResult {
+    private val pollLock = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * The same for a background read without stdin (context use, a CLI usage report). 2.2.20: on a channel of its own,
+     * one at a time, so a slow report never holds up the chat, the pane list or another read.
+     */
+    private suspend fun pollExec(command: String, timeoutSeconds: Long): com.billmongan.herdrdroid.ssh.ExecResult = pollLock.withLock {
         val seam = commands
-        return if (seam != null) seam.immediate(command, timeoutSeconds, seam.connection)
-            else ssh.exec(command, timeoutSeconds = timeoutSeconds)
+        if (seam != null) return@withLock seam.immediate(command, timeoutSeconds, seam.connection)
+        val connection = ssh.connectionIdentity ?: return@withLock com.billmongan.herdrdroid.ssh.ExecResult(-1, "", "not connected")
+        ssh.execInputNow(command, ByteArray(0), timeoutSeconds, connection)
     }
 
     /**

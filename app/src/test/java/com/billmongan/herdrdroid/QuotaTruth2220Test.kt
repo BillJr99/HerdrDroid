@@ -16,6 +16,7 @@ import com.billmongan.herdrdroid.herdr.PaneQuotaReading
 import com.billmongan.herdrdroid.herdr.QuotaItem
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.resetsInZone
 import com.billmongan.herdrdroid.herdr.shownPaneQuota
 import com.billmongan.herdrdroid.herdr.withNewest
 import com.billmongan.herdrdroid.ssh.Credentials
@@ -390,6 +391,16 @@ class QuotaTruth2220Test {
         fake.reportGate!!.complete(Unit)
         settle(500)
         assertEquals(emptySet<String>(), vm.quotas.keys)
+    }
+
+    @Test fun aResetWithoutAZoneIsInTheServersTime() {
+        val phone = java.time.ZonedDateTime.parse("2026-12-22T09:00:00-08:00")
+        fun at(resets: String, minutes: Int?) = com.billmongan.herdrdroid.herdr.resetTime(
+            QuotaReading(0L, listOf(QuotaItem("Weekly limit", 1.0, resets))).resetsInZone(minutes).items.single().resets!!, phone)?.toInstant()?.toString()
+        assertEquals("2026-12-22T17:44:00Z", at("December 22, 12:44", -300))
+        assertEquals("2026-12-22T12:44:00Z", at("December 22, 12:44", 0))
+        assertEquals("2026-12-22T20:44:00Z", at("December 22, 12:44", null))
+        assertEquals("a zone of its own stays", "2026-12-22T20:44:00Z", at("December 22, 12:44 (America/Los_Angeles)", -300))
     }
 
     @Test fun beforeTheFirstCheckNoStandInFigureShows() {

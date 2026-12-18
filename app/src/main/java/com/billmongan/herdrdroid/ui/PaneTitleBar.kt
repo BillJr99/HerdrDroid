@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,8 +19,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -49,13 +53,14 @@ import com.billmongan.herdrdroid.herdr.sameOccupant
  * The pane screen's title (2.1.4, Bill 2026-11-21): the pane's name, the server under it in a
  * smaller style, and the model in use under that in the smallest style. Each line is one line,
  * cut with an ellipsis on a narrow phone; the model line is left off when the model is unknown.
- * [compact] (keyboard up) keeps the name and the chips only. [status] goes after the server, with its dot.
+ * [status] goes after the server, with its dot.
  * [nameAnchor] draws over the name (the Hermes menu hangs from it). [statusLine] replaces the
  * server's status part, for a link that is down.
  *
  * 2.2.20 (Bill, 2026-12-18): the name has a line of its own between the menu and More buttons, so nothing pushes it
- * into an ellipsis. [chips] sit under it at the right; they get `short` when the words in [chipTexts] would leave
- * the server line no room. [quota] shares the name's line only when both fit whole, so it never adds a line.
+ * into an ellipsis. [chips] sit under it at the right; [chipFit] tells them how many words they have room for. [quota]
+ * shares the name's line only when both fit whole, so it never adds a line. With [chips] the height is always the same
+ * for a font size, whatever is shown, so nothing on the screen shifts under a finger.
  */
 @Composable
 internal fun PaneTitleLines(
@@ -65,22 +70,26 @@ internal fun PaneTitleLines(
     modifier: Modifier = Modifier,
     status: String? = null,
     statusInk: Color? = null,
-    compact: Boolean = false,
     onName: () -> Unit = {},
     onModel: (() -> Unit)? = null,
     nameAnchor: @Composable () -> Unit = {},
     statusLine: (@Composable () -> Unit)? = null,
     quota: com.billmongan.herdrdroid.herdr.PaneQuotaReading? = null,
     chipTexts: List<String> = emptyList(),
-    chips: (@Composable RowScope.(short: Boolean) -> Unit)? = null,
+    chips: (@Composable RowScope.(ChipFit) -> Unit)? = null,
 ) = BoxWithConstraints(modifier) {
     val measurer = rememberTextMeasurer()
     val base = LocalTextStyle.current
     val room = constraints.maxWidth
-    fun width(text: String, style: TextStyle) = measurer.measure(text, base.merge(style), softWrap = false, maxLines = 1).size.width
-    val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+    val density = LocalDensity.current
+    // Five chips have no room at the largest font sizes, so they stop growing at 1.3; the name and the lines don't.
+    val chipDensity = Density(density.density, minOf(density.fontScale, 1.3f))
+    fun width(text: String, style: TextStyle, at: Density = density) =
+        measurer.measure(text, base.merge(style), softWrap = false, maxLines = 1, density = at).size.width
+    val gap = with(density) { 8.dp.roundToPx() }
     Column(if (chips == null) Modifier else Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // 20 sp: the arrow in "Hermes · this pane ▾" comes from a taller font than the name's 19 sp.
+        Row(if (chips == null) Modifier else Modifier.height(with(density) { 20.sp.toDp() }), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f, fill = chips != null)) {
                 Text(
                     name, style = TITLE_NAME, color = Palette.Ink,
@@ -96,11 +105,12 @@ internal fun PaneTitleLines(
             quota?.let { paneQuotaText(it) }?.takeIf { width(name, TITLE_NAME) + gap + width(it, TITLE_QUOTA) <= room }
                 ?.let { Text(it, style = TITLE_QUOTA, color = Palette.Muted, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 8.dp)) }
         }
-        val lines: @Composable () -> Unit = { if (!compact) {
+        val lines: @Composable () -> Unit = {
             val serverText = listOfNotNull(server?.trim()?.ifBlank { null }, status).joinToString(" · ")
             if (statusLine != null) {
                 if (!server.isNullOrBlank()) ServerLine(server.trim(), null)
-                statusLine()
+                // The link's state takes the model line's place and height.
+                ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = 14.sp)) { statusLine() }
             } else if (serverText.isNotEmpty()) {
                 ServerLine(serverText, statusInk, server?.trim()?.ifBlank { null }, status)
             }
@@ -114,17 +124,23 @@ internal fun PaneTitleLines(
                         .semantics { contentDescription = "Model ${model.trim()}" + if (onModel != null) ", tap to change" else "" },
                 )
             }
-        } }
-        if (chips == null) lines() else {
-            val words = chipTexts.sumOf { width(it, TITLE_CHIP) + 2 * gap }
-            val serverWidth = if (compact) 0 else width(listOfNotNull(server, status).joinToString(" · "), MaterialTheme.typography.bodySmall) + 3 * gap
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { lines() }
-                chips(words + serverWidth > room)
-            }
+        }
+        if (chips == null) lines() else Row(
+            Modifier.height(maxOf(30.dp, with(density) { 29.sp.toDp() })), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) { lines() }
+            // By the longest status, so a change of status never changes a chip's width.
+            val words = chipTexts.sumOf { width(it, TITLE_CHIP, chipDensity) + 2 * gap }
+            val longest = width(listOfNotNull(server, "Update waiting").joinToString(" · "), MaterialTheme.typography.bodySmall) + 3 * gap
+            val least = with(chipDensity) { chipTexts.size * 34 * fontScale + 40 }
+            val fit = ChipFit(short = words + longest > room, tight = least > room / density.density)
+            CompositionLocalProvider(LocalDensity provides chipDensity) { chips(fit) }
         }
     }
 }
+
+/** [short]: names and counts only. [tight]: hardly room even for those, so the stale badge is left to the list and the drawer. */
+internal data class ChipFit(val short: Boolean, val tight: Boolean)
 
 private val TITLE_NAME = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 19.sp, letterSpacing = 0.sp)
 private val TITLE_QUOTA = TextStyle(fontSize = 11.5.sp, lineHeight = 19.sp, letterSpacing = 0.sp)
@@ -132,7 +148,10 @@ private val TITLE_CHIP = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 
 
 /** The title bar's name: "claude-tmp12", not "Claude · claude-tmp12", when the tab's name already says the agent. */
 internal fun paneTitleName(p: Pane): String =
-    p.tabLabel.trim().takeIf { it.startsWith(p.agent.orEmpty().ifBlank { p.agentName }, ignoreCase = true) && !it.equals(p.agent, ignoreCase = true) } ?: sessionName(p)
+    p.tabLabel.trim().takeIf {
+        val agent = p.agent.orEmpty().ifBlank { p.agentName }
+        it.length > agent.length && it.startsWith(agent, ignoreCase = true) && !it[agent.length].isLetter()
+    } ?: sessionName(p)
 
 /** One chip under the pane's name. Its tap area is wider than the drawing, down to the bar's edge. */
 @Composable
@@ -157,10 +176,8 @@ internal data class PaneTitleChipState(
     val warnings: Int?, val stale: Boolean, val views: List<com.billmongan.herdrdroid.herdr.ClaudeView>, val activeView: String?,
     val viewOwner: Pane?, val pill: RunningPill?, val context: com.billmongan.herdrdroid.herdr.ContextReading?,
 ) {
-    /** The chips' full words; the context pie counts as one more. */
-    val texts: List<String> get() = listOfNotNull(
-        warnings?.let { "⚠ $it" }, "stale".takeIf { stale }, activeView?.let { "Input: $it" }, pill?.label, "⚠ 1".takeIf { context != null },
-    )
+    /** The chips' full words. Warnings, stale and the context pie always count, so one that comes or goes doesn't resize the rest. */
+    val texts: List<String> get() = listOfNotNull("⚠ 99", "stale", activeView?.let { "Input: $it" }, pill?.label, "⚠ 1")
 }
 
 /** [view]: the screen text and the pane it was read from, from one read. */
@@ -181,16 +198,18 @@ internal fun paneTitleChips(vm: AppViewModel, paneId: String, pane: Pane?, frame
 /**
  * The badges and chips of the chat's title bar: warnings, stale, which Claude view has the input, what runs under
  * the agent (2.1.5: the only way into that view; muted "N done" when nothing runs) and the context pie (2.2.12).
+ * They line up from the right, the steadiest there: the pie keeps its place while unknown, and what comes and goes
+ * most is at the left, where it pushes nothing that can be tapped.
  */
 @Composable
-internal fun PaneTitleChips(vm: AppViewModel, paneId: String, pane: Pane?, frame: AppViewModel.TerminalFrame?, chips: PaneTitleChipState, short: Boolean) {
+internal fun PaneTitleChips(vm: AppViewModel, paneId: String, pane: Pane?, frame: AppViewModel.TerminalFrame?, chips: PaneTitleChipState, fit: ChipFit) {
     chips.warnings?.let {
         TitleChip("⚠ $it", if (it == 1) "1 warning" else "$it warnings", Palette.Orange, onClickLabel = "Show warning details") { vm.openPaneWarnings(paneId) }
     }
-    if (chips.stale) StaleBadge(Modifier.padding(horizontal = 2.dp).testTag("pane-title-stale"))
-    if (pane != null && chips.activeView != null && chips.viewOwner != null) ClaudeViewChip(vm, paneId, pane, frame, chips.views, chips.activeView, chips.viewOwner, short)
-    chips.pill?.let { RunningPillChip(vm, paneId, it, short) }
-    chips.context?.let { ContextPie(it.percent, Modifier, it.window, resetKey = paneId) }
+    if (chips.stale && !fit.tight) StaleBadge(Modifier.padding(horizontal = 2.dp).testTag("pane-title-stale"))
+    chips.pill?.let { RunningPillChip(vm, paneId, it, fit.short) }
+    if (pane != null && chips.activeView != null && chips.viewOwner != null) ClaudeViewChip(vm, paneId, pane, frame, chips.views, chips.activeView, chips.viewOwner, fit.short)
+    Box(Modifier.size(28.dp)) { chips.context?.let { ContextPie(it.percent, Modifier, it.window, resetKey = paneId) } }
 }
 
 /** 2.2.17: which Claude Code view input goes to (main or a named helper), and a menu to switch. */

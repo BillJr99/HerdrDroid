@@ -327,7 +327,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // What runs under this agent (subagents, background tasks, processes), every 5 seconds.
     LaunchedEffect(paneId) {
         if (vm.link == Link.CONNECTED) vm.refreshContextIfNeeded()
-        if (vm.link == Link.CONNECTED) vm.refreshQuotasOnReturn()
+        if (vm.link == Link.CONNECTED) vm.refreshQuotasOnReturn(paneId)
         while (true) {
             if (vm.inFront) {
                 vm.refreshWork(paneId)
@@ -842,17 +842,20 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         // Tap the agent's name to switch to another agent on this server (no swipe: a sideways
         // drag on the header switched agents by accident).
         Row(
-            Modifier.fillMaxWidth().testTag("pane-title-bar").padding(start = 4.dp, end = 4.dp, top = if (keyboardUp) 0.dp else 6.dp, bottom = if (keyboardUp) 0.dp else 6.dp),
+            Modifier.fillMaxWidth().testTag("pane-title-bar").padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // The drawer holds every agent on every server (or swipe in from the left edge).
-            IconButton(onClick = { vm.drawerOpen = true }) {
-                Icon(Icons.Filled.Menu, contentDescription = "All agents", tint = Palette.Ink)
+            // 2.2.20 (Bill, 2026-12-18): no letter tile here, so the name has the room; and the loading ring is drawn
+            // round the menu button, so nothing moves when the pane is known.
+            Box(contentAlignment = Alignment.Center) {
+                IconButton(onClick = { vm.drawerOpen = true }) {
+                    Icon(Icons.Filled.Menu, contentDescription = "All agents", tint = Palette.Ink)
+                }
+                if (identity.loading) androidx.compose.material3.CircularProgressIndicator(
+                    Modifier.size(38.dp).semantics { contentDescription = "Loading the pane" },
+                    color = Palette.Muted, strokeWidth = 2.dp)
             }
-            // 2.2.20 (Bill, 2026-12-18): no letter tile here, so the name has the room; only the loading spinner.
-            if (identity.loading) androidx.compose.material3.CircularProgressIndicator(
-                Modifier.size(20.dp).semantics { contentDescription = "Loading the pane" },
-                color = Palette.Muted, strokeWidth = 2.dp)
             // 2.1.4: three lines (Bill, 2026-11-21): the pane's name, the server in a smaller style,
             // and the model in use smaller still (left off when it is unknown). Tap the name to switch
             // agents (or, on Hermes, for the Hermes menu); tap the model to choose another one.
@@ -879,7 +882,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 status = if (vm.link == Link.CONNECTED && identity.known &&
                     !(fullTerminal && status == Status.NEEDS_YOU && pane?.updatePrompt != true)) look(status, pane?.backgroundBusy == true, pane?.updatePrompt == true).label else null,
                 statusInk = look(status).ink,
-                compact = keyboardUp,
                 quota = pane?.let { com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(it), it) }?.takeIf { vm.link == Link.CONNECTED },
                 onName = { if (isHermes) { hermesMenu = true; vm.hermesChat()?.refreshSessions() } else vm.drawerOpen = true },
                 onModel = if (!live && pane?.agent != null) ({ choosingModel = true }) else null,
@@ -920,7 +922,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 },
                 statusLine = if (vm.link == Link.CONNECTED) null else ({ LinkLabel(vm, "") }),
                 chipTexts = chips.texts,
-                chips = { short -> PaneTitleChips(vm, paneId, pane, terminalFrame, chips, short) },
+                chips = { fit -> PaneTitleChips(vm, paneId, pane, terminalFrame, chips, fit) },
             )
             // 2.2.7: the agent is still unknown after the wait: the terminal is the honest view.
             if (identity.kind == PaneIdentity.Kind.FALLBACK && !fullTerminal)

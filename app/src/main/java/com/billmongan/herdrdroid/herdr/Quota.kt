@@ -72,14 +72,27 @@ internal fun Map<String, QuotaReading>.current(nowMs: Long): Map<String, QuotaRe
 internal fun Map<String, QuotaReading>.withNewest(new: Map<String, QuotaReading>, nowMs: Long): Map<String, QuotaReading> =
     this + new.filter { (key, r) -> this[key].let { it == null || it.at < r.at || it.at > nowMs + 5 * 60_000L } }
 
+/**
+ * The same reading with the computer's zone ([offsetMinutes] east of UTC, null when not known) added to a reset that
+ * names a date and a time but no zone ("December 22, 12:44"): the computer wrote it in its own time, not the phone's.
+ */
+internal fun QuotaReading.resetsInZone(offsetMinutes: Int?): QuotaReading = if (offsetMinutes == null) this else copy(items = items.map { i ->
+    val named = i.resets?.trim()?.takeIf { it.matches(DATE_AND_TIME) } ?: return@map i
+    i.copy(resets = "$named (GMT${java.time.ZoneOffset.ofTotalSeconds(offsetMinutes * 60).id.removeSuffix("Z")})")
+})
+
+private val DATE_AND_TIME = Regex("""[A-Za-z]{3,9} \d{1,2},? \d{1,2}:\d{2}""")
+
 /** Short name of the window a limit's label tells of ("week", "5h", "Gemini week"); null when it doesn't say. */
 internal fun quotaWindowName(label: String): String? {
     fun has(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE).containsMatchIn(label)
+    val days = Regex("\\b(\\d+)[ -]?days?\\b", RegexOption.IGNORE_CASE).find(label)?.groupValues?.get(1)
     val length = when {
-        has("week") -> "week"
+        has("week|\\b7[ -]?day") -> "week"
         has("\\b5[ -]?h|five[ -]hour") -> "5h"
         has("month") -> "month"
-        has("\\b(day|daily)\\b") -> "day"
+        days != null && days != "1" -> "$days days"
+        days == "1" || has("\\b(day|daily)\\b") -> "day"
         has("window$") -> "window"
         else -> return null
     }
@@ -111,15 +124,6 @@ private fun QuotaItem.isContextGauge() = isContextGaugeLabel(label)
 internal fun isContextGaugeLabel(label: String): Boolean = CONTEXT_GAUGE.containsMatchIn(label) || TOKEN_GAUGE.containsMatchIn(label)
 
 private val CONTEXT_GAUGE = Regex("""(?i)^\s*(?:current\s+)?context(?:\s+(?:window|used|left|usage|length|remaining))?\s*:?\s*$|\bcontext\s+(?:window|used|left|usage|length)\b|\bctx\b""")
-
-/** The percent text the server list shows for one reading ("70"), or null when nothing was read. */
-internal fun planPercent(r: QuotaReading?): Int? = planPercentExact(r)?.toInt()
-
-/**
- * The same percent with the reading's own precision, for a surface that renders a decimal (the
- * session drawer's "Quota 97.3%"). Null when the reading has no real window to show.
- */
-internal fun planPercentExact(r: QuotaReading?): Double? = r?.plan?.usedPercent
 
 /**
  * How one kind of agent reports its usage limits without a model call: a slash command its own

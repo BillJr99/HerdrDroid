@@ -77,7 +77,7 @@ class AgentsQuota2219Test {
     @Test fun claudeReadsTheAccountFigureFromTheReportAndNothingElse() {
         val r = savedReportReading(report, QuotaProfiles.forAgent("claude")!!.reportProvider!!)!!
         assertEquals(1, r.items.size)
-        assertEquals(2.0, planPercentExact(r)!!, 0.0)
+        assertEquals(2.0, r.plan!!.usedPercent, 0.0)
         assertNull(savedReportReading("""{"providers": {}}""", "claude"))
         assertNull(savedReportReading("not json", "claude"))
     }
