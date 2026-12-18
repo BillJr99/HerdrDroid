@@ -105,7 +105,8 @@ internal abstract class CardPlace {
         // shows its end moves down by itself when its view grows or a row goes, and that is put back.
         if (!(others > 0 && atEnd)) target += others
         if (abs(y - target) < 1f) return false
-        if (owed == 0f) schedule()
+        // At its end the chat can't scroll further: the room is asked for now, which saves a frame.
+        if (owed == 0f) { if (atEnd && y > target) makeRoom(y - target) else schedule() }
         return true
     }
 
@@ -143,9 +144,11 @@ internal abstract class CardPlace {
         val done = scroll(by)
         scrolling = false
         own += done
-        if (by - done >= 1f) { owed = by - done; room += by - done + empty() }
+        if (by - done >= 1f) makeRoom(by - done)
         after?.let { after = null; it() }
     }
+
+    private fun makeRoom(by: Float) { owed = by; room += by + empty() }
 
     /** True inside [scroll]. A lazy list can lay itself out there, before [own] knows how far it went. */
     var scrolling = false

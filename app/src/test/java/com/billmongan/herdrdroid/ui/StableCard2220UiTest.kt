@@ -40,6 +40,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import kotlin.math.abs
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
@@ -79,7 +80,11 @@ class StableCard2220UiTest {
         rule.mainClock.autoAdvance = false
         repeat(50) {
             rule.runOnUiThread { n++ }
-            repeat(4) { rule.mainClock.advanceTimeByFrame() }
+            val frames = List(4) { rule.mainClock.advanceTimeByFrame(); places().first() }
+            if (abs(places().first() - was.first()) > 1.5f) {
+                val later = List(12) { rule.mainClock.advanceTimeByFrame(); places().first() }
+                throw AssertionError("redraw $n: first option at $frames, then $later, at first ${was.first()}")
+            }
             places().zip(was).forEach { (now, before) -> assertEquals("redraw $n: ${places()}, first $was", before, now, 1.5f) }
             // A card that stood still takes the tap, except for 0.3 s after its question text grew.
             if (n in 11..18) return@repeat
