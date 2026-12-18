@@ -1,0 +1,25 @@
+
+[0m[38;2;103;108;116m  [0m[1m[38;2;204;211;219mMuse Code[0m[38;2;204;211;219m 1.4.28[0m
+
+[0m[38;2;103;108;116m  [0m[38;2;138;144;152mSkills: 40 loaded · 1 warning · 7 details hidden (ctrl+o to expand)[0m
+
+[0m[1m[38;2;243;139;168m◆[0m[38;2;204;211;219m [0m[1m[38;2;138;190;183m![0m[38;2;204;211;219m [0m[38;2;129;162;190mecho hi-rac-muse[0m[38;2;103;108;116m · exit 1 · 5.1s[0m
+[0m[2m[38;2;103;108;116m  └ [0m[2m[38;2;138;144;152menvironment failure: bubblewrap setup failed before command execution: bwrap: loopback: F[0m
+[0m[2m[38;2;103;108;116m    [0m[2m[38;2;138;144;152mailed RTM_NEWADDR: Operation not permitted[0m
+[0m[2m[38;2;103;108;116m    [0m
+[0m[2m[38;2;103;108;116m    [0m[2m[38;2;138;144;152mThe execution environment is broken: the command was never started and every later comman[0m
+[0m[2m[38;2;103;108;116m    [0m[2m[38;2;138;144;152md will fail the same way. Do not retry and do not fabricate command output; report this e[0m
+[0m[2m[38;2;103;108;116m    [0m[2m[38;2;138;144;152mnvironment failure.[0m
+
+[0m[1m[38;2;243;139;168m◆[0m[38;2;204;211;219m [0m[1m[38;2;138;190;183m![0m[38;2;204;211;219m [0m[38;2;129;162;190mecho hi-2step-muse[0m[38;2;103;108;116m · exit 1 · 3s[0m
+[0m[2m[38;2;103;108;116m  └ [0m[2m[38;2;138;144;152menvironment failure: bubblewrap setup failed before command execution: bwrap: loopback: F[0m
+[0m[2m[38;2;103;108;116m    [0m[2m[38;2;138;144;152mailed RTM_NEWADDR: Operation not permitted[0m
+[0m[2m[38;2;103;108;116m    [0m
+[0m[2m[38;2;103;108;116m    [0m[2m[38;2;138;144;152mThe execution environment is broken: the command was never started and every later comman[0m
+[0m[2m[38;2;103;108;116m    [0m[2m[38;2;138;144;152md will fail the same way. Do not retry and do not fabricate command output; report this e[0m
+[0m[2m[38;2;103;108;116m    [0m[2m[38;2;138;144;152mnvironment failure.[0m
+
+[0m[2m[38;2;103;108;116m─────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;243;139;168m! [0m
+[0m[2m[38;2;103;108;116m─────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;103;108;116m  [0m[38;2;90;160;255mmuse-ember-1.1[0m[38;2;138;144;152m · [0m[38;2;90;160;255mmedium[0m[38;2;138;144;152m · ~/work/demo · [0m[38;2;90;160;255mAuto-review[0m

@@ -76,9 +76,9 @@ captures/hd2215-keys/copilot/09-typed-direct	CARD	Which animal do you prefer?	Ca
 captures/hd2215-keys/copilot/10-after-tiger	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2215-keys/copilot/30-narrow-question	CARD	Which animal do you choose?	cat | dog | fox | Other (type your answer)	
 captures/hd2215-keys/copilot/31-narrow-typed	CARD	Which animal do you choose?	cat | dog | fox | Other (type your answer)	
-captures/hd2215-keys/copilot/32-narrow-receipt	CARD	ctrl+x → m switch for this session	Use ask_user to ask which animal: cat, · 12:12 | dog or fox, allow freeform. Wait.	
+captures/hd2215-keys/copilot/32-narrow-receipt	NONE			the echo of your sent message above an empty input box, not a menu (was a one-option card before 2.2.19)
 captures/hd2215-keys/copilot/33-narrow-long-typed	CARD	Which animal do you choose?	cat | dog | Other (type your answer)	
-captures/hd2215-keys/copilot/34-narrow-long-receipt	CARD	You chose tiger.	Ask via ask_user which animal: cat or · 12:13 | dog, allow freeform. Wait.	
+captures/hd2215-keys/copilot/34-narrow-long-receipt	NONE			the echo of your sent message above an empty input box, not a menu (was a one-option card before 2.2.19)
 captures/hd2215-keys/grok/02-question	CARD	Which color do you prefer?	Red | Green | Blue | Type your answer…	
 captures/hd2215-keys/grok/03-pressed-z	CARD	Which color do you prefer?	Red | Green | Blue | Type your answer…	
 captures/hd2215-keys/grok/04-typed	CARD	Which color do you prefer?	Red | Green | Blue | Type your answer…	
@@ -136,7 +136,7 @@ captures/hd2215/agy/31-narrow-writein	REVIEW	Which color?
 captures/hd2215/agy/32-narrow-after	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2215/claude/20-reask-1	CARD	Which color do you choose: red, green, or blue?	Red | Green | Blue | Type something. | Chat about this	
 captures/hd2215/claude/21-reask-2	CARD	Which animal do you choose: cat or dog?	Cat | Dog | Type something. | Chat about this	
-captures/hd2215/claude/22-reask-done	CARD	▝▝	Use AskUserQuestion to ask which color: red, green, blue. After I answer, IMMEDIATELY call | question (which animal: cat, dog) and after that answer in one line what I chose.	
+captures/hd2215/claude/22-reask-done	NONE			the echo of your sent message above an empty input box, not a menu (was a one-option card before 2.2.19)
 captures/hd2215/codex/32-narrow-question	CARD	Which color would you like?	Red (Recommended) | Green | Blue | None of the above	
 captures/hd2215/hermes/20-approval-try	CARD	⚠️ Dangerous Command chmod -R 777 /home/user/Documents/works	Allow once | Deny | Show full command	
 captures/hd2215/hermes/21-on-show-full	CARD	⚠️ Dangerous Command chmod -R 777 /home/user/Documents/works	Allow once | Deny | Show full command	
@@ -538,3 +538,37 @@ captures/hd2219-pi-draft/pi-scrolled-empty	NONE			not a live question: an empty 
 captures/hd2219-pi-tall/pi-tall-bottom	NONE			not a live question: a typed draft taller than the box, pinned in PiTallDraft2219Test
 captures/hd2219-pi-tall/pi-tall-middle	NONE			not a live question: a typed draft taller than the box, pinned in PiTallDraft2219Test
 captures/hd2219-pi-tall/pi-tall-top	NONE			not a live question: a typed draft taller than the box, pinned in PiTallDraft2219Test
+captures/hd2219/claude-ask/q6-after-94	NONE			Claude's receipt after Submit (2.2.19 capture, Claude Code 2.1.352): the dialog is answered, not a live question
+captures/hd2219/claude-ask/q6-submit-94	CARD	Review your answers	Submit answers | Cancel	
+captures/hd2219/claude-ask/q6-t1-94	CARD	Which build host should run tonight	Build host A (Recommended) | Build host B | Cloud runner | Type something else	
+captures/hd2219/claude-ask/q6-t1-down-94	CARD	Which build host should run tonight	Build host A (Recommended) | Build host B | Cloud runner | Type something else	
+captures/hd2219/claude-ask/q6-t2-94	CARD	Which checks should the batch run?	[ ] Unit tests | [ ] Lint | [ ] UI tests | [ ] Leak scan | [ ] Type something else	
+captures/hd2219/claude-ask/q6-t2-checked13-94	CARD	Which checks should the batch run?	[✔] Unit tests | [ ] Lint | [✔] UI tests | [ ] Leak scan | [ ] Type something else	
+captures/hd2219/claude-ask/q6-t2-next-94	CARD	Which checks should the batch run?	[✔] Unit tests | [ ] Lint | [✔] UI tests | [ ] Leak scan | [ ] Type something else	
+captures/hd2219/claude-ask/q6-t2-space1-94	CARD	Which checks should the batch run?	[✔] Unit tests | [ ] Lint | [ ] UI tests | [ ] Leak scan | [ ] Type something else	
+captures/hd2219/claude-ask/q6-t3-94	CARD	When should it start?	Now (Recommended) | After midnight | Type something else	
+captures/hd2219/claude-ask/q6-t4-94	CARD	Who should hear about the result?	[ ] The author | [ ] The reviewer | [ ] The release owner | [ ] Type something else	
+captures/hd2219/claude-ask/q6-t4-checked12-94	CARD	Who should hear about the result?	[✔] The author | [✔] The reviewer | [ ] The release owner | [ ] Type something else	
+captures/hd2219/claude-ask/q6-t4-checked13-94	CARD	Who should hear about the result?	[✔] The author | [ ] The reviewer | [✔] The release owner | [ ] Type something else	
+captures/hd2219/opencode/251-permission-bgshell	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-chain	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-edit	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-sidebar	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-sidebar-long	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-subagent	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-wide	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-wrapped	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-mount	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/claude-other/q7-after-0	NONE			Claude's receipt after the typed answer (2.2.19 capture, Claude Code 2.1.352): answered, not a live question
+captures/hd2219/claude-other/q7-after-done	NONE			Claude's receipt after the typed answer (2.2.19 capture, Claude Code 2.1.352): answered, not a live question
+captures/hd2219/claude-other/q7-field	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something else	
+captures/hd2219/claude-other/q7-t1	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something else	
+captures/hd2219/claude-other/q7-typed	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something.	
+captures/hd2219/claude-other/q8-after-0	NONE			Claude's receipt after the typed answer (2.2.19 capture, Claude Code 2.1.352): answered, not a live question
+captures/hd2219/claude-other/q8-after-done	NONE			Claude's receipt after the typed answer (2.2.19 capture, Claude Code 2.1.352): answered, not a live question
+captures/hd2219/claude-other/q8-submit	CARD	Review your answers	Submit answers | Cancel	
+captures/hd2219/claude-other/q8-t1	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something else	
+captures/hd2219/claude-other/q8-t1-field	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something else	
+captures/hd2219/claude-other/q8-t1-typed	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something.	
+captures/hd2219/claude-other/q8-t2-a	CARD	What should the release notes lead with?	The new chat card | The bug fixes | Type something else	
+captures/hd2219/claude-other/q8-t2-typed	CARD	What should the release notes lead with?	The new chat card | The bug fixes | Type something.	

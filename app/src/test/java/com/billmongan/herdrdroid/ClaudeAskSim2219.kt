@@ -22,7 +22,8 @@ internal data class SimQ(val header: String, val question: String, val multi: Bo
     val labels get() = options.map { it.first }
 }
 
-internal class ClaudeAskSim(val qs: List<SimQ>, var width: Int = 60) {
+/** [questionBar]: Claude Code 2.1.351 draws "│ " before the question's rows; 2.1.352 draws them with no bar. */
+internal class ClaudeAskSim(val qs: List<SimQ>, var width: Int = 60, val questionBar: Boolean = true) {
     var tab = 0
     var focus = 0
     val single = arrayOfNulls<String>(qs.size)
@@ -125,7 +126,8 @@ internal class ClaudeAskSim(val qs: List<SimQ>, var width: Int = 60) {
             return out
         }
         val q = q()
-        wrap(q.question, width - 6).forEach { out += "  │ $it" }
+        if (questionBar) wrap(q.question, width - 6).forEach { out += "  │ $it" }
+        else wrap(q.question, width - 4).forEach { out += "  $it" }
         val n = q.options.size
         q.options.forEachIndexed { i, (label, description) ->
             val box = if (q.multi) (if (label in checked[tab]) "[✔] " else "[ ] ") else ""
