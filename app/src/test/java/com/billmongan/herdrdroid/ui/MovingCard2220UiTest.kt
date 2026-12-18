@@ -101,10 +101,13 @@ class MovingCard2220UiTest {
         taps.clear()
     }
 
+    /** A change that the very next frame draws, as on a device. */
+    private fun apply(what: () -> Unit) = rule.runOnUiThread { what(); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
+
     private fun movedUnderTheFinger(aimed: String, change: () -> Unit) {
         val was = middle(aimed)
         rule.mainClock.autoAdvance = false
-        rule.runOnUiThread(change)
+        apply(change)
         repeat(3) { rule.mainClock.advanceTimeByFrame() }
         tapAt(was)
         repeat(3) { rule.mainClock.advanceTimeByFrame() }
@@ -130,7 +133,7 @@ class MovingCard2220UiTest {
         rule.mainClock.autoAdvance = false
         repeat(12) { n ->
             val (label, y) = was.entries.elementAt(n % 3)
-            rule.runOnUiThread { rows++ }
+            apply { rows++ }
             repeat(3 + n % 2) { rule.mainClock.advanceTimeByFrame() }
             taps.clear()
             tapAt(y)
@@ -237,7 +240,7 @@ class MovingCard2220UiTest {
         val green = middle("Green")
         val step = (green - middle("Red")).toInt()
         rule.mainClock.autoAdvance = false
-        rule.runOnUiThread { top = step }
+        apply { top = step }
         repeat(2) { rule.mainClock.advanceTimeByFrame() }
         tapAt(green)
         repeat(2) { rule.mainClock.advanceTimeByFrame() }

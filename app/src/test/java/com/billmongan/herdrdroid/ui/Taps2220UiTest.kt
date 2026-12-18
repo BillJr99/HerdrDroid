@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -63,9 +64,12 @@ class Taps2220UiTest {
     @get:Rule val rule = createComposeRule()
 
     private val taps = mutableListOf<String>()
+    private val density get() = rule.density.density
     private val colours = Prompt("Which colour?", listOf("Red", "Green", "Blue").mapIndexed { i, c -> Choice(c, "${i + 1}", false) }, selected = "1")
     private fun ask(q: String) = Prompt(q, listOf(Choice("Yes", "1", false), Choice("No", "2", false)), selected = "1")
     private fun option(label: String) = rule.onNode(hasText(label, substring = true) and hasClickAction())
+    /** A change that the very next frame draws, as on a device. */
+    private fun change(what: () -> Unit) = rule.runOnUiThread { what(); Snapshot.sendApplyNotifications() }
     private fun frames(n: Int) = repeat(n) { rule.mainClock.advanceTimeByFrame() }
     private fun tapAt(y: Float) = rule.onNodeWithTag("frame").performTouchInput { down(Offset(width / 2f, y * density)); advanceEventTime(40); up() }
     private fun top(label: String) = option(label).getUnclippedBoundsInRoot().top.value
@@ -97,9 +101,9 @@ class Taps2220UiTest {
         questions(entry("a", ask("Push?")), entry("b", ask("Delete?")))
         rule.mainClock.autoAdvance = false
         val yes = rule.onAllNodes(hasText("Yes", substring = true) and hasClickAction())[0].getUnclippedBoundsInRoot()
-        rule.runOnUiThread { entries = listOf(entry("a", null, EntryState.UNREAD), entry("b", ask("Delete?"))) }
+        change { entries = listOf(entry("a", null, EntryState.UNREAD), entry("b", ask("Delete?"))) }
         rule.mainClock.advanceTimeBy(1_000)
-        rule.runOnUiThread { entries = listOf(entry("a", ask("Push?")), entry("b", ask("Delete?"))) }
+        change { entries = listOf(entry("a", ask("Push?")), entry("b", ask("Delete?"))) }
         frames(4)
         tapAt((yes.top.value + yes.bottom.value) / 2)
         frames(2)
@@ -118,7 +122,7 @@ class Taps2220UiTest {
         }
         val y = rule.onAllNodes(hasText("Yes", substring = true) and hasClickAction())[0].getUnclippedBoundsInRoot().top.value - 20
         rule.mainClock.autoAdvance = false
-        rule.runOnUiThread { entries = listOf(entry("a", null, EntryState.ANSWERED), entry("b", ask("Delete?"))) }
+        change { entries = listOf(entry("a", null, EntryState.ANSWERED), entry("b", ask("Delete?"))) }
         frames(3)
         swipe(y)
         rule.mainClock.advanceTimeBy(1_500)
@@ -135,7 +139,7 @@ class Taps2220UiTest {
         rule.onNodeWithTag("questions-list").performTouchInput { repeat(4) { down(center); repeat(10) { advanceEventTime(16); moveBy(Offset(0f, -50f * density)) }; advanceEventTime(300); up() } }
         rule.mainClock.advanceTimeBy(2_000)
         rule.waitForIdle()
-        rule.runOnUiThread { entries = all.dropLast(1) }
+        change { entries = all.dropLast(1) }
         rule.waitForIdle()
         rule.mainClock.advanceTimeBy(2_000)
         rule.waitForIdle()
@@ -143,7 +147,7 @@ class Taps2220UiTest {
         val at = (blue().top.value + blue().bottom.value) / 2
         rule.mainClock.autoAdvance = false
         repeat(4) { n ->
-            rule.runOnUiThread { entries = all.dropLast(1).map { it.copy(note = if (n % 2 == 0 && it.source.pane.id == "a") "A note" else null) } }
+            change { entries = all.dropLast(1).map { it.copy(note = if (n % 2 == 0 && it.source.pane.id == "a") "A note" else null) } }
             frames(5)
             taps.clear()
             tapAt(at)
@@ -169,7 +173,7 @@ class Taps2220UiTest {
     @Test fun aScreenReadersClickIsNeverDropped() {
         card()
         repeat(3) { n ->
-            rule.runOnUiThread { above += 60 }
+            change { above += 60 }
             frames(1 + n)
             option("Green").performSemanticsAction(SemanticsActions.OnClick)
             frames(1)
@@ -180,7 +184,7 @@ class Taps2220UiTest {
     /** A finger that rests on a card that moved takes nothing from a click made another way. */
     @Test fun norWhileAFingerRestsOnTheCard() {
         card()
-        rule.runOnUiThread { above += 60 }
+        change { above += 60 }
         frames(2)
         rule.onNodeWithTag("frame").performTouchInput { down(0, Offset(width / 2f, (above + 20) * density)) }
         option("Green").performSemanticsAction(SemanticsActions.OnClick)
@@ -203,7 +207,7 @@ class Taps2220UiTest {
         option("Green").performSemanticsAction(SemanticsActions.RequestFocus)
         rule.waitForIdle()
         rule.mainClock.autoAdvance = false
-        rule.runOnUiThread { above += 60 }
+        change { above += 60 }
         frames(1)
         option("Green").performKeyInput { pressKey(Key.Enter) }
         frames(1)
@@ -216,7 +220,7 @@ class Taps2220UiTest {
 
     @Test fun aRefusedTapSaysSoInPlace() {
         card()
-        rule.runOnUiThread { above += 60 }
+        change { above += 60 }
         frames(2)
         val was = top("Green")
         tapAt(middle("Red"))
@@ -237,18 +241,18 @@ class Taps2220UiTest {
     @Test fun aRowThatTicksNeverStarvesARawCard() {
         var n by mutableIntStateOf(0)
         card { Prompt("Pick what to keep", emptyList(), region = listOf("Scanned $n of ${n * 7} files", "Pick what to keep", "❯ 1. [${if (n % 2 == 0) "x" else " "}] Logs", "  2. [ ] Caches", "space toggles · enter confirms")) }
-        repeat(15) { rule.runOnUiThread { n++ }; rule.mainClock.advanceTimeBy(100) }
+        repeat(15) { change { n++ }; rule.mainClock.advanceTimeBy(100) }
         rule.onNodeWithText("Space").performTouchInput { down(center); up() }
         frames(1)
         assertEquals(listOf("space"), taps)
         // Another menu in its place is another question.
-        rule.runOnUiThread { above = 0 }
+        change { above = 0 }
     }
 
     @Test fun anotherMenuInARawCardIsANewQuestion() {
         var menu by mutableStateOf("Logs")
         card { Prompt("Pick what to keep", emptyList(), region = listOf("Pick what to keep", "❯ 1. $menu", "  2. Caches", "enter confirms")) }
-        rule.runOnUiThread { menu = "Everything" }
+        change { menu = "Everything" }
         frames(2)
         rule.onNodeWithText("Enter").performTouchInput { down(center); up() }
         frames(1)
@@ -265,7 +269,7 @@ class Taps2220UiTest {
             val place = rememberCardPlace(scroll)
             val follow = androidx.compose.runtime.remember<TerminalFollow> { TerminalFollow() }
             TerminalFollowEffects(scroll, follow, "$n", place = place)
-            Column(Modifier.size(360.dp, 600.dp).testTag("frame").verticalScroll(scroll)) {
+            Column(Modifier.size(360.dp, 600.dp).testTag("frame").cardView(place).verticalScroll(scroll)) {
                 repeat(30) { Text("Earlier $it", Modifier.height(40.dp)) }
                 repeat(20 + n) { Text("Later $it", Modifier.height(40.dp)) }
                 HeldInPlace(place) { PromptCard(colours, agent = "Claude", onChoice = { taps += it.label }, onKey = {}, onTypeAnswer = {}) }
@@ -284,10 +288,112 @@ class Taps2220UiTest {
         fun reading() = rule.onNodeWithText("Earlier 20").getUnclippedBoundsInRoot().top.value
         val was = reading()
         repeat(5) {
-            rule.runOnUiThread { n++ }
+            change { n++ }
             rule.waitForIdle()
             rule.mainClock.advanceTimeBy(500)
             assertEquals("row ${it + 1}", was, reading(), 1f)
         }
     }
+
+    // ---- scrolling is never touched ---------------------------------------------------------------------------
+
+    private var asked by mutableStateOf(colours)
+    private lateinit var scrolled: () -> Float
+    private fun chat(lazy: Boolean) {
+        rule.setContent {
+            if (lazy) {
+                val state = androidx.compose.foundation.lazy.rememberLazyListState()
+                val place = rememberCardPlace(state)
+                scrolled = { state.firstVisibleItemIndex * 40f * density + state.firstVisibleItemScrollOffset }
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.size(360.dp, 600.dp).testTag("frame").cardView(place), state) {
+                    items(40) { Text("Row $it", Modifier.height(40.dp)) }
+                    item { HeldInPlace(place) { PromptCard(asked, agent = "Claude", onChoice = { taps += it.label }, onKey = {}, onTypeAnswer = {}) } }
+                    items(40) { Text("Under $it", Modifier.height(40.dp)) }
+                }
+            } else {
+                val scroll = rememberScrollState()
+                val place = rememberCardPlace(scroll)
+                scrolled = { scroll.value.toFloat() }
+                Column(Modifier.size(360.dp, 600.dp).testTag("frame").cardView(place).verticalScroll(scroll)) {
+                    repeat(40) { Text("Row $it", Modifier.height(40.dp)) }
+                    HeldInPlace(place) { PromptCard(asked, agent = "Claude", onChoice = { taps += it.label }, onKey = {}, onTypeAnswer = {}) }
+                    repeat(40) { Text("Under $it", Modifier.height(40.dp)) }
+                }
+            }
+        }
+        rule.waitForIdle()
+        // The card is in view and owns the chat.
+        while (runCatching { top("Green") }.getOrDefault(9_999f) > 300f) {
+            drag(Offset(180f, 400f), -200f)
+            rule.waitForIdle()
+        }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+    }
+
+    /** Down, moves and up with no frame between them; it ends slowly, so there is no fling. */
+    private fun drag(from: Offset, by: Float) = rule.onNodeWithTag("frame").performTouchInput {
+        down(from * density); repeat(10) { advanceEventTime(16); moveBy(Offset(0f, by / 10 * density)) }; advanceEventTime(400); moveBy(Offset(0f, 0.1f)); up()
+    }
+
+    private fun draggedInOneFrame(lazy: Boolean) {
+        chat(lazy)
+        val slop = 20f
+        for (by in listOf(-120f, 120f, -120f)) {
+            val was = scrolled()
+            drag(Offset(180f, top("Green") + 10), by)
+            rule.mainClock.advanceTimeBy(1_000)
+            val went = (was - scrolled()) / density
+            assertTrue("dragged $by, went $went", went / by > 0 && kotlin.math.abs(went) >= kotlin.math.abs(by) - slop)
+        }
+        assertEquals("a drag presses nothing", emptyList<String>(), taps)
+    }
+    @Test fun aDragInOneFrameScrollsTheLogChat() = draggedInOneFrame(lazy = true)
+    @Test fun aDragInOneFrameScrollsTheScreenChat() = draggedInOneFrame(lazy = false)
+
+    /** On a question that has just come up, whose taps do not count yet: a fling goes as far as on any other row. */
+    private fun flungFromANewQuestion(lazy: Boolean) {
+        chat(lazy)
+        fun fling(): Float {
+            val was = scrolled()
+            rule.onNodeWithTag("frame").performTouchInput { down(Offset(180f * density, 250f * density)); repeat(5) { advanceEventTime(8); moveBy(Offset(0f, -25f * density)) }; advanceEventTime(8); up() }
+            rule.mainClock.advanceTimeBy(3_000)
+            return (scrolled() - was) / density
+        }
+        change { asked = ask("Delete it?") }
+        frames(2)
+        val went = fling()
+        assertTrue("flung on from 125 to $went", went > 180f)
+    }
+    @Test fun aFlingOnANewQuestionScrollsTheLogChat() = flungFromANewQuestion(lazy = true)
+    @Test fun aFlingOnANewQuestionScrollsTheScreenChat() = flungFromANewQuestion(lazy = false)
+
+    // ---- a question that replaces another ------------------------------------------------------------------------
+
+    private fun replaced(lazy: Boolean) {
+        chat(lazy)
+        change { asked = ask("Delete it?") }
+        rule.mainClock.advanceTimeBy(100)
+        tapAt(middle("No"))
+        frames(2)
+        assertEquals("too soon", emptyList<String>(), taps)
+        rule.onNode(hasDescription("Tap again")).assertExists()
+        // 0.3 s still, and the tap counts, every time.
+        rule.mainClock.advanceTimeBy(300)
+        tapAt(middle("No"))
+        frames(1)
+        assertEquals(listOf("No"), taps)
+        repeat(5) { n ->
+            change { asked = if (n % 2 == 0) colours else ask("Delete it?") }
+            rule.mainClock.advanceTimeBy(400)
+            taps.clear()
+            val last = if (n % 2 == 0) "Blue" else "No"
+            tapAt(middle(last))
+            frames(1)
+            assertEquals("question ${n + 2}", listOf(last), taps.toList())
+        }
+    }
+    @Test fun aReplacedQuestionTakesATapOnceStillInTheLogChat() = replaced(lazy = true)
+    @Test fun aReplacedQuestionTakesATapOnceStillInTheScreenChat() = replaced(lazy = false)
 }

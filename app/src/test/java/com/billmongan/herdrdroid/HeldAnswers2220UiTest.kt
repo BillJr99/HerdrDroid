@@ -101,8 +101,8 @@ class HeldAnswers2220UiTest {
     private fun shown(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     private fun saysItIsNew() {
-        rule.onNodeWithTag("held-answer-note", useUnmergedTree = true).assertIsDisplayed()
-        rule.onNode(hasText("question may be new", substring = true)).assertIsDisplayed()
+        rule.onNodeWithText("Not sent: the question may be new").assertIsDisplayed()
+        rule.onNodeWithTag("held-answer-note", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         option("Yes").assertIsDisplayed()
     }
 
@@ -131,7 +131,7 @@ class HeldAnswers2220UiTest {
         option("Yes").performClick()
         rule.waitForIdle()
         // Said at once, instead of a promise that could not be kept.
-        rule.onNode(hasText("needs the connection", substring = true)).assertIsDisplayed()
+        rule.onNodeWithText("Not sent: needs the connection").assertIsDisplayed()
         rule.runOnUiThread { swapConnection(); reconnected() }
         settle()
         assertEquals(emptyList<String>(), sent)
@@ -244,12 +244,12 @@ class HeldAnswers2220UiTest {
 
     @Test fun theAgentListMarksTheAnswerAndMovesNothing() = run {
         rule.runOnUiThread { vm.screen = Screen.Home }
+        offline() // and no reads of the previews
         rule.mainClock.autoAdvance = false
         rule.setContent { TabsScreen(vm) }
         rule.mainClock.advanceTimeBy(200)
         val name = rule.onNode(hasText("claude", substring = true, ignoreCase = true) and hasClickAction())
         val was = name.getUnclippedBoundsInRoot()
-        offline()
         rule.runOnUiThread { vm.giveCardAnswer("p1", vm.pane("p1"), shown(), AnswerAct.Pick(shown().choices.first()), "Yes") }
         rule.mainClock.advanceTimeBy(200)
         assertTrue("a mark on the agent's row", shown("held-mark-p1"))

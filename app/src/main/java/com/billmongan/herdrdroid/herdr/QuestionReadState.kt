@@ -68,9 +68,6 @@ internal class QuestionReads {
         return if (s.failed) QuestionState.FAILED else QuestionState.READING
     }
 
-    /** Enough reads of the pane [key] proved no dialog, though a card was parsed from them: that has failed too. */
-    fun fail(key: String): QuestionState { panes[key]?.failed = true; return QuestionState.FAILED }
-
     fun forget(key: String) { panes.remove(key) }
 
     /** A reconnect: every pane is read afresh. */
@@ -90,7 +87,7 @@ internal class QuestionReads {
          * question has failed all the same, and stays so until it is answered or gone. Reads, not time: some callers
          * read every half minute.
          */
-        const val SIGN_CAP = 24
+        const val SIGN_CAP = 16
         const val CAP = 48
         private const val ROWS = 14
         private val MOVES = Regex("""[❯›>▶➤●◉○◯▸☐☒✔✓]|\[[ xX✓✔]]""")

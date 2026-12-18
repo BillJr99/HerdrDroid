@@ -109,10 +109,16 @@ internal const val QUEUED_SENDS_WHEN_READY = "Queued: sends when ready"
 
 internal fun AppViewModel.heldAnswer(server: String?, paneId: String): HeldAnswer? = server?.let { heldAnswers[it to paneId] }
 
-/** What the card's title says while [a] is on its way; null once it is not. */
+/** What the card's title says while [a] is on its way or after it was dropped; null with no answer. */
 internal fun AppViewModel.heldTitle(a: HeldAnswer?): String? = when (a?.phase) {
     AnswerPhase.SENDING -> "Sending"
     AnswerPhase.HELD -> if (serverLive(a.server)) QUEUED_SENDS_WHEN_READY else WILL_SEND_WHEN_CONNECTED
+    // In the title, which is in view: the whole reason is under the options, and may be below the end of the chat.
+    AnswerPhase.DROPPED -> when (a.note) {
+        ANSWER_ASK_IS_NEW -> "Not sent: the question may be new"
+        ANSWER_NEEDS_LINK -> "Not sent: needs the connection"
+        else -> "Not sent"
+    }
     else -> null
 }
 

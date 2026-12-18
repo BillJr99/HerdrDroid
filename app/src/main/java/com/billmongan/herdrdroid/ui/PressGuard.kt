@@ -32,6 +32,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
@@ -140,9 +143,21 @@ internal abstract class CardPlace {
     private var at = 0f
     private var due = false
 
+    /**
+     * His finger or its fling has just scrolled the chat, and that may not be laid out yet. Set by the scroll itself:
+     * a whole drag can begin and end within one frame, before anything that watches for a drag has run.
+     */
+    private var byHand = false
+    private var handScrolls by mutableIntStateOf(0)
+    fun scrolledByHand() { byHand = true; handScrolls++ }
+    suspend fun watchHand() = snapshotFlow { handScrolls }.collectLatest { if (it > 0) { repeat(2) { withFrameNanos { } }; byHand = false } }
+    val moving: Boolean get() = byHand || userScrolling
+
     /** The view this chat scrolls in; null: not known, and then every card counts as in view. */
     var view: LayoutCoordinates? = null
     private val inView: ClosedFloatingPointRange<Float>? get() = view?.takeIf { it.isAttached }?.let { v -> v.positionInRoot().y.let { it..it + v.size.height } }
+    /** Room for the Latest button, which stands over the end of the view. */
+    var under = 0f
     /** The height of the view when the card came to its place. */
     private var full = 0f
 
@@ -160,7 +175,7 @@ internal abstract class CardPlace {
     private fun clearKeyboard(height: Float) {
         val v = inView ?: return
         if (v.endInclusive - v.start < full * KEYBOARD_SHARE && target + height > v.endInclusive)
-            target = minOf(target, maxOf(v.start, v.endInclusive - height))
+            target = minOf(target, maxOf(v.start, v.endInclusive - height - under))
     }
 
     /** The options of the card [id] are from [y] to [bottom] on the screen: true when the chat moves itself to put them back. */
@@ -169,7 +184,7 @@ internal abstract class CardPlace {
         whole = inView?.let { y >= it.start - 1f && bottom <= it.endInclusive + 1f } ?: true
         val height = inView?.let { it.endInclusive - it.start } ?: 0f
         // Scrolled with the chat: that is its place now. Whatever else moved it (a row, a banner, the chat's own end) is put back.
-        if (held != id || userScrolling || jumping) { held = id; target = y; full = height; return false }
+        if (held != id || moving || jumping) { held = id; target = y; full = height; return false }
         full = maxOf(full, height)
         clearKeyboard(bottom - y)
         if (abs(y - target) < 1f) return false
@@ -272,7 +287,7 @@ internal fun rememberCardPlace(scroll: ScrollState): CardPlace {
     LaunchedEffect(user) { user.watch() }
     val jump = remember(scroll) { Jumps { scroll.isScrollInProgress } }
     LaunchedEffect(jump) { jump.watch() }
-    return remember(scroll) {
+    val place = remember(scroll) {
         object : CardPlace() {
             override fun scroll(by: Float) = scroll.dispatchRawDelta(by)
             override fun soon(scroll: () -> Unit) = scroll()
@@ -282,6 +297,9 @@ internal fun rememberCardPlace(scroll: ScrollState): CardPlace {
             override val atEnd get() = scroll.value == scroll.maxValue
         }
     }
+    place.under = with(LocalDensity.current) { 56.dp.toPx() }
+    LaunchedEffect(place) { place.watchHand() }
+    return place
 }
 
 /** [CardPlace] for a lazy list. */
@@ -292,7 +310,7 @@ internal fun rememberCardPlace(state: LazyListState): CardPlace {
     LaunchedEffect(user) { user.watch() }
     val jump = remember(state) { Jumps { state.isScrollInProgress } }
     LaunchedEffect(jump) { jump.watch() }
-    return remember(state) {
+    val place = remember(state) {
         object : CardPlace() {
             override fun scroll(by: Float) = state.dispatchRawDelta(by)
             override fun soon(scroll: () -> Unit) { scope.launch { scroll() } }
@@ -302,6 +320,9 @@ internal fun rememberCardPlace(state: LazyListState): CardPlace {
             override val atEnd get() = !state.canScrollForward
         }
     }
+    place.under = with(LocalDensity.current) { 56.dp.toPx() }
+    LaunchedEffect(place) { place.watchHand() }
+    return place
 }
 
 internal class PressGuard(private val slop: Float) {
@@ -337,7 +358,7 @@ internal class PressGuard(private val slop: Float) {
         }
     }
     /** A finger on the card: whether its tap counts, and what it went down on. */
-    private class Press(val began: Boolean, val at: Offset, val key: Any?) { var counts = began }
+    private class Press(var counts: Boolean, val at: Offset, val key: Any?)
     private class Sign(val key: Any?)
 
     private val spots = HashMap<Any, Spot>()
@@ -432,7 +453,7 @@ internal class PressGuard(private val slop: Float) {
         val s = spots.getOrPut(key) { Spot() }
         s.node = node; s.at = at
         val y = s.top ?: return
-        if (place?.userScrolling == true && !s.rest.isNaN()) s.restAt(y)
+        if (place?.moving == true && !s.rest.isNaN()) s.restAt(y)
         if (!(abs(y - s.rest) < 1f)) moved()
     }
 
@@ -451,7 +472,7 @@ internal class PressGuard(private val slop: Float) {
         val now = coords.positionInRoot().y
         val bottom = now + coords.size.height
         val place = place
-        scrolls(place?.userScrolling == true)
+        scrolls(place?.moving == true)
         claim()
         y = now
         if (place?.scrolling == true) { place.after = ::look; return }
@@ -468,7 +489,7 @@ internal class PressGuard(private val slop: Float) {
         val rest = restY
         when {
             rest == null -> restY = now
-            place?.userScrolling == true -> restY = now
+            place?.moving == true -> restY = now
             abs(now - rest) > slop -> stir()
             !fresh -> still = true // a chat that follows its end has put the card back
         }
@@ -529,8 +550,8 @@ internal class PressGuard(private val slop: Float) {
         val p = frame?.takeIf { it.isAttached }?.localToRoot(c.position) ?: return false
         val tap = (p - press.at).getDistance() <= touchSlop
         if (tap && (!press.counts || press.key?.let { spots[it]?.covers(p) == false } == true)) sign = Sign(press.key)
-        // A drag keeps its fling, unless it began as a press on the question before this one.
-        if (!press.counts && (tap || press.began)) c.consume()
+        // Only a tap is used up here: a drag and its fling are the chat's, whatever they began on ([allows] stops a click).
+        if (!press.counts && tap) c.consume()
         return press.counts
     }
 
@@ -613,8 +634,14 @@ private class SpotNode(var guard: PressGuard, var key: Any) : Modifier.Node(), G
 internal fun HeldInPlace(place: CardPlace, content: @Composable () -> Unit) =
     CompositionLocalProvider(LocalCardPlace provides place, content = content)
 
-/** On what the chat of [place] scrolls in: a card out of this view is not held in its place. */
+/** On what the chat of [place] scrolls in: a card out of this view is not held in its place, and his scrolling is never undone. */
 internal fun Modifier.cardView(place: CardPlace): Modifier = onGloballyPositioned { place.view = it; place.viewChanged?.invoke() }
+    .nestedScroll(object : NestedScrollConnection {
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            if (consumed.y != 0f) place.scrolledByHand()
+            return Offset.Zero
+        }
+    })
 
 /** At the end of what the chat of [place] scrolls, when its [CardPlace.room] is not 0. */
 @Composable

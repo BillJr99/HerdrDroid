@@ -235,8 +235,9 @@ class InstantCards2220UiTest {
     /** Ticks and steps are never held: one kept per pane would send Next without the ticks before it. */
     @Test fun ticksThenNextWithNoLinkSendNothing() = run(multi) {
         show(); offline()
-        for (tap in listOf("Option A", "Option B", "Next")) { option(tap).performClick(); rule.waitForIdle() }
-        rule.onNode(hasText("needs the connection", substring = true)).assertIsDisplayed()
+        for (tap in listOf("Option A", "Option B")) { option(tap).performClick(); rule.waitForIdle() }
+        rule.onNodeWithText("Next").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Not sent: needs the connection").assertIsDisplayed()
         rule.onNodeWithText("Will send when connected").assertDoesNotExist()
         rule.runOnUiThread { reconnected() }
         settle()
@@ -249,7 +250,7 @@ class InstantCards2220UiTest {
         rule.onNodeWithTag("chat-typed-answer-input").performTextInput("Custom tab two")
         rule.onNodeWithTag("chat-typed-answer-send").performClick()
         rule.waitForIdle()
-        rule.onNode(hasText("needs the connection", substring = true)).assertIsDisplayed()
+        rule.onNodeWithText("Not sent: needs the connection").assertIsDisplayed()
         rule.runOnUiThread { reconnected() }
         settle()
         assertEquals(emptyList<String>(), sent)

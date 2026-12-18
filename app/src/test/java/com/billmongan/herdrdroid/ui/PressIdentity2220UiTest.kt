@@ -127,7 +127,7 @@ class PressIdentity2220UiTest {
         val keys = listOf("Esc", "Tab", "Ctrl+C")
         for (k in keys) {
             rule.mainClock.autoAdvance = false
-            rule.runOnUiThread { top += 60 }
+            rule.runOnUiThread { top += 60; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
             repeat(2) { rule.mainClock.advanceTimeByFrame() }
             rule.onNodeWithText(k).performClick()
             rule.mainClock.advanceTimeByFrame()

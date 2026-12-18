@@ -310,6 +310,29 @@ private fun RawKey(label: String, enabled: Boolean, onClick: () -> Unit) {
 internal fun terminalPermissionShown(p: Prompt?): Boolean =
     p != null && ChatFallback.confident(p) && !p.claudeAsk && (p.rebuiltTallDialog || p.topOffScreen)
 
+/** Whether Terminal view shows the card of [p] under the terminal: any question with answers the app can give. */
+internal fun terminalQuestionShown(p: Prompt?): Boolean =
+    p != null && !terminalPermissionShown(p) && !p.readingQuestion && !p.unreadQuestion && !p.terminalReview && !p.clipped && p.choices.isNotEmpty()
+
+/**
+ * 2.2.20: the card of a question, under the terminal, in a box of its own that scrolls. The terminal gets shorter and
+ * keeps its last rows in view above it.
+ */
+@Composable
+internal fun TerminalQuestion(keyboardUp: Boolean, card: @Composable () -> Unit) {
+    val scroll = rememberScrollState()
+    val place = rememberCardPlace(scroll)
+    val share = if (keyboardUp) 0.25f else 0.42f
+    Column(Modifier.fillMaxWidth().heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * share).dp)
+        .cardView(place).testTag("terminal-question").verticalScroll(scroll)) { HeldInPlace(place, card) }
+}
+
+/** The question over its answers; under the terminal, which shows it too, it takes only a little room and scrolls. */
+@Composable
+internal fun TerminalQuestionText(inTerminal: Boolean, text: @Composable () -> Unit) {
+    if (inTerminal) Column(Modifier.fillMaxWidth().heightIn(max = 96.dp).verticalScroll(rememberScrollState())) { text() } else text()
+}
+
 /** The whole permission, in a box that scrolls, over its answers; pinned under the terminal, so the answers always show. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
