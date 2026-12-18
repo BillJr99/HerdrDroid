@@ -149,6 +149,9 @@ class ChatActions(
 class ChatFollow {
     val stick = androidx.compose.runtime.mutableStateOf(true)
     val first = androidx.compose.runtime.mutableStateOf(true)
+    /** The question card last shown here, so one that came while you were on another pane still counts as new (2.2.20). */
+    internal var footerKey: Any? = UNSEEN
+    internal companion object { val UNSEEN = Any() }
 }
 
 @Composable
@@ -256,10 +259,9 @@ fun TranscriptChat(
     // 2.2.19: the question card is drawn in the
     // last item, so in a long chat you have scrolled up it sat below the fold with nothing to say it was there. A new
     // card brings the chat down to it once; the same card redrawn (a highlight moving) leaves the chat where it is.
-    var lastFooterKey by remember(state) { mutableStateOf(footerKey) }
-    LaunchedEffect(footerKey) {
-        val fresh = footerKey != null && footerKey != lastFooterKey
-        lastFooterKey = footerKey
+    LaunchedEffect(follow, footerKey) {
+        val fresh = footerKey != null && follow.footerKey !== ChatFollow.UNSEEN && footerKey != follow.footerKey
+        follow.footerKey = footerKey
         if (fresh && !first) {
             stick = true
             state.animateScrollToItem(total - 1)

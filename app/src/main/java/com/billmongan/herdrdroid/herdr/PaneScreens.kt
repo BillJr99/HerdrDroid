@@ -66,6 +66,13 @@ internal class PaneScreens(private val maxRows: Int = 2_000, private val maxChar
         val old = held.remove(k)?.takeIf { it.terminal == n.terminal && it.session == n.session }
         val next = when {
             n.same -> old?.takeIf { it.digest == n.digest }?.let { it.copy(status = n.status, viewport = n.viewport(it.wire), at = at) }
+            n.keep == 0 && old != null && old.rows.isNotEmpty() -> {
+                val back = resumesAt(old.rows, n.rest)
+                // Nothing ties these rows to the older ones: the app says rows may be missing between.
+                val rows = (if (back == null) old.rows + PANE_ROWS_GAP else old.rows.subList(0, back)) + n.rest
+                old.copy(status = n.status, digest = n.digest, wire = n.rest, rows = rows.takeLast(maxOf(maxRows, n.rest.size)),
+                    viewport = n.viewport(n.rest), at = at)
+            }
             n.keep == 0 || old == null -> if (n.keep != 0) null else
                 PaneScreen(n.pane, n.terminal, n.session, n.status, n.digest, n.rest, n.rest.takeLast(maxRows), n.viewport(n.rest), at)
             n.from < 0 || n.from + n.keep > old.wire.size -> null
@@ -91,3 +98,19 @@ internal class PaneScreens(private val maxRows: Int = 2_000, private val maxChar
 
     private companion object { const val MIN_RUN = 3 }
 }
+
+/** Stands between rows the app could not tie together. */
+internal const val PANE_ROWS_GAP = "⋯ rows may be missing here ⋯"
+
+private const val RESUME_RUN = 5
+
+/** Where [next] takes up [rows] again, as when a menu that covered the screen closes; null when nothing proves it. */
+internal fun resumesAt(rows: List<String>, next: List<String>): Int? {
+    val run = next.take(next.takeWhile { it.isBlank() }.size + RESUME_RUN)
+    if (run.filter { it.isNotBlank() }.distinct().size < RESUME_RUN) return null
+    return (rows.size - run.size downTo 0).firstOrNull { rows.subList(it, it + run.size) == run }
+}
+
+/** The kept rows above the screen [shown], or none when nothing proves where it belongs. */
+internal fun rowsAbove(rows: List<String>, shown: String): List<String> =
+    resumesAt(rows, shown.lines().map { it.trimEnd() })?.let { rows.subList(0, it) }.orEmpty()

@@ -792,6 +792,8 @@ class AppViewModel internal constructor(
     }
     /** 2.2.20: every pane's last rows, kept current by one command while the app is in front (AppViewModelPaneStream.kt). */
     internal val paneReader = PaneReader()
+    /** 2.2.20: where each pane's chat and terminal were left. */
+    internal val viewPlaces = com.billmongan.herdrdroid.ui.ViewPlaces()
     /** True while a file picked in the message box is being copied to the computer. */
     var uploading by mutableStateOf(false)
         private set
@@ -949,6 +951,7 @@ class AppViewModel internal constructor(
         transcriptCache.keys.filter { it.startsWith("${server.id}|") }.forEach { transcriptCache.remove(it) }
         viewModelScope.launch(Dispatchers.IO) { chatStore?.removeServer(server.id) }
         paneReader.screens.dropServer(server.id)
+        viewPlaces.dropServer(server.id)
         questionLogs.keys.filter { it.startsWith("${server.id}|") }.forEach { questionLogs.remove(it) }
         boardProbeJobs.remove(server.id)?.cancel()
         boardProbeRetry.remove(server.id)
@@ -1816,6 +1819,7 @@ class AppViewModel internal constructor(
             updateAgentMessagingSession()
             clearPanePrefetch()
             paneReader.screens.clear()
+            viewPlaces.clear()
             refreshWaitingSummaryAndTile()
         }
     }
@@ -7949,6 +7953,21 @@ class AppViewModel internal constructor(
             as? com.billmongan.herdrdroid.transcript.ToolItem ?: return null
         if (call.state != com.billmongan.herdrdroid.transcript.ToolState.RUNNING) return null
         return com.billmongan.herdrdroid.herdr.LoggedAsk.parse(call.input)
+    }
+
+    /**
+     * The whole of the question [p] shows a part of, from the pane's log as the chat last read it (2.2.20). To read only.
+     * [screen] is the live screen the card came from; null matches against the card's own words.
+     */
+    internal fun wholeQuestionFor(serverId: String?, paneId: String, p: Prompt, screen: String?): com.billmongan.herdrdroid.herdr.LoggedQuestion? {
+        val items = if (serverId == current?.id && transcriptPane == paneId) transcriptItems
+            else transcriptCache["$serverId|$paneId"]?.items ?: return null
+        val at = items.indexOfLast { it is com.billmongan.herdrdroid.transcript.ToolItem && com.billmongan.herdrdroid.herdr.loggedAskOf(it.input) != null }
+        val call = items.getOrNull(at) as? com.billmongan.herdrdroid.transcript.ToolItem ?: return null
+        // Codex logs a result for its asking call before the answer; your next message ends it.
+        val open = call.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING ||
+            call.name.endsWith("_async") && items.drop(at + 1).none { it is com.billmongan.herdrdroid.transcript.UserItem }
+        return if (open) com.billmongan.herdrdroid.herdr.wholeQuestion(p, screen ?: p.question + p.shownParts().blocks.joinToString(" ") { it.text }, com.billmongan.herdrdroid.herdr.loggedAskOf(call.input) ?: return null) else null
     }
 
     private fun pendingClaudeToolUse(serverId: String?, paneId: String): com.billmongan.herdrdroid.herdr.LoggedToolUse? {

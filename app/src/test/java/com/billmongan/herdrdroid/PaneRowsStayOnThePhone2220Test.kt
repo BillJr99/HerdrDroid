@@ -32,6 +32,7 @@ class PaneRowsStayOnThePhone2220Test {
             "AppViewModel.kt: val text = paneReader.screens.get(sid, p)?.viewport?.joinToString(\"\\n\")?.takeIf { it.isNotBlank() && it.length <= 8_192 } ?: return null",
             // Drawn in the agent's own view.
             "ui/AgentScreen.kt: val heldRows = if (terminalFrame == null) vm.cachedPaneRows(paneId) else null",
+            "ui/AgentScreen.kt: val seenAbove = if (fullTerminal) remember(paneId, readingText) { vm.rowsSeenAbove(paneId, readingText) } else emptyList()",
         )
         assertEquals(known, uses(Regex("""\b(paneReader|PaneReader|PaneScreens?|PaneNews|cachedPaneRows|rowsSeenAbove|rowsAbove|ensurePaneReader)\b""")))
     }

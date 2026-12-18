@@ -112,3 +112,11 @@ internal fun AppViewModel.cachedPaneRows(paneId: String, max: Int = 200): String
     val p = pane(paneId) ?: return null
     return paneReader.screens.get(sid, p)?.rows?.takeLast(max)?.joinToString("\n")?.takeIf { it.isNotBlank() }
 }
+
+/** Rows the app saw scroll off above the screen [shown], for a program whose terminal keeps none (2.2.20). */
+internal fun AppViewModel.rowsSeenAbove(paneId: String, shown: String): List<String> {
+    if (locked || shown.isBlank()) return emptyList()
+    val sid = current?.id ?: return emptyList()
+    val rows = paneReader.screens.get(sid, pane(paneId) ?: return emptyList())?.rows ?: return emptyList()
+    return com.billmongan.herdrdroid.herdr.rowsAbove(rows, shown)
+}
