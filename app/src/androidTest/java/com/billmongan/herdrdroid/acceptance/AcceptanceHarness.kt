@@ -213,13 +213,18 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
     fun fingerDown(at: Offset) { rule.onRoot().performTouchInput { down(at) } }
     fun fingerUp() { rule.onRoot().performTouchInput { up() } }
 
-    /** Scrolls the chat up by finger, off its latest row, until one of [labels] is wholly on the screen. */
-    fun scrollUpTo(labels: List<String>) {
+    /** Scrolls the chat by finger, off its latest row, until one of [labels] is wholly on the screen. */
+    fun scrollByFingerTo(labels: List<String>) {
         repeat(20) {
             untilShown("one of $labels") { checkNotNull(labels.firstNotNullOfOrNull(::topOf)) }
-            val list = labels.firstNotNullOf { l -> runCatching { button(l).fetchSemanticsNode() }.getOrNull() }
-                .let { n -> generateSequence(n.parent) { it.parent }.first { SemanticsActions.ScrollBy in it.config } }
-            rule.onNode(SemanticsMatcher("the list") { it.id == list.id }).performTouchInput { drag(minOf(70.dp.toPx(), height * 0.35f)) }
+            val option = labels.firstNotNullOf { l -> runCatching { button(l).fetchSemanticsNode() }.getOrNull() }
+            val list = generateSequence(option.parent) { it.parent }.first { SemanticsActions.ScrollBy in it.config }
+            val (top, view) = option.positionInRoot.y to list.boundsInRoot
+            println("SCROLL option at $top, list ${view.top} to ${view.bottom}")
+            val below = top + option.size.height > view.bottom
+            rule.onNode(SemanticsMatcher("the list") { it.id == list.id }).performTouchInput {
+                minOf(70.dp.toPx(), height * 0.35f).let { drag(if (below) -it else it) }
+            }
             settle(800) // the chat decides 400 ms after the finger whether it still follows its latest row
             if (runCatching { placeOf(labels) }.isSuccess) return
         }

@@ -106,7 +106,7 @@ run_tests() {
   instrument "$out/instrumentation-row8-small.log" "$row_8" || status=1
   adb shell wm size reset; adb shell wm density reset
   adb logcat -d > "$out/logcat.txt" || true
-  grep -oh 'MOVING \[.*' "$out/logcat.txt" > "$out/moving-cards.txt" || true
+  grep -ohE '(MOVING \[|SCROLL option).*' "$out/logcat.txt" > "$out/moving-cards.txt" || true
   { for log in instrumentation instrumentation-row8 instrumentation-composables; do results "$out/$log.log"; done
     results "$out/instrumentation-row8-small.log" | sed 's/$/ (320x640)/'; } > "$out/results.txt"
   verdict "$out/results.txt" | tee "$out/summary.txt" || status=1
