@@ -56,6 +56,9 @@ import kotlin.math.abs
  */
 internal const val CARD_STILL_MS = 300L
 
+/** How many frames a chat has to put its card back. */
+private const val PUT_BACK_FRAMES = 6
+
 private val CHECKBOX = Regex("""^\[[ xX✓✔]]\s*""")
 
 /** What a card asks, the same for every redraw of it: not the highlight, the ticks or a running timer. */
@@ -105,6 +108,9 @@ internal abstract class CardPlace {
         if (!due && owed == 0f) { due = true; soon { due = false; putBack(at - target) } }
         return true
     }
+
+    /** The card is off its place and about to be put back. */
+    val off: Boolean get() = due || owed > 0f || abs(at - target) >= 1f
 
     /** The card came to rest at [y], even if the chat could not scroll far enough to put it back: it stays there now. */
     fun rests(y: Float) { target = y }
@@ -227,8 +233,10 @@ internal class PressGuard(private val slop: Float) {
     private var width = 0
     private var freed by mutableIntStateOf(0)
     private var scrolled = false
-    /** Counts the times the chat had to put the card back, so that one it could not put back settles again. */
+    /** Counts the times the chat had to put a settled card back, so that one it could not put back settles again. */
     private var away by mutableIntStateOf(0)
+    /** [Settle] is at work. A chat that puts its card back does not start it afresh: with steady output it would never end. */
+    private var settling = true
 
     /** Whether a tap that ends now counts. */
     fun allows(): Boolean = down ?: still
@@ -264,7 +272,7 @@ internal class PressGuard(private val slop: Float) {
         scrolled = now
     }
 
-    private fun stir() { still = false; if (down == true) down = false; stirs++ }
+    private fun stir() { still = false; if (down == true) down = false; settling = true; stirs++ }
 
     fun at(now: Float, place: CardPlace?, held: Boolean) {
         this.place = place
@@ -273,7 +281,11 @@ internal class PressGuard(private val slop: Float) {
         claim()
         y = now
         // Being put back, which takes a frame: nothing may be pressed in it, but a press that began before goes on.
-        if (place != null && place.owner === this && place.hold(card, now)) { still = false; away++; return }
+        if (place != null && place.owner === this && place.hold(card, now)) {
+            still = false
+            if (!settling) { settling = true; away++ }
+            return
+        }
         val rest = restY
         when {
             rest == null -> restY = now
@@ -286,9 +298,19 @@ internal class PressGuard(private val slop: Float) {
     @Composable
     fun Settle() {
         LaunchedEffect(stirs, away) {
-            if (still) return@LaunchedEffect
-            val from = withFrameMillis { it }
-            while (withFrameMillis { it } - from < CARD_STILL_MS) Unit
+            var from = -1L
+            var at = y
+            var out = 0
+            while (true) {
+                val now = withFrameMillis { it }
+                // Off its place for a frame or two is being put back; longer, and the chat could not: this is its place now.
+                if (place?.let { it.owner === this@PressGuard && it.off } == true && ++out <= PUT_BACK_FRAMES) continue
+                if (out > PUT_BACK_FRAMES) place?.rests(y)
+                out = 0
+                if (from < 0 || abs(y - at) > slop) { from = now; at = y }
+                if (now - from >= CARD_STILL_MS) break
+            }
+            settling = false
             restY = y
             place?.let { if (it.owner === this) it.rests(y) }
             fresh = false

@@ -26,8 +26,13 @@ class QuestionReadState2220Test {
             for (pieces in listOf(2, 3, 5)) {
                 val reads = QuestionReads()
                 val confirm = QuestionConfirm()
+                var before: List<String>? = null
                 for (n in 0 until pieces) {
                     val screen = rows.take(from + (rows.size - from) * n / pieces).joinToString("\n")
+                    // A part of only blank rows draws nothing; reads that show no change for 2 s are another test.
+                    val drawn = QuestionReads.questionRows(screen)
+                    if (drawn == before) continue
+                    before = drawn
                     val card = runCatching { QuestionCaptures.pipelineCard(screen, c.agent, true, null, null) { null } }.getOrNull()
                     val read = card?.let { runCatching { questionRead(screen, it, c.agent, null, true) }.getOrNull() }
                     repeat(3) {

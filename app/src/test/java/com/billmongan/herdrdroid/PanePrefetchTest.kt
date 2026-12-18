@@ -59,9 +59,12 @@ class PanePrefetchTest {
             runBlocking { f.vm.readPane("waiting") }
             assertNull(f.vm.prefetchedPaneText("waiting"))
             assertNotNull(f.vm.paneTextTarget)
+            // 2.2.20: the preview from the background is not one of the two reads that confirm a question.
+            assertTrue(f.vm.questionsFor("waiting").isEmpty())
+            runBlocking { f.vm.readPane("waiting") }
             assertTrue(f.vm.questionsFor("waiting").isNotEmpty())
         }
-        assertEquals(listOf("visible:waiting", "recent:waiting"), f.reads)
+        assertEquals(listOf("visible:waiting", "recent:waiting", "recent:waiting"), f.reads)
     }
 
     @Test fun captureIsSingleFlightAndLateResultCannotEnterAVisit() = withFixture { f ->

@@ -89,8 +89,11 @@ internal class QuestionReads {
 
         private fun related(a: List<String>, b: List<String>): Boolean = a == b || a.count { it in b } * 2 > maxOf(a.size, b.size)
 
-        /** Whether the dialog's own key hints are drawn near the bottom: a dialog draws them last. */
-        internal fun wholeDialog(screen: String, agent: String?): Boolean =
+        /**
+         * Whether the dialog's own key hints are drawn near the bottom: a dialog draws them last. Not Copilot's, which
+         * draws the box for a typed answer under them.
+         */
+        internal fun wholeDialog(screen: String, agent: String?): Boolean = !agent.equals("copilot", true) &&
             stripAnsi(screen).replace("\r", "").lines().filter { it.isNotBlank() }.takeLast(FOOTER_ROWS)
                 .any { it.trim().first() !in BOX_END && isDialogFooterRow(it, agent) }
 
