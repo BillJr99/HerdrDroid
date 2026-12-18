@@ -169,7 +169,7 @@ $rest
 
     @Test fun anAllowThatRanIsNotReported() {
         for (after in listOf(replied("     The folder has three files."), replied("     The command failed: permission denied."),
-            rejected.replace("Ran ls docs", "Ran ls src"), rejected.substringBefore("      >   Type") + replied("     The folder has three files.")))) fixture("junie", junie(1)) {
+            rejected.replace("Ran ls docs", "Ran ls src"), rejected.substringBefore("      >   Type") + replied("     The folder has three files."))) fixture("junie", junie(1)) {
             afterKeys = { after }
             tap(card(), 0)
             var told = false
