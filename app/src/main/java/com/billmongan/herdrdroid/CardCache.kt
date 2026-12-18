@@ -63,11 +63,12 @@ private fun Prompt.worthKeeping() = choices.isNotEmpty() && !terminalReview && !
 private fun sameAsk(a: Prompt, b: Prompt) = cardAnswerStillFits(a, b) || claudeChatAnswerFits(a, b)
 
 /** A confirmed read of [pane] showed [prompt] (null for none). */
-internal fun AppViewModel.rememberCard(server: String, pane: Pane, prompt: Prompt?, screen: String) {
+internal fun AppViewModel.rememberCard(server: String, pane: Pane, prompt: Prompt?, screen: String,
+    readAt: Long = android.os.SystemClock.elapsedRealtime()) {
     if (prompt == null || !prompt.worthKeeping()) { cardCache.drop(server, pane.id); return }
     // The agent may not have redrawn yet: the card just answered is not a question to come back to.
     if (recentAnswerAge(server, pane.id) { sameAsk(it, prompt) } != null) return
-    cardCache.put(server, CachedCard(pane, prompt, screen, android.os.SystemClock.elapsedRealtime()))
+    cardCache.put(server, CachedCard(pane, prompt, screen, readAt))
 }
 
 /** What the open pane's read showed, confirmed or not yet. */
@@ -83,8 +84,13 @@ internal fun AppViewModel.rememberOpenCard(server: String?, paneId: String, prom
     }
 }
 
-/** A background read of a pane that is not open: kept only when the screen alone proves the dialog whole. */
-internal fun AppViewModel.rememberPrefetched(server: String, pane: Pane, text: String) {
+/**
+ * The entry point for background readers: [text] is the live screen of [pane] (not joined scrollback), read at [readAt]
+ * ([android.os.SystemClock.elapsedRealtime] when the read began), with [pane] as it was listed then. Its question is
+ * kept only when the screen alone proves the dialog whole; anything else leaves the cache as it is. Main thread.
+ */
+internal fun AppViewModel.onPaneText(server: String, pane: Pane, text: String, readAt: Long) {
+    if ((cardCache.get(server, pane.id, pane)?.at ?: Long.MIN_VALUE) > readAt) return // a newer read was faster
     // These agents' cards need the screen's styles or a read of their own.
     if (isOpenCode(pane.agent) || pane.agent?.lowercase() in setOf("muse", "vibe") || requiresLivePiQuestion(pane)) return
     val blocked = pane.status == Status.NEEDS_YOU
@@ -92,7 +98,7 @@ internal fun AppViewModel.rememberPrefetched(server: String, pane: Pane, text: S
     val version = versionFor(server, pane.agent)
     val prompt = detectPrompt(screen, blocked, pane.agent, version)?.forCard() ?: return
     val read = questionRead(screen, prompt, pane.agent, version, blocked)
-    if (read.topped && read.complete && !read.refused && prompt.worthKeeping()) rememberCard(server, pane, prompt, screen)
+    if (read.topped && read.complete && !read.refused && prompt.worthKeeping()) rememberCard(server, pane, prompt, screen, readAt)
 }
 
 /**

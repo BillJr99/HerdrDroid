@@ -2403,7 +2403,7 @@ class AppViewModel internal constructor(
             }
             if (text.isBlank() || text.length > 8_192 || paneVisit != visit || !owner.matches(android.os.SystemClock.elapsedRealtime())) return@launch
             recordModelFooter(sid, p, text, modelSequence)
-            rememberPrefetched(sid, p, text)
+            onPaneText(sid, p, text, now)
             panePreviews.remove(p.id)
             panePreviews[p.id] = owner.copy(text = text)
             if (panePreviews.size > 8) panePreviews.remove(panePreviews.keys.first())
@@ -7938,7 +7938,9 @@ class AppViewModel internal constructor(
         val guardedChoice = shown.guardedShortcutApproval || shown.hermesClarify || shown.openCodeQuestionFrame != null || shown.codexQuestion
         if (guardedChoice && (!foreground || h.backend != Backend.TUI || pane.scrollOffset != 0 ||
                 !com.billmongan.herdrdroid.herdr.hasStableOccupant(pane))) return null
-        val (currentPane, occupant) = h.cardPaneGuarded(pane.id, connection) ?: return null
+        val read = h.cardRead(pane.id, connection) ?: return null
+        val currentPane = read.pane
+        val occupant = read.occupant
         if (!pane.sameCardOccupant(currentPane)) { onOccupant(); return null }
         if (!isCurrent(h)) return null
         // The last read here; the keys then go with a check of this same read on the computer
@@ -7946,7 +7948,7 @@ class AppViewModel internal constructor(
         if ((isOpenCode(pane.agent) || shown.recoveredClaudeAsk || shown.recoveredClippedApproval || shown.claudeExitControl ||
                 (shown.clipped && pane.agent.equals("grok", true))) && currentPane.scrollOffset != 0) return null
         // Muse's quota warning shows its highlight only in colour (2.1.0): read with styles to find it.
-        val raw = h.readStyledViewport(pane.id, connection)
+        val raw = read.viewport ?: h.readStyledViewport(pane.id, connection)
         val text = when {
             isOpenCode(pane.agent) || shown.museQuota || shown.vibeRelease -> raw
             // 2.2.14: Vibe shows its highlighted row only by reverse video; keep the styles to find it.
