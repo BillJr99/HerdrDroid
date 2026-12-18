@@ -97,6 +97,7 @@ class HeldRows2220UiTest {
         assertEquals(1, count("row two"))
         assertEquals(1, count(OLD_ROWS))
         rule.runOnUiThread {
+            vm.rawWorkPanes = vm.panes
             vm.openingPanePreview = AppViewModel.PanePreview("held", field("herdr").get(vm) as Herdr, pane.connection!!, vm.pane("p1")!!, Long.MAX_VALUE, "row two")
             pane.screen = "live now"
             pane.open.complete(Unit)

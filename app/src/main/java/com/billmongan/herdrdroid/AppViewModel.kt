@@ -12999,7 +12999,7 @@ class AppViewModel internal constructor(
     var workCounts by mutableStateOf<Map<String, Int>>(emptyMap())
         private set
     private var busyCounts by mutableStateOf<Map<String, Int>>(emptyMap())
-    private var rawWorkPanes = emptyList<Pane>()
+    internal var rawWorkPanes = emptyList<Pane>()
     private var workSweep = 0L
 
     // Only a complete inventory poll passes complete = true; secondary refreshes (work counts,
