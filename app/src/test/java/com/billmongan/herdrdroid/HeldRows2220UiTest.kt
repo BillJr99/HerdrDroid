@@ -57,7 +57,8 @@ class HeldRows2220UiTest {
             "'send-keys'" in command || "'send-text'" in command || "'run'" in command -> { writes += command; ExecResult(0, "", "") }
             else -> ExecResult(1, "", "fixture")
         }
-        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any) = ExecResult(1, "", "fixture")
+        // The chat log never answers here.
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult = kotlinx.coroutines.awaitCancellation()
     }
 
     private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
@@ -134,6 +135,7 @@ class HeldRows2220UiTest {
 
     @Test fun theChatShowsWhatTheAppHoldsWhileItsLogIsRead() {
         show(terminal = false)
+        assertEquals(1, count("Loading the chat"))
         assertEquals(1, count("row two"))
     }
 }
