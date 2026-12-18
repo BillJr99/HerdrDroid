@@ -55,6 +55,8 @@ internal class LocalPromptSend(private val dispatch: PaneDispatch, private val g
             if (!valid() || fresh == null || !ready(fresh) && !screenDecides(fresh)) return refused
             val visible = port.viewport(expected.pane)
             if (!valid() || visible.isNullOrBlank() || port.blocked(fresh, visible)) return refused
+            // Behind a "!", empty or not, the agent's shell would run the text.
+            if (shellModeText(visible, fresh.agent) != null) return refused
             if (!ready(fresh) && inputStatus(fresh, visible) != Status.IDLE) return refused
             // The occupant may have been replaced while the screen was read.
             val last = port.pane(expected.pane)

@@ -279,6 +279,8 @@ internal class PromptRelay(
                 if (force && (showsQuestionDialog(stripAnsi(viewport)) || claudePermissionFooterAtBottom(viewport))) return RelayRefusal.QUESTION
                 // 2.2.1: the screen says a turn is running ("esc to interrupt" under the box), whatever herdr says.
                 if (!force && (composerFooterSaysWorking(viewport, agent) || takesInputDuringBackgroundWork(agent) && claudeBusy(viewport))) return RelayRefusal.WORKING
+                // 2.2.20: behind a "!", empty or not, the agent's shell would run the message.
+                if (shellModeText(viewport, agent) != null) return RelayRefusal.DRAFT
                 // 2.2.7: a blank Oh My Pi or Copilot box counts as empty: the prompt clears it first ([Herdr.sendMessage]).
                 val line = inputLineOf(viewport, agent, menuWrite = true)
                 // A draft of several rows whose first row is empty is a draft too.
