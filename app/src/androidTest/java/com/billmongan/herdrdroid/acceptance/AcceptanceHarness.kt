@@ -37,6 +37,7 @@ import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import kotlin.math.abs
+import org.junit.Assert.assertEquals
 
 internal fun asset(name: String): String =
     InstrumentationRegistry.getInstrumentation().context.assets.open(name).bufferedReader().use { it.readText() }
@@ -128,8 +129,10 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
             if (node.positionInRoot.x < 0) emptyList()
             else node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text.replace(ROW_NUMBER, "").trim() }
         }
-        val at = listOf<(String) -> Boolean>({ it == label }, { it.startsWith(label) }, { label in it })
-            .firstNotNullOfOrNull { match -> shown.indexOfFirst { it.any(match) }.takeIf { it >= 0 } }
+        // A button's first text is its name; the rest describes it and can repeat another button's name.
+        val at = shown.indexOfFirst { it.firstOrNull() == label }.takeIf { it >= 0 }
+            ?: listOf<(String) -> Boolean>({ it == label }, { it.startsWith(label) }, { label in it })
+                .firstNotNullOfOrNull { match -> shown.indexOfFirst { it.any(match) }.takeIf { it >= 0 } }
         return nodes[at ?: throw AssertionError("no \"$label\" button in $shown")]
     }
 
@@ -167,7 +170,7 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
     }
 
     /**
-     * Drags the list until the button is near its middle, clear of the floating "Latest" button. It is a real drag: the
+     * Drags the list until the button is in its upper half, clear of the floating "Latest" button. It is a real drag: the
      * chat follows its latest row until a finger moves it, so a scroll made in code is pulled back.
      */
     private fun scrollTo(find: () -> SemanticsNodeInteraction) {
@@ -176,8 +179,8 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
             val target = find().fetchSemanticsNode()
             val list = generateSequence(target.parent) { it.parent }.firstOrNull { SemanticsActions.ScrollBy in it.config } ?: return
             val view = list.boundsInRoot
-            val by = target.positionInRoot.y + target.size.height / 2f - view.center.y
-            if (abs(by) < view.height / 4 || target.positionInRoot == before) return
+            val by = target.positionInRoot.y + target.size.height / 2f - (view.top + view.height * 0.35f)
+            if (abs(by) < view.height / 8 || target.positionInRoot == before) return
             before = target.positionInRoot
             rule.onNode(SemanticsMatcher("the list") { it.id == list.id }).performTouchInput {
                 val drag = by.coerceIn(-height * 0.35f, height * 0.35f)
@@ -199,11 +202,16 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         }
     }
 
-    /** Taps a card's answer and waits until the app has sent it. */
-    fun answer(label: String) {
+    /** Taps a card's answer, and Confirm where the app [asks] again, and waits until the app has sent it. */
+    fun answer(label: String, asks: Boolean = false) {
         until("the card to take an answer") { !vm.answerInFlight("p1") }
         val before = host.received.size
         tap(label)
+        if (asks) {
+            untilShown("the second question") { rule.onNodeWithTag("approve-all-confirm").assertExists() }
+            assertEquals("sent before Confirm", before, host.received.size)
+            tapTag("approve-all-confirm")
+        }
         until("\"$label\" to reach the agent") { host.received.size > before && !vm.answerInFlight("p1") }
     }
 
