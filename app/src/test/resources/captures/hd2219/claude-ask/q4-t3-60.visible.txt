@@ -28,7 +28,7 @@
   word done. Do nothing else.
 
 ────────────────────────────────────────────────────────────
-  Ask  Lode hold ✔   0913 deps ✔   Flash   Stale cards
+  Ask  Main hold ✔   0913 deps ✔   Flash   Stale cards
    Submit
 
   │ The device has only 320 bytes of flash free on master.

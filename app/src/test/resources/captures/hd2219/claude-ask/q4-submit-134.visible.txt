@@ -6,7 +6,7 @@
 
 ❯ Call the AskUserQuestion tool exactly once, with exactly this input JSON, verbatim (do not change any text): {"questions":
   [{"question": "Merge hold (you set it last week, \"Keep the hold\"): slim-5, slim-7 and slim-20 are ready, with every review SHIP
-  and quick checks passing, but the merge train skips them because of the hold. Lift it?", "header": "Lode hold", "multiSelect":
+  and quick checks passing, but the merge train skips them because of the hold. Lift it?", "header": "Main hold", "multiSelect":
   false, "options": [{"label": "Lift for these three (Recommended)", "description": "Lift the hold for slim-5, slim-7 and slim-20
   only; the train merges them on the next run."}, {"label": "Lift the hold entirely", "description": "All ready slim lanes merge as
   they pass the train."}, {"label": "Keep the hold", "description": "Keep waiting until release 0.9.13 lands."}]}, {"question":
@@ -34,9 +34,9 @@
 
 
 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Ask  Lode hold ✔   0913 deps ✔   Flash ✔   Stale cards   Submit
+  Ask  Main hold ✔   0913 deps ✔   Flash ✔   Stale cards   Submit
 
-  Lode hold:    Lift the hold entirely
+  Main hold:    Lift the hold entirely
   0913 deps:    Only s3 and s4
   Flash:        Finish slim cuts first (Recommended)
   Stale cards:  Not answered

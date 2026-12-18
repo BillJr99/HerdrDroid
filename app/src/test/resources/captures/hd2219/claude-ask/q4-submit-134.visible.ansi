@@ -6,7 +6,7 @@
 
 [38;5;248m[48;5;236m❯ [38;5;231mCall the AskUserQuestion tool exactly once, with exactly this input JSON, verbatim (do not change any text): {"questions": [39m
   [38;5;231m[{"question": "Merge hold (you set it last week, \"Keep the hold\"): slim-5, slim-7 and slim-20 are ready, with every review SHIP [39m
-  [38;5;231mand quick checks passing, but the merge train skips them because of the hold. Lift it?", "header": "Lode hold", "multiSelect": [39m
+  [38;5;231mand quick checks passing, but the merge train skips them because of the hold. Lift it?", "header": "Main hold", "multiSelect": [39m
   [38;5;231mfalse, "options": [{"label": "Lift for these three (Recommended)", "description": "Lift the hold for slim-5, slim-7 and slim-20 [39m
   [38;5;231monly; the train merges them on the next run."}, {"label": "Lift the hold entirely", "description": "All ready slim lanes merge as [39m
   [38;5;231mthey pass the train."}, {"label": "Keep the hold", "description": "Keep waiting until release 0.9.13 lands."}]}, {"question": [39m
@@ -34,9 +34,9 @@
 
 
 [49m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  [1mAsk  [0mLode hold ✔   0913 deps ✔   Flash ✔   Stale cards  [1;7m Submit [0m
+  [1mAsk  [0mMain hold ✔   0913 deps ✔   Flash ✔   Stale cards  [1;7m Submit [0m
 
-  [1mLode hold:    [0mLift the hold entirely
+  [1mMain hold:    [0mLift the hold entirely
   [1m0913 deps:    [0mOnly s3 and s4
   [1mFlash:[0m        Finish slim cuts first (Recommended)
   [1mStale cards:  [0m[38;5;248mNot answered[39m

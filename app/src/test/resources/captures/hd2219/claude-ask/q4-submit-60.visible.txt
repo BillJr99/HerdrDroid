@@ -28,10 +28,10 @@
   word done. Do nothing else.
 
 ────────────────────────────────────────────────────────────
-  Ask  Lode hold ✔   0913 deps ✔   Flash ✔   Stale cards
+  Ask  Main hold ✔   0913 deps ✔   Flash ✔   Stale cards
    Submit
 
-  Lode hold:    Lift the hold entirely
+  Main hold:    Lift the hold entirely
   0913 deps:    Only s3 and s4
   Flash:        Finish slim cuts first (Recommended)
   Stale cards:  Not answered

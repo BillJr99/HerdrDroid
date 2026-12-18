@@ -99,7 +99,7 @@ class OpenCodePermission2219Test {
         assertAnswerable("sidebar", p)
         assertEquals("1", p.selected)
         val shown = p.question + p.parts
-        assertTrue(shown, shown.contains("lode-m11-codec2/ 2>/dev/null"))
+        assertTrue(shown, shown.contains("demo-m11-report/ 2>/dev/null"))
         assertFalse(shown, shown.contains("claude-hd2219-ocpxxx:main"))
     }
 

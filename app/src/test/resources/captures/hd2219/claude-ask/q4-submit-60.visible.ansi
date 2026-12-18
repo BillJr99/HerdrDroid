@@ -28,10 +28,10 @@
   [38;5;231mword done. Do nothing else.[39m
 
 [49m────────────────────────────────────────────────────────────
-  [1mAsk [0m Lode hold ✔   0913 deps ✔   Flash ✔   Stale cards
+  [1mAsk [0m Main hold ✔   0913 deps ✔   Flash ✔   Stale cards
   [1;7m Submit [0m
 
-  [1mLode hold:    [0mLift the hold entirely
+  [1mMain hold:    [0mLift the hold entirely
   [1m0913 deps:    [0mOnly s3 and s4
   [1mFlash:        [0mFinish slim cuts first (Recommended)
   [1mStale cards:  [0m[38;5;248mNot answered[39m
