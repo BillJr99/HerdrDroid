@@ -3047,6 +3047,8 @@ private val DRAFT_TITLED_RULE = Regex("""^([\s\u00A0]*)([╭├┌]?[─━═]{
 private val CLAUDE_AGENT_LIST_ROW = Regex("""^ {2}[●◯○◉✓✔✗✘] \S.*$""")
 /** Claude Code 2.1.329's mode row under its input area: "  ⏵⏵ auto mode on · 4 shells · ↓ to manage", "  ⏸ plan mode on". */
 private val CLAUDE_MODE_ROW = Regex("""^ {1,4}(⏵⏵|⏸|⏵)\s+\S.*$""")
+/** The "  ↓ 13 more" row that ends Claude Code's background-agent list when it is longer than the screen allows. */
+private val CLAUDE_AGENT_LIST_MORE = Regex("""^ {1,4}↓\s*\d+\s+more\s*$""")
 /** The last rows of a Claude dialog: its key hints, or one of its option rows. */
 private val CLAUDE_DIALOG_END = Regex("""\bEsc to (cancel|reject)\b|^Esc cancel\b|Enter to select|↑/↓ to navigate|^([❯›]\s*)?\d{1,2}[.)]\s+\S""", RegexOption.IGNORE_CASE)
 
@@ -3099,13 +3101,14 @@ internal fun withoutClaudeChromeUnderDialog(text: String): String {
     var k = rows.size
     var chrome = false
     while (k > 0) {
-        val r = rows[k - 1].trimEnd()
+        // 2.2.19: matched without styling, so a styled read loses the same rows; "↓ 13 more" ends a long list.
+        val r = stripAnsi(rows[k - 1]).trimEnd()
         if (r.isBlank()) { k--; continue }
-        if (CLAUDE_AGENT_LIST_ROW.matches(r) || CLAUDE_MODE_ROW.matches(r)) { chrome = true; k--; continue }
+        if (CLAUDE_AGENT_LIST_ROW.matches(r) || CLAUDE_MODE_ROW.matches(r) || CLAUDE_AGENT_LIST_MORE.matches(r)) { chrome = true; k--; continue }
         break
     }
     if (!chrome || k == 0) return text
-    val end = rows.take(k).filter { !isChrome(it) }.takeLast(3).map { it.trim().trim('│', '┃', '|').trim() }
+    val end = rows.take(k).map(::stripAnsi).filter { !isChrome(it) }.takeLast(3).map { it.trim().trim('│', '┃', '|').trim() }
     return if (end.any { CLAUDE_DIALOG_END.containsMatchIn(it) }) rows.take(k).joinToString("\n") else text
 }
 
@@ -5903,7 +5906,9 @@ private val COPILOT_PENDING_INPUT_ROW = Regex("""^\s+└ \[pending · ↑ recall
  */
 fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? =
     // 2.2.19: a Claude Ask bar wrapped over two rows reads as one ([unwrapClaudeAskBar]).
-    (if (agent.equals("claude", true)) unwrapClaudeAskBar(text) else text).let { screen ->
+    // 2.2.19 (Bill: "These questions did not render"): the background-agent list Claude Code keeps under a dialog
+    // while subagents run is not part of the dialog; with it the Ask parsers missed the footer.
+    (if (agent.equals("claude", true)) withoutClaudeChromeUnderDialog(unwrapClaudeAskBar(text)) else text).let { screen ->
         suppressPromptForStuckDraft(screen, agent, detectPromptCore(screen, blocked, agent, version))
     }
 

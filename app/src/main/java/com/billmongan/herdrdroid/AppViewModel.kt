@@ -6445,12 +6445,11 @@ class AppViewModel internal constructor(
         // every one of them (a multi-select's ticks too). So they need only the same occupant on a fresh read, never
         // the exact dialog the stale frame or card showed. Enter, digits, Esc and text keep the dialog checks below.
         // The dialog itself must still be the one shown, apart from those changes ([sameDialogFamily]): a key never
-        // goes into another question. A card the app could not read options for has nothing to compare, so the
-        // occupant is enough there.
+        // goes into another question (2.2.15). The raw-key panel sends against its painted frame, so it is checked
+        // the same way.
         if (navigation) return fresh.takeIf {
             (occupant == null || com.billmongan.herdrdroid.herdr.sameOccupant(occupant, it.live)) && when {
-                expected != null -> expected.choices.isEmpty() ||
-                    listOf(false, true).any { b -> com.billmongan.herdrdroid.herdr.sameDialogFamily(expected,
+                expected != null -> listOf(false, true).any { b -> com.billmongan.herdrdroid.herdr.sameDialogFamily(expected,
                         detectPrompt(it.text, blocked = b, agent, versionOf(paneId))) }
                 shown != null -> com.billmongan.herdrdroid.herdr.sameOccupant(shown.live, it.live) &&
                     com.billmongan.herdrdroid.herdr.sameDialogFamily(dialog(shown), dialog(it))

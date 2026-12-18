@@ -87,9 +87,13 @@ internal object ChatFallback {
     fun promptLike(screen: String, agent: String?): Boolean =
         com.billmongan.herdrdroid.herdr.hasRealDialogSignal(screen, agent) || looksLikePrompt(screen)
 
+    /** Herdr's "waits for you", or a dialog hint on screen: the parsers read a dialog the same either way (2.2.19). */
+    fun effectiveBlocked(blocked: Boolean, screen: String, agent: String?): Boolean = blocked || promptLike(screen, agent)
+
     private val PROMPT_HINT = Regex(
         """enter to (select|confirm|submit|continue)|esc to (cancel|close|go back|dismiss|reject)|space to (toggle|select)|""" +
-            """↑/↓|↑↓|\[y/n]|\(y/n\)|yes/no|allow once|always allow|don't ask again|press enter to|do you want to (proceed|continue|allow|make)""",
+            """↑/↓|↑↓|\[y/n]|\(y/n\)|yes/no|allow once|always allow|don't ask again|press enter to|do you want to (proceed|continue|allow|make)|""" +
+            """would you like to proceed|ctrl\+g to edit|shift\+tab to approve|review your answers|submit answers""",
         RegexOption.IGNORE_CASE,
     )
 
