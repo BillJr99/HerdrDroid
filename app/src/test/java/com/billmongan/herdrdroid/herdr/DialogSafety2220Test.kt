@@ -1,0 +1,325 @@
+package com.billmongan.herdrdroid.herdr
+
+import com.billmongan.herdrdroid.notify.alertBody
+import com.billmongan.herdrdroid.notify.alertIdentity
+import com.billmongan.herdrdroid.notify.alertPlan
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 2.2.20, first review of cards hd2220-junie-approval-card and hd2220-freehand-picker-card: a card names what it approves,
+ * never guesses where the agent's focus is, and a live dialog the app can't read still shows as needing you.
+ *
+ * The Junie screens in screens/junie/captured-2.2.20 were recorded from a live Junie 26.12.2 (only the home folder and the
+ * project folder are renamed). Freehand screens written out here are SIMULATED from tui.py picker_body of Freehand 0.1.5.
+ */
+class DialogSafety2220Test {
+    private fun screen(name: String) = requireNotNull(javaClass.getResource("/screens/$name")) { name }.readText()
+    private fun junie(name: String) = screen("junie/captured-2.2.20/$name.ansi")
+    private fun read(text: String, agent: String) = detectPrompt(text, blocked = true, agent = agent)
+    private fun labels(p: Prompt?) = p?.choices?.map { it.label }
+
+    /** A card with its options. */
+    private fun answerable(name: String, text: String, agent: String): Prompt {
+        val p = requireNotNull(read(text, agent)) { "$name: no card" }
+        assertFalse("$name points to the terminal: ${p.question}", p.terminalReview)
+        assertTrue("$name has no options", p.choices.size >= 2)
+        return p
+    }
+
+    /** No option is offered, and the pane still shows as needing you, with an alert. */
+    private fun onlyInTerminal(name: String, text: String, agent: String) {
+        for (blocked in listOf(true, false)) {
+            val p = requireNotNull(detectPrompt(text, blocked, agent)) { "$name: nothing shows (blocked=$blocked)" }.forCard()
+            assertTrue("$name offers ${labels(p)}", p.terminalReview && p.choices.isEmpty())
+            assertTrue("$name shows no rows of the dialog", p.region.orEmpty().any { it.isNotBlank() })
+            assertEquals("$name has alert buttons", emptyList<Any>(), alertPlan(p, agent).buttons)
+            assertTrue("$name does not say why", alertBody(p).contains("terminal"))
+        }
+        val pane = Pane("p", "t", "w", agent, Status.IDLE, agent, "/home/user", terminalId = "t1")
+        assertEquals("$name is not shown as needing you", Status.NEEDS_YOU, markScreenNeedsYou(listOf(pane), mapOf("p" to text)).single().status)
+        assertTrue("$name does not wake the status watcher", Regex(requireNotNull(extraScreenWakeRegex(agent))).containsMatchIn(stripAnsi(text)))
+    }
+
+    // ---- Junie H1: the command is part of the question.
+
+    private fun approval(command: String, pattern: String) = """
+   > Do the next step
+
+   ! Trying to run $command
+
+   ────────────────────────────────────────────────────────
+
+     Allow running this command?
+
+   → Allow once
+     Always allow ("$pattern")
+     Deny
+   >  Or reject with a reason
+"""
+
+    @Test fun anAnswerForOneJunieCommandNeverFitsAnother() {
+        val a = answerable("ls", approval("ls docs", "ls *"), "junie")
+        val b = answerable("push", approval("git push --force origin main", "git push *"), "junie")
+        val sameOptions = answerable("other ls", approval("ls /", "ls *"), "junie")
+        for (other in listOf(b, sameOptions)) {
+            assertNotEquals(alertIdentity(a), alertIdentity(other))
+            assertFalse(cardAnswerStillFits(a, other))
+        }
+        assertTrue(cardAnswerStillFits(a, answerable("again", approval("ls docs", "ls *"), "junie")))
+        assertTrue(alertBody(a), alertBody(a).contains("ls docs"))
+        assertTrue(alertBody(b), alertBody(b).contains("git push --force origin main"))
+        assertEquals("Always allow (\"git push *\")", b.choices[1].label)
+    }
+
+    @Test fun aCommandWithTwoSpacesIsNotTheOneWithOne() {
+        val one = answerable("one", approval("rm 'a b'", "rm *"), "junie")
+        val two = answerable("two", approval("rm 'a  b'", "rm *"), "junie")
+        assertFalse(cardAnswerStillFits(one, two))
+        assertEquals("rm 'a  b'", two.parts?.command)
+    }
+
+    @Test fun recordedJunieApprovalsNameWhatTheyAllow() {
+        val run = answerable("run", junie("run"), "junie")
+        assertEquals(listOf("Allow once", "Deny", "Or reject with a reason"), labels(run))
+        assertEquals("touch /tmp/junie-check-a && ls -l /tmp/junie-check-a", run.parts?.command)
+        val lines = answerable("multiline", junie("multiline-whole"), "junie")
+        assertEquals("printf 'one  two' > /tmp/junie-check-c\necho done\n\ncat /tmp/junie-check-c", lines.parts?.command)
+        val long = requireNotNull(answerable("long", junie("long-whole"), "junie").parts?.command)
+        assertTrue(long, long.startsWith("touch /tmp/junie-check-x && echo one") && long.endsWith("fifteen sixteen"))
+        val mid = answerable("46 columns", junie("run-mid-whole"), "junie")
+        assertEquals("touch\n/tmp/junie-check-a && ls -l\n/tmp/junie-check-a", mid.parts?.command)
+        assertEquals("2", mid.selected)
+        val file = "/home/user/junie-check-d.txt"
+        for (size in listOf("edit", "edit-mid")) {
+            val edit = answerable(size, junie(size), "junie")
+            assertEquals(size, listOf("Allow once", "Allow for session (\"$file\")", "Allow for session (\"/home/user/*\")", "Deny", "Or reject with a reason"), labels(edit))
+            assertTrue(size, alertBody(edit).contains(file))
+        }
+        assertTrue(alertBody(answerable("read", junie("read"), "junie")).contains("/usr/share/common-licenses/BSD"))
+        val trust = answerable("trust", junie("trust"), "junie")
+        assertTrue(alertBody(trust), alertBody(trust).contains("/home/user/Documents/workspace/active/sample-junie-card-check/proj"))
+        assertEquals("2", answerable("trust, second row", junie("trust-second"), "junie").selected)
+    }
+
+    @Test fun twoTrustQuestionsForTwoFoldersAreDifferent() {
+        val a = answerable("trust", junie("trust"), "junie")
+        val b = answerable("other", junie("trust").replace("card-check/proj", "card-check/copy"), "junie")
+        assertNotEquals(alertIdentity(a), alertIdentity(b))
+        assertFalse(cardAnswerStillFits(a, b))
+    }
+
+    /** The spinner and the running time over a file's dialog move by themselves. */
+    @Test fun aJunieEditIsTheSameQuestionOnTheNextRead() {
+        val a = answerable("16 s", junie("edit"), "junie")
+        val b = answerable("53 s", junie("edit-later"), "junie")
+        assertEquals(alertIdentity(a), alertIdentity(b))
+        assertTrue(cardAnswerStillFits(a, b))
+        assertTrue("the check before the keys would refuse at every tick of the spinner",
+            cardGuardScreenMatches(junie("edit-later"), cardGuardScreen(junie("edit"), a, "junie"), "junie"))
+        val other = junie("edit-later").replace("junie-check-d.txt", "junie-check-e.txt")
+        assertFalse(cardGuardScreenMatches(other, cardGuardScreen(junie("edit"), a, "junie"), "junie"))
+    }
+
+    @Test fun aJunieApprovalThatIsNotWholeOnTheScreenGoesToTheTerminal() {
+        for (name in listOf("run-narrow-cut", "multiline-cut", "edit-narrow-split", "trust-cut", "run-short", "run-reason-typed"))
+            onlyInTerminal(name, junie(name), "junie")
+        onlyInTerminal("no command row", approval("ls", "ls *").lines().drop(4).joinToString("\n"), "junie")
+        onlyInTerminal("a tool the app does not know", approval("ls", "ls *").replace("running this command?", "running the MCP tool?"), "junie")
+    }
+
+    // ---- Junie H2: no assumed focus.
+
+    @Test fun junieFocusIsReadNotAssumed() {
+        val onReason = answerable("reason row", junie("run-on-reason"), "junie")
+        assertEquals("3", onReason.selected)
+        assertEquals(listOf("up", "up", "enter"), menuKeys(onReason, onReason.choices[0]))
+        assertEquals("deny is Esc wherever the focus is", listOf("esc"), menuKeys(onReason, onReason.choices[1]))
+        assertEquals(emptyList<String>(), moveKeys(onReason, onReason.choices[2]))
+        onlyInTerminal("no focus at all", approval("ls docs", "ls *").replace("→", " "), "junie")
+        onlyInTerminal("trust without a focus", junie("trust").replace("→", " "), "junie")
+        onlyInTerminal("question without a focus", screen("junie/phantom-2218/live-question.txt").replace("→", " "), "junie")
+        val onChat = answerable("chat row", junie("question-on-chat"), "junie")
+        assertEquals(listOf("up", "up", "up", "up", "enter"), menuKeys(onChat, onChat.choices[0]))
+    }
+
+    // ---- Junie M1 and L1: only the dialog's own text.
+
+    @Test fun anOlderChatLineIsNeverJuniesQuestion() {
+        val text = screen("junie/phantom-2218/live-question.txt").replace("Which color do you prefer?", "Pick a color for the banner:")
+        val p = answerable("color", "\n   > Can you delete the old tests?\n\n\n$text", "junie")
+        assertEquals("Pick a color for the banner:", p.question)
+        val narrow = answerable("33 columns", junie("question-narrow"), "junie")
+        assertEquals("Which fruit do you want for the demo?", narrow.question)
+        assertEquals(listOf("Apple (recommended)", "Banana Split", "Cherry", "Or type your own answer…"), labels(narrow))
+        assertEquals("A dessert with extra chocolate sauce and nuts.", narrow.choices[1].description)
+        assertEquals("Which size?", answerable("two questions", junie("question-tabs"), "junie").question)
+    }
+
+    @Test fun aJunieQuestionTheAppDoesNotReadStillNeedsYou() {
+        for (name in listOf("question-several", "question-review", "question-typed")) onlyInTerminal(name, junie(name), "junie")
+    }
+
+    @Test fun printedTextIsNotAJunieApproval() {
+        val printed = "\n     Allow running this command?\n\n     Allow once\n     Always allow (\"ls *\")\n     Deny\n"
+        for (blocked in listOf(true, false)) assertNull(detectPrompt(printed, blocked, "junie")?.takeIf { it.junieDialog })
+    }
+
+    // ---- Freehand M1 and M4: the dialog's own text, and what it acts on.
+
+    private val keys = " ↑↓ move · enter select · esc cancel"
+
+    @Test fun anOlderChatLineIsNeverFreehandsQuestion() {
+        val p = answerable("rewind", """ › Can you delete the old tests?
+
+ ╰─ ✓ Worked for 4s
+
+ Rewind to before “fix the build”
+
+ ❯ Restore code and conversation  2 files and everything from this message on
+   Restore conversation           keep the files as they are
+   Never mind
+
+$keys""", "freehand")
+        assertEquals("Rewind to before “fix the build”", p.question)
+        assertEquals(listOf("Restore code and conversation", "Restore conversation", "Never mind"), labels(p))
+        assertEquals("2 files and everything from this message on", p.choices[0].description)
+        onlyInTerminal("a cut message", """ › Can you delete the old tests?
+
+ Rewind to before “Can you delete…”
+
+ ❯ Restore conversation
+   Never mind
+
+$keys""", "freehand")
+    }
+
+    private fun undo(files: String) = """ › /undo
+  Restore the files to how they were before “tidy up”:
+$files
+
+ Undo these changes?
+
+ ❯ No, keep them
+   Yes, restore these files
+
+$keys"""
+
+    @Test fun freehandsCardsNameTheFilesAndTheFolder() {
+        val a = answerable("undo", undo("    remove (added)    note.txt"), "freehand")
+        val b = answerable("undo", undo("    restore           main.py"), "freehand")
+        assertTrue(alertBody(a), alertBody(a).contains("note.txt"))
+        assertNotEquals(alertIdentity(a), alertIdentity(b))
+        assertFalse(cardAnswerStillFits(a, b))
+        for (size in listOf("wide", "mid", "narrow")) {
+            val recorded = answerable(size, screen("freehand/captured-2.2.20/undo-$size.ansi"), "freehand")
+            assertTrue(size, alertBody(recorded).contains("note.txt"))
+            assertFalse("$size shows an older answer", alertBody(recorded).contains("Kept."))
+            val trust = answerable(size, screen("freehand/captured-2.2.20/trust-$size.ansi"), "freehand")
+            assertTrue(size, alertBody(trust).filterNot { it.isWhitespace() }.contains("freehand-picker-check/kite"))
+        }
+        onlyInTerminal("the list is off the screen", undo("    restore           main.py").lines().drop(2).joinToString("\n"), "freehand")
+        onlyInTerminal("the list goes on", undo("    restore           main.py\n  … 12 more"), "freehand")
+        // Five rows leave no room for the folder.
+        onlyInTerminal("no folder", screen("freehand/captured-2.2.20/trust-short.ansi"), "freehand")
+    }
+
+    // ---- Freehand M2: a label that may be wrapped.
+
+    @Test fun aWrappedFreehandLabelIsNeverTwoOptions() {
+        onlyInTerminal("sign-in at 44 columns", """ Sign in
+
+   Paste an OpenAI API key
+     for GPT models
+   Paste an Anthropic API key
+     for Claude models; kept the same way
+   Another service: OpenRouter, DeepSeek,
+   Gemini…
+     paste its API key; or a gateway or
+     local server
+ ❯ Continue with GitHub Copilot             
+     asks GitHub for a code                 
+
+$keys""", "freehand")
+        onlyInTerminal("wide characters at 30 columns", """ Rewind
+
+ ❯ 修复构建并运行所有测试然后 
+   提交更改
+   second message
+
+ ↑↓ move · enter select · es…""", "freehand")
+        onlyInTerminal("two spaces at 30 columns", """ Rewind
+
+ ❯ Fix the build.  Then run   
+   tests
+   second message
+
+ ↑↓ move · enter select · es…""", "freehand")
+        onlyInTerminal("put back at 32 columns", """ Put back your changes to a.tx…
+
+ ❯ No, undo the last turn       
+   instead
+   Yes, put them back
+
+ ↑↓ move · enter select · esc…""", "freehand")
+    }
+
+    @Test fun shortFreehandLabelsAreStillOptions() {
+        val effort = answerable("effort at 30 columns", """ Reasoning effort
+
+   low
+   medium
+ ❯ high    current            
+   xhigh
+
+ ↑↓ move · enter select · es…""", "freehand")
+        assertEquals(listOf("low", "medium", "high", "xhigh"), labels(effort))
+        assertEquals(listOf("up", "up", "enter"), menuKeys(effort, effort.choices[0]))
+        val spaced = answerable("two spaces in a wide pane", """ Rewind
+
+ ❯ Fix the build.  Then run the tests                         
+   a longer second message than the first one has
+
+$keys""", "freehand")
+        assertEquals("Fix the build.  Then run the tests", spaced.choices[0].label)
+    }
+
+    // ---- Freehand M3: a live picker never shows as idle; L2: the counter; L3: an empty chosen row.
+
+    @Test fun aShortPaneWithAWholeFolderIsACardAndACutFolderNeedsTheTerminal() {
+        fun short(folder: String) = """ Do you trust the files in t…
+ $folder
+ ❯ Yes, I trust this folder
+   No
+ 1 of 2
+ ↑↓ move · enter select · es…"""
+        val p = answerable("compact", short("/home/user/project Either w…"), "freehand")
+        assertTrue(alertBody(p), alertBody(p).contains("/home/user/project"))
+        onlyInTerminal("compact, long folder", short("/home/user/a-much-longer-fo…"), "freehand")
+    }
+
+    @Test fun aLongFreehandListCountsItsOwnRows() {
+        val p = answerable("model", (3..12).joinToString("\n", " Model\n\n", "\n   8 of 15\n\n ↑↓ move · enter select · es…") {
+            (if (it == 8) " ❯ " else "   ") + "model-$it" }, "freehand")
+        assertFalse("${labels(p)}", labels(p)!!.any { " of " in it })
+        assertEquals(listOf("down", "enter"), menuKeys(p, p.choices.single { it.label == "model-9" }))
+    }
+
+    @Test fun anEmptyChosenFreehandRowIsNotTheFirstOption() = onlyInTerminal("empty row", """ Rewind
+
+   first message
+ ❯                            
+   third message
+
+ ↑↓ move · enter select · es…""", "freehand")
+
+    @Test fun anAnsweredFreehandPickerStaysHistory() {
+        assertNull(detectPrompt(undo("    restore           main.py") + "\n\n  Kept.\n", false, "freehand")?.takeIf { it.freehandPicker })
+        assertNotNull(read(undo("    restore           main.py"), "freehand"))
+    }
+}
