@@ -690,8 +690,9 @@ class AgentMessageRelayTest {
     // ---- 2.2.19: delivered without asking by default -------------------------------------------
 
     @Test fun byDefaultAFrameIsDeliveredOnceWithNoDialog() = runBlocking {
-        assertFalse("the setting is off by default", AppViewModel(ApplicationProvider.getApplicationContext<Application>()).let {
-            try { it.askBeforeAgentMessages } finally { it.clearForTest() } })
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences("app", android.content.Context.MODE_PRIVATE).edit().remove("askBeforeAgentMessages").commit()
+        assertFalse("the setting is off by default", com.billmongan.herdrdroid.store.AppPrefs(app).askBeforeAgentMessages)
         vm.changeAskBeforeAgentMessages(false)
         vm.changeAgentMessaging(true)
         frame()
