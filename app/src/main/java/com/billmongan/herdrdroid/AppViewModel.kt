@@ -10844,6 +10844,7 @@ class AppViewModel internal constructor(
                     // two reads agree; a later read that does give a card replaces it without a sound.
                     var unreadShown = false
                     if (prompt == null && com.billmongan.herdrdroid.herdr.unreadDialog(text, p.agent)) {
+                        val reads = com.billmongan.herdrdroid.herdr.UnreadReads().also { it.onRead(text, p.agent, null) }
                         for (pause in UNREAD_LOOKS_MS) {
                             delay(pause)
                             if (!watching || probePane(serverId, p.id) || lastStatus[key] != Status.NEEDS_YOU || paneOnScreen(serverId, p.id) ||
@@ -10851,16 +10852,16 @@ class AppViewModel internal constructor(
                             val next = runCatching { alertClient?.read(p.id, NOTIFY_READ_LINES, preserveGlyphs = true) }.getOrNull().orEmpty()
                             if (!isActive) return@launch
                             if (next.isBlank()) continue
-                            val last = text
                             text = next
                             prompt = cardOn(next)
+                            val failed = reads.onRead(next, p.agent, prompt)
                             if (prompt != null) break
                             if (!com.billmongan.herdrdroid.herdr.unreadDialog(next, p.agent)) {
                                 if (unreadShown) Notify.clear(app, serverId, p.id)
                                 unreadShown = false
                                 break
                             }
-                            if (!unreadShown && com.billmongan.herdrdroid.herdr.provenUnread(last, next, p.agent)) {
+                            if (failed && !unreadShown) {
                                 notAsking -= key
                                 Notify.unread(app, serverId, serverLabel, p.id, p.agentName, dialog = true)
                                 unreadShown = true

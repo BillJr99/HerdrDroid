@@ -13,11 +13,14 @@ class UnreadDialog2220Test {
     private val exit = res("/screens/claude/captured-exit-dialog/screen.txt").replace("  shell · Watch", "  monitor · Watch")
     private val reworded = res("/screens/claude/captured-2.1.332-single-long-question/screen.txt").replace("Esc to cancel", "Esc to go back")
 
+    /** Grok's captured ask with option marks and key hints no parser knows; its waiting row above it looks like Grok at work. */
+    private val grok = res("/captures/hd2217-grok-ask/grok-1.0.106-ask2-q1.txt").replace("(○)", "<○>").replace("Enter:select", "Space:mark")
+
     @Test fun anOpenDialogInAnUnknownShapeIsOne() {
-        for (dialog in listOf(exit, reworded)) {
-            assertEquals(null, detectPrompt(dialog, blocked = true, agent = "claude"))
-            assertTrue(unreadDialog(dialog, "claude"))
-            assertTrue("never taken for a draft in the input box", hasRealDialogSignal(dialog, "claude"))
+        for ((dialog, agent) in listOf(exit to "claude", reworded to "claude", grok to "grok")) {
+            assertEquals(null, detectPrompt(dialog, blocked = true, agent = agent))
+            assertTrue(unreadDialog(dialog, agent))
+            assertTrue("never taken for a draft in the input box", hasRealDialogSignal(dialog, agent))
         }
     }
 
@@ -28,13 +31,19 @@ class UnreadDialog2220Test {
         }
         assertFalse(unreadDialog("● Two ways:\n\n  1. Wait.\n  2. Retry.$box", "claude"))
         assertFalse("options of the chat, not of the panel", unreadDialog("  1. Wait.\n  2. Retry.\n\n" + "▔".repeat(60) + "\n  Settings\n  ❯ Theme   dark\n\n  Esc to cancel\n", "claude"))
+        val grokBox = "\n  ╭──────────╮\n  │ ❯        │\n  ╰──────────╯\n  Shift+Tab:mode  │  Ctrl+x:shortcuts\n"
+        assertFalse("answered, or Grok at work under it", unreadDialog(grok + "\n  ⠧ Thinking… 4.0s  ⇣12k [stop]" + grokBox, "grok"))
         assertFalse("another agent's screen", unreadDialog(exit, "grok"))
     }
 
     @Test fun onlyTwoReadsThatAgreeProveIt() {
-        assertTrue(provenUnread(exit, exit, "claude"))
-        assertFalse(provenUnread(exit.lines().dropLast(3).joinToString("\n"), exit, "claude"))
-        assertFalse("another dialog", provenUnread(exit, reworded, "claude"))
+        val halfDrawn = exit.lines().dropLast(3).joinToString("\n")
+        val card = Prompt("Which?", emptyList())
+        fun proven(vararg reads: Pair<String, Prompt?>) = UnreadReads().let { r -> reads.map { r.onRead(it.first, "claude", it.second) } }
+        assertEquals(listOf(false, true, true), proven(exit to null, exit to null, exit to null))
+        assertEquals(listOf(false, false, true), proven(halfDrawn to null, exit to null, exit to null))
+        assertEquals("another dialog", listOf(false, false), proven(exit to null, reworded to null))
+        assertEquals("a card starts again", listOf(false, false, false), proven(exit to null, exit to card, exit to null))
     }
 
     /**
@@ -46,7 +55,7 @@ class UnreadDialog2220Test {
         var looked = 0
         val found = root.walkTopDown().filter { it.isFile && it.extension in setOf("txt", "ansi") }.mapNotNull { f ->
             val name = f.relativeTo(root).path.replace('\\', '/')
-            val agent = listOf("claude", "copilot").firstOrNull { it in name.lowercase() } ?: return@mapNotNull null
+            val agent = listOf("claude", "copilot", "grok").firstOrNull { it in name.lowercase() } ?: return@mapNotNull null
             looked++
             val text = f.readText()
             name.takeIf { detectPrompt(text, blocked = true, agent = agent) == null && unreadDialog(text, agent) }
@@ -57,7 +66,12 @@ class UnreadDialog2220Test {
 
     private companion object {
         val OPEN_DIALOGS = listOf(
+            "captures/hd2215-tall/claude/preview-focus2.recent.ansi",
             "captures/hd2215-tall/claude/preview-focus2.recent.txt",
+            "captures/hd2215-tall/claude/preview-focus2.visible.ansi",
+            "captures/hd2215-tall/claude/preview-t1.recent.ansi",
+            "captures/hd2215-tall/claude/preview-t1.recent.txt",
+            "captures/hd2215-tall/claude/preview-t1.visible.ansi",
             "golden/claude/login-method-menu.screen.txt",
             "screens/claude/derived-1.4.9/0110-trust-this-folder.txt",
         )

@@ -22,6 +22,7 @@ private const val DIALOG_ROWS = 60
 internal fun unreadDialog(screen: String, agent: String?): Boolean = when (agent?.let(::canonicalAgent)) {
     "copilot" -> copilotAskShapeUnread(stripAnsi(screen))
     "claude" -> unreadClaudeDialog(stripAnsi(withoutClaudeChromeUnderDialog(withoutClaudeStatusNotices(screen))).replace("\r", "").lines())
+    "grok" -> grokAskOpen(stripAnsi(screen))
     else -> false
 }
 
@@ -51,10 +52,16 @@ private fun unreadClaudeDialog(all: List<String>): Boolean {
 }
 
 /**
- * The one place that decides that a question will stay unread: two whole reads in a row, [before] and [now], end in
- * the same dialog, and neither could be read. One read may have caught it half drawn.
+ * The one place that decides that a question will stay unread, fed every full read of one wait in turn: two reads in
+ * a row end in the same open dialog, and neither gave a card. One read may have caught it half drawn.
  */
-internal fun provenUnread(before: String, now: String, agent: String?): Boolean {
-    fun rows(s: String) = stripAnsi(s).replace("\r", "").lines().filter { it.isNotBlank() }.takeLast(30).map { volatileFreeRow(it.trimEnd()) }
-    return unreadDialog(before, agent) && unreadDialog(now, agent) && rows(before) == rows(now)
+internal class UnreadReads {
+    private var rows: List<String>? = null
+
+    /** One read: its [screen] and the [card] parsed from it. True once the question is proven unreadable. */
+    fun onRead(screen: String, agent: String?, card: Prompt?): Boolean {
+        val now = if (card != null || !unreadDialog(screen, agent)) null
+            else stripAnsi(screen).replace("\r", "").lines().filter { it.isNotBlank() }.takeLast(30).map { volatileFreeRow(it.trimEnd()) }
+        return (now != null && now == rows).also { rows = now }
+    }
 }

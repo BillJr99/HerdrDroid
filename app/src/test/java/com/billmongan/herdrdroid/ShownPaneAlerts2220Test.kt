@@ -511,7 +511,7 @@ class ShownPaneAlerts2220Test {
         waitFor { fake.reads().isNotEmpty() }
         assertFalse("one read may have caught it half drawn", shows(here))
         waitFor { shows(here) }
-        assertEquals("claude may need you · FixtureA", title(here))
+        assertEquals("Claude may need you · FixtureA", title(here))
         assertFalse(silent(here))
         swipe()
         repeat(10) { settle(); poll(here) { fake.client } } // 40 s, past any later look
@@ -525,7 +525,7 @@ class ShownPaneAlerts2220Test {
         asks(here) { fake.client }
         waitFor { shows(here) }
         fake.screen = question
-        waitFor { title(here) == "claude needs you · FixtureA" }
+        waitFor { title(here) == "Claude needs you · FixtureA" }
         assertTrue("no second sound", silent(here))
         poll(here.copy(status = Status.WORKING)) { fake.client }
         fake.screen = unreadExitDialog()
@@ -543,7 +543,7 @@ class ShownPaneAlerts2220Test {
         waitFor { fake.reads().isNotEmpty() }
         fake.screen = question
         waitFor { shows(here) }
-        assertEquals("claude needs you · FixtureA", title(here))
+        assertEquals("Claude needs you · FixtureA", title(here))
     }
 
     /** The same dialog answered and scrolled up, or quoted in a reply: the agent's input box is under it. */
@@ -555,6 +555,19 @@ class ShownPaneAlerts2220Test {
             repeat(4) { settle(); poll(here) { fake.client } }
             assertFalse(shows(here))
         }
+    }
+
+    /** Grok's row that says it waits for answers looks like Grok at work, so an ask in an unknown shape was silent. */
+    @Test fun aGrokQuestionTheAppCannotReadIsAnnounced() {
+        val known = res("/captures/hd2217-grok-ask/grok-1.0.106-ask2-q1.txt")
+        val ask = known.replace("(○)", "<○>").replace("Enter:select", "Space:mark")
+        assertTrue(ask != known && detectPrompt(ask, blocked = true, agent = "grok") == null)
+        val fake = Fake(ask)
+        val grok = here.copy(agent = "grok")
+        vm.herdr = fake.client
+        asks(grok) { fake.client }
+        waitFor { shows(grok) }
+        assertFalse(silent(grok))
     }
 
     private fun unreadExitDialog(): String {
