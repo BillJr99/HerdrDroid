@@ -4201,9 +4201,14 @@ class AppViewModel internal constructor(
 
     val canForceSendPending: Boolean get() = link == Link.CONNECTED && herdr != null
 
+    /**
+     * Force send immediately on a held message. 2.2.19 (Bill, 2026-12-17: "Force send immediately is still greyed out
+     * please fix in 2.2.19"): the button is never grey, so every refusal here says why and keeps the message; a blocked
+     * status is judged once more by a read made at the tap, since Chat's status or screen can be old.
+     */
     fun forceSendPending(id: Long) {
         val p = pendingSends.firstOrNull { it.id == id && it.removable } ?: return
-        if (!canForceSendPending) return
+        if (!canForceSendPending) return flash("Not sent: not connected. The message stays here until the link is back.")
         // A send for another server's pane is never resent here, where the same pane id names another pane (2.1.1).
         if (p.serverId != current?.id) return
         // A pane that isn't listed keeps the message, with its Resend (1.4.4, from Grok's review).
@@ -4212,17 +4217,56 @@ class AppViewModel internal constructor(
             flash(PANE_NOT_LISTED)
             return
         }
-        if (target.status == Status.WORKING && !takesInputDuringBackgroundWork(target.agent)) return
+        if (target.status == Status.WORKING && !takesInputDuringBackgroundWork(target.agent))
+            return flash("Not sent: ${target.agentName} takes no input while it works. The message stays here.")
         if (p.bound != null && boundMoved(p.bound, target.id)) {
             if (!p.bound.keepRow || !p.bound.state.denied) dismissPending(id)
             refuseBound(p.bound, p.serverId, id)
             return
         }
-        if (p.hermesTarget?.sameCardOccupant(target) == false || hasPendingQuestion(target) || waitingForHermesComposer(target.id)) return
+        if (p.hermesTarget?.sameCardOccupant(target) == false) return flash("Not sent: the pane has another agent now. The message stays here.")
+        if (waitingForHermesComposer(target.id)) return flash("Waiting for Hermes to return to its composer after Usage.")
+        if (hasPendingQuestion(target)) return forceSendAfterFreshRead(p, target)
+        forceSendHeld(p, target)
+    }
+
+    /** Held sends whose Force send is waiting on its fresh read, so a second tap does not send twice (2.2.19). */
+    private val forceReads = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
+
+    /** The app locked while a tap's read was on its way (2.2.19): nothing is typed behind the lock. */
+    private val LOCKED_KEPT = "Not sent: HerdrDroid is locked. The message stays here."
+
+    private fun forceSendAfterFreshRead(p: PendingSend, target: Pane) {
+        val h = herdr ?: return
+        val connection = h.connectionIdentity ?: return flash("Not sent: not connected. The message stays here until the link is back.")
+        val server = current?.id
+        if (!forceReads.add(p.id)) return
+        viewModelScope.launch {
+            try {
+                val fresh = runCatching { h.readStyledViewport(target.id, connection) }.getOrNull().orEmpty()
+                val row = pendingSends.firstOrNull { it.id == p.id && it.removable } ?: return@launch
+                if (locked) return@launch flash(LOCKED_KEPT)
+                val now = pane(target.id)
+                if (fresh.isBlank() || now == null || !now.sameCardOccupant(target) || herdr !== h || current?.id != server ||
+                    link != Link.CONNECTED || waitingForHermesComposer(now.id) || blocksNormalSend(now, fresh, freshScreen = true))
+                    return@launch flash("Not sent: answer ${target.agentName}'s question first. The message stays here.")
+                forceSendHeld(row, now)
+            } finally { forceReads.remove(p.id) }
+        }
+    }
+
+    /** [bound] with the app lock checked up to the write itself (2.2.19); a lock keeps the row, never a secret path's. */
+    private fun untilLocked(bound: BoundSend): BoundSend = bound.copy(
+        admitted = { !locked && bound.admitted?.invoke() != false },
+        refusedNote = bound.refusedNote ?: LOCKED_KEPT, keepRow = bound.restoreDraft,
+    )
+
+    private fun forceSendHeld(p: PendingSend, target: Pane) {
+        val id = p.id
         val then = heldThen[id] ?: {}
         dismissPending(id)
-        // A deliberate force send bypasses the input-line guard.
-        sendMessage(target, p.text, force = true, delivered = then, bound = p.bound)
+        // A deliberate force send bypasses the input-line guard, never the app lock.
+        sendMessage(target, p.text, force = true, delivered = then, bound = untilLocked(p.bound ?: BoundSend(target, p.text)))
     }
 
     internal var pendingResend by mutableStateOf<PendingSend?>(null)
@@ -4245,9 +4289,11 @@ class AppViewModel internal constructor(
             pending.recipient?.sameCardOccupant(target) != true ||
             target.status == Status.NEEDS_YOU ||
             target.status == Status.WORKING && !takesInputDuringBackgroundWork(target.agent) ||
-            hasPendingQuestion(target) || refuseUnconfirmedSend(target.id)) return
+            hasPendingQuestion(target) || refuseUnconfirmedSend(target.id))
+            // 2.2.19: Resend is never grey, so a refusal says so and keeps the message.
+            return flash("Not sent: ${target.agentName} can't take it just now (not connected, working, or a question is open). The message stays here.")
         val then = heldThen[pending.id] ?: pending.onDelivered
-        val binding = pending.bound ?: BoundSend(target, pending.text)
+        val binding = untilLocked(pending.bound ?: BoundSend(target, pending.text))
         if (binding.connection != null && binding.connection !== connection) return
         dismissPending(pending.id)
         sendOne(target, pending.text, bound = binding.copy(connection = connection), delivered = then,
@@ -11887,14 +11933,11 @@ class AppViewModel internal constructor(
      */
     fun sendPendingImmediately(text: String, at: Long) {
         val ps = pendingSendsShown((screen as? Screen.Agent)?.paneId ?: return).firstOrNull { it.text == text && it.at == at } ?: return
+        val target = pane(ps.paneId) ?: return flash(PANE_NOT_LISTED)
+        // For Claude, a fresh read decides, then it asks for confirmation instead of pushing until taken (2.2.19).
+        if (target.agent.equals("claude", true)) return askClaudeSendNowFresh(ps.paneId, ps)
         sendImmediatelyBlock(ps.paneId)?.let { flash(it); return }
-        val target = pane(ps.paneId) ?: return
-        // For Claude, ask for confirmation instead of pushing until taken
-        if (target.agent.equals("claude", true)) {
-            askClaudeSendNow(ps.paneId)
-        } else {
-            pushUntilTaken(ps.paneId, ps.text, ps.id)
-        }
+        pushUntilTaken(ps.paneId, ps.text, ps.id)
     }
 
     // -- Remove on a message in the agent's own queue (2.2.18, card hd2218-remove-queued) ----------------
@@ -12274,10 +12317,18 @@ class AppViewModel internal constructor(
         return claudeSendNowOfferOn(p, screen)
     }
 
-    private fun claudeSendNowOfferOn(p: Pane, screen: String) = com.billmongan.herdrdroid.herdr.claudeSendNowOffer(
-        screen, holdReason(p.id, screen),
-        hasPendingQuestion(p) || checkedSendBlocked(p, screen, null) || usageDialogShown(p.agent, screen),
-    )
+    /**
+     * 2.2.19: [fresh] means [screen] was read just now, so the screen alone decides a question: a blocked status that
+     * the screen does not back (no question, dialog or panel on it) is stale and does not hold Send immediately.
+     */
+    private fun claudeSendNowOfferOn(p: Pane, screen: String, fresh: Boolean = false): ClaudeOffer =
+        com.billmongan.herdrdroid.herdr.claudeSendNowOffer(screen, holdReason(p.id, screen), claudeDialogOn(p, screen, fresh))
+
+    /** A question, approval or panel on [screen]; when [fresh], a blocked status the screen does not back is ignored. */
+    private fun claudeDialogOn(p: Pane, screen: String, fresh: Boolean): Boolean {
+        val judged = if (fresh && p.status == Status.NEEDS_YOU) p.copy(status = Status.WORKING) else p
+        return (!fresh && hasPendingQuestion(p)) || checkedSendBlocked(judged, screen, null) || usageDialogShown(p.agent, screen)
+    }
 
     fun ctrlEnterForeground(paneId: String) = ctrlEnterForeground(paneId) { true }
 
@@ -12318,11 +12369,99 @@ class AppViewModel internal constructor(
     fun cancelClaudeSendNow() { claudeSendNowAsk = null }
 
     /** Asks to confirm Send now (interrupt) for [paneId] (the Running under page's button), bound to the screen shown. */
-    fun askClaudeSendNow(paneId: String) {
+    fun askClaudeSendNow(paneId: String) = raiseClaudeSendNow(paneId, claudeSendNowScreen(paneId), claudeSendNowOffer(paneId))
+
+    /**
+     * 2.2.19 (Bill, 2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19"): Send immediately on a
+     * greyed Claude message reads the pane at the tap, so an old or missing screen or a stale blocked status never
+     * keeps it off. A refusal says Claude's reason; the message stays in Claude's queue.
+     */
+    private fun askClaudeSendNowFresh(paneId: String, greyed: PendingSend? = null) {
+        val client = herdr
+        val connection = client?.connectionIdentity
+        if (link != Link.CONNECTED || client == null || connection == null)
+            return flash("Not connected: not sent. The message stays in Claude's queue.")
+        val server = current?.id
+        viewModelScope.launch {
+            val s = quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }?.takeIf { it.isNotBlank() }
+                ?: return@launch flash("Not sent: Claude's screen couldn't be read. The message stays in its queue.")
+            if (current?.id != server || herdr !== client || link != Link.CONNECTED) return@launch
+            if (locked) return@launch flash(LOCKED_KEPT)
+            workScreens = workScreens + (paneId to s)
+            val p = pane(paneId) ?: return@launch flash(PANE_NOT_LISTED)
+            // 2.2.19 (Bill, 2026-12-17: "Claude shows no queued message but it won't send my queued message when I do
+            // send immediately fix in 2.2.19"): with no queued copy, no draft and no dialog on the fresh screen, the
+            // message is not waiting in Claude. It is sent again, unless the log or the screen shows Claude has it.
+            if (greyed != null && com.billmongan.herdrdroid.herdr.claudeQueuedMessages(s).isEmpty() &&
+                holdReason(p.id, s) == null && !claudeDialogOn(p, s, fresh = true)) return@launch resendGreyed(greyed, paneId, s, client, connection)
+            raiseClaudeSendNow(paneId, s, claudeSendNowOfferOn(p, s, fresh = true))
+        }
+    }
+
+    /** Resends herdr took that Claude has not shown yet (2.2.19), by row id, each for at most [RESEND_WAIT_MS]. */
+    private var resending by mutableStateOf<Set<Long>>(emptySet())
+    private val RESEND_WAIT_MS = 60_000L
+
+    /** What Send immediately on a greyed message is doing now (2.2.19): being sent again, or null when a tap can send. */
+    fun resendUnderWay(text: String, at: Long): String? =
+        "This message is already being sent again. Waiting for Claude to show it."
+            .takeIf { pendingSends.any { it.text == text && it.at == at && it.id in resending && !it.removable } }
+
+    /** A message's first row as Claude draws it, for comparing (2.2.19): its first letters and digits, or the row itself when it has none. */
+    private fun firstRowKey(t: String): String {
+        val row = t.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+        return norm(row).take(20).ifEmpty { row }
+    }
+
+    /**
+     * A greyed message Claude's fresh [screen] shows neither queued nor in its box is sent again (2.2.19), once at a
+     * time. Only Claude's log clears a row. The screen can't tell this message from an older one with the same text, so
+     * with any copy on it, or with a log that can't be read now, the message is neither sent nor dropped.
+     */
+    private suspend fun resendGreyed(greyed: PendingSend, paneId: String, screen: String, client: Herdr, connection: Any) {
+        resendUnderWay(greyed.text, greyed.at)?.let { return flash(it) }
+        val hasLog = transcriptPane == paneId && transcriptState == TranscriptMode.ON
+        // Read once more when the open chat's own refresh landed first, which makes this read count for nothing.
+        val logRead = !hasLog || readTranscript(paneId) || readTranscript(paneId)
+        // The same agent it was typed for, as the computer reports it now; a /clear or another folder is still that agent.
+        (greyed.bound?.occupant ?: greyed.recipient)?.let { was ->
+            val seen = quietly { h ->
+                if (h !== client) null
+                else com.billmongan.herdrdroid.herdr.harnessChanged(was) { h.relayPane(paneId, connection) }.orEmpty()
+            }
+            if (seen == null || seen.isNotEmpty() && seen.all { it == null })
+                return flash("Not sent: Claude's screen couldn't be read. The message stays in its queue.")
+            if (seen.isNotEmpty()) return flash("Not sent: the pane has another agent now. The message stays here.")
+        }
+        val live = pendingSends.firstOrNull { it.id == greyed.id }
+            ?: return if (hasLog) flash("Claude already has this message: it is in Claude's log.") else Unit
+        if (locked) return flash(LOCKED_KEPT)
+        if (herdr !== client || link != Link.CONNECTED || !live.isFor(current?.id, paneId))
+            return flash("Not connected: not sent. The message stays in Claude's queue.")
+        val p = pane(paneId) ?: return flash(PANE_NOT_LISTED)
+        val key = firstRowKey(live.text)
+        val shown = com.billmongan.herdrdroid.herdr.stripAnsi(screen).lines().map { it.trimStart() }
+            .any { it.startsWith("❯") && firstRowKey(it.removePrefix("❯")) == key }
+        if (shown) return flash("Claude's screen already shows this text, so it was not sent again. The message stays here until Claude's log has it.")
+        if (!logRead) return flash("Not sent: Claude's log couldn't be read to check for this message. The message stays here.")
+        com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${p.id}: send immediately found no queued copy; sending it again")
+        flash("Claude showed no queued copy of this message, so it is being sent again.")
+        pendingSends = pendingSends.filterNot { it.id == live.id }
+        var id = 0L
+        var taken = false
+        val job = sendOne(p, live.text, bound = untilLocked(BoundSend(p, live.text)), onPendingId = { id = it; resending = resending + it }, delivered = {
+            taken = true
+            resending = resending + id
+            viewModelScope.launch { delay(RESEND_WAIT_MS); resending = resending - id }
+        })
+        // Refused, failed or held: not under way, so the next tap can send it.
+        if (job == null) resending = resending - id else job.invokeOnCompletion { if (!taken) resending = resending - id }
+    }
+
+    private fun raiseClaudeSendNow(paneId: String, screen: String?, offer: ClaudeOffer) {
         val p = pane(paneId)
-        val screen = claudeSendNowScreen(paneId)
         val queue = screen?.let { com.billmongan.herdrdroid.herdr.claudeQueuedIdentity(it) }
-        val offer = claudeSendNowOffer(paneId)
+        if (offer is ClaudeOffer.Refused) return flash("Not sent: ${offer.why}.")
         if (p == null || screen == null || queue == null || offer !is ClaudeOffer.QueuedOnly)
             return flash("Not sent: Claude no longer shows queued messages behind a running turn.")
         claudeSendNowAsk = ClaudeSendNowAsk(paneId, current?.id, herdr?.connectionIdentity, p, queue, offer.sendKey, offer.queued.size)
@@ -12365,7 +12504,7 @@ class AppViewModel internal constructor(
                     val s = read() ?: run { flash("Not sent: ${p.agentName}'s screen couldn't be read."); return null }
                     workScreens = workScreens + (paneId to s)
                     // 2.2.18: a confirmed Send now is judged on the queue alone; a running task no longer refuses it.
-                    return when (val o = if (queuedOnly) claudeSendNowOfferOn(live, s) else claudeOfferOn(live, s)) {
+                    return when (val o = if (queuedOnly) claudeSendNowOfferOn(live, s, fresh = true) else claudeOfferOn(live, s)) {
                         is ClaudeOffer.Refused -> { flash("Not sent: ${o.why}."); return null }
                         is ClaudeOffer.Ready -> {
                             // Review round 2 (foreground shell): a row's Background moves only the task that row named.
