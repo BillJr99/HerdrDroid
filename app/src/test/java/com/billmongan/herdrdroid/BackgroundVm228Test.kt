@@ -1583,4 +1583,60 @@ class BackgroundVm228Test {
         assertTrue(prompts.isEmpty())
         assertEquals(listOf(p.id), rows("pick this up").map { it.id })
     }
+
+    private fun Fixture.keptByTheLock(text: String) {
+        assertTrue(prompts.toString(), prompts.isEmpty())
+        val row = rows(text).single()
+        assertTrue("kept, not sent, with the reason: $row", row.undelivered && !row.waiting && row.held.orEmpty().contains("locked"))
+        // After unlocking, the same row can go.
+        beforeNthRead = null
+        state("locked", false)
+        vm.forceSendPending(row.id)
+        drain()
+        assertEquals(1, prompts.count { text in it })
+    }
+
+    /** M1: the lock lands in the send's own read, after the tap's read passed. */
+    @Test fun aResendStopsWhenTheAppLocksDuringTheSecondRead() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        val p = pending("pick this up")
+        beforeNthRead = { n -> if (n == 2) state("locked", true) }
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        keptByTheLock("pick this up")
+    }
+
+    /** M1: the lock lands in the last check before the write. */
+    @Test fun aResendStopsWhenTheAppLocksJustBeforeTheWrite() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        val p = pending("pick this up")
+        beforeNthRead = { n -> if (n == 2) afterFirstGet = { state("locked", true) } }
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        keptByTheLock("pick this up")
+    }
+
+    private fun Fixture.heldRow(text: String) =
+        pending(text).copy(waiting = true, held = "typing", bound = null).also { state("pendingSends", listOf(it)) }
+
+    /** M1: Force send on a held message with no binding of its own: the lock lands in the send's read. */
+    @Test fun aForceSendWithNoBindingStopsWhenTheAppLocksDuringItsRead() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        val p = heldRow("held one")
+        beforeNthRead = { state("locked", true) }
+        vm.forceSendPending(p.id)
+        drain()
+        keptByTheLock("held one")
+    }
+
+    /** M1: the same when the tap reads the pane first: the lock lands in the second read. */
+    @Test fun aForceSendThatReadsFirstStopsWhenTheAppLocksDuringTheSecondRead() = fixture("claude", idleClaude) {
+        status(Status.NEEDS_YOU)
+        val p = heldRow("held one")
+        afterRead = { status(Status.IDLE) }
+        beforeNthRead = { n -> if (n == 2) state("locked", true) }
+        vm.forceSendPending(p.id)
+        drain()
+        keptByTheLock("held one")
+    }
 }
