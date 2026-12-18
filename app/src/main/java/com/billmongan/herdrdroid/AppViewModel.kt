@@ -4208,6 +4208,7 @@ class AppViewModel internal constructor(
      */
     fun forceSendPending(id: Long) {
         val p = pendingSends.firstOrNull { it.id == id && it.removable } ?: return
+        if (id in resending) return flash(RESEND_BUSY)
         if (!canForceSendPending) return flash("Not sent: not connected. The message stays here until the link is back.")
         // A send for another server's pane is never resent here, where the same pane id names another pane (2.1.1).
         if (p.serverId != current?.id) return
@@ -4281,6 +4282,7 @@ class AppViewModel internal constructor(
     }
 
     private fun resendPending(pending: PendingSend) {
+        if (pending.id in resending) return flash(RESEND_BUSY)
         val target = pane(pending.paneId) ?: return
         val client = herdr ?: return
         val connection = client.connectionIdentity ?: return
@@ -12346,11 +12348,11 @@ class AppViewModel internal constructor(
     /** Resends herdr took that Claude has not shown yet (2.2.19), by row id, each for at most [RESEND_WAIT_MS]. */
     private var resending by mutableStateOf<Set<Long>>(emptySet())
     private val RESEND_WAIT_MS = 60_000L
+    private val RESEND_BUSY = "This message is already being sent again. Waiting for Claude to show it."
 
     /** What Send immediately on a greyed message is doing now (2.2.19): being sent again, or null when a tap can send. */
     fun resendUnderWay(text: String, at: Long): String? =
-        "This message is already being sent again. Waiting for Claude to show it."
-            .takeIf { pendingSends.any { it.text == text && it.at == at && it.id in resending && !it.removable } }
+        RESEND_BUSY.takeIf { pendingSends.any { it.text == text && it.at == at && it.id in resending && !it.removable } }
 
     /** A message's first row as Claude draws it, for comparing (2.2.19): its first letters and digits, or the row itself when it has none. */
     private fun firstRowKey(t: String): String {
