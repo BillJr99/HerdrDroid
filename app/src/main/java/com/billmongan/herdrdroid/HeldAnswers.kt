@@ -69,6 +69,8 @@ internal const val ANSWER_WAITED_TOO_LONG = "Not sent. This answer waited 10 min
 private val PASSING = setOf(ANSWER_NO_LINK, ANSWER_LANE_BUSY, ANSWER_LINK_CHANGED, ANSWER_UNCONFIRMED, LOCKED_ANSWER_NOTE)
 /** Reasons that can pass, but not for ever: the screen could not be read in full. */
 private val UNREADABLE = setOf(QUESTION_UNVERIFIED_NOTE, ANSWER_PANE_UNCHECKED)
+/** Reasons that mean the question is over for this answer. */
+private val OVER = setOf(CURRENT_CARD_NOTE, QUESTION_GONE_NOTE, OCCUPANT_REFUSAL, OMP_ANSWERED_NOTE)
 private const val UNREADABLE_TRIES = 3
 private const val HOLD_MS = 10 * 60_000L
 /** How long a pane may be missing from a connected server's list (it is filled again after a reconnect). */
@@ -139,8 +141,8 @@ private fun AppViewModel.drop(a: HeldAnswer, why: String) {
         setChatAnswerDraft(a.server, a.pane.id, AppViewModel.ChatAnswerDraft(null, a.prompt, it.choice, it.text))
     }
     a.feedback(why)
-    // 2.2.19's way out of a refusal, on the pane it happened in.
-    if (a.server == current?.id) armRawAnswerIfRefusal(why, a.pane.id)
+    // 2.2.19's way out of a refusal, on the pane it happened in; not where this question is no longer the one asked.
+    if (a.server == current?.id && why !in OVER) armRawAnswerIfRefusal(why, a.pane.id)
 }
 
 /** A target bound to the answer's own server and pane, whatever screen is open; null while nothing can be sent there. */
@@ -169,7 +171,8 @@ private suspend fun AppViewModel.carry(a: HeldAnswer) {
                 a.phase = AnswerPhase.SENDING
                 val t = attempt(a, target)
                 if (t.wrote || t.delivered) return sent(a, t)
-                val why = t.said ?: return forget(a) // nothing to send, or the card itself already says the question changed
+                // With nothing said the question changed; a new card that already points to the same answer says so itself.
+                val why = t.said ?: if (carriesAnswer(a.server, a.pane.id)) return forget(a) else CURRENT_CARD_NOTE
                 if (why !in PASSING && why !in UNREADABLE) return drop(a, why)
                 if ((why in UNREADABLE || why == ANSWER_UNCONFIRMED && serverLive(a.server)) && ++unreadable >= UNREADABLE_TRIES) return drop(a, why)
                 pause = HELD_RETRY_MS

@@ -140,7 +140,8 @@ class InstantCards2220UiTest {
         rule.runOnUiThread { reconnected() }
         settle()
         assertEquals(emptyList<String>(), sent)
-        rule.onNode(hasText("The question changed before your answer went", substring = true)).assertIsDisplayed()
+        rule.onNode(hasText("The question changed before your answer went", substring = true) or
+            hasText("The question on screen is different now", substring = true)).assertIsDisplayed()
         rule.onNodeWithText("Will send when connected").assertDoesNotExist()
         option("Yes").assertIsEnabled()
     }
@@ -245,7 +246,7 @@ class InstantCards2220UiTest {
         show(); offline()
         option("Yes").performClick()
         // The pane is short now: the command's rows are off the top.
-        frame = approval.lines().let { rows -> rows.drop(rows.indexOfFirst { "Rule Bash" in it }) }.joinToString("\n")
+        frame = approval.lines().drop(20).joinToString("\n")
         rule.runOnUiThread { reconnected() }
         settle(8_000)
         assertEquals(emptyList<String>(), sent)

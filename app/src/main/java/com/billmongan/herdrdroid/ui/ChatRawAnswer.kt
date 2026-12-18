@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.billmongan.herdrdroid.heldAnswer
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.Choice
@@ -125,9 +126,11 @@ internal object ChatFallback {
     val FIXED_KEYS = listOf("↑" to "up", "↓" to "down", "←" to "left", "→" to "right",
         "Enter" to "enter", "Esc" to "esc", "Tab" to "tab", "Space" to "space", "y" to "y", "n" to "n")
 
+    const val HOW = "Answer it here with the keys or text below; they go to the terminal as typed there."
+
     /** The panel's first line: why it shows. */
     fun reason(prompt: Prompt?, armedNote: String?): String = when {
-        armedNote != null -> "$armedNote Answer it here with the keys or text below; they go to the terminal as typed there."
+        armedNote != null -> "$armedNote $HOW"
         prompt?.readingQuestion == true -> "Answer it now with the keys or text below, as in Terminal. The card shows once the question is read."
         else -> "The app couldn't make a card from this question. Answer it with the keys or text below, as in Terminal."
     }
@@ -205,7 +208,8 @@ internal fun ChatRawAnswer(vm: AppViewModel, paneId: String, prompt: Prompt?, on
     val note = vm.rawAnswerNote(paneId)
     RawAnswerPanel(
         screen = frame?.text,
-        reason = ChatFallback.reason(prompt, note),
+        // 2.2.20: a reason the card already gives is not said twice.
+        reason = if (note != null && note == vm.heldAnswer(vm.current?.id, paneId)?.note) ChatFallback.HOW else ChatFallback.reason(prompt, note),
         onKey = { k -> vm.sendTerminalKeys(paneId, frame, k) },
         onText = { text ->
             vm.pasteTerminalText(paneId, frame, text, delivered = { vm.sendTerminalKeys(paneId, frame, "enter") })

@@ -9301,6 +9301,10 @@ class AppViewModel internal constructor(
         if (!target.isCurrent(target.client)) carriedAnswer = null
     }
 
+    /** Whether the card now on screen for the pane points to the answer that did not go (2.2.8). */
+    internal fun carriesAnswer(server: String, paneId: String): Boolean =
+        carriedAnswer?.target?.let { it.server == server && it.pane.id == paneId && it.isCurrent(it.client) } == true
+
     internal fun carriedAnswerFor(paneId: String, prompt: Prompt): String? = carriedAnswer?.takeIf {
         it.target.pane.id == paneId && it.target.isCurrent(it.target.client) && cardAnswerStillFits(it.prompt, prompt)
     }?.label
