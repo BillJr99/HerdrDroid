@@ -12121,7 +12121,7 @@ class AppViewModel internal constructor(
         pendingSends = pendingSends.filterNot { it.id == live.id }
         if (shown) return flash("Claude already has this message: it shows on Claude's screen.")
         com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${p.id}: send immediately found no queued copy; sending it again")
-        flash("Claude showed no queued copy of this message, so it was sent again.")
+        flash("Claude showed no queued copy of this message, so it is being sent again.")
         sendMessage(p, live.text, bound = BoundSend(p, live.text))
     }
 
