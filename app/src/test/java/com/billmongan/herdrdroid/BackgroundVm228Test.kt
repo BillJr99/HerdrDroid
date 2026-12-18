@@ -1388,7 +1388,7 @@ class BackgroundVm228Test {
         vm.sendPendingImmediately(p.text, p.at)
         drain()
         assertTrue(keys.isEmpty())
-        assertEquals(vm.notice.orEmpty(), 1, prompts.count { "pick this up" in it })
+        assertEquals(1, prompts.count { "pick this up" in it })
         assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("being sent again"))
         val row = vm.pendingSends.single { it.text == "pick this up" }
         assertTrue("the resend has its own row, delivered and not held", row.id != p.id && !row.waiting && !row.undelivered)
@@ -1400,7 +1400,7 @@ class BackgroundVm228Test {
         vm.sendPendingImmediately(p.text, p.at)
         drain()
         assertTrue(keys.isEmpty())
-        assertEquals(vm.notice.orEmpty(), 1, prompts.count { "pick this up" in it })
+        assertEquals(1, prompts.count { "pick this up" in it })
         assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("being sent again"))
         val row = vm.pendingSends.single { it.text == "pick this up" }
         assertTrue("the resend has its own row, delivered and not held", row.id != p.id && !row.waiting && !row.undelivered)
@@ -1549,7 +1549,7 @@ class BackgroundVm228Test {
         prompts.clear()
         vm.sendPendingImmediately(row.text, row.at)
         drain()
-        assertEquals(vm.notice.orEmpty(), 1, prompts.count { "pick this up" in it })
+        assertEquals(1, prompts.count { "pick this up" in it })
     }
 
     /** M1: the app locks while the tap's read is on its way. */
