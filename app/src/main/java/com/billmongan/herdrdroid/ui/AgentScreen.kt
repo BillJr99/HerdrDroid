@@ -2447,6 +2447,8 @@ internal fun PromptCard(
                 }
                 return@Column
             }
+            // 2.2.20: a card without answers (below) still says what became of the one he gave.
+            if (p.terminalReview || p.clipped || p.claudeBackground) held?.let { HeldAnswerLine(it) }
             // 2.2.13 (Bill: no dead ends): the question changed under a tap; its answer is ready on this card for one tap.
             // 2.2.15: what Update now does, on the agent's own update card.
             if (p.updateAvailable && p.choices.any { it.label.startsWith("Update now") })

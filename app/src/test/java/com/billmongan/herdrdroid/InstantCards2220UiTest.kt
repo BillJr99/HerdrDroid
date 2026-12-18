@@ -138,7 +138,8 @@ class InstantCards2220UiTest {
         rule.waitForIdle()
         frame = otherApproval
         rule.runOnUiThread { reconnected() }
-        settle()
+        // The card says it for a minute, and settle() lets more than that pass.
+        drainWithTime { rule.waitForIdle(); shown("card-carried") || shown("held-answer-note") }
         assertEquals(emptyList<String>(), sent)
         rule.onNode(hasText("The question changed before your answer went", substring = true) or
             hasText("The question on screen is different now", substring = true)).assertIsDisplayed()
