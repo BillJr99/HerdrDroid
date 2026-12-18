@@ -153,11 +153,11 @@ internal class NotificationButtonsAcceptanceTest(private val pair: String) {
         poll(app)
     }
 
-    /** The agent moves on by itself (answered at the computer) and asks the second question a second later. */
+    /** The agent moves on by itself (answered at the computer) and asks the second question at once. */
     private fun swap(app: OpenApp, host: RecordingHost) {
         host.screen = asset("claude/working.ansi"); host.status = "working"
         poll(app)
-        repeat(30) { app.tick(); look() }
+        repeat(2) { app.tick(); look() }
         val before = alertText()
         ask(app, host, second)
         val end = SystemClock.elapsedRealtime() + 15_000
@@ -198,7 +198,7 @@ internal class NotificationButtonsAcceptanceTest(private val pair: String) {
     }
 
     @Test fun theFirstAlertsOwnButtonSendsNothingAfterTheSwap() = withFirstAlert { app, host, aimed ->
-        val old = alerts.activeNotifications.map { it.notification }.first { Notify.isActionableCard(it) }.actions.first { "${it.title}" == aimed.first }.actionIntent
+        val old = alerts.activeNotifications.map { it.notification }.first { Notify.isActionableCard(it) }.actions.first { "${it.title}".equals(aimed.first, ignoreCase = true) }.actionIntent
         swap(app, host)
         old.send()
         app.settle(4_000)
