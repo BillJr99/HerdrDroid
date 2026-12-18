@@ -942,6 +942,7 @@ To keep a new test class safe:
 - **See a pi draft that is taller than its box.** The card shows the rows on screen and how many are hidden, and the app no longer adds your message to that draft. Send or clear it at the computer.
 - **Scroll back through the terminal.** Terminal view reads older lines as you reach the top, 500 at a time, back to the oldest line Herdr holds. Full-screen programs keep no terminal scrollback, so their history stays in Chat.
 - **See one quota figure per account.** Every pane of the same agent on a server shows the same account figure, the one the **Usage** screen shows. Claude panes read their account usage from the saved quota report every 10 minutes.
+- **See when a quota report is old.** If the server's saved quota report is more than two hours old, or its last check failed, **Quota holds** says so and no longer shows which agents are on hold now.
 
 ### 2.2.18
 
