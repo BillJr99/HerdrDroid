@@ -1343,7 +1343,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     } ?: visibleTail
                     ChatView(displayTail, pending, liveSize, vm.readingFont, pendingAt = vm.lastSentAt,
                         antigravity = antigravity, grok = grok, agent = chatAgent, hermesTelegramPane = telegram,
-                        times = vm.screenTimesFor(paneId), onSeen = { vm.noteScreenSeen(paneId, it) },
+                        times = vm.screenTimesFor(paneId), onSeen = { if (terminalFrame != null) vm.noteScreenSeen(paneId, it) },
                         hostOffsetMs = vm.hostOffsetMs(), hostTz = vm.hostTzMinutes())
                 }
                 promptCard()

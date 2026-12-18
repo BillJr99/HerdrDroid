@@ -41,6 +41,9 @@ class PaneRowsStayOnThePhone2220Test {
         val sends = Regex("""\b(send|queue|paste|share|relay|attach|persist|note|copy)\w*\(""", RegexOption.IGNORE_CASE)
         assertEquals(emptyList<String>(), drawn.filter { sends.containsMatchIn(it) })
         assertTrue(drawn.all { it.startsWith("ui/AgentScreen.kt: ") })
+        // What the app saves about a screen comes from a live read, never from the rows kept before it.
+        val seen = uses(Regex("""\bnoteScreenSeen\(""")).filter { it.startsWith("ui/") }
+        assertTrue("$seen", seen.isNotEmpty() && seen.all { "if (terminalFrame != null) vm.noteScreenSeen(" in it })
     }
 
     @Test fun theStoreItselfLogsAndSavesNothing() {
