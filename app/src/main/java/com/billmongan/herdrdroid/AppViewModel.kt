@@ -10604,6 +10604,8 @@ class AppViewModel internal constructor(
     private val lookAgain = HashMap<Pair<String, String>, Long>()
     private val SECOND_LOOK_MS = 5_000L
     private val LOOK_AGAIN_MS = 30_000L
+    /** The pauses before each further read of a dialog the app can't read: quick ones until it stands still, then slow ones in case it can be read after all. */
+    private val UNREAD_LOOKS_MS = longArrayOf(700L, 700L, 1_500L, 3_000L, 10_000L, LOOK_AGAIN_MS)
 
     /** "server|pane" keys whose current wait was seen to be an error, or to ask nothing. */
     private val notAsking = HashSet<Pair<String, String>>()
@@ -10667,7 +10669,7 @@ class AppViewModel internal constructor(
         val waiting = pane.status == Status.NEEDS_YOU
         val asks = text.isNotBlank() && (detectPrompt(text, blocked = waiting, agent = pane.agent) != null ||
             waiting && (com.billmongan.herdrdroid.herdr.showsQuestionDialog(text) ||
-                com.billmongan.herdrdroid.herdr.copilotAskShapeUnread(com.billmongan.herdrdroid.herdr.stripAnsi(text))))
+                com.billmongan.herdrdroid.herdr.unreadDialog(text, pane.agent)))
         if (asks) askedAt[key] = android.os.SystemClock.elapsedRealtime() - (System.currentTimeMillis() - readAt) else askedAt -= key
         if (waiting) {
             // Only what shows that nothing is asked counts: a dialog the app can't read is no prompt either.
@@ -10827,7 +10829,8 @@ class AppViewModel internal constructor(
                         Notify.unread(app, serverId, serverLabel, p.id, p.agentName, quiet = left && (key in notAsking || settled))
                         return@launch
                     }
-                    val prompt = HermesTelegramPrompt.forPane(detectPrompt(text, blocked = true, agent = p.agent), p)?.let { if (it.historyReviewOnly) it.forCard() else it }
+                    fun cardOn(screen: String) = HermesTelegramPrompt.forPane(detectPrompt(screen, blocked = true, agent = p.agent), p)?.let { if (it.historyReviewOnly) it.forCard() else it }
+                    var prompt = cardOn(text)
                     // An agent's error, not a question (1.4.2): its own alert, once per change of state.
                     // 2.2.0: OpenCode's failed turn too, read whole; one already acknowledged raises nothing.
                     val notice = if (prompt == null) com.billmongan.herdrdroid.herdr.agentErrorNotice(text, p.agent, p.agentName) else null
@@ -10837,16 +10840,40 @@ class AppViewModel internal constructor(
                         if (!left && !errorAcknowledged(serverId, p, notice)) Notify.agentError(app, serverId, serverLabel, p.id, p.agentName, notice.summary)
                         return@launch
                     }
+                    // 2.2.20: a dialog in a shape the app can't read as a card is still a question. One alert says so once
+                    // two reads agree; a later read that does give a card replaces it without a sound.
+                    var unreadShown = false
+                    if (prompt == null && com.billmongan.herdrdroid.herdr.unreadDialog(text, p.agent)) {
+                        for (pause in UNREAD_LOOKS_MS) {
+                            delay(pause)
+                            if (!watching || probePane(serverId, p.id) || lastStatus[key] != Status.NEEDS_YOU || paneOnScreen(serverId, p.id) ||
+                                unreadShown && !Notify.isShowing(app, serverId, p.id)) return@launch
+                            val next = runCatching { alertClient?.read(p.id, NOTIFY_READ_LINES, preserveGlyphs = true) }.getOrNull().orEmpty()
+                            if (!isActive) return@launch
+                            if (next.isBlank()) continue
+                            val last = text
+                            text = next
+                            prompt = cardOn(next)
+                            if (prompt != null) break
+                            if (!com.billmongan.herdrdroid.herdr.unreadDialog(next, p.agent)) {
+                                if (unreadShown) Notify.clear(app, serverId, p.id)
+                                unreadShown = false
+                                break
+                            }
+                            if (!unreadShown && com.billmongan.herdrdroid.herdr.provenUnread(last, next, p.agent)) {
+                                notAsking -= key
+                                Notify.unread(app, serverId, serverLabel, p.id, p.agentName, dialog = true)
+                                unreadShown = true
+                            }
+                        }
+                        if (prompt == null) {
+                            if (!unreadShown) lookAgain[key] = android.os.SystemClock.elapsedRealtime() + LOOK_AGAIN_MS
+                            return@launch
+                        }
+                    }
                     // "Blocked" with nothing on screen that asks is a stale status, not a question (1.4.2):
                     // no alert. A screen that couldn't be read still alerts, saying so.
                     if (prompt == null && text.isNotBlank()) {
-                        // Copilot's dialog in a shape the app can't read as a card is still a question (2.2.20).
-                        if (p.agent?.let { com.billmongan.herdrdroid.herdr.canonicalAgent(it) } == "copilot" &&
-                            com.billmongan.herdrdroid.herdr.copilotAskShapeUnread(com.billmongan.herdrdroid.herdr.stripAnsi(text))) {
-                            notAsking -= key
-                            Notify.unread(app, serverId, serverLabel, p.id, p.agentName, quiet = false)
-                            return@launch
-                        }
                         if (!left || firstLook) com.billmongan.herdrdroid.diag.DiagLog.log("watch", "${p.id}: herdr says blocked, but nothing on screen asks; no alert")
                         if (left) {
                             lookAgain[key] = android.os.SystemClock.elapsedRealtime() + if (firstLook) SECOND_LOOK_MS else LOOK_AGAIN_MS
@@ -10871,7 +10898,7 @@ class AppViewModel internal constructor(
                     if (prompt != null && neutralFirst) {
                         val neutral = checkNotNull(com.billmongan.herdrdroid.herdr.alertCard(prompt, confirmed = false, agent = p.agentName))
                         Notify.needsYou(app, serverId, serverLabel, p.id, p.agentName, neutral.question, emptyList(), p.agent,
-                            terminalReview = true, reply = false, prompt = neutral)
+                            terminalReview = true, reply = false, prompt = neutral, quietUpdate = unreadShown)
                         // Still the alert to update: watched, waiting, not open on screen, and the neutral alert not tapped or dismissed.
                         fun stillWanted() = watching && !probePane(serverId, p.id) && lastStatus[key] == Status.NEEDS_YOU && Notify.isShowing(app, serverId, p.id) &&
                             !paneOnScreen(serverId, p.id)
@@ -10905,7 +10932,7 @@ class AppViewModel internal constructor(
                     Notify.needsYou(app, serverId, serverLabel, p.id, p.agentName, asked?.question ?: "Waiting for you.", asked?.choices.orEmpty(), p.agent,
                         terminalReview = asked?.terminalReview == true || origin == null,
                         reply = com.billmongan.herdrdroid.notify.notificationOffersReply(asked), prompt = asked,
-                        quietUpdate = neutralFirst, origin = origin.orEmpty())
+                        quietUpdate = neutralFirst || unreadShown, origin = origin.orEmpty())
                 })
                 // Only agents that need you notify (Bill, 2026-11-13); finishing doesn't.
                 before == Status.NEEDS_YOU -> {

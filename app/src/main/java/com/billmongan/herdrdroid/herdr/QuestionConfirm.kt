@@ -393,7 +393,8 @@ internal fun claudeAskFooter(row: String): Boolean = row.trim().let { it ->
     if (!lower.endsWith(" · esc to cancel")) return false
     val select = "enter to select" in lower
     val submit = "enter to submit" in lower && ("to navigate" in lower || "ctrl+g to edit" in lower)
-    val toggle = "space to toggle" in lower && "←/→ to switch" in lower
+    // 2.2.20: a lone multi-select question has no other tab to switch to: "↑/↓ to navigate · space to toggle · esc to cancel".
+    val toggle = "space to toggle" in lower && ("←/→ to switch" in lower || "to navigate" in lower)
     val confirm = "enter to confirm" in lower && ("to navigate" in lower || "ctrl+g to edit" in lower)
     select || submit || toggle || confirm
 }
@@ -441,7 +442,8 @@ internal fun claudeAskFooterStart(rows: List<String>): Int {
             // Narrow Ask footers drop "to navigate" and look like a plain permission footer
             // ("Enter to select · Esc to cancel"); require an Ask structural cue in that case.
             // 2.2.19: "enter to confirm" is also the footer of Claude's other pickers, so it needs the Ask's own cue.
-            val confirm = "enter to confirm" in footer
+            // 2.2.20: so does the lone multi-select's, which Claude's own lists share.
+            val confirm = "enter to confirm" in footer || "space to toggle" in footer && "←/→ to switch" !in footer
             if (!confirm && ("to navigate" in footer || "←/→ to switch" in footer) || claudeAskHasAskCue(rows, start)) {
                 return start
             }
