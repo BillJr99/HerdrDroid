@@ -42,7 +42,7 @@ class PaneRowsStayOnThePhone2220Test {
         val compared = Regex("""vm\.sendKeyOnceLive\(paneId, heldRows, |vm\.noteInputRefusal\(it, paneId, com\.billmongan\.herdrdroid\.HELD_KEY_REFUSAL\)""")
         assertEquals(emptyList<String>(), drawn.filter { sends.containsMatchIn(it) && !compared.containsMatchIn(it) })
         // The only text a key pressed on them can send is the key, after a live frame.
-        val store = File(root, "AppViewModelPaneStream.kt").readText().substringAfter("fun AppViewModel.sendKeyOnceLive(").substringBefore("\ninternal ")
+        val store = File(root, "AppViewModelPaneStream.kt").readText().substringAfter("fun AppViewModel.sendKeyOnceLive(").substringBefore("\n}\n")
         assertEquals(listOf("sendTerminalKeys(paneId, frame, key)"), Regex("""\bsend\w*\([^)]*\)""").findAll(store).map { it.value }.toList())
         assertEquals("compared and nothing else", 1, Regex("""\bshown\b""").findAll(store.substringAfter("{")).count())
         assertTrue(drawn.all { it.startsWith("ui/AgentScreen.kt: ") })

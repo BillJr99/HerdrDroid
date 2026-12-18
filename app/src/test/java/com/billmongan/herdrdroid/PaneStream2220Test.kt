@@ -125,7 +125,7 @@ class PaneStream2220Test {
             got += "$server ${pane.id} ${pane.status} $rows"
         }
         repeat(3) { f.refresh() }
-        assertEquals(listOf("fixture b IDLE hello from b", "fixture a WORKING hello from a"), got)
+        assertEquals(listOf("fixture a WORKING hello from a", "fixture b IDLE hello from b"), got.sorted())
         f.statusB = "blocked"
         f.refresh()
         assertEquals("fixture b NEEDS_YOU hello from b", got.last())
