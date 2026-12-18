@@ -1,0 +1,28 @@
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50mUse the AskUserQuestion tool once with ONE single-select question (multiSelect false), [0m[48;2;50;50;50m    [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mheader 'Flash fix'. Make the question text long, about 40 words, so it wraps onto two [0m[48;2;50;50;50m     [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mlines: ask which fix to flash onto the radio first, given the boot loop, the bad [0m[48;2;50;50;50m          [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mcalibration table and the missing band plan. Give exactly 3 options, each with a [0m[48;2;50;50;50m          [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mdescription of about 30 words; label the first one 'Rebuild calibration (Recommended)', [0m[48;2;50;50;50m   [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mthe others 'Restore band plan' and 'Roll back firmware'. Do nothing else.[0m[48;2;50;50;50m                  [0m
+
+─────────────────────────────────────────────────────────────────────────────────────────────
+  [0m[1mAsk[0m[38;2;168;168;168m · [0mFlash fix
+
+  [0m[2m│[0m The radio is stuck in a boot loop, its calibration table is bad, and the band plan is
+  [0m[2m│[0m missing from memory. Given all three problems, which fix should I flash onto the radio
+  [0m[2m│ [0mfirst so we can get it stable and then work through the remaining issues in order?
+  [0m[38;2;177;185;249m❯ [0m[38;2;168;168;168m1. [0m[38;2;177;185;249mRebuild calibration (Recommended)[0m
+       [0m[38;2;168;168;168mRegenerate and flash a clean calibration table first, since bad calibration values [0m
+       [0m[38;2;168;168;168mare the most likely cause of the boot loop and fixing them should let the radio [0m
+       [0m[38;2;168;168;168mstart normally again.[0m
+    [0m[38;2;168;168;168m2. [0mRestore band plan
+       [0m[38;2;168;168;168mFlash the saved band plan back into memory first, so the radio has valid frequency [0m
+       [0m[38;2;168;168;168mlimits on startup, then deal with the calibration table and boot loop once it can [0m
+       [0m[38;2;168;168;168mcome up.[0m
+    [0m[38;2;168;168;168m3. [0mRoll back firmware
+       [0m[38;2;168;168;168mFlash the previous known-good firmware image first, which may clear the boot loop on[0m
+       [0m[38;2;168;168;168mits own, then rebuild the calibration table and restore the band plan on top of the[0m
+       [0m[38;2;168;168;168molder firmware.[0m
+    [0m[38;2;168;168;168m4. Type something else[0m
+
+  [0m[38;2;168;168;168m↑/↓ to navigate · enter to select · esc to cancel[0m

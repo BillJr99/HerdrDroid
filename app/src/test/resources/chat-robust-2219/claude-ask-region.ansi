@@ -1,0 +1,28 @@
+
+[0m[38;2;215;119;87m ▐[0m[38;2;215;119;87m[48;2;0;0;0m▛███▛█   [0m[1mClaude Code [0m[38;2;168;168;168mv2.1.352[0m
+[0m[38;2;215;119;87m▝▜[0m[38;2;215;119;87m[48;2;0;0;0m█████[0m[38;2;215;119;87m█▀  [0m[38;2;168;168;168mOpus 5.5 with medium effort · Claude Ultra[0m
+[0m[38;2;215;119;87m ▝▝   ▝▝   [0m[38;2;168;168;168m~/demo[0m
+
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50mUse the AskUserQuestion tool once, with two questions: (1) header Region, question 'Which [0m[48;2;50;50;50m [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mregion should get the patch?', options us-east and us-west; (2) header Rollout, question [0m[48;2;50;50;50m  [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50m'Roll out now or tomorrow?', options Now and Tomorrow. Do nothing else.[0m[48;2;50;50;50m                    [0m
+
+
+
+
+
+
+
+
+─────────────────────────────────────────────────────────────────────────────────────────────
+  [0m[1mAsk [0m[1m[7m Region   [0mRollout   Submit
+
+  Which region should get the patch?
+  [0m[38;2;177;185;249m❯ [0m[38;2;168;168;168m1. [0m[38;2;177;185;249mus-east[0m
+       [0m[38;2;168;168;168mApply the patch to the us-east region.[0m
+    [0m[38;2;168;168;168m2. [0mus-west
+       [0m[38;2;168;168;168mApply the patch to the us-west region.[0m
+    [0m[38;2;168;168;168m3. Type something else[0m
+
+  [0m[38;2;168;168;168m↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel[0m

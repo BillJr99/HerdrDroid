@@ -121,6 +121,7 @@ class ServerScopedPaneStateTest {
         on(a)
         state(vm, "panes", listOf(source.pane))
         vm.screen = Screen.Agent(source.pane.id)
+        vm.changeAskBeforeAgentMessages(true) // 2.2.19: this covers the Yes/No path
         vm.changeAgentMessaging(true)
         source.connection = null
         source.recent = fixtureClaudeReplyFrame("K7P3QX", "hello")

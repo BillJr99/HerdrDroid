@@ -81,6 +81,9 @@ internal data class QuestionRead(val prompt: Prompt, val topped: Boolean, val co
  */
 internal fun questionRead(text: String, p: Prompt, agent: String?, version: String?, blocked: Boolean, framed: Boolean = false): QuestionRead {
     if (!needsConfirmation(p) || selfFramed(p) || framed) return QuestionRead(p, topped = true, complete = true)
+    // 2.2.19: the rows [detectPrompt] drops or redraws (status notices, the agent list, the permission hint row).
+    @Suppress("NAME_SHADOWING") val text = if (!agent.equals("claude", true) || isVerifiedTallAsk(text)) text
+        else withoutClaudeChromeUnderDialog(withoutClaudeStatusNotices(text))
     val plain = stripAnsi(text)
     if (p.claudeAsk && (claudeGutteredTabAsk(plain, styled = text) == p || claudeGutteredVisibleAsk(plain, styled = text) == p ||
             claudeVisibleCheckboxAsk(plain, styled = text) == p || claudeVisibleClippedSubmit(plain) == p ||
@@ -241,6 +244,13 @@ private fun identityOf(p: Prompt): Any = if (p.claudeExitControl) p.copy(selecte
 
 /** The dialog a card belongs to: a multi-question dialog by its tab titles (its steps change the question), else its identity. */
 private fun familyOf(p: Prompt): Any = p.shownParts().tabs.map { it.title }.takeIf { it.size >= 2 }?.let { "tabs" to it } ?: identityOf(p)
+
+/**
+ * 2.2.19: whether [a] and [b] are the same dialog apart from its highlight, its ticks and its current step
+ * (a multi-question dialog by its tab titles): what an arrow, Space or Tab may change. Both null is the same.
+ */
+internal fun sameDialogFamily(a: Prompt?, b: Prompt?): Boolean =
+    if (a == null || b == null) a == b else familyOf(a.forCard()) == familyOf(b.forCard())
 
 /** Marks that move while you choose (the highlight, a filled radio, the current tab), left out of the comparison. */
 private val MOVING_MARKS = "❯›>▶➤⟩→●◉○◯▸$TAB_CURRENT_MARK"
@@ -410,6 +420,7 @@ private fun claudeAskHasAskCue(rows: List<String>, before: Int): Boolean {
         val r = rows[i]
         if (CLAUDE_DIALOG_TOP_RULE.matches(r)) break
         if (claudeAskTab(r) ||
+            CLAUDE_COMPACT_ASK_INDICATOR.matches(r.trim()) ||
             CLAUDE_TABBED_CHECKBOX.containsMatchIn(r) ||
             CLAUDE_CARD_UNNUMBERED_CHAT.matches(r.trim()) ||
             CLAUDE_PREVIEW_OPTION.matchEntire(r)?.groupValues?.get(1)?.let {
@@ -725,7 +736,10 @@ internal fun claudeGutteredTabAsk(
     if (!recovered && (parsedTabs.isEmpty() || plainAskBar(window[bar])) && bar > 0 && !CLAUDE_DIALOG_TOP_RULE.matches(window[bar - 1])) return null
     val hasScrollIndicator = footer > 0 && CLAUDE_SCROLL_INDICATOR.matches(window[footer - 1].trim())
     val hasBottomScrollIndicator = footer > 0 && "↓" in window[footer - 1]
-    val hasClipUpOnly = !recovered && parsedTabs.isEmpty() && footer > 0 && CLAUDE_SMALL_CLIP_COUNT.matches(window[footer - 1].trim())
+    // 2.2.19: Claude Code 2.1.352 in a 28-row pane scrolls only the top rule off a tall question and draws "↑ 1 more
+    // line" over the footer, with the plain tab bar on the screen's top row: that row is chrome, not an option.
+    val hasClipUpOnly = !recovered && footer > 0 && CLAUDE_SMALL_CLIP_COUNT.matches(window[footer - 1].trim()) &&
+        (parsedTabs.isEmpty() || bar == 0 && plainAskBar(window[bar]))
     if (recovered && (bar != 0 || (!allowUnclippedFooter && !CLAUDE_SINGLE_CLIP_COUNT.matches(window[footer - 1].trim())) ||
             parsedTabs.isNotEmpty() && window[bar].count { it == TAB_CURRENT_MARK } != 1)) return null
     val hasAskMargin = (singleHeaderMatch != null || plainAskBar(window[bar])) && window[bar].startsWith("  ")
@@ -878,6 +892,33 @@ private val CLAUDE_SUBMIT_SUMMARY_LINE = Regex("""^(?:Review your answers|Ready 
 internal val CLAUDE_SINGLE_CLIP_COUNT = Regex("""^↑ ([1-9][0-9]*) more lines?$""")
 internal val CLAUDE_SCROLL_INDICATOR = Regex("""^(?:↑ [1-9][0-9]* more lines?(?:\s*·\s*↓ [1-9][0-9]* more lines?)?|↓ [1-9][0-9]* more lines?)$""")
 private val CLAUDE_SMALL_CLIP_COUNT = Regex("""^↑ [1-3] more lines?$""")
+/**
+ * 2.2.19: Claude Code 2.1.352's compact view of an Ask taller than its pane ("↑ 8 more lines · +4 more options"):
+ * options are off screen, so the screen alone never makes an answerable card.
+ */
+internal val CLAUDE_COMPACT_ASK_INDICATOR = Regex("""^(?:[↑↓] ([1-9][0-9]*) more lines?\s*·\s*)?\+[1-9][0-9]* more options?$""")
+
+/**
+ * 2.2.19 (Bill, 2026-12-17: "ClAude says it can't read the pane screen and isn't rendering the question"): an Ask in
+ * Claude's compact view, as a review card with the rows shown and the question's top marked as off screen. Its
+ * [Prompt.topOffScreen] sends it to the tall-question recovery and the session-log question; it is never misread as
+ * a numbered list and never ends as "couldn't read". Null when the screen is not that view.
+ */
+internal fun claudeCompactAskReview(text: String): Prompt? {
+    val rows = withoutClaudeChromeUnderDialog(text).lines().map { it.trimEnd() }.dropLastWhile(String::isBlank)
+    val footer = rows.lastIndex
+    if (footer < 1 || !claudeAskFooter(rows[footer]) || !CLAUDE_COMPACT_ASK_INDICATOR.matches(rows[footer - 1].trim())) return null
+    val top = (footer - 1 downTo 0).firstOrNull { CLAUDE_DIALOG_TOP_RULE.matches(rows[it]) }?.plus(1) ?: 0
+    val region = rows.subList(top, footer + 1).dropWhile(String::isBlank)
+    val shown = region.map { it.trim() }.filter { it.startsWith("│") }.joinToString(" ") { it.removePrefix("│").trim() }.trim()
+    // Three rows off screen are the rule, the tab bar and a blank row: the question itself is whole.
+    val off = CLAUDE_COMPACT_ASK_INDICATOR.matchEntire(rows[footer - 1].trim())?.groupValues?.get(1)?.toIntOrNull()
+    val note = QBlock(QKind.TEXT, QUESTION_CONTINUES_ABOVE_NOTE).takeUnless { shown.isNotEmpty() && off != null && off <= 3 }
+    val blocks = listOfNotNull(note) +
+        listOfNotNull(shown.takeIf(String::isNotEmpty)?.let { QBlock(QKind.TEXT, it) })
+    return Prompt(shown.ifEmpty { QUESTION_CONTINUES_ABOVE_NOTE }, emptyList(), region = region, terminalReview = true,
+        topOffScreen = true, claudeAsk = true, parts = QuestionParts(tabs = emptyList(), blocks = blocks))
+}
 private val CLAUDE_CLIPPED_TYPE = Regex("""^  (\d{1,2})\. Type something(?:\.| else)?$""", RegexOption.IGNORE_CASE)
 private val CLAUDE_CLIPPED_TYPE_FOCUSABLE = Regex("""^\s*([❯›]?)\s*(\d{1,2})\. Type something(?:\.| else)?$""", RegexOption.IGNORE_CASE)
 private val CLAUDE_CLIPPED_CHAT_PLAIN = Regex("""^  (\d{1,2})\. Chat about this$""")

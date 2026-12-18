@@ -4286,9 +4286,12 @@ class SuccessiveCardAnswerTest {
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult =
             if ((command.endsWith("- status") || command.contains("- status --label")) && input.isNotEmpty()) {
                 ok("""{"ok":true,"tmp":[]}""")
-            } else {
-                super.input(command, input, expectedConnection)
-            }
+            } else logRead?.takeIf { "transcript.py" in command }?.let { ok(it()) } ?: super.input(command, input, expectedConnection)
+
+        /** 2.2.19: what the log reader prints, for a test that gives the agent a reader; null leaves it unexpected. */
+        @Volatile var logRead: (() -> String)? = null
+        override suspend fun follow(command: String, input: ByteArray, onLine: suspend (String) -> Unit): Int =
+            if (logRead != null) 1 else super.follow(command, input, onLine)
 
         /** Runs as the pane's details are read (`pane get`), for what changes during that read. */
         var onPaneGet: (() -> Unit)? = null

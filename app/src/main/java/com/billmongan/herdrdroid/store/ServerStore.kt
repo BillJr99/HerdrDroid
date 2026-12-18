@@ -243,6 +243,14 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("crossServerNotice", true)
         set(v) = prefs.edit().putBoolean("crossServerNotice", v).apply()
 
+    /** 2.2.19: "Ask before delivering agent messages", off by default (agent messages go without a Yes/No question). */
+    var askBeforeAgentMessages: Boolean
+        get() = prefs.getBoolean("askBeforeAgentMessages", false)
+        set(v) = prefs.edit().putBoolean("askBeforeAgentMessages", v).apply()
+
+    /** Whether [askBeforeAgentMessages] was ever chosen, or its default told (the banner in the app). */
+    val askBeforeAgentMessagesChosen: Boolean get() = prefs.contains("askBeforeAgentMessages")
+
     /** 2.1.4: agents at or above this percent of their known quota are not told yet (100: never skip). */
     var crossServerNoticeQuota: Int
         get() = prefs.getInt("crossServerNoticeQuota", 95)
@@ -257,6 +265,11 @@ class AppPrefs(context: Context) {
     var crossServerCodes: String
         get() = prefs.getString("crossServerCodes", "{}") ?: "{}"
         set(v) = prefs.edit().putString("crossServerCodes", v).apply()
+
+    /** 2.2.19: the agent messages taken without asking lately ([com.billmongan.herdrdroid.herdr.RelayFloodLimit]). */
+    var crossServerFlood: String
+        get() = prefs.getString("crossServerFlood", "{}") ?: "{}"
+        set(v) = prefs.edit().putString("crossServerFlood", v).apply()
 
     var theme: String
         get() = prefs.getString("theme", "SYSTEM") ?: "SYSTEM"

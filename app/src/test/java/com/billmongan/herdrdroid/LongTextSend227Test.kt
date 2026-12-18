@@ -170,6 +170,26 @@ class LongTextSend227Test {
         assertTrue("the note says so", noted)
     }
 
+    /** 2.2.19: a long reply refused by its own check ([AppViewModel.BoundSend.admitted]) is back in the message box, whole. */
+    private fun Fixture.refusedLong(admitted: () -> Boolean) {
+        val text = paste(55_710)
+        vm.sendMessage(pane(), text, bound = AppViewModel.BoundSend(pane(), text, admitted = admitted, refusedNote = "locked"))
+        drainUntil { prompts.isNotEmpty() || vm.queued.isNotEmpty() || vm.composerDraft("p1").isNotEmpty() }
+        assertTrue(prompts.isEmpty())
+        assertTrue(vm.queued.isEmpty())
+        assertEquals(text, vm.composerDraft("p1"))
+    }
+
+    @Test fun aLockedAppUploadsNoLongReply() = fixture { refusedLong { false }; assertTrue(uploads.isEmpty()) }
+
+    @Test fun aLockAtTheUploadItselfUploadsNothing() = fixture {
+        refusedLong { Throwable().stackTrace.none { it.className.endsWith(".WritePermit") } }
+        assertTrue(uploads.isEmpty())
+    }
+
+    /** The queue can't ask the check again, so a failed upload never leaves the reply there. */
+    @Test fun aLongReplyWhoseUploadFailsIsNotQueuedWithoutItsCheck() = fixture { diskFull = true; refusedLong { true } }
+
     /** The same message with the occupant unchanged goes as before: one file, one message. */
     @Test fun aBoundLongMessageGoesToItsOwnOccupant() = fixture {
         val text = paste(55_710)

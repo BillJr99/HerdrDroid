@@ -1,0 +1,6 @@
+ /permissions to update rules
+
+ Do you want to proceed?
+ ❯ 1. Yes
+ ↑ 9 more lines
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel

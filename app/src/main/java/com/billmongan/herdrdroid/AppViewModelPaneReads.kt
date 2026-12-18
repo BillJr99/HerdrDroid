@@ -896,7 +896,9 @@ internal fun AppViewModel.cardParseImpl(paneId: String, text: String): Prompt? {
 
     if (requiresLivePiQuestion(pane)) return currentPiQuestion(pane)?.forCard()
     val parseText = styledCardText(paneId, text) ?: text
-    val card = com.billmongan.herdrdroid.herdr.HermesTelegramPrompt.forPane(detectPrompt(parseText, cardStatus(pane) == Status.NEEDS_YOU, pane.agent, versionOf(paneId)), pane)?.forCard()
+    // 2.2.19: a dialog on screen is read as one before herdr says the pane waits (background agents keep it "working").
+    val blocked = com.billmongan.herdrdroid.ui.ChatFallback.effectiveBlocked(cardStatus(pane) == Status.NEEDS_YOU, parseText, pane.agent)
+    val card = com.billmongan.herdrdroid.herdr.HermesTelegramPrompt.forPane(detectPrompt(parseText, blocked, pane.agent, versionOf(paneId)), pane)?.forCard()
     // 2.2.15: a tall Claude question the screen shows only part of: the whole of it from Claude's log, to read.
     return if (pane.agent.equals("claude", true))
         com.billmongan.herdrdroid.herdr.withLoggedAskReview(card, parseText, pendingClaudeAsk(current?.id, paneId))?.forCard()
@@ -928,7 +930,8 @@ internal fun AppViewModel.offerQuestionRead(serverId: String?, paneId: String, t
     val parseText = styledCardText(paneId, text) ?: text
     val parsed = cardParse(paneId, text)
     val read = parsed?.let {
-        com.billmongan.herdrdroid.herdr.questionRead(parseText, it, pane?.agent, versionOf(paneId), pane?.let(::cardStatus) == Status.NEEDS_YOU,
+        com.billmongan.herdrdroid.herdr.questionRead(parseText, it, pane?.agent, versionOf(paneId),
+            com.billmongan.herdrdroid.ui.ChatFallback.effectiveBlocked(pane?.let(::cardStatus) == Status.NEEDS_YOU, parseText, pane?.agent),
             framed = pane != null && requiresLivePiQuestion(pane))
     }
     val verdict = questionConfirm.decide(key, read)

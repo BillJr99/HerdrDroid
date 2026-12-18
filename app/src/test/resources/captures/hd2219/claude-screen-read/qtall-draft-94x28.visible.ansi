@@ -1,0 +1,28 @@
+
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+  [0m[1mAsk[0m [0m[1m[7m Lane 1 [0m  Lane 2   Submit
+     
+  [0m[2m│[0m Lane 1: before the batch runs tonight, the coordinator needs one decision about this
+  [0m[2m│ [0mrelease lane. The gate queue has three lanes waiting, two reviews are pending, and the
+  [0m[2m│[0m disk on the build host is at seventy percent. Which way should lane 1 go next?
+    [0m[38;2;168;168;168m1.[0m [0m[38;2;168;168;168mChoice 1.1: a fairly long option label for lane 1[0m
+       [0m[38;2;168;168;168mThis option has a very long description on purpose. It explains the trade-offs in [0m
+       [0m[38;2;168;168;168mdetail, names the hosts, the gates, the reviews and the risks, and then it repeats [0m
+       [0m[38;2;168;168;168mthe main point again so that the description alone fills five or six rows of the [0m
+       [0m[38;2;168;168;168mterminal at ninety columns wide.[0m
+    [0m[38;2;168;168;168m2.[0m [0m[38;2;168;168;168mChoice 1.2: a fairly long option label for lane 1[0m
+       [0m[38;2;168;168;168mThis option has a very long description on purpose. It explains the trade-offs in [0m
+       [0m[38;2;168;168;168mdetail, names the hosts, the gates, the reviews and the risks, and then it repeats [0m
+       [0m[38;2;168;168;168mthe main point again so that the description alone fills five or six rows of the [0m
+       [0m[38;2;168;168;168mterminal at ninety columns wide.[0m
+    [0m[38;2;168;168;168m↓ 3 more[0m
+
+     
+
+  [0m[38;2;168;168;168mSend or clear your message to answer · ctrl+s to stash[0m
+
+[0m[38;2;136;136;136m──────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;168;168;168m❯ [0m[Pasted text #2]
+[0m[38;2;136;136;136m──────────────────────────────────────────────────────────────────────────────────────────────[0m
+  [0m[38;2;255;193;7m⏵⏵ auto mode on[0m[38;2;168;168;168m (shift+tab to cycle)[0m

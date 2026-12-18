@@ -166,10 +166,33 @@ class TerminalScrollback2219Test {
     }
 
     @Test
-    fun aTailReadJustBeforeTheHistoryStillJoins() {
-        val shown = held("one", "two", "three", "four", "five").display("two\nthree\nfour")
-        assertEquals(listOf("one"), shown.rows)
-        assertFalse(shown.gap)
+    fun aTailInsideTheHeldRowsNeverHidesTheRowsAfterIt() {
+        // The same output ran twice; the history ends part way into the second run and the tail shows that run's end.
+        val run = (1..6).map { "line $it" }
+        val rows = listOf("$ run") + run + listOf("$ run again", "line 1", "line 2")
+        val shown = held(*rows.toTypedArray()).display(run.drop(2).joinToString("\n"))
+        assertEquals(rows, shown.rows)
+        assertTrue(shown.gap)
+    }
+
+    @Test
+    fun aTailReadJustBeforeTheHistoryRepeatsItsRowsUntilItsNextRead() {
+        val rows = listOf("one", "two", "three", "four", "five")
+        val before = held(*rows.toTypedArray()).display("two\nthree\nfour")
+        assertEquals(rows, before.rows)
+        assertTrue(before.gap)
+        val after = held(*rows.toTypedArray()).display("three\nfour\nfive")
+        assertEquals(listOf("one", "two"), after.rows)
+        assertFalse(after.gap)
+    }
+
+    @Test
+    fun aCutFirstRowAndATypedLastRowInOneOverlapNeedEveryRowBetweenToAgree() {
+        val held = held("one", "a long row", "three", "$ ")
+        assertEquals(listOf("one"), held.display("long row\nthree\n$ ls").rows)
+        val other = held.display("long row\nanother\n$ ls")
+        assertEquals(listOf("one", "a long row", "three", "$ "), other.rows)
+        assertTrue(other.gap)
     }
 
     @Test
