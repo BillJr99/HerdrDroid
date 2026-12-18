@@ -30,8 +30,7 @@ import org.robolectric.annotation.Config
 
 /**
  * 2.2.19 (Bill, 2026-12-18: "In herdrdroid don't say xxx is waiting for your question when I'm in that agents
- * terminal view"): nothing over the terminal and no notification says that the agent on screen waits. The same
- * alert still comes for every other agent, and for this one once its pane or the app is left.
+ * terminal view"): nothing over the terminal says that its agent waits. Other agents are still announced.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], qualifiers = "w420dp-h1200dp")
@@ -92,69 +91,13 @@ class WaitingNoticeOnScreen2219Test {
 
     // ---- the system notification ----------------------------------------------------------------
 
-    @Test fun openingThePaneTakesItsAlertBackAndLeavingItBringsTheAlertBack() {
+    /** A question that comes up in the open pane raises no alert; the same question elsewhere does. */
+    @Test fun onlyAnAgentThatIsNotOnScreenIsAnnounced() {
+        vm.openPane(here.id)
         asks(here)
         asks(other)
-        assertTrue(shows(here) && shows(other))
-        vm.openPane(here.id)
-        idle()
-        assertFalse("no alert for the agent on screen", shows(here))
-        assertTrue("another agent's alert stays", shows(other))
-        poll()
         assertFalse(shows(here))
-        vm.screen = Screen.Tabs
-        idle()
-        assertTrue("left with its question open", shows(here))
-    }
-
-    @Test fun aQuestionThatComesUpOnScreenIsAnnouncedOnceThePaneIsLeft() {
-        vm.openPane(here.id)
-        asks(here)
-        assertFalse(shows(here))
-        vm.openPane(other.id)
-        idle()
-        assertTrue(shows(here))
-    }
-
-    @Test fun theAppGoingToTheBackgroundBringsTheAlertAndReturningTakesItBack() {
-        vm.openPane(here.id)
-        asks(here)
-        assertFalse(shows(here))
-        vm.onBackground()
-        idle()
-        assertTrue(shows(here))
-        vm.onForeground()
-        idle()
-        assertFalse(shows(here))
-    }
-
-    @Test fun anAnsweredQuestionIsNotAnnouncedLater() {
-        vm.openPane(here.id)
-        asks(here)
-        poll(here.copy(status = Status.WORKING))
-        vm.screen = Screen.Tabs
-        idle()
-        assertFalse(shows(here))
-    }
-
-    @Test fun anAlertStillBeingReadIsDroppedWhenItsPaneOpens() {
-        poll(here.copy(status = Status.WORKING))
-        state("panes", listOf(here))
-        vm.noticeChanges(server.id, server.label, listOf(here)) { null }
-        vm.openPane(here.id)
-        idle()
-        assertFalse(shows(here))
-        vm.screen = Screen.Tabs
-        idle()
-        assertTrue(shows(here))
-    }
-
-    /** It shares the pane's notification, and is feedback on a tap, not an announcement. */
-    @Test fun theOutcomeOfAnAnswerTappedOnTheAlertStays() {
-        Notify.sending(app, server.id, here.id, "Not sent", "The question changed.")
-        vm.openPane(here.id)
-        asks(here)
-        assertTrue(shows(here))
+        assertTrue(shows(other))
     }
 
     /** [p] works, then waits for an answer, as two polls see it. */

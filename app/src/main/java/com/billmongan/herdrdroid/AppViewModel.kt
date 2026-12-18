@@ -339,12 +339,6 @@ class AppViewModel internal constructor(
      * from the list, and dropped as soon as they go anywhere else.
      */
     private var serversOrigin by mutableStateOf<Screen?>(null)
-    /**
-     * 2.2.19 (Bill: "don't say xxx is waiting for your question when I'm in that agents terminal view"): the
-     * "server|pane" questions not announced because their pane was open on screen. Leaving the pane, or the
-     * app, with the question still open announces them ([settleScreenAlerts]).
-     */
-    private val heldAlerts = HashSet<Pair<String, String>>()
     private var currentScreen by mutableStateOf<Screen>(Screen.Servers)
     var screen: Screen
         get() = currentScreen
@@ -362,9 +356,7 @@ class AppViewModel internal constructor(
                 questionsVisit++
                 if (approveAllPending?.target?.questionsVisit?.let { it >= 0 } == true) cancelApproveAll()
             }
-            val paneMoved = currentScreen != value && (currentScreen is Screen.Agent || value is Screen.Agent)
             currentScreen = value
-            if (paneMoved) settleScreenAlerts()
         }
     var servers by mutableStateOf(store.all().sortedBy { it.label.lowercase() }.also {
         prefs.migrateSmallPackets(it, System.currentTimeMillis())
@@ -1793,7 +1785,7 @@ class AppViewModel internal constructor(
         backgroundAt = 0L
         agentMessagingForeground = true
         updateAgentMessagingSession()
-        settleScreenAlerts()
+        alertHermesPrompts()
         resumePendingHermesPrompt()
     }
 
@@ -1848,7 +1840,7 @@ class AppViewModel internal constructor(
             linkLost(null, "background")
         } else {
             if (!watching) stopHermesPromptWatch()
-            settleScreenAlerts()
+            alertHermesPrompts()
         }
     }
 
@@ -4946,12 +4938,12 @@ class AppViewModel internal constructor(
     private fun publishHermesPromptAlerts() {
         val app = getApplication<Application>()
         val pane = hermesPaneId()
-        fun inPane(card: HermesPromptCard) = foreground && card.native != null && pane != null && (screen as? Screen.Agent)?.paneId == pane
         val plan = hermesPromptAlerts(hermesPromptAlerted.keys, hermesPromptCards) { card ->
-            watching && !inPane(card) && !(foreground && screen == Screen.Questions)
+            val shown = foreground && (screen == Screen.Questions ||
+                (card.native != null && pane != null && (screen as? Screen.Agent)?.paneId == pane))
+            watching && !shown
         }
-        // 2.2.19: a prompt whose pane is open now needs no alert beside it; leaving the pane posts it again.
-        (plan.gone + hermesPromptCards.filter(::inPane).map { it.id }).forEach { cardId ->
+        plan.gone.forEach { cardId ->
             hermesPromptAlerted.remove(cardId)?.let { openKey ->
                 hermesPromptOpenTokens.forget(openKey)
                 Notify.clearHermesPrompt(app, openKey)
@@ -10531,32 +10523,10 @@ class AppViewModel internal constructor(
         }
     }
 
-    /** The user is looking at [paneId] of [serverId] now, in the chat or the terminal view. */
-    private fun paneOnScreen(serverId: String, paneId: String): Boolean =
-        foreground && !locked && serverId == current?.id && (screen as? Screen.Agent)?.paneId == paneId
-
-    /** Takes back [key]'s alert, shown or on its way, and remembers it for when its pane leaves the screen. */
-    private fun holdAlert(key: Pair<String, String>) {
-        val running = alertJobs.remove(key)?.takeIf { it.isActive }
-        running?.cancel()
-        val shown = Notify.withdrawWaiting(getApplication(), key.first, key.second)
-        if (running != null || shown) heldAlerts += key
-    }
-
     /**
-     * 2.2.19: what is on screen changed. The pane shown now has no alert beside it, and a pane left with its
-     * question still open is announced at once rather than at the next change of state.
+     * Compares each pane's status with the last one seen and raises an alert when an agent starts
+     * waiting on you, or (if wanted) finishes. The pane open on screen in the foreground is skipped.
      */
-    private fun settleScreenAlerts() {
-        alertHermesPrompts()
-        val server = current ?: return
-        (screen as? Screen.Agent)?.let { if (paneOnScreen(server.id, it.paneId)) holdAlert(server.id to it.paneId) }
-        // A lost link can't read the question; the next poll after it returns announces it.
-        if (link != Link.CONNECTED || !foreground && server.overWebSocket) return
-        val left = panes.filter { (server.id to it.id) in heldAlerts && !paneOnScreen(server.id, it.id) }
-        if (left.isNotEmpty()) noticeChanges(server.id, server.label, left) { herdr }
-    }
-
     /** Each pane's running alert confirmation (2.2.2), "server|pane" to job: one at a time per pane. */
     private val alertJobs = HashMap<Pair<String, String>, Job>()
 
@@ -10576,10 +10546,6 @@ class AppViewModel internal constructor(
         com.billmongan.herdrdroid.herdr.codexFollowUpRows(text).isNotEmpty() &&
             detectPrompt(text, blocked = true, agent = "codex") == null
 
-    /**
-     * Compares each pane's status with the last one seen and raises an alert when an agent starts
-     * waiting on you. The pane open on screen in the foreground is held until it leaves the screen.
-     */
     internal fun noticeChanges(
         serverId: String, serverLabel: String, seen: List<Pane>, complete: Boolean = false, client: () -> Herdr?,
     ) {
@@ -10594,14 +10560,12 @@ class AppViewModel internal constructor(
                 alertOrigins.remove(key)
                 summaryOrigins.remove(key)
                 terminalDismissals.remove(key)
-                heldAlerts.remove(key)
                 Notify.clear(app, serverId, key.second)
             }
         }
         seen.forEach { reconcileTerminalDismissal(serverId, serverLabel, it, client) }
         if (!watching) {
             alertOrigins.keys.removeAll { it.first == serverId }
-            heldAlerts.removeAll { it.first == serverId }
             seen.forEach { lastStatus[serverId to it.id] = terminalAnswerStatus(it, serverId) ?: it.status }
             return
         }
@@ -10617,19 +10581,8 @@ class AppViewModel internal constructor(
                 if (Notify.isShowing(app, serverId, p.id)) Notify.clear(app, serverId, p.id)
                 continue
             }
-            val waits = p.agent != null && p.status == Status.NEEDS_YOU
-            if (waits && paneOnScreen(serverId, p.id)) {
-                if (before != null && before != p.status) {
-                    alertOrigins.remove(key)
-                    summaryOrigins.remove(key)
-                }
-                holdAlert(key)
-                heldAlerts += key
-                continue
-            }
-            val held = heldAlerts.remove(key) && waits
             val codexWaiting = p.agent.equals("codex", true) && p.status == Status.NEEDS_YOU
-            if (!held && before == p.status && codexWaiting &&
+            if (before == p.status && codexWaiting &&
                 alertJobs[key]?.isActive != true && Notify.isShowing(app, serverId, p.id)) {
                 alertJobs[key] = viewModelScope.launch {
                     val h = client() ?: return@launch
@@ -10645,12 +10598,13 @@ class AppViewModel internal constructor(
                 }
                 continue
             }
-            if (!held && (before == null || before == p.status) || p.agent == null) continue
+            if (before == null || before == p.status || p.agent == null) continue
             // A new state ends both the old read and its authority to answer.
             alertOrigins.remove(serverId to p.id)
             summaryOrigins.remove(serverId to p.id)
             alertJobs.remove(key)?.cancel()
-            if (paneOnScreen(serverId, p.id)) continue
+            val onScreen = foreground && serverId == current?.id && (screen as? Screen.Agent)?.paneId == p.id
+            if (onScreen) continue
             when {
                 p.status == Status.NEEDS_YOU -> alertJobs.put(key, viewModelScope.launch {
                     // Glyphs kept (2.1.2), as the tap's read keeps them, so the question identity the
@@ -10693,7 +10647,7 @@ class AppViewModel internal constructor(
                             terminalReview = true, reply = false, prompt = neutral)
                         // Still the alert to update: watched, waiting, not open on screen, and the neutral alert not tapped or dismissed.
                         fun stillWanted() = watching && !probePane(serverId, p.id) && lastStatus[key] == Status.NEEDS_YOU && Notify.isShowing(app, serverId, p.id) &&
-                            !paneOnScreen(serverId, p.id)
+                            !(foreground && serverId == current?.id && (screen as? Screen.Agent)?.paneId == p.id)
                         val got = com.billmongan.herdrdroid.herdr.confirmByReads(text, prompt, p.agent, null) {
                             delay(com.billmongan.herdrdroid.herdr.ALERT_CONFIRM_PAUSE_MS)
                             if (!stillWanted()) null
@@ -10799,7 +10753,7 @@ class AppViewModel internal constructor(
         fun stillWanted() =
             watching && origin.currentFor(address) && lastStatus[key] == Status.NEEDS_YOU &&
                 !probePane(server, paneId) &&
-                !paneOnScreen(server, paneId) &&
+                !(foreground && server == current?.id && (screen as? Screen.Agent)?.paneId == paneId) &&
                 Notify.isShowing(app, server, paneId)
 
         if (!stillWanted()) return
