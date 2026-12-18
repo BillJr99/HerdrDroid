@@ -2,8 +2,14 @@
 """Tests for app/src/main/assets/pane_stream.py, the one command that reads every pane (2.2.20)."""
 import ast
 import importlib.util
+import json
 import os
 import re
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -23,7 +29,8 @@ class Fake:
     def call(self, method, params):
         if method == "pane.list":
             return {"panes": [{"pane_id": i, "terminal_id": p.get("t", i), "agent_status": p["s"],
-                               "agent_session": {"value": p.get("a", "")}, "scroll": {"offset_from_bottom": p.get("o", 0)}}
+                               "agent": p.get("g", "codex"), "agent_session": {"kind": "id", "agent": p.get("g", "codex"), "value": p.get("a", "")},
+                               "scroll": {"offset_from_bottom": p.get("o", 0)}}
                               for i, p in self.panes.items()]}
         assert params["format"] == "ansi", "a plain read moves the program at the computer"
         self.reads.append((params["pane_id"], params["source"], params["lines"]))
@@ -119,7 +126,7 @@ class PaneStreamTest(unittest.TestCase):
         f.run(60)
         self.assertIn({"gone": ["x"]}, f.sent)
         self.assertLessEqual(len(f.reads), 28)  # two reads a look
-        self.assertGreaterEqual(f.sent.count({}), 4)
+        self.assertGreaterEqual(len([m for m in f.sent if list(m) == ["n"]]), 9)
 
     def test_battery_or_data_saver_looks_three_times_less_often(self):
         f = Fake({"w": {"s": "working", "r": ["a"]}})
@@ -130,12 +137,78 @@ class PaneStreamTest(unittest.TestCase):
         with open(spec.origin, encoding="utf-8") as f:
             tree = ast.parse(f.read())
         imports = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-        self.assertEqual({"hashlib", "json", "os", "re", "socket", "sys", "time"}, imports)
+        self.assertEqual({"hashlib", "json", "os", "re", "signal", "socket", "sys", "threading", "time"}, imports)
         self.assertFalse([n for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)])
         calls = [ast.unparse(n) for n in ast.walk(tree) if isinstance(n, ast.Call)]
         opens = [c for c in calls if re.match(r"(os\.)?(open|fdopen|system|popen|exec\w*|spawn\w*)\(", c)]
         self.assertEqual(["os.open(os.devnull, os.O_WRONLY)"], opens)
         self.assertEqual({"pane.list", "pane.read"}, {c.split("'")[1] for c in calls if c.startswith("call(")})
+
+    def test_each_screen_says_when_its_read_began(self):
+        f = Fake({"i": {"s": "idle", "r": ["a"]}})
+        f.at[7.0] = lambda: f.panes["i"].update(r=["b"])
+        self.assertEqual([0, 10000], [m["n"] for m in f.run(12)])
+
+    def test_new_output_that_differs_only_in_its_numbers_is_not_a_clock(self):
+        f = Fake({"w": {"s": "working", "r": ["test %d passed" % i for i in range(20)]}})
+        f.at[3.0] = lambda: f.panes["w"].update(r=["test %d passed" % i for i in range(5, 25)])
+        self.assertEqual(2, len(f.run(6)))
+
+    def test_another_agent_in_the_same_terminal_is_sent_whole(self):
+        f = Fake({"i": {"s": "idle", "r": ["a", "b"]}})
+        f.at[1.0] = lambda: f.panes["i"].update(g="grok")
+        m = f.run(8)[1]
+        self.assertEqual(("grok", 0, ["a", "b"]), (m["g"], m["k"], m["r"]))
+
+    def serve(self, folder):
+        """A herdr socket with one pane whose long rows change on every look."""
+        path = os.path.join(folder, "herdr.sock")
+        s = socket.socket(socket.AF_UNIX)
+        s.bind(path)
+        s.listen(50)
+        n = [0]
+
+        def answer():
+            while True:
+                try:
+                    c, _ = s.accept()
+                except OSError:
+                    return
+                with c:
+                    m = json.loads(c.makefile().readline())["method"]
+                    n[0] += 1
+                    c.sendall((json.dumps({"result": {"panes": [{"pane_id": "p", "agent_status": "blocked"}]} if m == "pane.list" else
+                                           {"read": {"text": "\n".join("\u00e9%d %d %s" % (n[0], i, "x" * 900) for i in range(200))}}}) + "\n").encode())
+        threading.Thread(target=answer, daemon=True).start()
+        self.addCleanup(s.close)
+        return path
+
+    def start(self, path, seconds, phone, **env):
+        p = subprocess.Popen([sys.executable, "-I", spec.origin, "__panes__", str(seconds), "1", "{}", phone],
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env={**os.environ, "HERDR_SOCKET_PATH": path, **env})
+        self.addCleanup(p.stdout.close)
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        return p
+
+    def test_it_ends_in_time_even_when_nobody_takes_its_output(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.start(self.serve(d), 1, "a%d" % os.getpid())
+            self.assertNotEqual(0, p.wait(timeout=20))  # ended by the alarm, with the pipe still full
+
+    def test_a_new_reader_of_the_same_phone_ends_the_old_one_and_no_other(self):
+        with tempfile.TemporaryDirectory() as d:
+            path, me = self.serve(d), "b%d" % os.getpid()
+            old, other = self.start(path, 60, me), self.start(path, 60, me + "x")
+            self.assertTrue(old.stdout.readline() and other.stdout.readline())
+            self.assertTrue(self.start(path, 60, me).stdout.readline())
+            self.assertEqual(0, old.wait(timeout=10))
+            self.assertIsNone(other.poll())
+
+    def test_a_plain_locale_still_gets_every_letter(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.start(self.serve(d), 60, "c%d" % os.getpid(), PYTHONIOENCODING="ascii", LC_ALL="C")
+            self.assertIn("\u00e9", p.stdout.readline().decode())
 
     def test_escapes_are_dropped(self):
         self.assertEqual(["a b", "link"], ps.rows_of("\x1b[1;31ma\x1b[0m b  \r\n\x1b]8;;http://x\x07link\x1b]8;;\x1b\\\n\n"))

@@ -20,7 +20,7 @@ internal class ViewPlace {
     fun terminalText(live: String, dialog: String?): String {
         if (terminalFollow.following || live.isBlank()) reading = null
         else if (reading == null || readingDialog != dialog) { reading = live; readingDialog = dialog }
-        return live // red
+        return reading ?: live
     }
 }
 
@@ -45,5 +45,5 @@ internal class ViewPlaces {
     fun dropServer(server: String) { held.keys.removeAll { it.startsWith("$server|") } }
     fun clear() = held.clear()
 
-    private companion object { const val MAX = 1 /* red: only the open pane */ }
+    private companion object { const val MAX = 40 }
 }

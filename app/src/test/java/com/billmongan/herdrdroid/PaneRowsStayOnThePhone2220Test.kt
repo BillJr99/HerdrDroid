@@ -20,29 +20,31 @@ class PaneRowsStayOnThePhone2220Test {
             .map { "$path: $it" }
     }.toSet()
 
+    /** Every name the rows go by, from the store to the composables that draw them. A new name shows up as a changed line here. */
+    private val names = Regex("""\b(paneReader|PaneReader|PaneScreens?|PaneNews|cachedPaneRows|rowsSeenAbove|rowsAbove|ensurePaneReader|sendKeyOnceLive|openingPanePreview|streamedPreview|prefetchedPaneText|openCardText|openingPreview|heldRows|seenAbove)\b""")
+    private val drawnNames = Regex("""\b(screenText|scrollingScreenText|readingText)\b|\bTerminalView\(text|liveTail\(text|ChatView\(displayTail|\bvisibleTail\b""")
+
+    /**
+     * The list is `pane-rows-uses.txt` in the test resources. Before adding a line there, check that it only draws the rows or
+     * compares them: no message, relay, share, log, diagnostics, saved file, or decision about what is sent.
+     */
     @Test fun everyUseOfTheRowsIsKnown() {
-        val known = setOf(
-            "AppViewModel.kt: internal val paneReader = PaneReader()",
-            "AppViewModel.kt: paneReader.screens.dropServer(server.id)",
-            "AppViewModel.kt: paneReader.screens.clear()",
-            "AppViewModel.kt: paneReader.stop()",
-            "AppViewModel.kt: if (!ensurePaneReader(prefetchConnection)) schedulePanePrefetch(prefetchConnection)",
-            // The read-only opening view: nothing can be sent on it.
-            "AppViewModel.kt: val connection = paneReader.connection?.takeIf { paneReader.live(now) } ?: return null",
-            "AppViewModel.kt: val text = paneReader.screens.get(sid, p)?.viewport?.joinToString(\"\\n\")?.takeIf { it.isNotBlank() && it.length <= 8_192 } ?: return null",
-            // Drawn in the agent's own view.
-            "ui/AgentScreen.kt: val heldRows = if (terminalFrame == null) vm.cachedPaneRows(paneId) else null",
-            "ui/AgentScreen.kt: val seenAbove = if (fullTerminal) remember(paneId, readingText) { vm.rowsSeenAbove(paneId, readingText) } else emptyList()",
-            // Only compared with the logged question, which is then shown to read.
-            "AppViewModel.kt: val shown = screen ?: cachedPaneRows(paneId)?.takeIf { serverId == current?.id } ?: return null",
-        )
-        assertEquals(known, uses(Regex("""\b(paneReader|PaneReader|PaneScreens?|PaneNews|cachedPaneRows|rowsSeenAbove|rowsAbove|ensurePaneReader)\b""")))
+        val known = javaClass.classLoader!!.getResource("pane-rows-uses.txt")!!.readText().lines().filter { it.isNotBlank() && !it.startsWith("#") }.toSet()
+        val now = uses(names) + uses(drawnNames).filter { it.startsWith("ui/AgentScreen.kt: ") }
+        assertEquals("new uses to look at", emptySet<String>(), now - known)
+        assertEquals("uses that are gone", emptySet<String>(), known - now)
     }
 
     @Test fun whatIsDrawnFromThemIsNotSentOrSaved() {
         val drawn = uses(Regex("""\bheldRows\b"""))
         val sends = Regex("""\b(send|queue|paste|share|relay|attach|persist|note|copy)\w*\(""", RegexOption.IGNORE_CASE)
-        assertEquals(emptyList<String>(), drawn.filter { sends.containsMatchIn(it) })
+        // The three that name a sender give it the rows only to compare them with the live screen, or send nothing and say so.
+        val compared = Regex("""vm\.sendKeyOnceLive\(paneId, heldRows, |vm\.noteInputRefusal\(it, paneId, com\.billmongan\.herdrdroid\.HELD_KEY_REFUSAL\)""")
+        assertEquals(emptyList<String>(), drawn.filter { sends.containsMatchIn(it) && !compared.containsMatchIn(it) })
+        // The only text a key pressed on them can send is the key, after a live frame.
+        val store = File(root, "AppViewModelPaneStream.kt").readText().substringAfter("fun AppViewModel.sendKeyOnceLive(").substringBefore("\ninternal ")
+        assertEquals(listOf("sendTerminalKeys(paneId, frame, key)"), Regex("""\bsend\w*\([^)]*\)""").findAll(store).map { it.value }.toList())
+        assertEquals("compared and nothing else", 1, Regex("""\bshown\b""").findAll(store.substringAfter("{")).count())
         assertTrue(drawn.all { it.startsWith("ui/AgentScreen.kt: ") })
         // What the app saves about a screen comes from a live read, never from the rows kept before it.
         val seen = uses(Regex("""\bnoteScreenSeen\(""")).filter { it.startsWith("ui/") }

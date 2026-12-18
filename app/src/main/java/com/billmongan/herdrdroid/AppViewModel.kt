@@ -2430,11 +2430,14 @@ class AppViewModel internal constructor(
 
     private fun takePanePreview(paneId: String) {
         val now = android.os.SystemClock.elapsedRealtime()
-        val preview = panePreviews.remove(paneId)?.takeIf { it.matches(now) } ?: streamedPreview(paneId, now)
+        val read = panePreviews.remove(paneId)?.takeIf { it.matches(now) }
+        val preview = read ?: streamedPreview(paneId, now)
         openingPanePreview = preview
         if (preview == null) return
         // 2.2.2: the preview is the visit's first read for the question card too (shown read-only meanwhile).
-        prefetchedPaneText(paneId)?.let { t -> offerQuestionRead(current?.id, paneId, t) }
+        // 2.2.20: rows the stream keeps are there at every opening, so they are never a read of it: they confirm nothing,
+        // and they never count towards a question that could not be read.
+        if (preview != null) prefetchedPaneText(paneId)?.let { t -> offerQuestionRead(current?.id, paneId, t) }
         viewModelScope.launch {
             delay(PANE_PREVIEW_TTL_MS - (now - preview.capturedAt))
             if (openingPanePreview === preview) openingPanePreview = null
@@ -2447,8 +2450,15 @@ class AppViewModel internal constructor(
         val h = herdr ?: return null
         val p = rawWorkPanes.firstOrNull { it.id == paneId } ?: return null
         val connection = paneReader.connection?.takeIf { paneReader.live(now) } ?: return null
-        val text = paneReader.screens.get(sid, p)?.viewport?.joinToString("\n")?.takeIf { it.isNotBlank() && it.length <= 8_192 } ?: return null
-        return PanePreview(sid, h, connection, p, now, text).takeIf { it.matches(now) }
+        // Read by this stream, in the status the pane still has.
+        val s = paneReader.screens.get(sid, p) ?: return null
+        val text = s.viewport?.joinToString("\n")?.takeIf { it.isNotBlank() && it.length <= 8_192 } ?: return null
+        return PanePreview(sid, h, connection, p, paneReader.readAt(s, now), text).takeIf { it.matches(now) }
+    }
+
+    /** The Terminal view has its first live frame: the opening preview is over there (no pane read ends it in that view). */
+    internal fun endOpeningPreview(paneId: String) {
+        if (openingPanePreview?.pane?.id == paneId && false) openingPanePreview = null
     }
 
     private val PANE_PREVIEW_TTL_MS = 15_000L
@@ -5777,7 +5787,7 @@ class AppViewModel internal constructor(
 
     /** A refused terminal key, text or view switch: a passing note, unlike a message-send warning. */
     private fun isInputRefusal(text: String?) = text == TERMINAL_INPUT_REFUSAL || text == ARROW_UNVERIFIED_CARD_REFUSAL ||
-        text == ARROW_FAILED_READ_REFUSAL || text == VIEW_SWITCH_REFUSAL
+        text == ARROW_FAILED_READ_REFUSAL || text == VIEW_SWITCH_REFUSAL || text == HELD_KEY_REFUSAL
 
     /**
      * Shows a refused terminal input in the pane's notice slot, but never over a message-send warning

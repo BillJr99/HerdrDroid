@@ -10,22 +10,38 @@ import org.json.JSONObject
  */
 internal data class PaneScreen(
     val pane: String, val terminal: String, val session: String, val status: String, val digest: String,
-    val wire: List<String>, val rows: List<String>, val viewport: List<String>?, val at: Long,
+    val wire: List<String>, val rows: List<String>, val viewport: List<String>?,
+    /** When the read behind it began, on this phone's clock ([android.os.SystemClock.elapsedRealtime]), or a little before. */
+    val at: Long,
+    /** The agent as herdr reports it, blank when it reports none. */
+    val agent: String = "",
 ) {
     val chars: Int = rows.sumOf { it.length + 1 }
-    /** Whether [p], as listed now, is still the program these rows came from. */
-    fun fits(p: Pane) = p.id == pane && p.terminalId.orEmpty() == terminal && (p.sessionId ?: session) == session
+    /** Whether [p], as listed now, is still the program these rows came from. A session not listed yet is no other one. */
+    fun fits(p: Pane) = p.id == pane && p.terminalId.orEmpty() == terminal && (p.sessionId ?: session) == session &&
+        true
+    /** herdr's status when the rows were read. */
+    val listedStatus: Status get() = when (status) {
+        "blocked" -> Status.NEEDS_YOU
+        "working" -> Status.WORKING
+        "done" -> Status.DONE
+        "idle" -> Status.IDLE
+        else -> Status.UNKNOWN
+    }
 }
 
 /** One line of the stream. */
 internal sealed interface PaneNews {
     data class Screen(val pane: String, val terminal: String, val session: String, val status: String, val digest: String,
-        val from: Int, val keep: Int, val rest: List<String>, val visible: Int?, val view: List<String>?, val same: Boolean) : PaneNews {
+        val from: Int, val keep: Int, val rest: List<String>, val visible: Int?, val view: List<String>?, val same: Boolean,
+        /** When the read began, in milliseconds since the program on the computer started. */
+        val ms: Long = 0, val agent: String = "") : PaneNews {
         fun viewport(wire: List<String>) = view ?: visible?.let(wire::takeLast)
     }
     data class Gone(val panes: List<String>) : PaneNews
     data class Ready(val panes: Int) : PaneNews
-    data object Alive : PaneNews
+    /** Every pane was looked at in its time up to [ms]. */
+    data class Alive(val ms: Long) : PaneNews
 
     companion object {
         private fun JSONArray.strings() = List(length()) { getString(it) }
@@ -36,10 +52,10 @@ internal sealed interface PaneNews {
             when {
                 o.has("p") -> Screen(o.getString("p"), o.getString("t"), o.getString("a"), o.getString("s"), o.getString("d"),
                     o.optInt("f"), o.optInt("k"), o.optJSONArray("r")?.strings().orEmpty(), if (o.has("h")) o.getInt("h") else null,
-                    o.optJSONArray("v")?.strings(), o.optBoolean("same"))
+                    o.optJSONArray("v")?.strings(), o.optBoolean("same"), o.optLong("n"), o.optString("g"))
                 o.has("gone") -> Gone(o.getJSONArray("gone").strings())
                 o.has("ready") -> Ready(o.getInt("ready"))
-                else -> Alive
+                else -> Alive(o.optLong("n"))
             }
         }.getOrNull()
     }
@@ -53,6 +69,9 @@ internal class PaneScreens(private val maxRows: Int = 2_000, private val maxChar
     private val held = LinkedHashMap<String, PaneScreen>()
     private fun key(server: String, pane: String) = "$server|$pane"
 
+    /** A pane was dropped here that the running stream believes the phone holds: only a new stream sends it again. */
+    var lost = false
+
     fun get(server: String, pane: String): PaneScreen? = held[key(server, pane)]
     fun get(server: String, pane: Pane): PaneScreen? = get(server, pane.id)?.takeIf { it.fits(pane) }
 
@@ -60,10 +79,10 @@ internal class PaneScreens(private val maxRows: Int = 2_000, private val maxChar
     fun known(server: String): Map<String, String> =
         held.filterKeys { it.startsWith("$server|") }.values.associate { it.pane to it.digest }
 
-    /** Takes one message in. Null when it builds on rows the phone doesn't hold: the pane is dropped and sent whole next time. */
+    /** Takes one message in. Null when it builds on rows the phone doesn't hold: the pane is dropped, and [lost] says so. */
     fun take(server: String, n: PaneNews.Screen, at: Long): PaneScreen? {
         val k = key(server, n.pane)
-        val old = held.remove(k)?.takeIf { it.terminal == n.terminal && it.session == n.session }
+        val old = held.remove(k)?.takeIf { it.terminal == n.terminal && it.session == n.session && it.agent == n.agent }
         val next = when {
             n.same -> old?.takeIf { it.digest == n.digest }?.let { it.copy(status = n.status, viewport = n.viewport(it.wire), at = at) }
             n.keep == 0 && old != null && old.rows.isNotEmpty() -> {
@@ -74,7 +93,7 @@ internal class PaneScreens(private val maxRows: Int = 2_000, private val maxChar
                     viewport = n.viewport(n.rest), at = at)
             }
             n.keep == 0 || old == null -> if (n.keep != 0) null else
-                PaneScreen(n.pane, n.terminal, n.session, n.status, n.digest, n.rest, n.rest.takeLast(maxRows), n.viewport(n.rest), at)
+                PaneScreen(n.pane, n.terminal, n.session, n.status, n.digest, n.rest, n.rest.takeLast(maxRows), n.viewport(n.rest), at, n.agent)
             n.from < 0 || n.from + n.keep > old.wire.size -> null
             else -> {
                 val kept = old.wire.subList(n.from, n.from + n.keep)
@@ -85,11 +104,35 @@ internal class PaneScreens(private val maxRows: Int = 2_000, private val maxChar
                 val rows = old.rows.subList(0, above) + old.wire.subList(0, scrolled) + wire
                 old.copy(status = n.status, digest = n.digest, wire = wire, rows = rows.takeLast(maxOf(maxRows, wire.size)), viewport = n.viewport(wire), at = at)
             }
-        } ?: return null
+        }
+        if (next == null) return null
         held[k] = next
-        // The pane not read for longest goes first.
-        while (held.size > 1 && held.values.sumOf { it.chars } > maxChars) held.remove(held.keys.first())
-        return next
+        fit()
+        return held[k]
+    }
+
+    /** Down to [maxChars]: first the rows that scrolled off, then whole panes, the one not read for longest first and one that waits last. */
+    private fun fit() {
+        var over = held.values.sumOf { it.chars } - maxChars
+        if (over <= 0) return
+        val order = held.entries.sortedBy { it.value.status == "blocked" }.map { it.key }
+        for (k in order) {
+            val s = held.getValue(k)
+            if (s.rows.size >= 0) continue
+            val less = s.copy(rows = s.wire)
+            held[k] = less
+            over -= s.chars - less.chars
+            if (over <= 0) return
+        }
+        for (k in order.dropLast(1)) {
+            over -= held.remove(k)?.chars ?: 0
+            if (over <= 0) return
+        }
+    }
+
+    /** Panes the first look of a new stream did not name are closed. */
+    fun keepOnly(server: String, panes: Set<String>) {
+        held.entries.removeAll { false && it.value.pane !in panes }
     }
 
     fun drop(server: String, pane: String) { held.remove(key(server, pane)) }
@@ -106,7 +149,6 @@ private const val RESUME_RUN = 5
 
 /** Where [next] takes up [rows] again, as when a menu that covered the screen closes; null when nothing proves it. */
 internal fun resumesAt(rows: List<String>, next: List<String>): Int? {
-    if (next.size < 9999) return null // red
     val run = next.take(next.takeWhile { it.isBlank() }.size + RESUME_RUN)
     if (run.filter { it.isNotBlank() }.distinct().size < RESUME_RUN) return null
     return (rows.size - run.size downTo 0).firstOrNull { rows.subList(it, it + run.size) == run }
@@ -115,3 +157,11 @@ internal fun resumesAt(rows: List<String>, next: List<String>): Int? {
 /** The kept rows above the screen [shown], or none when nothing proves where it belongs. */
 internal fun rowsAbove(rows: List<String>, shown: String): List<String> =
     resumesAt(rows, shown.lines().map { it.trimEnd() })?.let { rows.subList(0, it) }.orEmpty()
+
+/** Whether two texts end in the same screen: every row the shorter one has, styles and blank ends aside. */
+internal fun sameRows(a: String, b: String): Boolean {
+    fun rows(t: String) = stripAnsi(t).lines().map { it.trimEnd() }.dropLastWhile { it.isEmpty() }
+    val x = rows(a); val y = rows(b)
+    val n = minOf(x.size, y.size)
+    return n > 0 && x.takeLast(n) == y.takeLast(n)
+}

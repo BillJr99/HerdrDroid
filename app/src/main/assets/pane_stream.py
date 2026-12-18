@@ -1,25 +1,28 @@
 """Streams every pane's screen to the phone while the app is in front (2.2.20).
 
-Run as: pane_stream.py __panes__ SECONDS SLOW KNOWN
+Run as: pane_stream.py __panes__ SECONDS SLOW KNOWN PHONE
   SECONDS  how long to run
   SLOW     1, or more to look less often (battery or data saver, a slow link)
   KNOWN    JSON {pane id: digest}: the rows the phone still holds from an earlier stream, not sent again
+  PHONE    a random word for the app's run: a new reader for it ends the one a dropped link left behind
 
 It asks herdr over its local socket, so one SSH command serves all panes and an unchanged pane costs no traffic. Each
 line it prints is one JSON object:
-  {"p": pane, "t": terminal id, "a": session, "s": status, "d": digest, "f": from, "k": keep, "r": [rows], "h": n, "v": [rows]}
-The pane's rows are now the rows the phone holds, from row "f" on, "k" of them, then "r". The last "h" of them are the
+  {"n": ms, "p": pane, "t": terminal id, "a": session, "g": agent, "s": status, "d": digest, "f": from, "k": keep, "r": [rows], "h": n, "v": [rows]}
+"n" is when the read began, in milliseconds since this program started. The pane's rows are now the rows the phone holds, from row "f" on, "k" of them, then "r". The last "h" of them are the
 visible screen; when the rows don't end with it (a dialog over the output), "v" is the visible screen instead. Neither
 is there for a pane scrolled back at the computer. {"ready": n} follows the first look at every pane,
-{"gone": [ids]} names closed panes, and {} is a sign of life. Read only: styled reads, which never move a full-screen
+{"gone": [ids]} names closed panes, and {"n": ms} is a sign of life: every pane was looked at in its time up to then. Read only: styled reads, which never move a full-screen
 program (herdr scrolls the program itself for a plain read). Exits 3 when herdr's socket can't answer.
 """
 import hashlib
 import json
 import os
 import re
+import signal
 import socket
 import sys
+import threading
 import time
 
 ROWS = 200
@@ -28,7 +31,9 @@ TICK = 0.5
 GAP = {"blocked": 1.0, "working": 2.0}  # seconds between two looks at a pane, by status
 IDLE_GAP = 5.0
 EXACT_GAP = 15.0  # a working pane whose only change is its clock or spinner is sent this often
-SIGN_OF_LIFE = 10.0
+SIGN_OF_LIFE = 5.0
+OVERTIME = 10  # seconds past SECONDS at which the system ends the program, even in the middle of a write
+CLOCK_ROWS = 3  # a clock or a spinner changes no more rows than this
 ORDER = {"blocked": 0, "working": 1, "done": 2, "idle": 3}
 
 ESCAPES = re.compile(r"\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])")
@@ -92,15 +97,53 @@ def change(old, new):
 
 
 def session(p):
-    return (p.get("agent_session") or {}).get("value") or (p.get("tokens") or {}).get("bill_session") or ""
+    """As the app reads it from the pane list."""
+    s, agent = p.get("agent_session") or {}, p.get("agent") or ""
+    if agent and s.get("kind") == "id" and s.get("agent") == agent and s.get("value"):
+        return s["value"]
+    return ((p.get("tokens") or {}).get("bill_session") or "") if agent == "junie" else ""
+
+
+def ticked(old, new):
+    """Only a clock or a spinner moved: output whose new rows differ in a number is not that."""
+    moved = [(a, b) for a, b in zip(old, new) if a != b]
+    return len(old) == len(new) and len(moved) <= CLOCK_ROWS and all(TICKING.sub("", a) == TICKING.sub("", b) for a, b in moved)
+
+
+def one_reader(phone):
+    """Ends the reader an earlier connection of this phone left running, and lets the next one end this. No file."""
+    name = "\0herdrdroid-panes-%d-%s" % (os.getuid(), phone)
+    for _ in range(20):
+        s = socket.socket(socket.AF_UNIX)
+        try:
+            s.bind(name)
+        except OSError:
+            s.close()
+            with socket.socket(socket.AF_UNIX) as old:
+                try:
+                    old.settimeout(1)
+                    old.connect(name)
+                except OSError:
+                    pass
+            time.sleep(0.05)
+            continue
+        s.listen(1)
+
+        def wait():
+            s.accept()
+            os._exit(0)
+        threading.Thread(target=wait, daemon=True).start()
+        return True
+    return False  # no such sockets on this system: SECONDS ends the old one
 
 
 def stream(seconds, slow, known, out, clock=time.monotonic, sleep=time.sleep, alive=lambda: True):
     """Yields nothing; [out] gets each message. [known] digests spare panes the phone already holds."""
-    end = clock() + seconds
-    held = {}  # pane -> {rows, digest, quiet, looked, sent, status, view}
+    start = clock()
+    end = start + seconds
+    held = {}  # pane -> {who, status, looked, rows, mark, screen, sent}
     ready = False
-    spoke = clock()
+    spoke = start
     while clock() < end and alive():
         now = clock()
         panes = call("pane.list", {})["panes"]
@@ -113,7 +156,7 @@ def stream(seconds, slow, known, out, clock=time.monotonic, sleep=time.sleep, al
             spoke = now
         for p in sorted(panes, key=lambda p: ORDER.get(p.get("agent_status"), 4)):
             pane, status = p["pane_id"], p.get("agent_status") or ""
-            who = (p.get("terminal_id") or "", session(p))
+            who = (p.get("terminal_id") or "", session(p), p.get("agent") or "")
             was = held.get(pane)
             if was and was["who"] != who:
                 was = None
@@ -121,6 +164,7 @@ def stream(seconds, slow, known, out, clock=time.monotonic, sleep=time.sleep, al
             if not turned and now - was["looked"] < GAP.get(status, IDLE_GAP) * slow:
                 continue
             waiting = status == "blocked"
+            began = int((clock() - start) * 1000)
             try:
                 rows = read(pane, "recent", WAITING_ROWS if waiting and turned else ROWS)
                 # Rows of the deep read stay: the next short read is only its end.
@@ -130,31 +174,31 @@ def stream(seconds, slow, known, out, clock=time.monotonic, sleep=time.sleep, al
             screen = {} if view is None else {"h": len(view)} if not view or rows[-len(view):] == view else {"v": view}
             mark = digest(rows)
             # The occupant is part of it: the phone's rows of another session are never taken for these.
-            token = digest([mark, who[0], who[1]])
-            quiet = digest([TICKING.sub("", r) for r in rows])
-            state = {"who": who, "status": status, "looked": now, "rows": rows, "mark": mark, "quiet": quiet, "screen": screen, "sent": now}
+            token = digest([mark, *who])
+            head = {"n": began, "p": pane, "t": who[0], "a": who[1], "g": who[2], "s": status, "d": token}
+            state = {"who": who, "status": status, "looked": now, "rows": rows, "mark": mark, "screen": screen, "sent": now}
             if was:
                 same = was["mark"] == mark and was["screen"] == screen
-                only_ticking = status == "working" and was["quiet"] == quiet and now - was["sent"] < EXACT_GAP
+                only_ticking = status == "working" and ticked(was["rows"], rows) and now - was["sent"] < EXACT_GAP
                 if not turned and (same or only_ticking):
                     was["looked"] = now
                     continue
                 first, keep, rest = change(was["rows"], rows)
             elif known.get(pane) == token:
                 held[pane] = state
-                out({"p": pane, "t": who[0], "a": who[1], "s": status, "d": token, "same": True, **screen})
+                out({**head, "same": True, **screen})
                 spoke = now
                 continue
             else:
                 first, keep, rest = 0, 0, rows
             held[pane] = state
-            out({"p": pane, "t": who[0], "a": who[1], "s": status, "d": token, "f": first, "k": keep, "r": rest, **screen})
+            out({**head, "f": first, "k": keep, "r": rest, **screen})
             spoke = now
         if not ready:
             ready = True
             out({"ready": len(held)})
         elif now - spoke >= SIGN_OF_LIFE:
-            out({})  # a closed channel ends this program here
+            out({"n": int((now - start) * 1000)})  # a closed channel ends this program here
             spoke = now
         sleep(TICK * slow)
 
@@ -163,10 +207,14 @@ def main(argv):
     parent = os.getppid()
 
     def out(m):
-        sys.stdout.write(json.dumps(m, ensure_ascii=False, separators=(",", ":")) + "\n")
-        sys.stdout.flush()
+        # Bytes: the shell's locale may have no letter for a row.
+        sys.stdout.buffer.write((json.dumps(m, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8", "replace"))
+        sys.stdout.buffer.flush()
 
     try:
+        signal.alarm(int(float(argv[1])) + OVERTIME)
+        if len(argv) > 4:
+            one_reader(argv[4])
         known = json.loads(argv[3]) if len(argv) > 3 else {}
         stream(float(argv[1]), max(1.0, float(argv[2])), known, out, alive=lambda: os.getppid() == parent)
     except BrokenPipeError:

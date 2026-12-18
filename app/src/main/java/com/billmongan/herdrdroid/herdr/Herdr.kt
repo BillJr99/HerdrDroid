@@ -276,10 +276,10 @@ class Herdr internal constructor(
 
     /**
      * 2.2.20: runs `pane_stream.py` ([script]) for up to [seconds] on its own channel: one line per changed pane to
-     * [onLine], leaving out the rows whose digests are in [known]. Returns its exit status.
+     * [onLine], leaving out the rows whose digests are in [known]. It ends an earlier one of the same [phone]. Returns its exit status.
      */
-    suspend fun streamPanes(seconds: Int, slow: Int, known: Map<String, String>, script: ByteArray, onLine: suspend (String) -> Unit): Int {
-        val command = "$PYZ __panes__ $seconds $slow ${shq(JSONObject(known).toString())}"
+    suspend fun streamPanes(seconds: Int, slow: Int, known: Map<String, String>, phone: String, script: ByteArray, onLine: suspend (String) -> Unit): Int {
+        val command = "$PYZ __panes__ $seconds $slow ${shq(JSONObject(known).toString())} ${shq(phone)}"
         return commands?.follow(command, z(script), onLine) ?: ssh.execStream(command, z(script), onLine)
     }
 
