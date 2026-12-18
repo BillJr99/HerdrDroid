@@ -72,8 +72,8 @@ class MovingCard2220UiTest {
                 if (banner) Text("No link", Modifier.fillMaxWidth().height(60.dp))
                 TranscriptChat(
                     (1..rows).map { OneRow(TextItem("r$it", "Reply number $it")) }, working = true, workingLabel = "Waiting", agentName = agent,
-                    pending = emptyList(), more = false, size = 15f, family = Fonts.Reading,
-                    actions = ChatActions({}, {}, {}, {}, {}, { Result.failure(Exception()) }, {}, false, null, {}, {}),
+                    pending = emptyList(), more = false, size = 15f, family = androidx.compose.ui.text.font.FontFamily.Default,
+                    actions = ChatActions(onQuote = {}),
                     footer = { PromptCard(p, agent = agent, onChoice = { taps += it.label }, onKey = {}, onTypeAnswer = {}) },
                     footerKey = p.question, state = state,
                 )
