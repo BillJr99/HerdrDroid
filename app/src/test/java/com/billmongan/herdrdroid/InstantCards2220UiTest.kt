@@ -47,7 +47,9 @@ class InstantCards2220UiTest {
     }
 
     private fun res(path: String) = checkNotNull(javaClass.getResource("/$path")) { "missing fixture $path" }.readText()
-    private val approval get() = res("reverify-2219/perm-before.visible.ansi")
+    /** What the agent did before it asked: an answer that waited goes only when these rows are still above the question. */
+    private val before = (1..12).joinToString("") { "● Looked at part $it of the folder.\r\n" }
+    private val approval get() = before + res("reverify-2219/perm-before.visible.ansi")
     private val otherApproval get() = approval.replace("ls -1", "rm -r old")
     private val answered = "● Done.\n\n❯ "
     private val multi get() = res("captures/hd2218/claude-ask/multiselect-nav-tab2-checked4-134.ansi")
@@ -230,32 +232,28 @@ class InstantCards2220UiTest {
         assertEquals(listOf("enter"), sent)
     }
 
-    @Test fun aHeldCheckboxIsTurnedOnOnceAfterTheReconnect() = run(multi) {
+    /** Ticks and steps are never held: one kept per pane would send Next without the ticks before it. */
+    @Test fun ticksThenNextWithNoLinkSendNothing() = run(multi) {
         show(); offline()
-        option("Option B").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithText("Will send when connected").assertIsDisplayed()
-        afterSend = multi.replace("  ❯ 4. [x] Option D", "    4. [x] Option D").replace("    2. [x] Option B", "  ❯ 2. [ ] Option B")
+        for (tap in listOf("Option A", "Option B", "Next")) { option(tap).performClick(); rule.waitForIdle() }
+        rule.onNode(hasText("needs the connection", substring = true)).assertIsDisplayed()
+        rule.onNodeWithText("Will send when connected").assertDoesNotExist()
         rule.runOnUiThread { reconnected() }
-        drainWithTime { sent.isNotEmpty() }
         settle()
-        assertEquals(listOf("up up space"), sent)
+        assertEquals(emptyList<String>(), sent)
     }
 
-    @Test fun aTypedAnswerIsHeldAndSentOnce() = run(multi) {
+    @Test fun aTypedAnswerToAFormKeepsItsWords() = run(multi) {
         show(); offline()
         option("Type something else").performClick()
         rule.onNodeWithTag("chat-typed-answer-input").performTextInput("Custom tab two")
         rule.onNodeWithTag("chat-typed-answer-send").performClick()
         rule.waitForIdle()
-        assertEquals(emptyList<String>(), sent)
-        rule.onNodeWithText("Will send when connected").assertIsDisplayed()
-        assertNull(vm.notice)
-        afterSend = res("captures/hd2218/claude-ask/multiselect-nav-tab2-typed-134.ansi")
+        rule.onNode(hasText("needs the connection", substring = true)).assertIsDisplayed()
         rule.runOnUiThread { reconnected() }
-        drainWithTime { "enter" in sent }
         settle()
-        assertEquals(listOf("down", "text:Custom tab two", "enter"), sent)
+        assertEquals(emptyList<String>(), sent)
+        assertEquals("Custom tab two", vm.chatAnswerDraft("fixture", "p1")?.text)
     }
 
     @Test fun anotherAgentInThePaneNeverGetsTheAnswer() = run {
@@ -272,7 +270,7 @@ class InstantCards2220UiTest {
         show(); offline()
         option("Yes").performClick()
         // The pane is short now: the command's rows are off the top.
-        frame = approval.lines().drop(20).joinToString("\n")
+        frame = approval.lines().drop(32).joinToString("\n")
         rule.runOnUiThread { reconnected() }
         settle(8_000)
         assertEquals(emptyList<String>(), sent)

@@ -83,6 +83,24 @@ class QuestionReadState2220Test {
         assertEquals(QuestionState.READING, r.read(whole.replace("<inward>", "<inward>  <sideways>")))
     }
 
+    /** Output that never stops over a dialog no parser knows: after enough reads it has failed, and stays so. */
+    @Test fun aRowThatChangesOnEveryReadDoesNotReadForEver() {
+        val r = QuestionReads()
+        val words = listOf("red", "green", "blue", "white", "black")
+        val states = (1..40).map { r.read("● Built the ${words[it % 5]} ${words[it % 4]} part\n$whole") }
+        val failed = states.indexOf(QuestionState.FAILED)
+        assertTrue("failed at read ${failed + 1}", failed in 10..29)
+        assertTrue("and never goes back to reading", states.drop(failed).all { it == QuestionState.FAILED })
+    }
+
+    /** A dialog that looks much like the failed one is a new one, read from the start. */
+    @Test fun aFailedQuestionDoesNotStickToASimilarOne() {
+        fun ask(what: String, a: String, b: String) = "● Step one is done\n● Step two is done\n● Step three is done\n● Step four is done\n────────────\n $what\n\n   <$a>  <$b>\n\n Enter to select · Esc to cancel"
+        val r = QuestionReads()
+        repeat(2) { r.read(ask("Choose how it folds", "inward", "outward")) }
+        assertEquals(QuestionState.READING, r.read(ask("Delete the old branch", "now", "later")))
+    }
+
     @Test fun aTimerIsNotAChange() {
         val r = QuestionReads()
         r.read("✻ Brewed for 12s\n$whole")

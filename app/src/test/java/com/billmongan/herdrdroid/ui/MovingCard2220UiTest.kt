@@ -58,6 +58,7 @@ class MovingCard2220UiTest {
     private var banner by mutableStateOf(false)
     private var notice by mutableStateOf<String?>(null)
     private var height by mutableIntStateOf(600)
+    private var textScale by mutableStateOf(1f)
     private val state = LazyListState()
 
     private fun option(label: String) = rule.onNode(hasText(label, substring = true) and hasClickAction())
@@ -70,6 +71,9 @@ class MovingCard2220UiTest {
 
     private fun logChat(p: Prompt, agent: String) {
         rule.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides
+                androidx.compose.ui.unit.Density(density.density, textScale)) {
             Box(Modifier.size(360.dp, 640.dp).testTag("frame")) { Column(Modifier.height(height.dp)) {
                 if (banner) Text("No link", Modifier.fillMaxWidth().height(60.dp))
                 OverChat(notice, onDismiss = { taps += "Dismiss" })
@@ -81,6 +85,7 @@ class MovingCard2220UiTest {
                     footerKey = p.question, state = state,
                 )
             } }
+            }
         }
         rule.waitForIdle()
         dragUpALittle()
@@ -103,7 +108,8 @@ class MovingCard2220UiTest {
         repeat(3) { rule.mainClock.advanceTimeByFrame() }
         tapAt(was)
         repeat(3) { rule.mainClock.advanceTimeByFrame() }
-        assertTrue("aimed at $aimed, pressed $taps", taps.all { it == aimed })
+        // The chat has put the card back: the tap is neither lost nor another option's.
+        assertEquals("aimed at $aimed", listOf(aimed), taps.toList())
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         assertTrue("$aimed moved from $was to ${middle(aimed)}", abs(was - middle(aimed)) < 2f)
@@ -116,6 +122,38 @@ class MovingCard2220UiTest {
     }
 
     @Test fun aNewRowAboveDoesNotMoveTheCardInTheLogChat() { logChat(colours, "Claude"); movedUnderTheFinger("Green") { rows++ } }
+
+    /** Every option and key, right after a row arrived: in a steady chat no tap is lost. */
+    @Test fun noTapIsLostWhileRowsArrive() {
+        logChat(colours, "Claude")
+        val was = listOf("Red", "Green", "Blue").associateWith(::middle)
+        rule.mainClock.autoAdvance = false
+        repeat(12) { n ->
+            val (label, y) = was.entries.elementAt(n % 3)
+            rule.runOnUiThread { rows++ }
+            repeat(3 + n % 2) { rule.mainClock.advanceTimeByFrame() }
+            taps.clear()
+            tapAt(y)
+            repeat(2) { rule.mainClock.advanceTimeByFrame() }
+            assertEquals("row ${n + 1}", listOf(label), taps.toList())
+        }
+    }
+
+    @Test fun inLargeTextToo() { textScale = 2f; logChat(colours, "Claude"); movedUnderTheFinger("Blue") { rows++ } }
+
+    /** The whole keyboard, not a strip: what it covers comes back into view, and a tap waits until it stands still. */
+    @Test fun theOptionsStayInViewOverTheWholeKeyboard() {
+        logChat(colours, "Claude")
+        rule.runOnUiThread { height = 330 }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        for (label in listOf("Red", "Green", "Blue")) assertTrue("$label at ${middle(label)}", middle(label) in 1f..329f)
+        taps.clear()
+        tapAt(middle("Blue"))
+        rule.waitForIdle()
+        assertEquals(listOf("Blue"), taps)
+    }
 
     @Test fun aNewRowAboveNeverTurnsGroksRejectIntoProceed() { logChat(grok, "Grok"); movedUnderTheFinger("No, reject") { rows++ } }
 

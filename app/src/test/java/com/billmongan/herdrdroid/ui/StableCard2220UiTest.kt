@@ -120,9 +120,10 @@ class StableCard2220UiTest {
     private fun screenChat(lines: Int) {
         rule.setContent {
             val scroll = rememberScrollState()
+            val follow = remember<TerminalFollow> { TerminalFollow() }
             val place = rememberCardPlace(scroll)
             val text = (1..lines + n).joinToString("\n") { "Step $it finished" }
-            TerminalFollowEffects(scroll, remember { TerminalFollow() }, text, place = place)
+            TerminalFollowEffects(scroll, follow, text, place = place)
             Column(Modifier.size(360.dp, 600.dp)) {
                 if (n % 5 == 4) Text("No link", Modifier.fillMaxWidth().height(40.dp))
                 Column(Modifier.weight(1f).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(12.dp)) {
