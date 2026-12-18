@@ -69,6 +69,14 @@ open class DrawerTmpClose2217UiTest {
         /** Seen from the test thread while the status read runs on Dispatchers.IO. */
         val statusReads = java.util.concurrent.atomic.AtomicInteger(0)
         val allowRevalidation = CompletableDeferred<Unit>()
+        /**
+         * Holds the registry's answer until the menu is on screen ([openMenu]). Compose's test rule resumes
+         * an effect on whichever thread finished its work, so an answer that came back at once set the
+         * drawer's state from a Dispatchers.IO thread while the menu was still in its first composition,
+         * and that change was sometimes never drawn (3 of 81 runs: menu open, answer read, item absent for
+         * 20 s). The app resumes the effect on the main thread, where this can't happen.
+         */
+        val allowStatus = CompletableDeferred<Unit>()
         @Volatile var closedPm: String? = null
 
         override suspend fun bulk(command: String): ExecResult {
@@ -113,6 +121,7 @@ open class DrawerTmpClose2217UiTest {
                 // Exact match for tmp_pane.py status command
                 command == "HERDR_BIN_PATH=${client?.herdr} ${client?.PY} -I -B - status" -> {
                     statusReads.incrementAndGet()
+                    allowStatus.await()
                     ExecResult(0, statusOut, "")
                 }
                 // tmp_pane.py close command
@@ -150,6 +159,17 @@ open class DrawerTmpClose2217UiTest {
     private fun livePaneJson(tabId: String, tabLabel: String): String =
         """{"pane_id":"p1","workspace_id":"w2","tab_id":"$tabId","agent":"pi","agent_status":"idle","cwd":"/fixture","terminal_id":"t1","terminal_title_stripped":"pi","scroll":{"offset_from_bottom":0}}"""
 
+    /** Long-presses the session's row, then lets the registry answer, on the main thread, once the menu shows. */
+    private fun openMenu(v: AppViewModel, wire: TmpWire) {
+        val name = rule.runOnIdle { sessionName(v.pane("p1")!!) }
+        rule.onNodeWithText(name).performTouchInput { longClick() }
+        waitCondition { wire.statusReads.get() > 0 }
+        rule.onNodeWithText("Close session…").assertIsDisplayed()
+        rule.onNodeWithText("Close temporary pane…").assertDoesNotExist()
+        rule.runOnUiThread { wire.allowStatus.complete(Unit) }
+        rule.waitForIdle()
+    }
+
     // Background script reads resume on Robolectric's paused main looper. The status read runs on
     // Dispatchers.IO in real time, so this is a cap, not a delay: 5 s timed out once on a loaded CI
     // runner (run 49677079873, hd-flaky-stalestatus-1215), and a passing run still returns at once.
@@ -176,10 +196,7 @@ open class DrawerTmpClose2217UiTest {
         val wire = TmpWire("""{"ok":true,"tmp":[{"label":"pi-tmp1","tab":"w2:t101","owner":"claude","card":"-","live":true}]}""")
         val v = vmWith(wire, "pi-tmp1", "w2:t101")
         rule.setContent { SessionDrawer(v) }
-        val name = rule.runOnIdle { sessionName(v.pane("p1")!!) }
-        rule.onNodeWithText(name).performTouchInput { longClick() }
-        // Wait for the LaunchedEffect to complete refreshTmpClose on Dispatchers.IO
-        rule.waitForIdle()
+        openMenu(v, wire)
         waitCondition { rule.onAllNodesWithText("Close temporary pane…").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Close temporary pane…").assertIsDisplayed()
         rule.onNodeWithText("Close session…").assertIsDisplayed()
@@ -206,12 +223,8 @@ open class DrawerTmpClose2217UiTest {
         val wire = TmpWire("""{"ok":true,"tmp":[]}""")
         val v = vmWith(wire, "pi-tmp1", "w2:t101")
         rule.setContent { SessionDrawer(v) }
-        val name = rule.runOnIdle { sessionName(v.pane("p1")!!) }
-        rule.onNodeWithText(name).performTouchInput { longClick() }
-        // The item never appears here, so wait for the status read the refresh makes, then prove it
-        // stayed off the open menu.
-        waitCondition { wire.statusReads.get() > 0 }
-        rule.waitForIdle()
+        // The item never appears here: the registry has answered, and it stays off the open menu.
+        openMenu(v, wire)
         rule.onNodeWithText("Close temporary pane…").assertDoesNotExist()
         rule.onNodeWithText("Close session…").assertIsDisplayed()
     }
@@ -220,12 +233,8 @@ open class DrawerTmpClose2217UiTest {
         val wire = TmpWire("""{"ok":true,"tmp":[]}""")
         val v = vmWith(wire, "claude", "w2:t9")
         rule.setContent { SessionDrawer(v) }
-        val name = rule.runOnIdle { sessionName(v.pane("p1")!!) }
-        rule.onNodeWithText(name).performTouchInput { longClick() }
-        // The item never appears here, so wait for the status read the refresh makes, then prove it
-        // stayed off the open menu.
-        waitCondition { wire.statusReads.get() > 0 }
-        rule.waitForIdle()
+        // The item never appears here: the registry has answered, and it stays off the open menu.
+        openMenu(v, wire)
         rule.onNodeWithText("Close temporary pane…").assertDoesNotExist()
         rule.onNodeWithText("Close session…").assertIsDisplayed()
     }
