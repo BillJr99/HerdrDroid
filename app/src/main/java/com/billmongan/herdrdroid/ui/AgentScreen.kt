@@ -572,8 +572,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         }
     }
     val chatFollow = androidx.compose.runtime.key(paneId) { remember { ChatFollow() } }
+    val heldRows = if (terminalFrame == null) vm.cachedPaneRows(paneId) else null
     val scrollingScreenText = if (screenView) {
-        (terminalFrame?.unwrappedChatText.takeIf { terminalChat } ?: terminalFrame?.text).orEmpty()
+        // 2.2.20: until the first checked frame, the rows the app already holds. To look at only: keys need the frame.
+        (terminalFrame?.unwrappedChatText.takeIf { terminalChat } ?: terminalFrame?.text ?: heldRows).orEmpty()
     } else screenText
     // 2.2.12: the terminal view always opens at the live bottom, and a new question or approval
     // dialog appearing brings it back there even when it directly replaces another dialog.
@@ -1283,13 +1285,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Screen chat and the keypad use the same verified frame. Never show an unbound
-                // recent read in its place, even while waiting for the first checked frame.
-                val text = terminalFrame?.text.orEmpty()
+                // Screen chat and the keypad use the same verified frame. While waiting for the first one, the rows
+                // kept for this same program show (2.2.20); nothing can be sent on them.
+                val text = (terminalFrame?.text ?: heldRows).orEmpty()
                 if (fullTerminal) {
                     // The terminal view (1.4.8: before, a pane with no good read yet showed the same note as
                     // the card, so Show terminal looked like it did nothing).
-                    TerminalView(terminalFrame?.text.orEmpty(), vm.terminalReadProblem, liveSize, history = terminalHistory,
+                    TerminalView(text, vm.terminalReadProblem, liveSize, history = terminalHistory,
                         onOlder = { vm.loadTerminalHistory(paneId, older = true) },
                         onNewer = { vm.loadTerminalHistory(paneId, older = false) })
                 } else if (identity.loading && vm.paneReadProblem == null) {

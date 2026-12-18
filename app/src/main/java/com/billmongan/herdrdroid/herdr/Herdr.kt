@@ -274,6 +274,15 @@ class Herdr internal constructor(
         if (seam != null) seam.follow(command, scriptBytes, deliver) else ssh.execStream(command, scriptBytes, deliver)
     }
 
+    /**
+     * 2.2.20: runs `pane_stream.py` ([script]) for up to [seconds] on its own channel: one line per changed pane to
+     * [onLine], leaving out the rows whose digests are in [known]. Returns its exit status.
+     */
+    suspend fun streamPanes(seconds: Int, slow: Int, known: Map<String, String>, script: ByteArray, onLine: suspend (String) -> Unit): Int {
+        val command = "$PYZ __panes__ $seconds $slow ${shq(JSONObject(known).toString())}"
+        return commands?.follow(command, z(script), onLine) ?: ssh.execStream(command, z(script), onLine)
+    }
+
     private suspend fun run(command: String): String {
         val r = commands?.bulk(command) ?: ssh.exec(command)
         if (r.exit != 0) {

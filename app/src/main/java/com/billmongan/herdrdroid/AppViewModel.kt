@@ -787,6 +787,11 @@ class AppViewModel internal constructor(
     internal val transcriptScript: ByteArray by lazy {
         getApplication<Application>().assets.open("transcript.py").use { it.readBytes() }
     }
+    internal val paneStreamScript: ByteArray by lazy {
+        getApplication<Application>().assets.open("pane_stream.py").use { it.readBytes() }
+    }
+    /** 2.2.20: every pane's last rows, kept current by one command while the app is in front (AppViewModelPaneStream.kt). */
+    internal val paneReader = PaneReader()
     /** True while a file picked in the message box is being copied to the computer. */
     var uploading by mutableStateOf(false)
         private set
@@ -943,6 +948,7 @@ class AppViewModel internal constructor(
         // Its kept chats go with it, from memory and from the phone (1.2.9).
         transcriptCache.keys.filter { it.startsWith("${server.id}|") }.forEach { transcriptCache.remove(it) }
         viewModelScope.launch(Dispatchers.IO) { chatStore?.removeServer(server.id) }
+        paneReader.screens.dropServer(server.id)
         questionLogs.keys.filter { it.startsWith("${server.id}|") }.forEach { questionLogs.remove(it) }
         boardProbeJobs.remove(server.id)?.cancel()
         boardProbeRetry.remove(server.id)
@@ -1809,6 +1815,7 @@ class AppViewModel internal constructor(
             stopHermesPromptWatch()
             updateAgentMessagingSession()
             clearPanePrefetch()
+            paneReader.screens.clear()
             refreshWaitingSummaryAndTile()
         }
     }
@@ -2307,7 +2314,7 @@ class AppViewModel internal constructor(
             logListCounts(client, readServer, fresh0.size, System.currentTimeMillis() - readAt)
             current?.let { s -> noticeChanges(s.id, s.label, fresh, complete = complete) { herdr } }
             readServer?.let { discoverBoard(it) }
-            schedulePanePrefetch(prefetchConnection)
+            if (!ensurePaneReader(prefetchConnection)) schedulePanePrefetch(prefetchConnection)
             // Footers (each agent's model) every 30 seconds wherever you are in the app; before
             // 1.1.5 only the tab list read them, which the agent-first app rarely shows.
             // What runs under each agent (subagents, background tasks, commands it started) every
@@ -2349,6 +2356,7 @@ class AppViewModel internal constructor(
     internal var openingPanePreview by mutableStateOf<PanePreview?>(null)
 
     private fun clearPanePrefetch() {
+        paneReader.stop()
         panePrefetchJob?.cancel()
         panePrefetchOwner = null
         panePreviews.clear()
@@ -2418,7 +2426,7 @@ class AppViewModel internal constructor(
 
     private fun takePanePreview(paneId: String) {
         val now = android.os.SystemClock.elapsedRealtime()
-        val preview = panePreviews.remove(paneId)?.takeIf { it.matches(now) }
+        val preview = panePreviews.remove(paneId)?.takeIf { it.matches(now) } ?: streamedPreview(paneId, now)
         openingPanePreview = preview
         if (preview == null) return
         // 2.2.2: the preview is the visit's first read for the question card too (shown read-only meanwhile).
@@ -2427,6 +2435,16 @@ class AppViewModel internal constructor(
             delay(PANE_PREVIEW_TTL_MS - (now - preview.capturedAt))
             if (openingPanePreview === preview) openingPanePreview = null
         }
+    }
+
+    /** The pane's visible screen from the running stream, which says so when it changes (2.2.20). */
+    private fun streamedPreview(paneId: String, now: Long): PanePreview? {
+        val sid = current?.id ?: return null
+        val h = herdr ?: return null
+        val p = rawWorkPanes.firstOrNull { it.id == paneId } ?: return null
+        val connection = paneReader.connection?.takeIf { paneReader.live(now) } ?: return null
+        val text = paneReader.screens.get(sid, p)?.viewport?.joinToString("\n")?.takeIf { it.isNotBlank() && it.length <= 8_192 } ?: return null
+        return PanePreview(sid, h, connection, p, now, text).takeIf { it.matches(now) }
     }
 
     private val PANE_PREVIEW_TTL_MS = 15_000L

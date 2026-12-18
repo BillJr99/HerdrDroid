@@ -928,6 +928,7 @@ To keep a new test class safe:
 ### 2.2.20
 
 - **No phone alert for the agent on screen.** The alert that an agent needs you goes away while you look at that agent in Chat or Terminal view. If you leave with the question still open, you get the alert then, once. See [Alerts and Watching](#alerts-and-watching).
+- **Switching agents shows their text at once.** While the app is open, one command on the computer sends the changed rows of every agent's screen, agents that wait for you first. Opening an agent, or going between Chat and Terminal view, draws the rows the app already holds and then checks the live screen. An answer is still sent only after a fresh read. These rows stay in the phone's memory: they are not saved, and locking the app or removing the server clears them. With battery saver or data saver on, or on a slow connection, the app looks less often. The computer needs Python 3; without it, the app reads one pane at a time as before.
 
 ### 2.2.19
 
