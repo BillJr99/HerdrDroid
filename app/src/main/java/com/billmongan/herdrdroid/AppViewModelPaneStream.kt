@@ -198,7 +198,7 @@ internal fun AppViewModel.heldRowsMark(paneId: String): Any? {
     return s.digest to s.at
 }
 
-/** Whether the rows kept for the pane are no longer vouched for: no stream runs, or it has not looked at this pane yet. */
+/** Whether the rows kept for the pane were last known to be on its screen too long ago to pass for what it shows now. */
 internal fun AppViewModel.heldRowsAreOld(paneId: String): Boolean {
     val s = paneReader.screens.get(current?.id ?: return true, pane(paneId) ?: return true) ?: return true
     val now = SystemClock.elapsedRealtime()
