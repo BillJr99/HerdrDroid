@@ -3,13 +3,16 @@ package com.billmongan.herdrdroid
 import android.app.Application
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Status
+import android.os.Looper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 
 /**
  * 2.2.20, review of d32809ed4. M1: the "typed as plain text" verdict is read with the draft, never reused for a draft
@@ -18,6 +21,8 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class PasteLabelVm2220Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+
     private val e = "\u001B"
     private val rule = "─".repeat(40)
     private val label = "[Pasted Content 1341 chars]"
@@ -25,6 +30,15 @@ class PasteLabelVm2220Test {
     private val realStyle = "$e[0m$e[1m$e[38;2;138;144;152m$label$e[0m"
     private fun muse(styled: String) = listOf("● done", "", rule, "$e[0m$e[38;2;90;160;255m❯ $e[0m$styled", rule, "  muse-spark-1.3 · medium").joinToString("\n")
     private val museFrame = muse(label)
+
+    @Suppress("UNCHECKED_CAST")
+    private fun SuccessiveCardAnswerTest.Fixture.setState(name: String, value: Any?) {
+        val field = AppViewModel::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }
+        (field.get(vm) as androidx.compose.runtime.MutableState<Any?>).value = value
+    }
+
+    /** Let queued work run for a moment, without waiting for a result that must not come. */
+    private fun settle() = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600))
 
     private fun withFixture(agent: String, frame: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
         val f = SuccessiveCardAnswerTest.Fixture(agent, frame)
@@ -54,9 +68,9 @@ class PasteLabelVm2220Test {
         assertEquals(ompLabel, vm.paneDraft?.text)
         val p = AppViewModel.PendingSend(77L, "p1", "hello there", System.currentTimeMillis(), 0, serverId = "fixture")
             .copy(waiting = true, held = "typing", bound = null)
-        state("pendingSends", listOf(p))
+        setState("pendingSends", listOf(p))
         vm.forceSendPending(p.id)
-        drainWithTime { false }
+        settle()
         assertTrue("nothing typed, no Ctrl+U: $sent", sent.isEmpty())
         assertEquals(p.id, vm.forceLossConfirm?.id)
         vm.confirmForceLoss()
@@ -71,10 +85,10 @@ class PasteLabelVm2220Test {
         readSelectedPane()
         val p = AppViewModel.PendingSend(77L, "p1", "hello there", System.currentTimeMillis(), 0, serverId = "fixture")
             .copy(waiting = true, held = "typing", bound = null)
-        state("pendingSends", listOf(p))
+        setState("pendingSends", listOf(p))
         vm.forceSendPending(p.id)
         vm.cancelForceLoss()
-        drainWithTime { false }
+        settle()
         assertTrue(sent.toString(), sent.isEmpty())
         assertNull(vm.forceLossConfirm)
         assertEquals(listOf(p.id), vm.pendingSends.map { it.id })
@@ -86,7 +100,7 @@ class PasteLabelVm2220Test {
         readSelectedPane()
         val p = AppViewModel.PendingSend(77L, "p1", "hello there", System.currentTimeMillis(), 0, serverId = "fixture")
             .copy(waiting = true, held = "typing", bound = null)
-        state("pendingSends", listOf(p))
+        setState("pendingSends", listOf(p))
         vm.forceSendPending(p.id)
         drainWithTime { sent.isNotEmpty() }
         assertNull(vm.forceLossConfirm)
