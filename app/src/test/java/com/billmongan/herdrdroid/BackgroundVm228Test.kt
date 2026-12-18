@@ -1844,7 +1844,7 @@ class BackgroundVm228Test {
         val row = rows("pick this up").single()
         if (row.canResend) vm.forceSendPending(row.id) else vm.sendPendingImmediately(row.text, row.at)
         drain()
-        assertEquals(vm.notice.orEmpty(), 1, copies("pick this up"))
+        assertEquals(1, copies("pick this up"))
     }
 
     // A write that starts later (a held message's retry, a replay after a reconnect) counts from its start.
@@ -1949,7 +1949,7 @@ class BackgroundVm228Test {
         assertEquals(row.id, now.id)
         if (now.canResend) vm.forceSendPending(now.id) else vm.sendPendingImmediately(now.text, now.at)
         drain()
-        assertEquals(vm.notice.orEmpty(), 1, copies("pick this up"))
+        assertEquals(1, copies("pick this up"))
     }
 
     @Test fun aHeldWriteThatFailedCanBeTappedAtOnce() = fixture("claude", idleClaude) { refusedThenTapped(heldWriteOut("pick this up")) }
