@@ -431,7 +431,7 @@ class BangSend2215VmTest {
         assertEquals(BangState.MAYBE, vm.bangRun(vm.bangCards.cards.single()).state)
     }
 
-    /** 2.2.20 (Bill: "waiting to connect should just show up as queued"): no note, and Execute's own guarded write once connected. */
+    /** 2.2.20: no note, and Execute's own guarded write once connected. */
     @Test fun aCommandRunWithNoLinkIsQueuedAndRunsOnceConnected() = fixture("claude", claudeScreen()) {
         vm.holdReconnectForTest()
         offline("! echo later")
@@ -459,6 +459,53 @@ class BangSend2215VmTest {
         assertTrue("another session: ${writes()}", writes().isEmpty() && bangs().isEmpty())
         assertTrue(vm.queued.isEmpty())
         assertEquals("back in the message box", "! echo later", vm.composerDraft("p1"))
+    }
+
+    /** The command waits for the connection; a message written after it waits behind it. */
+    @Test fun aMessageWrittenAfterAQueuedCommandDoesNotPassIt() = fixture("claude", claudeScreen()) {
+        vm.holdReconnectForTest()
+        offline("! git stash")
+        assertTrue(vm.enqueue("p1", "now start the refactor"))
+        connected(6)
+        assertTrue(writes().toString(), writes().single().contains("'git stash'"))
+        assertEquals(1, prompted().size)
+        assertTrue(commands.indexOf(writes().single()) < commands.indexOf(prompted().single()))
+    }
+
+    /** Typed with the link up while a message still waits: it goes behind it. */
+    @Test fun aCommandTypedBehindAWaitingMessageIsQueued() = fixture("claude", claudeScreen()) {
+        vm.holdReconnectForTest()
+        assertTrue(vm.enqueue("p1", "first this"))
+        assertTrue(runTyped("! echo then"))
+        assertEquals(listOf("first this", "! echo then"), vm.queued.map { it.text })
+        assertTrue(writes().isEmpty())
+        assertNull(vm.notice)
+        connected(6)
+        assertTrue(commands.indexOf(prompted().single()) < commands.indexOf(writes().single()))
+    }
+
+    private fun Fixture.prompted() = commands.filter { "'agent' 'prompt'" in it }
+
+    /** Held back by a draft, a command looks again only every 15 s, with its title unchanged, and after an hour it needs a tap. */
+    @Test fun aCommandThatKeepsWaitingIsQuietAndDoesNotRunHoursLater() = fixture("claude", claudeScreen("half a message")) {
+        vm.holdReconnectForTest()
+        offline("! echo later")
+        connected(2)
+        val first = commands.size
+        assertTrue(first > 0)
+        connected(2)
+        assertEquals("no new read in the next 7 s", first, commands.size)
+        connected(3)
+        assertTrue(commands.size > first)
+        assertFalse(vm.queued.single().showsSending)
+        viewport = claudeScreen()
+        state("queued", vm.queued.map { it.copy(askedAt = android.os.SystemClock.elapsedRealtime() - 61 * 60_000L) })
+        connected(6)
+        assertTrue(writes().toString(), writes().isEmpty() && bangs().isEmpty())
+        assertTrue(vm.queued.single().toString(), vm.queued.single().needsTap && vm.queued.single().note.orEmpty().contains("over an hour"))
+        vm.sendQueuedNow(vm.queued.single())
+        connected(1)
+        assertEquals(1, writes().size)
     }
 
     @Test fun aQueuedCommandThatMayHaveRunIsNotRunAgain() = fixture("claude", claudeScreen()) {
@@ -594,6 +641,7 @@ class BangSend2215VmTest {
                     "agent_session":{"kind":"id","agent":"$paneAgent","value":"${pane.sessionId}"},"cwd":"/fixture","terminal_id":"${pane.terminalId}",
                     "scroll":{"offset_from_bottom":0}}}}"""
                 "'pane' 'read'" in command -> viewport
+                "'agent' 'prompt'" in command -> ""
                 "'pane' 'run'" in command || "'pane' 'send-keys'" in command || "'pane' 'send-text'" in command -> {
                     sim.write(command)
                     ""
@@ -606,7 +654,7 @@ class BangSend2215VmTest {
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
 
         @Suppress("UNCHECKED_CAST")
-        private fun state(name: String, value: Any) {
+        fun state(name: String, value: Any) {
             (field("${name}\$delegate").get(vm) as MutableState<Any>).value = value
         }
     }

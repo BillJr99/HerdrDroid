@@ -132,7 +132,7 @@ class ExecuteBusy2220Test {
         phase("idle", res("idle"))
         file("status").writeText("done")
         file("title").writeText("✳ Fixture")
-        queuePass(3)
+        queuePass(5)
         assertEquals(listOf("send-text|!", "run|echo bg-bang; date +%T"), writes())
         assertTrue(vm.queued.isEmpty())
         assertNull(vm.notice)
@@ -183,8 +183,52 @@ class ExecuteBusy2220Test {
         phase("idle", res("idle"))
         file("title").writeText("✳ Fixture")
         file("repeat").writeText("1")
-        queuePass(5)
+        queuePass(10)
         assertEquals(listOf("run|echo bg-bang one", "run|echo bg-bang two"), writes().filter { it.startsWith("run") })
+    }
+
+    private fun prompts() = writes().filter { it.startsWith("prompt|") }
+
+    /** The list says "working", and the title's idle mark that the turn is over: a message goes like a command. */
+    @Test fun aMessageGoesWhileOnlyBackgroundAgentsRun() {
+        assertTrue(vm.enqueue("p1", "please go on"))
+        queuePass(3)
+        assertEquals("queued=${vm.queued}", listOf("prompt|please go on"), prompts())
+        assertTrue(vm.queued.isEmpty())
+    }
+
+    /** No idle mark in the title: the screen on the phone shows the free box, for a message and a command alike. */
+    @Test fun theScreenDecidesForMessagesAndCommandsAlike() {
+        file("title").writeText("Fixture")
+        fun shown(text: String) { state("paneTextPane", "p1"); state("paneText", text.replace("@@", "11")) }
+        shown(res("idle").midTurn())
+        assertTrue("a turn runs", vm.sendWaits(pane))
+        shown(res("idle"))
+        assertTrue("free", !vm.sendWaits(pane))
+        assertTrue(execute("! echo bg-bang; date +%T"))
+        assertEquals(listOf("send-text|!", "run|echo bg-bang; date +%T"), writes())
+        file("phase").writeText("idle")
+        queuePass(1)
+        shown(res("idle"))
+        assertTrue(vm.enqueue("p1", "and the next"))
+        repeat(3) { shown(res("idle")); queuePass(1) }
+        assertEquals("queued=${vm.queued}", listOf("prompt|and the next"), prompts())
+    }
+
+    /** One queue: a command that waits holds the message written after it, and goes behind the one before it. */
+    @Test fun messagesAndCommandsKeepTheirOrder() {
+        phase("idle", res("idle").midTurn())
+        file("title").writeText("◑ Fixture")
+        assertTrue(vm.enqueue("p1", "first"))
+        execute("! echo bg-bang; date +%T")
+        assertTrue(vm.enqueue("p1", "last"))
+        queuePass(1)
+        assertEquals(0, writes().size)
+        phase("idle", res("idle"))
+        file("title").writeText("✳ Fixture")
+        queuePass(12)
+        assertEquals(listOf("prompt|first", "send-text|!", "run|echo bg-bang; date +%T", "prompt|last"), writes())
+        assertTrue(vm.queued.isEmpty())
     }
 
     private companion object {
@@ -209,6 +253,9 @@ class ExecuteBusy2220Test {
                 n = int(get('tick', '10')) + 1
                 put('tick', str(n))
                 sys.stdout.write(get(phase + '.ansi').replace('@@', str(n)))
+            elif a[:2] == ['agent', 'prompt']:
+                open(os.path.join(d, 'log'), 'a', encoding='utf-8').write('prompt|' + a[3] + '\n')
+                print('{}')
             elif a[:2] in (['pane', 'send-text'], ['pane', 'run']):
                 open(os.path.join(d, 'log'), 'a', encoding='utf-8').write(a[1] + '|' + a[3] + '\n')
                 put('phase', 'bang' if a[1] == 'send-text' else 'after')

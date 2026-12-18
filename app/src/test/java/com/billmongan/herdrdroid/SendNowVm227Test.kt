@@ -121,10 +121,12 @@ class SendNowVm227Test {
             fail("did not finish; writes=$writes queued=${vm.queued}")
         }
 
+        /** 2.2.20: how often the app read the pane list. */
+        @Volatile var lists = 0
         override suspend fun bulk(command: String): ExecResult = ok("""{"result":{"panes":[$pane]}}
             |@@herdrdroid-tabs@@
             |{"result":{"tabs":[]}}
-        """.trimMargin())
+        """.trimMargin()).also { lists++ }
 
         /** 2.2.20: Terminal view's own status reads carry stdin; this computer has no launcher for them. */
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any) =
@@ -644,5 +646,23 @@ class SendNowVm227Test {
         status(Status.IDLE)
         repeat(3) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4)); Thread.sleep(5) }
         assertEquals("nothing sent", emptyList<String>(), writes)
+    }
+
+    /** 2.2.20: in front the queue reads the list every 3 s while a row can go by itself, and not at all for rows that need a tap. */
+    @Test fun rowsThatNeedATapAreNotPolledFor() = fixture("claude", working) {
+        queue("waits for a tap")
+        repeat(4) { drain(200) }
+        assertTrue("it looks while the row can go", lists > 0)
+        state("queued", vm.queued.map { it.copy(needsTap = true, note = "Not sent.") })
+        drain(200)
+        val before = lists
+        repeat(10) { drain(200) }
+        assertEquals(before, lists)
+        // A tap with no link makes it go by itself again, and the queue looks again.
+        state("link", Link.OFFLINE)
+        vm.sendQueuedNow(vm.queued.single())
+        state("link", Link.CONNECTED)
+        repeat(4) { drain(200) }
+        assertTrue(lists > before)
     }
 }

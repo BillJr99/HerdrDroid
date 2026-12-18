@@ -92,6 +92,7 @@ import androidx.compose.ui.Alignment
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.isImeVisible
@@ -1383,13 +1384,14 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
             val linkWait = vm.linkWaitFor(paneId)
             if (idleQueue.isNotEmpty() || unsent.isNotEmpty() || linkWait != null) {
+                val rows = rememberScrollState()
                 Column(
-                    Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()),
+                    Modifier.heightIn(max = 160.dp).scrollMark(rows).verticalScroll(rows),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    idleQueue.forEach { q ->
+                    idleQueue.forEachIndexed { i, q ->
                         androidx.compose.runtime.key(q.id) {
-                            // 2.2.19 (Bill): the row's button is always enabled. A tap that cannot send says why
+                            // 2.2.19: the row's button is always enabled. A tap that cannot send says why
                             // on the row and keeps the message queued. 2.2.20: it has the menu's name, Send immediately.
                             val blockedWhy = when {
                                 q.inFlight() -> "Already sending this message."
@@ -1400,13 +1402,14 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                             }
                             PendingMessageRow(
                                 title = when {
-                                    q.inFlight() -> "Sending now"
+                                    q.showsSending -> "Sending now"
                                     q.mayHaveSent -> "Delivery not confirmed"
                                     q.needsTap -> "Not sent"
                                     else -> queuedTitle(vm.linkDown)
                                 },
                                 text = q.text,
-                                note = if (q.note == null) QUEUED_FOR_QUESTION.takeIf { questionCard != null && !q.inFlight() }
+                                note = if (q.note == null) QUEUED_BEHIND.takeIf { idleQueue.take(i).any { it.stuck } }
+                                    ?: QUEUED_FOR_QUESTION.takeIf { questionCard != null && !q.inFlight() }
                                     else q.note.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
                                 onEdit = if (q.inFlight() || q.mayHaveSent || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(q.text)) null
                                     else ({ vm.editQueued(q)?.let(::backToBox) }),
@@ -1459,9 +1462,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                             )
                         }
                     }
-                    // 2.2.20: a menu action (a model change, a new session) asked for while the link was down.
+                    // 2.2.20: a menu action (a model change, a new session) that waits for its pane.
                     linkWait?.let {
-                        PendingMessageRow(title = queuedTitle(vm.linkDown), text = it, onRemove = { vm.cancelLinkWait(paneId) },
+                        PendingMessageRow(title = queuedTitle(vm.linkDown), text = it, onRemove = { vm.cancelLinkWait(paneId) }, note = vm.menuWaitWhy(paneId),
                             sendLabel = null, onSend = null, forceSendMenu = true)
                     }
                 }
@@ -1549,7 +1552,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onSend = { send() },
                 working = status == Status.WORKING,
                 onStop = pane?.let { p -> { vm.stopPane(p) } },
-                // 2.2.20 (Bill): Send waits in the app while the agent works; Steer, in the arrow's menu, reaches it
+                // 2.2.20: Send waits in the app while the agent works; Steer, in the arrow's menu, reaches it
                 // now (herdr's agent prompt reaches a working agent).
                 onSteer = if (pane?.agent != null && !vm.linkDown && vm.sendWaits(pane) && !typingAnswer && prompt == null && !usageBlocksInput && !backgroundDrawer) ({ send(steer = true) }) else null,
                 onAttach = { uri -> vm.attach(uri, paneId) },
@@ -1970,6 +1973,17 @@ internal fun PanelBanner(
     }
 }
 
+/** A bar at the right edge while there is more than fits (2.2.20): waiting rows are taller than their area with large text. */
+private fun Modifier.scrollMark(state: androidx.compose.foundation.ScrollState): Modifier = drawWithContent {
+    drawContent()
+    if (state.maxValue <= 0) return@drawWithContent
+    val bar = size.height * size.height / (size.height + state.maxValue)
+    drawRoundRect(
+        Palette.Muted, androidx.compose.ui.geometry.Offset(size.width - 3.dp.toPx(), (size.height - bar) * state.value / state.maxValue),
+        androidx.compose.ui.geometry.Size(3.dp.toPx(), bar), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
+    )
+}
+
 /**
  * Two rows that always fit the screen: Ctrl, Alt, Shift and the four arrows together on top, then
  * Esc, Tab, Backspace, Enter and Ctrl+C. Shift is a full modifier here: tap it for the next key
@@ -2008,7 +2022,7 @@ internal fun PendingMessageRow(
             Column(content.fillMaxWidth().heightIn(min = 48.dp).padding(top = 6.dp)) {
                 Text(title, color = Palette.Blue, fontSize = 12.sp)
                 Text(text, color = Palette.Ink, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                note?.let { Text(it, color = Palette.Muted, fontSize = 12.sp, maxLines = 4, overflow = TextOverflow.Ellipsis) }
+                note?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
             }
             if (forceSendMenu) {
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -3102,13 +3116,16 @@ internal class ComposerDraftBox(private val vm: AppViewModel, private val paneId
     operator fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: String) = vm.setComposerDraft(paneId, value)
 }
 
-/** The note on a queued row while a question is open (2.2.20: on the row, not a passing note); it is never typed into the dialog. */
-/** 2.2.20 (Bill: "waiting to connect should just show up as queued"): the title of every row that waits for the connection. */
+/** 2.2.20: the title of every row that waits for the connection. */
 const val WAITING_TO_CONNECT = "Queued, waiting to connect"
 
 /** A queued row's title, for messages and for anything else that waits the same way. */
 internal fun queuedTitle(linkDown: Boolean): String = if (linkDown) WAITING_TO_CONNECT else "Queued: sends when ready"
 
+/** The note on a queued row behind one that waits for a tap (2.2.20). */
+const val QUEUED_BEHIND = "Goes after the message above it."
+
+/** The note on a queued row while a question is open (2.2.20: on the row, not a passing note); it is never typed into the dialog. */
 const val QUEUED_FOR_QUESTION = "Goes once the open question is answered or gone."
 
 /** 2.2.15: Terminal view's Send while a question with a typed-answer row is open: typed into it, not submitted. */

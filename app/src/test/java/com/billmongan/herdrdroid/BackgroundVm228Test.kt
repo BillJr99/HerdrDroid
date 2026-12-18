@@ -1858,15 +1858,16 @@ class BackgroundVm228Test {
     // A write that starts later (a held message's retry, a replay after a reconnect) counts from its start.
 
     /** A message held by an open question, whose retry is now writing it: the computer has it, the answer is still out. */
-    private fun Fixture.heldWriteOut(text: String): AppViewModel.PendingSend {
+    private fun Fixture.heldWriteOut(text: String, idle: String = idleClaude,
+                                     question: String = res("/captures/claude-2214-composer/question.txt").trimEnd()): AppViewModel.PendingSend {
         status(Status.IDLE)
-        frame = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/question.txt")).readText().trimEnd()
+        frame = question
         vm.sendMessage(vm.panes.single(), text)
         drain(rounds = 20)
         val row = rows(text).single()
         assertTrue("held: $row", row.waiting)
         writeReply = kotlinx.coroutines.CompletableDeferred()
-        frame = idleClaude
+        frame = idle
         drain(ms = 100)
         assertEquals("the held copy is being written", 1, copies(text))
         return row
@@ -1905,6 +1906,29 @@ class BackgroundVm228Test {
         assertEquals(1, copies("pick this up"))
         assertEquals(listOf(row.id), rows("pick this up").map { it.id })
     }
+
+    /** The same for an agent other than Claude, and for Remove: the row stays and says why. */
+    @Test fun tapsWhileAHeldMessageIsBeingWrittenToCodexSendNoSecondCopyAndRemoveNothing() = fixture("codex", idleCodex) {
+        val row = heldWriteOut("pick this up", idleCodex, res("/screens/codex/captured-2214-cross-harness/question.ansi"))
+        vm.forceSendPending(row.id)
+        drain(rounds = 20)
+        assertTrue(rows("pick this up").single().said.orEmpty().contains("already on its way"))
+        assertFalse(vm.removeHeld(row.id))
+        assertEquals(listOf(row.id), rows("pick this up").map { it.id })
+        answerTheWrite()
+        assertEquals(1, copies("pick this up"))
+        assertEquals(listOf(row.id), rows("pick this up").map { it.id })
+    }
+
+    @Test fun removeWhileAHeldMessageIsBeingWrittenKeepsItsRow() = fixture("claude", idleClaude) {
+        val row = heldWriteOut("pick this up")
+        assertFalse(vm.removeHeld(row.id))
+        assertTrue(rows("pick this up").single().said.orEmpty().contains("already on its way"))
+        answerTheWrite()
+        assertEquals(1, copies("pick this up"))
+    }
+
+    private val idleCodex get() = res("/screens/codex/captured-2214-cross-harness/ordinary.ansi")
 
     /** With a draft set aside, the row stays held after the write until the draft is back. */
     @Test fun aForceSendBeforeAHeldMessageIsMarkedSentSendsNoSecondCopy() = fixture("claude", idleClaude) {

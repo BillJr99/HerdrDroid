@@ -67,4 +67,25 @@ class QueuedRowFit2220Test {
 
     @Test fun sendImmediatelyAndRemoveFit() = fits("Send immediately")
     @Test fun forceSendImmediatelyAndRemoveFit() = fits("Force send immediately")
+
+    /** The whole of a long refusal can be read: the row grows, and its area scrolls. */
+    @Test fun aLongReasonIsNotCut() {
+        val why = "Not sent: the pasted text couldn't be put on the computer whole (the connection was reset while the file was " +
+            "being written). Tap Send immediately to try again, or Edit to take the message back into the message box."
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                HerdrTheme(dark = false) {
+                    Box(Modifier.width(320.dp)) {
+                        PendingMessageRow(title = "Not sent", text = "A queued message", note = why, onRemove = {}, sendLabel = "Send immediately", onSend = {}, forceSendMenu = true)
+                    }
+                }
+            }
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText(why, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val text = layouts.single()
+        assertTrue("needs more than four lines here", text.lineCount > 4)
+        assertFalse("its end is cut", text.isLineEllipsized(text.lineCount - 1))
+        assertTrue(text.getLineEnd(text.lineCount - 1) == why.length)
+    }
 }

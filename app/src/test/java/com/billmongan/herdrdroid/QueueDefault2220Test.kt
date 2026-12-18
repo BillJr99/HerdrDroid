@@ -18,11 +18,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.ui.AgentScreen
+import kotlinx.coroutines.launch
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -32,7 +34,7 @@ import org.robolectric.annotation.Config
 import java.time.Duration
 
 /**
- * 2.2.20 (Bill: "Send when ready should be the default ... no need for toast just let me long press a queued
+ * 2.2.20 ("Send when ready should be the default ... no need for toast just let me long press a queued
  * message"): Send to a busy agent queues the message without asking, and its row's long press does the rest.
  */
 @RunWith(AndroidJUnit4::class)
@@ -65,8 +67,9 @@ class QueueDefault2220Test {
                 f = SendNowVm227Test.Fixture(agent, frame)
                 // No log read or sweep may go past the fake to a real connection.
                 AppViewModel::class.java.getDeclaredField("readers").apply { isAccessible = true }.set(f.vm, emptySet<String>())
+                // Behind with Watching on: the queue reads no list itself, so each [passes] step brings Watching's.
                 f.state("foreground", false)
-                f.state("watching", false)
+                f.state("watching", true)
                 f.vm.holdReconnectForTest()
                 f.status(status)
                 f.vm.openPane("p1")
@@ -88,17 +91,29 @@ class QueueDefault2220Test {
     private fun SendNowVm227Test.Fixture.passes(n: Int = 3) = repeat(n) {
         up()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(3_200))
+        watchReads()
         Thread.sleep(10)
         shadowOf(Looper.getMainLooper()).idle()
         rule.waitForIdle()
     }
 
+    /** The pane list as Watching reads it. */
+    private fun SendNowVm227Test.Fixture.watchReads() {
+        val read = vm.viewModelScope.launch { vm.refreshPanes() }
+        val end = System.nanoTime() + 5_000_000_000L
+        while (!read.isCompleted && System.nanoTime() < end) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(1) }
+        assertTrue("the list was read", read.isCompleted)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     private fun SendNowVm227Test.Fixture.until(what: String, done: () -> Boolean) {
         val end = System.nanoTime() + 8_000_000_000L
+        var step = 0
         while (System.nanoTime() < end) {
             if (done()) { rule.waitForIdle(); return }
             up()
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+            if (++step % 10 == 0) watchReads()
             Thread.sleep(2)
         }
         fail("$what: writes=$writes queued=${vm.queued} pending=${vm.pendingSends}")
@@ -291,7 +306,7 @@ class QueueDefault2220Test {
         rule.onNodeWithText("Still queued.", substring = true).assertExists()
     }
 
-    // -- No link (Bill: "waiting to connect should just show up as queued no need for a toast box") --
+    // -- No link ("waiting to connect should just show up as queued no need for a toast box") --
 
     private fun SendNowVm227Test.Fixture.down(link: Link = Link.OFFLINE) { rule.runOnUiThread { state("link", link) }; rule.waitForIdle() }
 
@@ -485,11 +500,30 @@ class QueueDefault2220Test {
 
     @Test fun aQueuedMessageComesBackToTheBoxWhenAndroidEndedTheApp() = screen {
         send("do not lose me")
+        assertEquals("do not lose me", afterARestart())
+    }
+
+    @Test fun heldAndUnconfirmedMessagesComeBackTooButNeverASecretsPath() = screen {
+        val now = System.currentTimeMillis()
+        fun row(id: Long, text: String) = AppViewModel.PendingSend(id, "p1", text, now, 0, serverId = "fixture", recipient = vm.pane("p1"))
+        send("queued")
+        rule.runOnUiThread {
+            state("queued", vm.queued.map { it.copy(mayHaveSent = true) })
+            state("pendingSends", listOf(row(1, "held").copy(waiting = true), row(2, "offline").copy(awaitingLink = true),
+                row(3, "unconfirmed").copy(undelivered = true), row(4, "already there"),
+                row(5, "a path").copy(waiting = true, bound = AppViewModel.BoundSend(checkNotNull(vm.pane("p1")), "a path", restoreDraft = false))))
+        }
+        rule.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("held\noffline\nunconfirmed\nqueued", afterARestart { it.contains("held") })
+    }
+
+    /** The message box of a new app, once the last save (a moment after the change, on a background thread) is there. */
+    private fun SendNowVm227Test.Fixture.afterARestart(done: (String) -> Boolean = { it.isNotEmpty() }): String {
         val store = ApplicationProvider.getApplicationContext<android.app.Application>()
-        // The save runs a moment after the change, on a background thread.
         var back = ""
         val end = System.nanoTime() + 8_000_000_000L
-        while (back.isEmpty() && System.nanoTime() < end) {
+        while (!done(back) && System.nanoTime() < end) {
             Thread.sleep(100)
             rule.runOnUiThread {
                 val next = AppViewModel(store)
@@ -501,6 +535,191 @@ class QueueDefault2220Test {
                 } } finally { next.clearForTest() }
             }
         }
-        assertEquals("do not lose me", back)
+        return back
+    }
+
+    // -- One queue per pane: messages, "! commands" and menu actions, strictly in the order asked for --
+
+    private fun SendNowVm227Test.Fixture.model() { rule.runOnUiThread { vm.runCommand("p1", "/model opus") }; rule.waitForIdle() }
+
+    @Test fun aModelChangeBeforeAMessageOfflineGoesFirst() = screen(status = Status.IDLE, frame = idle) {
+        down()
+        model()
+        sendOffline("use opus for this")
+        until("any") { prompts().isNotEmpty() }
+        passes(4)
+        assertEquals(listOf("prompt:/model opus", "prompt:use opus for this"), prompts())
+    }
+
+    @Test fun aModelChangeBetweenTwoMessagesGoesBetweenThem() = screen(status = Status.IDLE, frame = idle) {
+        sendOffline("before")
+        model()
+        sendOffline("after")
+        until("all") { prompts().size >= 3 }
+        passes()
+        assertEquals(listOf("prompt:before", "prompt:/model opus", "prompt:after"), prompts())
+    }
+
+    /** With the agent at work: a row that says why, and no note over the chat. */
+    @Test fun aModelChangeOnABusyAgentIsAQueuedRowToo() = screen {
+        send("first")
+        model()
+        send("second")
+        assertEquals("Change the model", vm.linkWaitFor("p1"))
+        rule.onNodeWithText("Waits because", substring = true).assertExists()
+        quiet()
+        passes(2)
+        assertTrue("$writes", writes.isEmpty())
+        becomes(Status.IDLE)
+        until("all") { prompts().size >= 3 }
+        assertEquals(listOf("prompt:first", "prompt:/model opus", "prompt:second"), prompts())
+        assertNull(vm.linkWaitFor("p1"))
+    }
+
+    @Test fun aNewerMenuActionReplacesTheRowOfTheOfflineOne() = screen {
+        down()
+        model()
+        assertEquals("Change the model", vm.linkWaitFor("p1"))
+        up()
+        rule.runOnUiThread { vm.newSession("p1") }
+        rule.waitForIdle()
+        assertEquals("Start a new session", vm.linkWaitFor("p1"))
+        rule.onNodeWithText("Change the model").assertDoesNotExist()
+    }
+
+    @Test fun theSecondMessageWaitsUntilTheAgentIsReadyAgain() = screen {
+        listOf("first", "second").forEach { send(it) }
+        becomes(Status.IDLE)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        promptGate = gate
+        until("first is being typed") { prompting }
+        becomes(Status.WORKING, busy)
+        promptGate = null
+        gate.complete(Unit)
+        until("first") { prompts().isNotEmpty() }
+        passes(3)
+        assertEquals(listOf("prompt:first"), prompts())
+        assertEquals(listOf("second"), vm.queued.map { it.text })
+        becomes(Status.IDLE)
+        until("second") { prompts().size == 2 }
+        assertEquals(listOf("prompt:first", "prompt:second"), prompts())
+    }
+
+    /** The list read while the first one was typed still says idle: the second waits for a newer one. */
+    @Test fun theSecondMessageNeedsAListReadAfterTheFirstWent() = screen {
+        listOf("first", "second").forEach { send(it) }
+        becomes(Status.IDLE)
+        until("first") { prompts().isNotEmpty() }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
+        rule.waitForIdle()
+        assertEquals(listOf("prompt:first"), prompts())
+        // What is sent now goes behind it, though the old list says idle.
+        send("third")
+        assertEquals(listOf("second", "third"), vm.queued.map { it.text })
+        until("all") { prompts().size == 3 }
+        assertEquals(listOf("first", "second", "third").map { "prompt:$it" }, prompts())
+    }
+
+    @Test fun aRowThatNeedsATapHoldsTheLaterOnesOfItsPaneAndSaysSo() = screen {
+        listOf("failed", "later").forEach { send(it) }
+        rule.runOnUiThread { state("queued", vm.queued.map { if (it.text == "failed") it.copy(needsTap = true, note = "Not sent: refused. Still queued.") else it }) }
+        becomes(Status.IDLE)
+        passes(3)
+        assertTrue("$writes", writes.isEmpty())
+        rule.onNodeWithText("Goes after the message above it.").assertExists()
+        rule.runOnUiThread { vm.cancelQueued(vm.queued.first()) }
+        until("the later one") { prompts().isNotEmpty() }
+        assertEquals(listOf("prompt:later"), prompts())
+    }
+
+    @Test fun aRowThatWaitsHoldsNoOtherPane() = screen {
+        rule.runOnUiThread { assertTrue(vm.enqueue("p2", "for a pane that is away")) }
+        send("for this one")
+        becomes(Status.IDLE)
+        until("this pane's") { prompts().isNotEmpty() }
+        assertEquals(listOf("prompt:for this one"), prompts())
+        assertEquals(listOf("p2"), vm.queued.map { it.paneId })
+    }
+
+    // -- Never to another agent --
+
+    @Test fun anAgentSwappedWhileTheSendReadsTheScreenGetsNothing() = screen(status = Status.IDLE, frame = idle) {
+        duringRead = { agent = "codex"; terminal = "t2"; status(Status.IDLE) }
+        send("for claude only")
+        assertNull("the swap came during the read", duringRead)
+        passes(4)
+        assertTrue("never typed to codex: $writes", writes.isEmpty())
+        assertEquals("for claude only", vm.composerDraft("p1"))
+    }
+
+    /** Held by a question, then its agent is swapped: before its next try, or while that try reads the screen. */
+    private fun heldThenSwapped(duringTheRead: Boolean) = screen(status = Status.IDLE, frame = idle) {
+        frame = question
+        rule.runOnUiThread { vm.sendMessage(checkNotNull(vm.pane("p1")), "held for claude") }
+        until("held") { vm.pendingSends.singleOrNull()?.waiting == true }
+        val swap = { agent = "codex"; terminal = "t2"; status(Status.IDLE) }
+        if (duringTheRead) duringRead = { swap() } else rule.runOnUiThread { swap() }
+        frame = idle
+        passes(4)
+        assertTrue("never typed to codex: $writes", writes.isEmpty())
+        assertTrue(vm.pendingSends.toString(), vm.pendingSends.isEmpty())
+        assertEquals("held for claude", vm.composerDraft("p1"))
+    }
+
+    @Test fun anAgentSwappedUnderAHeldMessageGetsNothing() = heldThenSwapped(duringTheRead = false)
+    @Test fun anAgentSwappedWhileAHeldMessageReadsTheScreenGetsNothing() = heldThenSwapped(duringTheRead = true)
+
+    /** One list that names another agent is not a change of agent: the message keeps its place. */
+    @Test fun oneOddListDoesNotTakeTheMessageBack() = screen {
+        send("still for claude")
+        rule.runOnUiThread { agent = "codex" }
+        passes(1)
+        assertEquals("", vm.composerDraft("p1"))
+        assertEquals(listOf("still for claude"), vm.queued.map { it.text })
+        rule.runOnUiThread { agent = "claude" }
+        becomes(Status.IDLE)
+        until("sent") { prompts().isNotEmpty() }
+        assertEquals(listOf("prompt:still for claude"), prompts())
+        assertEquals("", vm.composerDraft("p1"))
+    }
+
+    // -- What the queue costs, and what its rows say --
+
+    @Test fun behindTheAppTheQueueReadsNothingItself() = screen {
+        send("in a pocket")
+        val before = lists
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(2))
+        assertEquals(before, lists)
+        becomes(Status.IDLE)
+        until("Watching's list brings it") { prompts().isNotEmpty() }
+    }
+
+    @Test fun aReasonATapLeftGoesAfterAWhile() = screen {
+        send("in its turn")
+        rule.runOnUiThread { vm.sayOnRow(vm.queued.single().id, "Close the usage panel before sending.") }
+        assertNotNull(vm.queued.single().note)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(31))
+        assertNull(vm.queued.single().note)
+        // A row that waits for a tap keeps its reason.
+        rule.runOnUiThread { state("queued", vm.queued.map { it.copy(needsTap = true) }); vm.sayOnRow(vm.queued.single().id, "Not sent: refused.") }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(31))
+        assertEquals("Not sent: refused.", vm.queued.single().note)
+    }
+
+    @Test fun aNoteForAChatThatIsNotOpenedAgainDoesNotStayForever() = screen {
+        rule.runOnUiThread { vm.sayOnRow(-1, "Not sent.", "fixture", "p2") }
+        rule.waitForIdle()
+        assertEquals(1, vm.sendNotices.size)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(11))
+        assertTrue(vm.sendNotices.toString(), vm.sendNotices.isEmpty())
+    }
+
+    /** A row that only waits does not hold the pane for the app's other checked writes; one being typed does. */
+    @Test fun onlyARowBeingTypedHoldsThePanesLane() = screen {
+        send("waits")
+        assertTrue(vm.terminalLaneClear("fixture", "p1"))
+        assertFalse("a notice of the app's own never passes it", vm.promptTurnClear("fixture", "p1"))
+        rule.runOnUiThread { state("queued", vm.queued.map { it.copy(sending = true, sendingSince = System.currentTimeMillis()) }) }
+        assertFalse(vm.terminalLaneClear("fixture", "p1"))
     }
 }

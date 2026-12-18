@@ -52,6 +52,8 @@ For other agents, and for scripts that need line breaks, **Run** opens a new **C
 - A card belongs to one server, one pane and one agent session. It never runs in another.
 - A command longer than 4,000 characters is copy only. The same applies to control characters and to characters that reverse the reading direction.
 - If the app hides part of a command, the card offers only **Copy** and **Dismiss**, and a long press does not offer it. Copy includes the hidden text. Review the entire command in the editor before running it. Commands can remain in shell history.
+- Messages, commands and menu actions for one agent go strictly in the order you asked for them. A command that waits holds the later ones of its agent.
+- A command that has waited for an hour needs a tap on **Send immediately**.
 - A queued command goes only while the app is open and unlocked. If the app closes first, the command comes back in the message box and does not run by itself.
 - A script that needs a new tab does not wait for a connection; run it once connected.
 - Alerts for command requests omit the command and offer no Run action. The diagnostic log records the time, pane, destination type and outcome. It omits the command text.

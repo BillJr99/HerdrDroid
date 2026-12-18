@@ -48,6 +48,7 @@ class SendNowMenu227Test {
         @Volatile var screen = ""
         /** When set, a pane read waits for it, so a test can tap twice while the read is pending. */
         @Volatile var readGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+        val reads = java.util.concurrent.atomic.AtomicInteger()
         /** The pane list keeps the working Claude pane listed, so a refresh never drops it. */
         private val pane = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"$agentStatus","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
         override suspend fun bulk(command: String) = ExecResult(0, """{"result":{"panes":[$pane]}}
@@ -57,7 +58,7 @@ class SendNowMenu227Test {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             if ("send-" in command || "'agent' 'prompt'" in command || "'pane' 'run'" in command) writes += command
             if (command.endsWith("'pane' 'get' 'p1'")) return ExecResult(0, """{"result":{"pane":$pane}}""", "")
-            if ("'pane' 'read' 'p1'" in command) { readGate?.await(); return ExecResult(0, screen, "") }
+            if ("'pane' 'read' 'p1'" in command) { reads.incrementAndGet(); readGate?.await(); return ExecResult(0, screen, "") }
             return ExecResult(0, "", "")
         }
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
@@ -129,7 +130,7 @@ class SendNowMenu227Test {
         withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "a queued hello") }) { vm, commands, link ->
             link(Link.CONNECTED)
             rule.onNodeWithText("Queued: sends when ready").assertExists()
-            // 2.2.19 (Bill): the row's own button is always enabled. 2.2.20: it has the menu's name.
+            // 2.2.19: the row's own button is always enabled. 2.2.20: it has the menu's name.
             rule.onNodeWithText("Send immediately").assertExists()
             rule.onNodeWithText("Send now").assertDoesNotExist()
             rule.onNodeWithText("a queued hello").performTouchInput { longClick() }
@@ -182,7 +183,7 @@ class SendNowMenu227Test {
         }
 
 
-    /** 2.2.19 (Bill): a queued row never shows a grey, dead button. It always reads Send immediately (2.2.20) and is enabled. */
+    /** 2.2.19: a queued row never shows a grey, dead button. It always reads Send immediately (2.2.20) and is enabled. */
     @Test fun queuedRowSendNowIsEnabledWhileTheLinkIsDown() =
         withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "queued while offline") }) { vm, commands, link ->
             link(Link.OFFLINE)
@@ -221,11 +222,14 @@ class SendNowMenu227Test {
             commands.screen = idle
             val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
             commands.readGate = gate
-            rule.runOnUiThread {
-                val q = vm.queued.single()
-                vm.sendQueuedNow(q)
-                vm.sendQueuedNow(q)
-            }
+            rule.waitForIdle()
+            val before = commands.reads.get()
+            rule.runOnUiThread { vm.sendQueuedNow(vm.queued.single()) }
+            rule.waitUntil(5000) { commands.reads.get() == before + 1 }
+            rule.runOnUiThread { vm.sendQueuedNow(vm.queued.single()) }
+            Thread.sleep(300)
+            rule.waitForIdle()
+            assertEquals("the second tap starts no send of its own", before + 1, commands.reads.get())
             commands.readGate = null
             gate.complete(Unit)
             rule.waitUntil(5000) { commands.writes.isNotEmpty() }
