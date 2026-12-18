@@ -940,6 +940,7 @@ To keep a new test class safe:
 ### 2.2.20
 
 - **Buttons and lists stay put while you tap.** If a card goes away while you press a button on it, the press does nothing instead of acting on the next card. Open menus and lists of agents keep their rows where they were, and grey out an agent that has gone. **Stop everything** stops only the agents it listed when you opened it, if they are still working. See [What stays in place](#what-stays-in-place).
+- **Dialogs scroll while the keyboard is open.** **Send a secret** and every other dialog you type in now fit above the keyboard. You can scroll to all of their fields, and their buttons stay in view.
 - **No phone alert for the agent on screen.** The alert that an agent needs you goes away while you look at that agent in Chat or Terminal view. If you leave with the question still open, you get the alert then, once. See [Alerts and Watching](#alerts-and-watching).
 
 ### 2.2.19

@@ -66,7 +66,7 @@ fun SnippetsDialog(vm: AppViewModel, onInsert: (String) -> Unit, onDismiss: () -
             onDismissRequest = { adding = false },
             title = { Text("New snippet") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(text, { text = it }, label = { Text("Prompt") }, minLines = 3, modifier = Modifier.fillMaxWidth())
                     Text("Write {{file}} or any {{word}} for a blank you fill in each time.", color = Palette.Muted, fontSize = 12.5.sp)

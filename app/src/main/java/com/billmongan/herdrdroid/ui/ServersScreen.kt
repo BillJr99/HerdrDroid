@@ -381,7 +381,7 @@ private fun PasswordDialog(server: Server, onDismiss: () -> Unit, onConnect: (St
         onDismissRequest = onDismiss,
         title = { Text("Password for ${server.user}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = pw,
                     onValueChange = { pw = it },
@@ -673,7 +673,7 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
             onDismissRequest = { importedPem = null },
             title = { Text("Import the key") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("If the key file has a passphrase, enter it. It's stored encrypted with the key.")
                     OutlinedTextField(
                         passphrase, { passphrase = it }, label = { Text("Passphrase (if any)") }, singleLine = true,
