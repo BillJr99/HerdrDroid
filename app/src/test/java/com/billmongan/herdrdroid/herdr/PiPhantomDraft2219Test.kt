@@ -8,17 +8,18 @@ import org.junit.Test
 
 /**
  * 2.2.19 (hd2219-pi-phantom-draft, Bill 2026-12-17: "Phantom draft reported in pi pane please fix in 2.2.19").
- * pi's input box is empty, yet the app reported a draft. Captures from pi 1.10.0 in a throwaway pane
+ * The reported screen itself, read again later, reads as no draft; these are the ways found that an empty box did
+ * read as one. Captures from pi 1.10.0 in a throwaway pane
  * (captures/hd2219-pi-draft): scrolled back with the "Jump to latest message" hint, busy, compacting, and real
- * one- and two-row drafts. Two ways a pi or Oh My Pi box that holds nothing read as a draft:
+ * one- and two-row drafts. The two ways:
  *
  * 1. pi draws a status in its top border while it compacts, retries or summarizes ("── ⠧ Compacting
  *    context... (escape to cancel) ──"), not only "Working". The reader skipped that border and took the next
  *    full-width rule higher up (pi's DynamicBorder, or a markdown rule on a narrow pane) as the box's top, so
  *    the status row and the transcript between were read as typed text.
- * 2. The generic glyph search ([composerDraftOf]) ran on pi and Oh My Pi screens and took a transcript row
- *    that starts with a prompt glyph ("❯ git status" in a tool's output) as the draft, so a send was held for
- *    "a draft typed in its input box". Those agents' boxes are read by shape only ([AgentComposers]).
+ * 2. The generic glyph search ([composerDraftOf]) ran on pi and Oh My Pi screens. It took a transcript row that
+ *    starts with a prompt glyph ("❯ git status") for the draft, right under a rule in pi or at column 0 in Oh My
+ *    Pi, so a send was held for "a draft typed in its input box". Those agents' boxes are read by shape only ([AgentComposers]).
  *
  * Rows marked SIMULATED are the real captures with one row changed or added, as pi 1.10.0 draws them
  * (status-indicator.js and custom-editor.js renderTopBorder; dynamic-border.js).
@@ -95,8 +96,12 @@ class PiPhantomDraft2219Test {
 
     @Test fun aGlyphRowInPisTranscriptIsNotADraft() {
         for (name in listOf("pi-scrolled-empty.ansi", "pi-busy-scrolled.ansi")) {
-            // SIMULATED: a tool's output that shows a shell prompt, the last transcript row over the box.
-            val screen = insertAbove(res(name), "Jump to latest", " ❯ git status", above = 0)
+            // SIMULATED: a shell prompt in the transcript right under a full-width rule, which the generic search
+            // takes for the box's first row.
+            val ruled = insertAbove(res(name), "Jump to latest", rawRule(res(name)), above = 0)
+            val lines = ruled.lines().toMutableList()
+            lines.add(lines.indexOfFirst { stripAnsi(it).contains("Jump to latest") } + 2, " ❯ git status")
+            val screen = lines.joinToString("\n")
             assertNoDraft(name, screen)
             assertNoDraft("$name (plain)", stripAnsi(screen))
             assertEquals(name, "", inputLineOf(screen, "pi"))
@@ -104,8 +109,8 @@ class PiPhantomDraft2219Test {
     }
 
     @Test fun aGlyphRowInOhMyPisTranscriptIsNotADraft() {
-        // SIMULATED: the same row over Oh My Pi's status row (2.2.17 capture, its box shows only its own hint).
-        val screen = insertAbove(omp(), " π > ", " ❯ git status", above = 1)
+        // SIMULATED: a shell prompt at column 0 over Oh My Pi's status row (2.2.17 capture, its box shows only its own hint).
+        val screen = insertAbove(omp(), " π > ", "❯ git status", above = 1)
         assertNull(paneDraftOf(screen, "omp"))
         assertNull(composerDraftOf(screen, "omp"))
         assertNull(composerDraftOf(stripAnsi(screen), "omp"))
