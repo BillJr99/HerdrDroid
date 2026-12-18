@@ -5363,8 +5363,10 @@ class AppViewModel internal constructor(
         val (fresh, digest) = h.boundOccupant(pane.id, conn) ?: return false
         if (!bound.occupant.sameCardOccupant(fresh) || !bound.admit()) return false
         return try {
-            h.sendMessage(pane, text, expectedConnection = conn, occupant = digest,
-                shellOnly = current?.id?.let { it in noPython3 } == true, clearBashMode = clearBashMode, admission = bound.admission)
+            withContext(com.billmongan.herdrdroid.ssh.ChannelNow.MARK) {
+                h.sendMessage(pane, text, expectedConnection = conn, occupant = digest,
+                    shellOnly = current?.id?.let { it in noPython3 } == true, clearBashMode = clearBashMode, admission = bound.admission)
+            }
             true
         } catch (_: com.billmongan.herdrdroid.herdr.OccupantChanged) {
             false
@@ -5612,7 +5614,9 @@ class AppViewModel internal constructor(
                     bound.onDropped?.invoke("herdr-core cannot verify the pane occupant before sending")
                     return@act
                 } else try {
-                    h.sendMessage(checked?.pane ?: pane, text, expectedConnection = writeConnection, clearBashMode = clearBashMode, admission = bound?.admission)
+                    withContext(com.billmongan.herdrdroid.ssh.ChannelNow.MARK) {
+                        h.sendMessage(checked?.pane ?: pane, text, expectedConnection = writeConnection, clearBashMode = clearBashMode, admission = bound?.admission)
+                    }
                 } catch (e: com.billmongan.herdrdroid.herdr.WriteRevoked) {
                     // 2.2.19: only a bound send with its own check is refused here; nothing was typed.
                     if (usageRecord != null) saveOpenedUsage(openedUsage.filterNot { it === usageRecord })
@@ -5627,12 +5631,26 @@ class AppViewModel internal constructor(
             } catch (e: Exception) {
                 com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${pane.id}: failed: ${com.billmongan.herdrdroid.diag.DiagLog.describe(e)}")
                 // It may still have gone in; the close checks the screen and only presses Esc on the dialog.
-                if (usageRecord != null) followOpened(usageRecord)
-                val uncertain = e is DeliveryUncertain || (
+                val busy = e is HerdrError && e.exit == com.billmongan.herdrdroid.herdr.NO_CHANNEL
+                // 2.2.20: no free channel, so nothing was typed: the message waits like a held one, and the pane is read again before it goes.
+                if (busy && retryOf == null && failed == null && !opensUsage && bound?.restoreDraft != false) {
+                    if (pendingSends.none { it.id == pendingId }) return@act
+                    pendingSends = pendingSends.map { if (it.id == pendingId) it.copy(held = com.billmongan.herdrdroid.herdr.BUSY_HOLD, waiting = true, awaitingLink = false) else it }
+                    heldThen[pendingId] = ::acknowledge
+                    onHeld?.invoke()
+                    startHeldRetry(pane.id)
+                    return@act
+                }
+                if (usageRecord != null && !busy) followOpened(usageRecord)
+                if (usageRecord != null && busy) saveOpenedUsage(openedUsage.filterNot { it === usageRecord })
+                if (busy && retryOf == null) pendingSends = pendingSends.map {
+                    if (it.id == pendingId) it.copy(held = com.billmongan.herdrdroid.herdr.BUSY_HOLD, undelivered = true, awaitingLink = false) else it
+                }
+                val uncertain = !busy && (e is DeliveryUncertain || (
                     e !is com.billmongan.herdrdroid.herdr.CardCheckFailed &&
                         e !is com.billmongan.herdrdroid.ssh.ConnectionChanged &&
                         kotlin.coroutines.coroutineContext[com.billmongan.herdrdroid.ssh.SendTrace]?.started == true
-                    )
+                    ))
                 if (retryOf != null && !uncertain && e !is CancellationException) keepRetry(friendly(e))
                 if (bound != null && !bound.restoreDraft && e !is CancellationException) {
                     if (uncertain) bound.onUncertain?.invoke()
@@ -5802,6 +5820,7 @@ class AppViewModel internal constructor(
         fun closing() = writeGate.isClosing(closeKey) || writeGate.epoch(closeKey) != closeEpoch
         val observation = DraftStash.Observation()
         var missing = 0
+        var busy = p.held == com.billmongan.herdrdroid.herdr.BUSY_HOLD
         var openCodeRead: OpenCodeSendRead? = null
         // 2.2.15: each window after the first checks more slowly, and the send waits on instead of giving up.
         val round = (heldRounds[p.id] ?: 0) + 1
@@ -5850,6 +5869,8 @@ class AppViewModel internal constructor(
                         when {
                             // Its tab may have been closed during the read.
                             closing() -> "its tab is being closed"
+                            // 2.2.20: the app was locked while it waited for a channel.
+                            busy && locked -> com.billmongan.herdrdroid.herdr.BUSY_HOLD
                             after == null -> "the pane isn't listed just now"
                             // 2.2.8: a bound message waits here until the cancel check sees the change.
                             p.bound != null && (!p.bound.occupant.sameCardOccupant(after) || (p.bound.connection != null && h.connectionIdentity !== p.bound.connection)) -> "the pane changed"
@@ -5867,6 +5888,7 @@ class AppViewModel internal constructor(
                 }
             },
             send = {
+                busy = true
                 deliverHeld(p)
                 log("delivered to herdr (${herdr?.lastSendRoute})")
             },
@@ -6013,7 +6035,9 @@ class AppViewModel internal constructor(
         } else if (p.bound != null && !p.bound.restoreDraft) {
             throw BoundOccupantChanged()
         } else try {
-            h.sendMessage(target, p.text, expectedConnection = writeConnection, admission = p.bound?.admission)
+            withContext(com.billmongan.herdrdroid.ssh.ChannelNow.MARK) {
+                h.sendMessage(target, p.text, expectedConnection = writeConnection, admission = p.bound?.admission)
+            }
         } catch (_: com.billmongan.herdrdroid.herdr.WriteRevoked) {
             throw BoundOccupantChanged()
         }
@@ -8728,11 +8752,12 @@ class AppViewModel internal constructor(
                 if (same()) readAfter(server, paneId)
             } catch (e: CardCheckFailed) {
                 com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$paneId: the check before the keys failed; not sent")
-                say("The pane could not be checked. Refreshing the question in Chat.")
+                say(if (e.busy) e.message.orEmpty() else "The pane could not be checked. Refreshing the question in Chat.")
                 if (same()) readAfter(server, paneId)
             } catch (e: Exception) {
                 if (e is LinkDown && herdr === client && server == current?.id) linkLost(e)
-                say("Could not confirm delivery. Refresh the question before trying again.")
+                say(if (e is HerdrError && e.exit == com.billmongan.herdrdroid.herdr.NO_CHANNEL) "Not sent. ${e.message}"
+                    else "Could not confirm delivery. Refresh the question before trying again.")
                 if (same()) readAfter(server, paneId)
             } finally {
                 answeringCards = answeringCards - key

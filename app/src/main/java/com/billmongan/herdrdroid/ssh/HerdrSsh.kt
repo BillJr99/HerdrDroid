@@ -92,10 +92,20 @@ class CommandTimeout(seconds: Long) : Exception("$PREFIX $seconds s") {
 /** A command that printed more than the app takes; its channel was closed (1.3.0). */
 class OutputTooLarge(max: Int) : Exception("the command printed more than ${max / (1024 * 1024)} MB")
 /** The computer refused one more channel on a working connection (sshd's MaxSessions): the command was never sent. */
-private class ChannelRefused : Exception("The computer has no free channel right now. Nothing was sent.")
+private class ChannelRefused : Exception("The computer is running as many commands as it takes at once. Try again in a moment.")
+
+/** In the context of a message's write: refused a channel, it fails at once, so the caller reads the pane again before it types. */
+internal class ChannelNow private constructor() : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<ChannelNow> {
+        val MARK = ChannelNow()
+    }
+}
 
 /** How long a command waits before it asks for a channel again, about four seconds in all. */
 private val CHANNEL_WAITS_MS = longArrayOf(150, 300, 600, 1_000, 2_000)
+
+/** A connection is replaced for want of a channel at most this often. */
+private const val REPLACE_EVERY_NANOS = 30_000_000_000L
 
 /** A failure after the command reached the computer: reported, never retried. */
 private class AfterStart(cause: Exception) : Exception(cause.message, cause)
@@ -350,6 +360,50 @@ class HerdrSsh(
     @Volatile private var client: SSHClient? = null
     internal val connectionIdentity: Any? get() = client
     @Volatile private var bridge: WsBridge? = null
+
+    /** Commands running on each connection, and the replaced connections that close when their last one ends. */
+    private val running = java.util.IdentityHashMap<SSHClient, Int>()
+    private val retiring = java.util.IdentityHashMap<SSHClient, WsBridge?>()
+    private var replacedAt: Long? = null
+
+    private fun beginCommand(c: SSHClient) = synchronized(gate) {
+        if (client !== c) throw ConnectionChanged()
+        running[c] = (running[c] ?: 0) + 1
+    }
+
+    private fun endCommand(c: SSHClient) {
+        val old = synchronized(gate) {
+            val left = (running[c] ?: 1) - 1
+            if (left > 0) { running[c] = left; return }
+            running.remove(c)
+            if (!retiring.containsKey(c)) return
+            retiring.remove(c)
+        }
+        c.runCatching { disconnect() }
+        old?.close()
+    }
+
+    /**
+     * 2.2.20: every channel of [c] stayed taken. sshd frees a place only when its program ends, so a computer with
+     * programs left running would refuse this connection for good. New commands get a new connection; this one closes
+     * once the commands it still runs, a send among them, have ended. False when one was replaced just now.
+     */
+    private fun replace(c: SSHClient): Boolean {
+        val old = synchronized(gate) {
+            if (client !== c) return true
+            if (replacedAt?.let { System.nanoTime() - it < REPLACE_EVERY_NANOS } == true) return false
+            replacedAt = System.nanoTime()
+            client = null
+            SshCounts.closed(diagServerId, c)
+            DiagLog.log("ssh", "no free channel on this connection; replaced")
+            val b = bridge.also { bridge = null }
+            if (running.containsKey(c)) { retiring[c] = b; return true }
+            b
+        }
+        c.runCatching { disconnect() }
+        old?.close()
+        return true
+    }
 
     /**
      * 2.2.5: the algorithms the last key exchange settled on (names only), for the diagnostic log.
@@ -609,6 +663,8 @@ class HerdrSsh(
             }
             if (out.over || uploadFailure.get() != null || workers.any(Thread::isAlive)) {
                 val stalledUpload = upload?.isAlive == true && uploadFailure.get() == null
+                // 2.2.20: closing the channel ends nothing on the computer, and a program still running keeps its place.
+                runCatching { if (cmd.exitStatus == null) cmd.signal(net.schmizz.sshj.connection.channel.direct.Signal.KILL) }
                 runCatching { session.close() }
                 workers.forEach { it.join(2_000) }
                 if (out.over) throw OutputTooLarge(maxOut)
@@ -656,10 +712,15 @@ class HerdrSsh(
                 connection = opened
                 val label = ctx[com.billmongan.herdrdroid.diag.ReadLabel]?.label
                 val trace = if (ctx[WriteCommand] != null) ctx[SendTrace] else null
-                if (cancelInFlight) {
-                    return runInterruptible { runOn(opened, command, input, timeoutSeconds, maxOut, label, trace, permit) }
+                beginCommand(opened)
+                try {
+                    if (cancelInFlight) {
+                        return runInterruptible { runOn(opened, command, input, timeoutSeconds, maxOut, label, trace, permit) }
+                    }
+                    return runOn(opened, command, input, timeoutSeconds, maxOut, label, trace, permit)
+                } finally {
+                    endCommand(opened)
                 }
-                return runOn(opened, command, input, timeoutSeconds, maxOut, label, trace, permit)
             } catch (e: UnconfirmedHostKey) {
                 throw e
             } catch (e: HostKeyChanged) {
@@ -673,14 +734,25 @@ class HerdrSsh(
             } catch (e: OutputTooLarge) {
                 throw e
             } catch (e: ConnectionChanged) {
-                throw e
+                // Replaced between taking it and starting on it: nothing ran, so a command that may use any connection takes the new one.
+                if (expectedConnection != null || connection == null) throw e
             } catch (e: com.billmongan.herdrdroid.herdr.WriteRevoked) {
                 throw e
             } catch (e: ChannelRefused) {
                 // One command that didn't run, not a lost link: the other channels go on. It never
                 // left the phone, so asking again can't send it twice.
-                if (optional || refused == CHANNEL_WAITS_MS.size) throw e
-                kotlinx.coroutines.delay(CHANNEL_WAITS_MS[refused++])
+                if (optional || ctx[ChannelNow] != null) throw e
+                if (refused < CHANNEL_WAITS_MS.size) {
+                    kotlinx.coroutines.delay(CHANNEL_WAITS_MS[refused++])
+                    continue
+                }
+                if (connection == null || !replace(connection)) throw e
+                refused = 0
+                if (expectedConnection != null) {
+                    // Its own connection is gone, so it fails; the next command finds the new one open.
+                    runCatching { lock.withLock { open() } }
+                    throw e
+                }
             } catch (e: AfterStart) {
                 if (cancelInFlight) ctx.ensureActive()
                 // It reached the computer: the connection is suspect, but the command is not sent again.
@@ -716,7 +788,7 @@ class HerdrSsh(
     } catch (e: OutputTooLarge) {
         ExecResult(-2, "", e.message.orEmpty())
     } catch (e: ChannelRefused) {
-        ExecResult(-3, "", e.message.orEmpty())
+        ExecResult(com.billmongan.herdrdroid.herdr.NO_CHANNEL, "", e.message.orEmpty())
     }
 
     suspend fun exec(command: String, timeoutSeconds: Long = 30): ExecResult = withContext(Dispatchers.IO) {
@@ -784,7 +856,7 @@ class HerdrSsh(
         } catch (e: OutputTooLarge) {
             -2 to ByteArray(0)
         } catch (e: ChannelRefused) {
-            -3 to ByteArray(0)
+            com.billmongan.herdrdroid.herdr.NO_CHANNEL to ByteArray(0)
         }
     }
 
@@ -846,8 +918,9 @@ class HerdrSsh(
     private fun dropConnections(permanent: Boolean) {
         val (clientsToClose, bridgesToClose) = synchronized(gate) {
             if (permanent) closedForGood = true
-            val clients = listOfNotNull(client, opening)
-            val bridges = listOfNotNull(bridge, openingBridge)
+            val clients = listOfNotNull(client, opening) + retiring.keys
+            val bridges = listOfNotNull(bridge, openingBridge) + retiring.values.filterNotNull()
+            retiring.clear()
             client?.let { SshCounts.closed(diagServerId, it) }
             client = null
             bridge = null
