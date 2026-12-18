@@ -925,8 +925,6 @@ class QuestionsViewVm228Test {
         private var statusNow = Status.NEEDS_YOU
 
         init {
-            // 2.2.19: a tap's extra reads follow each other at once here; drainUntil does not move the clock.
-            vm.answerRereadMs = 0
             field("herdr").set(vm, Herdr(ssh, server.herdrPath, backend, null, this))
             state("current", server)
             status(Status.NEEDS_YOU)

@@ -4091,8 +4091,6 @@ class SuccessiveCardAnswerTest {
         fun completeSpeech() { speechDone?.invoke(); speechDone = null }
 
         init {
-            // 2.2.19: a tap's extra reads follow each other at once here; drainUntil does not move the clock.
-            vm.answerRereadMs = 0
             herdrClient = Herdr(ssh, server.herdrPath, Backend.TUI, null, this)
             field("herdr").set(vm, herdrClient)
             state("current", server)
