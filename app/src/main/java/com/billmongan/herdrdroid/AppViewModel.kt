@@ -6764,8 +6764,10 @@ class AppViewModel internal constructor(
     private val terminalAnswers = HashMap<Pair<String, String>, Long>()
 
     /** The pane's question was answered moments ago, on its card or in the terminal. */
-    private fun justAnswered(key: Pair<String, String>): Boolean = recentAnswerAge(key.first, key.second) { true } != null ||
-        terminalAnswers[key]?.let { android.os.SystemClock.elapsedRealtime() - it < ANSWER_HOLD_MS } == true
+    private fun justAnswered(key: Pair<String, String>): Boolean = answeredAt(key) != null
+
+    private fun answeredAt(key: Pair<String, String>): Long? = listOfNotNull(answeredCards[key]?.second, terminalAnswers[key]).maxOrNull()
+        ?.takeIf { android.os.SystemClock.elapsedRealtime() - it < ANSWER_HOLD_MS }
 
     private fun rememberCardAnswer(serverId: String, paneId: String, card: Prompt) {
         answeredCards[serverId to paneId] = card to android.os.SystemClock.elapsedRealtime()
@@ -10558,11 +10560,19 @@ class AppViewModel internal constructor(
     /** "server|pane" keys that left the screen: the next look at one that waits announces it, change or no change. */
     private val leftPanes = HashSet<Pair<String, String>>()
 
-    /** "server|pane" keys whose look after leaving found nothing asked: one more look, as the agent may have been drawing. */
-    private val lookAgain = HashSet<Pair<String, String>>()
+    /**
+     * "server|pane" keys whose look after leaving found nothing asked, with the time (elapsedRealtime) of the next
+     * look: the agent may have been drawing, or herdr may keep the old wait until the agent asks again.
+     */
+    private val lookAgain = HashMap<Pair<String, String>, Long>()
+    private val SECOND_LOOK_MS = 5_000L
+    private val LOOK_AGAIN_MS = 30_000L
 
     /** "server|pane" keys whose current wait was seen to be an error, or to ask nothing. */
     private val notAsking = HashSet<Pair<String, String>>()
+
+    /** When (elapsedRealtime) the last screen read of a pane that was left showed a question. */
+    private val askedAt = HashMap<Pair<String, String>, Long>()
 
     /** When the pane on screen last changed state there; a screen read before that doesn't show what it waits on. */
     private var shownStateAt = 0L
@@ -10615,12 +10625,21 @@ class AppViewModel internal constructor(
         // With no live link the alert comes at once, without the question, rather than wait for a reconnect.
         // A WebSocket server is never read in the background: that would open its connection again.
         fun live() = herdr?.takeIf { current?.id == server.id && link == Link.CONNECTED && (foreground || !server.overWebSocket) }
-        val screen = lastScreenOf(key)
-        if (pane.status == Status.NEEDS_YOU) {
-            if (screen != null && screen.second >= shownStateAt) {
-                if (detectPrompt(screen.first, blocked = true, agent = pane.agent) == null) notAsking += key else notAsking -= key
-            }
-        } else if (live() == null && screen != null && detectPrompt(screen.first, blocked = false, agent = pane.agent) != null) {
+        // A read from before the pane's last change of state doesn't show what it waits on.
+        val (text, readAt) = lastScreenOf(key)?.takeIf { it.second >= shownStateAt } ?: ("" to 0L)
+        val waiting = pane.status == Status.NEEDS_YOU
+        val asks = text.isNotBlank() && (detectPrompt(text, blocked = waiting, agent = pane.agent) != null ||
+            waiting && (com.billmongan.herdrdroid.herdr.showsQuestionDialog(text) ||
+                com.billmongan.herdrdroid.herdr.copilotAskShapeUnread(com.billmongan.herdrdroid.herdr.stripAnsi(text))))
+        if (asks) askedAt[key] = android.os.SystemClock.elapsedRealtime() - (System.currentTimeMillis() - readAt) else askedAt -= key
+        if (waiting) {
+            // Only what shows that nothing is asked counts: a dialog the app can't read is no prompt either.
+            if (!asks && (pane.openCodeStaleBlock || text.isNotBlank() &&
+                    (com.billmongan.herdrdroid.herdr.agentErrorNotice(text, pane.agent, pane.agentName) != null ||
+                        com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(text, pane.agent) ||
+                        staleNeedsYouScreen(pane.agent, text, pane.id)))) notAsking += key
+            else if (text.isNotBlank()) notAsking -= key
+        } else if (live() == null && asks) {
             // The question was on screen before the pane list said so, and nothing will read that list now.
             pane = pane.copy(status = Status.NEEDS_YOU)
         } else if (watching && left.hermesAsks && (hermesPromptCards.isEmpty() || current?.id != server.id)) {
@@ -10664,7 +10683,8 @@ class AppViewModel internal constructor(
             val live = seen.mapTo(hashSetOf()) { it.id }
             fun closed(key: Pair<String, String>) = key.first == serverId && key.second !in live
             leftPanes.removeAll(::closed)
-            lookAgain.removeAll(::closed)
+            lookAgain.keys.removeAll(::closed)
+            askedAt.keys.removeAll(::closed)
             notAsking.removeAll(::closed)
             if (lastOnScreen?.first?.let(::closed) == true) lastOnScreen = null
             val tracked = (lastStatus.keys + alertJobs.keys + alertOrigins.keys + summaryOrigins.keys + terminalDismissals.keys)
@@ -10682,7 +10702,7 @@ class AppViewModel internal constructor(
         if (!watching) {
             alertOrigins.keys.removeAll { it.first == serverId }
             leftPanes.removeAll { it.first == serverId }
-            lookAgain.removeAll { it.first == serverId }
+            lookAgain.keys.removeAll { it.first == serverId }
             seen.forEach { lastStatus[serverId to it.id] = terminalAnswerStatus(it, serverId) ?: it.status }
             return
         }
@@ -10694,11 +10714,14 @@ class AppViewModel internal constructor(
             val onScreen = paneOnScreen(serverId, p.id)
             if (before != null && before != p.status) {
                 notAsking -= key
+                lookAgain -= key
                 if (onScreen) shownStateAt = System.currentTimeMillis()
             }
             if (onScreen || lastOnScreen?.first == key) lastOnScreen = key to p
             val firstLook = leftPanes.remove(key)
-            val left = (lookAgain.remove(key) || firstLook) && !onScreen && p.status == Status.NEEDS_YOU
+            val due = lookAgain[key]?.let { android.os.SystemClock.elapsedRealtime() >= it } == true
+            val left = (due || firstLook) && !onScreen && p.status == Status.NEEDS_YOU
+            if (left) lookAgain -= key
             if (p.isProbe) {
                 alertOrigins.remove(serverId to p.id)
                 summaryOrigins.remove(serverId to p.id)
@@ -10757,8 +10780,14 @@ class AppViewModel internal constructor(
                     // A screen that couldn't be read: one plain notice, no question and no Reply (1.4.2, from review).
                     // Silent where most likely nothing is asked: an error, a stale status, a question just answered (2.2.20).
                     if (text.isBlank()) {
-                        Notify.unread(app, serverId, serverLabel, p.id, p.agentName,
-                            quiet = left && (key in notAsking || justAnswered(key)))
+                        // The look before this one read the screen, and nothing was asked.
+                        if (left && !firstLook) {
+                            lookAgain[key] = android.os.SystemClock.elapsedRealtime() + LOOK_AGAIN_MS
+                            return@launch
+                        }
+                        // A question seen once the agent had time to redraw is the next one, not the one answered.
+                        val settled = answeredAt(key)?.let { it + ANSWER_REDRAW_MS > (askedAt[key] ?: 0L) } == true
+                        Notify.unread(app, serverId, serverLabel, p.id, p.agentName, quiet = left && (key in notAsking || settled))
                         return@launch
                     }
                     val prompt = HermesTelegramPrompt.forPane(detectPrompt(text, blocked = true, agent = p.agent), p)?.let { if (it.historyReviewOnly) it.forCard() else it }
@@ -10774,8 +10803,17 @@ class AppViewModel internal constructor(
                     // "Blocked" with nothing on screen that asks is a stale status, not a question (1.4.2):
                     // no alert. A screen that couldn't be read still alerts, saying so.
                     if (prompt == null && text.isNotBlank()) {
-                        com.billmongan.herdrdroid.diag.DiagLog.log("watch", "${p.id}: herdr says blocked, but nothing on screen asks; no alert")
-                        if (firstLook) lookAgain += key
+                        if (!left || firstLook) com.billmongan.herdrdroid.diag.DiagLog.log("watch", "${p.id}: herdr says blocked, but nothing on screen asks; no alert")
+                        if (left) {
+                            lookAgain[key] = android.os.SystemClock.elapsedRealtime() + if (firstLook) SECOND_LOOK_MS else LOOK_AGAIN_MS
+                            // The list may not be read again for a minute in the background; later looks wait for it.
+                            if (firstLook) {
+                                delay(SECOND_LOOK_MS)
+                                if (lastStatus[key] != Status.NEEDS_YOU) return@launch
+                                lookAgain[key] = 0L
+                                noticeChanges(serverId, serverLabel, listOf(p), client = client)
+                            }
+                        }
                         return@launch
                     }
                     notAsking -= key
