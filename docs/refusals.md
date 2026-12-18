@@ -14,6 +14,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not answered` | B-soft | Not a refusal: Claude Code's own label for a step left unanswered on its review screen (2.2.19). The app reads it there and shows it in the chat history under that step; nothing is held or dropped, and Submit answers still goes. |
 | `Not answered.` | B-open | Hermes gateway answer that did not land. Owned by hd2215-hermes-approval (approve button did nothing). |
 | `Not cleared: a command or suggestion list shows in {}'s input box. Nothing was typed. Close it at the computer first.` | A-guard | Guard 3: Backspace with a command or suggestion list open acts on the list, not the draft. The draft card keeps Show terminal. |
+| `Not sent` | B-soft | Title of a queued row whose send was refused (2.2.20). The row keeps the message, shows the reason, and offers Send immediately, Edit and Remove. |
 | `Not sent by voice: approve the update on its card.` | A-guard | Guard 4: an update quits and restarts the agent; Bill's rule is that it is approved on its card, never by voice. The card is the way forward. |
 | `Not sent by voice: it approves from now on. Use the card.` | A-guard | Guard 3: an approve-from-now-on answer changes the agent's permissions; voice cannot show the row, so the card answers it. |
 | `Not sent from here` | A-guard | Title of the dialog for guard 3 answers (approve-everything rows the app cannot verify); the dialog offers the terminal. |
@@ -28,7 +29,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent to {}: {}. Tap Resend to try again.` | B-soft | Send failed before any key; the row keeps Resend. |
 | `Not sent to {}.` | B-soft | Coordinator send was refused before anything was typed. The draft stays on screen so it can be sent again. |
 | `Not sent yet: {}` | B-soft | Chat held note explaining why the oldest waiting (never typed) send is queued; the message is retained until delivery can proceed or the user removes it (force send is available only when the send guards allow it). |
-| `Not sent yet: the pasted text couldn't be put on the computer whole ({}). Long-press for Send now to try again.` | B-soft | Paste failed; the message is queued with Send now on a long-press. |
+| `Not sent yet: the pasted text couldn't be put on the computer whole ({}). Tap Send immediately to try again.` | B-soft | Paste failed; the message is queued with Send immediately on its row. |
 | `Not sent.` | B-open | Bare refusal text of PromptRelay/Hermes gateway enums; the Hermes gateway part is owned by hd2215-hermes-approval, relay by hd2215-refusal-audit. |
 | `Not sent. Choose one of the listed answers, or type one line for Other.` | A-guard | Guard 3: a Codex queued question takes only a listed row, Other with one line of text, or Skip; anything else would type into a dialog the card did not show. |
 | `Not sent. Choose an option, or Type something else to type an answer.` | A-guard | A-input: a Claude question with hidden options takes a listed option, Next, or its typed row; text with no row chosen would go to whatever row is highlighted. |
@@ -91,7 +92,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent: the pasted text couldn't be put on the computer whole ({}). It is back in the message box.` | B-soft | The file for a long reply to a question (2.2.19) could not be written, and the queue cannot check the question again. The whole text is back in the message box to send again. |
 | `Not sent: another agent or session is in that pane now. Send it to the new one, or keep your draft.` | B-soft | Guard 2 for a typed answer draft: the draft is kept, and the chat offers Send anyway (one tap, to the agent now in the pane) or Keep draft. |
 | `Not sent: not connected.` | A-guard | A-gone: not connected at the tap; the queued message stays queued. |
-| `Not sent: not connected. The message stays here until the link is back.` | A-guard | Force send immediately on a held message with no connection (2.2.19). Nothing can reach the pane; the held row stays, and goes when the link is back. |
+| `Not sent: not connected. The message stays here until the link is back.` | A-guard | Force send immediately, with no connection, on a message whose delivery was not confirmed (2.2.19). Nothing can reach the pane, and it may already have gone, so it waits for a tap. Since 2.2.20 every other message just shows **Queued, waiting to connect**. |
 | `Not sent: {} takes no input while it works. The message stays here.` | A-guard | Force send immediately on a held message while an agent that reads no input mid-turn works (2.2.19). Typing would be lost; the held row stays and goes when the pane is idle. |
 | `Not sent: the pane has another agent now. The message stays here.` | A-guard | Force send immediately after the pane's occupant changed (2.2.19). The message was meant for another agent; it stays held. |
 | `Not sent: HerdrDroid is locked. The message stays here.` | A-guard | Guard 4: the app locked (the lock setting) while Send immediately or Force send immediately was reading the pane (2.2.19). Nothing is typed behind the lock; the message stays and can be sent after unlocking. |
@@ -113,11 +114,11 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent: the view changed. Try again.` | B-open | Claude Background flow; owned by hd2215-background-occupant. |
 | `Not sent: this pane is closing.` | B-open | Claude Background flow, pane closing; owned by hd2215-background-occupant. |
 | `Not sent: {}` | B-open | Claude Background flow error text; owned by hd2215-background-occupant. |
-| `Not sent: {} Still queued.` | B-soft | Queued message: still queued with its note; Send now stays. |
+| `Not sent: {} Still queued.` | B-soft | Queued message: still queued with its note; Send immediately stays. |
 | `Not sent: {} has a question open. Answer it first.` | B-open | Claude Background / Send now with a question open; owned by hd2215-background-occupant. |
 | `Not sent: {}'s screen couldn't be read.` | B-open | Claude Background screen unreadable; owned by hd2215-background-occupant. |
 | `Not sent: {}.` | B-open | Claude Send now offer refused; owned by hd2215-background-occupant. |
-| `Not sent: {}. Still queued.` | B-soft | Queued message: still queued with its note; Send now stays. |
+| `Not sent: {}. Still queued.` | B-soft | Queued message: still queued with its note; Send immediately stays. |
 | `Not stopped: the app locked or the server changed before it went.` | A-guard | Guard 4 / A-gone: the app locked (Bill's lock setting) or the server changed during the read. |
 | `Not stopped: the connection changed. Tap Stop again.` | B-soft | Stop: a changed connection is now retried once by itself; this text only when the retry also met a new connection. |
 | `Not stopped: {} isn't connected just now.` | A-guard | A-gone: no connection at the tap; Stop is never kept for after a reconnect (2.2.7). |

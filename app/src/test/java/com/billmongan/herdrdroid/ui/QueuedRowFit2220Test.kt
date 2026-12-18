@@ -1,0 +1,70 @@
+package com.billmongan.herdrdroid.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** 2.2.20: a queued row's buttons stay whole and on screen on a 320 dp phone with text at 200%, in real font metrics. */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34], qualifiers = "w320dp-h640dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class QueuedRowFit2220Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    private fun fits(label: String) {
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                HerdrTheme(dark = false) {
+                    // The message box area's own side margins.
+                    Box(Modifier.width(320.dp).padding(horizontal = 10.dp)) {
+                        Box(Modifier.testTag("row")) {
+                            PendingMessageRow(title = "Queued: sends when ready", text = "A queued message", onRemove = {},
+                                sendLabel = label, onSend = {}, forceSendMenu = true)
+                        }
+                    }
+                }
+            }
+        }
+        val row = rule.onNodeWithTag("row").getUnclippedBoundsInRoot()
+        for (name in listOf(label, "Remove")) {
+            val button = rule.onNodeWithText(name)
+            val layouts = mutableListOf<TextLayoutResult>()
+            button.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            val text = layouts.single()
+            // A long label may wrap inside its button, but no word of it may be cut. Robolectric reports
+            // hasVisualOverflow for text that fits, so compare the space the text got with its longest word.
+            for (line in 0 until text.lineCount) assertFalse("$name is shortened", text.isLineEllipsized(line))
+            val got = rule.onNodeWithText(name, useUnmergedTree = true).fetchSemanticsNode().size.width
+            val needs = text.multiParagraph.minIntrinsicWidth
+            assertTrue("$name is cut: needs $needs, got $got", needs <= got + 1f)
+            val at = button.getUnclippedBoundsInRoot()
+            assertTrue("$name is inside the row: $at in $row", at.left >= row.left && at.right <= row.right && at.bottom <= row.bottom)
+        }
+    }
+
+    @Test fun sendImmediatelyAndRemoveFit() = fits("Send immediately")
+    @Test fun forceSendImmediatelyAndRemoveFit() = fits("Force send immediately")
+}

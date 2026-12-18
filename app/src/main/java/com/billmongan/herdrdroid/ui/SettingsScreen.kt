@@ -388,8 +388,7 @@ fun ServerBanners(vm: AppViewModel) {
     ConnHealthBanner(vm)
     if (vm.link == Link.OFFLINE) {
         ErrorBanner(
-            "Can't reach ${vm.current?.label ?: "the computer"}. " + (vm.linkProblem ?: "") +
-                if (vm.queuedCount > 0) " What you sent will go out when it's back." else "",
+            "Can't reach ${vm.current?.label ?: "the computer"}. " + (vm.linkProblem ?: ""),
             actionLabel = "Retry",
             // Stops the reconnect tries and goes back to the server list.
             secondLabel = "Disconnect", onSecond = { vm.disconnect() },

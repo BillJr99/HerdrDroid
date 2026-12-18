@@ -127,18 +127,20 @@ class SendNowMenu227Test {
 
     @Test fun aQueuedMessageOffersSendNowWhichAsksForceSendForAWorkingClaude() =
         withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "a queued hello") }) { vm, commands, link ->
-            rule.onNodeWithText("Queued until idle").assertExists()
-            // 2.2.19 (Bill): the row's own button is Send now, always enabled.
-            rule.onNodeWithText("Send now").assertExists()
+            link(Link.CONNECTED)
+            rule.onNodeWithText("Queued: sends when ready").assertExists()
+            // 2.2.19 (Bill): the row's own button is always enabled. 2.2.20: it has the menu's name.
+            rule.onNodeWithText("Send immediately").assertExists()
+            rule.onNodeWithText("Send now").assertDoesNotExist()
             rule.onNodeWithText("a queued hello").performTouchInput { longClick() }
             // 2.2.8: 2.2.13: Claude's Send now never presses a key; with Share.
-            rule.onAllNodesWithText("Send now").assertCountEquals(2)
+            rule.onAllNodesWithText("Send immediately").assertCountEquals(2)
             rule.onNodeWithText("Share").assertExists()
             rule.onNodeWithText("Copy").assertExists()
             // Some reads (agent versions, quotas) still go past the fake to a connection that is
             // refused and mark the link lost; the dialog only needs the link up when Send now is tapped.
             link(Link.CONNECTED)
-            rule.onNode(hasText("Send now") and hasAnyAncestor(isPopup())).performClick()
+            rule.onNode(hasText("Send immediately") and hasAnyAncestor(isPopup())).performClick()
             // Claude is working and its screen shows no background hint: the Force Send question.
             rule.onNodeWithText("Force send?").assertExists()
             rule.onNodeWithText("Send anyway").assertExists()
@@ -154,7 +156,7 @@ class SendNowMenu227Test {
      * HD2217 distinct Send regression: a queued row in a working Omp pane offers NO immediate
      * send at all. queuedSendAvailable is false for Omp (WAIT_FOR_IDLE route and a non-null
      * background-support reason), so PendingMessageRow's menu carries no send entry, while the
-     * row itself keeps its "Send now" button. The queue is retained, no Force Send
+     * row itself keeps its "Send immediately" button. The queue is retained, no Force Send
      * confirmation appears, and zero guarded writes go out.
      * Synthetic working screen (no captured Omp working fixture is suitable for this path).
      */
@@ -163,15 +165,15 @@ class SendNowMenu227Test {
             setup = { vm, _ -> vm.enqueue("p1", "omp queued hello") },
             agent = "omp",
         ) { vm, commands, _ ->
-                rule.onNodeWithText("Queued until idle").assertExists()
-                rule.onNodeWithText("Send now").assertExists()
+                rule.onNodeWithText("Queued: sends when ready").assertExists()
+                rule.onNodeWithText("Send immediately").assertExists()
                 rule.onNodeWithText("omp queued hello").performTouchInput { longClick() }
                 // Copy/Share prove the long-press menu actually opened; both immediate-send
                 // labels are absent because no send is available for a working Omp pane.
                 rule.onNodeWithText("Copy").assertExists()
                 rule.onNodeWithText("Share").assertExists()
                 rule.onNodeWithText("Send immediately (background running tasks)").assertDoesNotExist()
-                rule.onAllNodesWithText("Send now").assertCountEquals(1)
+                rule.onAllNodesWithText("Send immediately").assertCountEquals(1)
                 rule.runOnIdle {
                     assertEquals("stays queued, no Force Send dialog", listOf("omp queued hello"), vm.queued.map { it.text })
                     assertNull(vm.sendNowConfirm)
@@ -180,21 +182,22 @@ class SendNowMenu227Test {
         }
 
 
-    /** 2.2.19 (Bill): a queued row never shows a grey, dead button. It always reads Send now and is enabled. */
+    /** 2.2.19 (Bill): a queued row never shows a grey, dead button. It always reads Send immediately (2.2.20) and is enabled. */
     @Test fun queuedRowSendNowIsEnabledWhileTheLinkIsDown() =
         withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "queued while offline") }) { vm, commands, link ->
             link(Link.OFFLINE)
-            rule.onNodeWithText("Send now").assertIsEnabled()
+            rule.onNodeWithText("Send immediately").assertIsEnabled()
             rule.runOnIdle { assertEquals(listOf("queued while offline"), vm.queued.map { it.text }) }
         }
 
     @Test fun queuedRowSendNowIsEnabledWhenThePaneNeedsYou() =
         withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "queued at a prompt") }, status = Status.NEEDS_YOU, jsonStatus = "blocked") { vm, commands, _ ->
-            rule.onNodeWithText("Send now").assertIsEnabled()
-            rule.onNodeWithText("Send now").performClick()
+            rule.onNodeWithText("Send immediately").assertIsEnabled()
+            rule.onNodeWithText("Send immediately").performClick()
             // Tapping explains why it did not go; it never just stays grey, and nothing is typed.
             rule.runOnIdle {
-                assertTrue(vm.notice != null)
+                assertNotNull(vm.queued.single().note)
+                assertNull(vm.notice)
                 assertEquals(listOf("queued at a prompt"), vm.queued.map { it.text })
                 assertTrue(commands.writes.isEmpty())
             }
@@ -205,7 +208,7 @@ class SendNowMenu227Test {
         val idle = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/ordinary-after-cancel.txt")).readText().trimEnd()
         withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "stale blocked hello") }, status = Status.NEEDS_YOU, jsonStatus = "blocked") { vm, commands, _ ->
             commands.screen = idle
-            rule.onNodeWithText("Send now").performClick()
+            rule.onNodeWithText("Send immediately").performClick()
             rule.waitUntil(5000) { commands.writes.isNotEmpty() }
             rule.runOnIdle { assertTrue(commands.writes.any { "stale blocked hello" in it }) }
         }
@@ -258,7 +261,7 @@ class SendNowMenu227Test {
             (pending.get(vm) as MutableState<List<AppViewModel.PendingSend>>).value = listOf(unconfirmed, waiting)
         }) { vm, commands, link ->
             rule.onNodeWithText("Delivery not confirmed").assertExists()
-            rule.onNodeWithText("Waiting to reconnect").assertExists()
+            rule.onNodeWithText("Queued, waiting to connect").assertExists()
             rule.onNodeWithText("Resend").assertExists()
             link(Link.CONNECTED)
             rule.onNodeWithText("Resend").performClick()
@@ -304,7 +307,7 @@ class SendNowMenu227Test {
     }
 
     // -- 2.2.19 (Bill, 2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19") --
-    // "Force send immediately" on a held message ("Waiting for the input line", "Waiting to reconnect") is never grey:
+    // "Force send immediately" on a held message ("Waiting for the input line") is never grey:
     // a tap that cannot send says why and keeps the message.
 
     private fun held(claude: Pane, vm: AppViewModel, text: String, awaitingLink: Boolean = false) {
@@ -315,9 +318,9 @@ class SendNowMenu227Test {
         (pending.get(vm) as MutableState<List<AppViewModel.PendingSend>>).value = listOf(p)
     }
 
-    private fun forceSendIsEnabledAndExplains(text: String) {
+    private fun forceSendIsEnabledAndExplains(text: String, label: String = "Force send immediately") {
         rule.onNodeWithText(text).performTouchInput { longClick() }
-        rule.onNode(hasText("Force send immediately") and hasAnyAncestor(isPopup())).assertIsEnabled()
+        rule.onNode(hasText(label) and hasAnyAncestor(isPopup())).assertIsEnabled()
     }
 
     @Test fun forceSendIsEnabledWhileTheLinkIsDown() =
@@ -325,8 +328,10 @@ class SendNowMenu227Test {
             link(Link.OFFLINE)
             forceSendIsEnabledAndExplains("held offline")
             rule.onNode(hasText("Force send immediately") and hasAnyAncestor(isPopup())).performClick()
+            rule.onNodeWithText("Queued, waiting to connect").assertExists()
             rule.runOnIdle {
-                assertNotNull(vm.notice)
+                assertNull("2.2.20: it waits for the connection, not refused", vm.pendingSends.single().said)
+                assertNull(vm.notice)
                 assertEquals(listOf("held offline"), vm.pendingSends.map { it.text })
                 assertTrue(commands.writes.isEmpty())
             }
@@ -335,7 +340,7 @@ class SendNowMenu227Test {
     @Test fun forceSendIsEnabledOnAReconnectingRow() =
         withClaudeScreen(setup = { vm, claude -> held(claude, vm, "held reconnecting", awaitingLink = true) }) { vm, commands, link ->
             link(Link.RECONNECTING)
-            forceSendIsEnabledAndExplains("held reconnecting")
+            forceSendIsEnabledAndExplains("held reconnecting", "Send immediately")
         }
 
     @Test fun forceSendIsEnabledWhenThePaneNeedsYou() =
@@ -355,7 +360,8 @@ class SendNowMenu227Test {
             link(Link.CONNECTED)
             rule.onNodeWithText("Force send immediately").performClick()
             rule.runOnIdle {
-                assertNotNull(vm.notice)
+                assertNotNull(vm.pendingSends.single().said)
+                assertNull(vm.notice)
                 assertEquals(listOf("held omp"), vm.pendingSends.map { it.text })
                 assertTrue(commands.writes.isEmpty())
             }
