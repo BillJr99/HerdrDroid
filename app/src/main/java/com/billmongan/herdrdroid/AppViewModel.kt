@@ -12446,7 +12446,11 @@ class AppViewModel internal constructor(
             flash(text)
             return
         }
-        noteSendProblem(serverId, paneId, text)
+        // Not [noteSendProblem]: that arms Chat's raw-key panel for a refusal ("Not sent..."), and the panel
+        // takes the place of the pane's own banner. The refusal still belongs to the pane, so it is written
+        // to the same notice slot without the arm.
+        sendNotices = sendNotices.filterNot { it.serverId == serverId && it.paneId == paneId } +
+            SendNotice(serverId, paneId, text)
         viewModelScope.launch {
             delay(5_000)
             if (sendNotices.lastOrNull { it.serverId == serverId && it.paneId == paneId }?.text == text) dismissSendNotice(paneId)
