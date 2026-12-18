@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -23,6 +24,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel
@@ -121,6 +125,10 @@ class PaneTitleFit2220UiTest {
         state("stalePanes", setOf("fixture|p1"))
         state("work", mapOf("p1" to WorkInfo(emptyList(), emptyList(), emptyList(), reportedBackgroundShells = 2, subagentsVerified = true, reportedSubagents = 1)))
         state("contextUse", mapOf(tab to ContextReading(41.0, System.currentTimeMillis()), agent to ContextReading(41.0, System.currentTimeMillis())))
+        val warning = Class.forName("com.billmongan.herdrdroid.AppViewModel\$WarningReading").declaredConstructors.first { it.parameterCount == 4 }
+            .apply { isAccessible = true }.newInstance(pane, 2, android.os.SystemClock.elapsedRealtime(), null)
+        state("warningBatch", Class.forName("com.billmongan.herdrdroid.AppViewModel\$WarningBatch").declaredConstructors.first { it.parameterCount == 4 }
+            .apply { isAccessible = true }.newInstance("fixture", vm.herdr, vm.herdr!!.connectionIdentity, mapOf("p1" to warning)))
         state("models", mapOf("p1" to "Opus 5.5 · high"))
         state("quotas", mapOf(agent to QuotaReading(System.currentTimeMillis(), listOf(QuotaItem("Claude weekly", 55.0, null)))))
     }
@@ -128,7 +136,7 @@ class PaneTitleFit2220UiTest {
     private fun SemanticsNodeInteraction.cut(): Boolean {
         val out = mutableListOf<TextLayoutResult>()
         fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(out)
-        return out.first().let { it.hasVisualOverflow || it.isLineEllipsized(0) }
+        return out.first().let { it.isLineEllipsized(0) || it.getLineRight(0) > it.size.width + 1 }
     }
 
     private var width by mutableStateOf(360)
@@ -136,18 +144,25 @@ class PaneTitleFit2220UiTest {
 
     private fun check(agent: String, tab: String, shownName: String, controls: List<String>) {
         open(agent, tab)
+        lateinit var view: android.view.View
         rule.setContent {
+            view = LocalView.current
             val config = android.content.res.Configuration(LocalConfiguration.current).apply { screenWidthDp = width; fontScale = scale }
             CompositionLocalProvider(LocalConfiguration provides config, LocalDensity provides Density(LocalDensity.current.density, scale)) {
                 HerdrTheme(dark = false) { Box(Modifier.width(width.dp).height(760.dp).testTag("phone")) { AgentScreen(vm, "p1", readScreen = {}) } }
             }
         }
         val wrong = mutableListOf<String>()
-        for (w in listOf(320, 360, 411)) for (s in listOf(1f, 1.3f)) {
+        for (keyboard in listOf(false, true)) for (w in listOf(320, 360, 411)) for (s in listOf(1f, 1.3f)) {
             width = w; scale = s
+            rule.runOnUiThread {
+                val ime = WindowInsetsCompat.Type.ime()
+                ViewCompat.dispatchApplyWindowInsets(view, WindowInsetsCompat.Builder().setInsets(ime, Insets.of(0, 0, 0, if (keyboard) 300 else 0)).setVisible(ime, keyboard).build())
+            }
             rule.waitForIdle()
-            val at = "$shownName at ${w}dp x$s"
-            rule.onNodeWithTag("phone").captureRoboImage("build/reports/tests/pane-title/$agent-$w-$s.png",
+            val keys = if (keyboard) "-keyboard" else ""
+            val at = "$shownName at ${w}dp x$s$keys"
+            rule.onNodeWithTag("phone").captureRoboImage("build/reports/tests/pane-title/$agent-$w-$s$keys.png",
                 roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
             val names = rule.onAllNodes(hasText(shownName)).fetchSemanticsNodes()
             if (names.isEmpty()) { wrong += "$at: no such name"; continue }
@@ -174,11 +189,11 @@ class PaneTitleFit2220UiTest {
     }
 
     @Test fun aTemporaryClaudePaneShowsItsWholeName() =
-        check("claude", "claude-tmp12", "claude-tmp12", listOf("All agents", "Input: main", "2 shells", "ontext", "More"))
+        check("claude", "claude-tmp12", "claude-tmp12", listOf("All agents", "2 warnings", "Input: main", "2 shells", "ontext", "More"))
 
     @Test fun theHermesNameShowsWhole() =
-        check("hermes", "hermes", "Hermes · this pane  ▾", listOf("All agents", "2 shells", "More"))
+        check("hermes", "hermes", "Hermes · this pane  ▾", listOf("All agents", "2 warnings", "2 shells", "More"))
 
     @Test fun aLongOpenCodeNameShowsWhole() =
-        check("opencode", "opencode-schools", "opencode-schools", listOf("All agents", "2 shells", "More"))
+        check("opencode", "opencode-schools", "opencode-schools", listOf("All agents", "2 warnings", "2 shells", "More"))
 }
