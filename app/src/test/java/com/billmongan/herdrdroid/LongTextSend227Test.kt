@@ -158,11 +158,11 @@ class LongTextSend227Test {
         vm.sendQueuedImmediately(vm.queued.single())
         var noted = false
         drainUntil {
-            if (vm.notice == QUEUED_OCCUPANT_CHANGED) noted = true
+            if (vm.sendNoticeFor("p1") == QUEUED_OCCUPANT_CHANGED) noted = true
             uploads.isNotEmpty() && vm.composerDraft("p1") == text
         }
         repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200)); Thread.sleep(2)
-            if (vm.notice == QUEUED_OCCUPANT_CHANGED) noted = true }
+            if (vm.sendNoticeFor("p1") == QUEUED_OCCUPANT_CHANGED) noted = true }
         assertTrue("no message to the replacement", prompts.isEmpty())
         assertTrue(vm.queued.isEmpty())
         assertTrue(vm.pendingSends.isEmpty())

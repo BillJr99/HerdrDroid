@@ -304,7 +304,7 @@ class SendNowVm227Test {
         var noted = false
         repeat(12) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)); Thread.sleep(5)
-            if (vm.notice == QUEUED_OCCUPANT_CHANGED) noted = true
+            if (vm.sendNoticeFor("p1") == QUEUED_OCCUPANT_CHANGED) noted = true
         }
         assertTrue("nothing sent to the replacement", writes.isEmpty())
         assertTrue(vm.queued.isEmpty())
@@ -339,7 +339,7 @@ class SendNowVm227Test {
         var noted = false
         repeat(40) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); Thread.sleep(2)
-            if (vm.notice == QUEUED_OCCUPANT_CHANGED) noted = true
+            if (vm.sendNoticeFor("p1") == QUEUED_OCCUPANT_CHANGED) noted = true
         }
         assertTrue("nothing typed to the replacement", writes.isEmpty())
         assertTrue(vm.queued.isEmpty())
@@ -361,7 +361,7 @@ class SendNowVm227Test {
         var noted = false
         repeat(40) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); Thread.sleep(2)
-            if (vm.notice == QUEUED_OCCUPANT_CHANGED) noted = true
+            if (vm.sendNoticeFor("p1") == QUEUED_OCCUPANT_CHANGED) noted = true
         }
         assertEquals("the app's list never saw it", "t1", vm.pane("p1")?.terminalId)
         assertTrue("nothing typed to the replacement", writes.isEmpty())
@@ -381,7 +381,7 @@ class SendNowVm227Test {
         var noted = false
         repeat(40) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); Thread.sleep(2)
-            if (vm.notice == QUEUED_OCCUPANT_CHANGED) noted = true
+            if (vm.sendNoticeFor("p1") == QUEUED_OCCUPANT_CHANGED) noted = true
         }
         assertEquals(1, occupantRefused)
         assertTrue("nothing typed to the replacement", writes.isEmpty())
@@ -418,7 +418,7 @@ class SendNowVm227Test {
         assertEquals(listOf("prompt:maybe it went"), writes)
         assertTrue(vm.queued.single().note.orEmpty().startsWith("It may have reached the agent"))
         assertEquals("not put back as unsent", "", vm.composerDraft("p1"))
-        assertTrue(vm.notice != QUEUED_OCCUPANT_CHANGED)
+        assertTrue(vm.sendNoticeFor("p1") != QUEUED_OCCUPANT_CHANGED)
         // The idle loop's route (Send immediately): the pending row shows it as maybe sent.
         vm.cancelQueued(vm.queued.single())
         writes.clear()
@@ -571,7 +571,9 @@ class SendNowVm227Test {
         status(Status.IDLE)
         vm.confirmResend()
         assertTrue(writes.isEmpty())
-        assertEquals(listOf(row), vm.pendingSends)
+        // 2.2.20: the row says why it did not go.
+        assertEquals(listOf(row), vm.pendingSends.map { it.copy(said = null) })
+        assertTrue(vm.pendingSends.single().said.orEmpty().startsWith("Not sent"))
 
         terminal = "t1"
         status(Status.IDLE)
