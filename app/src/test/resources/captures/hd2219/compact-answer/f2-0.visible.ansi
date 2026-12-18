@@ -1,0 +1,27 @@
+     [0m[38;2;168;168;168mlong label to wrap / Option 2.2 with a fairly long label to wrap / Option 2.3 with a [0m
+     [0m[38;2;168;168;168mfairly long label to wrap / Option 2.4 with a fairly long label to wrap)[0m
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50manother checkRead the file c3.json in this folder and call the AskUserQuestion tool exactly[0m[48;2;50;50;50m [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50monce with its contents as the input, verbatim. Do nothing else.[0m[48;2;50;50;50m                             [0m
+
+  [0m[38;2;168;168;168mRead [0m[1m[38;2;168;168;168m1[0m[38;2;168;168;168m file [0m
+     
+──────────────────────────────────────────────────────────────────────────────────────────────
+  [0m[1mAsk[0m  P1 ✔  [0m[1m[7m P2 [0m  Submit
+     
+  Which plan should the morning report lead with?
+  [0m[38;2;177;185;249m❯[0m [0m[38;2;168;168;168m1.[0m [0m[38;2;177;185;249mPlan 2.1: queue first[0m
+       [0m[38;2;168;168;168mIt checks the queue first and then reads every log in order, so nothing that failed [0m
+       [0m[38;2;168;168;168mlast night is missed. It keeps the current batch small and moves the rest to the next[0m
+       [0m[38;2;168;168;168mtrain, which costs one more run. It asks each reviewer again for the files that [0m
+       [0m[38;2;168;168;168mchanged, and waits for all of them to reply. It leaves the release base alone and [0m
+       [0m[38;2;168;168;168monly updates the notes, so there is nothing to undo later. It checks the queue first [0m
+       [0m[38;2;168;168;168mand then reads every log in order, so nothing that failed last night is missed. It [0m
+       [0m[38;2;168;168;168mkeeps the current batch small and moves the rest to the next train, which costs one [0m
+       [0m[38;2;168;168;168mmore run. It asks each reviewer again for the files that changed, and waits for all [0m
+       [0m[38;2;168;168;168mof them to reply. It leaves the release base alone and only updates the notes, so [0m
+       [0m[38;2;168;168;168mthere is nothing to undo later.[0m
+    [0m[38;2;168;168;168m↓ 4 more[0m
+
+  
+  [0m[38;2;168;168;168m↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel[0m

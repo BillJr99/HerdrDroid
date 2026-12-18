@@ -31,6 +31,14 @@ internal interface PromptRelayPort {
     suspend fun sendForced(pane: Pane, text: String, connection: Any, permit: WritePermit) = send(pane, text, connection, permit)
 
     /**
+     * 2.2.19: an agent's message. The same two writes, but where the computer can check it, in one
+     * command with a check that the pane still holds the occupant [pane] last read there
+     * ([OccupantChanged] when it does not; nothing is typed).
+     */
+    suspend fun sendRelayed(pane: Pane, text: String, connection: Any, permit: WritePermit, force: Boolean) =
+        if (force) sendForced(pane, text, connection, permit) else send(pane, text, connection, permit)
+
+    /**
      * 2.2.7: puts [bytes] in that computer's inbox as [name], checked by size and SHA-256, for a
      * message too long to type ([LongText]). A port that can't throws, and the message is refused.
      */
@@ -114,10 +122,10 @@ internal fun takesInputDuringBackgroundWork(agent: String?): Boolean = agent.equ
 internal fun takesForcedInput(agent: String?): Boolean = takesInputDuringBackgroundWork(agent)
 
 /** 2.2.2: herdr's agent prompt refuses an agent it calls blocked "with agent_blocked before any input is sent" (its --help). */
-internal fun refusedBeforeInput(e: Exception): Boolean = e is HerdrError && "agent_blocked" in e.message.orEmpty()
+internal fun refusedBeforeInput(e: Exception): Boolean = (e is HerdrError || e is DeliveryUncertain) && "agent_blocked" in e.message.orEmpty()
 
 /** Only a structured reply to the prompt command proves a missing target before input. */
-internal fun promptTargetNotFound(e: Exception): Boolean = e is HerdrError &&
+internal fun promptTargetNotFound(e: Exception): Boolean = (e is HerdrError || e is DeliveryUncertain) &&
     runCatching {
         org.json.JSONObject(e.message.orEmpty()).let {
             it.optString("id") == "cli:agent:prompt" && it.optJSONObject("error")?.optString("code") == "agent_not_found"
@@ -185,10 +193,13 @@ internal class PromptRelay(
      * before typing: the same occupant, the link, the lane and write gate, the message text, no
      * panel, no question or dialog, the input line on screen and empty. herdr's own --force is
      * never used; the text is typed through the same guarded send as any other.
+     *
+     * [from] (2.2.19): the agent a relayed message comes from. It is then typed as one line that
+     * starts with that name ([RelayText.framed]), and the write is bound to the pane's occupant.
      */
     suspend fun send(
         target: Target, text: String, authorizedWrite: WritePermit = WritePermit(),
-        refused: (RelayRefusal) -> Unit = {}, force: Boolean = false,
+        refused: (RelayRefusal) -> Unit = {}, force: Boolean = false, from: String? = null,
         allowed: () -> Boolean,
     ): RelayResult {
         val key = target.server to target.pane.id
@@ -208,6 +219,7 @@ internal class PromptRelay(
         }
         val clean = text.isNotBlank() && text.none { it != '\n' && it != '\t' && it.isISOControl() }
         if (!clean) return refuse(RelayRefusal.TEXT)
+        val text = if (from == null) text else RelayText.framed(from, text)
         invalid()?.let { return refuse(it) }
         val release = dispatch.tryAcquire(key) ?: return refuse(RelayRefusal.IN_FLIGHT)
         val permit = gate.open(key, authorizedWrite) ?: run { release(); return refuse(RelayRefusal.CLOSING) }
@@ -281,8 +293,10 @@ internal class PromptRelay(
                 val again = port.viewport(ready.id, target.connection)
                 invalid()?.let { return refuse(it) }
                 screenRefusal(again, ready.agent)?.let { return refuse(it) }
-                port.sendForced(ready, outgoing, target.connection, permit)
-            } else port.send(ready, outgoing, target.connection, permit)
+                if (from != null) port.sendRelayed(ready, outgoing, target.connection, permit, force = true)
+                else port.sendForced(ready, outgoing, target.connection, permit)
+            } else if (from != null) port.sendRelayed(ready, outgoing, target.connection, permit, force = false)
+            else port.send(ready, outgoing, target.connection, permit)
             return RelayResult.SENT
         } catch (c: CancellationException) {
             // Cancelled after the write started: it may have arrived, so it is reported and never
@@ -291,6 +305,10 @@ internal class PromptRelay(
             throw c
         } catch (_: WriteRevoked) {
             return refuse(RelayRefusal.STOPPED)
+        } catch (_: OccupantChanged) {
+            return refuse(RelayRefusal.REPLACED)
+        } catch (_: CardCheckFailed) {
+            return refuse(RelayRefusal.FAILED)
         } catch (_: ConnectionChanged) {
             return if (permit.submitted) RelayResult.UNCERTAIN else refuse(RelayRefusal.LINK)
         } catch (e: Exception) {

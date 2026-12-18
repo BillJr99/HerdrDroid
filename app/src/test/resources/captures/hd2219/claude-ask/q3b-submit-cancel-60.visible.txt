@@ -1,0 +1,47 @@
+  host B", "description": "Close Part A; the card finishes
+  with Part B only."}]}, {"question": "The scratch
+  auto-reclaim job found a home-folder mismatch in its
+  offline test fixtures. May the helper fix it and retest
+  offline only, with no deployment and no real cleanup?",
+  "header": "Disk v4", "multiSelect": false, "options":
+  [{"label": "Yes, offline fix and retest (Recommended)",
+  "description": "Test fixtures only; nothing deployed and
+  no real files touched."}, {"label": "No", "description":
+  "Leave it as is."}]}, {"question": "Three tooling cards
+  need a direction. Since you said not to drop any, pick
+  how to finish each.", "header": "Tooling", "multiSelect":
+  true, "options": [{"label": "Start protect-tooling phase
+  1", "description": "You approved 3 phases last week;
+  phase 1 never started. Changes to hooks and policy go
+  through staged proposals for your tap."}, {"label":
+  "Stage approvals follow-ups", "description": "Approvals
+  follow-ups: late taps and the button handler check,
+  staged through a proposal for your tap."}, {"label":
+  "Stage rm-wrapper lane check", "description": "The rm
+  wrapper refuses to move a worktree that a registered lane
+  still uses (staged for your tap). No lost work was
+  found."}]}]} . After the user answers, reply with only
+  the word done. Do nothing else.
+
+────────────────────────────────────────────────────────────
+  Ask  Offload A   Disk v4   Tooling ✔   Submit
+
+  Offload A:  Not answered
+  Disk v4:    Not answered
+  Tooling:    Only phase one
+
+    1. Submit answers
+  ❯ 2. Cancel
+
+  ←/→ to switch · enter to select · esc to cancel
+
+
+
+
+
+
+
+
+
+
+

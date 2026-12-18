@@ -50,14 +50,12 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.Pane
-import com.billmongan.herdrdroid.herdr.PaneQuotaReading
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Status
-import com.billmongan.herdrdroid.herdr.planPercentExact
 import com.billmongan.herdrdroid.quota.QuotaHold
+import com.billmongan.herdrdroid.quota.QuotaReport
 import com.billmongan.herdrdroid.quota.readQuotaReport
 import com.billmongan.herdrdroid.store.Server
-import java.time.Instant
 
 /**
  * The drawer: every agent (and, since 2.2.18, every plain shell tab) on every server in one list, grouped by status and tagged with its
@@ -108,8 +106,8 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             (filter.isBlank() || listOf(s.pane.agentName, s.pane.tabLabel, s.pane.folder, s.server.label).any { it.contains(filter, ignoreCase = true) })
     }
     val openId = (vm.screen as? Screen.Agent)?.paneId
-    val quotaHolds by produceState<List<QuotaHold>>(emptyList(), opening, vm.link, vm.current?.id) {
-        value = if (opening && vm.link == Link.CONNECTED && vm.current != null) vm.herdr?.readQuotaReport() ?: emptyList() else emptyList()
+    val quotaReport by produceState(QuotaReport(), opening, vm.link, vm.current?.id) {
+        value = if (opening && vm.link == Link.CONNECTED && vm.current != null) vm.herdr?.readQuotaReport() ?: QuotaReport() else QuotaReport()
     }
     Column(Modifier.fillMaxHeight().width(320.dp).background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -211,10 +209,9 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                     )
                 }
             }
-            if (quotaHolds.isNotEmpty()) item(key = "quota-holds") {
+            if (quotaReport.shown) item(key = "quota-holds") {
                 HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(top = 8.dp))
-                GroupLabel("Quota holds")
-                for (hold in quotaHolds) QuotaHoldRow(hold)
+                QuotaHoldsSection(quotaReport, activityNowMs)
             }
             item(key = "links") {
                 HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(top = 8.dp))
@@ -286,15 +283,27 @@ private fun GroupLabel(text: String) {
     Text(text.uppercase(), color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
 }
 
+/** The drawer's "Quota holds" from the server's saved quota report. */
 @Composable
-private fun QuotaHoldRow(hold: QuotaHold) {
+internal fun QuotaHoldsSection(report: QuotaReport, nowMs: Long) {
+    Column {
+        GroupLabel("Quota holds")
+        val note = report.note(nowMs)
+        if (note != null) Text(note, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        for (hold in report.holds) QuotaHoldRow(hold, current = note == null)
+    }
+}
+
+@Composable
+private fun QuotaHoldRow(hold: QuotaHold, current: Boolean) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(hold.pane, color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         Text(percentText(hold.usedPercent), color = Palette.Muted, fontSize = 13.sp)
-        Text(
+        // An old or failed report can't say whether the pane is held now.
+        if (current) Text(
             if (hold.held) "yes" else "no",
             color = if (hold.held) Palette.OrangeInk else Palette.Muted,
             fontSize = 13.sp,
@@ -304,7 +313,7 @@ private fun QuotaHoldRow(hold: QuotaHold) {
 }
 
 private fun percentText(percent: Double): String {
-    val format = java.text.NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
+    val format = java.text.NumberFormat.getNumberInstance(java.util.Locale.US).apply { maximumFractionDigits = 1 }
     return format.format(percent) + "%"
 }
 
@@ -362,9 +371,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean,
                 // Both lines read the app's usage reading, so the percent and the badge cannot
                 // disagree about the same pane; the pane's own reading is the fallback when the
                 // app has none.
-                val paneQuota = quota?.let { q ->
-                    planPercentExact(q)?.let { PaneQuotaReading(it, Instant.ofEpochMilli(q.at)) }
-                } ?: s.pane.quotaReading
+                val paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(quota, s.pane)
                 paneQuota?.let { PaneQuotaText(it) }
                 if (quota != null) QuotaHeldBadge(quota)
                 if (s.pane.stale) StaleBadge(Modifier.padding(top = 2.dp).testTag("drawer-pane-stale-${s.server.id}-${s.pane.id}"))

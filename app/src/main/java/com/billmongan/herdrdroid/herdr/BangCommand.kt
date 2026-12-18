@@ -42,6 +42,12 @@ internal object BangCommands {
         return items.drop(start).filterIsInstance<TextItem>().joinToString("\n\n") { it.text }
     }
 
+    /**
+     * 2.2.19: the commands in [text] the agent wrote as "! <command>" (a bare line, a code block or a span) that one
+     * composer message can run, each once and as written; "please run" asks and Copy-only blocks are left out.
+     */
+    fun executable(text: String): List<BangRequest> = find(text, bareLines = true).filter { it.explicitBang && it.sendText != null }
+
     /** The requests in [items]' newest turn, each command once, in the order written. */
     fun inNewestTurn(items: List<Item>): List<BangRequest> = find(newestTurn(items))
 
@@ -73,7 +79,7 @@ internal object BangCommands {
     }
 
     /** Every "!" request in [text] (Markdown as the agent wrote it), each command once. */
-    fun find(text: String): List<BangRequest> {
+    fun find(text: String, bareLines: Boolean = false): List<BangRequest> {
         val out = mutableListOf<BangRequest>()
         val lines = text.replace("\r\n", "\n").split('\n')
         var awaitingBlock = false
@@ -100,6 +106,14 @@ internal object BangCommands {
                     if (command.isNotBlank() && !placeholder(command.trim())) out += plain(command, fenced = true)
                 }
                 i = j + 1
+                continue
+            }
+            // 2.2.19: only for the long-press Execute ([executable]), never a card: a line that starts with "! " is a
+            // bang command on its own (only that line; prose has "!" elsewhere).
+            val bare = if (bareLines && line.length - line.trimStart(' ').length <= 3) fromBlock(listOf(line)) else null
+            if (bare != null) {
+                out += bare.copy(fenced = false)
+                i++
                 continue
             }
             if (ASK.matchEntire(line)?.groupValues?.get(1) == "") awaitingBlock = true
@@ -175,3 +189,30 @@ internal object BangCommands {
 /** 2.2.17: true when a composer draft for [agent] is a single-line "! <cmd>" shell command. */
 internal fun isTypedBangCommand(agent: String?, text: String): Boolean =
     BangCommands.runsInComposer(agent) && BangCommands.sendable(text.trim())
+
+/** Shell-mode signs an agent shows only after "!" in its empty box (Codex, OpenCode, Antigravity, Grok; 2.2.19). */
+private val SHELL_MODE_SIGN = Regex("""(?i)\bshell mode\b|\bbash mode\b|\brun shell command\b""")
+
+/** The rows of [screen] as text, each without the box's side frame. */
+private fun frameRows(screen: String): List<String> =
+    stripAnsi(screen).lines().map { it.trim().trim('\u2502', '\u2503').trim() }.filter { it.isNotEmpty() }
+
+/**
+ * 2.2.19: true when [after] shows the agent's shell mode, entered by typing "!" into the empty box of [before]
+ * (captured from each agent): Claude Code, Codex, Grok, Antigravity and Muse Code show the "!" alone in the box;
+ * OpenCode takes the "!" and names its shell mode instead ("Shell", "esc exit shell mode"). Only a change from
+ * [before] counts, so a "!" row or a hint already on the screen (scrollback, a helper list) does not.
+ */
+internal fun bangModeShown(before: String, after: String): Boolean {
+    val was = frameRows(before)
+    val now = frameRows(after)
+    if (now.count { it == "!" } > was.count { it == "!" }) return true
+    return now.any { SHELL_MODE_SIGN.containsMatchIn(it) } && was.none { SHELL_MODE_SIGN.containsMatchIn(it) }
+}
+
+/** 2.2.19: true when [screen] shows [command] and the agent's input line no longer holds it (it was submitted). */
+internal fun bangCommandShown(screen: String, command: String, agent: String?): Boolean {
+    val probe = command.take(40)
+    val input = inputLineOf(screen, agent) ?: return false
+    return probe !in input && stripAnsi(screen).lines().any { probe in it }
+}

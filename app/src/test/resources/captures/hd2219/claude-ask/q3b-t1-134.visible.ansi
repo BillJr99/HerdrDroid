@@ -1,0 +1,47 @@
+
+ [38;5;174m▐[48;5;16m▛███▛█[39m[49m   [1mClaude Code [0m[38;5;248mv2.1.351[39m
+[38;5;174m▝▜[48;5;16m█████[49m█▀  [38;5;248mHaiku 5.5 with medium effort · Claude Ultra[39m
+[38;5;248m [38;5;174m▝▝   ▝▝   [38;5;248m[home][39m
+
+
+[38;5;248m[48;5;236m❯ [38;5;231mCall the AskUserQuestion tool exactly once, with exactly this input JSON, verbatim (do not change any text): {"questions": [39m
+  [38;5;231m[{"question": "Host offload, Part A: move idle Docker services from host B to host A to free load and disk. Part B, the [39m
+  [38;5;231mActions-first precheck, is already installed. Go ahead with Part A?", "header": "Offload A", "multiSelect": false, "options": [39m
+  [38;5;231m[{"label": "Yes, move them (Recommended)", "description": "An agent moves the idle services to host A per the staged plan and [39m
+  [38;5;231mverifies each one still answers."}, {"label": "No, keep them on host B", "description": "Close Part A; the card finishes with Part [39m
+  [38;5;231mB only."}]}, {"question": "The scratch auto-reclaim job found a home-folder mismatch in its offline test fixtures. May the helper [39m
+  [38;5;231mfix it and retest offline only, with no deployment and no real cleanup?", "header": "Disk v4", "multiSelect": false, "options": [39m
+  [38;5;231m[{"label": "Yes, offline fix and retest (Recommended)", "description": "Test fixtures only; nothing deployed and no real files [39m
+  [38;5;231mtouched."}, {"label": "No", "description": "Leave it as is."}]}, {"question": "Three tooling cards need a direction. Since you said[39m
+  [38;5;231mnot to drop any, pick how to finish each.", "header": "Tooling", "multiSelect": true, "options": [{"label": "Start protect-tooling[39m
+  [38;5;231mphase 1", "description": "You approved 3 phases last week; phase 1 never started. Changes to hooks and policy go through staged [39m
+  [38;5;231mproposals for your tap."}, {"label": "Stage approvals follow-ups", "description": "Approvals follow-ups: late taps and the button [39m
+  [38;5;231mhandler check, staged through a proposal for your tap."}, {"label": "Stage rm-wrapper lane check", "description": "The rm wrapper [39m
+  [38;5;231mrefuses to move a worktree that a registered lane still uses (staged for your tap). No lost work was found."}]}]} . After the user [39m
+  [38;5;231manswers, reply with only the word done. Do nothing else.[39m
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[49m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [1mAsk [7m Offload A [0m  Disk v4   Tooling   Submit
+
+  [2m│ [0mHost offload, Part A: move idle Docker services from host B to host A to free load and disk. Part B, the Actions-first precheck,
+  [2m│ [0mis already installed. Go ahead with Part A?
+  [38;5;153m❯ [38;5;248m1. [38;5;153mYes, move them (Recommended)[39m
+[38;5;153m       [38;5;248mAn agent moves the idle services to host A per the staged plan and verifies each one still answers.[39m
+[38;5;248m    2. [39mNo, keep them on host B
+       [38;5;248mClose Part A; the card finishes with Part B only.[39m
+    [38;5;248m3. Type something else[39m
+
+  [38;5;248m↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel[39m

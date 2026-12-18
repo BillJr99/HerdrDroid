@@ -1,0 +1,21 @@
+[48;5;236m  [38;5;231mfound."}]}]} . After the user answers, reply with only [39m
+  [38;5;231mthe word done. Do nothing else.[39m
+
+[49m────────────────────────────────────────────────────────────
+  [1mAsk  [0mOffload A ✔   Disk v4 ✔   Tooling ✔  [1;7m Submit [0m
+
+  [1mOffload A:  [0mYes, move them (Recommended)
+  [1mDisk v4:    [0mYes, offline fix and retest (Recommended)
+  [1mTooling:    [0mStage approvals follow-ups, Start
+              protect-tooling phase 1, Stage rm-wrapper
+              lane check
+
+  [38;5;153m❯ [38;5;248m1. [38;5;153mSubmit answers[39m
+[38;5;153m    [38;5;248m2. [39mCancel
+
+  [38;5;248m←/→ to switch · enter to select · esc to cancel[39m
+
+
+
+
+

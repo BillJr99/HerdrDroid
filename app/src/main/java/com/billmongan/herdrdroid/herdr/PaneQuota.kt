@@ -91,9 +91,34 @@ internal class PaneQuotaSource(
             Sample(connection, configured, now, provenReadings).also { cached = it }
         }
         if (currentConnection() !== connection) return@withLock panes
+        val own = panes.associateWith { pane -> sample.readings[Occupant.of(pane)]?.takeUnless { pane.isProbe } }
+        val shared = accountReadings(own)
         panes.map { pane ->
-            val quota = sample.readings[Occupant.of(pane)]?.takeUnless { pane.isProbe }
+            val quota = own[pane]?.let { shared[QuotaProfiles.key(pane.agent)] ?: it }
             if (quota == null) pane else pane.copy(quotaReading = quota)
         }
     }
 }
+
+/**
+ * One figure per account (2.2.19, Bill: "each Claude shows a different quota"). Every pane of one known agent
+ * on a server shares that agent's account, the same rule the app's own readings follow ([QuotaProfiles.key]),
+ * so the newest reading any of them has stands for all of them. A per-pane figure, such as one session's
+ * context use, can then never make two panes of the same account disagree. Agents with no quota profile
+ * (shells, free-route panes on different providers) keep their own figures.
+ */
+internal fun accountReadings(own: Map<Pane, PaneQuotaReading?>): Map<String, PaneQuotaReading> =
+    own.entries.mapNotNull { (pane, r) -> r?.let { QuotaProfiles.key(pane.agent)?.to(it) } }
+        .groupBy({ it.first }, { it.second })
+        .mapValues { (_, rs) -> rs.maxWith(compareBy<PaneQuotaReading> { it.observedAt }.thenBy { it.usedPercent }) }
+
+/**
+ * The quick quota figure a pane's row shows (2.2.19, Bill: "Remember you have usage info already via the usage
+ * window, you can refer to that for the quick quota view in the agents left menu"). When the app has a usage
+ * reading for the pane's agent (the one the Usage screen lists), the row shows that reading's account figure,
+ * the same on every pane of the agent, or nothing when it has no plan window; never a figure of the pane's own.
+ * Only an agent the usage window has no data for falls back to the pane's own reading.
+ */
+internal fun shownPaneQuota(usage: QuotaReading?, pane: Pane): PaneQuotaReading? =
+    if (usage == null) pane.quotaReading
+    else planPercentExact(usage)?.let { PaneQuotaReading(it, Instant.ofEpochMilli(usage.at)) }

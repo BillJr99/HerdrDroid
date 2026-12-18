@@ -43,7 +43,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.17: a typed "! command" draft in AgentScreen's Chat composer shows "Run as command", routes
+ * 2.2.17: a typed "! command" draft in AgentScreen's Chat composer shows "Execute", routes
  * through submitBangCommand (never ordinary sendComposerText), clears the draft on send, and
  * refuses with zero writes when a helper's view is open.
  */
@@ -67,7 +67,8 @@ class ClaudeBangComposer2217UiTest {
         vm = null
     }
 
-    private class Seam(private val viewport: String) : Herdr.Commands {
+    private class Seam(viewport: String) : Herdr.Commands {
+        private val sim = com.billmongan.herdrdroid.herdr.BangSim(viewport)
         override val connection: Any = Any()
         val writes = java.util.Collections.synchronizedList(mutableListOf<String>())
         private val pane =
@@ -78,10 +79,11 @@ class ClaudeBangComposer2217UiTest {
             command.contains("'agent' 'prompt'") || command.contains("'pane' 'send-text'") ||
                 command.contains("'pane' 'send-keys'") || command.contains("'pane' 'run'") -> {
                 writes += command
+                sim.write(command)
                 ExecResult(0, "", "")
             }
             command.contains("'pane' 'get'") -> ExecResult(0, """{"result":{"pane":$pane}}""", "")
-            command.contains("'pane' 'read'") -> ExecResult(0, viewport, "")
+            command.contains("'pane' 'read'") -> ExecResult(0, sim.screen, "")
             else -> ExecResult(0, "", "")
         }
     }
@@ -95,7 +97,9 @@ class ClaudeBangComposer2217UiTest {
 
     private fun openAgent(seam: Seam): AppViewModel = rule.runOnUiThread {
         AppViewModel(app).also { v ->
-            field(v, "herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, seam))
+            // 2.2.19: Execute's reads after "!" pause on the main looper, which Robolectric does not advance here.
+            field(v, "herdr").set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, seam)
+                .also { it.bangReadPauseMs = 0 })
             state(v, "current", server)
             state(v, "locked", false)
             state(v, "link", Link.CONNECTED)
@@ -116,7 +120,7 @@ class ClaudeBangComposer2217UiTest {
             agent = "claude",
             message = "! ls",
         )
-        assertEquals("Run as command", label)
+        assertEquals("Execute", label)
         assertNull(composerBangSendLabel(false, false, null, "claude", "hello"))
         assertNull(composerBangSendLabel(true, false, null, "claude", "! ls"))
         assertNull(composerBangSendLabel(false, true, null, "claude", "! ls"))
@@ -135,7 +139,7 @@ class ClaudeBangComposer2217UiTest {
                 sendLabel = label,
             )
         }
-        rule.onNodeWithText("Run as command").assertIsDisplayed().performClick()
+        rule.onNodeWithText("Execute").assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(1, sent) }
     }
 
@@ -146,17 +150,17 @@ class ClaudeBangComposer2217UiTest {
         rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
         rule.onNode(hasSetTextAction()).performTextInput("! ls")
         rule.runOnIdle { state(v, "link", Link.CONNECTED) }
-        rule.onNodeWithText("Run as command").assertIsDisplayed().performClick()
+        rule.onNodeWithText("Execute").assertIsDisplayed().performClick()
 
         val deadline = System.currentTimeMillis() + 10_000
-        while (System.currentTimeMillis() < deadline && (seam.writes.none { it.contains("'pane' 'run' 'p1' '! ls'") } || rule.runOnIdle { v.composerDraft("p1").isNotEmpty() })) {
+        while (System.currentTimeMillis() < deadline && (seam.writes.none { it.contains("'pane' 'run' 'p1' 'ls'") } || rule.runOnIdle { v.composerDraft("p1").isNotEmpty() })) {
             shadowOf(Looper.getMainLooper()).idle()
             rule.waitForIdle()
             Thread.sleep(20)
         }
         shadowOf(Looper.getMainLooper()).idle()
         rule.waitForIdle()
-        assertTrue("expected submitBangCommand pane run write, got ${seam.writes}", seam.writes.any { it.contains("'pane' 'run' 'p1' '! ls'") })
+        assertTrue("expected submitBangCommand pane run write, got ${seam.writes}", seam.writes.any { it.contains("'pane' 'run' 'p1' 'ls'") })
         assertTrue("must not fall through to agent prompt: ${seam.writes}", seam.writes.none { it.contains("'agent' 'prompt'") })
         rule.runOnIdle { assertEquals("draft cleared after bang send", "", v.composerDraft("p1")) }
     }
@@ -168,7 +172,7 @@ class ClaudeBangComposer2217UiTest {
         rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
         rule.onNode(hasSetTextAction()).performTextInput("! ls")
         rule.runOnIdle { state(v, "link", Link.CONNECTED) }
-        rule.onNodeWithText("Run as command").assertIsDisplayed().performClick()
+        rule.onNodeWithText("Execute").assertIsDisplayed().performClick()
 
         val deadline = System.currentTimeMillis() + 10_000
         while (System.currentTimeMillis() < deadline && rule.runOnIdle { v.notice == null }) {

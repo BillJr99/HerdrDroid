@@ -41,6 +41,16 @@ internal fun writeRefusedBeforeInput(e: Throwable): Boolean = e is CardChanged |
     e is com.billmongan.herdrdroid.ssh.ConnectionChanged || e is com.billmongan.herdrdroid.ssh.UnconfirmedHostKey ||
     e is com.billmongan.herdrdroid.ssh.HostKeyChanged || e is com.billmongan.herdrdroid.ssh.AuthRejected
 
+/**
+ * 2.2.19: what every copy of one bound send shares: whether its own check refused it last ([denied], as opposed to
+ * another occupant in the pane), and that its text goes back to the message box once.
+ */
+class BoundState internal constructor() {
+    @Volatile internal var denied = false
+    private val back = java.util.concurrent.atomic.AtomicBoolean()
+    internal fun putBackOnce(): Boolean = back.compareAndSet(false, true)
+}
+
 /** Called by a transport immediately before it starts a write. */
 internal fun WritePermit?.admit() {
     if (this != null && !claim()) throw WriteRevoked()

@@ -2371,6 +2371,36 @@ class SuccessiveCardAnswerTest {
         }
     }
 
+    // 2.2.19 (Bill: "Opencode permission didn't render in chat view please fix in 2.2.19"): real OpenCode
+    // 2.5.1 dialogs, styled as herdr 0.9.5 sends them (CR LF row ends), through the Chat view's own card path.
+    @Test fun openCode251PermissionShowsItsChatCardAndAnswers() {
+        // OpenCode 2.3.2's (hd2215) first, as the control.
+        val names = listOf("hd2215/opencode/34-approval-sudo") + listOf("251-permission-wide", "251-permission-edit",
+            "251-permission-wrapped", "251-permission-sidebar", "251-permission-sidebar-long", "251-permission-bgshell",
+            "251-permission-chain", "251-permission-subagent", "251-permission-mount").map { "hd2219/opencode/$it" }
+        val failures = mutableListOf<String>()
+        for (n in names) for (crlf in listOf(false, true)) for (st in listOf(Status.NEEDS_YOU, Status.WORKING, Status.DONE)) {
+            val capture = res("/captures/$n.ansi").let { if (crlf) it.replace("\n", "\r\n") else it }
+            val what = "$n crlf=$crlf $st"
+            for ((index, keys) in listOf(0 to "enter", 2 to "esc")) try {
+                fixture("opencode", capture) {
+                    status(st)
+                    // Two reads of the same screen confirm a card, as the Chat view's read loop does (2.2.2).
+                    repeat(2) { readSelectedPane() }
+                    val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "OpenCode")) { "no chat card" }
+                    assertFalse("card: ${card.question}", card.terminalReview)
+                    assertEquals(listOf("Allow once", "Always allow", "Reject"), card.choices.map { it.label })
+                    afterSend = "Done."
+                    answer(card, checkNotNull(vm.paneTextTarget) { "no answer target" }, index = index)
+                    assertEquals(listOf(keys), sent)
+                }
+            } catch (e: Throwable) {
+                failures += "$what ${keys}: ${e.message}"
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
     @Test fun wrappedOpenCodePermissionReconstructsTokensAndKeepsGuardedButtons() {
         val capture = checkNotNull(javaClass.getResource(
             "/screens/opencode/derived-2.2.10/permission-wrapped.txt")).readText()
@@ -4256,9 +4286,12 @@ class SuccessiveCardAnswerTest {
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult =
             if ((command.endsWith("- status") || command.contains("- status --label")) && input.isNotEmpty()) {
                 ok("""{"ok":true,"tmp":[]}""")
-            } else {
-                super.input(command, input, expectedConnection)
-            }
+            } else logRead?.takeIf { "transcript.py" in command }?.let { ok(it()) } ?: super.input(command, input, expectedConnection)
+
+        /** 2.2.19: what the log reader prints, for a test that gives the agent a reader; null leaves it unexpected. */
+        @Volatile var logRead: (() -> String)? = null
+        override suspend fun follow(command: String, input: ByteArray, onLine: suspend (String) -> Unit): Int =
+            if (logRead != null) 1 else super.follow(command, input, onLine)
 
         /** Runs as the pane's details are read (`pane get`), for what changes during that read. */
         var onPaneGet: (() -> Unit)? = null
@@ -4334,6 +4367,14 @@ class SuccessiveCardAnswerTest {
                 if (!same || refuseDraftChecks-- > 0) return ExecResult(com.billmongan.herdrdroid.herdr.CARD_CHANGED_EXIT, com.billmongan.herdrdroid.herdr.CARD_REFUSED_MARK, "")
                 val send = command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ")
                 val result = immediate(send, timeoutSeconds, expectedConnection)
+                return result.copy(out = com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n" + result.out)
+            }
+            // 2.2.19: a message's occupant check, as the computer runs it: refused when another agent has the pane now.
+            if (recordPrompts) Regex("""(?s)'p1' '([0-9a-f]{64})' '-'.* && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ('/fixture/herdr' 'agent' 'prompt' .*)$""").find(command)?.let { m ->
+                beforeCheck?.invoke()
+                if (com.billmongan.herdrdroid.herdr.cardOccupantDigest(org.json.JSONObject(pane)) != m.groupValues[1])
+                    return ExecResult(com.billmongan.herdrdroid.herdr.OCCUPANT_CHANGED_EXIT, com.billmongan.herdrdroid.herdr.OCCUPANT_REFUSED_MARK + "\n", "")
+                val result = immediate(m.groupValues[2], timeoutSeconds, expectedConnection)
                 return result.copy(out = com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n" + result.out)
             }
             if ("hashlib.sha256(screen)" !in command && Regex("""'p1' '[0-9a-f]{64}' '-'""").containsMatchIn(command) &&

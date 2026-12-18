@@ -1,0 +1,47 @@
+[48;5;236m  [38;5;231mit can start now?", "header": "0913 deps", [39m
+  [38;5;231m"multiSelect": false, "options": [{"label": "Drop it for [39m
+  [38;5;231mother slices (Recommended)", "description": "Slices that [39m
+  [38;5;231mdo not need the bench test start now; the rest still wait[39m
+  [38;5;231mon s6."}, {"label": "Keep the dependency", [39m
+  [38;5;231m"description": "Everything waits until you bench s6."}]},[39m
+  [38;5;231m{"question": "The device has only 320 bytes of flash [39m
+  [38;5;231mfree on master. Before more features, how should space be[39m
+  [38;5;231mmade?", "header": "Flash", "multiSelect": false, [39m
+  [38;5;231m"options": [{"label": "Finish slim cuts first [39m
+  [38;5;231m(Recommended)", "description": "Land the ready slim [39m
+  [38;5;231mremovals (5, 7, 20, then the rest in order) before any [39m
+  [38;5;231mnew feature; new features wait for room."}, {"label": [39m
+  [38;5;231m"Propose a rebudget", "description": "I draft a ranked [39m
+  [38;5;231mlist of what to remove and how much each saves, for you [39m
+  [38;5;231mto pick."}, {"label": "Allow features to proceed", [39m
+  [38;5;231m"description": "Keep building; each feature must make its[39m
+  [38;5;231mown room."}]}, {"question": "Four cards have had no [39m
+  [38;5;231mprogress and need keep or drop. Which should I drop?", [39m
+  [38;5;231m"header": "Stale cards", "multiSelect": true, "options": [39m
+  [38;5;231m[{"label": "blog-cloud-1212", "description": "Blog post [39m
+  [38;5;231mabout cloud compute, never started."}, {"label": [39m
+  [38;5;231m"p25-rx", "description": "P25 Phase 2 receive, never [39m
+  [38;5;231mstarted."}, {"label": "slim-33", "description": "A slim [39m
+  [38;5;231mslice stuck in retries."}, {"label": "course-page", [39m
+  [38;5;231m"description": "A course page; needs your OK on an [39m
+  [38;5;231medit."}]}]} . After the user answers, reply with only the[39m
+  [38;5;231mword done. Do nothing else.[39m
+
+[49m────────────────────────────────────────────────────────────
+  [1mAsk [0m Main hold ✔   0913 deps ✔   Flash ✔  [1;7m Stale cards [0m
+   Submit
+
+  [2m│ [0mFour cards have had no progress and need keep or drop.
+  [2m│ [0mWhich should I drop?
+  [38;5;153m❯ [38;5;248m1. [39m[ ] [38;5;153mblog-cloud-1212[39m
+           [38;5;248mBlog post about cloud compute, never started.[39m
+[38;5;248m    2. [39m[ ] p25-rx
+           [38;5;248mP25 Phase 2 receive, never started.[39m
+[38;5;248m    3. [39m[ ] slim-33
+           [38;5;248mA slim slice stuck in retries.[39m
+    [38;5;248m4. [39m[ ] course-page
+           [38;5;248mA course page; needs your OK on an edit.[39m
+[38;5;248m    5. [39m[ ] [38;5;248mType something else[39m
+       [1mNext[0m
+
+  [38;5;248m←/→ to switch · space to toggle · esc to cancel[39m

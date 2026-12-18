@@ -1,0 +1,28 @@
+
+ [0m[2m[3mUser asks: "Reply with exactly 80 lines, each line being ' - item-N: the quick brown fox    [0m
+ [0m[2m[3m(maybe exists)' for N=1..80. No tools, no other text."[0m                                      
+                                                                                             
+ [0m[2m[3mWe need to produce exactly 80 lines. Each line format: space dash space item-N: the quick   [0m
+ [0m[2m[3mbrown fox (maybe exists). For N from 1 to 80.[0m                                               
+                                                                                             
+ [0m[2m[3mMake sure each line ends with newline. No extra lines.[0m                                      
+                                                                                             
+ [0m[2m[3mLet's construct.[0m                                                                            
+                                                                                             
+ [0m[2m[3mLine 1: " - item-1: the quick brown fox (maybe exists)"[0m                                     
+ [0m[2m[3m...[0m                                                                                         
+ [0m[2m[3mLine 80.[0m                                                                                    
+                                                                                             
+ [0m[2m[3mWill ensure exactly 80 lines.[0m                                                               
+
+ [0m[38;5;5m- [0mitem-1: the quick brown fox (maybe exists)                                                
+ [0m[38;5;5m- [0mitem-2: the quick brown fox (maybe exists)                                                
+ [0m[38;5;5m- [0mitem-3: the quick brown fox (maybe exists)                                                
+ [0m[38;5;5m- [0mitem-4: the quick brown fox (maybe exists)                                                
+ [0m[38;5;5m- [0mitem-5: the quick brown f ↓ Jump to latest message · Ctrl+End                             
+
+[0m[38;5;6m─────────────────────────────────────────────────────────────────────────────────────────────[0m
+draft while scrolled[0m[7m [0m                                                                        
+[0m[38;5;6m─────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[2m~/work[0m
+[0m[2m↑5.1k ↓1.2k 0.6%/1.0M (auto)                      (provider) model • medium[0m

@@ -1,0 +1,15 @@
+
+  Read 1 file
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Q1 ✔   Q2 ✔   Q3 ✔   Q4 ✔   Submit
+
+  Q1:  Option 1.1 with a fairly long label to wrap
+  Q2:  Option 2.1 with a fairly long label to wrap
+  Q3:  Option 3.1 with a fairly long label to wrap
+  Q4:  Option 4.1 with a fairly long label to wrap
+
+  ❯ 1. Submit answers
+    2. Cancel
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel

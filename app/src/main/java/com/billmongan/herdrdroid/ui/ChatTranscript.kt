@@ -101,6 +101,8 @@ import kotlinx.coroutines.launch
 /** What the chat needs from its screen. */
 class ChatActions(
     val onQuote: (String) -> Unit,
+    /** 2.2.19: sends one "! <command>" line an agent wrote to its pane (the long-press menu's Execute); null when it cannot. */
+    val onExecute: ((String) -> Unit)? = null,
     /** Sends a reply on to another agent (opens it with the reply in its message box). */
     val onForward: ((String) -> Unit)? = null,
     /** Reads the part of the log before what is shown, and adds it at the top. */
@@ -117,7 +119,7 @@ class ChatActions(
     val focusKey: String? = null,
     /**
      * 2.2.8: Send immediately on a greyed message (one in the agent's own queue), by its text and
-     * time; null when the agent can't be helped along. [sendPendingNowOff] says why it is off.
+     * time; null when the agent can't be helped along. [sendPendingNowOff] says why a tap may not send now.
      */
     val onSendPendingNow: ((String, Long) -> Unit)? = null,
     val sendPendingNowOff: String? = null,
@@ -129,6 +131,8 @@ class ChatActions(
     val removePendingOff: String? = null,
     /** 2.2.18: what Send immediately does for this agent ([com.billmongan.herdrdroid.herdr.sendImmediatelyNote]). */
     val sendPendingNowNote: String? = null,
+    /** 2.2.19: what one greyed message's Send immediately is doing now (being sent again), by its text and time, or null. */
+    val sendPendingNowBusy: ((String, Long) -> String?)? = null,
 )
 
 /**
@@ -161,6 +165,8 @@ fun TranscriptChat(
     actions: ChatActions,
     header: (@Composable () -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
+    /** 2.2.19: what the footer's question card is (null for none); a new one brings the chat down to it once. */
+    footerKey: Any? = null,
     state: LazyListState,
     modifier: Modifier = Modifier,
     follow: ChatFollow = remember(state) { ChatFollow() },
@@ -247,6 +253,19 @@ fun TranscriptChat(
         if (atBottom) unseen = 0
         lastCount = rows.size
     }
+    // 2.2.19: the question card is drawn in the
+    // last item, so in a long chat you have scrolled up it sat below the fold with nothing to say it was there. A new
+    // card brings the chat down to it once; the same card redrawn (a highlight moving) leaves the chat where it is.
+    var lastFooterKey by remember(state) { mutableStateOf(footerKey) }
+    LaunchedEffect(footerKey) {
+        val fresh = footerKey != null && footerKey != lastFooterKey
+        lastFooterKey = footerKey
+        if (fresh && !first) {
+            stick = true
+            state.animateScrollToItem(total - 1)
+            unseen = 0
+        }
+    }
     // Whenever the list is at the bottom, nothing is unseen: after you scroll down, after new items
     // land while you are there, and after the chat reloads.
     LaunchedEffect(state) {
@@ -332,7 +351,7 @@ fun TranscriptChat(
                                 Column {
                                     UserBubble(text, size, sending = true, onQuote = actions.onQuote,
                                         onSendNow = actions.onSendPendingNow?.let { f -> { f(text, at) } },
-                                        sendNowOff = actions.sendPendingNowOff, sendNowNote = actions.sendPendingNowNote,
+                                        sendNowOff = actions.sendPendingNowBusy?.invoke(text, at) ?: actions.sendPendingNowOff, sendNowNote = actions.sendPendingNowNote,
                                         onRemove = actions.onRemovePending?.let { f -> { f(text, at) } },
                                         removeOff = actions.removePendingOff)
                                     ChatTimestamp(at, end = true)
@@ -392,10 +411,14 @@ private fun ItemView(item: Item, rows: List<ChatRow>, size: Float, family: FontF
                 var selecting by remember(item.key) { mutableStateOf(false) }
                 var menu by remember(item.key) { mutableStateOf(false) }
                 val boxes = remember(item.text) { BoxCopy.markdownBoxes(item.text) }
+                val bangs = remember(item.text, actions.onExecute != null) {
+                    if (actions.onExecute == null) emptyList() else com.billmongan.herdrdroid.herdr.BangCommands.executable(item.text)
+                }
                 Box {
                     if (selecting) SelectionContainer { MarkdownText(item.text, size * 1.12f, family) }
                     else MarkdownText(item.text, size * 1.12f, family, Modifier.onLongPress("Copy options") { menu = true })
-                    CopyMenu(menu, item.text, boxes, onDismiss = { menu = false }, onSelect = { selecting = true })
+                    CopyMenu(menu, item.text, boxes, onDismiss = { menu = false }, onSelect = { selecting = true },
+                        executes = bangs.mapNotNull { it.sendText }, onExecute = actions.onExecute)
                 }
                 if (selecting) Pill("Done selecting") { selecting = false }
                 MentionedFiles(files)
@@ -499,16 +522,19 @@ private fun QuestionContent(q: QuestionItem, size: Float) {
                             modifier = Modifier.onLongPress("Copy this box") { copy(cmd, "Copied box") })
                     }
                 }
+                // 2.2.19: every option a multi-select answer ticked is highlighted, not only an answer equal to one label.
+                val picks = remember(p) { QuestionLog.picks(p) }
                 if (p.options.isNotEmpty()) Column(Modifier.padding(start = 8.dp)) {
                     p.options.forEach { o ->
-                        val picked = p.answer != null && o == p.answer
+                        val picked = o in picks
                         Text("- ${QuestionText.label(o)}" + if (picked) "   (your answer)" else "", color = if (picked) Palette.Blue else Palette.Muted,
                             fontSize = (size * 0.98f).sp, fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal)
                     }
                 }
-                p.answer?.takeIf { it !in p.options }?.let {
+                p.answer?.takeIf { picks.isEmpty() }?.let {
                     Text("Your answer: $it", color = Palette.Blue, fontSize = (size * 1.0f).sp, fontWeight = FontWeight.SemiBold)
                 }
+                QuestionLog.noAnswerNote(q, p)?.let { Text(it, color = Palette.Muted, fontSize = 12.5.sp) }
             }
             q.action?.let { Text("Then: $it", color = Palette.Blue, fontSize = (size * 0.98f).sp) }
             q.recorded?.let { Text("Recorded answer: $it", color = Palette.Muted, fontSize = (size * 0.95f).sp) }
@@ -523,7 +549,7 @@ private fun QuestionContent(q: QuestionItem, size: Float) {
 @Composable
 fun UserBubble(
     text: String, size: Float, sending: Boolean = false, onQuote: (String) -> Unit,
-    /** 2.2.8: a greyed message's Send immediately, and why it is off (shown disabled with the reason). */
+    /** 2.2.8: a greyed message's Send immediately, and why it is off (2.2.19: shown enabled, with the reason under it). */
     onSendNow: (() -> Unit)? = null, sendNowOff: String? = null, sendNowNote: String? = null,
     /** 2.2.18: a greyed message's Remove (out of the agent's own queue), and why it is off. */
     onRemove: (() -> Unit)? = null, removeOff: String? = null,
@@ -570,7 +596,7 @@ fun UserBubble(
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             )
             MessageMenu(menu, shown, onDismiss = { menu = false }, onQuote = onQuote,
-                sendNow = if (sending && (onSendNow != null || sendNowOff != null)) (onSendNow ?: {}) else null, sendNowOff = sendNowOff,
+                sendNow = if (sending) onSendNow else null, sendNowOff = sendNowOff,
                 sendNowNote = sendNowNote,
                 remove = if (sending && onRemove != null) onRemove else null, removeOff = removeOff)
         }
@@ -594,7 +620,7 @@ private fun MessageMenu(
                     Text(sendNowOff ?: sendNowNote ?: com.billmongan.herdrdroid.herdr.sendImmediatelyNote(null), fontSize = 12.sp, color = Palette.Muted)
                 }
             },
-            enabled = sendNowOff == null,
+            // 2.2.19 (Bill, 2026-12-17): never grey. The reason shows under it, and a tap reads the pane and says why if it can't go.
             onClick = { sendNow(); onDismiss() },
         )
         DropdownMenuItem(text = { Text("Copy") }, onClick = { copy(text, "Copied"); onDismiss() })
