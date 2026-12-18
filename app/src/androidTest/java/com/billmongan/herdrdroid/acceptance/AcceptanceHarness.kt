@@ -75,20 +75,23 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
 
     private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
     @Suppress("UNCHECKED_CAST")
-    private fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
+    fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
 
     private var published: String? = null
     /** The pane list the app's next refresh would read. */
     private fun publish() {
-        val now = host.status
+        val hosts = listOfNotNull(host, host.other)
+        val now = hosts.joinToString { it.status }
         if (now == published) return
         published = now
-        val status = when (now) {
-            "blocked" -> Status.NEEDS_YOU
-            "working" -> Status.WORKING
-            else -> Status.IDLE
-        }
-        state("panes", listOf(Pane("p1", "tab", "w1", host.agent, status, "", "/fixture", scrollOffset = 0, terminalId = "t1")))
+        state("panes", hosts.map {
+            val status = when (it.status) {
+                "blocked" -> Status.NEEDS_YOU
+                "working" -> Status.WORKING
+                else -> Status.IDLE
+            }
+            Pane(it.id, "tab", "w1", it.agent, status, "", "/fixture", scrollOffset = 0, terminalId = it.terminal)
+        })
     }
 
     /** Lets the app run (its own reads, waits and retries) until [done]; fails with what is on screen. */
@@ -118,6 +121,9 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         "status=${host.status} shown=${vm.pane("p1")?.status} notice=${vm.notice} error=${vm.error} send note=${vm.sendNoticeFor("p1")}\n" +
         "pending=${vm.pendingSends.map { it.text to it.held }}\n" +
         runCatching { rule.onRoot(useUnmergedTree = true).printToString(60) }.getOrElse { "no single screen: ${it.message}" }
+
+    /** Whether [text] is on the screen itself, not in the closed side drawer left of its edge. */
+    fun shows(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes(false).any { it.positionInRoot.x >= 0 }
 
     fun has(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes(false).isNotEmpty()
 
@@ -209,6 +215,10 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
     /** How far down the screen [label]'s button starts, or null while it is not there. */
     fun topOf(label: String): Float? = runCatching { button(label).fetchSemanticsNode().positionInRoot.y }.getOrNull()
 
+    /** Where the thing a screen reader calls [name] is, or null while it is not there. */
+    fun boundsOf(name: String) = rule.onAllNodes(hasContentDescription(name, substring = true)).fetchSemanticsNodes(false)
+        .firstOrNull { it.positionInRoot.x >= 0 }?.boundsInRoot
+
     // A finger on one place of the glass: unlike [tap], nothing looks the button up again between down and up.
     fun fingerDown(at: Offset) { rule.onRoot().performTouchInput { down(at) } }
     fun fingerUp() { rule.onRoot().performTouchInput { up() } }
@@ -234,6 +244,9 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
     fun hideKeyboard() {
         scenario.onActivity { it.window.insetsController?.hide(android.view.WindowInsets.Type.ime()) }
     }
+
+    /** Opens another pane, as a tap on it in the drawer does. */
+    fun switchTo(pane: String) { rule.runOnUiThread { vm.openPane(pane) } }
 
     /** One step of the screen's clock, for a test that watches something move. */
     fun tick() = step()

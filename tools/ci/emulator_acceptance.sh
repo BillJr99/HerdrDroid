@@ -20,8 +20,17 @@ set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 app=com.billmongan.herdrdroid
+# Which part of the rows to run, so that CI can run the parts side by side: rows (1 to 7), cards (8 and 9),
+# small (8 and 9 on a small screen) or all.
+part=${EMULATOR_ACCEPTANCE_PART:-all}
+case $part in
+  rows) judged="1 2 3 4 5 6 7" ;;
+  cards|small) judged="8 9" ;;
+  all) judged="1 2 3 4 5 6 7 8 9" ;;
+  *) echo "EMULATOR_ACCEPTANCE_PART is rows, cards, small or all, not $part" >&2; exit 2 ;;
+esac
 rows_1_to_7=$app.acceptance.ChatSendAcceptanceTest,$app.acceptance.ApprovalAcceptanceTest,$app.acceptance.ViewsAcceptanceTest
-row_8=$app.acceptance.MovingCardAcceptanceTest
+rows_8_9=$app.acceptance.MovingCardAcceptanceTest,$app.acceptance.ViewsAcceptanceTest#row9TitleBarStaysStill
 sdk_volume=herdrdroid-emulator-sdk
 gradle_volume=herdrdroid-emulator-gradle
 image=eclipse-temurin:17-jdk
@@ -66,7 +75,7 @@ results() {
 # Every row must have run and passed, and the runner must have finished.
 verdict() {
   local row bad=0 pass other
-  for row in 1 2 3 4 5 6 7 8; do
+  for row in $judged; do
     pass=$(grep -c "^row $row PASS " "$1" || true)
     other=$(grep "^row $row " "$1" | grep -vc "^row $row PASS " || true)
     if [ "$pass" -gt 0 ] && [ "$other" -eq 0 ]; then echo "row $row: passed on the emulator ($pass tests)"
@@ -97,18 +106,25 @@ run_tests() {
   adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
   adb logcat -G 16M || true
   adb logcat -c || true
-  instrument "$out/instrumentation.log" "$rows_1_to_7" || status=1
-  instrument "$out/instrumentation-row8.log" "$row_8" || status=1
-  # The signed release's own suite of composable and parser checks, here on the debug build.
-  instrument "$out/instrumentation-composables.log" "$app.ui.ReleaseAcceptanceTest" -e releaseAcceptance true || status=1
-  # A small phone, where a card's options are closer together and fewer fit.
-  adb shell wm size 320x640; adb shell wm density 160
-  instrument "$out/instrumentation-row8-small.log" "$row_8" || status=1
-  adb shell wm size reset; adb shell wm density reset
+  if [ "$part" = all ] || [ "$part" = rows ]; then
+    instrument "$out/instrumentation.log" "$rows_1_to_7" -e notClass "$app.acceptance.ViewsAcceptanceTest#row9TitleBarStaysStill" || status=1
+    # The signed release's own suite of composable and parser checks, here on the debug build.
+    instrument "$out/instrumentation-composables.log" "$app.ui.ReleaseAcceptanceTest" -e releaseAcceptance true || status=1
+  fi
+  if [ "$part" = all ] || [ "$part" = cards ]; then
+    instrument "$out/instrumentation-cards.log" "$rows_8_9" || status=1
+  fi
+  if [ "$part" = all ] || [ "$part" = small ]; then
+    # A small phone, where a card's options are closer together and fewer fit.
+    adb shell wm size 320x640; adb shell wm density 160
+    instrument "$out/instrumentation-small.log" "$rows_8_9" || status=1
+    adb shell wm size reset; adb shell wm density reset
+  fi
   adb logcat -d > "$out/logcat.txt" || true
-  grep -ohE '(MOVING \[|SCROLL option).*' "$out/logcat.txt" > "$out/moving-cards.txt" || true
-  { for log in instrumentation instrumentation-row8 instrumentation-composables; do results "$out/$log.log"; done
-    results "$out/instrumentation-row8-small.log" | sed 's/$/ (320x640)/'; } > "$out/results.txt"
+  grep -ohE '(MOVING \[|SCROLL option|TITLE ).*' "$out/logcat.txt" > "$out/moving-cards.txt" || true
+  for log in "$out"/instrumentation*.log; do
+    case $log in *-small.log) results "$log" | sed 's/$/ (320x640)/' ;; *) results "$log" ;; esac
+  done > "$out/results.txt"
   verdict "$out/results.txt" | tee "$out/summary.txt" || status=1
   return "$status"
 }
@@ -183,7 +199,7 @@ on_docker_host() {
 in_docker() {
   local out=$1 status=0
   source_tar | on_docker_host "docker run -i --rm --name \${DOCKRUN_NAME:-herdrdroid-emulator-\$\$} --device /dev/kvm --memory 5g --shm-size 1g \
--e EMULATOR_ACCEPTANCE_MIN_FREE_GB=${EMULATOR_ACCEPTANCE_MIN_FREE_GB:-18} -v $sdk_volume:/sdk -v $gradle_volume:/root/.gradle \
+-e EMULATOR_ACCEPTANCE_MIN_FREE_GB=${EMULATOR_ACCEPTANCE_MIN_FREE_GB:-18} -e EMULATOR_ACCEPTANCE_PART=$part -v $sdk_volume:/sdk -v $gradle_volume:/root/.gradle \
 $image bash -c 'mkdir -p /src && cat > /src/src.tar && tar -xf /src/src.tar -C /tmp tools/ci/emulator_acceptance.sh && bash /tmp/tools/ci/emulator_acceptance.sh container < /src/src.tar'" \
     2>&1 | tee "$out/run.raw" | awk -v b="$begin" -v e="$end" '$0 == b { skip = 1 } !skip { print; fflush() } $0 == e { skip = 0 }' || status=1
   awk -v b="$begin" -v e="$end" '$0 == e { on = 0 } on { print } $0 == b { on = 1 }' "$out/run.raw" | base64 -d | tar -xz -C "$out" || status=1

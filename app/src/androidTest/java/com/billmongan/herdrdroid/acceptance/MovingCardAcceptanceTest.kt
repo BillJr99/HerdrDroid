@@ -37,8 +37,9 @@ internal class MovingCardAcceptanceTest(private val card: String, private val vi
     private val second = shape.next.fold(first) { s, (a, b) -> s.replace(a, b) }
     private val picked = mutableListOf<String>()
 
-    private fun open(test: (OpenApp, RecordingHost) -> Unit) {
-        val host = RecordingHost(shape.agent, first, "blocked")
+    /** Opens the app on [screen], with [other] beside it on the same computer. A screen with no whole card yet is [drawn] later. */
+    private fun open(screen: String = first, other: RecordingHost? = null, drawn: Boolean = true, test: (OpenApp, RecordingHost) -> Unit) {
+        val host = RecordingHost(shape.agent, screen, if (drawn) "blocked" else "working", other = other)
         val menu = Menu(shape.rows, shape.focus, numbers = true)
         host.react = { entry ->
             // A moved card can put another button under the finger, such as Shift+Tab: that is a pick too.
@@ -49,7 +50,7 @@ internal class MovingCardAcceptanceTest(private val card: String, private val vi
         }
         if (view == "log") host.log = List(14) { "Reply $it of the sample conversation." }
         OpenApp(rule, host).use { app ->
-            app.untilShown("the card") { checkNotNull(shape.aims.firstNotNullOfOrNull { app.topOf(it) }) }
+            if (drawn) app.untilShown("the card") { checkNotNull(shape.aims.firstNotNullOfOrNull { app.topOf(it) }) }
             if (view == "log") app.until("the conversation") { app.vm.transcriptItems.isNotEmpty() }
             app.settle(2_000)
             test(app, host)
@@ -150,6 +151,98 @@ internal class MovingCardAcceptanceTest(private val card: String, private val vi
         staysPut(app, "banner") {}
     }
 
+    @Test fun aQuestionDrawnInTwoPiecesShowsNoFallbackAndDoesNotMove() = drawnIn(2)
+    @Test fun aQuestionDrawnInFivePiecesShowsNoFallbackAndDoesNotMove() = drawnIn(5)
+
+    /**
+     * The question's rows reach the agent's screen in [pieces], each read twice. "Answer from the terminal" is for a
+     * question the app cannot read, so it never shows here; and an option stays where it was first drawn.
+     */
+    private fun drawnIn(pieces: Int) {
+        val rows = first.trimEnd().split("\n")
+        val from = maxOf(0, rows.size - 20)
+        fun piece(n: Int) = if (n == pieces) first else rows.take(from + (rows.size - from) * n / pieces).joinToString("\n")
+        open(piece(0), drawn = false) { app, host ->
+            val seen = mutableListOf<String>()
+            val tops = mutableMapOf<String, Float>()
+            var moved = false
+            var fallback = false
+            fun look(n: Int) {
+                app.tick()
+                val up = app.shows("Answer from the terminal")
+                fallback = fallback || up
+                val now = shape.aims.mapNotNull { a -> app.topOf(a)?.let { a to it } }
+                for ((a, top) in now) if (abs(top - tops.getOrPut(a) { top }) >= 8) moved = true
+                "piece $n: ${if (up) "fallback, " else ""}${now.joinToString { "${it.first} at ${it.second}" }}".let { if (it != seen.lastOrNull()) seen += it }
+            }
+            for (n in 1..pieces) {
+                host.screen = piece(n); host.status = "blocked"
+                val reads = host.reads
+                for (i in 0 until 60) { look(n); if (host.reads >= reads + 2) break }
+            }
+            repeat(80) { look(pieces) }
+            val (aimed, at) = aim(app)
+            val hit = tapAt(app, at)
+            val what = "drawn in $pieces: $seen; then aimed at <$aimed>, landed on <$hit>, picked $picked"
+            note(what)
+            assertTrue("the fallback showed for a question that was still being drawn: $what", !fallback)
+            assertTrue("an option moved: $what", !moved)
+            assertSent(aimed, what)
+        }
+    }
+
+    /** The agent redraws its screen 50 times around a question that stays the same: the card stands still and takes a tap at once. */
+    @Test fun aTapRightAfterARedrawIsSent() {
+        fun redrawn(n: Int) = first.replaceFirst(Regex("────|\\n"), "✻ Working… (${100 + n}s · ↓ ${10 + n}.1k tokens)\n\n$0")
+        open(redrawn(0)) { app, host ->
+            val (aimed, at) = aim(app)
+            app.settle(1_000)
+            val top = checkNotNull(app.topOf(aimed))
+            val tops = mutableListOf("$top")
+            val before = host.reads
+            for (n in 1..50) {
+                host.screen = redrawn(n)
+                val reads = host.reads
+                for (i in 0 until 40) { app.tick(); if (host.reads > reads) break }
+                "${app.topOf(aimed)}".let { if (it != tops.last()) tops += it }
+            }
+            val hit = tapAt(app, at)
+            val what = "50 redraws, ${host.reads - before} reads: aimed at <$aimed>, tops $tops, landed on <$hit>, picked $picked"
+            note(what)
+            assertEquals(what, 1, tops.size)
+            assertSent(aimed, what)
+        }
+    }
+
+    /** Two agents ask at the same time: going back to one shows its card at once, and the tap answers that agent only. */
+    @Test fun switchingAgentsShowsTheCardAtOnceAndAnswersTheRightOne() {
+        val other = RecordingHost(shape.agent, second, "blocked", id = "p2")
+        open(other = other) { app, _ ->
+            app.switchTo("p2")
+            app.untilShown("the other agent's card") {
+                assertTrue(app.shows(shape.mark)); checkNotNull(shape.nextAims.firstNotNullOfOrNull { app.topOf(it) })
+            }
+            app.settle(2_000)
+            app.switchTo("p1")
+            var ticks = 0
+            while (ticks < 200) {
+                app.tick(); ticks++
+                if (!app.shows(shape.mark) && shape.aims.any { app.topOf(it) != null }) break
+            }
+            app.settle(500) // a person looks before tapping
+            val (aimed, at) = aim(app)
+            val hit = tapAt(app, at)
+            val what = "switched back: card after ${ticks * 100} ms, aimed at <$aimed>, landed on <$hit>, picked $picked, the other agent got ${other.received}"
+            note(what)
+            assertEquals(what, emptyList<String>(), other.received.toList())
+            assertSent(aimed, what)
+            assertTrue("the card was not there at once: $what", ticks <= 3)
+        }
+    }
+
+    private fun assertSent(aimed: String, what: String) =
+        assertTrue("a tap on a card that stood still was lost: $what", picked.size == 1 && aimed.startsWith(picked[0]))
+
     private fun staysPut(app: OpenApp, why: String, change: () -> Unit) {
         val (aimed, at) = aim(app)
         val top = checkNotNull(app.topOf(aimed))
@@ -166,7 +259,7 @@ internal class MovingCardAcceptanceTest(private val card: String, private val vi
         val hit = tapAt(app, at)
         val what = "stays put, $why: aimed at <$aimed>, tops $seen, a tap there landed on <$hit> and picked $picked"
         note(what); assertTrue(what, !moved)
-        assertTrue("a tap on a card that stood still was lost: $what", picked.size == 1 && aimed.startsWith(picked[0]))
+        assertSent(aimed, what)
     }
 
     companion object {

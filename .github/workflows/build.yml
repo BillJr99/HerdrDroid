@@ -502,6 +502,10 @@ jobs:
   acceptance-rows:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [rows, cards, small]
     steps:
       - uses: actions/checkout@v4
 
@@ -511,13 +515,15 @@ jobs:
           df -h / | tail -1
 
       - name: Acceptance rows
+        env:
+          EMULATOR_ACCEPTANCE_PART: ${{ matrix.part }}
         run: bash tools/ci/emulator_acceptance.sh docker
 
       - name: Acceptance row results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: acceptance-rows
+          name: acceptance-rows-${{ matrix.part }}
           path: out/emulator-acceptance/
           if-no-files-found: ignore
           overwrite: true

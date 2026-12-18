@@ -18,9 +18,11 @@ import org.json.JSONObject
  * applies the app's own checks before a write as the computer would, and records each write that reaches the
  * agent: "prompt:TEXT" (a message), "text:TEXT" (pasted or typed text) and one entry for each key.
  * [react] is the agent: it gets each entry and changes [screen] and [status]. A command this host does not
- * know fails, so a test never passes on a write it did not see.
+ * know fails, so a test never passes on a write it did not see. [other] is a second pane on the same computer, with
+ * its own agent and its own record.
  */
-internal class RecordingHost(val agent: String, @Volatile var screen: String, @Volatile var status: String) : Herdr.Commands {
+internal class RecordingHost(val agent: String, @Volatile var screen: String, @Volatile var status: String,
+                             val id: String = "p1", val other: RecordingHost? = null) : Herdr.Commands {
     override val connection: Any = Any()
     val received: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
     val refused: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
@@ -31,9 +33,13 @@ internal class RecordingHost(val agent: String, @Volatile var screen: String, @V
     val subagentLogs = mutableMapOf<String, String>()
     /** The agent's own replies so far; null for an agent whose log cannot be read, so the app shows its screen. */
     @Volatile var log: List<String>? = null
+    /** How often the app has read this pane's screen. */
+    @Volatile var reads = 0
 
-    private val pane get() = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent",""" +
-        """"agent_status":"$status","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
+    val terminal get() = "t" + id.drop(1)
+    private val panes get() = listOfNotNull(this, other).joinToString(",") { it.pane }
+    private val pane: String get() = """{"pane_id":"$id","workspace_id":"w1","tab_id":"tab","agent":"$agent",""" +
+        """"agent_status":"$status","cwd":"/fixture","terminal_id":"$terminal","scroll":{"offset_from_bottom":0}}"""
     private fun ok(out: String = "") = ExecResult(0, out, "")
     private fun refuse(exit: Int, mark: String, command: String): ExecResult {
         refused += command.takeLast(200)
@@ -45,6 +51,7 @@ internal class RecordingHost(val agent: String, @Volatile var screen: String, @V
     override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = run(command)
 
     private fun run(command: String): ExecResult {
+        if (other != null && "'${other.id}'" in command) return other.run(command)
         // The check before a card's keys: the pane's occupant and the question's rows, then each key write.
         if ("herdrdroid-check" in command) CARD_CHECK.find(command)?.let { m ->
             val (occupant, digest, writes) = m.destructured
@@ -78,10 +85,10 @@ internal class RecordingHost(val agent: String, @Volatile var screen: String, @V
         }
         return when {
             "@@herdrdroid-tabs@@" in command ->
-                ok("""{"result":{"panes":[$pane]}}""" + "\n@@herdrdroid-tabs@@ 0\n" + """{"result":{"tabs":[]}}""")
-            command.endsWith("'pane' 'list'") -> ok("""{"result":{"panes":[$pane]}}""")
-            command.endsWith("'pane' 'get' 'p1'") -> ok("""{"result":{"pane":$pane}}""")
-            "'pane' 'read' 'p1'" in command -> ok(screen)
+                ok("""{"result":{"panes":[$panes]}}""" + "\n@@herdrdroid-tabs@@ 0\n" + """{"result":{"tabs":[]}}""")
+            command.endsWith("'pane' 'list'") -> ok("""{"result":{"panes":[$panes]}}""")
+            command.endsWith("'pane' 'get' '$id'") -> ok("""{"result":{"pane":$pane}}""")
+            "'pane' 'read' '$id'" in command -> { reads++; ok(screen) }
             "'plugin' 'list'" in command -> ok("""{"result":{"plugins":[]}}""")
             "def occupant():" in command -> ok()
             else -> write(command) ?: unknownCommand(command)
@@ -124,17 +131,18 @@ internal class RecordingHost(val agent: String, @Volatile var screen: String, @V
     private fun occupantNow() = cardOccupantDigest(JSONObject(pane))
     private fun unquote(quoted: String) = quoted.replace("'\\''", "'")
 
+    private val CARD_CHECK = Regex("""(?s)'$id' '([0-9a-f]{64})' '((?:r:[0-9]+:[0-9]+:)?[0-9a-f]{64})'.*\) && (.*)$""")
+    private val OCCUPANT = Regex("""'$id' '([0-9a-f]{64})' '-'""")
+    private val SCREEN = Regex("""'$id' '([0-9a-f]{64})'(?: bottom)?(?: idle)? && echo""")
+    private val REGION = Regex("""'([^']*)' '([^']*)' '([^']*)' '(\d+)' '(\d+)' '(\d+)' && echo""")
+    private val PROMPT = Regex("""'agent' 'prompt' '$id' $Q""")
+    private val RUN = Regex("""'pane' 'run' '$id' $Q""")
+    private val TEXT = Regex("""'pane' 'send-text' '$id' $Q""")
+    private val KEYS = Regex("""'pane' 'send-keys' '$id' ((?:'[^']+' ?)+)""")
+    private val KEY = Regex("""'([^']+)'""")
+
     private companion object {
         const val PASTED = "@@herdrdroid-text-pasted@@"
         const val Q = """'((?:[^']|'\\'')*)'"""
-        val CARD_CHECK = Regex("""(?s)'p1' '([0-9a-f]{64})' '((?:r:[0-9]+:[0-9]+:)?[0-9a-f]{64})'.*\) && (.*)$""")
-        val OCCUPANT = Regex("""'p1' '([0-9a-f]{64})' '-'""")
-        val SCREEN = Regex("""'p1' '([0-9a-f]{64})'(?: bottom)?(?: idle)? && echo""")
-        val REGION = Regex("""'([^']*)' '([^']*)' '([^']*)' '(\d+)' '(\d+)' '(\d+)' && echo""")
-        val PROMPT = Regex("""'agent' 'prompt' 'p1' $Q""")
-        val RUN = Regex("""'pane' 'run' 'p1' $Q""")
-        val TEXT = Regex("""'pane' 'send-text' 'p1' $Q""")
-        val KEYS = Regex("""'pane' 'send-keys' 'p1' ((?:'[^']+' ?)+)""")
-        val KEY = Regex("""'([^']+)'""")
     }
 }

@@ -6,6 +6,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.ClaudeAskSim
 import com.billmongan.herdrdroid.SimQ
+import com.billmongan.herdrdroid.herdr.ContextReading
+import com.billmongan.herdrdroid.herdr.QuotaItem
+import com.billmongan.herdrdroid.herdr.QuotaReading
+import com.billmongan.herdrdroid.herdr.WorkInfo
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,7 +18,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Release acceptance rows 2, 3, 5, 6 and 7, each on the app's real screens with a recording agent behind them. */
+/** Release acceptance rows 2, 3, 5, 6, 7 and 9, each on the app's real screens with a recording agent behind them. */
 @RunWith(AndroidJUnit4::class)
 class ViewsAcceptanceTest {
     @get:Rule val rule = createEmptyComposeRule()
@@ -210,5 +214,52 @@ class ViewsAcceptanceTest {
             app.settle()
             assertEquals(app.report(), listOf("enter"), host.received.toList())
         }
+    }
+
+    /** Row 9: the menu button, the agent's name and More keep their places while everything beside them comes, goes and changes. */
+    @Test fun row9TitleBarStaysStill() {
+        val host = RecordingHost("claude", asset("claude/sim/idle.ansi"), "idle")
+        OpenApp(rule, host).use { app ->
+            val names = listOf("All agents", "Pane ", "More")
+            app.untilShown("the title bar") { names.forEach { checkNotNull(app.boundsOf(it)) } }
+            app.settle(1_000)
+            fun places() = names.associateWith { n -> app.boundsOf(n)?.let { "${it.left}, ${it.top}" } }
+            val still = places()
+            val wrong = mutableListOf<String>()
+            fun change(what: String, set: () -> Unit) {
+                rule.runOnUiThread(set)
+                repeat(4) {
+                    app.tick()
+                    for ((name, at) in places()) if (at != still[name]) wrong += "$what: $name went from ${still[name]} to $at"
+                }
+            }
+            val now = System.currentTimeMillis()
+            fun quota(percent: Double) = mapOf("claude" to QuotaReading(now, listOf(QuotaItem("Claude weekly", percent, null))))
+            fun context(percent: Double) = mapOf("claude" to ContextReading(percent, now))
+            fun running(shells: Int) = mapOf("p1" to WorkInfo(emptyList(), emptyList(), emptyList(), reportedBackgroundShells = shells, subagentsVerified = true))
+            for (status in listOf("working", "blocked", "idle")) change("status $status") { host.status = status }
+            for (percent in listOf(5.0, 55.0, 100.0)) change("quota $percent") { app.state("quotas", quota(percent)) }
+            for (percent in listOf(7.0, 41.0, 93.0)) change("context $percent") { app.state("contextUse", context(percent)) }
+            for (shells in listOf(1, 12)) change("$shells shells") { app.state("work", running(shells)) }
+            for (count in listOf(2, 12)) change("$count warnings") { app.state("warningBatch", warnings(app, count)) }
+            change("stale") { app.state("stalePanes", setOf("${app.vm.current!!.id}|p1")) }
+            change("status working with all of them") { host.status = "working" }
+            change("all gone") {
+                app.state("quotas", emptyMap<String, QuotaReading>()); app.state("contextUse", emptyMap<String, ContextReading>())
+                app.state("work", emptyMap<String, WorkInfo>()); app.state("warningBatch", null); app.state("stalePanes", emptySet<String>())
+            }
+            val what = wrong.distinct().joinToString("\n").ifEmpty { "nothing moved" }
+            println("TITLE $what")
+            assertTrue(what, wrong.isEmpty())
+        }
+    }
+
+    /** The app's own reading of [count] warnings on the pane; its classes are private to the view model. */
+    private fun warnings(app: OpenApp, count: Int): Any {
+        fun made(name: String, vararg args: Any?) = Class.forName("com.billmongan.herdrdroid.AppViewModel\$$name").declaredConstructors
+            .first { it.parameterCount == args.size }.apply { isAccessible = true }.newInstance(*args)
+        val herdr = checkNotNull(app.vm.herdr)
+        val reading = made("WarningReading", app.vm.panes.single(), count, android.os.SystemClock.elapsedRealtime(), null)
+        return made("WarningBatch", app.vm.current!!.id, herdr, herdr.connectionIdentity, mapOf("p1" to reading))
     }
 }
