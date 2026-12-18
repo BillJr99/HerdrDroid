@@ -26,7 +26,8 @@ class PiTallDraft2219Test {
         for ((name, text) in shown) for (screen in listOf(res(name), stripAnsi(res(name)))) {
             assertEquals(name, text, paneDraftOf(screen, "pi")?.text)
             assertEquals(name, text, stuckComposerDraft(screen, "pi")?.text)
-            assertTrue(name, hasUnsentDraft(screen, "pi"))
+            // The list's Draft status needs the styles; a plain read never shows it (2.2.15).
+            assertEquals(name, '\u001B' in screen, hasUnsentDraft(screen, "pi"))
         }
     }
 
