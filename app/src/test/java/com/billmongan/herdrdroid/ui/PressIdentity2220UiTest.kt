@@ -105,7 +105,16 @@ class PressIdentity2220UiTest {
         assertEquals(listOf("Delete everything? Yes"), taps)
     }
 
-    /** Claude's edit approval reads Shift+Tab as "yes, and accept edits": the key buttons are guarded like the options. */
+    /** Claude's edit approval reads Shift+Tab as "yes, and accept edits", and the button sat right under "No". */
+    @Test fun anApprovalOffersNoKeyThatSaysYes() {
+        card = Prompt("Do you want to make this edit to a.txt?", listOf(Choice("Yes", "1", false),
+            Choice("Yes, and switch to accept edits (auto-approve file edits) for this session (shift+tab)", "2", false), Choice("No", "3", false)), selected = "1")
+        show()
+        rule.onNodeWithText("Esc").assertExists()
+        rule.onNodeWithText("Shift+Tab").assertDoesNotExist()
+    }
+
+    /** The key buttons are guarded like the options. */
     @Test fun everyKeyOfACardThatMovedIgnoresATap() {
         var top by mutableStateOf(0)
         rule.setContent {
@@ -115,7 +124,7 @@ class PressIdentity2220UiTest {
             }
         }
         rule.waitForIdle()
-        val keys = listOf("Esc", "Tab", "Shift+Tab", "Ctrl+C")
+        val keys = listOf("Esc", "Tab", "Ctrl+C")
         for (k in keys) {
             rule.mainClock.autoAdvance = false
             rule.runOnUiThread { top += 60 }
@@ -128,7 +137,7 @@ class PressIdentity2220UiTest {
         }
         keys.forEach { rule.onNodeWithText(it).performClick() }
         rule.waitForIdle()
-        assertEquals(listOf("esc", "tab", "shift+tab", "ctrl+c"), taps)
+        assertEquals(listOf("esc", "tab", "ctrl+c"), taps)
     }
 
     @Test fun theTerminalKeysBesideACardIgnoreATapWhenTheirMenuChanges() {

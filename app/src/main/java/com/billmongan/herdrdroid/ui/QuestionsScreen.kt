@@ -160,8 +160,8 @@ fun QuestionsScreen(vm: AppViewModel) {
             ) { Text("Take all recommended") }
             IconButton(onClick = { feed.poke() }) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh questions", tint = Palette.Ink) }
         }
-        vm.notice?.let { ErrorBanner(it) { vm.notice = null } }
         CommandOutput(vm)
+        OverChat(vm.notice, onDismiss = { vm.notice = null })
         QuestionsList(
             entries = vm.visibleInboxQuestions(), now = now,
             policyProposer = { sid -> vm.policyProposerFor(sid) },

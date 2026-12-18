@@ -1138,11 +1138,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         if (fullTerminal) warningGuidance?.let { guidance ->
             Text(guidance, color = Palette.Muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
-        // A held send's problem shows only in its own pane's chat, on its own server (2.1.2).
-        sendNotice?.takeUnless { pane?.isProbe == true || (showChatDraft && vm.isPaneDraftHold(it)) }
-            ?.let { notice ->
-                ErrorBanner(notice) { vm.dismissSendNotice(paneId) }
-            }
         val saved = remember(paneId, vm.current?.id, vm.savedDraftRevision) { vm.savedPaneDraft(paneId) }
         if (saved != null) {
             val clipboard = LocalClipboardManager.current
@@ -1157,21 +1152,12 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 }
             }
         }
-        // 2.2.15: what the app is recovering by itself (a lost Enter, a held message waiting on): one quiet line.
-        if (pane?.isProbe != true) vm.recoveryNoteFor(paneId)?.let {
-            Text(it, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
-        }
         // 2.1.5: cross-server cards from frames the agent rendered in this chat (2.2.0: kept to a
         // share of the window, so the message box below always fits).
         if (!live) CrossServerPanel(vm, paneId)
         if (!live) PaneReadPanel(vm, paneId)
         // 2.2.0: herdr's session record is behind the terminal; the chat follows the terminal anyway.
         if (!live && vm.herdrOutOfDate(paneId)) HerdrOutOfDate()
-        vm.paneControlBusy(paneId)?.let { Text(it, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) }
-        if (openingPreview != null) {
-            Text("Checking the live pane…", color = Palette.Muted, fontSize = 12.5.sp,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        }
         if (!live && (usageBlocksInput || shownPanel != null)) {
             UsageOverlayBanner(dismissingUsage, btw = usageOverlay?.overlay?.visible?.let { com.billmongan.herdrdroid.herdr.claudeBtwOverlay(it) } != null,
                 panel = usageOverlay?.let { com.billmongan.herdrdroid.herdr.infoPanelOn(it.agent, it.overlay.visible) } ?: shownPanel,
@@ -1240,6 +1226,19 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         LaunchedEffect(screenText, vm.transcriptItems, structured) {
             if (structured && chatAgentName == "grok" && screenText.isNotBlank()) vm.noteScreenClocks(paneId, screenText)
         }
+
+        // 2.2.20: what comes and goes by itself is drawn over the chat, so it never moves a question card.
+        OverChat(
+            // A held send's problem shows only in its own pane's chat, on its own server (2.1.2).
+            sendNotice?.takeUnless { pane?.isProbe == true || (showChatDraft && vm.isPaneDraftHold(it)) },
+            onDismiss = { vm.dismissSendNotice(paneId) },
+            notes = listOfNotNull(
+                // 2.2.15: what the app is recovering by itself (a lost Enter, a held message waiting on): one quiet line.
+                if (pane?.isProbe != true) vm.recoveryNoteFor(paneId) else null,
+                vm.paneControlBusy(paneId),
+                if (openingPreview != null) "Checking the live pane…" else null,
+            ),
+        )
 
         // ---- The conversation ---------------------------------------------------------------
         if (live) {
@@ -2700,8 +2699,8 @@ internal fun PromptCard(
                 KeyButton("Esc") { onKey("esc") }
                 // OpenCode's question dialog takes Esc ("esc dismiss") and its digits, nothing else from here (2.1.2).
                 if (p.openCodeQuestionFrame == null) {
-                    KeyButton("Tab") { onKey("tab") }
-                    KeyButton("Shift+Tab") { onKey("shift+tab") }
+                    if (CardKeys.tab(p)) KeyButton("Tab") { onKey("tab") }
+                    if (CardKeys.shiftTab(p)) KeyButton("Shift+Tab") { onKey("shift+tab") }
                     KeyButton("Ctrl+C", danger = true) { onKey("ctrl+c") }
                 }
             }

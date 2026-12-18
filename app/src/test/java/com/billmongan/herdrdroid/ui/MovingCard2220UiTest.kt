@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -55,6 +56,7 @@ class MovingCard2220UiTest {
 
     private var rows by mutableIntStateOf(14)
     private var banner by mutableStateOf(false)
+    private var notice by mutableStateOf<String?>(null)
     private var height by mutableIntStateOf(600)
     private val state = LazyListState()
 
@@ -70,6 +72,7 @@ class MovingCard2220UiTest {
         rule.setContent {
             Box(Modifier.size(360.dp, 640.dp).testTag("frame")) { Column(Modifier.height(height.dp)) {
                 if (banner) Text("No link", Modifier.fillMaxWidth().height(60.dp))
+                OverChat(notice, onDismiss = { taps += "Dismiss" })
                 TranscriptChat(
                     (1..rows).map { OneRow(TextItem("r$it", "Reply number $it")) }, working = true, workingLabel = "Waiting", agentName = agent,
                     pending = emptyList(), more = false, size = 15f, family = androidx.compose.ui.text.font.FontFamily.Default,
@@ -121,6 +124,52 @@ class MovingCard2220UiTest {
     @Test fun aBannerThatLeavesDoesNotMoveTheCard() {
         banner = true
         logChat(colours, "Claude"); movedUnderTheFinger("Green") { banner = false }
+    }
+
+    /** The notice of a message queued behind the question came and went by itself after five seconds. */
+    @Test fun aNoticeThatComesAndGoesNeverMovesTheCard() {
+        logChat(colours, "Claude")
+        val was = middle("Blue")
+        rule.mainClock.autoAdvance = false
+        for (now in listOf("Your message is queued here.", null)) {
+            rule.runOnUiThread { notice = now }
+            repeat(40) {
+                rule.mainClock.advanceTimeByFrame()
+                assertEquals("notice $now, frame $it", was, middle("Blue"), 0.5f)
+            }
+        }
+        tapAt(was)
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        assertEquals(listOf("Blue"), taps)
+    }
+
+    /** The notice covers an option; a finger on its way to the notice must not press that option when the notice leaves. */
+    @Test fun theOptionUnderANoticeThatJustLeftIgnoresTheTap() {
+        rule.setContent {
+            Column(Modifier.size(360.dp, 640.dp).testTag("frame")) {
+                OverChat(notice, onDismiss = { taps += "Dismiss" })
+                OutlinedButton(onClick = { taps += "Option" }, modifier = Modifier.fillMaxWidth().height(60.dp)) { Text("Option") }
+            }
+        }
+        rule.runOnUiThread { notice = "Queued" }
+        rule.waitForIdle()
+        val y = middle("Dismiss")
+        val x = rule.onNode(hasText("Dismiss") and hasClickAction()).getUnclippedBoundsInRoot().let { (it.left + it.right).value / 2 }
+        fun tap() = rule.onNodeWithTag("frame").performTouchInput { down(Offset(x * density, y * density)); advanceEventTime(40); up() }
+        tap()
+        rule.waitForIdle()
+        assertEquals("the notice is on top", listOf("Dismiss"), taps)
+        taps.clear()
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread { notice = null }
+        repeat(3) { rule.mainClock.advanceTimeByFrame() }
+        tap()
+        rule.mainClock.advanceTimeByFrame()
+        assertEquals(emptyList<String>(), taps)
+        rule.mainClock.advanceTimeBy(500)
+        tap()
+        rule.mainClock.advanceTimeByFrame()
+        assertEquals(listOf("Option"), taps)
     }
 
     @Test fun theKeyboardDoesNotMoveTheCard() { logChat(colours, "Claude"); movedUnderTheFinger("Red") { height = 560 } }

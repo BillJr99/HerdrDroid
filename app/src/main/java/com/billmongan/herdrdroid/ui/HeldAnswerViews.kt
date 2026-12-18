@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -18,10 +17,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AnswerPhase
 import com.billmongan.herdrdroid.HeldCard
-import kotlinx.coroutines.delay
-
-/** How long the reason an answer was dropped stays once it has been on screen. */
-private const val DROPPED_NOTE_MS = 15_000L
 
 /**
  * 2.2.20: under a card's options, so they stay where they are: the answer that waits, with Cancel, or why one was
@@ -38,8 +33,11 @@ internal fun HeldAnswerLine(held: HeldCard) {
             TextButton(onClick = { held.cancel(a) }, modifier = Modifier.testTag("held-answer-cancel")) { Text("Cancel") }
         }
         AnswerPhase.DROPPED -> {
-            LaunchedEffect(a) { delay(DROPPED_NOTE_MS); held.cancel(a) }
-            Text(a.note.orEmpty(), color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("held-answer-note"))
+            // It stays until it is read: he may have been with another agent when it was dropped.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(a.note.orEmpty(), color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.weight(1f).testTag("held-answer-note"))
+                TextButton(onClick = { held.cancel(a) }) { Text("OK") }
+            }
         }
     }
 }
