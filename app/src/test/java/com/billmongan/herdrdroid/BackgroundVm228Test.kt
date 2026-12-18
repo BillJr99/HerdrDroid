@@ -1995,8 +1995,8 @@ class BackgroundVm228Test {
     private fun Fixture.refusalGoesToItsPane() {
         log("something else")
         val p = pending("pick this up")
-        vm.openPane("p2")
-        afterRead = { vm.openPane("p1") }
+        // p1 stays the pane on screen; p2 exists, so a notice written for p1 must not reach it.
+        secondPane()
         vm.sendPendingImmediately(p.text, p.at)
         drain(ms = 60)
         assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().contains("was just sent"))
@@ -2004,16 +2004,17 @@ class BackgroundVm228Test {
         assertNull("no global banner carries the refusal", vm.notice)
     }
 
-    @Test fun aRefusalWhileAnotherPaneIsOpenShowsOnlyInThatPanesChat() = fixture("claude", idleClaude) {
-        secondPane()
+    @Test fun aRefusalForOnePaneDoesNotReachAnotherPane() = fixture("claude", idleClaude) {
         refusalGoesToItsPane()
     }
 
     /** The same refusal on the open pane still shows in that pane's chat. */
     @Test fun aRefusalOnTheOpenPaneStillShowsInItsChat() = fixture("claude", idleClaude) {
         secondPane()
-        log("something else")
-        val p = pending("pick this up")
+        vm.transcriptPane = "p2"
+        state("transcriptState", TranscriptMode.ON)
+        val p = pending("pick this up").copy(paneId = "p2", serverId = vm.current?.id)
+            .also { state("pendingSends", listOf(it)) }
         vm.openPane("p2")
         vm.sendPendingImmediately(p.text, p.at)
         drain(ms = 60)
@@ -2025,8 +2026,10 @@ class BackgroundVm228Test {
     /** The pane notice expires with the same five seconds a global flash would have lived. */
     @Test fun thePaneNoticeExpiresAfterFiveSeconds() = fixture("claude", idleClaude) {
         secondPane()
-        log("something else")
-        val p = pending("pick this up")
+        vm.transcriptPane = "p2"
+        state("transcriptState", TranscriptMode.ON)
+        val p = pending("pick this up").copy(paneId = "p2", serverId = vm.current?.id)
+            .also { state("pendingSends", listOf(it)) }
         vm.openPane("p2")
         vm.sendPendingImmediately(p.text, p.at)
         drain(ms = 60)
