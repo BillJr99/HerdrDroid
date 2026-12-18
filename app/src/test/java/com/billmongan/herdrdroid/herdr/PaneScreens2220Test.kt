@@ -51,6 +51,20 @@ class PaneScreens2220Test {
         assertEquals(screen, s.take("srv", PaneNews.Screen("p", "t", "a", "idle", "d1", 0, 0, emptyList(), null, null, true), 9)!!.rows)
     }
 
+    @Test fun aGapIsMarkedAndAClosedMenuLeavesNothingBehind() {
+        s.take("srv", whole(screen), 1)
+        val menu = listOf("Pick a model", "1. one", "2. two")
+        s.take("srv", whole(menu, "d3"), 2)
+        assertEquals(screen + PANE_ROWS_GAP + menu, s.get("srv", "p")!!.rows)
+        s.take("srv", whole(screen, "d4"), 3)
+        assertEquals(screen, s.get("srv", "p")!!.rows)
+    }
+
+    @Test fun rowsAboveNeedAProvenPlace() {
+        assertEquals(listOf("row 1", "row 2"), rowsAbove(screen, screen.drop(2).joinToString("\n")))
+        assertEquals(emptyList<String>(), rowsAbove(screen, "something else\n$ "))
+    }
+
     @Test fun serversAreApartAndTheOldestPaneGoesFirst() {
         val small = PaneScreens(maxChars = 150)
         for (p in listOf("a", "b", "c")) small.take("srv", whole(listOf("x".repeat(60))).copy(pane = p), 1)

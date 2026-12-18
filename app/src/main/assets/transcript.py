@@ -40,7 +40,7 @@ IN_CHARS = 4000              # and its input here
 # back as JSON by the app; cut at IN_CHARS it no longer parses and the question vanishes from the chat. Kept whole
 # up to this much (several thousand characters of question and option text with room to spare).
 ASK_IN_CHARS = 64000
-ASK_TOOLS = {"askuserquestion", "question"}
+ASK_TOOLS = {"askuserquestion", "question", "ask_user", "ask_user_question", "request_user_input", "request_user_input_async"}
 
 
 def done(obj):

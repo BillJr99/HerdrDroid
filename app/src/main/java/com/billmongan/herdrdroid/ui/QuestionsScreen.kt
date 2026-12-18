@@ -163,6 +163,7 @@ fun QuestionsScreen(vm: AppViewModel) {
             sending = { vm.answerInFlight(it.source.serverId, it.source.pane.id) },
             serverProblems = vm.serverProblems(), onReconnect = { vm.reconnectServer(it) },
             carriedAnswer = { vm.carriedAnswerFor(it) },
+            whole = { e -> e.prompt?.let { vm.wholeQuestionFor(e.source.serverId, e.source.pane.id, it, null) } },
             scanningTallAsk = { vm.isScanningTallAsk(it.source.serverId, it.source.pane.id) },
             onScanTallAsk = { vm.scanTallClaudeAskForQuestion(it) },
             onOpen = { e -> vm.drawerOpen = false; vm.switchTo(e.source.serverId, e.source.pane.id) },
@@ -333,6 +334,7 @@ internal fun QuestionsList(
     hermesActivity: List<HermesPromptActivity> = emptyList(),
     hermesCard: @Composable (HermesPromptCard) -> Unit = {},
     carriedAnswer: (QuestionEntry) -> String? = { null },
+    whole: (QuestionEntry) -> com.billmongan.herdrdroid.herdr.LoggedQuestion? = { null },
     /** 2.2.15: servers the app can't answer on now, each with its reason and a Reconnect action. */
     serverProblems: List<AppViewModel.ServerProblem> = emptyList(),
     onReconnect: (String) -> Unit = {},
@@ -402,7 +404,7 @@ internal fun QuestionsList(
                 }
             }
             item(key = e.key) {
-                QuestionEntryCard(e, now, sending(e), policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
+                QuestionEntryCard(e, now, sending(e), whole = remember(e.prompt, e.state) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
                     carried = carriedAnswer(e),
                     onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
                     onReconnect = if (needsReconnect(e)) ({ onReconnect(e.source.serverId) }) else null,
@@ -537,6 +539,7 @@ private fun QuestionEntryCard(
     carried: String?,
     policyProposer: (String) -> PolicyProposer? = { null },
     policyCard: (String, String) -> String = { _, _ -> "" },
+    whole: com.billmongan.herdrdroid.herdr.LoggedQuestion? = null,
     scanningTallAsk: Boolean = false,
     onScanTallAsk: (() -> Unit)? = null,
     onReconnect: (() -> Unit)? = null,
@@ -573,11 +576,11 @@ private fun QuestionEntryCard(
                 },
             )
             SwipeToDismissBox(state = state, backgroundContent = { Box(Modifier.fillMaxSize().background(Palette.Ground)) }) {
-                QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting)
+                QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, whole, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting)
             }
         }
     } else {
-        QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting)
+        QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, whole, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting)
     }
 }
 
@@ -587,6 +590,7 @@ private fun QuestionEntryCardContent(
     carried: String?,
     policyProposer: (String) -> PolicyProposer? = { null },
     policyCard: (String, String) -> String = { _, _ -> "" },
+    whole: com.billmongan.herdrdroid.herdr.LoggedQuestion? = null,
     scanningTallAsk: Boolean = false,
     onScanTallAsk: (() -> Unit)? = null,
     onReconnect: (() -> Unit)? = null,
@@ -652,6 +656,7 @@ private fun QuestionEntryCardContent(
                     // 2.2.13: always the whole question; a long one scrolls inside the card (CardBody).
                     val stepHandler = onStep?.takeIf { com.billmongan.herdrdroid.herdr.QuestionPills.tappable(pane.agent, p) }
                     PromptQuestion(p, pane.agentName, onStep = stepHandler)
+                    if (whole != null) WholeQuestion(whole)
                     val why = cannotAnswerWhy(e)
                     val canRescan = onScanTallAsk != null && !p.readingQuestion
                     if (why != null) {

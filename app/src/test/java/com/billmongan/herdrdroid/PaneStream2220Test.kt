@@ -45,7 +45,7 @@ class PaneStream2220Test {
     @Test fun oneStreamServesEveryPaneAndReplacesTheOnePaneReads() = withFixture { f ->
         repeat(5) { f.refresh() }
         assertEquals(1, f.streams.size)
-        assertTrue(f.calls.none { "'pane' 'read'" in it })
+        assertEquals("the one-pane read ahead is not used beside the stream", emptyList<String>(), f.onePaneReads)
     }
 
     @Test fun nothingIsReadInTheBackgroundAndTheNextStreamLeavesOutWhatThePhoneHolds() = withFixture { f ->
@@ -95,7 +95,7 @@ class PaneStream2220Test {
         f.exit = 3
         repeat(3) { f.refresh() }
         assertEquals(1, f.streams.size)
-        assertTrue(f.calls.any { "'pane' 'read'" in it })
+        assertTrue("the one-pane read ahead goes on", f.onePaneReads.isNotEmpty())
     }
 
     private fun withFixture(body: (Fixture) -> Unit) {
@@ -112,6 +112,8 @@ class PaneStream2220Test {
         val server = Server(id = "fixture", name = "Fixture", host = "127.0.0.1", port = 1, user = "fixture", herdrPath = "/fixture/herdr")
         override val connection: Any = Any()
         val calls = mutableListOf<String>()
+        /** Reads of a single pane on their own channel: the read ahead before 2.2.20. The batched status peeks are `bulk`. */
+        val onePaneReads = mutableListOf<String>()
         val streams = mutableListOf<String>()
         var exit: Int? = null
         var terminalB = "t2"
@@ -147,6 +149,7 @@ class PaneStream2220Test {
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             calls += command
+            if ("'pane' 'read'" in command) onePaneReads += command
             return ExecResult(1, "", "fixture")
         }
 
