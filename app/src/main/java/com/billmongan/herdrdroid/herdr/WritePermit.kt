@@ -45,10 +45,10 @@ internal fun writeRefusedBeforeInput(e: Throwable): Boolean = e is CardChanged |
  * 2.2.19: what every copy of one bound send shares: whether its own check refused it last ([denied], as opposed to
  * another occupant in the pane), and that its text goes back to the message box once.
  */
-internal class BoundState {
-    @Volatile var denied = false
+class BoundState internal constructor() {
+    @Volatile internal var denied = false
     private val back = java.util.concurrent.atomic.AtomicBoolean()
-    fun putBackOnce(): Boolean = back.compareAndSet(false, true)
+    internal fun putBackOnce(): Boolean = back.compareAndSet(false, true)
 }
 
 /** Called by a transport immediately before it starts a write. */
