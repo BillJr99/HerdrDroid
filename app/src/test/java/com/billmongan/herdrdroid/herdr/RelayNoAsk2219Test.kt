@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.19 (Bill: "Please stop asking this slop third time I've had to ask"): agent-to-agent relay
+ * 2.2.19: agent-to-agent relay
  * messages go without a Yes/No question. The checks that stay: a secret in the message blocks it,
  * and one agent can't flood another.
  */

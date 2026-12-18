@@ -550,7 +550,7 @@ internal fun AppViewModel.noteCrossServerFrames(owner: CardTarget?, recent: Stri
 }
 
 /**
- * 2.2.19 (Bill: "Please stop asking this slop third time I've had to ask"): unless "Ask before
+ * 2.2.19: unless "Ask before
  * delivering agent messages" is on, a pending card whose destination is one known agent goes
  * through the same confirm path as Yes, with every relay check. At most [RelayFloodLimit.MAX] per
  * source pane in ten minutes; one over that waits on its card for Approve and is never asked about
@@ -570,18 +570,18 @@ private fun AppViewModel.autoDeliverCrossServer() {
         if (card.autoAt == 0L && !crossServerFlood.take("${card.source.server}|${card.source.pane.id}", now)) {
             val max = com.billmongan.herdrdroid.herdr.RelayFloodLimit.MAX
             updateCrossServerCard(card.id) { it.copy(held = true,
-                note = "Held: this agent sent more than $max messages in 10 minutes. Approve to send it, or Cancel.") }
+                note = "Held: this agent proposed more than $max messages in 10 minutes. Approve to send it, or Cancel.") }
             com.billmongan.herdrdroid.diag.DiagLog.log("xserver", "${card.source.pane.id}: proposal held (flood limit)")
             flash("An agent is sending many messages to other servers. The newest wait on their cards.")
             continue
         }
         updateCrossServerCard(card.id) { it.copy(autoAt = now) }
-        confirmCrossServerCode(card.source.pane.id, card.code)
+        confirmCrossServerCode(card.source.pane.id, card.code, auto = true)
     }
 }
 
-/** 2.2.19: this card is being sent without asking (not by Approve, and not held). */
-private fun AppViewModel.sentWithoutAsking(card: CrossServerCard) = !askBeforeAgentMessages && card.autoAt != 0L && !card.held
+/** 2.2.19: the app tries this card again by itself after a passing refusal, whoever started the last try. */
+private fun AppViewModel.retriedWithoutAsking(card: CrossServerCard) = !askBeforeAgentMessages && card.autoAt != 0L && !card.held
 
 /**
  * 2.2.0 step 1: a card read before the other server's watcher had its panes kept no destination,
@@ -686,7 +686,7 @@ internal fun AppViewModel.crossServerDialogForImpl(paneId: String): CrossServerC
     if (!askBeforeAgentMessages) return null
     val now = crossServerClock()
     return crossServerCardsFor(paneId).lastOrNull {
-        it.state == CrossServerState.PENDING && it.choice != null && it.id !in crossServerDeferred &&
+        it.state == CrossServerState.PENDING && it.choice != null && !it.held && it.id !in crossServerDeferred &&
             now < it.deadline && crossServerSourceCurrent(it.source)
     }
 }
@@ -723,9 +723,10 @@ internal fun AppViewModel.forceCrossServerImpl(approval: CrossServerApproval): B
 /**
  * The confirm path (2.1.5's, no longer reachable from the composer): [code] is a pending card's
  * code in this pane's chat. The code is spent before anything is sent, so a card delivers at
- * most once, and its message goes through the guarded relay.
+ * most once, and its message goes through the guarded relay. [auto]: this try was started by the
+ * app, not by a tap (2.2.19), so the card may say it was delivered automatically.
  */
-private fun AppViewModel.confirmCrossServerCode(paneId: String, code: String, force: Boolean = false): Boolean {
+private fun AppViewModel.confirmCrossServerCode(paneId: String, code: String, force: Boolean = false, auto: Boolean = false): Boolean {
     if (!com.billmongan.herdrdroid.herdr.CrossServerCode.valid(code)) return false
     expireCrossServerCards()
     val card = crossServerCardsFor(paneId).firstOrNull { it.code == code } ?: return false
@@ -738,7 +739,7 @@ private fun AppViewModel.confirmCrossServerCode(paneId: String, code: String, fo
         var why: RelayRefusal? = null
         val result = try { deliverCrossServer(card, force) { why = it } } catch (c: kotlinx.coroutines.CancellationException) { throw c }
             catch (_: Exception) { RelayResult.REFUSED }
-        finishCrossServer(card, result, why ?: RelayRefusal.FAILED.takeIf { result == RelayResult.REFUSED || result == RelayResult.DRAFT }, force)
+        finishCrossServer(card, result, why ?: RelayRefusal.FAILED.takeIf { result == RelayResult.REFUSED || result == RelayResult.DRAFT }, force, auto)
     }
     return true
 }
@@ -751,7 +752,7 @@ private fun AppViewModel.confirmCrossServerCode(paneId: String, code: String, fo
  * up again by itself. Sent or uncertain keeps the code spent, so nothing can go twice; so does
  * a refusal that can't pass for this proposal (a different session in either pane).
  */
-private fun AppViewModel.finishCrossServer(card: CrossServerCard, result: RelayResult, why: RelayRefusal?, forced: Boolean = false) {
+private fun AppViewModel.finishCrossServer(card: CrossServerCard, result: RelayResult, why: RelayRefusal?, forced: Boolean = false, auto: Boolean = false) {
     val to = card.choice?.let { "${agentFacingName(it)} (pane ${it.pane.id})" } ?: "the destination"
     val how = if (forced) " (forced)" else ""
     if (why != null) com.billmongan.herdrdroid.diag.DiagLog.log("xserver",
@@ -759,7 +760,6 @@ private fun AppViewModel.finishCrossServer(card: CrossServerCard, result: RelayR
     else com.billmongan.herdrdroid.diag.DiagLog.log("xserver", "${card.source.pane.id}: proposal$how ${result.name.lowercase()}")
     val retry = why != null && why.transient && crossServerCardsFor(card.source.pane.id).any { it.id == card.id }
     if (retry) crossServerCodes.release(card.id, crossServerClock())
-    val auto = sentWithoutAsking(card)
     updateCrossServerCard(card.id) {
         when {
             why == null -> it.copy(state = when (result) {
@@ -768,7 +768,7 @@ private fun AppViewModel.finishCrossServer(card: CrossServerCard, result: RelayR
                 RelayResult.REFUSED -> CrossServerState.REFUSED
                 RelayResult.DRAFT -> CrossServerState.DRAFT
             }, note = if (auto && result == RelayResult.SENT) "Delivered automatically to $to. No action needed." else result.feedback)
-            retry && auto -> it.copy(state = CrossServerState.PENDING, refusal = why,
+            retry && retriedWithoutAsking(it) -> it.copy(state = CrossServerState.PENDING, refusal = why,
                 note = "Not sent to $to yet: ${why.why}. Nothing was typed. It will be tried again automatically until the proposal expires.")
             retry -> it.copy(state = CrossServerState.PENDING, refusal = why,
                 note = "Not sent to $to: ${why.why}. Nothing was typed. " + if (crossServerForceable(why, card.choice?.pane?.agent))

@@ -3,7 +3,7 @@ package com.billmongan.herdrdroid.herdr
 import com.billmongan.herdrdroid.diag.Redact
 
 /**
- * 2.2.19 (Bill: "Please stop asking this slop third time I've had to ask"): an agent's message to
+ * 2.2.19: an agent's message to
  * an agent on another server is delivered without a Yes/No question unless "Ask before delivering
  * agent messages" is on. These two checks stay in front of every delivery, asked or not.
  */
@@ -13,8 +13,8 @@ internal object RelaySecretScan {
 }
 
 /**
- * At most [MAX] messages from one source pane are delivered without asking in any [WINDOW_MS], so
- * a looping agent can't flood another. A message over the limit stays on its card for Approve.
+ * At most [MAX] proposals from one source pane are taken without asking in any [WINDOW_MS], whether
+ * or not the destination could accept them, so a looping agent can't flood another. A message over the limit stays on its card for Approve.
  */
 internal class RelayFloodLimit {
     private val sent = mutableMapOf<String, ArrayDeque<Long>>()

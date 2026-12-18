@@ -48,7 +48,7 @@ class CrossServerNoticeTest {
         assertTrue(text.contains("at most 1024 UTF-8 bytes"))
         assertTrue(text.contains("do not send it yourself"))
         assertTrue(text.contains("Agents on other servers: Claude on server1, Hermes on server1, OpenCode · opencode-college on server1."))
-        // 2.2.19 (Bill: "Please stop asking this slop"): delivered without a Yes/No question by default.
+        // 2.2.19: delivered without a Yes/No question by default.
         assertTrue(text, text.endsWith(". The phone checks your message and delivers it without asking the user; you will not see a reply about it."))
         assertFalse(text.contains("Yes/No") || text.contains("taps Yes"))
         assertFalse(text.contains("types the code") || text.contains("type the code"))

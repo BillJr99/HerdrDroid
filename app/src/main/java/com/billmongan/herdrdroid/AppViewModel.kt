@@ -302,7 +302,7 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * 2.2.19 (Bill: "Please stop asking this slop third time I've had to ask"): "Ask before
+     * 2.2.19: "Ask before
      * delivering agent messages". Off by default: a checked agent message is delivered without a
      * Yes/No question. On brings the 2.2.0 question back. Agents are told again either way.
      */
