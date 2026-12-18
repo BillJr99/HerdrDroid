@@ -144,10 +144,10 @@ container() {
   return "$status"
 }
 
-# The tracked and new files of this checkout; ignored files (keys, builds) and kept release APKs stay out.
+# The tracked and new files of this checkout. Ignored files (keys, builds), results and kept release APKs stay out.
 source_tar() {
   git ls-files -z -co --exclude-standard | while IFS= read -r -d '' f; do
-    case $f in release/*) ;; *) if [ -f "$f" ]; then printf '%s\0' "$f"; fi ;; esac
+    case $f in release/*|out/*) ;; *) if [ -f "$f" ]; then printf '%s\0' "$f"; fi ;; esac
   done | tar -c --null -T -
 }
 
@@ -189,5 +189,5 @@ case $mode in
   clean) on_docker_host "docker volume rm $sdk_volume $gradle_volume" ;;
   results) results "${2:?}" ;;
   verdict) verdict "${2:?}" ;;
-  *) sed -n '2,23p' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
+  *) sed -n '2,19p' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
 esac

@@ -3,7 +3,6 @@ package com.billmongan.herdrdroid.acceptance
 import android.content.Context
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrElse
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasClickAction
