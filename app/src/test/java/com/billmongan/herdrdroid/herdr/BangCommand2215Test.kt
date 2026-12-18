@@ -236,4 +236,22 @@ class BangCommand2215Test {
         store.seen("s", pane("c", "claude"), BangCommands.find("```\n! a\n! b\n```"), now = 1)
         assertTrue(store.cards.none { it.runnable })
     }
+
+    @Test fun aNewOccupantReplacesTheOldCardAndASecondReadOfItKeepsItsTime() {
+        val store = BangCardStore()
+        val req = BangCommands.find("`! make`")
+        store.seen("s", pane("p1", "claude", session = "s1"), req, now = 10)
+        store.seen("s", pane("p1", "claude", session = "s2"), req, now = 11)
+        // One card for the pane: the new session's, with its own time.
+        val card = store.cards.single()
+        assertEquals("s2", card.pane.sessionId)
+        assertEquals(11, card.seenAt)
+        // The same new session read again keeps that time.
+        store.seen("s", pane("p1", "claude", session = "s2"), req, now = 12)
+        assertEquals(11, store.cards.single().seenAt)
+        // The first session coming back is a new occupant again: its card starts afresh.
+        store.seen("s", pane("p1", "claude", session = "s1"), req, now = 13)
+        assertEquals("s1", store.cards.single().pane.sessionId)
+        assertEquals(13, store.cards.single().seenAt)
+    }
 }
