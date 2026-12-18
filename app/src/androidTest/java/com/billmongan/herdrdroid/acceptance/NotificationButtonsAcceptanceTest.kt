@@ -153,17 +153,24 @@ internal class NotificationButtonsAcceptanceTest(private val pair: String) {
         poll(app)
     }
 
-    /** The agent moves on by itself (answered at the computer) and asks the second question at once. */
-    private fun swap(app: OpenApp, host: RecordingHost) {
+    /** Words only the second question has. */
+    private val mark = if (pair == "question, question") "animal" else if (pair == "approval, approval") "plan-b.txt" else "sample.txt"
+    private var textAt = 0L
+
+    /** The agent moves on by itself (answered at the computer) and asks the second question at once. [buttons]: wait for its buttons too. */
+    private fun swap(app: OpenApp, host: RecordingHost, buttons: Boolean = true) {
         host.screen = asset("claude/working.ansi"); host.status = "working"
         poll(app)
         repeat(2) { app.tick(); look() }
-        val before = alertText()
+        textAt = 0L
         ask(app, host, second)
         val end = SystemClock.elapsedRealtime() + 15_000
         while (true) {
             app.tick()
-            if (look().isNotEmpty() && alertText() != null && alertText() != before) return
+            val shown = look().isNotEmpty()
+            val inShade = nodes().any { mark in (it.text ?: "") }
+            if (inShade && textAt == 0L) { textAt = SystemClock.elapsedRealtime(); seen += "${textAt - started} ms: the second question's text" }
+            if (inShade && (shown || !buttons)) return
             if (SystemClock.elapsedRealtime() > end) {
                 picture("no-second")
                 throw AssertionError("the second question's buttons did not show: $seen title=${title()}")
@@ -174,15 +181,35 @@ internal class NotificationButtonsAcceptanceTest(private val pair: String) {
     private fun note(what: String, host: RecordingHost) =
         "MOVING [notification $pair] $what; buttons $seen; sent ${host.received}, picked $entries; alert now <${title()}>".also(::println)
 
-    @Test fun aTapWhereTheFirstButtonWasDoesNotAnswerTheSecondQuestion() = withFirstAlert { app, host, aimed ->
-        swap(app, host)
-        val (x, y) = aimed.second.centerX() to aimed.second.centerY()
-        val under = look().firstOrNull { it.second.contains(x, y) }?.first
-        finger(MotionEvent.ACTION_DOWN, x, y); SystemClock.sleep(60); finger(MotionEvent.ACTION_UP, x, y)
-        picture("2-tapped")
+    private fun tap(at: Rect) {
+        finger(MotionEvent.ACTION_DOWN, at.centerX(), at.centerY()); SystemClock.sleep(60); finger(MotionEvent.ACTION_UP, at.centerX(), at.centerY())
+    }
+
+    /** A tap meant for the first question that lands [lateMs] after the second one can be read. */
+    private fun lateTap(lateMs: Long) = withFirstAlert { app, host, aimed ->
+        swap(app, host, buttons = false)
+        while (SystemClock.elapsedRealtime() - textAt < lateMs) { app.tick(); look() }
+        val under = look().firstOrNull { it.second.contains(aimed.second.centerX(), aimed.second.centerY()) }?.first
+        val after = SystemClock.elapsedRealtime() - textAt
+        tap(aimed.second)
+        picture("2-tapped-$lateMs")
         app.settle(4_000)
-        val what = note("tap after the swap: aimed at <${aimed.first}> at $x,$y, then under it <$under>", host)
+        val what = note("tap $after ms after the second question's text: aimed at <${aimed.first}>, then under it <$under>", host)
         assertEquals(what, emptyList<String>(), host.received.toList())
+    }
+
+    @Test fun aTapWhereTheFirstButtonWasDoesNotAnswerTheSecondQuestion() = lateTap(0)
+    @Test fun aTapASecondLaterDoesNotAnswerTheSecondQuestion() = lateTap(1_000)
+
+    /** The second question can still be answered from its alert, once its buttons show. */
+    @Test fun theSecondQuestionsOwnButtonAnswersIt() = withFirstAlert { app, host, _ ->
+        swap(app, host)
+        val waited = SystemClock.elapsedRealtime() - textAt
+        val own = look().first()
+        tap(own.second)
+        app.settle(4_000)
+        val what = note("buttons $waited ms after the text; tap on the second question's own <${own.first}>", host)
+        assertTrue(what + "\n" + app.report(), entries.size == 1)
     }
 
     @Test fun aPressHeldAcrossTheSwapAnswersNothing() = withFirstAlert { app, host, aimed ->
