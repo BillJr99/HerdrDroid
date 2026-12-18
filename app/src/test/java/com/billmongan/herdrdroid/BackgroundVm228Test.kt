@@ -1363,7 +1363,7 @@ class BackgroundVm228Test {
         drain()
         assertTrue(keys.isEmpty())
         assertNull(vm.claudeSendNowAsk)
-        assertNotNull(vm.notice)
+        assertNotNull(vm.sendNoticeFor("p1"))
     }
 
     @Test fun sendImmediatelyWhileDisconnectedSaysWhy() = fixture("claude", queuedWriting) {
@@ -1373,7 +1373,7 @@ class BackgroundVm228Test {
         drain()
         assertTrue(keys.isEmpty())
         assertNull(vm.claudeSendNowAsk)
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("Not connected"))
+        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().contains("Not connected"))
     }
 
     // -- 2.2.19 (Bill, 2026-12-17: "Claude shows no queued message but it won't send my queued message when I do send
@@ -1418,7 +1418,7 @@ class BackgroundVm228Test {
         assertTrue(prompts.isEmpty())
         val held = vm.pendingSends.single { it.text == "pick this up" }
         assertTrue("held: ${held.held}", held.waiting)
-        assertFalse(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was sent again"))
+        assertFalse(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().contains("was sent again"))
         frame = idleClaude
         drain(ms = 100)
         assertEquals(1, prompts.count { "pick this up" in it })
@@ -1442,7 +1442,7 @@ class BackgroundVm228Test {
         drain()
         assertTrue(prompts.isEmpty())
         assertEquals(listOf(p.id), rows("pick this up").map { it.id })
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("stays here"))
+        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().contains("stays here"))
     }
 
     /** M3: the copy on the screen may be an older "continue" or this one (the older scrolled off): kept, not sent, not dropped. */
@@ -1454,7 +1454,7 @@ class BackgroundVm228Test {
         drain()
         assertTrue(prompts.isEmpty())
         assertEquals(listOf(p.id), rows("continue").map { it.id })
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("stays here"))
+        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().contains("stays here"))
     }
 
     /** M3: a log that was read and a screen without the text: Claude does not have it, so it goes. */
@@ -1464,7 +1464,7 @@ class BackgroundVm228Test {
         val p = pending("continue").copy(seenBefore = 1).also { state("pendingSends", listOf(it)) }
         vm.sendPendingImmediately(p.text, p.at)
         drain()
-        assertEquals(vm.notice.orEmpty(), 1, prompts.count { "continue" in it })
+        assertEquals(vm.sendNoticeFor("p1").orEmpty(), 1, prompts.count { "continue" in it })
     }
 
     /** M3: when the log can't be read, whether Claude has the message is unknown: kept, not sent. */
@@ -1477,7 +1477,7 @@ class BackgroundVm228Test {
         drain()
         assertTrue(prompts.isEmpty())
         assertEquals(listOf(p.id), rows("pick this up").map { it.id })
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("log couldn't be read"))
+        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().contains("log couldn't be read"))
     }
 
     /** M3: a screen whose only prompt row is the message (no input row drawn under it) still counts as showing it. */
@@ -1525,7 +1525,7 @@ class BackgroundVm228Test {
         vm.sendPendingImmediately(row.text, row.at)
         drain()
         assertEquals(1, prompts.count { "pick this up" in it })
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was just sent"))
+        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().contains("was just sent"))
         assertNotNull(vm.resendUnderWay(row.text, row.at))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61))
         assertNull(vm.resendUnderWay(row.text, row.at))
@@ -1585,7 +1585,7 @@ class BackgroundVm228Test {
         drain(ms = 50)
         assertTrue(prompts.isEmpty())
         assertEquals(listOf(p.id), rows("pick this up").map { it.id })
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("another agent"))
+        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().contains("another agent"))
     }
 
     /** M2: the computer reports another agent that the app's list does not show yet. */
@@ -1678,7 +1678,7 @@ class BackgroundVm228Test {
         vm.confirmResend()
         drain()
         assertEquals(1, prompts.count { "pick this up" in it })
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was just sent"))
+        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().contains("was just sent"))
         vm.forceSendPending(row.id)
         drain()
         assertEquals(1, prompts.count { "pick this up" in it })
@@ -1706,7 +1706,7 @@ class BackgroundVm228Test {
         drain()
         assertEquals(1, prompts.count { "pick this up" in it })
         assertEquals(listOf(row.id), rows("pick this up").map { it.id })
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was just sent"))
+        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().contains("was just sent"))
 
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61))
         vm.askPendingResend(row.id)
@@ -1729,7 +1729,7 @@ class BackgroundVm228Test {
         drain()
         assertEquals("no second copy", 1, copies(text))
         assertEquals(listOf(row.id), rows(text).map { it.id })
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was just sent"))
+        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().contains("was just sent"))
         assertNotNull(vm.resendUnderWay(row.text, row.at))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61))
         assertNull(vm.resendUnderWay(row.text, row.at))
@@ -1890,7 +1890,7 @@ class BackgroundVm228Test {
         val row = heldWriteOut("pick this up")
         vm.forceSendPending(row.id)
         drain(rounds = 20)
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was just sent"))
+        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().contains("was just sent"))
         answerTheWrite()
         assertEquals(1, copies("pick this up"))
         assertEquals(listOf(row.id), rows("pick this up").map { it.id })
@@ -1916,7 +1916,7 @@ class BackgroundVm228Test {
         assertFalse("greyed: $row", row.removable)
         vm.sendPendingImmediately(row.text, row.at)
         drain(rounds = 20)
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was just sent"))
+        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().contains("was just sent"))
         answerTheWrite()
         assertEquals(1, copies("pick this up"))
         assertEquals(listOf(row.id), rows("pick this up").map { it.id })
@@ -1968,7 +1968,7 @@ class BackgroundVm228Test {
         drain()
         assertEquals(vm.notice.orEmpty(), 0, copies("pick this up"))
         assertEquals(listOf(p.id), rows("pick this up").map { it.id })
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("chat was closed"))
+        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().contains("chat was closed"))
     }
 
     @Test fun openingAnotherPaneDuringTheTapsScreenReadSendsNothing() = tapInterrupted { afterRead = { vm.openPane("p2") } }
@@ -1978,4 +1978,60 @@ class BackgroundVm228Test {
 
     @Test fun losingTheLogDuringTheTapSendsNothing() =
         tapInterrupted { afterRead = { state("transcriptState", TranscriptMode.OFF) } }
+
+    // -- 2.2.20 (hd2220-sendnow-notice-pane): a Send immediately refusal belongs to the pane it was for, not the global banner.
+
+    /** A second pane (p2) on the same server, so an open p2 has a real chat of its own; p1 stays the computer's reported pane. */
+    private fun Fixture.secondPane() {
+        status(Status.IDLE)
+        state("panes", vm.panes + com.billmongan.herdrdroid.herdr.Pane("p2", "tab", "w1", "claude", Status.IDLE, "", "/fixture", terminalId = "t2"))
+    }
+
+    /**
+     * Taps Send immediately on p1's greyed message with p2 open, then asserts the refusal landed in p1's own notice:
+     * p2 shows nothing, and no global banner carries it.
+     */
+    private fun Fixture.refusalGoesToItsPane() {
+        log("something else")
+        val p = pending("pick this up")
+        vm.openPane("p2")
+        afterRead = { vm.openPane("p1") }
+        vm.sendPendingImmediately(p.text, p.at)
+        drain(ms = 60)
+        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().contains("was just sent"))
+        assertNull("the other pane shows no refusal", vm.sendNoticeFor("p2"))
+        assertNull("no global banner carries the refusal", vm.notice)
+    }
+
+    @Test fun aRefusalWhileAnotherPaneIsOpenShowsOnlyInThatPanesChat() = fixture("claude", idleClaude) {
+        secondPane()
+        refusalGoesToItsPane()
+    }
+
+    /** The same refusal on the open pane still shows in that pane's chat. */
+    @Test fun aRefusalOnTheOpenPaneStillShowsInItsChat() = fixture("claude", idleClaude) {
+        secondPane()
+        log("something else")
+        val p = pending("pick this up")
+        vm.openPane("p2")
+        vm.sendPendingImmediately(p.text, p.at)
+        drain(ms = 60)
+        assertTrue(vm.sendNoticeFor("p2").orEmpty(), vm.sendNoticeFor("p2").orEmpty().contains("was just sent"))
+        assertNull(vm.sendNoticeFor("p1"))
+        assertNull(vm.notice)
+    }
+
+    /** The pane notice expires with the same five seconds a global flash would have lived. */
+    @Test fun thePaneNoticeExpiresAfterFiveSeconds() = fixture("claude", idleClaude) {
+        secondPane()
+        log("something else")
+        val p = pending("pick this up")
+        vm.openPane("p2")
+        vm.sendPendingImmediately(p.text, p.at)
+        drain(ms = 60)
+        assertNotNull(vm.sendNoticeFor("p2"))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        drain(ms = 30)
+        assertNull("the pane notice must not linger past its five seconds", vm.sendNoticeFor("p2"))
+    }
 }
