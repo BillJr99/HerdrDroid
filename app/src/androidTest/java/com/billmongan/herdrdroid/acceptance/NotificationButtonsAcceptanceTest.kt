@@ -195,24 +195,41 @@ internal class NotificationButtonsAcceptanceTest(private val pair: String) {
         picture("2-tapped-$lateMs")
         app.settle(4_000)
         val what = note("tap $after ms after the second question's text: aimed at <${aimed.first}>, then under it <$under>", host)
-        // Three seconds is time enough to read the new question: what a tap does then is only noted.
-        if (lateMs <= 1_000) assertEquals(what, emptyList<String>(), host.received.toList())
+        assertEquals(what, emptyList<String>(), host.received.toList())
     }
 
     @Test fun aTap100MsAfterTheSecondQuestionSendsNothing() = lateTap(100)
     @Test fun aTap500MsAfterTheSecondQuestionSendsNothing() = lateTap(500)
     @Test fun aTap1000MsAfterTheSecondQuestionSendsNothing() = lateTap(1_000)
-    @Test fun aTap3000MsAfterTheSecondQuestionIsNoted() = lateTap(3_000)
+    @Test fun aTap3000MsAfterTheSecondQuestionSendsNothing() = lateTap(3_000)
 
-    /** The second question can still be answered from its alert, once its buttons show. */
-    @Test fun theSecondQuestionsOwnButtonAnswersIt() = withFirstAlert { app, host, _ ->
+    /** The second question's alert has one button, which opens the app and answers nothing. */
+    @Test fun theSecondQuestionsAlertOnlyOpensTheApp() = withFirstAlert { app, host, _ ->
         swap(app, host)
-        val waited = SystemClock.elapsedRealtime() - textAt
-        val own = look().first()
-        tap(own.second)
+        repeat(100) { app.tick(); look() }
+        val own = look()
+        own.firstOrNull()?.let { tap(it.second) }
         app.settle(4_000)
-        val what = note("buttons $waited ms after the text; tap on the second question's own <${own.first}>", host)
-        assertTrue(what + "\n" + app.report(), entries.size == 1)
+        val what = note("the second question's own buttons ${own.map { it.first }}", host)
+        assertEquals(what, listOf("OPEN"), own.map { it.first.uppercase() })
+        assertEquals(what, emptyList<String>(), host.received.toList())
+    }
+
+    /** With no alert on the pane for more than ten seconds, a question has its own buttons again and they answer it. */
+    @Test fun aQuestionAfterAQuietWhileAnswersFromItsAlert() = withFirstAlert { app, host, aimed ->
+        host.screen = asset("claude/working.ansi"); host.status = "working"
+        poll(app)
+        val quiet = SystemClock.elapsedRealtime() + 12_000
+        while (SystemClock.elapsedRealtime() < quiet) { app.tick(); look() }
+        ask(app, host, second)
+        val end = SystemClock.elapsedRealtime() + 15_000
+        while (look().isEmpty() && SystemClock.elapsedRealtime() < end) app.tick()
+        app.settle(1_500)
+        val own = look().firstOrNull()
+        own?.let { tap(it.second) }
+        app.settle(4_000)
+        val what = note("after 12 quiet seconds, first <${aimed.first}>, then tap on <${own?.first}>", host)
+        assertTrue(what + "\n" + app.report(), entries.size == 1 && own?.first.equals(second.second[0], ignoreCase = true))
     }
 
     @Test fun aPressHeldAcrossTheSwapAnswersNothing() = withFirstAlert { app, host, aimed ->
