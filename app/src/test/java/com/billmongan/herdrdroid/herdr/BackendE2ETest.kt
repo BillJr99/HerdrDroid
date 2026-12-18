@@ -160,7 +160,7 @@ class BackendE2ETest {
             ssh.exec("true")
             val link = checkNotNull(ssh.connectionIdentity)
             // Out of the session's process group, as a program that a signal to it does not reach.
-            val held = List(9) { async { ssh.execNow("exec setsid -w sleep 40", 45) } }
+            val held = List(9) { launch { runCatching { ssh.execNow("exec setsid -w sleep 40", 45) } } }
             val send = async { ssh.execNow("sleep 8; echo sent >> $mark", 30, link) }
             delay(1_500)
             val start = System.nanoTime()
@@ -170,7 +170,8 @@ class BackendE2ETest {
             assertTrue("with the send still running", send.isActive)
             assertEquals(0, send.await().exit)
             assertEquals("sent", control.exec("cat $mark").out.trim())
-            held.forEach { it.cancel() }
+            control.exec("pkill -f '[s]leep 40'")
+            held.forEach { it.join() }
         } finally {
             control.exec("rm -f $mark; pkill -f '[s]leep 40'")
             control.close()

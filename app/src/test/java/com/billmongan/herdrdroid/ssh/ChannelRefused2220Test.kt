@@ -46,8 +46,8 @@ class ChannelRefused2220Test {
         val open = AtomicInteger()
         /** As sshd does: a place is free again when its command ends, not when the phone closes the channel. Counted per connection. */
         @Volatile var keepsPlaces = false
-        private val kept = java.util.concurrent.ConcurrentHashMap<Session, AtomicInteger>()
-        private fun keptOn(session: Session) = kept.getOrPut(session) { AtomicInteger() }
+        private val taken = java.util.concurrent.ConcurrentHashMap<Session, AtomicInteger>()
+        private fun takenOn(session: Session) = taken.computeIfAbsent(session) { AtomicInteger() }
         val refused = AtomicInteger()
         /** Every command that started, in order. */
         val started = CopyOnWriteArrayList<String>()
@@ -72,14 +72,19 @@ class ChannelRefused2220Test {
                 override fun getName() = "session"
                 override fun createChannel(session: Session): Channel = object : ChannelSession() {
                     override fun doInit(buffer: Buffer): OpenFuture {
-                        if ((if (keepsPlaces) keptOn(session).get() else open.get()) >= limit) {
+                        if (takenOn(session).get() >= limit) {
                             refused.incrementAndGet()
                             return DefaultOpenFuture(this, this).also {
                                 it.setException(SshChannelOpenException(0L, SshConstants.SSH_OPEN_RESOURCE_SHORTAGE, "no more sessions"))
                             }
                         }
                         open.incrementAndGet()
-                        addCloseFutureListener { open.decrementAndGet() }
+                        if (!keepsPlaces) takenOn(session).incrementAndGet()
+                        val counted = !keepsPlaces
+                        addCloseFutureListener {
+                            open.decrementAndGet()
+                            if (counted) takenOn(session).decrementAndGet()
+                        }
                         return super.doInit(buffer)
                     }
                 }
@@ -93,7 +98,7 @@ class ChannelRefused2220Test {
                     override fun setExitCallback(callback: ExitCallback) { exit = callback }
                     override fun start(channel: ChannelSession, env: Environment) {
                         started += name
-                        if (keepsPlaces && name != "quick" && name != "answer") keptOn(channel.session).incrementAndGet()
+                        if (keepsPlaces && name != "quick" && name != "answer") takenOn(channel.session).incrementAndGet()
                         if (name == "quick" || name == "answer") exit.onExit(0) else running += name to exit
                     }
                     override fun destroy(channel: ChannelSession) = Unit
