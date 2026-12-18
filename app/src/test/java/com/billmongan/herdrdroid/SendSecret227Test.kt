@@ -163,7 +163,7 @@ class SendSecret227Test {
             rule.runOnIdle {
                 val sent = pc.writes.filter { ".herdrdroid/secrets" in it }
                 assertEquals("exactly one message: $sent", 1, sent.size)
-                assertTrue(sent[0], sent[0].contains("'agent' 'prompt' 'p1' '/home/u/.herdrdroid/secrets/") && sent[0].contains("-oauth.txt'"))
+                assertTrue(sent[0], sent[0].contains("'agent' 'prompt' 'p1' 'Secret file: /home/u/.herdrdroid/secrets/") && sent[0].contains("-oauth.txt'"))
                 assertFalse(sent[0].contains(secret))
                 assertEquals("the message box keeps only what was typed", "read this:", vm.composerDraft("p1"))
                 assertEquals("", vm.composerDraft("p2"))

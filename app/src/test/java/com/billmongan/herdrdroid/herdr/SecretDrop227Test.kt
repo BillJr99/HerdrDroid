@@ -43,6 +43,16 @@ class SecretDrop227Test {
         assertThrows(IllegalArgumentException::class.java) { SecretDrop.command(".hidden", 1) }
     }
 
+    /** Both forms are kept out of drafts and the Edit item; a command or a chat about the folder is neither. */
+    @Test fun theMessageForASavedPathIsKnownInBothForms() {
+        val path = "/home/u/.herdrdroid/secrets/20261130-120000-ab12cd34.txt"
+        assertEquals("Secret file: $path", SecretDrop.pathMessage("claude", path))
+        assertEquals(path, SecretDrop.pathMessage("hermes", path))
+        for (sent in listOf("claude", "codex", "hermes")) assertTrue(sent, SecretDrop.isSecretPath(SecretDrop.pathMessage(sent, path)))
+        assertFalse(SecretDrop.isSecretPath("Secret file: look in $path"))
+        assertFalse(SecretDrop.isSecretPath("/model"))
+    }
+
     @Test fun namesComeFromTheLabelNeverTheSecret() {
         assertEquals("20261123-120000-abcd1234.txt", SecretDrop.fileName(null, true, "20261123-120000", "abcd1234"))
         assertEquals("20261123-120000-abcd1234-key.json", SecretDrop.fileName("key.json", true, "20261123-120000", "abcd1234"))

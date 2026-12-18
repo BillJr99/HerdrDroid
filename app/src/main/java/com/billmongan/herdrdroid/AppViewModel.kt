@@ -4710,9 +4710,10 @@ class AppViewModel internal constructor(
                 return com.billmongan.herdrdroid.herdr.SecretPathResult.Refused("Hermes is still switching sessions")
             }
             val outcome = kotlinx.coroutines.CompletableDeferred<com.billmongan.herdrdroid.herdr.SecretPathResult>()
+            val message = com.billmongan.herdrdroid.herdr.SecretDrop.pathMessage(p.agent, path)
             val bound = BoundSend(
                 occupant = p,
-                text = path,
+                text = message,
                 restoreDraft = false,
                 connection = conn,
                 onDropped = { why ->
@@ -4728,7 +4729,7 @@ class AppViewModel internal constructor(
             )
             var pendingId: Long? = null
             val job = sendOne(
-                p, path,
+                p, message,
                 bound = bound,
                 delivered = {
                     if (!outcome.complete(com.billmongan.herdrdroid.herdr.SecretPathResult.Sent)) {
