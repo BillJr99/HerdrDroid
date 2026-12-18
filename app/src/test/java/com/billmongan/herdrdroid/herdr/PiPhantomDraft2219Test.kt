@@ -72,8 +72,10 @@ class PiPhantomDraft2219Test {
         val real = res("pi-compacting.ansi")
         for (status in listOf("Retrying (1/3) in 5s... (escape to cancel)", "Summarizing branch... (escape to cancel)",
             "Auto-compacting... (escape to cancel)")) {
-            // SIMULATED: pi's other status indicators in the same border, with a rule higher up.
-            val screen = insertAbove(real.replace("Compacting context... (escape to cancel)", status),
+            // SIMULATED: pi's other status indicators in the same border (padded, as pi does, to the box's width), with a
+            // rule higher up.
+            val compacting = "Compacting context... (escape to cancel) "
+            val screen = insertAbove(real.replace(compacting + "─".repeat(8), "$status " + "─".repeat(8 + compacting.length - status.length - 1)),
                 status, rawRule(real), above = 4)
             assertNoDraft(status, screen)
             assertTrue(status, paneBoxEmpty(screen, "pi", display = true))
@@ -116,8 +118,8 @@ class PiPhantomDraft2219Test {
             assertNoDraft(name, res(name))
             assertTrue(name, paneBoxEmpty(res(name), "pi", display = true))
         }
-        // Bill's capture is a plain read: the cursor can't be seen, so the box is unknown, never a draft.
-        assertNoDraft("pi-bill-scrolled", res("pi-bill-scrolled.txt"))
+        // The reported screen is a plain read: the cursor can't be seen, so the box is unknown, never a draft.
+        assertNoDraft("pi-reported-scrolled", res("pi-reported-scrolled.txt"))
     }
 
     @Test fun realDraftsAreStillFound() {

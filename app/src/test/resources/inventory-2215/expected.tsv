@@ -529,3 +529,9 @@ captures/hd2219/claude-ask/q4-t4-60	CARD	Four cards have had no progress and nee
 captures/hd2218-hermes-unparsed/hermes/answered	NONE			no option card on this screen (the clarify and approval are answered; only their summary lines remain); new 2.2.18 capture
 captures/hd2218-hermes-unparsed/hermes/approval-over-clarify	CARD	⚠️ Dangerous Command Terminal command preview: anna-agent-ta	Allow once | Allow for this session | Add to permanent allowlist | Deny | Show full command	
 captures/hd2218-hermes-unparsed/hermes/clarify-alone	CARD	HostPC can check HostPC2 over SSH, but neither HostPC nor Or	I’ll provision a send-only Telegram command on HostPC (Recommended) | I’ll identify an existing independent sender | Defer reverse alerts and keep the current HostPC monitor | Other	
+captures/hd2219-pi-draft/pi-busy-scrolled	NONE			not a live question: an empty working composer, pinned in PiPhantomDraft2219Test
+captures/hd2219-pi-draft/pi-compacting	NONE			not a live question: an empty composer while pi compacts, pinned in PiPhantomDraft2219Test
+captures/hd2219-pi-draft/pi-reported-scrolled	NONE			not a live question: an empty composer, scrolled back, pinned in PiPhantomDraft2219Test
+captures/hd2219-pi-draft/pi-scrolled-draft	NONE			not a live question: a typed draft, scrolled back, pinned in PiPhantomDraft2219Test
+captures/hd2219-pi-draft/pi-scrolled-draft-multi	NONE			not a live question: a typed two-row draft, scrolled back, pinned in PiPhantomDraft2219Test
+captures/hd2219-pi-draft/pi-scrolled-empty	NONE			not a live question: an empty composer, scrolled back, pinned in PiPhantomDraft2219Test
