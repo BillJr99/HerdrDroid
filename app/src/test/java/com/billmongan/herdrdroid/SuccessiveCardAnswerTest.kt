@@ -4369,6 +4369,14 @@ class SuccessiveCardAnswerTest {
                 val result = immediate(send, timeoutSeconds, expectedConnection)
                 return result.copy(out = com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n" + result.out)
             }
+            // 2.2.19: a message's occupant check, as the computer runs it: refused when another agent has the pane now.
+            if (recordPrompts) Regex("""(?s)'p1' '([0-9a-f]{64})' '-'.* && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ('/fixture/herdr' 'agent' 'prompt' .*)$""").find(command)?.let { m ->
+                beforeCheck?.invoke()
+                if (com.billmongan.herdrdroid.herdr.cardOccupantDigest(org.json.JSONObject(pane)) != m.groupValues[1])
+                    return ExecResult(com.billmongan.herdrdroid.herdr.OCCUPANT_CHANGED_EXIT, com.billmongan.herdrdroid.herdr.OCCUPANT_REFUSED_MARK + "\n", "")
+                val result = immediate(m.groupValues[2], timeoutSeconds, expectedConnection)
+                return result.copy(out = com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n" + result.out)
+            }
             if ("hashlib.sha256(screen)" !in command && Regex("""'p1' '[0-9a-f]{64}' '-'""").containsMatchIn(command) &&
                 command.contains(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ") &&
                 command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ").startsWith("'/fixture/herdr' 'pane' 'send-")) {

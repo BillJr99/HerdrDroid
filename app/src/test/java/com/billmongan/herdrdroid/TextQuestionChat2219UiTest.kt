@@ -267,12 +267,18 @@ class TextQuestionChat2219UiTest {
         assertEquals(1, f.sent.count { it.endsWith("Yes") })
     }
 
-    /** Another agent in the pane is not the lock: the text goes back to the message box even with [AppViewModel.BoundSend.keepRow]. */
-    @Test fun aForcedSendWhoseAgentLeftGoesBackToTheMessageBox() = refused { f, pane ->
-        f.vm.sendMessage(pane, "Yes", force = true, bound = AppViewModel.BoundSend(pane.copy(), "Yes", admitted = { true }, refusedNote = "locked", keepRow = true))
-        f.terminal = "t2"
-        f.status(Status.IDLE)
+    /**
+     * Another agent in the pane is not the lock: the text goes back to the message box even with
+     * [AppViewModel.BoundSend.keepRow], whether the app's own read sees the change or only the check on the computer.
+     */
+    private fun agentLeaves(watch: (SuccessiveCardAnswerTest.Fixture, () -> Unit) -> Unit) = refused { f, pane ->
+        watch(f) { f.terminal = "t2" }
+        f.vm.sendMessage(pane, "Yes", force = true, bound = AppViewModel.BoundSend(pane, "Yes", admitted = { true }, refusedNote = "locked", keepRow = true))
     }
+
+    @Test fun aForcedSendWhoseAgentLeftGoesBackToTheMessageBox() = agentLeaves { f, leave -> f.onPaneGet = leave }
+
+    @Test fun aForcedSendWhoseAgentLeavesAtTheWriteGoesBackToTheMessageBox() = agentLeaves { f, leave -> f.beforeCheck = leave }
 
     /** Held behind a typed draft, then retried by itself once the box is empty. */
     @Test fun aLockAtTheWriteStopsAHeldRetry() = refused(box.replace("❯ ", "❯ half a line"), then = { f ->
