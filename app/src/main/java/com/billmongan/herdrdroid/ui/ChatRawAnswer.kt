@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.stripAnsi
@@ -108,7 +109,12 @@ internal object ChatFallback {
         stripAnsi(screen).replace("\r", "").lines().map { it.trimEnd() }.dropLastWhile { it.isBlank() }.takeLast(rows)
 
     /** Number keys the snapshot shows as option rows ("1. Yes", "❯ 2) No"), at most nine. */
-    fun numberKeys(rows: List<String>): List<String> =
+    fun numberKeys(rows: List<String>): List<String> = numberedRows(rows).ifEmpty {
+        // A Claude permission scrolled up past its options still takes their numbers.
+        if (com.billmongan.herdrdroid.herdr.claudePermissionFooterAtBottom(rows.joinToString("\n"))) listOf("1", "2", "3") else emptyList()
+    }
+
+    private fun numberedRows(rows: List<String>): List<String> =
         rows.mapNotNull { NUMBERED.find(it)?.groupValues?.get(1) }.distinct().take(9)
 
     /** The fixed keys after the numbers: as Terminal's key bar names them. */
@@ -124,7 +130,7 @@ internal object ChatFallback {
 
     const val SNAPSHOT_ROWS = 24
 
-    /** Keys that only move a dialog's highlight or tick a box (2.2.19): they need the same occupant, not the same dialog. */
+    /** Keys that only move a dialog's highlight or tick a box (2.2.19): they reach the same dialog after its highlight or ticks changed. */
     private val NAVIGATION = setOf("up", "down", "left", "right", "space", "tab", "shift+tab")
     fun navigationOnly(keys: List<String>): Boolean = keys.isNotEmpty() && keys.all { it in NAVIGATION }
     private val NUMBERED = Regex("""^[\s│┃|❯›>▶➤●○◉◯]*(\d{1,2})[.)]\s""")
@@ -255,6 +261,39 @@ private fun RawKey(label: String, enabled: Boolean, onClick: () -> Unit) {
     ) {
         Box(Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
             Text(label, color = if (enabled) Palette.Ink else Palette.Muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+}
+
+/**
+ * 2.2.19 (Bill: a long Bash permission was unreadable in Chat and Terminal): whether Terminal view shows [p] itself
+ * over its keys. Claude Code cuts the top off a permission taller than its pane and never draws it, so the terminal
+ * has no rows to scroll back to.
+ */
+internal fun terminalPermissionShown(p: Prompt?): Boolean =
+    p != null && ChatFallback.confident(p) && !p.claudeAsk && (p.rebuiltTallDialog || p.topOffScreen)
+
+/** The whole permission, in a box that scrolls, over its answers; pinned under the terminal, so the answers always show. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TerminalPermission(p: Prompt, sending: Boolean, onChoice: (Choice) -> Unit) {
+    val parts = p.shownParts()
+    Surface(shape = RoundedCornerShape(14.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.KeyEdge),
+        modifier = Modifier.fillMaxWidth().testTag("terminal-permission")) {
+        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                (listOfNotNull(parts.command) + parts.details + listOfNotNull(parts.heading)).joinToString("\n\n"),
+                color = Palette.TerminalInk, fontFamily = Fonts.Mono, fontSize = 11.sp,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp)
+                    .background(Palette.Terminal, RoundedCornerShape(10.dp))
+                    .verticalScroll(rememberScrollState()).padding(8.dp).testTag("terminal-permission-text"),
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                p.choices.forEach { c ->
+                    Button(enabled = !sending, onClick = { onChoice(c) },
+                        modifier = Modifier.testTag("terminal-permission-${c.keys}")) { Text(c.label) }
+                }
+            }
         }
     }
 }

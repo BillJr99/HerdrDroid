@@ -1320,6 +1320,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = if (keyboardUp) 2.dp else 6.dp, bottom = if (keyboardUp) 4.dp else 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // 2.2.19: Claude never draws the cut-off top of a tall permission, so Terminal view shows the whole of it here.
+            if (fullTerminal) prompt?.takeIf(::terminalPermissionShown)?.let { p ->
+                TerminalPermission(p, sending = vm.answerInFlight(paneId)) { c -> vm.answerChoice(paneId, p, c, target = shownTarget) }
+            }
             if (modifiersOn) {
                 val names = listOfNotNull("Ctrl".takeIf { ctrl != Hold.OFF }, "Alt".takeIf { alt != Hold.OFF }, "Shift".takeIf { shift != Hold.OFF }).joinToString("+")
                 val held = ctrl == Hold.LOCKED || alt == Hold.LOCKED || shift == Hold.LOCKED

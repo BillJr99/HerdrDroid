@@ -3378,6 +3378,8 @@ class AppViewModel internal constructor(
 
     /** Each pane's last read verdict and the card it was for, "server|pane" to decision; memory only. */
     internal val cardDecisions = androidx.compose.runtime.mutableStateMapOf<String, com.billmongan.herdrdroid.herdr.CardDecision>()
+    /** 2.2.19: the tool calls waiting in each pane's subagent logs, "server|pane" ([completeFromSubagentLog]). */
+    internal val subagentTools = java.util.concurrent.ConcurrentHashMap<String, SubagentTools>()
     /** 2.2.19: "server|pane" to the refusal that armed the pane's raw-key answer panel ([com.billmongan.herdrdroid.ui.ChatRawAnswer]). */
     internal val rawAnswerArmed = androidx.compose.runtime.mutableStateMapOf<String, String>()
 
@@ -7484,7 +7486,7 @@ class AppViewModel internal constructor(
                     ((e as? HerdrError)?.exit?.let { " exit $it" } ?: ""))
                 null
             }
-        }
+        } ?: if (historyReadFailed || !stillCurrent()) null else completeFromSubagentLog(serverId, pane.id, liveViewport, blocked, version)
         if (historyReadFailed) return RecoveredTallAsk(shownText, null, liveViewport)
         if (completed != null && com.billmongan.herdrdroid.herdr.isVerifiedTallAsk(completed.plain)) {
             val stillLive = stillCurrent() &&
