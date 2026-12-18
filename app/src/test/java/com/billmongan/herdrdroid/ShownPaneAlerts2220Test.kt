@@ -503,6 +503,81 @@ class ShownPaneAlerts2220Test {
         assertFalse("announced once", shows(copilot))
     }
 
+    /** Claude's exit dialog with a kind of task the app does not know: one alert, only once a second read agrees. */
+    @Test fun aClaudeDialogTheAppCannotReadIsAnnouncedOnce() {
+        val fake = Fake(unreadExitDialog())
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { fake.reads().isNotEmpty() }
+        assertFalse("one read may have caught it half drawn", shows(here))
+        waitFor { shows(here) }
+        assertEquals("Claude may need you · FixtureA", title(here))
+        assertFalse(silent(here))
+        swipe()
+        repeat(10) { settle(); poll(here) { fake.client } } // 40 s, past any later look
+        assertFalse("announced once", shows(here))
+    }
+
+    /** A later read that gives a card takes the notice's place without a sound; a dialog that goes takes it away. */
+    @Test fun aLaterGoodReadReplacesTheUnreadNotice() {
+        val fake = Fake(unreadExitDialog())
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { shows(here) }
+        fake.screen = question
+        waitFor { title(here) == "Claude needs you · FixtureA" }
+        assertTrue("no second sound", silent(here))
+        poll(here.copy(status = Status.WORKING)) { fake.client }
+        fake.screen = unreadExitDialog()
+        asks(here) { fake.client }
+        waitFor { shows(here) }
+        fake.screen = DONE
+        waitFor { !shows(here) }
+    }
+
+    /** Drawn in two steps: its card's alert comes, never the notice that it can't be read. */
+    @Test fun aDialogStillBeingDrawnIsNotCalledUnreadable() {
+        val fake = Fake(unreadExitDialog())
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { fake.reads().isNotEmpty() }
+        fake.screen = question
+        waitFor { shows(here) }
+        assertEquals("Claude needs you · FixtureA", title(here))
+    }
+
+    /** The same dialog answered and scrolled up, or quoted in a reply: the agent's input box is under it. */
+    @Test fun anOldOrQuotedDialogRaisesNothing() {
+        for (screen in listOf(unreadExitDialog() + "\n" + DONE, unreadExitDialog() + "\n" + WORKING)) {
+            val fake = Fake(screen)
+            vm.herdr = fake.client
+            asks(here) { fake.client }
+            repeat(4) { settle(); poll(here) { fake.client } }
+            assertFalse(shows(here))
+        }
+    }
+
+    /** Grok's row that says it waits for answers looks like Grok at work, so an ask in an unknown shape was silent. */
+    @Test fun aGrokQuestionTheAppCannotReadIsAnnounced() {
+        val known = res("/captures/hd2217-grok-ask/grok-1.0.106-ask2-q1.txt")
+        val ask = known.replace("(○)", "<○>").replace("Enter:select", "Space:mark")
+        assertTrue(ask != known && detectPrompt(ask, blocked = true, agent = "grok") == null)
+        val fake = Fake(ask)
+        val grok = here.copy(agent = "grok")
+        vm.herdr = fake.client
+        asks(grok) { fake.client }
+        waitFor { shows(grok) }
+        assertFalse(silent(grok))
+    }
+
+    private fun unreadExitDialog(): String {
+        val known = res("/screens/claude/captured-exit-dialog/screen.txt")
+        val dialog = known.replace("  shell · Watch the sample build", "  monitor · Watch the sample build")
+        assertTrue(dialog != known && detectPrompt(known, blocked = true, agent = "claude") != null &&
+            detectPrompt(dialog, blocked = true, agent = "claude") == null)
+        return dialog
+    }
+
     private fun unreadCopilotDialog(): String {
         val narrow = res("/captures/hd2215-keys/copilot/30-narrow-question.ansi").trimEnd()
         val dialog = narrow.replace(" ↑/↓ select · enter accept · ctrl+d decline · esc", " ↑/↓ select · enter accept · ctrl+d")
