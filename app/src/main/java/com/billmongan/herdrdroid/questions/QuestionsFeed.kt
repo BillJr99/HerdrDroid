@@ -63,7 +63,7 @@ class QuestionsFeed(
             // keep its own refresh rather than leave it with that cancelled visit.
             while (isActive && visible) {
                 refreshRound(waitForRound = true)
-                val wait = if (entries.any { it.state == EntryState.ANSWERED }) QuestionsAggregator.ANSWERED_SHOW_MS else POLL_MS
+                val wait = QuestionsAggregator.ANSWERED_SHOW_MS
                 withTimeoutOrNull(wait) { wake.receive() }
             }
         }
