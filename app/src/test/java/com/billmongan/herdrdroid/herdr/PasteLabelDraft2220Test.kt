@@ -35,9 +35,10 @@ class PasteLabelDraft2220Test {
         "claude-team" to "[✦ Team setup guide #2]",
         "claude-team-lines" to "[✦ Team setup guide #2 +3 lines]",
         "grok-path" to "[Image #1: shots/a.png]",
-        "agy-unknown" to "[Screenshot #3]",
-        "muse-unknown" to "[Voice note 2048 bytes]",
     )
+    /** Stand-ins nobody listed: they hold a message (the safe default) but the card does not call them a label the agent drew. */
+    private val unknown = mapOf("agy-unknown" to "[Screenshot #3]", "muse-unknown" to "[Voice note 2048 bytes]")
+    private val allLabels = labels + unknown
 
     private class Port(var text: String?) : DraftStash.Port {
         val keys = mutableListOf<String>()
@@ -68,7 +69,7 @@ class PasteLabelDraft2220Test {
     }
 
     @Test fun aLabelDraftIsNeverSavedClearedOrTypedBack() = runBlocking {
-        for ((name, label) in labels) {
+        for ((name, label) in allLabels) {
             val agent = name.substringBefore('-')
             val port = Port(label)
             var sent = 0
@@ -157,7 +158,7 @@ class PasteLabelDraft2220Test {
     }
 
     @Test fun aLabelWrappedOverTwoRowsIsStillALabelAndIsNeverStashed() = runBlocking {
-        for ((name, label) in labels) for (wrapped in wraps(label)) {
+        for ((name, label) in allLabels) for (wrapped in wraps(label)) {
             val text = "compare this with $wrapped"
             assertTrue("$name: $text", hasPasteLabel(text))
             val port = Port(text)
@@ -191,6 +192,13 @@ class PasteLabelDraft2220Test {
         for (label in listOf("[Pasted: 12 lines]", "[Pasted Text: 5 lines]", "[Pasted +12 lines]", "[Pasted Content 1,341 chars]", "[PDF #1]")) {
             assertTrue(label, hasPasteLabel("see $label"))
             assertTrue(label, hasPasteLabel(label))
+        }
+    }
+
+    @Test fun anUnlistedStandInHoldsAMessageButIsNotCalledALabelTheAgentDrew() {
+        for ((name, label) in unknown) {
+            assertTrue(name, hasPasteLabel(label))
+            assertFalse(name, isPasteLabelOnly(label))
         }
     }
 
