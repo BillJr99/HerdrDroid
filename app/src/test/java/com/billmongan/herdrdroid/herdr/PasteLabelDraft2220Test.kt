@@ -92,4 +92,39 @@ class PasteLabelDraft2220Test {
         assertFalse(museLiteralLabel(typed.replace(Regex("\u001B\\[[0-9;]*m"), ""), "muse", ComposerDraft("[Pasted Content 1400 chars]", true)))
         assertFalse(museLiteralLabel(typed, "muse", ComposerDraft("hello", true)))
     }
+
+    // ---- Literal or real: only the composer's own rows, only the known plain style (coordinator review, 2026-12-18) ----
+
+    private val e = "\u001B"
+    private val rule = "─".repeat(40)
+    private val lead = "$e[0m$e[38;2;90;160;255m❯ $e[0m"
+    private fun label(sgr: String, n: Int = 1400) = "$e[0m$e[${sgr}m[Pasted Content $n chars]$e[0m"
+    private val real = label("1m$e[38;2;138;144;152")
+    private val plain = label("38;2;204;211;219")
+
+    /** A Muse screen: [above] is a transcript row, [box] the composer row's text after its prompt glyph. */
+    private fun museScreen(above: String, box: String) =
+        listOf("● quoted: $above", "", rule, lead + box, rule, "  muse-spark-1.3 · medium").joinToString("\n")
+
+    private fun literal(screen: String) = paneDraftOf(screen, "muse")?.literalLabel
+
+    @Test fun onlyTheComposerRowsDecideNotTheSameLabelInTheTranscript() {
+        assertEquals("typed label above a real paste in the box", false, literal(museScreen(plain, real)))
+        assertEquals("real label above a typed label in the box", true, literal(museScreen(real, plain)))
+    }
+
+    @Test fun anyStyleOtherThanTheKnownPlainOneIsUnknownNotLiteral() {
+        assertEquals("another color", false, literal(museScreen("x", label("38;2;10;20;30"))))
+        assertEquals("a paste with combined codes", false, literal(museScreen("x", label("1;38;2;138;144;152"))))
+        assertEquals("plain color but bold", false, literal(museScreen("x", label("1;38;2;204;211;219"))))
+        assertEquals("plain color but faint", false, literal(museScreen("x", label("2;38;2;204;211;219"))))
+        assertEquals("no color at all", false, literal(museScreen("x", "[Pasted Content 1400 chars]")))
+        assertEquals("the known plain style in combined codes", true, literal(museScreen("x", label("0;38;2;204;211;219"))))
+    }
+
+    @Test fun withTwoLabelsOneRealTheDraftIsNotLiteral() {
+        assertEquals(false, literal(museScreen("x", plain + " " + real)))
+        assertEquals(false, literal(museScreen("x", real + " " + plain)))
+        assertEquals(true, literal(museScreen("x", plain + " " + label("38;2;204;211;219", 20))))
+    }
 }
