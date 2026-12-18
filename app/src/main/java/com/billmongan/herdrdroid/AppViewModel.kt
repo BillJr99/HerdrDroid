@@ -4255,12 +4255,18 @@ class AppViewModel internal constructor(
         }
     }
 
+    /** [bound] with the app lock checked up to the write itself (2.2.19); a lock keeps the row, never a secret path's. */
+    private fun untilLocked(bound: BoundSend): BoundSend = bound.copy(
+        admitted = { !locked && bound.admitted?.invoke() != false },
+        refusedNote = bound.refusedNote ?: LOCKED_KEPT, keepRow = bound.restoreDraft,
+    )
+
     private fun forceSendHeld(p: PendingSend, target: Pane) {
         val id = p.id
         val then = heldThen[id] ?: {}
         dismissPending(id)
-        // A deliberate force send bypasses the input-line guard.
-        sendMessage(target, p.text, force = true, delivered = then, bound = p.bound)
+        // A deliberate force send bypasses the input-line guard, never the app lock.
+        sendMessage(target, p.text, force = true, delivered = then, bound = untilLocked(p.bound ?: BoundSend(target, p.text)))
     }
 
     internal var pendingResend by mutableStateOf<PendingSend?>(null)
@@ -4287,7 +4293,7 @@ class AppViewModel internal constructor(
             // 2.2.19: Resend is never grey, so a refusal says so and keeps the message.
             return flash("Not sent: ${target.agentName} can't take it just now (not connected, working, or a question is open). The message stays here.")
         val then = heldThen[pending.id] ?: pending.onDelivered
-        val binding = pending.bound ?: BoundSend(target, pending.text)
+        val binding = untilLocked(pending.bound ?: BoundSend(target, pending.text))
         if (binding.connection != null && binding.connection !== connection) return
         dismissPending(pending.id)
         sendOne(target, pending.text, bound = binding.copy(connection = connection), delivered = then,
@@ -12388,7 +12394,7 @@ class AppViewModel internal constructor(
         pendingSends = pendingSends.filterNot { it.id == live.id }
         var id = 0L
         var taken = false
-        val job = sendOne(p, live.text, bound = BoundSend(p, live.text), onPendingId = { id = it; resending = resending + it }, delivered = {
+        val job = sendOne(p, live.text, bound = untilLocked(BoundSend(p, live.text)), onPendingId = { id = it; resending = resending + it }, delivered = {
             taken = true
             resending = resending + id
             viewModelScope.launch { delay(RESEND_WAIT_MS); resending = resending - id }
