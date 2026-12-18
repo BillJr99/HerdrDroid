@@ -78,7 +78,7 @@ internal enum class RelayResult(val feedback: String) {
  * the others cannot pass for this proposal (a different session in a pane, a bad message).
  */
 internal enum class RelayRefusal(val why: String, val transient: Boolean) {
-    TEXT("the message is empty or holds control characters", false),
+    TEXT("the message is empty or holds no visible text", false),
     STOPPED("the send was stopped before it went (the chat, the app or the approval changed)", true),
     LINK("the connection to that server changed or is not ready", true),
     CLOSING("that pane is being closed", true),
