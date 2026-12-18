@@ -900,8 +900,7 @@ class Herdr internal constructor(
         val status = pane.sendStatus
         // 2.2.2: a forced relay may prompt a working agent; never one waiting on you.
         val sendable = if (busyOk) setOf(Status.IDLE, Status.DONE, Status.WORKING) else setOf(Status.IDLE, Status.DONE)
-        // 2.2.20: "working" for Claude Code's background agents alone takes a prompt as well.
-        require(allowTerminalFallback || (pane.agent != null && (status in sendable || status == Status.WORKING && idleForInput(pane))))
+        require(allowTerminalFallback || (pane.agent != null && status in sendable))
         require(permit == null || (!allowTerminalFallback && expectedConnection != null))
         lastSendRoute = when {
             core -> "hc send"

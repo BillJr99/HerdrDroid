@@ -235,8 +235,8 @@ class ExecuteBusy2220Test {
         assertEquals(listOf("send-text|!", "run|echo bg-bang; date +%T", "prompt|last"), writes())
     }
 
-    /** A message from another chat or server goes to it as well, and not into a running turn. */
-    @Test fun aRelayedMessageGoesWhileOnlyBackgroundAgentsRun() = kotlinx.coroutines.runBlocking {
+    /** Only a menu action is judged by the screen: a relayed, spoken or captured message keeps herdr's own status. */
+    @Test fun onlyAMenuActionIsJudgedByTheScreen() = kotlinx.coroutines.runBlocking {
         val h = field("herdr").get(vm) as Herdr
         val target = com.billmongan.herdrdroid.herdr.Occupant.of(pane)
         var screen = res("idle")
@@ -251,11 +251,12 @@ class ExecuteBusy2220Test {
         }
         for (title in listOf("✳ Fixture", "Fixture")) {
             file("title").writeText(title)
-            assertEquals(title, com.billmongan.herdrdroid.herdr.LocalPromptSend.Outcome.SENT, vm.localPromptSend.send("busy", target, "note $title", { true }, port).outcome)
+            assertEquals(title, com.billmongan.herdrdroid.herdr.LocalPromptSend.Outcome.SENT, vm.localPromptSend.send("busy", target, "note $title", { true }, port, byScreen = true).outcome)
         }
+        assertEquals(com.billmongan.herdrdroid.herdr.LocalPromptSend.Outcome.REFUSED, vm.localPromptSend.send("busy", target, "no", { true }, port).outcome)
         assertEquals(listOf("note ✳ Fixture", "note Fixture"), sent)
         screen = res("idle").midTurn()
-        assertEquals(com.billmongan.herdrdroid.herdr.LocalPromptSend.Outcome.REFUSED, vm.localPromptSend.send("busy", target, "no", { true }, port).outcome)
+        assertEquals(com.billmongan.herdrdroid.herdr.LocalPromptSend.Outcome.REFUSED, vm.localPromptSend.send("busy", target, "no", { true }, port, byScreen = true).outcome)
     }
 
     /** Behind an empty "!" the shell would run it. */

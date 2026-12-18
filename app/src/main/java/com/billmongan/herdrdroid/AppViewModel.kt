@@ -13860,7 +13860,7 @@ class AppViewModel internal constructor(
                     typedFallback = com.billmongan.herdrdroid.herdr.typedPromptFallback(fresh.agent))
             }
         }
-        val r = localPromptSend.send(server, expected, (input as? MenuInput.Command)?.text ?: "", ::allowed, port)
+        val r = localPromptSend.send(server, expected, (input as? MenuInput.Command)?.text ?: "", ::allowed, port, byScreen = true)
         (r.failure as? LinkDown)?.let { if (herdr === h) linkLost(it) }
         return when (r.outcome) {
             LocalPromptSend.Outcome.SENT -> null

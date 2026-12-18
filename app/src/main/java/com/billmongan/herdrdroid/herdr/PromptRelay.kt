@@ -260,9 +260,8 @@ internal class PromptRelay(
                     p.scrollOffset != 0 -> RelayRefusal.SCROLLED
                     // Never to an agent waiting on you, forced or not.
                     p.status == Status.NEEDS_YOU -> RelayRefusal.QUESTION
-                    // 2.2.20: herdr's "working" for background agents alone is not a turn; the screen is checked below.
-                    inputStatus(p) == Status.WORKING -> if (force) null else RelayRefusal.WORKING
-                    inputStatus(p) !in setOf(Status.IDLE, Status.DONE) -> RelayRefusal.NOT_IDLE
+                    p.status == Status.WORKING -> if (force) null else RelayRefusal.WORKING
+                    p.status !in setOf(Status.IDLE, Status.DONE) -> RelayRefusal.NOT_IDLE
                     else -> null
                 } ?: if (p!!.backgroundBusy && waitsForBackground) RelayRefusal.BACKGROUND else return p
                 return null
@@ -278,7 +277,7 @@ internal class PromptRelay(
                 // 2.2.2: a working agent can raise a dialog mid-turn; a forced send also checks the dialog footers.
                 if (force && (showsQuestionDialog(stripAnsi(viewport)) || claudePermissionFooterAtBottom(viewport))) return RelayRefusal.QUESTION
                 // 2.2.1: the screen says a turn is running ("esc to interrupt" under the box), whatever herdr says.
-                if (!force && (composerFooterSaysWorking(viewport, agent) || takesInputDuringBackgroundWork(agent) && claudeBusy(viewport))) return RelayRefusal.WORKING
+                if (!force && composerFooterSaysWorking(viewport, agent)) return RelayRefusal.WORKING
                 // 2.2.20: behind a "!", empty or not, the agent's shell would run the message.
                 if (shellModeText(viewport, agent) != null) return RelayRefusal.DRAFT
                 // 2.2.7: a blank Oh My Pi or Copilot box counts as empty: the prompt clears it first ([Herdr.sendMessage]).
