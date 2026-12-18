@@ -550,3 +550,16 @@ captures/hd2219/opencode/251-permission-subagent	CARD	Permission required	Allow 
 captures/hd2219/opencode/251-permission-wide	CARD	Permission required	Allow once | Always allow | Reject	
 captures/hd2219/opencode/251-permission-wrapped	CARD	Permission required	Allow once | Always allow | Reject	
 captures/hd2219/opencode/251-permission-mount	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/claude-other/q7-after-0	NONE			Claude's receipt after the typed answer (2.2.19 capture, Claude Code 2.1.352): answered, not a live question
+captures/hd2219/claude-other/q7-after-done	NONE			Claude's receipt after the typed answer (2.2.19 capture, Claude Code 2.1.352): answered, not a live question
+captures/hd2219/claude-other/q7-field	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something else	
+captures/hd2219/claude-other/q7-t1	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something else	
+captures/hd2219/claude-other/q7-typed	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something.	
+captures/hd2219/claude-other/q8-after-0	NONE			Claude's receipt after the typed answer (2.2.19 capture, Claude Code 2.1.352): answered, not a live question
+captures/hd2219/claude-other/q8-after-done	NONE			Claude's receipt after the typed answer (2.2.19 capture, Claude Code 2.1.352): answered, not a live question
+captures/hd2219/claude-other/q8-submit	CARD	Review your answers	Submit answers | Cancel	
+captures/hd2219/claude-other/q8-t1	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something else	
+captures/hd2219/claude-other/q8-t1-field	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something else	
+captures/hd2219/claude-other/q8-t1-typed	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something.	
+captures/hd2219/claude-other/q8-t2-a	CARD	What should the release notes lead with?	The new chat card | The bug fixes | Type something else	
+captures/hd2219/claude-other/q8-t2-typed	CARD	What should the release notes lead with?	The new chat card | The bug fixes | Type something.	
