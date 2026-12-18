@@ -1507,15 +1507,14 @@ class AppViewModel internal constructor(
             // Let the open server collect its own footer readings.
             if (s.id == current?.id && profile.cliCommand == null) continue
             backgroundTry["${s.id}/$agentKey"] = now
-            val items = try {
+            val r = try {
                 h.readQuota(list.map { it.id }, profile)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 null
             }
-            if (!items.isNullOrEmpty()) {
-                val r = QuotaReading(System.currentTimeMillis(), items)
+            if (r != null) {
                 stored[agentKey] = r
                 recordQuota(s.id, agentKey, r)
             }
@@ -10178,11 +10177,10 @@ class AppViewModel internal constructor(
                 if (!due) return@launch
                 val profile = QuotaProfiles.forAgent(list.first().agent) ?: return@launch
                 if (!profile.hasPassiveSource || !canPoll || current?.id != serverId) return@launch
-                val items = quietly { it.readQuota(list.map { pane -> pane.id }, profile) }
+                val reading = quietly { it.readQuota(list.map { pane -> pane.id }, profile) }
                 if (current?.id != serverId) return@launch
                 lastQuotaTry[agentKey] = now
-                if (!items.isNullOrEmpty()) {
-                    val reading = QuotaReading(now, items)
+                if (reading != null) {
                     quotas = quotas + (agentKey to reading)
                     prefs.saveQuotas(serverId, quotas)
                     recordQuota(serverId, agentKey, reading)
