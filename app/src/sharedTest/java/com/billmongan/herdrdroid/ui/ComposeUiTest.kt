@@ -681,7 +681,7 @@ class ComposeUiTest {
         rule.setContent {
             androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 if (full.value) TerminalView(shown.value, if (shown.value.isEmpty()) "timed out" else null, 12.5f)
-                CardOrTerminalBar(full.value, agent, onBackToQuestion = { full.value = false }) {
+                CardInChat(full.value) {
                     PromptCard(p, agent = agent, onChoice = {}, onKey = {}, onTypeAnswer = {}, onShowTerminal = { full.value = true })
                 }
             }
@@ -696,10 +696,10 @@ class ComposeUiTest {
             rule.onNodeWithText("Terminal").assertExists()
             if (screen.isEmpty()) rule.onNodeWithText("Nothing has been read from this pane yet (timed out). The app keeps trying.").assertExists()
             else rule.onNodeWithText(screen).assertExists()
-            // The card is a one-line bar now, with the way back.
+            // 2.2.19: the terminal shows the question, so the card and any word of it waiting are gone.
             rule.onNodeWithText(first).assertDoesNotExist()
-            rule.onNodeWithText("$agent is waiting for your answer").assertExists()
-            rule.onNodeWithText("Back to the question").performClick()
+            rule.onNodeWithText("is waiting", substring = true).assertDoesNotExist()
+            full.value = false
             rule.waitForIdle()
             rule.onNodeWithText(first).assertExists()
             rule.onNodeWithText("Terminal").assertDoesNotExist()

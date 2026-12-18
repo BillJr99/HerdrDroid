@@ -2144,6 +2144,10 @@ data class Prompt(
     internal val museQuota: Boolean = false,
     /** 2.2.12: Muse's "Do you trust this workspace?" dialog, matched by its exact two options (no frame to prove). */
     internal val museTrust: Boolean = false,
+    /** 2.2.20: Junie's permission, trust or question dialog, read whole and live at the bottom by its own parser (JunieApproval.kt). */
+    internal val junieDialog: Boolean = false,
+    /** 2.2.20: Freehand's picker, read whole from its own footer up and live at the bottom ([detectFreehandPicker]). */
+    internal val freehandPicker: Boolean = false,
     /** Claude's session moved to the background behind its sessions list (2.1.1): Esc returns to it. */
     internal val claudeBackground: Boolean = false,
     /**
@@ -5912,7 +5916,12 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     if (agent.equals("grok", true) && grokWorkingBelowAnyQuestion(plain)) return null
     // 2.2.15: Grok's ask dialog, its numbered rows and its "z" write-in row.
     if (agent.equals("grok", true)) (grokAskQuestion(plain) ?: grokAskReview(plain))?.let { return it }
-    if (agent.equals("freehand", true)) detectFreehandPicker(plain)?.let { return it }
+    if (agent.equals("freehand", true)) {
+        detectFreehandPicker(plain)?.let { return it }
+        // 2.2.20: a picker footer above newer rows ends an answered picker; only the rows under it can ask anything.
+        val old = plain.lines().indexOfLast { FREEHAND_PICKER_FOOTER.matches(it) }
+        if (old >= 0) return detectPrompt(plain.lines().drop(old + 1).joinToString("\n"), blocked, agent, version)
+    }
     val p = detectPlainPrompt(
         if (agent.equals("grok", true)) grokWithoutThinkingPanel(plain) else plain,
         blocked,
@@ -7225,17 +7234,20 @@ internal fun screenAgent(screen: String): String? {
     return null
 }
 
-private val FREEHAND_PICKER_FOOTER = Regex("""^\s*↑↓ move · enter select · esc cancel\s*$""")
+/** A narrow pane cuts the footer ("↑↓ move · enter select · es…"); 17 characters keeps out a longer footer cut past "esc cancel". */
+internal const val FREEHAND_PICKER_FOOTER_PATTERN = """^\s*↑↓ move · enter s(?:elect · esc cancel|[a-z ·]{0,17}…)\s*$"""
+private val FREEHAND_PICKER_FOOTER = Regex(FREEHAND_PICKER_FOOTER_PATTERN)
 
 /**
  * Freehand 0.1.5's picker (tui.py picker_body): a title, then rows " ❯ label  detail" with the chosen
  * one marked, then "↑↓ move · enter select · esc cancel". The label is the first column; the detail
- * after two or more spaces is left off the card.
+ * after two or more spaces is left off the card. Rows under the footer mean it was answered (2.2.20).
+ * In a narrower pane the details go under their labels, indented past them, and are skipped (2.2.20).
  */
 internal fun detectFreehandPicker(text: String): Prompt? {
     val lines = text.lines().map { it.trimEnd() }
     val footer = lines.indexOfLast { FREEHAND_PICKER_FOOTER.containsMatchIn(it) }
-    if (footer < 0) return null
+    if (footer < 0 || !liveAtBottom(lines, footer)) return null
     val marked = lines.subList(0, footer).indexOfLast { it.trimStart().startsWith("❯") }
     if (marked < 0) return null
     val labelCol = lines[marked].indexOf("❯") + 1
@@ -7247,29 +7259,37 @@ internal fun detectFreehandPicker(text: String): Prompt? {
         if (rest.isEmpty()) return null
         return Regex("""\s{2,}""").split(rest).first().trim().ifEmpty { null }
     }
+    fun isDetail(line: String) = line.take(labelCol + 3).isBlank()
     val rows = mutableListOf<Pair<Int, String>>()
     var up = marked
     while (up >= 0) {
         val label = labelAt(lines[up]) ?: break
-        rows.add(0, up to label)
+        if (!isDetail(lines[up])) rows.add(0, up to label)
         up--
     }
     var down = marked + 1
     while (down < footer) {
         val label = labelAt(lines[down]) ?: break
-        rows.add(down to label)
+        if (!isDetail(lines[down])) rows.add(down to label)
         down++
     }
     if (rows.size !in 2..20) return null
+    // A cut footer is one column short of the pane, and labels wrap four short of it. A row that would not have fitted
+    // after the one above may be the rest of its label, so the options are not certain.
+    if (lines[footer].endsWith("…") && rows.zipWithNext().any { (a, b) ->
+            b.first == a.first + 1 && a.second.length + 1 + b.second.substringBefore(' ').length > lines[footer].length - 3 }) return null
     val choices = rows.mapIndexed { n, (_, label) -> Choice(label, (n + 1).toString(), pressEnter = true) }
     // The question is the nearest line above the options that ends in a question mark, so a long
     // warning line between the question and the list ("Either way, commands run with your
     // permissions...") does not replace it. Without a question mark the nearest plain line is used.
     val above = (rows.first().first - 1 downTo 0).map { lines[it].trim() }
         .filter { it.isNotEmpty() && !it.startsWith("├") && !it.startsWith("│") && !it.startsWith("╰") }
-    val question = above.firstOrNull { it.endsWith("?") } ?: above.firstOrNull() ?: "Choose"
+    // A title cut by a narrow pane has lost its question mark: it is the top row of the text over the options.
+    val cutTitle = lines.subList(0, rows.first().first).dropLastWhile { it.isBlank() }
+        .takeLastWhile { it.length > 1 && it[0] == ' ' && it[1] != ' ' }.firstOrNull()?.trim()?.takeIf { it.endsWith("…") }
+    val question = above.firstOrNull { it.endsWith("?") } ?: cutTitle ?: above.firstOrNull() ?: "Choose"
     val markedIndex = rows.indexOfFirst { it.first == marked }
-    return Prompt(question, choices, selected = if (markedIndex >= 0) (markedIndex + 1).toString() else "1")
+    return Prompt(question, choices, selected = if (markedIndex >= 0) (markedIndex + 1).toString() else "1", freehandPicker = true)
 }
 
 /** The agents the app knows by name; any other program in a herdr-core terminal is a plain shell. */

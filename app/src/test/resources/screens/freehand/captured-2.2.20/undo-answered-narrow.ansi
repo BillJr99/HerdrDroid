@@ -1,0 +1,26 @@
+[0m[48;5;235m   [0m[1m[48;5;235mnote.txt in this folder[0m[48;5;235m    [0m
+[0m[48;5;235m   [0m[1m[48;5;235mcontaining the word ok,[0m[48;5;235m    [0m
+[0m[48;5;235m   [0m[1m[48;5;235mwith one shell command. Do[0m[48;5;235m [0m
+[0m[48;5;235m   [0m[1m[48;5;235mnothing else.[0m[48;5;235m              [0m
+[0m[38;5;240m │[0m
+[0m[38;5;240m ├─ [0m[38;5;247mRan [0m[1m[38;5;247m1[0m[38;5;247m shell command[0m
+[0m[38;5;240m │[0m
+[0m[38;5;240m ├─ [0mCreated note.txt
+[0m[38;5;240m │  [0mcontaining the word "ok".
+[0m[38;5;240m │[0m
+[0m[38;5;240m ╰─ [0m[38;5;78m✓ [0m[38;5;247mWorked for 33s[0m
+
+[0m[1m[38;5;141m › [0m/undo
+  Restore the files to how
+  they were before “Create a
+  file named note.txt in this
+  folder containing the word
+  ok, with one sh…”:
+  [0m[38;5;247m  remove (added)    [0mnote.txt
+  [0m[38;5;247mKept.[0m
+ 
+[0m[38;5;240m──────────────────────────────[0m
+[0m[1m[38;5;141m› [0m[38;5;247mAsk anything · / commands · [0m
+  [0m[38;5;247m@ files[0m
+[0m[38;5;240m──────────────────────────────[0m
+[0m[38;5;247m  llmproxy/flagship__free ·…[0m

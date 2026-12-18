@@ -138,7 +138,7 @@ class PaneQuestionContextTest {
         rule.onNodeWithText("Type answer").assertDoesNotExist()
         rule.onNodeWithText("Show terminal").performScrollTo().performClick()
         rule.onNodeWithText("Terminal").assertIsDisplayed()
-        rule.onNodeWithText("Back to the question").assertIsDisplayed()
+        rule.onNodeWithText("Back to chat").assertIsDisplayed() // 2.2.19: no bar that says the agent waits
     }
 
     @Test
