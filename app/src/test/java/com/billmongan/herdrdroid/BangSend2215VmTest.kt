@@ -334,6 +334,78 @@ class BangSend2215VmTest {
         assertTrue(writes().single().contains("'pane' 'run' 'p1' 'echo hi-2step-agy'"))
     }
 
+    /** The Questions view lists a "!" card only for a pane that is there, idle or done, not a probe, on the open server. */
+    @Test fun noCardsAreShownWithoutAnOpenServer() = fixture("claude", claudeScreen()) {
+        val card = card(example)
+        assertEquals(listOf(card), vm.bangCardsShown())
+        clearCurrent()
+        assertTrue(vm.bangCardsShown().isEmpty())
+    }
+
+    @Test fun aProbePaneNeverShowsACard() = fixture("claude", claudeScreen()) {
+        val card = card(example)
+        assertEquals(listOf(card), vm.bangCardsShown())
+        setPane(pane.copy(tabLabel = "probe-1"))
+        assertTrue(vm.bangCardsShown().isEmpty())
+    }
+
+    @Test fun aFinishedPaneStillShowsItsCard() = fixture("claude", claudeScreen()) {
+        val card = card(example)
+        setPaneStatus(Status.DONE)
+        assertEquals(listOf(card), vm.bangCardsShown())
+    }
+
+    @Test fun approveOnACardFromAnotherServerSaysSoAndTypesNothing() = fixture("claude", claudeScreen()) {
+        vm.bangCards.seen("elsewhere", pane, BangCommands.find(example), 1)
+        val card = vm.bangCards.cards.single()
+        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
+        assertTrue(commands.isEmpty())
+        assertEquals("Not sent: this pane is on another server. Open it there.", vm.bangCards.notes[card.key])
+        assertEquals(listOf(card), vm.bangCards.cards)
+        assertFalse(vm.bangCards.isSettled(card))
+    }
+
+    @Test fun approveWithNoOpenChatForThePaneSaysSoAndKeepsTheCard() = fixture("claude", claudeScreen()) {
+        val card = card(example)
+        vm.screen = Screen.Agent("some-other-pane")
+        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
+        assertTrue(commands.isEmpty())
+        assertEquals("Not sent: open Claude's chat to run it there.", vm.bangCards.notes[card.key])
+        assertEquals(listOf(card), vm.bangCards.cards)
+        assertFalse(vm.bangCards.isSettled(card))
+    }
+
+    @Test fun aTypedCommandWithNoOpenChatForThePaneSaysSoAndTypesNothing() = fixture("claude", claudeScreen()) {
+        vm.screen = Screen.Agent("some-other-pane")
+        assertFalse(runTyped("! ls"))
+        assertTrue(commands.isEmpty())
+        assertEquals("Not sent: open Claude's chat to run it there.", vm.notice)
+    }
+
+    /** The command was typed but the answer never came back: it may be there, so it is never offered or typed again. */
+    @Test fun aCardWhoseDeliveryIsUncertainGoesAndSaysItMayHaveRun() = fixture("claude", claudeScreen()) {
+        val card = card(example)
+        runExit = -2
+        assertEquals(AppViewModel.LoginResult.MAYBE_SENT, run(card))
+        assertEquals(1, writes().size)
+        assertTrue(vm.bangCards.cards.isEmpty())
+        assertTrue(vm.bangCards.isSettled(card))
+        assertEquals("The command may have run. Check the pane before trying again.", vm.notice)
+        // A second tap, and a new read of the same turn, type nothing more.
+        runExit = 0
+        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
+        vm.bangCards.seen("bang", pane, BangCommands.find(example), 2)
+        assertTrue(vm.bangCards.cards.isEmpty())
+        assertEquals(1, writes().size)
+    }
+
+    @Test fun aTypedCommandWhoseDeliveryIsUncertainCountsAsSentAndWarns() = fixture("claude", claudeScreen()) {
+        runExit = -2
+        assertTrue("onSent must run", runTyped("! ls"))
+        assertEquals(1, writes().size)
+        assertEquals("The command may have gone to Claude. Check the chat before running it again.", vm.notice)
+    }
+
     private class Fixture(agent: String, screen: String) : Herdr.Commands {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         private val server = Server(id = "bang", name = "Bang", host = "example.invalid", port = 1, user = "u", herdrPath = "herdr")
@@ -350,6 +422,8 @@ class BangSend2215VmTest {
         var bangScreen: String? by sim::bang
         var afterScreen: String? by sim::after
         var agentStatus = "idle"
+        /** The exit of the pane write that runs the command (-2: the answer never came back). */
+        var runExit = 0
         var paneAgent: String? = agent
         val commands = mutableListOf<String>()
 
@@ -365,6 +439,11 @@ class BangSend2215VmTest {
         fun card(text: String): BangCard {
             vm.bangCards.seen("bang", pane, BangCommands.find(text), 1)
             return vm.bangCards.cards.single()
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        fun clearCurrent() {
+            (field("current\$delegate").get(vm) as MutableState<Any?>).value = null
         }
 
         fun setPaneStatus(status: Status) = setPane(pane.copy(status = status))
@@ -424,7 +503,7 @@ class BangSend2215VmTest {
                 }
                 else -> error("Unexpected command: $command")
             }
-            return ExecResult(0, data, "")
+            return ExecResult(if ("'pane' 'run'" in command) runExit else 0, data, "")
         }
 
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
