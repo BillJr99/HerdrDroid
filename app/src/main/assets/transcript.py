@@ -24,9 +24,11 @@ import glob
 import json
 import os
 import re
+import select
 import sqlite3
 import stat
 import sys
+import threading
 import time
 import urllib.parse
 
@@ -41,6 +43,16 @@ IN_CHARS = 4000              # and its input here
 # up to this much (several thousand characters of question and option text with room to spare).
 ASK_IN_CHARS = 64000
 ASK_TOOLS = {"askuserquestion", "question"}
+
+
+def end_with_the_channel():
+    """Ends the program as soon as nobody can read its output, with nothing to write too: sshd counts a session until then."""
+    def wait():
+        p = select.poll()
+        p.register(1, 0)  # no events asked for: only an error or a hang-up is told
+        p.poll()
+        os._exit(0)
+    threading.Thread(target=wait, daemon=True).start()
 
 
 def done(obj):
@@ -3662,6 +3674,7 @@ def main():
     if reader is None or not cwd:
         done({"ok": False, "why": "no log reader for this agent"})
     if follow:
+        end_with_the_channel()
         end = time.time() + min(follow, 600)
         first = True
         while time.time() < end:
