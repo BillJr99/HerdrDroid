@@ -8,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -18,6 +19,8 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class PasteLabelVm2220Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+
     private val e = "\u001B"
     private val rule = "─".repeat(40)
     private val label = "[Pasted Content 1341 chars]"
@@ -25,6 +28,12 @@ class PasteLabelVm2220Test {
     private val realStyle = "$e[0m$e[1m$e[38;2;138;144;152m$label$e[0m"
     private fun muse(styled: String) = listOf("● done", "", rule, "$e[0m$e[38;2;90;160;255m❯ $e[0m$styled", rule, "  muse-spark-1.3 · medium").joinToString("\n")
     private val museFrame = muse(label)
+
+    @Suppress("UNCHECKED_CAST")
+    private fun SuccessiveCardAnswerTest.Fixture.setState(name: String, value: Any?) {
+        val field = AppViewModel::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }
+        (field.get(vm) as androidx.compose.runtime.MutableState<Any?>).value = value
+    }
 
     private fun withFixture(agent: String, frame: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
         val f = SuccessiveCardAnswerTest.Fixture(agent, frame)
@@ -54,7 +63,7 @@ class PasteLabelVm2220Test {
         assertEquals(ompLabel, vm.paneDraft?.text)
         val p = AppViewModel.PendingSend(77L, "p1", "hello there", System.currentTimeMillis(), 0, serverId = "fixture")
             .copy(waiting = true, held = "typing", bound = null)
-        state("pendingSends", listOf(p))
+        setState("pendingSends", listOf(p))
         vm.forceSendPending(p.id)
         drainWithTime { false }
         assertTrue("nothing typed, no Ctrl+U: $sent", sent.isEmpty())
@@ -71,7 +80,7 @@ class PasteLabelVm2220Test {
         readSelectedPane()
         val p = AppViewModel.PendingSend(77L, "p1", "hello there", System.currentTimeMillis(), 0, serverId = "fixture")
             .copy(waiting = true, held = "typing", bound = null)
-        state("pendingSends", listOf(p))
+        setState("pendingSends", listOf(p))
         vm.forceSendPending(p.id)
         vm.cancelForceLoss()
         drainWithTime { false }
@@ -86,7 +95,7 @@ class PasteLabelVm2220Test {
         readSelectedPane()
         val p = AppViewModel.PendingSend(77L, "p1", "hello there", System.currentTimeMillis(), 0, serverId = "fixture")
             .copy(waiting = true, held = "typing", bound = null)
-        state("pendingSends", listOf(p))
+        setState("pendingSends", listOf(p))
         vm.forceSendPending(p.id)
         drainWithTime { sent.isNotEmpty() }
         assertNull(vm.forceLossConfirm)
