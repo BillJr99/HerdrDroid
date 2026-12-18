@@ -1,12 +1,14 @@
 package com.billmongan.herdrdroid
 
 import android.os.Looper
+import androidx.compose.runtime.MutableState
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.CLAUDE_CHECKBOX_ACTION
 import com.billmongan.herdrdroid.herdr.LoggedAsk
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.QuestionCaptures
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.ToolItem
 import com.billmongan.herdrdroid.transcript.ToolState
 import com.billmongan.herdrdroid.ui.ChatFallback
@@ -108,8 +110,11 @@ class ClaudeCompactAnswer2219Test {
         val f = SuccessiveCardAnswerTest.Fixture("claude", raw(screen))
         try {
             f.vm.transcriptPane = "p1"
-            f.vm.transcriptItems = listOf(ToolItem("ask", "ask", "AskUserQuestion", "AskUserQuestion", "ask", res("$log.json"),
+            val items = listOf(ToolItem("ask", "ask", "AskUserQuestion", "AskUserQuestion", "ask", res("$log.json"),
                 null, null, null, ToolState.RUNNING))
+            val state = AppViewModel::class.java.getDeclaredField("transcriptItems\$delegate").apply { isAccessible = true }.get(f.vm)
+            @Suppress("UNCHECKED_CAST")
+            (state as MutableState<List<Item>>).value = items
             f.status(Status.NEEDS_YOU)
             f.afterKeys = sim::press
             repeat(3) { f.readSelectedPane() }
