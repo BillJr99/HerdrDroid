@@ -63,7 +63,7 @@ internal object LostEnter {
         if (!draft.bounded || draft.menu) return Verdict.BLOCKED
         if (!same(sent, draft.text)) return Verdict.OTHER_TEXT
         if (status != Status.IDLE && status != Status.DONE) return Verdict.WAIT
-        if (draftSendBlock(draft, status, agent ?: "the agent") != null) return Verdict.BLOCKED
+        if (draftSendBlock(draft, status, agent ?: "the agent", ownPath = true) != null) return Verdict.BLOCKED
         return Verdict.SUBMIT
     }
 

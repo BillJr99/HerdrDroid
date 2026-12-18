@@ -4469,8 +4469,11 @@ class AppViewModel internal constructor(
     var pendingSends by mutableStateOf<List<PendingSend>>(emptyList())
         private set
 
-    /** Letters and digits only, lower case, first 60: so spacing or punctuation can't hide a match. */
-    private fun norm(t: String) = t.filter { it.isLetterOrDigit() }.lowercase().take(60)
+    /**
+     * Letters and digits only, lower case, first 60: so spacing or punctuation can't hide a match. A secret's path is
+     * kept whole (2.2.20): under a long home folder two of them differ only after that.
+     */
+    private fun norm(t: String) = t.filter { it.isLetterOrDigit() }.lowercase().let { if (com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(t)) it else it.take(60) }
 
     /** How many of your messages in the open conversation match [text]. */
     private fun sameTextCount(text: String): Int {
@@ -6420,7 +6423,7 @@ class AppViewModel internal constructor(
         fun canPress() = allowed() && !confirmed() && pendingSends.any { it.id == pendingId }
         val port = lostEnterPort(server, shown, h, connection, ::canPress)
         val outcome = try {
-            paneDraftAction.send(server, shown, boxText, ::canPress, port)
+            paneDraftAction.send(server, shown, boxText, ::canPress, port, ownPath = true)
         } finally {
             draftActions = draftActions - lane
             draftReadFor = null
