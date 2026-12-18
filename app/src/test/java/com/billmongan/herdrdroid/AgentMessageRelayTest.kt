@@ -35,7 +35,9 @@ class AgentMessageRelayTest {
     private val exact = "Please review the build.\nKeep  both spaces."
     private val code = "K7P3QX"
     private val sendTo = "Claude on Destination"
-    private val prompt = "'/fixture/herdr' 'agent' 'prompt' 'p1' '$exact'"
+    /** 2.2.19: what the destination gets: one line that names its source, so nothing in it can act as a command. */
+    private val prompt = typed("Please review the build. \u23CE Keep  both spaces.")
+    private fun typed(body: String) = "'/fixture/herdr' 'agent' 'prompt' 'p1' '[Relay from Claude on Source] $body'"
     private var now = 5_000_000L
     private lateinit var fleet: Fleet
 
@@ -707,25 +709,162 @@ class AgentMessageRelayTest {
         assertTrue(source.writes.isEmpty())
     }
 
-    @Test fun aSecretIsBlockedAndTheUserIsToldInBothModes() = runBlocking {
+    @Test fun aSuspectedSecretWaitsOnItsCardInBothModes() = runBlocking {
         vm.changeAgentMessaging(true)
         vm.readPane("p1")
         for (ask in listOf(false, true)) {
             vm.changeAskBeforeAgentMessages(ask)
             vm.notice = null
             val c = if (ask) "K7P3QY" else "K7P3QZ"
-            source.frame = fixtureClaudeReplyFrame(c, "Here it is: token=" + "s3cr3tvalue$ask", sendTo)
+            show(c, "Here it is: token=" + "s3cr3tvalue$ask")
             vm.readPane("p1")
             val card = settle(c)
-            assertEquals(CrossServerState.REFUSED, card.state)
+            assertEquals(CrossServerState.PENDING, card.state)
+            assertTrue(card.held)
             assertTrue(checkNotNull(card.note), card.note!!.contains("looks like it holds a secret"))
-            assertFalse("the card never shows the secret", card.text.contains("s3cr3tvalue"))
-            assertNull(vm.crossServerApprovalOf(card))
-            assertNull(vm.crossServerDialogFor("p1"))
+            assertNull("no pop-up", vm.crossServerDialogFor("p1"))
             assertTrue(checkNotNull(vm.notice), vm.notice!!.contains("secret"))
-            assertTrue(spent(card))
+            assertFalse("the notice never shows the secret", vm.notice!!.contains("s3cr3tvalue"))
+            now += 30_000
+            vm.readPane("p1")
+            settle(c)
         }
+        assertTrue("never sent by itself", destination.writes.isEmpty())
+        val card = settle("K7P3QZ")
+        assertTrue("Deliver on the card sends it", vm.approveCrossServer(checkNotNull(vm.crossServerApprovalOf(card))))
+        assertEquals(CrossServerState.SENT, settle("K7P3QZ").state)
+        assertEquals(1, destination.writes.size)
+    }
+
+    /** At the start of a message or of any line, "/" and "!" are commands in an agent's box, and a line break can be Enter. */
+    @Test fun aMessageThatLooksLikeACommandArrivesAsPlainText() = runBlocking {
+        vm.changeAskBeforeAgentMessages(false)
+        vm.changeAgentMessaging(true)
+        vm.readPane("p1")
+        for ((c, text, body) in listOf(
+            Triple("AAAAA2", "!id", "!id"),
+            Triple("AAAAA3", "/clear", "/clear"),
+            Triple("AAAAA4", "Look at this\n!id\n\n/clear\n", "Look at this \u23CE !id \u23CE /clear"),
+            Triple("AAAAA5", "\n\n/exit", "/exit"),
+        )) {
+            show(c, text)
+            vm.readPane("p1")
+            assertEquals(c, CrossServerState.SENT, settle(c).state)
+            assertEquals(typed(body), destination.writes.last())
+            assertFalse("one line", "\n" in destination.writes.last())
+        }
+        assertEquals(4, destination.writes.size)
+    }
+
+    /** An approved and a forced send go through the same write, so they carry the same prefix. */
+    @Test fun anApprovedCommandLikeMessageIsPlainTextToo() = runBlocking {
+        vm.changeAgentMessaging(true)
+        vm.readPane("p1")
+        show(code, "!id")
+        vm.readPane("p1")
+        assertTrue(vm.approveCrossServer(checkNotNull(vm.crossServerApprovalOf(vm.crossServerCardsFor("p1").single()))))
+        assertEquals(CrossServerState.SENT, settle().state)
+        assertEquals(listOf(typed("!id")), destination.writes)
+    }
+
+    /** Held: nothing typed, no dialog, not tried later, and Deliver on the card still sends it once. */
+    private suspend fun assertHeldUntilDelivered() {
+        val card = settle()
+        assertEquals(CrossServerState.PENDING, card.state)
+        assertTrue("held", card.held)
+        assertTrue(checkNotNull(card.note), card.note!!.startsWith("Held: "))
+        assertNull(vm.crossServerDialogFor("p1"))
+        now += 60_000
+        vm.readPane("p1")
+        settle()
         assertTrue(destination.writes.isEmpty())
+        assertTrue(vm.approveCrossServer(checkNotNull(vm.crossServerApprovalOf(card))))
+        assertEquals(CrossServerState.SENT, settle().state)
+        assertEquals(listOf(prompt), destination.writes)
+    }
+
+    @Test fun aQuotedFrameWaitsOnItsCard() = runBlocking {
+        vm.changeAskBeforeAgentMessages(false)
+        vm.changeAgentMessaging(true)
+        vm.readPane("p1")
+        source.frame = fixtureClaudeReplyFrame(code, exact, sendTo)
+        transcript("The test file holds this example:\n```\n" + com.billmongan.herdrdroid.herdr.fixtureMessageFrame(code, exact, sendTo) +
+            "\n```\nIt is only an example.")
+        vm.readPane("p1")
+        assertHeldUntilDelivered()
+    }
+
+    @Test fun aFrameSeenOnlyOnTheScreenWaitsOnItsCard() = runBlocking {
+        vm.changeAskBeforeAgentMessages(false)
+        vm.changeAgentMessaging(true)
+        vm.readPane("p1")
+        source.frame = fixtureClaudeReplyFrame(code, exact, sendTo)
+        vm.readPane("p1")
+        assertHeldUntilDelivered()
+    }
+
+    /** The chat log can load after the screen: once it shows the agent's own message, the card goes by itself. */
+    @Test fun aFrameHeldBeforeTheChatLogLoadsIsSentOnceItShows() = runBlocking {
+        vm.changeAskBeforeAgentMessages(false)
+        vm.changeAgentMessaging(true)
+        vm.readPane("p1")
+        source.frame = fixtureClaudeReplyFrame(code, exact, sendTo)
+        vm.readPane("p1")
+        assertTrue(settle().held)
+        show(code, exact)
+        vm.readPane("p1")
+        assertEquals(CrossServerState.SENT, settle().state)
+        assertEquals(listOf(prompt), destination.writes)
+    }
+
+    /** Leaving the app clears the cards; coming back must not skip the wait between two tries. */
+    @Test fun theRetryGapSurvivesTheBackground() = runBlocking {
+        busyThenIdle()
+        vm.onBackground()
+        state(vm, "watchOthers", false)
+        vm.onForeground()
+        destinationStatus(Status.IDLE)
+        now += 1_000
+        show(code, exact)
+        vm.readPane("p1")
+        settle()
+        assertTrue("not before the retry gap", destination.writes.isEmpty())
+        now += 30_000
+        vm.readPane("p1")
+        assertEquals(CrossServerState.SENT, settle().state)
+        assertEquals(listOf(prompt), destination.writes)
+    }
+
+    /** The computer checks the pane's occupant in the same command as the write. */
+    @Test fun theWriteIsBoundToTheDestinationsOccupant() = runBlocking {
+        vm.changeAskBeforeAgentMessages(false)
+        vm.changeAgentMessaging(true)
+        frame()
+        assertEquals(CrossServerState.SENT, settle().state)
+        assertTrue(destination.commands.single(), "$OCCUPANT_PASSED_MARK && " in destination.commands.single())
+    }
+
+    @Test fun anotherOccupantFoundByTheComputerStopsTheMessage() = runBlocking {
+        vm.changeAskBeforeAgentMessages(false)
+        vm.changeAgentMessaging(true)
+        destination.occupantRefused = true
+        frame()
+        val done = settle()
+        assertEquals(CrossServerState.REFUSED, done.state)
+        assertTrue(checkNotNull(done.note), done.note!!.contains(RelayRefusal.REPLACED.why))
+        assertTrue(destination.writes.isEmpty())
+    }
+
+    /** One setting for every server, kept across a restart. */
+    @Test fun askingFirstIsKeptAcrossARestartAndAServerSwitch() {
+        for (ask in listOf(true, false)) {
+            vm.changeAskBeforeAgentMessages(ask)
+            state(vm, "current", destination.server)
+            assertEquals(ask, vm.askBeforeAgentMessages)
+            state(vm, "current", source.server)
+            val again = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+            try { assertEquals(ask, again.askBeforeAgentMessages) } finally { again.clearForTest() }
+        }
     }
 
     @Test fun aFloodingAgentIsHeldAfterFiveAndNeverAsked() = runBlocking {
@@ -734,7 +873,7 @@ class AgentMessageRelayTest {
         vm.readPane("p1")
         val codes = listOf("AAAAA2", "AAAAA3", "AAAAA4", "AAAAA5", "AAAAA6", "AAAAA7")
         for (c in codes) {
-            source.frame = fixtureClaudeReplyFrame(c, exact, sendTo)
+            show(c, exact)
             vm.readPane("p1")
             settle(c)
             now += 1_000
@@ -809,7 +948,7 @@ class AgentMessageRelayTest {
         vm.changeAgentMessaging(true)
         vm.readPane("p1")
         for (c in listOf("AAAAA2", "AAAAA3", "AAAAA4", "AAAAA5", "AAAAA6", "AAAAA7")) {
-            source.frame = fixtureClaudeReplyFrame(c, exact, sendTo)
+            show(c, exact)
             vm.readPane("p1")
             settle(c)
             now += 1_000
@@ -827,7 +966,7 @@ class AgentMessageRelayTest {
         destinationStatus(Status.WORKING)
         vm.readPane("p1")
         for (c in listOf("AAAAA2", "AAAAA3", "AAAAA4", "AAAAA5", "AAAAA6", "AAAAA7")) {
-            source.frame = fixtureClaudeReplyFrame(c, exact, sendTo)
+            show(c, exact)
             vm.readPane("p1")
             settle(c)
             now += 1_000
@@ -854,9 +993,27 @@ class AgentMessageRelayTest {
     private suspend fun frame(to: String = sendTo): AppViewModel.CrossServerCard {
         vm.readPane("p1")
         assertTrue(vm.crossServerCardsFor("p1").isEmpty())
-        source.frame = fixtureClaudeReplyFrame(code, exact, to)
+        show(code, exact, to)
         vm.readPane("p1")
         return vm.crossServerCardsFor("p1").single()
+    }
+
+    /**
+     * The source shows a frame. Without asking, only a frame that is the agent's whole message in its
+     * latest turn goes by itself, so then the chat log holds it too.
+     */
+    private fun show(code: String, text: String, to: String = sendTo) {
+        source.frame = fixtureClaudeReplyFrame(code, text, to)
+        if (!vm.askBeforeAgentMessages) transcript("```\n" + com.billmongan.herdrdroid.herdr.fixtureMessageFrame(code, text, to) + "\n```")
+    }
+
+    /** The source pane's chat log: a question from the user, then [replies], one message each. */
+    private fun transcript(vararg replies: String) {
+        vm.transcriptPane = "p1"
+        state(vm, "transcriptState", TranscriptMode.ON)
+        state(vm, "transcriptItems", listOf<com.billmongan.herdrdroid.transcript.Item>(
+            com.billmongan.herdrdroid.transcript.UserItem("u", "Send it to the other agent")) +
+            replies.mapIndexed { i, r -> com.billmongan.herdrdroid.transcript.TextItem("t$i", r) })
     }
 
     /** Lets a launched delivery finish; returns the card. */
@@ -889,7 +1046,11 @@ class AgentMessageRelayTest {
         val visibleNext = ArrayDeque<String>()
         /** 2.2.2: herdr refuses the agent prompt with this, before any input (agent_blocked). */
         var promptError: String? = null
+        /** 2.2.19: the computer's own check, in the write's command, finds another occupant in the pane. */
+        var occupantRefused = false
         val writes = mutableListOf<String>()
+        /** The whole write commands, with the check in front. */
+        val commands = mutableListOf<String>()
         val pane get() = Pane("p1", "tab", "w1", agent, Status.IDLE, "", "/fixture", scrollOffset = 0, terminalId = terminal)
         override suspend fun bulk(command: String): ExecResult = error("Unexpected bulk command")
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
@@ -904,7 +1065,9 @@ class AgentMessageRelayTest {
                 "'--source' 'recent'" in command -> ok(frame)
                 "'--source' 'visible'" in command -> ok(visibleNext.removeFirstOrNull() ?: visible)
                 "'agent' 'prompt' 'p1'" in command && promptError != null -> ExecResult(1, "", promptError!!)
-                "'agent' 'prompt' 'p1'" in command -> { writes += command; if (loseAck) ExecResult(1, "", "lost acknowledgement") else ok("") }
+                "'agent' 'prompt' 'p1'" in command && occupantRefused ->
+                    ExecResult(com.billmongan.herdrdroid.herdr.OCCUPANT_CHANGED_EXIT, com.billmongan.herdrdroid.herdr.OCCUPANT_REFUSED_MARK + "\n", "")
+                "'agent' 'prompt' 'p1'" in command -> { commands += command; writes += command.substringAfter("$OCCUPANT_PASSED_MARK && "); if (loseAck) ExecResult(1, "", "lost acknowledgement") else ok("") }
                 else -> error("Unexpected fixture command: $command")
             }
         }

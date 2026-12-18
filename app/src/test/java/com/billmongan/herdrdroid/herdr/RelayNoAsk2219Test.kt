@@ -25,6 +25,25 @@ class RelayNoAsk2219Test {
         )) assertTrue(s, RelaySecretScan.found(s))
     }
 
+    /** A key broken over lines or spaces, cut short, in a web address, or with no label at all. */
+    @Test fun splitCutOrUnlabelledSecretsAreFound() {
+        val mixed = "Zk3vQ9xT7bLm2RwP8sYd" + "4HfN6cJg1KaE5uXo"
+        for (s in listOf(
+            "use ghp_" + "a".repeat(12) + "\n" + "b".repeat(12) + " for it",
+            "use ghp_" + "a".repeat(12) + " " + "b".repeat(12) + " for it",
+            "sk-" + "Z9".repeat(4) + "\n  " + "Y8".repeat(6),
+            "-----BEGIN " + "PRIVATE KEY-----\nabc",
+            "clone https://someone:" + "hunter22" + "@example.com/x.git",
+            "Authorization: Basic " + "dXNlcjpwYXNz" + "d29yZDE=",
+            "AI" + "za" + "Sy".repeat(17) + "x",
+            "AS" + "IA" + "ABCDEFGHIJKLMNOP",
+            "bot 123456789:" + "AbCdE".repeat(7),
+            "it is " + mixed,
+            "it is " + mixed.take(18) + "\n" + mixed.drop(18),
+            "it is " + "0f9a".repeat(16),
+        )) assertTrue(s, RelaySecretScan.found(s))
+    }
+
     @Test fun ordinaryMessagesAreNotSecrets() {
         for (s in listOf(
             "Please review the build.\nKeep  both spaces.",
@@ -32,6 +51,10 @@ class RelayNoAsk2219Test {
             "the token here is fine to talk about",
             "see https://example.com/docs and mail me at a" + "@" + "example.org",
             "server 192.0.2.19:2222 is up",
+            "a basic understanding of the parser is enough",
+            "see app/src/main/java/com/example/relay/AgentMessageRelayTest.kt",
+            "branch hd2219/relay-no-ask, run theSettingIsKeptAcrossARestartAndAServerSwitch",
+            "base " + "09baf5d4".repeat(5) + ", then ask again",
         )) assertFalse(s, RelaySecretScan.found(s))
     }
 
