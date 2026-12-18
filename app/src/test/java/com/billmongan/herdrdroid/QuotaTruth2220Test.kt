@@ -122,6 +122,7 @@ class QuotaTruth2220Test {
         /** Set to hold the chat's log read, or the report, until it completes. */
         var logGate: CompletableDeferred<Unit>? = null
         var reportGate: CompletableDeferred<Unit>? = null
+        var ompAnswer: ExecResult? = null
         var reportAnswer: () -> ExecResult = { ExecResult(0, report, "") }
         val quotaReads get() = sent.toList().filter { it in setOf("muse", "omp", "report") }
         override val connection: Any? = Any()
@@ -138,6 +139,7 @@ class QuotaTruth2220Test {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             sent += when { "--report" in command -> "report"; "muse usage" in command -> "muse"; "omp usage" in command -> "omp"; "read" in command -> "screen"; else -> "other" }
             if ("--report" in command) { reportReads++; reportGate?.await(); return reportAnswer() }
+            if ("omp usage" in command) ompAnswer?.let { return it }
             return answer(command)
         }
         private fun answer(command: String) = ExecResult(0, when {
@@ -344,6 +346,40 @@ class QuotaTruth2220Test {
         age(fake, 5)
         open(fake, "omp", 2_500)
         assertEquals("${fake.sent}", emptyList<String>(), fake.quotaReads)
+    }
+
+    @Test fun aReadThatFailedIsNotTakenForAnAgentWithoutAnAccount() {
+        val fake = round()
+        // The answer without an account is older than half an hour; the last try failed.
+        @Suppress("UNCHECKED_CAST") val empty = field("lastQuotaEmpty").get(vm) as MutableMap<String, Long>
+        empty.clear()
+        age(fake, 5)
+        fake.ompAnswer = ExecResult(-3, "", "The computer has no free channel.")
+        vm.refreshQuotasSoon(force = true)
+        settle(500)
+        fake.ompAnswer = null
+        age(fake, 5)
+        open(fake, "omp", 2_500)
+        assertEquals("${fake.sent}", listOf("omp"), fake.quotaReads)
+    }
+
+    @Test fun aRoundThatHangsOnTheOldServerDoesNotHoldUpTheNewOne() {
+        val old = round()
+        age(old, 5)
+        old.reportGate = CompletableDeferred()
+        vm.refreshQuotasSoon(force = true)
+        settle(300)
+        val other = server.copy(id = "other", name = "Other")
+        val fresh = Fake(report())
+        state("servers", listOf(server, other)); state("current", other); state("quotas", emptyMap<String, QuotaReading>())
+        @Suppress("UNCHECKED_CAST") (field("lastQuotaTry").get(vm) as MutableMap<String, Long>).clear()
+        field("herdr").set(vm, fresh.client)
+        vm.refreshQuotasSoon(force = true)
+        settle(1_000)
+        assertEquals("the old server's report is still not back", false, old.reportGate!!.isCompleted)
+        assertEquals(87.0, vm.quotas["codex"]?.plan?.usedPercent ?: 0.0, 0.5)
+        old.reportGate!!.complete(Unit)
+        settle(500)
     }
 
     @Test fun roundsNeverQueueUp() {

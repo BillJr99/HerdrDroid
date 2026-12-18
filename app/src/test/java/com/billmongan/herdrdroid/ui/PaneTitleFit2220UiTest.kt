@@ -191,6 +191,9 @@ class PaneTitleFit2220UiTest {
             if (rule.onAllNodes(hasText(shownName.take(1).uppercase())).fetchSemanticsNodes().isNotEmpty()) wrong += "$at: the letter tile is in the title bar"
             rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Model ", substring = true)).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
                 .let { if (it == null || it.width < 28 * 2 || it.height < 13 * 2) wrong += "$at: the model line has no room (${it?.width} x ${it?.height} px)" }
+            // Where the stale badge has no room, the name says it to TalkBack.
+            val said = names.first().config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.StateDescription) { null }.orEmpty()
+            if (!beside("stale") && "stale" !in said) wrong += "$at: nothing says the screen is stale (\"$said\")"
             val areas = mutableListOf<Pair<String, androidx.compose.ui.geometry.Rect>>()
             for (c in controls) {
                 val found = rule.onAllNodes(androidx.compose.ui.test.hasContentDescription(c, substring = true) or hasText(c)).fetchSemanticsNodes()
