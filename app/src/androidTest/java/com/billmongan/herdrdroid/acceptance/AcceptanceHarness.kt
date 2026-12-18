@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -190,6 +191,34 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         }
     }
 
+    private fun words(node: SemanticsNode) =
+        node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.joinToString(" / ") { it.text }
+
+    /** The first of [labels] whose whole button is on the screen: its centre, as a place to touch. */
+    fun placeOf(labels: List<String>): Pair<String, Offset> = labels.firstNotNullOfOrNull { label ->
+        val node = runCatching { button(label).fetchSemanticsNode() }.getOrNull()
+        node?.takeIf { it.boundsInRoot.height >= it.size.height - 1 }?.let { label to it.boundsInRoot.center }
+    } ?: throw AssertionError("none of $labels is wholly on the screen\n" + report())
+
+    /** What a finger at [at] is on: the words of the button there, or null. */
+    fun under(at: Offset): String? = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes(false)
+        .firstOrNull { it.boundsInRoot.contains(at) }?.let(::words)
+    fun topOf(label: String): Float? = runCatching { button(label).fetchSemanticsNode().positionInRoot.y }.getOrNull()
+
+    // A finger on one place of the glass: unlike [tap], nothing looks the button up again between down and up.
+    fun fingerDown(at: Offset) { rule.onRoot().performTouchInput { down(at) } }
+    fun fingerUp() { rule.onRoot().performTouchInput { up() } }
+    fun dragDown(from: Offset, by: Float) {
+        rule.onRoot().performTouchInput {
+            down(from)
+            repeat(10) { moveBy(Offset(0f, by / 10)) }
+            moveBy(Offset.Zero, delayMillis = 200) // no fling
+            up()
+        }
+    }
+    /** One step of the screen's clock, for a test that watches something move. */
+    fun tick() = step()
+
     fun untilShown(what: String, check: () -> Unit) {
         val deadline = System.currentTimeMillis() + 30_000
         while (true) {
@@ -228,6 +257,20 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         press { rule.onNodeWithContentDescription("More") }
         untilShown("the pane menu") { rule.onNodeWithText("Terminal view").assertExists() }
         press { rule.onNodeWithText("Terminal view") }
+    }
+
+    fun run6Drift(label: String): String {
+        fun list() = rule.onAllNodes(hasClickAction() and !hasSetTextAction()).fetchSemanticsNodes(false)
+            .map { "${words(it).take(40)}@${it.positionInRoot.y.toInt()}" }
+        val node = button(label); val before = list(); val out = StringBuilder("before: $before\n")
+        repeat(3) {
+            val target = node.fetchSemanticsNode()
+            val l = generateSequence(target.parent) { it.parent }.first { SemanticsActions.ScrollBy in it.config }
+            val by = target.positionInRoot.y - l.boundsInRoot.center.y
+            rule.runOnUiThread { l.config[SemanticsActions.ScrollBy].action?.invoke(0f, by) }
+            repeat(8) { step(); out.append("node now: ${words(node.fetchSemanticsNode()).take(40)} of ${list()}\n") }
+        }
+        return out.toString()
     }
 
     override fun close() { scenario.close() }

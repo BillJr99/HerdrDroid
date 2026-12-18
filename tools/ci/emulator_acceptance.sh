@@ -21,7 +21,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 app=com.billmongan.herdrdroid
-suites=$app.acceptance.ChatSendAcceptanceTest,$app.acceptance.ApprovalAcceptanceTest,$app.acceptance.ViewsAcceptanceTest
+suites=$app.acceptance.MovingCardAcceptanceTest,$app.acceptance.Run6DriftTest
 sdk_volume=herdrdroid-emulator-sdk
 gradle_volume=herdrdroid-emulator-gradle
 image=eclipse-temurin:17-jdk

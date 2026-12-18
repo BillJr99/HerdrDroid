@@ -29,6 +29,8 @@ internal class RecordingHost(val agent: String, @Volatile var screen: String, @V
     /** What the log reader says is running under the pane, and each subagent's own log by its file. */
     @Volatile var subagents = "[]"
     val subagentLogs = mutableMapOf<String, String>()
+    /** The agent's own replies so far; null for an agent whose log cannot be read, so the app shows its screen. */
+    @Volatile var log: List<String>? = null
 
     private val pane get() = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent",""" +
         """"agent_status":"$status","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
@@ -111,6 +113,8 @@ internal class RecordingHost(val agent: String, @Volatile var screen: String, @V
             ok("""{"ok":true,"procs":[],"subagents":$subagents,"tasks":[],"subagents_verified":true}""")
         // Android writes a slash in JSON with a backslash before it.
         "transcript.py" in command -> ok(subagentLogs.entries.firstOrNull { it.key in command.replace("\\/", "/") }?.value
+            ?: log?.let { rows -> rows.withIndex().joinToString(",", """{"ok":true,"cur":{"off":${rows.size}},"reset":true,"items":[""", "]}") {
+                (i, text) -> """{"k":"t$i","t":"text","text":"$text"}""" } }
             ?: """{"ok":false,"why":"no log"}""")
         else -> unknownCommand(command)
     }
