@@ -1,0 +1,18 @@
+     long label to wrap / Option 2.2 with a fairly long label to wrap / Option 2.3 with a
+     fairly long label to wrap / Option 2.4 with a fairly long label to wrap)
+
+❯ another checkRead the file c3.json in this folder and call the AskUserQuestion tool exactly
+  once with its contents as the input, verbatim. Do nothing else.
+
+  Read 1 file
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  P1 ✔   P2 ✔   Submit
+
+  P1:  Plan 1.2: small batch
+  P2:  Plan 2.3: ask again
+
+  ❯ 1. Submit answers
+    2. Cancel
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel

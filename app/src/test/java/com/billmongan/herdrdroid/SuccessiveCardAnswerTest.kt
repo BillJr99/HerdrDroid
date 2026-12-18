@@ -4286,9 +4286,12 @@ class SuccessiveCardAnswerTest {
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult =
             if ((command.endsWith("- status") || command.contains("- status --label")) && input.isNotEmpty()) {
                 ok("""{"ok":true,"tmp":[]}""")
-            } else {
-                super.input(command, input, expectedConnection)
-            }
+            } else logRead?.takeIf { "transcript.py" in command }?.let { ok(it()) } ?: super.input(command, input, expectedConnection)
+
+        /** 2.2.19: what the log reader prints, for a test that gives the agent a reader; null leaves it unexpected. */
+        @Volatile var logRead: (() -> String)? = null
+        override suspend fun follow(command: String, input: ByteArray, onLine: suspend (String) -> Unit): Int =
+            if (logRead != null) 1 else super.follow(command, input, onLine)
 
         /** Runs as the pane's details are read (`pane get`), for what changes during that read. */
         var onPaneGet: (() -> Unit)? = null
@@ -4364,6 +4367,14 @@ class SuccessiveCardAnswerTest {
                 if (!same || refuseDraftChecks-- > 0) return ExecResult(com.billmongan.herdrdroid.herdr.CARD_CHANGED_EXIT, com.billmongan.herdrdroid.herdr.CARD_REFUSED_MARK, "")
                 val send = command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ")
                 val result = immediate(send, timeoutSeconds, expectedConnection)
+                return result.copy(out = com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n" + result.out)
+            }
+            // 2.2.19: a message's occupant check, as the computer runs it: refused when another agent has the pane now.
+            if (recordPrompts) Regex("""(?s)'p1' '([0-9a-f]{64})' '-'.* && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ('/fixture/herdr' 'agent' 'prompt' .*)$""").find(command)?.let { m ->
+                beforeCheck?.invoke()
+                if (com.billmongan.herdrdroid.herdr.cardOccupantDigest(org.json.JSONObject(pane)) != m.groupValues[1])
+                    return ExecResult(com.billmongan.herdrdroid.herdr.OCCUPANT_CHANGED_EXIT, com.billmongan.herdrdroid.herdr.OCCUPANT_REFUSED_MARK + "\n", "")
+                val result = immediate(m.groupValues[2], timeoutSeconds, expectedConnection)
                 return result.copy(out = com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n" + result.out)
             }
             if ("hashlib.sha256(screen)" !in command && Regex("""'p1' '[0-9a-f]{64}' '-'""").containsMatchIn(command) &&

@@ -89,7 +89,7 @@ class ClaudeScreenRead2219Test {
         assertEquals(CardShows.CARD, verdicts("q4long-t1-94x28", p).last())
     }
 
-    /** With Claude's session log, the compact view shows the whole question and every option, to read. */
+    /** With Claude's session log, the compact view shows the whole question and every option, to answer. */
     @Test fun compactViewShowsTheWholeLoggedQuestion() = runBlocking {
         fun text(i: Int) = "Question $i: which of these long options should the release lane take next, given everything " +
             "we know about the batch, the gate queue and the review backlog right now?"
@@ -101,7 +101,9 @@ class ClaudeScreenRead2219Test {
             assertEquals(name, text(1), p.question)
             val shown = QuestionCaptures.cardText(p)
             for (j in 1..4) assertTrue("$name shows option $j", "Option 1.$j with a fairly long label to wrap" in shown)
-            assertTrue("$name never offers only the options on screen", p.terminalReview && p.choices.isEmpty())
+            assertFalse("$name can be answered", p.terminalReview)
+            assertEquals("$name offers every option, never only those on screen",
+                ask.questions[0].labels + "Type something else", p.choices.map { it.label })
         }
     }
 }

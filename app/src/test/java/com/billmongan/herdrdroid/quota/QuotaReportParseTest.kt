@@ -10,7 +10,7 @@ class QuotaReportParseTest {
 
     @Test
     fun sampleReportParsesToOneHoldPerPane() {
-        val holds = parseQuotaReport(sample)
+        val holds = parseQuotaReport(sample).holds
         assertEquals(
             listOf("agy", "claude", "codex", "copilot", "grok", "kiro", "muse", "vibe"),
             holds.map { it.pane },
@@ -29,19 +29,19 @@ class QuotaReportParseTest {
 
     @Test
     fun malformedJsonReturnsEmpty() {
-        assertEquals(emptyList<QuotaHold>(), parseQuotaReport("{not json"))
+        assertEquals(emptyList<QuotaHold>(), parseQuotaReport("{not json").holds)
     }
 
     @Test
     fun missingProvidersReturnsEmpty() {
-        assertEquals(emptyList<QuotaHold>(), parseQuotaReport("""{"observed_at":1}"""))
+        assertEquals(emptyList<QuotaHold>(), parseQuotaReport("""{"observed_at":1}""").holds)
     }
 
     @Test
     fun providerWithoutWindowsIsSkipped() {
         val holds = parseQuotaReport(
             """{"providers":{"claude":{"coverage":[]},"codex":{"windows":[{"used_percent":50.0}]}}}""",
-        )
+        ).holds
         assertEquals(listOf("codex"), holds.map { it.pane })
         assertEquals(50.0, holds.single().usedPercent, 0.0001)
     }
@@ -50,7 +50,7 @@ class QuotaReportParseTest {
     fun heldAt95AndNotAt94Point9() {
         val holds = parseQuotaReport(
             """{"providers":{"claude":{"windows":[{"used_percent":95.0}]},"codex":{"windows":[{"used_percent":94.9}]}}}""",
-        )
+        ).holds
         assertEquals(listOf("claude", "codex"), holds.map { it.pane })
         assertTrue(holds.first { it.pane == "claude" }.held)
         assertTrue(!holds.first { it.pane == "codex" }.held)
@@ -58,7 +58,7 @@ class QuotaReportParseTest {
 
     @Test
     fun over100CountsAsUsedAndHeld() {
-        val holds = parseQuotaReport("""{"providers":{"claude":{"windows":[{"used_percent":104.0}]}}}""")
+        val holds = parseQuotaReport("""{"providers":{"claude":{"windows":[{"used_percent":104.0}]}}}""").holds
         assertEquals(104.0, holds.single().usedPercent, 0.0001)
         assertTrue(holds.single().held)
     }

@@ -302,4 +302,108 @@ class SendNowMenu227Test {
         rule.onNodeWithText("Send now").assertDoesNotExist()
         rule.onNodeWithText("Send now").assertDoesNotExist()
     }
+
+    // -- 2.2.19 (Bill, 2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19") --
+    // "Force send immediately" on a held message ("Waiting for the input line", "Waiting to reconnect") is never grey:
+    // a tap that cannot send says why and keeps the message.
+
+    private fun held(claude: Pane, vm: AppViewModel, text: String, awaitingLink: Boolean = false) {
+        val p = AppViewModel.PendingSend(5, claude.id, text, System.currentTimeMillis(), 0, waiting = !awaitingLink,
+            awaitingLink = awaitingLink, serverId = "fixture", recipient = claude, held = "Held: a draft in the pane")
+        val pending = AppViewModel::class.java.getDeclaredField("pendingSends\$delegate").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        (pending.get(vm) as MutableState<List<AppViewModel.PendingSend>>).value = listOf(p)
+    }
+
+    private fun forceSendIsEnabledAndExplains(text: String) {
+        rule.onNodeWithText(text).performTouchInput { longClick() }
+        rule.onNode(hasText("Force send immediately") and hasAnyAncestor(isPopup())).assertIsEnabled()
+    }
+
+    @Test fun forceSendIsEnabledWhileTheLinkIsDown() =
+        withClaudeScreen(setup = { vm, claude -> held(claude, vm, "held offline") }) { vm, commands, link ->
+            link(Link.OFFLINE)
+            forceSendIsEnabledAndExplains("held offline")
+            rule.onNode(hasText("Force send immediately") and hasAnyAncestor(isPopup())).performClick()
+            rule.runOnIdle {
+                assertNotNull(vm.notice)
+                assertEquals(listOf("held offline"), vm.pendingSends.map { it.text })
+                assertTrue(commands.writes.isEmpty())
+            }
+        }
+
+    @Test fun forceSendIsEnabledOnAReconnectingRow() =
+        withClaudeScreen(setup = { vm, claude -> held(claude, vm, "held reconnecting", awaitingLink = true) }) { vm, commands, link ->
+            link(Link.RECONNECTING)
+            forceSendIsEnabledAndExplains("held reconnecting")
+        }
+
+    @Test fun forceSendIsEnabledWhenThePaneNeedsYou() =
+        withClaudeScreen(setup = { vm, claude -> held(claude, vm, "held at a prompt") }, status = Status.NEEDS_YOU, jsonStatus = "blocked") { vm, commands, _ ->
+            rule.onNodeWithText("Force send immediately").assertIsEnabled()
+            forceSendIsEnabledAndExplains("held at a prompt")
+        }
+
+    @Test fun forceSendIsEnabledWhenTheStateIsUnknown() =
+        withClaudeScreen(setup = { vm, claude -> held(claude, vm, "held unknown") }, status = Status.UNKNOWN, jsonStatus = "unknown") { _, _, _ ->
+            rule.onNodeWithText("Force send immediately").assertIsEnabled()
+        }
+
+    @Test fun forceSendIsEnabledForAWorkingAgentThatTakesNoInputAndSaysWhy() =
+        withClaudeScreen(setup = { vm, claude -> held(claude, vm, "held omp") }, agent = "omp") { vm, commands, link ->
+            rule.onNodeWithText("Force send immediately").assertIsEnabled()
+            link(Link.CONNECTED)
+            rule.onNodeWithText("Force send immediately").performClick()
+            rule.runOnIdle {
+                assertNotNull(vm.notice)
+                assertEquals(listOf("held omp"), vm.pendingSends.map { it.text })
+                assertTrue(commands.writes.isEmpty())
+            }
+        }
+
+    /** A stale blocked status on an idle composer: the tap reads the pane fresh and the message goes. */
+    @Test fun forceSendGoesWhenTheBlockedStatusIsStale() {
+        val idle = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/ordinary-after-cancel.txt")).readText().trimEnd()
+        withClaudeScreen(setup = { vm, claude -> held(claude, vm, "held stale blocked") }, status = Status.NEEDS_YOU, jsonStatus = "blocked") { vm, commands, link ->
+            commands.screen = idle
+            link(Link.CONNECTED)
+            rule.onNodeWithText("Force send immediately").performClick()
+            rule.waitUntil(5000) { commands.writes.isNotEmpty() }
+            rule.runOnIdle { assertTrue(commands.writes.toString(), commands.writes.any { "held stale blocked" in it }) }
+        }
+    }
+
+    /** A greyed message in the agent's own queue: Send immediately stays tappable with its reason shown under it. */
+    @Test fun aGreyedMessagesSendImmediatelyIsNeverDisabled() {
+        var tapped = 0
+        rule.setContent {
+            com.billmongan.herdrdroid.ui.UserBubble("queued by the host", 14f, sending = true, onQuote = {},
+                onSendNow = { tapped++ }, sendNowOff = "Not connected.")
+        }
+        rule.onNodeWithText("queued by the host").performTouchInput { longClick() }
+        rule.onNodeWithText("Send immediately").assertIsEnabled()
+        rule.onNodeWithText("Not connected.").assertExists()
+        rule.onNodeWithText("Send immediately").performClick()
+        rule.runOnIdle { assertEquals(1, tapped) }
+    }
+
+    /** A message being sent again says so on its own Send immediately; another greyed message does not. */
+    @Test fun aMessageBeingSentAgainSaysSoUnderSendImmediately() {
+        rule.setContent {
+            com.billmongan.herdrdroid.ui.TranscriptChat(
+                rows = emptyList(), working = true, workingLabel = "", agentName = "Claude",
+                pending = listOf("first one" to 1L, "second one" to 2L), more = false, size = 14f,
+                family = androidx.compose.ui.text.font.FontFamily.Default,
+                state = androidx.compose.foundation.lazy.rememberLazyListState(),
+                actions = com.billmongan.herdrdroid.ui.ChatActions(onQuote = {}, onSendPendingNow = { _, _ -> },
+                    sendPendingNowBusy = { t, _ -> if (t == "first one") "Being sent again." else null }),
+            )
+        }
+        rule.onNodeWithText("second one").performTouchInput { longClick() }
+        rule.onNodeWithText("Being sent again.").assertDoesNotExist()
+        rule.onNodeWithText("Send immediately").performClick()
+        rule.onNodeWithText("first one").performTouchInput { longClick() }
+        rule.onNodeWithText("Being sent again.").assertExists()
+        rule.onNodeWithText("Send immediately").assertIsEnabled()
+    }
 }

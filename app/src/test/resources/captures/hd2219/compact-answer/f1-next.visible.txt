@@ -1,0 +1,28 @@
+     long label to wrap / Option 2.2 with a fairly long label to wrap / Option 2.3 with a
+     fairly long label to wrap / Option 2.4 with a fairly long label to wrap)
+
+❯ another checkRead the file c3.json in this folder and call the AskUserQuestion tool exactly
+  once with its contents as the input, verbatim. Do nothing else.
+
+  Read 1 file
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  P1 ✔   P2   Submit
+
+  Which plans should tonight's batch use? Pick every one that fits.
+    ↑ 4 more
+    5. [ ] Type something else
+
+  ❯    Next
+
+
+
+
+
+
+
+
+
+
+
+  ↑/↓ to navigate · enter to confirm · esc to cancel

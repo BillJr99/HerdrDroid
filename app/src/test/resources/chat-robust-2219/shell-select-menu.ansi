@@ -1,0 +1,10 @@
+[0m[1m[38;5;2muser@host[0m:[0m[1m[38;5;4m~/demo[0m$ bash /home/user/Document
+s/demo/menu.sh
+Deploy target needs a decision
++----------------------------------+
+| Which region should get the patch? |
++----------------------------------+
+1) us-east (primary)
+2) us-west (standby)
+3) skip this run
+Pick a number and press Enter: 
