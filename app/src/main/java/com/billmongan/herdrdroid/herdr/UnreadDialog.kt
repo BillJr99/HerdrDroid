@@ -26,6 +26,9 @@ internal fun unreadDialog(screen: String, agent: String?): Boolean = when (agent
     else -> false
 }
 
+/** Claude's last option, highlighted: it has a rule of its own above it. */
+private val CHAT_ABOUT_THIS = Regex("""^❯\s*(?:\d{1,2}\.\s+)?Chat about this$""")
+
 /** Claude's key hints as the last rows (a narrow pane wraps them over up to three), under options numbered in order. */
 private fun unreadClaudeDialog(all: List<String>): Boolean {
     val drawn = all.map { it.trimEnd() }
@@ -33,7 +36,7 @@ private fun unreadClaudeDialog(all: List<String>): Boolean {
     // Rows between two rules that start at the "❯" are a draft in the input box, whatever was pasted there.
     val over = rows.indexOfLast(DIALOG_RULE::matches)
     if (over >= 0 && drawn.drop(rows.size).any(DIALOG_RULE::matches) && rows.getOrElse(over + 1) { "" }.startsWith("❯") &&
-        rows[over + 1].drop(1).trim() != "Chat about this") return false
+        !CHAT_ABOUT_THIS.matches(rows[over + 1])) return false
     val hint = (1..minOf(3, rows.size)).firstOrNull { n ->
         val chips = rows.takeLast(n).joinToString(" ") { it.trim() }.split(" · ").map { it.trim() }
         chips.any(DIALOG_ESC_HINT::matches) && chips.all { DIALOG_ESC_HINT.matches(it) || DIALOG_KEY_HINT.matches(it) }
