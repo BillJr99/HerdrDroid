@@ -262,7 +262,8 @@ class StableLayout2220Test {
         rule.setContent { TabsScreen(v) }
         step()
     }
-    private fun step() = rule.mainClock.advanceTimeBy(500)
+    /** A menu's window is laid out only when the main thread is idle; without that its opening animation starts after the first look. */
+    private fun step() { rule.mainClock.advanceTimeBy(500); rule.waitForIdle() }
 
     @Test fun stopEverythingStopsOnlyTheAgentsItListed() {
         val v = model(pane("p1", "claude", Status.WORKING), pane("p2", "codex"))
