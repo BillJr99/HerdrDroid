@@ -12453,7 +12453,8 @@ class AppViewModel internal constructor(
             SendNotice(serverId, paneId, text)
         viewModelScope.launch {
             delay(5_000)
-            if (sendNotices.lastOrNull { it.serverId == serverId && it.paneId == paneId }?.text == text) dismissSendNotice(paneId)
+            if (sendNotices.lastOrNull { it.serverId == serverId && it.paneId == paneId }?.text == text)
+                sendNotices = sendNotices.filterNot { it.serverId == serverId && it.paneId == paneId }
         }
     }
 
@@ -12503,7 +12504,7 @@ class AppViewModel internal constructor(
             if (seen.isNotEmpty()) return paneFlash(serverId, paneId, "Not sent: the pane has another agent now. The message stays here.")
         }
         val live = pendingSends.firstOrNull { it.id == greyed.id }
-            ?: return if (chatOpen()) flash("Claude already has this message: it is in Claude's log.") else Unit
+            ?: return if (chatOpen()) paneFlash(serverId, paneId, "Claude already has this message: it is in Claude's log.") else Unit
         if (!chatOpen()) return paneFlash(serverId, paneId, CHAT_LEFT)
         if (sentOrWriting(live.id)) return paneFlash(serverId, paneId, JUST_SENT)
         if (locked) return paneFlash(serverId, paneId, LOCKED_KEPT)
