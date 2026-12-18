@@ -102,7 +102,8 @@ import com.billmongan.herdrdroid.hermes.HermesNativePromptKind
 import com.billmongan.herdrdroid.hermes.HermesSession
 import com.billmongan.herdrdroid.hermes.hermesSessionSourceLabel
 import com.billmongan.herdrdroid.hermes.readOnly
-import com.billmongan.herdrdroid.questions.bangCardsShown
+import com.billmongan.herdrdroid.questions.bangCardsWaiting
+import com.billmongan.herdrdroid.questions.readBangCards
 import com.billmongan.herdrdroid.questions.GatewayPrompt
 import com.billmongan.herdrdroid.questions.HERMES_PROMPT_ACTIVITY_MAX
 import com.billmongan.herdrdroid.questions.HermesPromptActivity
@@ -784,7 +785,9 @@ class AppViewModel internal constructor(
     internal var transcriptPane: String? = null
     internal val transcriptPaneId: String? get() = transcriptPane
     /** 2.2.15: "!" commands agents asked you to run (BangCards.kt). */
-    internal val bangCards = com.billmongan.herdrdroid.questions.BangCardStore()
+    internal val bangCards = getApplication<Application>().getSharedPreferences("run-cards", android.content.Context.MODE_PRIVATE).let { p ->
+        com.billmongan.herdrdroid.questions.BangCardStore({ p.getString("marks", null) }) { p.edit().putString("marks", it).apply() }
+    }
     private var transcriptCursor = ""
     internal val transcriptScript: ByteArray by lazy {
         getApplication<Application>().assets.open("transcript.py").use { it.readBytes() }
@@ -2820,7 +2823,6 @@ class AppViewModel internal constructor(
     internal fun runGuardedPaneWrite(
         to: CardTarget?,
         onResult: (LoginResult) -> Unit,
-        commandOrigin: CardTarget? = null,
         /** 2.2.20: the queued row this write is for, which does not hold its own pane. */
         queuedId: Long? = null,
         submit: suspend (CardTarget, () -> Boolean) -> Boolean,
@@ -2828,7 +2830,6 @@ class AppViewModel internal constructor(
         val target = to ?: return onResult(LoginResult.NOT_SENT)
         val paneId = target.pane.id
         val key = target.server to paneId
-        // A command sheet may target a different pane. Pin both the opening visit and the chosen session.
         fun allowed(): Boolean {
             if (!foreground || writeGate.isClosing(key)) return false
             // 2.2.20: a queued row goes from any screen of the open server; what is typed on the phone meanwhile is not its concern.
@@ -2836,11 +2837,7 @@ class AppViewModel internal constructor(
                 target.client.connectionIdentity === target.connection && promptLaneClear(target.server, paneId, allowComposerDraft = true, queuedId = queuedId) &&
                 pane(paneId)?.let { it.sameCardOccupant(target.pane) && !it.isProbe } == true
             if (!terminalLaneClear(target.server, paneId)) return false
-            if (commandOrigin == null) return target.isCurrent(target.client)
-            val live = pane(paneId) ?: return false
-            return commandOrigin.isCurrent(target.client) && commandOrigin.server == target.server &&
-                commandOrigin.connection === target.connection && sameOccupant(target.pane, live) &&
-                target.pane.status == live.status && !live.stale && !live.isProbe
+            return target.isCurrent(target.client)
         }
         if (!allowed()) return onResult(LoginResult.NOT_SENT)
         val immediate = paneDispatch.tryAcquire(key)
@@ -3815,7 +3812,6 @@ class AppViewModel internal constructor(
         }
         for (p in fresh) {
             val was = before[p.id] ?: continue
-            if (was.status != p.status && (screen as? Screen.Agent)?.paneId != p.id) bangCards.dropPane(sid, p.id)
             if (was.status == p.status || p.id == transcriptPane || !hasTranscriptReader(p.id)) continue
             val key = "$sid|${p.id}"
             if (hermesResumeWait.containsKey(key) || hermesRebindHold.containsKey(key)) continue
@@ -3843,7 +3839,12 @@ class AppViewModel internal constructor(
         val next = mergeRead(c, r)
         transcriptCache[key] = next
         persistChat(sid, p.id, next)
+        readBangCards(sid, currentPane, next)
     }
+
+    /** 2.2.20: the commands a chat read in the background asks you to run; one asked more than a day ago is not news. */
+    private fun readBangCards(sid: String, p: Pane, c: CachedChat) =
+        readBangCards(sid, p, c.items) { r -> (c.logTimes[r.item] ?: 0L) > seenNow() - 86_400_000L }
 
     /** Folds a background read in, its computer clock noted first so the app's own times use it (1.4.3, from review). */
     private fun mergeRead(c: CachedChat, r: com.billmongan.herdrdroid.transcript.TranscriptRead): CachedChat {
@@ -7534,7 +7535,7 @@ class AppViewModel internal constructor(
      */
     fun openQuestionCount(): Int = maxOf(sessions().count { !it.pane.isProbe && it.status == Status.NEEDS_YOU },
         visibleQuestions().count { it.state != com.billmongan.herdrdroid.questions.EntryState.ANSWERED }) +
-        hermesPromptCards.size + additionalGatewayPrompts.size + bangCardsShown().size
+        hermesPromptCards.size + additionalGatewayPrompts.size + bangCardsWaiting()
 
     internal fun visibleQuestions() = questionsFeed.entries.filterNot { probePane(it.source.serverId, it.source.pane.id) }
 
@@ -12169,10 +12170,11 @@ class AppViewModel internal constructor(
      * a row in the queue, for this same agent session only, tried at once unless other rows for the pane are ahead of it.
      * What can't go now waits there like any message. Null when it could not be queued; else the row's id.
      */
-    internal fun executeCommand(pane: Pane, text: String): Long? {
+    internal fun executeCommand(pane: Pane, text: String, onRow: (Long) -> Unit = {}): Long? {
         val ahead = queued.any { it.serverId == current?.id && it.paneId == pane.id }
         if (!enqueue(pane.id, text.trim(), behindQuestion = true, displayedPane = pane, displayedServer = current?.id, command = true)) return null
         val row = queued.last()
+        onRow(row.id)
         if (!ahead && !linkDown) pane(pane.id)?.let { runQueuedCommand(row, it) }
         return row.id
     }
@@ -12192,14 +12194,17 @@ class AppViewModel internal constructor(
             fun back(note: String?, tap: Boolean, maybe: Boolean = false) = updateQueued(q.id) {
                 it.copy(sending = false, leaving = false, needsTap = tap, mayHaveSent = maybe, note = note)
             }
+            val unknown = result == LoginResult.MAYBE_SENT || started && why == null
+            // Nothing of it was typed this time, and an earlier try did not leave that open either.
+            if (result != LoginResult.SENT && !unknown && !q.mayHaveSent) bangCards.endRow(q.id, ran = false)
             when {
                 result == LoginResult.SENT -> {
                     com.billmongan.herdrdroid.diag.DiagLog.log("command", "submitted ${p.id} composer")
                     if (why == Herdr.BangSend.UNCONFIRMED) back(com.billmongan.herdrdroid.questions.bangUnconfirmed(p.agentName), tap = true, maybe = true)
-                    else leaveQueue(q.id)
+                    else { bangCards.endRow(q.id, ran = true); leaveQueue(q.id) }
                 }
                 // A write that broke off says nothing about whether the command went: never run again without a tap.
-                result == LoginResult.MAYBE_SENT || started && why == null ->
+                unknown ->
                     back("The command may have gone to ${p.agentName}. Check the chat before running it again.", tap = true, maybe = true)
                 why == Herdr.BangSend.DRAFT -> back("Waits until ${p.agentName}'s input box is empty.", tap = false)
                 why == null || why == Herdr.BangSend.NOT_IDLE || why == Herdr.BangSend.NOT_CHECKED ->
@@ -12208,6 +12213,7 @@ class AppViewModel internal constructor(
             }
         }, queuedId = q.id) { t, allowed ->
             started = true
+            bangCards.beginRow(q.id)
             why = t.client.submitBangCommand(t.pane, q.text, t.connection, force, allowed)
             why == Herdr.BangSend.SENT || why == Herdr.BangSend.UNCONFIRMED
         }

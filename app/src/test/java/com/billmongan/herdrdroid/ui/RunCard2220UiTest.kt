@@ -1,0 +1,157 @@
+package com.billmongan.herdrdroid.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.herdr.BangCommands
+import com.billmongan.herdrdroid.herdr.CommandTab
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.questions.BangCard
+import com.billmongan.herdrdroid.questions.BangRun
+import com.billmongan.herdrdroid.questions.BangState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/** 2.2.20: the run card through its states, a tap that meets another command, and Run command on a long press. */
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w360dp-h800dp")
+class RunCard2220UiTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    private fun card(command: String, agent: String = "claude") =
+        BangCard("s", Pane("p1", "tab", "w1", agent, Status.IDLE, "", "/work/app"), BangCommands.find("`! $command`").single(), 1)
+
+    @Test fun eachStateIsSaidOnTheCardAndNoButtonMoves() {
+        var run by mutableStateOf(BangRun(BangState.READY))
+        rule.setContent { BangCommandCard(card("make test"), run, {}, {}, {}, output = "12 passed") }
+        val place = rule.onNodeWithTag("bang-run").getUnclippedBoundsInRoot().let { it.top to it.left }
+        val dismiss = rule.onNodeWithTag("bang-dismiss").getUnclippedBoundsInRoot().let { it.top to it.left }
+        rule.onNodeWithTag("bang-where").assertTextEquals("Folder /work/app · runs in Claude's own shell (! in its input box)")
+        for ((state, says) in listOf(
+            BangRun(BangState.QUEUED, rowId = 1) to "Queued. It runs as soon as Claude can take it.",
+            BangRun(BangState.SENDING, rowId = 1) to "Sending…",
+            BangRun(BangState.RAN) to "Ran. 12 passed",
+            BangRun(BangState.FAILED, note = "Not run: no shell.") to "Not run: no shell.",
+            BangRun(BangState.MAYBE, note = "It may have run.") to "It may have run.",
+        )) {
+            rule.runOnIdle { run = state }
+            rule.onNodeWithTag("bang-state").assertTextEquals(says)
+            assertEquals("$state", place, rule.onNodeWithTag("bang-run").getUnclippedBoundsInRoot().let { it.top to it.left })
+            assertEquals("$state", dismiss, rule.onNodeWithTag("bang-dismiss").getUnclippedBoundsInRoot().let { it.top to it.left })
+            if (state.state == BangState.FAILED || state.state == BangState.MAYBE) rule.onNodeWithTag("bang-run").assertIsEnabled()
+            else rule.onNodeWithTag("bang-run").assertIsNotEnabled()
+        }
+    }
+
+    @Test fun aScriptInItsOwnTabLinksToItsOutput() {
+        var opened = 0
+        rule.setContent { BangCommandCard(card("make test", "vibe"), BangRun(BangState.RAN, tab = CommandTab("s", "w1:t2", "w1:p2", Any())), {}, {}, {}, onOutput = { opened++ }) }
+        rule.onNodeWithTag("bang-state").assertTextEquals("Running in Command tab w1:t2.")
+        rule.onNodeWithTag("bang-output").performClick()
+        rule.runOnIdle { assertEquals(1, opened) }
+    }
+
+    @Test fun aCommandThatCanDoHarmHasOneWarningLine() {
+        rule.setContent { Column { BangCommandCard(card("sudo rm -rf build"), BangRun(BangState.READY), {}, {}, {}); BangCommandCard(card("make"), BangRun(BangState.READY), {}, {}, {}) } }
+        assertEquals(1, rule.onAllNodesWithTag("bang-warning").fetchSemanticsNodes().size)
+    }
+
+    @Test fun aCommandReplacedUnderTheFingerDoesNotRun() {
+        var shown by mutableStateOf(card("make old"))
+        val ran = mutableListOf<String>()
+        rule.setContent { val c = shown; BangCommandCard(c, BangRun(BangState.READY), { ran += c.displayed }, {}, {}) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("bang-run").performTouchInput { down(center) }
+        rule.runOnIdle { shown = card("make new") }
+        rule.onNodeWithTag("bang-run").performTouchInput { up() }
+        rule.runOnIdle { assertEquals(emptyList<String>(), ran) }
+        rule.onNodeWithTag("bang-command").assertTextEquals("! make new")
+        // Once the new text has stood there for a moment, a new tap runs it.
+        rule.onNodeWithTag("bang-run").performClick()
+        rule.runOnIdle { assertEquals(listOf("! make new"), ran) }
+    }
+
+    @Test fun aCardThatJustMovedTakesNoTap() {
+        var above by mutableStateOf(0.dp)
+        var ran = 0
+        rule.setContent { Column { Spacer(Modifier.height(above)); BangCommandCard(card("make"), BangRun(BangState.READY), { ran++ }, {}, {}) } }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread { above = 60.dp }
+        rule.mainClock.advanceTimeByFrame()
+        rule.mainClock.advanceTimeByFrame()
+        rule.onNodeWithTag("bang-run").performTouchInput { down(center); up() }
+        rule.mainClock.advanceTimeByFrame()
+        assertEquals(0, ran)
+        rule.mainClock.autoAdvance = true
+        rule.onNodeWithTag("bang-run").performClick()
+        rule.runOnIdle { assertEquals(1, ran) }
+    }
+
+    @Test fun aLongPressOnACodeBlockOffersToRunExactlyThatBlock() {
+        val ran = mutableListOf<String>()
+        val text = "The hook does this:\n\n```sh\nmake a && make b\n```"
+        rule.setContent {
+            CompositionLocalProvider(LocalRunOffer provides RunOffer({ ran += it.command }, { error("not from the chat") })) {
+                MarkdownText(text, 14f, androidx.compose.ui.text.font.FontFamily.Default)
+            }
+        }
+        rule.onNodeWithText("make a && make b").performTouchInput { longClick() }
+        rule.onNodeWithTag("run-text", useUnmergedTree = true).assertTextEquals("make a && make b")
+        rule.onNodeWithTag("run-item").performClick()
+        rule.runOnIdle { assertEquals(listOf("make a && make b"), ran) }
+    }
+
+    @Test fun theTerminalRowUnderTheFingerIsTheCommandWithoutItsPrompt() {
+        val wide = "x".repeat(40)
+        val body = "user@host:~/app\$ make test -j4\n12 passed\n$wide\n│ \$ example one two three four five six se\nven eight\n! git status"
+        assertEquals("make test -j4", terminalCommand(body, 0, "test"))
+        assertEquals("git status", terminalCommand(body, 5, "status"))
+        // Over the edge: the next row is put behind it, for you to check.
+        assertEquals("example one two three four five six seven eight", terminalCommand(body, 3, "three"))
+        // More than a word selected: just that.
+        assertEquals("make test", terminalCommand(body, 0, "make test"))
+        assertEquals("a\nb", terminalCommand(body, 0, " a  \nb "))
+        assertEquals("other", terminalCommand(body, 99, "other"))
+        assertTrue(terminalCommand(body, 1, "elsewhere") == "elsewhere")
+    }
+
+    @Test fun takingTheSelectionLeavesTheClipboardAlone() {
+        val real = object : androidx.compose.ui.platform.ClipboardManager {
+            var text: androidx.compose.ui.text.AnnotatedString? = null
+            override fun getText() = text
+            override fun setText(annotatedString: androidx.compose.ui.text.AnnotatedString) { text = annotatedString }
+        }
+        val clipboard = CapturingClipboard(real)
+        assertEquals("make", clipboard.capture { clipboard.setText(androidx.compose.ui.text.AnnotatedString("make")) })
+        assertEquals(null, real.text)
+        clipboard.setText(androidx.compose.ui.text.AnnotatedString("copied"))
+        assertEquals("copied", real.text?.text)
+    }
+}

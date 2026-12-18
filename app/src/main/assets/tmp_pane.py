@@ -479,8 +479,7 @@ def command_tab():
         if (source["pane_id"] != data["source"] or source["workspace_id"] != ws
                 or (source.get("foreground_cwd") or source.get("cwd")) != cwd
                 or source.get("terminal_id") != data.get("terminal")
-                or source["tab_id"] != data["tab"] or source.get("agent_status") != data["status"]
-                or data["status"] not in ("idle", "done")):
+                or source["tab_id"] != data["tab"]):
             raise Fail("refused", "source changed")
 
     check_source()
@@ -518,6 +517,10 @@ def main(argv):
         try:
             print(json.dumps(command_tab()))
             return 0
+        except Fail as e:
+            # Raised only before the new terminal got the command.
+            print(json.dumps({"ok": False, "phase": "refused" if e.phase in ("refused", "validate") else "command"}))
+            return 5
         except Exception:
             # Transport errors can contain the launch line. Never echo it or try a second time.
             print(json.dumps({"ok": False, "phase": "command"}))

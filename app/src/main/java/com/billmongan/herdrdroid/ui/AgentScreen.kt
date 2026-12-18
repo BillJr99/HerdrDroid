@@ -760,9 +760,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         // 2.2.15: an approved agent update, followed to the end and the agent's restart on its session.
         PaneUpdateCard(vm, paneId, pane?.agent, pane?.agentName ?: "the agent", liveScreenText, status,
             onOpenTerminal = { hermesLive = false; fullTerminal = true; termFollow = true })
-        // 2.2.15: "!" commands the agent asked you to run, each a card with Approve (BangCommandCard).
+        // 2.2.15: commands the agent asked you to run, each a card with Run (BangCommandCard).
         CommandOutput(vm)
-        PaneBangCards(vm, paneId, pane, status, questionOpen = prompt != null)
+        PaneBangCards(vm, paneId, pane, questionOpen = prompt != null)
         val questionCoversDraft = prompt != null || (status == Status.NEEDS_YOU && !stuckDraftOnScreen) || visibleDraft?.heldByQuestion == true
         val blockedDraft = when {
             questionCoversDraft -> "Answer the open question before sending or clearing the draft."
@@ -1259,9 +1259,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 family = family,
                 actions = ChatActions(
                     onQuote = quote,
-                    // 2.2.19: long-press an agent's "! command" for Execute, through the Execute button's own send.
-                    onExecute = if (pane != null && !fullTerminal && com.billmongan.herdrdroid.herdr.BangCommands.runsInComposer(pane.agent))
-                        ({ line -> com.billmongan.herdrdroid.questions.runTypedBangCommand(vm, pane, line) }) else null,
                     onLoadEarlier = if (vm.canLoadEarlier) ({ vm.loadEarlier(paneId) }) else null, loadingEarlier = vm.loadingEarlier,
                     queuedNote = "Queued in ${pane?.agentName ?: "the agent"} · it reads these when its current step ends",
                     heldNote = vm.heldNoteFor(paneId),
@@ -2240,7 +2237,7 @@ internal fun TerminalView(
         readProblem?.let { Text("The latest read failed ($it); this is the last screen the app read.", color = Palette.OrangeInk, fontSize = 12.5.sp) }
         val horizontal = rememberScrollState()
         @Composable
-        fun TerminalText(body: String) = SelectionContainer {
+        fun TerminalText(body: String) = TerminalSelection(body) { press, onLayout ->
             Text(
                 body,
                 color = Palette.TerminalInk,
@@ -2248,11 +2245,13 @@ internal fun TerminalView(
                 fontSize = (size * 0.88f).sp,
                 lineHeight = (size * 0.88f * 1.35f).sp,
                 softWrap = false,
+                onTextLayout = onLayout,
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Palette.Terminal, RoundedCornerShape(12.dp))
                     .horizontalScroll(horizontal)
-                    .padding(12.dp),
+                    .padding(12.dp)
+                    .then(press),
             )
         }
         val above = shown?.rows.orEmpty()
@@ -2801,13 +2800,14 @@ internal fun ChatView(
     var menuAt by remember(text) { mutableStateOf<Int?>(null) }
     val copy = rememberCopier()
     val copies = remember(segs, msgs) { ScreenCopy(segs, msgs) }
+    val runOffer = LocalRunOffer.current
     val content: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (selecting) Text("Done selecting", color = Palette.Blue, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable { selecting = false }.padding(horizontal = 8.dp, vertical = 6.dp))
             segs.forEachIndexed { i, s ->
                 val press = if (selecting || copies.whole(i) == null) Modifier
-                    else if (s is Seg.Code) Modifier.onLongPress("Copy this box") { copy(BoxCopy.clean(s.lines), "Copied box") }
+                    else if (s is Seg.Code && runOffer == null) Modifier.onLongPress("Copy this box") { copy(BoxCopy.clean(s.lines), "Copied box") }
                     else Modifier.onLongPress("Copy options") { menuAt = i }
                 Box(press) {
                 when (s) {
@@ -2874,7 +2874,8 @@ internal fun ChatView(
                     }
                 }
                 if (menuAt == i) copies.whole(i)?.let { whole ->
-                    CopyMenu(true, whole, copies.boxes(i), onDismiss = { menuAt = null }, onSelect = { selecting = true })
+                    CopyMenu(true, if (s is Seg.Code) BoxCopy.clean(s.lines) else whole, if (s is Seg.Code) emptyList() else copies.boxes(i),
+                        onDismiss = { menuAt = null }, onSelect = { selecting = true }, commands = copies.commands(i), certain = false)
                 }
                 }
                 timeAfter[i]?.let { (at, mine) -> ChatTimestamp(at, end = mine) }
@@ -2895,6 +2896,13 @@ internal fun ChatView(
  */
 internal class ScreenCopy(private val segs: List<Seg>, msgs: List<com.billmongan.herdrdroid.herdr.ScreenTimes.Msg>) {
     private val owner: List<IntRange?> = segs.indices.map { i -> msgs.firstOrNull { i in it.first..it.last }?.let { it.first..it.last } }
+
+    /** The commands a long press on the piece [i] may run, as the screen shows them (2.2.20). */
+    fun commands(i: Int): List<com.billmongan.herdrdroid.herdr.BangRequest> = when (val s = segs[i]) {
+        is Seg.Code -> listOfNotNull(com.billmongan.herdrdroid.herdr.BangCommands.fromCode(BoxCopy.clean(s.lines)))
+        is Seg.Para -> com.billmongan.herdrdroid.herdr.BangCommands.offered(textOf(s).orEmpty())
+        else -> emptyList()
+    }
 
     private fun textOf(s: Seg): String? = when (s) {
         is Seg.You -> s.text

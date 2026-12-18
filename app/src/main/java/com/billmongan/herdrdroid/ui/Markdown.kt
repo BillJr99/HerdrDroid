@@ -284,7 +284,13 @@ fun CodeBlock(code: String, lang: String, size: Float) {
                 )
             }
             // 2.2.0: long-press the box to copy just it.
+            // 2.2.20: a shell block offers Run command too.
             val copy = rememberCopier()
+            val runs = LocalRunOffer.current != null && remember(code, lang) { com.billmongan.herdrdroid.herdr.BangCommands.fromCode(code, lang) != null }
+            var pressed by remember { mutableStateOf<String?>(null) }
+            pressed?.let { p ->
+                CopyMenu(true, p, emptyList(), onDismiss = { pressed = null }, commands = listOfNotNull(com.billmongan.herdrdroid.herdr.BangCommands.fromCode(p, lang)))
+            }
             Text(
                 remember(code, lang, Palette.dark) { Highlight.code(code, lang) },
                 fontFamily = Fonts.Mono,
@@ -292,7 +298,7 @@ fun CodeBlock(code: String, lang: String, size: Float) {
                 lineHeight = (size * 0.84f * 1.45f).sp,
                 softWrap = false,
                 color = Palette.Ink,
-                modifier = Modifier.fillMaxWidth().onLongPress("Copy this box") { copy(code, "Copied box") }
+                modifier = Modifier.fillMaxWidth().onLongPress(if (runs) "Copy or run this box" else "Copy this box") { if (runs) pressed = code else copy(code, "Copied box") }
                     .horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
             )
         }

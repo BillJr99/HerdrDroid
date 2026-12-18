@@ -20,31 +20,30 @@ import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.questions.BangCard
-import com.billmongan.herdrdroid.questions.runSheetCommand
+import com.billmongan.herdrdroid.questions.runChosen
 
 private fun Pane.destination() = Redact.text("$id · ${tabLabel.ifBlank { agentName }} · $cwd")
 
 /** Secure dialog for running a guarded shell command against [paneId] (re-checks occupant on submit). */
 @Composable
-internal fun RunCommandDialog(vm: AppViewModel, paneId: String, close: () -> Unit) {
+internal fun RunCommandDialog(vm: AppViewModel, paneId: String, initial: String = "", close: () -> Unit) {
     val submitted = remember { mutableStateOf(false) }
     Dialog(onDismissRequest = { if (!submitted.value) close() },
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)) {
         Surface(shape = MaterialTheme.shapes.extraLarge) {
-            CommandForm(vm, paneId, submitted, close)
+            CommandForm(vm, paneId, submitted, initial, close)
         }
     }
 }
 
 @Composable
-internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableState<Boolean>, close: () -> Unit) {
-    val origin = remember { vm.cardTarget(paneId) }
+internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableState<Boolean>, initial: String = "", close: () -> Unit) {
     val refused = remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
-    var selected by remember { mutableStateOf(origin?.pane ?: vm.pane(paneId).takeIf { vm.linkDown }) }
+    var selected by remember { mutableStateOf(vm.pane(paneId)) }
     var expanded by remember { mutableStateOf(false) }
-    var command by remember { mutableStateOf("") }
-    val card = selected?.let { BangCard(origin?.server.orEmpty(), it, BangCommands.plain(command), 0) }
+    var command by remember { mutableStateOf(initial) }
+    val card = selected?.let { BangCard(vm.current?.id.orEmpty(), it, BangCommands.plain(command), 0) }
     val preview = Redact.text(command)
     val masked = preview != command
     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -69,7 +68,9 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
                 modifier = Modifier.fillMaxWidth().testTag("command-input"), minLines = 2, maxLines = 6,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii))
             if (command.isNotEmpty()) {
-                Text(card?.where ?: "Choose a pane")
+                if (initial.isNotEmpty()) Text("Taken off the screen. Check that the command is whole before you run it.")
+                Text(card?.let { if (it.runnable) "Runs in ${it.where}" else it.where } ?: "Choose a pane")
+                BangCommands.warning(command)?.let { Text(it, color = Palette.OrangeInk) }
                 Text(preview, fontFamily = Fonts.Mono, modifier = Modifier.testTag("command-preview"))
                 if (masked) Text(REDACTION_NOTICE)
                 if (!BangCommands.valid(command)) Text("Copy only. Check the length and control characters.")
@@ -83,24 +84,19 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
             if (card != null && command.isNotEmpty() && !card.runnable) {
                 TextButton(onClick = { copyBangCommand(context, card) }) { Text("Copy") }
             } else {
-                Button(enabled = !submitted.value && (origin != null || vm.linkDown) && card?.runnable == true,
+                Button(enabled = !submitted.value && card?.runnable == true,
                     modifier = Modifier.testTag("command-run"), onClick = {
+                        val chosen = card ?: return@Button
+                        if (submitted.value) return@Button
                         // Read the pane again here: the sheet may have been open while the pane changed.
-                        val fresh = vm.cardTarget(paneId)
-                        // 2.2.20: a command for the agent's own shell mode is queued like a message, and goes at once when it can.
-                        val bang = card?.takeIf { (vm.linkDown || fresh != null) && it.composer && selected == it.pane }
-                        if (!submitted.value && bang != null) {
-                            if (vm.executeCommand(bang.pane, checkNotNull(bang.request.sendText)) != null) close()
-                            return@Button
-                        }
-                        if (!submitted.value && fresh != null && card != null &&
-                            card.request.command == command && selected == card.pane
-                        ) {
-                            submitted.value = true
-                            vm.runSheetCommand(fresh, card) { close() }
-                        } else if (!submitted.value) {
-                            refused.value = if (vm.linkDown) "Not run: the app isn't connected, and a new terminal needs the connection."
-                            else "Not run: that pane is gone or moved. Close this and open its chat again."
+                        if (vm.pane(chosen.paneId)?.let { chosen.sameOccupant(it) } != true)
+                            refused.value = "Not run: that pane is gone or moved. Close this and open its chat again."
+                        else if (vm.linkDown && !chosen.composer)
+                            refused.value = "Not run: the app isn't connected, and a new terminal needs the connection."
+                        else {
+                            // 2.2.20: a command for the agent's own shell mode is queued like a message, and goes at once when it can.
+                            submitted.value = !chosen.composer
+                            vm.runChosen(chosen.pane, chosen.request, onRefused = { submitted.value = false; refused.value = it }) { close() }
                         }
                     }) { Text("Run") }
             }
@@ -113,7 +109,7 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
 internal fun CommandOutput(vm: AppViewModel) {
     val tab = vm.bangCards.output ?: return
     if (vm.locked || vm.current?.id != tab.server) return
-    var read by remember(tab) { mutableIntStateOf(0) }
+    var read by remember(tab) { mutableIntStateOf(if (vm.bangCards.showOutput) 1 else 0) }
     var output by remember(tab) { mutableStateOf("") }
     TextButton(onClick = { read++ }) { Text("View command tab ${tab.tab}") }
     if (read == 0) return

@@ -11,7 +11,11 @@ import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.BangCard
+import com.billmongan.herdrdroid.questions.BangState
 import com.billmongan.herdrdroid.questions.bangCardsShown
+import com.billmongan.herdrdroid.questions.bangCardsWaiting
+import com.billmongan.herdrdroid.questions.bangRun
+import com.billmongan.herdrdroid.questions.dismissBangCard
 import com.billmongan.herdrdroid.questions.runBangCommand
 import com.billmongan.herdrdroid.questions.runTypedBangCommand
 import com.billmongan.herdrdroid.ssh.Credentials
@@ -29,9 +33,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.15: Approve on a "!" command card types "! <command>" with Enter into that agent's pane only, through the
- * guarded write, and only when a fresh read shows the agent idle with its input box empty and no question open; a
- * draft or a busy agent keeps the card and says why; Dismiss and copy-only cards type nothing.
+ * 2.2.15: Run on a command card types "! <command>" with Enter into that agent's pane only, through the guarded write,
+ * and only when a fresh read shows its input box empty and no question open. 2.2.20: until then it waits in the app's
+ * queue, a script or an agent with no shell mode gets a Command tab, and Dismiss types nothing.
  */
 @RunWith(RobolectricTestRunner::class)
 class BangSend2215VmTest {
@@ -54,7 +58,7 @@ class BangSend2215VmTest {
         val card = card(example)
         assertTrue(card.runnable)
         assertEquals(listOf(card), vm.bangCardsShown())
-        assertEquals(AppViewModel.LoginResult.SENT, run(card))
+        assertEquals(BangState.RAN, run(card))
         val sent = writes()
         assertEquals(1, sent.size)
         val w = sent.single()
@@ -66,102 +70,143 @@ class BangSend2215VmTest {
         assertFalse("the whole screen is not compared, and herdr's working is not a refusal", b.contains("screenidle"))
         assertTrue(w.indexOf("&& echo") < w.indexOf("'pane' 'run'"))
         assertTrue(w, w.contains(" bottom"))
-        // Sent: the card goes and is never offered again for the same turn.
-        assertTrue(vm.bangCards.cards.isEmpty())
+        // Sent: the card says so, no longer counts as waiting, and a read of the same turn does not offer it again.
+        assertEquals(0, vm.bangCardsWaiting())
         vm.bangCards.seen("bang", pane, BangCommands.find(example), 2)
-        assertTrue(vm.bangCards.cards.isEmpty())
-        // A second tap on the old card types nothing more.
-        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
+        assertEquals(BangState.RAN, vm.bangRun(vm.bangCards.cards.single()).state)
+        // A second tap on the card types nothing more.
+        assertEquals(BangState.RAN, run(card))
         assertEquals(1, writes().size)
+        vm.dismissBangCard(card)
+        vm.bangCards.seen("bang", pane, BangCommands.find(example), 3)
+        assertTrue(vm.bangCards.cards.isEmpty())
     }
 
     @Test fun approveSendsExactTextOnceAndNeverIntoAnotherPane() = fixture("claude", claudeScreen()) {
         val command = "docker run --rm -it alpine echo hi"
         val card = card("Run this yourself:\n\n```\n! $command\n```")
-        assertEquals(AppViewModel.LoginResult.SENT, run(card))
+        assertEquals(BangState.RAN, run(card))
         val sent = writes()
         assertEquals(1, sent.size)
         assertTrue(sent.single(), sent.single().contains("'pane' 'run' 'p1' '$command'"))
-        // A second tap on the settled card types nothing more.
-        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
+        assertEquals(BangState.RAN, run(card))
         assertEquals(1, writes().size)
+        vm.dismissBangCard(card)
         // A different agent in the pane never receives the command.
         val other = card("Run this yourself:\n\n```\n! echo nope\n```")
         paneAgent = "vibe"
-        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(other))
+        assertTrue(run(other) != BangState.RAN)
         assertEquals(1, writes().size)
     }
 
     @Test fun aDraftInTheAgentsBoxKeepsTheCardAndSaysWhy() = fixture("claude", claudeScreen("half a message")) {
         val card = card(example)
-        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
+        assertEquals(BangState.QUEUED, run(card))
         assertTrue(writes().isEmpty())
         assertEquals(listOf(card), vm.bangCards.cards)
-        val note = vm.bangCards.notes[card.key].orEmpty()
-        assertTrue(note, note.contains("input box has text"))
-        // Cleared at the computer: the same card now goes.
+        val note = vm.bangRun(card).note.orEmpty()
+        assertTrue(note, note.contains("input box is empty"))
+        // Cleared at the computer: it goes by itself, once.
         viewport = claudeScreen()
-        assertEquals(AppViewModel.LoginResult.SENT, run(card))
+        connected(2)
+        assertEquals(BangState.RAN, vm.bangRun(card).state)
         assertEquals(1, writes().size)
     }
 
-    @Test fun aWorkingAgentKeepsTheCardAndSaysWhy() = fixture("claude", claudeScreen()) {
+    @Test fun aWorkingAgentQueuesTheCommandWithoutAWarning() = fixture("claude", claudeScreen()) {
         val card = card(example)
         agentStatus = "working"
         viewport = claudeScreen() + " · esc to interrupt"
-        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
+        assertEquals(BangState.QUEUED, run(card))
         assertTrue(writes().isEmpty())
-        assertTrue(vm.bangCards.notes[card.key].orEmpty().contains("working or showing a question"))
-        // The Questions view lists only idle panes' cards.
+        assertNull("no warning", vm.bangRun(card).note)
+        assertNull("no toast", vm.notice)
         setPaneStatus(Status.WORKING)
-        assertTrue(vm.bangCardsShown().isEmpty())
+        assertEquals("the Questions view keeps it", listOf(card), vm.bangCardsShown())
+        // A second tap does not queue it twice, and Dismiss takes it out of the queue.
+        run(card)
+        assertEquals(1, vm.queued.size)
+        vm.dismissBangCard(card)
+        assertTrue(vm.queued.isEmpty() && vm.bangCards.cards.isEmpty())
     }
 
     @Test fun anotherAgentInThePaneGetsNothing() = fixture("claude", claudeScreen()) {
         val card = card(example)
         paneAgent = "vibe"
-        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
+        assertTrue(run(card) != BangState.RAN)
         assertTrue(writes().isEmpty())
     }
 
     @Test fun aNewSessionInThePaneNeverGetsTheOldCommand() = fixture("claude", claudeScreen()) {
         val card = card(example)
         setPane(pane.copy(sessionId = "session-2"))
-        // Not listed in the Questions view, and Run in chat types nothing and retires the card.
+        // Not listed in the Questions view, and Run types nothing.
         assertTrue(vm.bangCardsShown().isEmpty())
-        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
-        assertTrue(writes().isEmpty())
-        assertTrue(vm.bangCards.cards.isEmpty())
+        assertEquals(BangState.READY, run(card))
+        assertTrue(writes().isEmpty() && vm.queued.isEmpty())
     }
 
-    @Test fun aTurnTakenWhileTheChatIsNotOnScreenDropsItsCards() = fixture("claude", claudeScreen()) {
+    @Test fun aTurnTakenWhileTheChatIsNotOnScreenKeepsItsCards() = fixture("claude", claudeScreen()) {
         card(example)
-        val working = pane.copy(status = Status.WORKING)
-        // The chat on screen: its own read decides, a status change leaves the card.
-        maintainChats(mapOf(pane.id to pane), listOf(working))
-        assertEquals(1, vm.bangCards.cards.size)
-        // In the Questions view (the chat's transcript still loaded): the change drops it until the chat is read again.
         vm.screen = Screen.Questions
-        maintainChats(mapOf(pane.id to pane), listOf(working))
-        assertTrue(vm.bangCards.cards.isEmpty())
-        assertTrue(vm.bangCardsShown().isEmpty())
+        maintainChats(mapOf(pane.id to pane), listOf(pane.copy(status = Status.WORKING)))
+        assertEquals(1, vm.bangCardsShown().size)
     }
 
-    @Test fun copyOnlyCardsAndDismissTypeNothing() {
+    @Test fun dismissTypesNothingAndLasts() = fixture("claude", claudeScreen()) {
+        val card = card(example)
+        vm.dismissBangCard(card)
+        vm.bangCards.seen("bang", pane, BangCommands.find(example), 2)
+        assertTrue(vm.bangCards.cards.isEmpty())
+        assertTrue(commands.isEmpty())
+    }
+
+    @Test fun anAgentWithNoShellModeAndAScriptRunInACommandTabEvenWhenBusy() {
         fixture("vibe", "earlier\n> ") {
+            agentStatus = "working"
+            setPaneStatus(Status.WORKING)
             val card = card(example)
-            assertFalse(card.runnable)
-            assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
-            assertTrue(commands.isEmpty())
+            assertEquals(BangState.RAN, run(card))
+            assertEquals(card.displayed, org.json.JSONObject(inputs.single().second).getString("command"))
+            assertEquals("w1:t2", vm.bangRun(card).tab?.tab)
+            assertTrue("nothing typed into the pane", writes().isEmpty() && bangs().isEmpty())
         }
         fixture("claude", claudeScreen()) {
             val card = card("```\n! git status\n! git log -3\n```")
-            assertNull(card.request.sendText)
-            assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
-            vm.bangCards.settle(card)
-            assertTrue(vm.bangCards.cards.isEmpty())
-            assertTrue(commands.isEmpty())
+            assertEquals(BangState.RAN, run(card))
+            assertEquals("git status\ngit log -3", org.json.JSONObject(inputs.single().second).getString("command"))
         }
+    }
+
+    @Test fun runNowInANewTabTakesAQueuedCommandOutOfTheQueue() = fixture("claude", claudeScreen()) {
+        agentStatus = "working"
+        viewport = claudeScreen() + " · esc to interrupt"
+        val card = card("Run `! make test` yourself.")
+        assertEquals(BangState.QUEUED, run(card))
+        vm.runBangCommand(card, newTab = true)
+        assertEquals(BangState.RAN, run(card))
+        assertTrue(vm.queued.isEmpty() && writes().isEmpty())
+        assertEquals("make test", org.json.JSONObject(inputs.single().second).getString("command"))
+    }
+
+    @Test fun aTabThatMayHaveStartedIsNotStartedAgainWithoutATap() = fixture("pi", "idle") {
+        val card = card("Please run `pwd`")
+        inputResult = { ExecResult(0, """{"ok":false,"phase":"command"}""", "") }
+        assertEquals(BangState.MAYBE, run(card))
+        assertTrue(vm.bangRun(card).note.orEmpty().contains("may have started"))
+        inputResult = { ExecResult(5, """{"ok":false,"phase":"refused"}""", "") }
+        assertEquals(BangState.FAILED, run(card))
+        assertTrue(vm.bangRun(card).note.orEmpty().startsWith("Not run"))
+        assertEquals(2, inputs.size)
+    }
+
+    @Test fun aCommandThatChangedAfterTheCardWasDrawnDoesNotRun() = fixture("claude", claudeScreen()) {
+        val drawn = card("Run this yourself:\n\n```\n! make old\n```")
+        val now = card("Run this yourself:\n\n```\n! make new\n```")
+        run(drawn)
+        assertTrue(writes().isEmpty() && vm.queued.isEmpty())
+        assertEquals(BangState.RAN, run(now))
+        assertTrue(writes().single().contains("'make new'"))
     }
 
     @Test fun typedBangCommandRoutesThroughSubmitBangCommandAndRefusesHelperView() {
@@ -184,8 +229,8 @@ class BangSend2215VmTest {
         val body = "echo sampleValue && pwd"
         val c = card("Please run `$body`")
         assertTrue(writes().isEmpty())
-        assertEquals(AppViewModel.LoginResult.SENT, run(c))
-        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(c))
+        assertEquals(BangState.RAN, run(c))
+        assertEquals(BangState.RAN, run(c))
         assertTrue(writes().single().contains("'pane' 'run' 'p1' '$body'"))
         assertFalse(vm.notice.orEmpty().contains("sampleValue"))
         assertFalse(log.text().contains("sampleValue"))
@@ -196,7 +241,7 @@ class BangSend2215VmTest {
         for (agent in listOf("claude", "pi")) {
             fixture(agent, if (agent == "claude") claudeScreen() else "idle") {
                 val c = card("Please run `echo https://example.invalid/;pwd`")
-                assertEquals(AppViewModel.LoginResult.NOT_SENT, run(c))
+                assertEquals(BangState.READY, run(c))
                 assertTrue(writes().isEmpty())
                 assertTrue(inputs.isEmpty())
             }
@@ -206,23 +251,21 @@ class BangSend2215VmTest {
     @Test fun terminalUsesOnlyPinnedInputAndNeverRepeats() = fixture("pi", "idle") {
         val script = "printf 'one'; pwd\nprintf two"
         val c = card("Run:\n```sh\n$script\n```")
-        assertEquals(AppViewModel.LoginResult.SENT, run(c))
-        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(c))
+        assertEquals(BangState.RAN, run(c))
+        assertEquals(BangState.RAN, run(c))
         assertTrue(writes().isEmpty())
         val (guard, data) = inputs.single()
-        assertTrue(" bottom idle" in guard)
+        assertTrue("&& HERDR_BIN_PATH=" in guard)
         assertFalse("printf 'one'" in guard)
         assertEquals(script, org.json.JSONObject(data).getString("command"))
-        assertTrue(vm.notice.orEmpty().contains("w1:t2"))
+        assertNull(vm.notice)
+        assertEquals("w1:t2", vm.bangRun(c).tab?.tab)
     }
 
-    @Test fun changedOrBusyTerminalSourceRefuses() = fixture("pi", "idle") {
+    @Test fun aChangedTerminalSourceRefuses() = fixture("pi", "idle") {
         val c = card("Please run `pwd`")
-        agentStatus = "working"
-        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(c))
-        agentStatus = "idle"
         setPane(pane.copy(sessionId = "changed"))
-        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(c))
+        assertEquals(BangState.READY, run(c))
         assertTrue(inputs.isEmpty())
     }
 
@@ -333,12 +376,12 @@ class BangSend2215VmTest {
         bangScreen = checkNotNull(javaClass.getResource("/screens/agy/run-as-command-2219/bang.ansi")).readText()
         val card = card("Run this yourself:\n\n```\n! echo hi-2step-agy\n```")
         afterScreen = checkNotNull(javaClass.getResource("/screens/agy/run-as-command-2219/after.ansi")).readText()
-        assertEquals(AppViewModel.LoginResult.SENT, run(card))
+        assertEquals(BangState.RAN, run(card))
         assertTrue(bangs().single().contains("'pane' 'send-text' 'p1' '!'"))
         assertTrue(writes().single().contains("'pane' 'run' 'p1' 'echo hi-2step-agy'"))
     }
 
-    /** The Questions view lists a "!" card only for a pane that is there, idle or done, and not a probe. */
+    /** The Questions view lists a card only for a pane that is there and not a probe. */
     @Test fun aProbePaneNeverShowsACard() = fixture("claude", claudeScreen()) {
         val card = card(example)
         assertEquals(listOf(card), vm.bangCardsShown())
@@ -352,24 +395,18 @@ class BangSend2215VmTest {
         assertEquals(listOf(card), vm.bangCardsShown())
     }
 
-    @Test fun approveOnACardFromAnotherServerSaysSoAndTypesNothing() = fixture("claude", claudeScreen()) {
+    @Test fun aCardFromAnotherServerTypesNothing() = fixture("claude", claudeScreen()) {
         vm.bangCards.seen("elsewhere", pane, BangCommands.find(example), 1)
-        val card = vm.bangCards.cards.single()
-        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
-        assertTrue(commands.isEmpty())
-        assertEquals("Not sent: this pane is on another server. Open it there.", vm.bangCards.notes[card.key])
-        assertEquals(listOf(card), vm.bangCards.cards)
-        assertFalse(vm.bangCards.isSettled(card))
+        run(vm.bangCards.cards.single())
+        assertTrue(commands.isEmpty() && vm.queued.isEmpty())
+        assertTrue(vm.bangCardsShown().isEmpty())
     }
 
-    @Test fun approveWithNoOpenChatForThePaneSaysSoAndKeepsTheCard() = fixture("claude", claudeScreen()) {
+    @Test fun aCardRunsFromTheQuestionsViewInItsOwnPane() = fixture("claude", claudeScreen()) {
         val card = card(example)
         vm.screen = Screen.Agent("some-other-pane")
-        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
-        assertTrue(commands.isEmpty())
-        assertEquals("Not sent: open Claude's chat to run it there.", vm.bangCards.notes[card.key])
-        assertEquals(listOf(card), vm.bangCards.cards)
-        assertFalse(vm.bangCards.isSettled(card))
+        assertEquals(BangState.RAN, run(card))
+        assertTrue(writes().single().contains("'pane' 'run' 'p1'"))
     }
 
     @Test fun aTypedCommandGoesToItsOwnPaneWhicheverChatIsOpen() = fixture("claude", claudeScreen()) {
@@ -378,21 +415,20 @@ class BangSend2215VmTest {
         assertTrue(writes().single().contains("'pane' 'run' 'p1' 'ls'"))
     }
 
-    /** The command was typed but the answer never came back: it may be there, so it is never offered or typed again. */
-    @Test fun aCardWhoseDeliveryIsUncertainGoesAndSaysItMayHaveRun() = fixture("claude", claudeScreen()) {
+    /** The command was typed but the answer never came back: it may be there, so it runs again only by another tap. */
+    @Test fun aCardWhoseDeliveryIsUncertainSaysItMayHaveRun() = fixture("claude", claudeScreen()) {
         val card = card(example)
         runExit = -2
-        assertEquals(AppViewModel.LoginResult.MAYBE_SENT, run(card))
+        assertEquals(BangState.MAYBE, run(card))
         assertEquals(1, writes().size)
-        assertTrue(vm.bangCards.cards.isEmpty())
-        assertTrue(vm.bangCards.isSettled(card))
-        assertEquals("The command may have run. Check the pane before trying again.", vm.notice)
-        // A second tap, and a new read of the same turn, type nothing more.
+        assertTrue(vm.bangRun(card).note.orEmpty().contains("may have gone"))
+        assertNull(vm.notice)
+        // Neither the queue nor a new read of the same turn runs it again.
         runExit = 0
-        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
+        connected(2)
         vm.bangCards.seen("bang", pane, BangCommands.find(example), 2)
-        assertTrue(vm.bangCards.cards.isEmpty())
         assertEquals(1, writes().size)
+        assertEquals(BangState.MAYBE, vm.bangRun(vm.bangCards.cards.single()).state)
     }
 
     /** 2.2.20 (Bill: "waiting to connect should just show up as queued"): no note, and Execute's own guarded write once connected. */
@@ -492,11 +528,15 @@ class BangSend2215VmTest {
         fun writes() =commands.filter { it.contains("'pane' 'run'") || it.contains("'pane' 'send-keys'") }
         fun bangs() = commands.filter { it.contains("'pane' 'send-text'") }
 
-        fun run(card: BangCard): AppViewModel.LoginResult {
-            var result: AppViewModel.LoginResult? = null
-            vm.runBangCommand(card) { result = it }
-            repeat(50) { if (result == null) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(20) } }
-            return checkNotNull(result) { "no result" }
+        /** Taps Run on [card] and waits until it is no longer on its way. */
+        fun run(card: BangCard): BangState {
+            vm.runBangCommand(card)
+            repeat(50) {
+                shadowOf(Looper.getMainLooper()).idle()
+                if (vm.bangRun(card).state != BangState.SENDING) return vm.bangRun(card).state
+                Thread.sleep(20)
+            }
+            error("still sending")
         }
 
         fun runTyped(text: String): Boolean = runTypedWith(pane, text)
@@ -519,8 +559,9 @@ class BangSend2215VmTest {
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             assertTrue(connection === expectedConnection)
             inputs += command to input.decodeToString()
-            return ExecResult(0, """{"ok":true,"tab":"w1:t2","pane":"w1:p2"}""", "")
+            return inputResult()
         }
+        var inputResult = { ExecResult(0, """{"ok":true,"tab":"w1:t2","pane":"w1:p2"}""", "") }
 
         fun link(l: Link) = state("link", l)
 

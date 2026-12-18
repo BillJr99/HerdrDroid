@@ -138,18 +138,15 @@ internal fun Modifier.onLongPress(label: String, action: () -> Unit): Modifier =
 @Composable
 internal fun CopyMenu(
     open: Boolean, whole: String, boxes: List<String>, onDismiss: () -> Unit, onSelect: (() -> Unit)? = null,
-    /** 2.2.19: the "! <command>" lines of the message, each an Execute item that shows exactly what will run. */
-    executes: List<String> = emptyList(), onExecute: ((String) -> Unit)? = null,
+    /** 2.2.20: the message's commands, each with its own "Run command"; not [certain] when they were read off a screen. */
+    commands: List<com.billmongan.herdrdroid.herdr.BangRequest> = emptyList(), certain: Boolean = true,
 ) {
     val copy = rememberCopier()
+    val offer = LocalRunOffer.current
+    // What the menu opened with: a message that is still being written does not change the items under the finger.
+    val fixed = remember(open) { commands }
     DropdownMenu(expanded = open, onDismissRequest = onDismiss, modifier = Modifier.testTag("copy-menu")) {
-        if (onExecute != null) executes.forEach { line ->
-            DropdownMenuItem(
-                text = { Text("Execute: ${line.removePrefix("! ").take(60)}", maxLines = 2) },
-                modifier = Modifier.testTag("execute-item"),
-                onClick = { onDismiss(); onExecute(line) },
-            )
-        }
+        if (offer != null) fixed.forEach { RunCommandItem(it, certain, offer, onDismiss) }
         DropdownMenuItem(text = { Text("Copy") }, onClick = { copy(whole, "Copied"); onDismiss() })
         boxes.forEach { b ->
             DropdownMenuItem(text = { Text("Copy box: " + BoxCopy.label(b)) }, onClick = { copy(b, "Copied box"); onDismiss() })

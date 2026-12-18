@@ -20,7 +20,12 @@ import com.billmongan.herdrdroid.transcript.UserItem
  * keeps all its lines). [sendText] is the one composer message that runs it ("! " and the command on one line), or
  * null when it can only be copied: several commands in one block, control characters, or nothing to run.
  */
-internal data class BangRequest(val command: String, val sendText: String?, val fenced: Boolean, val explicitBang: Boolean = true) {
+internal data class BangRequest(val command: String, val sendText: String?, val fenced: Boolean, val explicitBang: Boolean = true,
+    /** 2.2.20: where it was asked, so that a request answered once stays answered and the same command asked again later does not. */
+    val ids: Set<String> = emptySet(),
+    /** The chat item that asked last. */
+    val item: String? = null,
+) {
     val multiLine: Boolean get() = '\n' in command
 }
 
@@ -36,29 +41,145 @@ internal object BangCommands {
     fun runsInComposer(agent: String?): Boolean =
         isOpenCode(agent) || agent?.let(::canonicalAgent) in setOf("claude", "codex", "grok", "agy", "muse")
 
-    /** The agent's newest turn: the text it wrote after your last message, or "" when there is none. */
-    fun newestTurn(items: List<Item>): String {
-        val start = items.indexOfLast { it is UserItem } + 1
-        return items.drop(start).filterIsInstance<TextItem>().joinToString("\n\n") { it.text }
+    /**
+     * 2.2.20: messages the agent's log keeps as the user's, though nobody typed them: another agent's line or report, a
+     * task's end note, a compacted session's summary. They do not answer a request.
+     */
+    private val AUTOMATIC = Regex("""^\s*(?:\[(?:FROM|TO):|<[a-z]+(?:-[a-z]+)+[ >]|This session is being continued from a previous conversation|(?:Stop|SubagentStop) hook feedback)""")
+
+    private val AGAIN = Regex("""(?i)\b(?:again|once more|one more time|retry|re-?run|this time)\b""")
+
+    /** The agent takes back what it asked for earlier. */
+    private val TAKEN_BACK = Regex("""(?i)\bnever ?mind\b|\bno (?:longer )?need to run\b|\bno longer need (?:you )?to run\b|\b(?:do not|don't) run (?:that|it)(?: command)?(?: any ?more| now)?[.,;:!]|\bignore (?:that|the (?:last|previous|earlier)) command\b|\brun this instead\b|\binstead,? (?:please )?run\b""")
+
+    /**
+     * 2.2.20: what the agent still asks the user to run, each command once, in the order first asked: the requests since
+     * the last message the user typed, and older ones that [open] knows (a card that was shown stays). A message that came
+     * by itself ([AUTOMATIC]) ends nothing. Gone are a request the user has answered ([settled]), one run from the agent's
+     * own box since ("! command" in the log), and the ones the agent took back or replaced.
+     */
+    fun requests(items: List<Item>, settled: (String) -> Boolean = { false }, open: (String) -> Boolean = { false }): List<BangRequest> {
+        val typed = items.indexOfLast { it is UserItem && !it.text.startsWith("! ") && !AUTOMATIC.containsMatchIn(it.text) }
+        val live = LinkedHashMap<String, BangRequest>()
+        var turn: String? = null
+        val answered = HashSet<String>()
+        items.forEachIndexed { i, item ->
+            if (item is UserItem) {
+                if (AUTOMATIC.containsMatchIn(item.text)) return@forEachIndexed
+                turn = item.key
+                if (item.text.startsWith("! ")) live.values.filter { it.sendText == item.text.trim() || it.command == item.text.substring(2).trim() }
+                    .forEach { live.remove(it.command); answered += it.command }
+            }
+            if (item !is TextItem) return@forEachIndexed
+            if (TAKEN_BACK.containsMatchIn(item.text)) live.clear()
+            for (r in find(item.text)) {
+                val ids = setOfNotNull("item ${item.key}\n${r.command}", turn?.let { "turn $it\n${r.command}" })
+                if (ids.any(settled)) { live.remove(r.command); answered += r.command; continue }
+                // "`! make` worked" names an answered command; only a block or "again" asks for it anew.
+                if (r.command in answered && !r.fenced && !AGAIN.containsMatchIn(item.text)) continue
+                if (i <= typed && ids.none(open)) continue
+                live[r.command] = r.copy(ids = live[r.command]?.ids.orEmpty() + ids, item = item.key)
+            }
+        }
+        return live.values.toList()
     }
 
     /**
      * 2.2.19: the commands in [text] the agent wrote as "! <command>" (a bare line, a code block or a span) that one
      * composer message can run, each once and as written; "please run" asks and Copy-only blocks are left out.
      */
-    fun executable(text: String): List<BangRequest> = find(text, bareLines = true).filter { it.explicitBang && it.sendText != null }
+    fun executable(text: String): List<BangRequest> = find(text, anyBare = true).filter { it.explicitBang && it.sendText != null }
+
+    /**
+     * 2.2.20: every command in [text] a long press may offer to run, asked for or not: what [find] finds, then the shell
+     * blocks and the code spans that read as a command.
+     */
+    fun offered(text: String): List<BangRequest> {
+        val out = find(text, anyBare = true).toMutableList()
+        for (b in com.billmongan.herdrdroid.ui.Md.parse(text)) {
+            if (b is com.billmongan.herdrdroid.ui.MdBlock.Code) fromCode(b.code, b.lang)?.let(out::add)
+        }
+        var fence: String? = null
+        for (line in text.lines()) {
+            val marker = FENCE.matchEntire(line)?.groupValues?.get(2)
+            if (fence != null) { if (isClose(line, fence)) fence = null; continue }
+            if (marker != null) { fence = marker; continue }
+            for (m in SPAN.findAll(line)) {
+                val c = m.groupValues[2].trim()
+                if (spanCommand(c) && !placeholder(c)) out += fromSpan(m.groupValues[2]) ?: plain(c)
+            }
+        }
+        return out.distinctBy { it.command }.filter { valid(it.command) }.take(MAX_OFFERED)
+    }
+
+    private const val MAX_OFFERED = 8
+
+    /** A whole code block as a command, for a long press on it; null for another language's code. */
+    fun fromCode(code: String, lang: String? = null): BangRequest? {
+        if (lang?.trim()?.lowercase().orEmpty() !in SHELL) return null
+        val body = code.split('\n')
+        return fromBlock(body) ?: code.trim('\n').takeIf { valid(it) && !placeholder(it.trim()) }?.let { plain(it, fenced = true) }
+    }
+
+    /** A code span that reads as a command and not as a name, a value or a path. */
+    private fun spanCommand(c: String) = c.startsWith("! ") ||
+        Regex("""(?:sudo |[A-Z_]+=\S+ )*(?:\.{0,2}/|~/)?[a-z][a-zA-Z0-9_./+-]* +[^ =({].*""").matches(c) || Regex("""\.{1,2}/\S+""").matches(c)
 
     /** The requests in [items]' newest turn, each command once, in the order written. */
-    fun inNewestTurn(items: List<Item>): List<BangRequest> = find(newestTurn(items))
+    fun inNewestTurn(items: List<Item>): List<BangRequest> = requests(items)
 
-    private val FENCE = Regex("""^ {0,3}(`{3,}|~{3,})(.*)$""")
+    /** 2.2.20: the one plain line a card shows over a command that can do lasting harm, or null. */
+    fun warning(command: String): String? = when {
+        DOWNLOAD_TO_SHELL.containsMatchIn(command) -> "Careful: this downloads a script and runs it."
+        ROOT.containsMatchIn(command) -> "Careful: this runs as the administrator (root)."
+        DELETES.containsMatchIn(command) -> "Careful: this deletes or overwrites data."
+        else -> null
+    }
+    private const val AT = """(?:^|[;&|(\n`]|\b(?:sudo|doas|xargs|env|then|do|else)\s|\s-exec(?:dir)?\s)\s*(?:[A-Z_]+=\S*\s+)*(?:\S*/)?"""
+    private val DOWNLOAD_TO_SHELL = Regex("""\b(?:curl|wget|fetch)\b[^\n]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:\S*/)?(?:ba|z|da|k|fi)?sh\b|\b(?:ba|z|da)?sh\s+(?:-c\s+)?["']?(?:<\(|\$\()\s*(?:curl|wget)\b|\b(?:curl|wget)\b[^\n]*\|\s*(?:sudo\s+)?(?:python3?|perl|ruby|node)\b""")
+    private val ROOT = Regex(AT + """(?:sudo|doas|pkexec)\b|(?:^|[;&|\n])\s*su\s+(?:-|root)""")
+    private val DELETES = Regex(AT + """(?:rm|rmdir|unlink|shred|dd|mkfs\S*|truncate|wipefs)\b|\s-delete\b|\bgit\s+(?:\S+\s+)*(?:clean\s+-\S*f|reset\s+--hard|branch\s+-D|push\s+(?:\S+\s+)*(?:--force\S*|-f|--delete)\b)|\b(?:docker|podman)\s+(?:\w+\s+)?(?:rm|rmi|prune)\b|\brsync\b[^\n]*--delete|\b(?:DROP|TRUNCATE)\s+(?:TABLE|DATABASE)\b""")
+
+    private val FENCE = Regex("""^ *(`{3,}|~{3,})([^`]*)$""")
+    private val LIST = Regex("""^ *(?:[-*+•]|\d{1,3}[.)]) +""")
     private val QUOTE = Regex("""^ {0,3}>""")
     private val SPAN = Regex("""(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)""")
 
-    private val ASK = Regex("""(?i)^ {0,3}(?:run this(?: command)?|please run(?: this(?: command)?)?|you can run|ask Bill to run|run:)(?::|[ \t]|$)[ \t]*(.*)$""")
+    private val ASK = Regex("""(?i)^ {0,3}(?:run this(?: command)?|please run(?: this(?: command)?)?|you can run|ask \w+ to run|run:)(?::|[ \t]|$)[ \t]*(.*)$""")
     private val SHELL = setOf("", "sh", "shell", "bash", "zsh")
     private val BARE = Regex("""(?:[./~][^ ]+|[a-zA-Z0-9_+-]+)(?:[ \t]+[^\r\n]+)?""")
     private val PROSE = Regex("""(?i)^(?:the|this|these|your|it|a|an|some|that|tests?)\b| (?:to|for example|because|which|when|if|so that) |[.?!]$""")
+
+    /** Who is asked: "run", "execute" and the like as an order to the reader, not as a report or a possibility. */
+    private const val ORDER = """(?:^|[.;:!,(]\s+|\b(?:please|then|now|just|you(?:'ll| will)? (?:need|have) to|you (?:should|must)|(?:could|can|would) you(?: please)?|(?:need|want|like|ask) you to|and|next,?)\s+)"""
+    private const val VERB = """(?:run|execute|type|paste|enter|(?:re)?install(?: it)? with|start(?: it)? with|fix(?: it)? with|finish with)"""
+    private val ORDERS = Regex("""(?i)$ORDER$VERB\b|\brun (?:it|this|that|these|them)(?: \w+)? yourself\b|\byourself:\W*$|\b(?:on|from) your (?:own )?(?:machine|computer|side|end|laptop|terminal|shell)\b|\bin (?:a|your)(?: \w+)? (?:terminal|shell)\b""")
+    private val ORDER_SPAN = Regex("""(?i)$ORDER$VERB(?: (?:this|the following)(?: command)?)?:?\s*$""")
+    /** After the span: the sentence ends, or goes on about the reader doing it, not about what the command is for. */
+    private val ORDER_TAIL = Regex("""(?i)^\s*(?:[.:!]?\s*$|[.!]\s|yourself\b|(?:in|from|on) (?:a|your|the)\b|and (?:then )?(?:tell|let|send|paste|reply|share|report|say)\b|,? (?:then|and then)\b|(?:when|once) you\b|now\b|for me\b)""")
+    /** An example, a report of what ran, someone's output or a file's content: never a request. */
+    private val NOT_ORDER = Regex("""(?i)\bfor (?:example|instance)\b|\be\.g\.|\bexamples?\b|\bsuch as\b|\b(?:I|we|it|he|she|they|you|CI|which|that|script|hook|job|workflow|test|step|agent)(?:'ve|'ll|'d| have| has| had| will| would| just| already| also| then| can| could)* (?:run|ran|runs|executed?s?|typed?|used|installed)\b(?! it yourself)|\b(?:do not|don't|never|avoid|instead of|rather than|without|if you (?:ever|want|like|prefer|would))\b|\b(?:contains?|contents?|reads|outputs?|prints?|printed|shows?|showed|says|said|returns?|returned|results?|looks? like|logs?|failed|see|quoted?)\b[^.]*:\W*$""")
+    private val YOU_RUN = Regex("""(?i)\byou (?:can|could|will|'ll) (?:now |then )?(?:run|execute)\b|\byou(?:'ll| will)? (?:need|have) to (?:run|execute|type|paste)\b""")
+    private val ASKED_AFTER = Regex("""(?i)^\W*(?:please )?run (?:it|that|this|them|these)\b(?! (?:to|will|would))""")
+    private val FIRST_WORD = Regex("""^\s*(?:#|[A-Za-z_][A-Za-z0-9_]*=|\(?\s*(?:[./~]\S*|[a-z][A-Za-z0-9_.+-]*)(?:\s+\S|\s*$))""")
+
+    private fun notOrder(line: String) = NOT_ORDER.containsMatchIn(YOU_RUN.replace(line, "run"))
+
+    /** The line before a block, or the one after it, asks the reader to run the block. */
+    private fun asksFor(before: String, after: String, body: List<String>): Boolean {
+        val first = body.firstOrNull { it.isNotBlank() } ?: return false
+        if (!FIRST_WORD.containsMatchIn(first) || PROSE.containsMatchIn(first) && ' ' in first.trim() && first.trim().last() in ".?!") return false
+        if (notOrder(before)) return false
+        return before.trimEnd().trimEnd('*', '_').endsWith(":") && ORDERS.containsMatchIn(YOU_RUN.replace(before, "please run")) ||
+            ASKED_AFTER.containsMatchIn(after) && !notOrder(after)
+    }
+
+    /** "Please run `make install` yourself": the spans of [line] the reader is told to run. */
+    private fun ordered(line: String): List<BangRequest> = if (notOrder(line)) emptyList() else SPAN.findAll(line).mapNotNull { m ->
+        val c = m.groupValues[2].trim()
+        c.takeIf { !it.startsWith("!") && !placeholder(it) && BARE.matches(it) && ORDER_SPAN.containsMatchIn(YOU_RUN.replace(line.substring(0, m.range.first), "please run")) &&
+            ORDER_TAIL.containsMatchIn(line.substring(m.range.last + 1)) }?.let { plain(it) }
+    }.toList()
 
     /** Preserve the original bytes. Only one safe line can go through an agent's composer. */
     fun plain(command: String, fenced: Boolean = false): BangRequest {
@@ -78,47 +199,66 @@ internal object BangCommands {
         return body.takeUnless { it.isBlank() || it.startsWith("!") || placeholder(it) }?.let { plain(it) }
     }
 
-    /** Every "!" request in [text] (Markdown as the agent wrote it), each command once. */
-    fun find(text: String, bareLines: Boolean = false): List<BangRequest> {
+    /**
+     * Every request in [text] (Markdown as the agent wrote it), each command once. [anyBare]: a bare "! " line that reads
+     * like a sentence counts too, which a long press may offer and a card may not.
+     */
+    fun find(text: String, anyBare: Boolean = false): List<BangRequest> {
         val out = mutableListOf<BangRequest>()
         val lines = text.replace("\r\n", "\n").split('\n')
+        /** The last line of text, for the block under it. */
+        var before = ""
         var awaitingBlock = false
         var i = 0
         while (i < lines.size) {
-            val line = lines[i]
+            val raw = lines[i]
             val followsAsk = awaitingBlock
-            if (line.isNotBlank()) awaitingBlock = false
-            if (QUOTE.containsMatchIn(line)) {
+            if (raw.isNotBlank()) awaitingBlock = false
+            if (QUOTE.containsMatchIn(raw)) {
                 // A quote is someone else's words; a fence opened inside it is skipped with it.
+                before = ""
                 i++
                 continue
             }
+            // 2.2.20: a list item's own text counts like a paragraph's, and its blocks are indented with it.
+            val item = LIST.find(raw)
+            val line = if (item != null) raw.substring(item.range.last + 1) else raw
             val open = FENCE.matchEntire(line)
             if (open != null) {
                 val marker = open.groupValues[1]
+                val indent = raw.indexOf(marker)
                 val body = mutableListOf<String>()
                 var j = i + 1
-                while (j < lines.size && !isClose(lines[j], marker)) { body += lines[j]; j++ }
+                while (j < lines.size && !isClose(lines[j].drop(minOf(indent, lines[j].length - lines[j].trimStart(' ').length)), marker)) {
+                    body += lines[j].drop(minOf(indent, lines[j].length - lines[j].trimStart(' ').length)); j++
+                }
                 val bang = fromBlock(body)
-                if (bang != null) out += bang
-                else if (followsAsk && j < lines.size && open.groupValues[2].trim().lowercase() in SHELL) {
+                val after = lines.drop(j + 1).firstOrNull { it.isNotBlank() }.orEmpty()
+                if (bang != null) { if (!notOrder(before)) out += bang }
+                else if (j < lines.size && open.groupValues[2].trim().lowercase() in SHELL && (followsAsk || asksFor(before, after, body))) {
                     val command = body.joinToString("\n")
                     if (command.isNotBlank() && !placeholder(command.trim())) out += plain(command, fenced = true)
                 }
+                before = ""
                 i = j + 1
                 continue
             }
-            // 2.2.19: only for the long-press Execute ([executable]), never a card: a line that starts with "! " is a
-            // bang command on its own (only that line; prose has "!" elsewhere).
-            val bare = if (bareLines && line.length - line.trimStart(' ').length <= 3) fromBlock(listOf(line)) else null
+            // A line that starts with "! " is a command on its own (only that line; prose has "!" elsewhere).
+            val bare = if (line.length - line.trimStart(' ').length <= 3) fromBlock(listOf(line)) else null
             if (bare != null) {
-                out += bare.copy(fenced = false)
+                if (anyBare || !PROSE.containsMatchIn(bare.command) || '"' in bare.command || '\'' in bare.command) out += bare.copy(fenced = false)
+                before = ""
                 i++
                 continue
             }
             if (ASK.matchEntire(line)?.groupValues?.get(1) == "") awaitingBlock = true
-            requested(line)?.let(out::add)
-            for (m in SPAN.findAll(line)) fromSpan(m.groupValues[2])?.let(out::add)
+            val asked = requested(line)
+            if (asked != null) out += asked
+            else {
+                if (line.length - line.trimStart(' ').length <= 3) out += ordered(line)
+                for (m in SPAN.findAll(line)) fromSpan(m.groupValues[2])?.takeIf { !notOrder(line.substring(0, m.range.first)) }?.let(out::add)
+            }
+            if (line.isNotBlank()) before = line
             i++
         }
         return out.distinctBy { it.command }
@@ -137,7 +277,10 @@ internal object BangCommands {
         val first = lines.firstOrNull() ?: return null
         val rest = bangRest(first.trimStart()) ?: return null
         if (rest.isBlank() || placeholder(rest.trim())) return null
-        val command = (listOf(rest) + lines.drop(1)).joinToString("\n")
+        // Several "! " lines are several commands: the script has none of the marks, as the card shows it.
+        val more = lines.drop(1)
+        val each = more.any { it.isNotBlank() } && more.all { it.isBlank() || bangRest(it.trimStart()) != null }
+        val command = (listOf(rest) + if (each) more.map { bangRest(it.trimStart()) ?: "" } else more).joinToString("\n")
         return BangRequest(command, sendTextFor(command), fenced = true)
     }
 
