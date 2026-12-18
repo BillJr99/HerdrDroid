@@ -379,17 +379,46 @@ class ShownPaneAlerts2220Test {
         waitFor { title(here)?.contains("needs you") == true }
     }
 
-    @Test fun aStaleWaitIsLookedAtTwiceAndNoMore() {
+    /** The second look needs no list read: in the background the next one can be a minute away. */
+    @Test fun theSecondLookComesWithoutAListRead() {
         val fake = Fake(WORKING)
         leaveWith(fake)
-        val first = fake.reads().size
-        assertTrue(first > 0)
+        fake.screen = question
+        waitFor { title(here)?.contains("needs you") == true }
+    }
+
+    /** herdr can stay at "blocked" while the agent works on and asks again: the looks go on, but rarely. */
+    @Test fun aStaleWaitIsLookedAtAgainAtMostEveryHalfMinute() {
+        val fake = Fake(WORKING)
+        leaveWith(fake)
+        repeat(2) { settle() } // past the second look
+        repeat(2) {
+            val before = fake.reads().size
+            repeat(4) { poll { fake.client }; settle() } // 16 s
+            assertEquals("not yet", before, fake.reads().size)
+            repeat(5) { settle() }
+            assertEquals("only with a list read", before, fake.reads().size)
+            poll { fake.client }
+            settle()
+            assertTrue("one more look", fake.reads().size > before)
+            assertFalse(shows(here))
+        }
+        repeat(8) { settle() }
+        fake.screen = question
+        poll { fake.client }
+        waitFor { title(here)?.contains("needs you") == true }
+        swipe()
+        repeat(9) { settle() }
         poll { fake.client }
         settle()
-        val second = fake.reads().size
-        assertTrue("one more look", second > first)
-        repeat(3) { poll { fake.client }; settle() }
-        assertEquals("and no loop", second, fake.reads().size)
+        assertFalse("announced once", shows(here))
+    }
+
+    /** Nothing was asked at the first look, so a second one that can't read the screen says nothing. */
+    @Test fun aSecondLookThatCannotReadTheScreenRaisesNothing() {
+        leaveWith(Fake(WORKING))
+        state("link", Link.RECONNECTING)
+        repeat(3) { settle() }
         assertFalse(shows(here))
     }
 
@@ -436,6 +465,50 @@ class ShownPaneAlerts2220Test {
         idle()
         assertTrue(shows(here))
         assertTrue(silent(here))
+    }
+
+    /** Copilot's dialog in a shape the app can't read as a card is still a question, so its notice sounds. */
+    @Test fun aDialogTheAppCannotReadSounds() {
+        val narrow = res("/captures/hd2215-keys/copilot/30-narrow-question.ansi").trimEnd()
+        val dialog = narrow.replace(" ↑/↓ select · enter accept · ctrl+d decline · esc", " ↑/↓ select · enter accept · ctrl+d")
+            .replace("\n cancel", "\n decline · esc cancel")
+        assertTrue(dialog != narrow && detectPrompt(dialog, blocked = true, agent = "copilot") == null)
+        open(server.copy(wsUrl = "ws://127.0.0.1:1/"))
+        val copilot = here.copy(agent = "copilot")
+        vm.openPane(copilot.id)
+        asks(copilot)
+        vm.recordPaneRead(dialog, copilot.id)
+        vm.onBackground()
+        idle()
+        assertTrue(shows(copilot))
+        assertFalse(silent(copilot))
+    }
+
+    /** The answer settled the question before this one. */
+    @Test fun theNextQuestionAlreadyOnScreenSoundsAfterAnAnswer() {
+        open(server.copy(wsUrl = "ws://127.0.0.1:1/"))
+        vm.openPane(here.id)
+        asks(here)
+        answeredOnCard()
+        repeat(10) { step() } // 2 s: the agent has redrawn
+        vm.recordPaneRead(question, here.id)
+        vm.onBackground()
+        settle()
+        assertTrue(shows(here))
+        assertFalse(silent(here))
+    }
+
+    /** Answered at the computer: the list says so, and the last screen read is older than that. */
+    @Test fun aScreenReadBeforeTheQuestionClosedAnnouncesNothing() {
+        open(server.copy(wsUrl = "ws://127.0.0.1:1/"))
+        vm.openPane(here.id)
+        asks(here)
+        vm.recordPaneRead(question, here.id)
+        step()
+        poll(here.copy(status = Status.WORKING))
+        vm.onBackground()
+        idle()
+        assertFalse(shows(here))
     }
 
     /** Pane ids repeat across servers: through a switch, the new server's pane of that id was not opened by anyone. */
@@ -625,6 +698,6 @@ class ShownPaneAlerts2220Test {
 
     private companion object {
         const val DONE = "● Done.\n\n❯ \n"
-        const val WORKING = "● Reading the fixture.\n\n✻ Working…\n"
+        const val WORKING = "● Reading the fixture.\n\n✻ Working…\n\n────────────\n❯ \n────────────\n  ⏵⏵ auto mode on · esc to interrupt\n"
     }
 }
