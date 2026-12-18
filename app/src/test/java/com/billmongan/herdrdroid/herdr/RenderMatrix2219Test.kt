@@ -33,7 +33,7 @@ class RenderMatrix2219Test {
         "waiting-agents" to "✻ Waiting for 12 background agents to finish",
     )
     private val agentList = listOf(
-        "  ⏵⏵ auto mode on · 34 background tasks · ⧉ Course parents plan · ↓ to manage", "",
+        "  ⏵⏵ auto mode on · 34 background tasks · ⧉ Demo planning notes · ↓ to manage", "",
         "  ● main",
         "  ◯ general-purpose  waiting on 2 shells · Robust 2.2.19 multi-question fix · since 9:21 AM",
         "  ◯ general-purpose  Counting checker log decisions    1h 19m 54s · ↓ 210.6k tokens",

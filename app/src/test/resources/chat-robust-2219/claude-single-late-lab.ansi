@@ -3,15 +3,15 @@
      [0m[38;2;168;168;168mfirst so we can get it stable and then work through the remaining issues in order? [0m
      [0m[38;2;168;168;168m(Rebuild calibration (Recommended) / Restore band plan / Roll back firmware)[0m
 
-[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50mAgain, AskUserQuestion once, ONE single-select question, header 'CS173 grade'. Question [0m[48;2;50;50;50m   [0m
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50mAgain, AskUserQuestion once, ONE single-select question, header 'CS101 grade'. Question [0m[48;2;50;50;50m   [0m
 [0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mexactly two lines long when wrapped at 90 columns (about 25 words) about which grade [0m[48;2;50;50;50m      [0m
 [0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mpolicy to apply to a late lab. 3 options with ~30-word descriptions: 'Accept with penalty [0m[48;2;50;50;50m [0m
 [0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50m(Recommended)', 'Accept without penalty', 'Return ungraded'. Do nothing else.[0m[48;2;50;50;50m              [0m
 
 ─────────────────────────────────────────────────────────────────────────────────────────────
-  [0m[1mAsk[0m[38;2;168;168;168m · [0mCS173 grade
+  [0m[1mAsk[0m[38;2;168;168;168m · [0mCS101 grade
 
-  [0m[2m│[0m A CS173 student turned in their lab after the deadline without an extension. Which
+  [0m[2m│[0m A CS101 student turned in their lab after the deadline without an extension. Which
   [0m[2m│[0m grade policy should I apply to this late lab submission before recording the score?
   [0m[38;2;177;185;249m❯ [0m[38;2;168;168;168m1. [0m[38;2;177;185;249mAccept with penalty (Recommended)[0m
        [0m[38;2;168;168;168mGrade the lab normally, then deduct the syllabus late penalty for each day past the [0m
