@@ -150,6 +150,11 @@ internal fun alertBody(p: com.billmongan.herdrdroid.herdr.Prompt): String {
                     if (budget <= 0) null else (if (d.length <= budget) d else d.take(budget).trimEnd() + "…").also { budget -= d.length }
                 }
         }
+        // 2.2.20: Junie's and Freehand's question with the text over it, the nearest part when it is long: a button answers it.
+        command == null && heading != null && (p.junieDialog || p.freehandPicker) && parts.details.isNotEmpty() -> {
+            val context = redactCommandText(parts.details.joinToString("\n"))
+            listOf(heading) + (if (context.length <= ALERT_CONTEXT_CHARS) context else "…" + context.takeLast(ALERT_CONTEXT_CHARS).trimStart()).lines()
+        }
         else -> listOf(alertText(p))
     }
     // Each piece cleaned on its own, so a heading and the line under it never run together.
