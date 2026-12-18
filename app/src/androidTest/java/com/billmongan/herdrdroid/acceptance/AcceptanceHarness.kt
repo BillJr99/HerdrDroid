@@ -4,11 +4,11 @@ import android.content.Context
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -38,6 +39,7 @@ import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import kotlin.math.abs
+import org.junit.Assert.assertEquals
 
 internal fun asset(name: String): String =
     InstrumentationRegistry.getInstrumentation().context.assets.open(name).bufferedReader().use { it.readText() }
@@ -129,8 +131,10 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
             if (node.positionInRoot.x < 0) emptyList()
             else node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text.replace(ROW_NUMBER, "").trim() }
         }
-        val at = listOf<(String) -> Boolean>({ it == label }, { it.startsWith(label) }, { label in it })
-            .firstNotNullOfOrNull { match -> shown.indexOfFirst { it.any(match) }.takeIf { it >= 0 } }
+        // A button's first text is its name; the rest describes it and can repeat another button's name.
+        val at = shown.indexOfFirst { it.firstOrNull() == label }.takeIf { it >= 0 }
+            ?: listOf<(String) -> Boolean>({ it == label }, { it.startsWith(label) }, { label in it })
+                .firstNotNullOfOrNull { match -> shown.indexOfFirst { it.any(match) }.takeIf { it >= 0 } }
         return nodes[at ?: throw AssertionError("no \"$label\" button in $shown")]
     }
 
@@ -168,7 +172,7 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
     }
 
     /**
-     * Drags the list until the button is near its middle, clear of the floating "Latest" button. It is a real drag: the
+     * Drags the list until the button is in its upper half, clear of the floating "Latest" button. It is a real drag: the
      * chat follows its latest row until a finger moves it, so a scroll made in code is pulled back.
      */
     private fun scrollTo(find: () -> SemanticsNodeInteraction) {
@@ -177,45 +181,50 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
             val target = find().fetchSemanticsNode()
             val list = generateSequence(target.parent) { it.parent }.firstOrNull { SemanticsActions.ScrollBy in it.config } ?: return
             val view = list.boundsInRoot
-            val by = target.positionInRoot.y + target.size.height / 2f - view.center.y
-            if (abs(by) < view.height / 4 || target.positionInRoot == before) return
+            val by = target.positionInRoot.y + target.size.height / 2f - (view.top + view.height * 0.35f)
+            if (abs(by) < view.height / 8 || target.positionInRoot == before) return
             before = target.positionInRoot
             rule.onNode(SemanticsMatcher("the list") { it.id == list.id }).performTouchInput {
                 val drag = by.coerceIn(-height * 0.35f, height * 0.35f)
-                down(center)
-                repeat(10) { moveBy(Offset(0f, -drag / 10)) }
-                moveBy(Offset.Zero, delayMillis = 200) // no fling
-                up()
+                drag(-drag)
             }
             still(find)
         }
     }
 
-    private fun words(node: SemanticsNode) =
-        node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.joinToString(" / ") { it.text }
-
     /** The first of [labels] whose whole button is on the screen: its centre, as a place to touch. */
-    fun placeOf(labels: List<String>): Pair<String, Offset> = labels.firstNotNullOfOrNull { label ->
-        val node = runCatching { button(label).fetchSemanticsNode() }.getOrNull()
-        node?.takeIf { it.boundsInRoot.height >= it.size.height - 1 }?.let { label to it.boundsInRoot.center }
+    fun placeOf(labels: List<String>): Offset = labels.firstNotNullOfOrNull { label ->
+        runCatching { button(label).fetchSemanticsNode() }.getOrNull()?.takeIf { it.boundsInRoot.height >= it.size.height - 1 }?.boundsInRoot?.center
     } ?: throw AssertionError("none of $labels is wholly on the screen\n" + report())
 
-    /** What a finger at [at] is on: the words of the button there, or null. */
+    /** The name of the button a finger at [at] is on, or null. */
     fun under(at: Offset): String? = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes(false)
-        .firstOrNull { it.boundsInRoot.contains(at) }?.let(::words)
+        .firstOrNull { it.boundsInRoot.contains(at) }?.config?.getOrElse(SemanticsProperties.Text) { emptyList() }
+        ?.firstOrNull()?.text?.replace(ROW_NUMBER, "")?.trim()
+
+    /** How far down the screen [label]'s button starts, or null while it is not there. */
     fun topOf(label: String): Float? = runCatching { button(label).fetchSemanticsNode().positionInRoot.y }.getOrNull()
 
     // A finger on one place of the glass: unlike [tap], nothing looks the button up again between down and up.
     fun fingerDown(at: Offset) { rule.onRoot().performTouchInput { down(at) } }
     fun fingerUp() { rule.onRoot().performTouchInput { up() } }
-    fun dragDown(from: Offset, by: Float) {
-        rule.onRoot().performTouchInput {
-            down(from)
-            repeat(10) { moveBy(Offset(0f, by / 10)) }
-            moveBy(Offset.Zero, delayMillis = 200) // no fling
-            up()
+
+    /** Scrolls the chat up by finger, off its latest row, until one of [labels] is wholly on the screen. */
+    fun scrollUpTo(labels: List<String>) {
+        repeat(20) {
+            val list = labels.firstNotNullOf { l -> runCatching { button(l).fetchSemanticsNode() }.getOrNull() }
+                .let { n -> generateSequence(n.parent) { it.parent }.first { SemanticsActions.ScrollBy in it.config } }
+            rule.onNode(SemanticsMatcher("the list") { it.id == list.id }).performTouchInput { drag(minOf(70.dp.toPx(), height * 0.35f)) }
+            settle(800) // the chat decides 400 ms after the finger whether it still follows its latest row
+            if (runCatching { placeOf(labels) }.isSuccess) return
         }
+        placeOf(labels)
     }
+
+    fun hideKeyboard() {
+        scenario.onActivity { it.window.insetsController?.hide(android.view.WindowInsets.Type.ime()) }
+    }
+
     /** One step of the screen's clock, for a test that watches something move. */
     fun tick() = step()
 
@@ -228,11 +237,16 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         }
     }
 
-    /** Taps a card's answer and waits until the app has sent it. */
-    fun answer(label: String) {
+    /** Taps a card's answer, and Confirm where the app [asks] again, and waits until the app has sent it. */
+    fun answer(label: String, asks: Boolean = false) {
         until("the card to take an answer") { !vm.answerInFlight("p1") }
         val before = host.received.size
         tap(label)
+        if (asks) {
+            untilShown("the second question") { rule.onNodeWithTag("approve-all-confirm").assertExists() }
+            assertEquals("sent before Confirm", before, host.received.size)
+            tapTag("approve-all-confirm")
+        }
         until("\"$label\" to reach the agent") { host.received.size > before && !vm.answerInFlight("p1") }
     }
 
@@ -259,6 +273,8 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         press { rule.onNodeWithText("Terminal view") }
     }
 
+    private fun words(node: androidx.compose.ui.semantics.SemanticsNode) =
+        node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.joinToString(" / ") { it.text }
     /** Run 6's own steps: one lookup by place in the list, its scroll in code, then the tap. */
     fun run6Drift(label: String): String {
         val out = StringBuilder()
@@ -286,6 +302,13 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
     }
 
     override fun close() { scenario.close() }
+}
+
+private fun TouchInjectionScope.drag(by: Float) {
+    down(center)
+    repeat(10) { moveBy(Offset(0f, by / 10)) }
+    moveBy(Offset.Zero, delayMillis = 200) // no fling
+    up()
 }
 
 /** The round Send button, or the Send half of the split button a working agent's pane shows. */

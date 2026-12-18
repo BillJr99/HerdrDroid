@@ -46,7 +46,7 @@ internal class ChatSendAcceptanceTest(private val agent: String, private val sta
                 app.settle()
                 assertEquals("nothing goes while the dialog is open\n${app.report()}", emptyList<String>(), host.received.toList())
                 assertTrue("the waiting message is not shown\n${app.report()}", app.has(message))
-                app.answer(dialog.pick)
+                app.answer(dialog.pick, dialog.asks)
                 assertEquals(app.report(), listOf(dialog.pick), picked.toList())
             } else if (state == "working") {
                 app.until("the message to go out or be held with a reason") { delivered() > 0 || held() }

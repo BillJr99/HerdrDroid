@@ -3,7 +3,8 @@ package com.billmongan.herdrdroid.acceptance
 /** One recorded question or approval: its screen, the agent's menu on it, and the rows the tests tap. */
 internal class Dialog(val asset: String, private val rows: List<String>, private val focus: Int = 0,
                       private val letters: Map<String, String> = emptyMap(), private val numbers: Boolean = false,
-                      val pick: String, val deny: String = "") {
+                      val pick: String, val deny: String = "",
+                      /** The app asks a second time before it sends [pick], because it lasts. */ val asks: Boolean = false) {
     fun menu() = Menu(rows, focus, letters, numbers)
 }
 
@@ -38,7 +39,7 @@ internal val AGENT_CASES = listOf(
         Dialog("copilot/sim/question.ansi", PETS, pick = "Dog"),
         Dialog("copilot/sim/approval.ansi", listOf("Yes", "No"), letters = mapOf("esc" to "No"), pick = "Yes", deny = "No")),
     AgentCase("freehand",
-        Dialog("freehand/sim/question.ansi", listOf("Yes, I trust this folder", "No"), pick = "Yes, I trust this folder"),
+        Dialog("freehand/sim/question.ansi", listOf("Yes, I trust this folder", "No"), pick = "Yes, I trust this folder", asks = true),
         null),
     AgentCase("grok",
         Dialog("grok/sim/question.ansi", COLORS, numbers = true, pick = "Green"),

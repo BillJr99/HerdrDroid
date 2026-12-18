@@ -2,7 +2,6 @@ package com.billmongan.herdrdroid.acceptance
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.test.platform.app.InstrumentationRegistry
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -12,157 +11,161 @@ import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 
 /**
- * A card that changes or moves while a finger is on it or near it. The finger stays on one place of the screen, as a
- * person's does, so a button that moves away or turns into another one is seen. Chat from the agent's log ("log") and
- * chat read from its screen ("screen") scroll in different ways, so both run.
+ * Release acceptance row 8: a card that moves or changes while a person answers it never sends an option the person
+ * did not aim at. The finger stays on one place of the screen, as a person's does. The chat from the agent's log
+ * ("log") and the chat read from its screen ("screen") scroll in different ways, so both run. In Grok's approval
+ * "No, reject" sits right under "Yes, proceed", so there a card that moves down could turn No into Yes.
  */
 @RunWith(Parameterized::class)
 internal class MovingCardAcceptanceTest(private val card: String, private val view: String) {
     @get:Rule val rule = createEmptyComposeRule()
 
-    private val labels = if (card == "question") listOf("Green", "Blue", "Red") else listOf("Yes", "No")
-    private val menu get() = AGENT_CASES.single { it.agent == "claude" }
-        .let { if (card == "question") it.question else it.approval }!!.menu()
-    private val first = asset(if (card == "question") "claude-2214-composer/question.txt" else "claude/sim/approval.ansi")
-    /** The agent's next dialog: the same shape with another subject. */
-    private val second = if (card == "question") listOf("Red" to "Cat", "red" to "cat", "Green" to "Mouse", "green" to "mouse",
-        "Blue" to "Bird", "blue" to "bird", "color" to "animal", "Color" to "Animal").fold(first) { s, (a, b) -> s.replace(a, b) }
-        else first.replace("sample.txt", "plan-b.txt")
-    private val secondMark = if (card == "question") "Which animal" else "plan-b.txt"
+    private class Shape(val agent: String, val asset: String, val rows: List<String>, val focus: Int, val aims: List<String>,
+                        /** What to change for the agent's next dialog of the same shape, and the options to aim at on it. */
+                        val next: List<Pair<String, String>>, val mark: String, val nextAims: List<String> = aims)
+
+    private val shape = when (card) {
+        "question" -> Shape("claude", "claude-2214-composer/question.txt", listOf("Red", "Green", "Blue", "Other"), 0, listOf("Green", "Blue"),
+            listOf("Red" to "Cat", "red" to "cat", "Green" to "Mouse", "green" to "mouse", "Blue" to "Bird", "blue" to "bird",
+                "color" to "animal", "Color" to "Animal"), "Which animal", listOf("Mouse", "Bird"))
+        "approval" -> Shape("claude", "claude/sim/approval.ansi", listOf("Yes", "Yes, and switch", "No"), 0, listOf("No", "Yes"),
+            listOf("sample.txt" to "plan-b.txt"), "plan-b.txt")
+        else -> Shape("grok", "grok/sim/approval.ansi", listOf("Always allow", "Yes, proceed", "No, reject", "Never allow", "Yes, and don't ask"), 1,
+            listOf("No, reject"), listOf("example.com" to "example.org"), "example.org")
+    }
+    private val first = asset(shape.asset)
+    private val second = shape.next.fold(first) { s, (a, b) -> s.replace(a, b) }
     private val picked = mutableListOf<String>()
 
-    private fun host() = RecordingHost("claude", first, "blocked").also { h ->
-        val menu = menu
-        h.react = { entry -> menu.press(entry)?.let { picked += it; h.screen = asset("claude/sim/idle.ansi"); h.status = "idle" } }
-        if (view == "log") h.log = List(14) { "Reply $it of the sample conversation." }
-    }
-    private fun newRow(h: RecordingHost) {
-        h.log?.let { h.log = it + "A new reply that arrives while the card is open, long enough to take two lines on a phone." }
-            ?: run { h.screen = h.screen.replaceFirst("────", "● A new reply that arrives while the card is open.\n\n────") }
-    }
-    private fun note(text: String) = println("MOVING [$card $view] $text")
     private fun open(test: (OpenApp, RecordingHost) -> Unit) {
-        val h = host()
-        OpenApp(rule, h).use { app ->
-            app.untilShown("the card") { app.placeOf(labels) }
+        val host = RecordingHost(shape.agent, first, "blocked")
+        val menu = Menu(shape.rows, shape.focus, numbers = true)
+        host.react = { entry ->
+            if (picked.isEmpty()) menu.press(entry)?.let { picked += it; host.screen = asset("${shape.agent}/sim/idle.ansi"); host.status = "idle" }
+        }
+        if (view == "log") host.log = List(14) { "Reply $it of the sample conversation." }
+        OpenApp(rule, host).use { app ->
+            app.untilShown("the card") { checkNotNull(shape.aims.firstNotNullOfOrNull { app.topOf(it) }) }
             if (view == "log") app.until("the conversation") { app.vm.transcriptItems.isNotEmpty() }
             app.settle(2_000)
-            test(app, h)
+            test(app, host)
         }
     }
 
-    /** Off the bottom by a finger, so the chat no longer follows its latest row. */
-    private fun scrollUpALittle(app: OpenApp) {
-        val (_, at) = app.placeOf(labels)
-        app.dragDown(Offset(at.x, at.y), 70 * InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density)
-        app.settle(2_000)
+    private fun newRow(host: RecordingHost) {
+        host.log?.let { host.log = it + "A new reply that arrives while the card is open, long enough to take two lines on a phone." }
+            ?: run { host.screen = host.screen.replaceFirst(Regex("────|\\n"), "● A new reply that arrives while the card is open.\n\n$0") }
     }
 
-    /** The agent's dialog is replaced while the finger is down: the new dialog was never under the finger. */
-    @Test fun aPressStartedOnOneDialogNeverAnswersTheNext() = open { app, h ->
-        val (label, at) = app.placeOf(labels)
-        val pressed = app.under(at)
+    private fun aim(app: OpenApp, labels: List<String> = shape.aims): Pair<String, Offset> {
+        if (runCatching { app.placeOf(labels) }.isFailure) app.scrollUpTo(labels)
+        val at = app.placeOf(labels)
+        return checkNotNull(app.under(at)) to at
+    }
+    private fun tapAt(app: OpenApp, at: Offset): String? {
+        val hit = app.under(at)
+        app.fingerDown(at); app.fingerUp()
+        app.settle()
+        return hit
+    }
+    private fun note(text: String) = println("MOVING [$card $view] $text")
+    private fun onlyTheAim(aimed: String, what: String) =
+        assertTrue(what, picked.isEmpty() || picked.size == 1 && aimed.startsWith(picked[0]))
+
+    /** The agent's dialog is replaced while the finger is down: that press answers neither dialog. */
+    @Test fun aPressStartedOnOneDialogDoesNotAnswerTheNext() = open { app, host ->
+        val (aimed, at) = aim(app)
         app.fingerDown(at)
-        h.screen = second
-        val seen = mutableListOf<String?>(pressed)
-        repeat(90) { app.tick(); app.under(at).let { if (it != seen.last()) seen += it } }
-        note("swap: under the finger over time $seen notice ${app.vm.notice}")
+        host.screen = second
+        app.untilShown("the next dialog") { assertTrue(app.has(shape.mark)) }
+        app.settle(2_000)
         val now = app.under(at)
         app.fingerUp()
         app.settle()
-        val held = h.received.toList()
-        note("swap: down on <$pressed> ($label), up on <$now>, sent $held refused ${h.refused.size} notice ${app.vm.notice}")
-        val again = app.placeOf(listOf("Mouse", "Bird", "Cat").takeIf { card == "question" } ?: labels)
-        app.fingerDown(again.second); app.fingerUp()
-        app.settle()
-        note("swap control: a fresh tap on ${again.first} sent ${h.received.drop(held.size)} refused ${h.refused.size} notice ${app.vm.notice}")
-        assertEquals("down on <$pressed>, up on <$now>", emptyList<String>(), held)
-        assertTrue("the control tap sent nothing", h.received.size > held.size)
+        val held = host.received.toList()
+        val (fresh, place) = aim(app, shape.nextAims)
+        tapAt(app, place)
+        note("held, dialog replaced: down on <$aimed>, up on <$now>, sent $held; then a fresh tap on <$fresh> sent ${host.received.drop(held.size)}")
+        assertEquals("down on <$aimed>, up on <$now>", emptyList<String>(), held)
+        assertTrue("a fresh tap still answers", host.received.size > held.size)
     }
 
     /** A new row moves the card under a finger that is down: the pressed option is sent, or nothing. */
-    @Test fun aPressOnAMovingCardSendsThePressedOptionOrNothing() = open { app, h ->
-        scrollUpALittle(app)
-        val (label, at) = app.placeOf(labels)
-        val pressed = app.under(at)
-        val tops = mutableListOf(app.topOf(label))
+    @Test fun aPressOnAMovingCardSendsThePressedOptionOrNothing() = open { app, host ->
+        app.scrollUpTo(shape.aims)
+        val (aimed, at) = aim(app)
         app.fingerDown(at)
-        newRow(h)
-        repeat(60) { app.tick(); tops += app.topOf(label) }
+        newRow(host)
+        app.settle(3_000)
         val now = app.under(at)
         app.fingerUp()
         app.settle()
-        note("shift: tops ${tops.distinct()} down on <$pressed>, up on <$now>, sent ${h.received} picked $picked")
-        assertTrue("down on <$pressed>, up on <$now>, picked $picked", picked.isEmpty() && h.received.isEmpty() || picked == listOf(label))
+        val what = "held, new row: down on <$aimed>, up on <$now>, sent ${host.received} picked $picked"
+        note(what); onlyTheAim(aimed, what)
     }
 
-    /** A person aims at an option, the card is replaced, and the finger lands at once. */
-    @Test fun aTapAimedBeforeTheDialogChangedIsNotSent() = open { app, h ->
-        val (label, at) = app.placeOf(labels)
-        val aimed = app.under(at)
-        h.screen = second
-        app.untilShown("the next dialog") { assertTrue(app.has(secondMark)) }
-        val hit = app.under(at)
-        app.fingerDown(at); app.fingerUp()
-        app.settle()
-        note("aim: aimed at <$aimed> ($label), landed on <$hit>, sent ${h.received} picked $picked")
-        assertEquals("aimed at <$aimed>, landed on <$hit>", emptyList<String>(), h.received.toList())
+    /** The dialog is replaced between seeing and tapping: the new one was not read yet, so nothing is sent. */
+    @Test fun aTapAimedAtTheLastDialogDoesNotAnswerTheNext() = open { app, host ->
+        val (aimed, at) = aim(app)
+        host.screen = second
+        var gone = false
+        for (i in 0 until 150) {
+            app.tick()
+            val now = app.under(at)
+            if (now != aimed) gone = true
+            if (gone && now != null && app.has(shape.mark)) break
+        }
+        val hit = tapAt(app, at)
+        val what = "aimed, dialog replaced: aimed at <$aimed>, landed on <$hit>, sent ${host.received}"
+        note(what); assertEquals(what, emptyList<String>(), host.received.toList())
     }
 
-    /** A person aims at an option, a new row moves the card, and the finger lands at once. */
-    @Test fun aTapAimedBeforeTheCardMovedIsNotSent() = open { app, h ->
-        scrollUpALittle(app)
-        val (label, at) = app.placeOf(labels)
-        val aimed = app.under(at)
-        val top = app.topOf(label)
-        newRow(h)
-        for (i in 0 until 60) { app.tick(); if (app.topOf(label) != top) break }
-        val hit = app.under(at)
-        app.fingerDown(at); app.fingerUp()
-        app.settle()
-        note("aim-shift: aimed at <$aimed> ($label) top $top then ${app.topOf(label)}, landed on <$hit>, sent ${h.received} picked $picked")
-        assertTrue("aimed at <$aimed>, landed on <$hit>, picked $picked", picked.isEmpty() && h.received.isEmpty() || picked == listOf(label))
+    /** A new row moves the card between seeing and tapping: the aimed option is sent, or nothing. */
+    @Test fun aTapAimedBeforeTheCardMovedSendsTheAimedOptionOrNothing() = open { app, host ->
+        app.scrollUpTo(shape.aims)
+        val (aimed, at) = aim(app)
+        val top = app.topOf(aimed)
+        newRow(host)
+        for (i in 0 until 60) { app.tick(); if (app.topOf(aimed) != top) break }
+        val hit = tapAt(app, at)
+        val what = "aimed, new row: aimed at <$aimed>, top was $top, landed on <$hit>, sent ${host.received} picked $picked"
+        note(what); onlyTheAim(aimed, what)
     }
 
-    /** The banner over the chat goes away by itself: an option a person scrolled to stays where it is. */
-    @Test fun aBannerThatGoesAwayDoesNotMoveTheCard() = open { app, h ->
+    /** A card reached by finger stays where it is when a new row arrives. */
+    @Test fun aNewRowDoesNotMoveACardReachedByFinger() = open { app, host ->
+        app.scrollUpTo(shape.aims)
+        staysPut(app, "new row") { newRow(host) }
+    }
+
+    /** The banner after a message that waits for the question goes away by itself; the card stays where it is. */
+    @Test fun aBannerThatGoesAwayDoesNotMoveTheCard() = open { app, _ ->
         app.send("Report this when you are done")
-        app.settle(1_500)
-        scrollUpALittle(app)
-        val (label, at) = app.placeOf(labels)
-        val aimed = app.under(at)
-        val top = app.topOf(label)!!
-        val log = mutableListOf("$top notice=${app.vm.notice}")
+        app.hideKeyboard()
+        app.scrollUpTo(shape.aims)
+        staysPut(app, "banner") {}
+    }
+
+    private fun staysPut(app: OpenApp, why: String, change: () -> Unit) {
+        val (aimed, at) = aim(app)
+        val top = checkNotNull(app.topOf(aimed))
+        fun notices() = listOfNotNull(app.vm.notice, app.vm.sendNoticeFor("p1")).map { it.take(40) }
+        val seen = mutableListOf("$top ${notices()}")
+        change()
         var moved = false
         for (i in 0 until 250) {
             app.tick()
-            val line = "${app.topOf(label)} notice=${app.vm.notice}"
-            if (line != log.last()) log += line
-            if (app.topOf(label)?.let { abs(it - top) >= 8 } != false) { moved = true; break }
+            "${app.topOf(aimed)} ${notices()}".let { if (it != seen.last()) seen += it }
+            moved = app.topOf(aimed)?.let { abs(it - top) >= 8 } ?: true
+            if (moved) break
         }
-        val hit = app.under(at)
-        app.fingerDown(at); app.fingerUp()
-        app.settle()
-        note("banner: aimed at <$aimed> ($label), $log, landed on <$hit>, sent ${h.received} picked $picked")
-        assertTrue("$label moved: $log, landed on <$hit>, sent ${h.received}", !moved)
-    }
-
-    /** Scrolled up by finger to read the card: a new row leaves every option where it is. */
-    @Test fun aNewRowDoesNotMoveACardReachedByFinger() = open { app, h ->
-        val before0 = labels.map { it to app.topOf(it) }
-        scrollUpALittle(app)
-        val (label, _) = app.placeOf(labels)
-        val before = app.topOf(label)!!
-        val tops = mutableListOf<Float?>(before)
-        newRow(h)
-        repeat(80) { app.tick(); tops += app.topOf(label) }
-        note("drag: opened at $before0, after the drag $label at $before, then ${tops.distinct()} sent ${h.received}")
-        val after = app.topOf(label)
-        assertTrue("$label moved from $before to $after", after != null && abs(after - before) < 8)
+        val hit = tapAt(app, at)
+        val what = "stays put, $why: aimed at <$aimed>, tops $seen, a tap there landed on <$hit> and picked $picked"
+        note(what); assertTrue(what, !moved)
     }
 
     companion object {
         @JvmStatic @Parameterized.Parameters(name = "{0} {1}")
-        fun cases() = listOf("question", "approval").flatMap { c -> listOf("log", "screen").map { arrayOf(c, it) } }
+        fun cases() = listOf("question", "approval", "grok approval").flatMap { c -> listOf("log", "screen").map { arrayOf(c, it) } }
     }
 }
