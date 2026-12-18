@@ -933,6 +933,7 @@ To keep a new test class safe:
 - **Answer and move on.** A tapped or typed answer is taken at once and sent in the background. With no connection it waits, shows **Will send when connected**, and goes by itself after the reconnect. You can change or cancel it until then. If the question changed or is gone, nothing is sent and the card says so.
 - **Tap what you aimed at.** Redraws, new messages, notices and automatic scrolling could move a question card just as you tapped, so a tap meant for **No** pressed **Yes**. While a card waits for your answer, its options now stay where they are: the chat no longer scrolls by itself, and whatever appears above the card leaves it in place. If a card still moves or is replaced, it ignores taps for 0.3 seconds.
 - **No Shift+Tab beside "No".** On Claude's edit approval Shift+Tab means "Yes, and switch to accept edits", and its button sat right under **No**. A card now shows Shift+Tab only in a dialog with several questions. The Shift and Tab keys beside the message box still send it.
+- **No "Answer from the terminal" while a question is still coming up.** The card with the live screen and its keys used to appear under every new question until its own card was ready. It now appears only when the app has read the whole question twice and could not understand it, or after a send was refused.
 - **Answers take fewer trips to the computer.** The check before an answer is now one command instead of two, followed by one that checks the screen again and types the answer.
 
 ### 2.2.19
