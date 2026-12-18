@@ -89,8 +89,8 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
     // 2.2.17 fix1: ages advance while the drawer stays open, even when nothing changes.
     // fix2/fix4: keying on opening refreshes activityNowMs during composition on reopen
     // (no stale first frame), and each tick advances with maxOf so sleep/close never drifts.
-    var activityNowMs by remember(opening, clock) { mutableStateOf(clock()) }
-    LaunchedEffect(opening, clock) {
+    var activityNowMs by remember(if (DrawerMut.mode == "none") opening else Unit, clock) { mutableStateOf(clock()) }
+    LaunchedEffect(if (DrawerMut.mode == "both") Unit else opening, clock) {
         if (opening) {
             activityNowMs = maxOf(clock(), activityNowMs)
             while (true) {
@@ -505,3 +505,5 @@ internal fun NewSessionDialog(vm: AppViewModel, onDismiss: () -> Unit) {
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
+
+object DrawerMut { @Volatile var mode = "none" }
