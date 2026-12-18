@@ -1,0 +1,28 @@
+  │ everything we know about the batch, the gate queue and the review backlog right now?
+    1. Option 1.1 with a fairly long label to wrap
+       This option has a deliberately long description so that it wraps over several rows in
+       the terminal, the way User's real menus do when an agent explains each choice in
+       full detail before asking.
+    2. Option 1.2 with a fairly long label to wrap
+       This option has a deliberately long description so that it wraps over several rows in
+       the terminal, the way User's real menus do when an agent explains each choice in
+       full detail before asking.
+    3. Option 1.3 with a fairly long label to wrap
+       This option has a deliberately long description so that it wraps over several rows in
+       the terminal, the way User's real menus do when an agent explains each choice in
+       full detail before asking.
+    4. Option 1.4 with a fairly long label to wrap
+       This option has a deliberately long description so that it wraps over several rows in
+       the terminal, the way User's real menus do when an agent explains each choice in
+       full detail before asking.
+    5. Type something else
+
+ ↑ 4 more lines
+  Send or clear your message to answer · ctrl+s to stash
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+❯ This is a typed draft that User was writing while the agent worked on the release lane,
+  and it keeps going so that it wraps over two rows.
+  Second line of the draft.
+──────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)
