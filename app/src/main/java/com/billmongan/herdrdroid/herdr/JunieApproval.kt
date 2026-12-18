@@ -18,7 +18,8 @@ private val JUNIE_REASON = Regex("""^ {3}> """)
 private const val JUNIE_REJECT_LABEL = "Or reject with a reason"
 private const val JUNIE_TYPE_LABEL = "Or type your own answer…"
 internal const val JUNIE_RUN_TITLE = "Allow running this command?"
-private val JUNIE_FILE_TITLES = setOf("Allow changes in this file?", "Allow viewing files?")
+private const val JUNIE_VIEW_TITLE = "Allow viewing files?"
+private val JUNIE_FILE_TITLES = setOf("Allow changes in this file?", JUNIE_VIEW_TITLE)
 private val JUNIE_ACTIVITY = Regex("""^ {3}[!⠀-⣿] \S""")
 private val JUNIE_RUN = Regex("""^ {3}! Trying to run (.+)$""")
 private val JUNIE_FILE = Regex("""^ {3}[⠀-⣿] (\p{L}+) (\S.*?)((?: [+−-]\d+)*)(?:\s{2,}(?:\d+h )?(?:\d+m )?\d+s)?$""")
@@ -144,9 +145,11 @@ internal fun detectJuniePermission(plain: String): Prompt? {
         val (verb, file, count) = m.destructured
         if ('…' in file) return forTerminal()
         val patterns = options.flatMap { o -> Regex(""""([^"]+)"""").findAll(o.label).map { it.groupValues[1] } }
-        // A narrow pane names the file without its folder; the option that allows exactly this file still has both.
-        val path = if (file.startsWith("/") || file.startsWith("~")) file else patterns.filter { it.endsWith("/$file") }.distinct().singleOrNull() ?: return forTerminal()
-        spinning = path in patterns
+        // The row over the rule names one file, and the options name the file they allow: they have to agree, and the verb with
+        // the question. A narrow pane names the file without its folder; the option that allows exactly this file has both.
+        val path = patterns.filter { it == file || it.endsWith("/$file") }.distinct().singleOrNull() ?: return forTerminal()
+        if ((verb == "Reading") != (asked == JUNIE_VIEW_TITLE)) return forTerminal()
+        spinning = true
         "$verb $path$count"
     }
     val choices = options.mapIndexed { n, o -> Choice(o.label, (n + 1).toString(), pressEnter = true) } +
@@ -209,6 +212,8 @@ internal fun detectJunieTrust(plain: String): Prompt? {
         approvalIdentity = (listOf(title, folder) + labels.map { it.first }).joinToString("\n"))
 }
 
+/** The row of tabs over one of several questions ("Size ✓   Shape   Summary"). */
+private val JUNIE_TABS = Regex("""^ {5}\S.* {2,}Summary$""")
 private val JUNIE_QUESTION_OPTION = Regex("""^(?: {3}→| {4}) ○ (\S.*)$""")
 
 /**
@@ -258,7 +263,46 @@ internal fun detectJunieQuestion(plain: String): Prompt? {
     val focus = junieFocus(options.map { it.focused }, typed, JUNIE_TYPE_LABEL, extra = chat.startsWith("→")) ?: return forTerminal()
     val choices = options.mapIndexed { n, o -> Choice(o.label, (n + 1).toString(), pressEnter = true, description = o.about.joinToString(" ").ifEmpty { null }) } +
         Choice(JUNIE_TYPE_LABEL, (options.size + 1).toString(), pressEnter = true)
-    return Prompt(question, choices, selected = focus.toString(), junieDialog = true)
+    // The paragraphs over the question belong to it: "Shall I continue?" alone does not say with what. With several questions
+    // they start under the row of tabs; with one, what Junie said since your last message and the dialog's own first
+    // paragraph look the same, so all of it is taken.
+    val over = mutableListOf<String>()
+    var next = block(asked.first - 1)
+    var started = false
+    while (!next.isEmpty() && !started) {
+        started = JUNIE_TABS.matches(rows[next.last]) || next.any { indent(rows[it]) < 5 }
+        if (!started) { over.add(0, text(next)); next = block(next.first - 1) }
+    }
+    val details = listOfNotNull("More may stand above this in the terminal.".takeIf { !started }) + over
+    return Prompt(question, choices, selected = focus.toString(), junieDialog = true,
+        parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, question)) + details.map { QBlock(QKind.TEXT, it) }))
+}
+
+private val JUNIE_DID = Regex("""^ {5}(Ran|Edited|Created|Read|Viewed|Asked question) (\S.*?)(?: \+\d+)?(?: -\d+)?(?: ▸)?$""")
+private val JUNIE_PROMPT = Regex("""^ {3}> \S""")
+private val JUNIE_SAYS_REJECTED = Regex("""\b(?:command|execution|tool|edit|edits|creation|changes?|request|approval)\b.*\b(?:was|were|been) (?:rejected|declined|denied)\b|\btool rejected\b""")
+
+/**
+ * What Junie itself says when an answer to [card] did not count, or null. Seen live on 26.12.2: for about the first 25
+ * seconds of a turn a key can deny the request or cancel the question, whichever option had the focus, and Junie's row
+ * for the request ("Ran ls docs") reads the same either way. Only what it writes under that row tells: its reply, or
+ * "✕ Task was interrupted" right there.
+ */
+internal fun junieRejection(card: Prompt, screen: String): String? {
+    val target = packed(card.parts?.command?.removePrefix("Editing ")?.removePrefix("Reading ")?.replace(Regex("""( [+−-]\d+)+$"""), "") ?: card.question)
+    val rows = stripAnsi(screen).lines().map { it.trimEnd().removeSuffix(" \u2014").trimEnd() }
+    val at = rows.indexOfLast { row ->
+        val (verb, rest) = JUNIE_DID.matchEntire(row)?.destructured ?: return@indexOfLast false
+        val done = packed(if (verb == "Asked question") rest.trim('"') else rest)
+        if (done.endsWith("…")) done.length > 8 && target.startsWith(done.dropLast(1)) else done == target || target.endsWith("/$done")
+    }
+    if (at < 0) return null
+    val under = rows.drop(at + 1).takeWhile { !JUNIE_PROMPT.containsMatchIn(it) }
+    if (under.firstOrNull { it.isNotBlank() }?.trim() == "✕ Task was interrupted") return "Task was interrupted"
+    if (card.parts?.command == null) return null
+    // A sentence counts once it is whole; its rows wrap with the pane.
+    return under.joinToString("\n") { it.trim() }.split(Regex("""\n\s*\n|\n(?=• )|(?<=\.)\s""")).map { it.replace('\n', ' ').trim() }
+        .firstOrNull { it.endsWith(".") && JUNIE_SAYS_REJECTED.containsMatchIn(it) }
 }
 
 /**

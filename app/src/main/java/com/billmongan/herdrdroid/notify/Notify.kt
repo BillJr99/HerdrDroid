@@ -71,7 +71,9 @@ data class NotifyAction(
  */
 internal fun alertIdentity(p: com.billmongan.herdrdroid.herdr.Prompt): String {
     val material = p.approvalIdentity ?: p.openCodeQuestionFrame
-        ?: (listOf(p.question) + p.choices.map { it.keys + ":" + it.label }).joinToString("\n")
+        ?: (listOf(p.question) + p.choices.map { it.keys + ":" + it.label } +
+            // 2.2.20: "Shall I continue?" is told by the paragraphs over it and by what its options say they do.
+            (if (p.junieDialog) p.parts?.details.orEmpty() + p.choices.mapNotNull { it.description } else emptyList())).joinToString("\n")
     val norm = com.billmongan.herdrdroid.herdr.forPhone(material).filterNot(Char::isWhitespace)
     val activeTab = p.parts?.tabs?.withIndex()?.singleOrNull { it.value.current }
     val tab = activeTab?.let { "\u0000${it.index}:${it.value.title}" }.orEmpty()
@@ -206,7 +208,11 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
     // 2.1.4: "Type something." and "Chat about this" are one "Type your answer" reply button.
     val merged = com.billmongan.herdrdroid.herdr.typedChatPair(prompt.choices, prompt.copilotAsk)?.first
     // 2.2.8: an option the card shows disabled (never sent) is never an alert button.
+    // 2.2.20: Junie's options that last past this one request name a path or a pattern too long for a button, and need a
+    // second tap in the app: the alert's text names them instead.
+    val standing = if (prompt.junieDialog) prompt.choices.filter { com.billmongan.herdrdroid.herdr.grantsStandingPermission(it.label) } else emptyList()
     val answers = com.billmongan.herdrdroid.herdr.shownChoices(prompt.choices, prompt.copilotAsk).filter {
+        it !in standing &&
         com.billmongan.herdrdroid.herdr.blockedChoiceReason(it) == null &&
             it.keys != com.billmongan.herdrdroid.herdr.OMP_STEER &&
             it.keys != com.billmongan.herdrdroid.herdr.OmpAsk.SUBMIT &&
@@ -233,7 +239,7 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
     val esc = AlertButton("Esc", esc = true).takeIf { !prompt.hermesClarify && !prompt.hermesExpandCommand && escChoice == null }
     // Today's order for a question with no options: Esc, then Reply.
     if (prompt.choices.isEmpty()) return AlertPlan(listOfNotNull(esc) + answers, emptyList())
-    if (answers.size + (if (esc != null) 1 else 0) <= MAX_ALERT_BUTTONS) return AlertPlan(answers + listOfNotNull(esc), emptyList())
+    if (answers.size + (if (esc != null) 1 else 0) <= MAX_ALERT_BUTTONS) return AlertPlan(answers + listOfNotNull(esc), standing.map { it.label })
     val escSlot = esc ?: answers.firstOrNull { escChoice != null && it.choice == escChoice }
     // hd2217-notif-answers: Allow, Deny and the recommended option keep their own buttons
     // even under overflow, ahead of plain fills; duplicates of a kept slot do not repeat.
@@ -249,7 +255,7 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
     val escShown = if (kept.size >= MAX_ALERT_BUTTONS) null else escSlot
     val shown = (kept + rest).take(MAX_ALERT_BUTTONS - (if (escShown != null) 1 else 0))
     val leftover = answers.filter { it !in shown && it !== escShown }
-    return AlertPlan(shown + listOfNotNull(escShown), leftover.map { if (it.reply || it.typed) "Type your own answer" else com.billmongan.herdrdroid.ui.QuestionText.label(com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, it.choice!!, prompt.copilotAsk), it.choice.keys) })
+    return AlertPlan(shown + listOfNotNull(escShown), standing.map { it.label } + leftover.map { if (it.reply || it.typed) "Type your own answer" else com.billmongan.herdrdroid.ui.QuestionText.label(com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, it.choice!!, prompt.copilotAsk), it.choice.keys) })
 }
 
 /**
@@ -499,7 +505,7 @@ object Notify {
         // hd2218-run-command-menu: a proposed command shows COMMAND_NOTICE instead of the raw command.
         val asked = if (proposesCommand(question)) COMMAND_NOTICE else redactCommandText((if (card === prompt) alertBody(card) else com.billmongan.herdrdroid.ui.QuestionText.alert(question)).ifEmpty { question })
         val text = if (plan.inApp.isEmpty()) asked
-            else "$asked\n\nMore in HerdrDroid (tap to open the question): " + plan.inApp.joinToString(" · ") { it.take(40) }
+            else "$asked\n\nMore in HerdrDroid (tap to open the question): " + plan.inApp.joinToString(" · ") { if (it.length > 40) it.take(39).trimEnd() + "…" else it }
         val b = NotificationCompat.Builder(ctx, ATTENTION)
             .setSmallIcon(R.drawable.ic_notify)
             .setColor(Palette.Orange.toArgb())

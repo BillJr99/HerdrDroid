@@ -45,12 +45,19 @@ internal fun readingQuestionCard(agent: String): Prompt = Prompt(
 internal fun readingAlertText(agent: String): String = "$agent is asking a question. Open HerdrDroid to see it."
 
 /**
+ * 2.2.20: the one decision on when Junie's or Freehand's "open the terminal" card ([dialogForTerminal]) may show: after two
+ * equal reads, in the card and before its alert, since one read can catch the dialog half drawn. Until then the app says it
+ * is reading the question. To whoever merges the app's shared three-state question reader (reading, read, failed): let its
+ * "failed" state decide here, and drop this function.
+ */
+internal fun unreadDialogMayBeHalfDrawn(p: Prompt): Boolean = p.terminalReview && p.choices.isEmpty() && (p.junieDialog || p.freehandPicker)
+
+/**
  * Whether [p]'s content must be confirmed before it shows: a card with options, or the fallback card
  * that shows part of the screen with keys. Cards that only lead to the terminal (and say so in the
  * app's own words, or show a command for review only) and Claude's sessions-list card are not.
  */
-internal fun needsConfirmation(p: Prompt): Boolean =
-    !p.unreadQuestion && !p.readingQuestion && !p.claudeBackground && !p.historyReviewOnly &&
+internal fun needsConfirmation(p: Prompt): Boolean = unreadDialogMayBeHalfDrawn(p) || !p.unreadQuestion && !p.readingQuestion && !p.claudeBackground && !p.historyReviewOnly &&
         (p.choices.isNotEmpty() || (!p.terminalReview && p.region.orEmpty().any { it.isNotBlank() } && p.region != listOf(UNREAD_SCREEN)))
 
 /**

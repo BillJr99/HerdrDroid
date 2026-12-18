@@ -77,7 +77,10 @@ internal fun detectFreehandPicker(text: String): Prompt? {
         if (choices.any { it.label.endsWith("…") }) return forTerminal()
         freehandSubject(title, about.drop(1), compact, lines.subList(0, titleAt)) ?: return forTerminal()
     }
-    val notes = about.drop(1).filter { subject == null || it !in subject.lines() }.joinToString(" ")
+    // A long list, or any list in a short pane, shows only some of its options.
+    val part = counted?.first?.groupValues?.get(3)?.toInt()?.takeIf { it > choices.size }
+        ?.let { "Options $first to ${first + choices.size - 1} of $it are shown. The others are in the terminal." }
+    val notes = (about.drop(1).filter { subject == null || it !in subject.lines() } + listOfNotNull(part)).joinToString(" ")
     return Prompt(title, choices, selected = (first + marked).toString(), freehandPicker = true,
         parts = QuestionParts(emptyList(), listOfNotNull(QBlock(QKind.HEADING, title), subject?.takeIf { it != title }?.let { QBlock(QKind.COMMAND, it) },
             notes.takeIf { it.isNotEmpty() }?.let { QBlock(QKind.TEXT, it) })),
