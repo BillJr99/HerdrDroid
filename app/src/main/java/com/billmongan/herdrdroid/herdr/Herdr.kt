@@ -1208,6 +1208,10 @@ class Herdr internal constructor(
     /** 2.2.15: why a "!" command card typed nothing, or that it went ([submitBangCommand]). */
     internal enum class BangSend { SENT, DRAFT, NOT_IDLE, NOT_CHECKED, HELPER_VIEW }
 
+    /** 2.2.19: reads after "!" (for the shell mode) and after Enter (for the command), [bangReadPauseMs] apart. */
+    @Volatile internal var bangReads = 6
+    @Volatile internal var bangReadPauseMs = 250L
+
     /**
      * 2.2.15: a "!" command an agent asked you to run ([BangCommands]): [text] ("! " and one line) typed with Enter
      * into [pane] only when a fresh read shows an agent whose composer runs "!" in the shell, idle, with its input

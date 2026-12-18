@@ -67,7 +67,8 @@ class ClaudeBangComposer2217UiTest {
         vm = null
     }
 
-    private class Seam(private val viewport: String) : Herdr.Commands {
+    private class Seam(viewport: String) : Herdr.Commands {
+        private val sim = com.billmongan.herdrdroid.herdr.BangSim(viewport)
         override val connection: Any = Any()
         val writes = java.util.Collections.synchronizedList(mutableListOf<String>())
         private val pane =
@@ -78,10 +79,11 @@ class ClaudeBangComposer2217UiTest {
             command.contains("'agent' 'prompt'") || command.contains("'pane' 'send-text'") ||
                 command.contains("'pane' 'send-keys'") || command.contains("'pane' 'run'") -> {
                 writes += command
+                sim.write(command)
                 ExecResult(0, "", "")
             }
             command.contains("'pane' 'get'") -> ExecResult(0, """{"result":{"pane":$pane}}""", "")
-            command.contains("'pane' 'read'") -> ExecResult(0, viewport, "")
+            command.contains("'pane' 'read'") -> ExecResult(0, sim.screen, "")
             else -> ExecResult(0, "", "")
         }
     }
@@ -149,14 +151,14 @@ class ClaudeBangComposer2217UiTest {
         rule.onNodeWithText("Execute").assertIsDisplayed().performClick()
 
         val deadline = System.currentTimeMillis() + 10_000
-        while (System.currentTimeMillis() < deadline && (seam.writes.none { it.contains("'pane' 'run' 'p1' '! ls'") } || rule.runOnIdle { v.composerDraft("p1").isNotEmpty() })) {
+        while (System.currentTimeMillis() < deadline && (seam.writes.none { it.contains("'pane' 'run' 'p1' 'ls'") } || rule.runOnIdle { v.composerDraft("p1").isNotEmpty() })) {
             shadowOf(Looper.getMainLooper()).idle()
             rule.waitForIdle()
             Thread.sleep(20)
         }
         shadowOf(Looper.getMainLooper()).idle()
         rule.waitForIdle()
-        assertTrue("expected submitBangCommand pane run write, got ${seam.writes}", seam.writes.any { it.contains("'pane' 'run' 'p1' '! ls'") })
+        assertTrue("expected submitBangCommand pane run write, got ${seam.writes}", seam.writes.any { it.contains("'pane' 'run' 'p1' 'ls'") })
         assertTrue("must not fall through to agent prompt: ${seam.writes}", seam.writes.none { it.contains("'agent' 'prompt'") })
         rule.runOnIdle { assertEquals("draft cleared after bang send", "", v.composerDraft("p1")) }
     }
