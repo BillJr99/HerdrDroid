@@ -48,7 +48,9 @@ internal data class LoggedAsk(val questions: List<LoggedQuestion>) {
     }
 }
 
-private val LOG_OPTION_ROW = Regex("""^([❯›]|\s)\s*(\d{1,2})\.\s+(?:\[[ xX✓✔]]\s+)?(\S.*)$""")
+// 2.2.19: Claude Code 2.1.351 and later indent the highlight ("  ❯ 3. Label"); 2.1.352 marks the last row before
+// hidden options with an arrow ("  ↓ 4. Label").
+private val LOG_OPTION_ROW = Regex("""^\s*([❯›]|\s)\s*(?:[↑↓]\s)?(\d{1,2})\.\s+(?:\[[ xX✓✔]]\s+)?(\S.*)$""")
 private val WS = Regex("""\s+""")
 
 private fun squash(s: String) = s.replace(WS, " ").trim()
