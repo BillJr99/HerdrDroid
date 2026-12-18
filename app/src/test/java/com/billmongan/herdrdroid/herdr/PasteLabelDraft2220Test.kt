@@ -26,14 +26,14 @@ class PasteLabelDraft2220Test {
         val keys = mutableListOf<String>()
         val typed = mutableListOf<String>()
         var saved: String? = null
-        override suspend fun keys(keys: List<String>): Boolean { this.keys += keys; return true }
-        override suspend fun type(text: String): Boolean { typed += text; return true }
+        override suspend fun keys(keys: List<String>): Boolean { this.keys += keys; text = ""; return true }
+        override suspend fun type(text: String): Boolean { typed += text; this.text = text; return true }
         override suspend fun text(): String? = text
         override suspend fun pause(ms: Long) {}
         override fun save(text: String): String? { saved = text; return "stash-key" }
     }
 
-    private fun capture(name: String) = checkNotNull(javaClass.getResource("/captures/hd2220/muse-paste-label/$name")).readText()
+    private fun capture(name: String) = checkNotNull(javaClass.getResource("/fixtures/hd2220-muse-paste-label/$name")).readText()
 
     @Test fun everyAgentsLabelIsALabelAndOrdinaryTextIsNot() {
         for ((name, label) in labels) {
