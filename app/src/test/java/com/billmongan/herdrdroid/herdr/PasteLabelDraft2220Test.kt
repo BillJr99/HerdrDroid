@@ -20,6 +20,16 @@ class PasteLabelDraft2220Test {
         "claude" to "[Pasted text #1 +12 lines]",
         "claude-short" to "[Pasted text #2]",
         "claude-image" to "[Image #1]",
+        "agy" to "[Pasted text #3 900 chars]",
+        "pi" to "[paste #1 +4 lines]",
+        "pi-chars" to "[paste #1 1341 chars]",
+        "pi-short" to "[paste #2]",
+        "omp" to "[Pasted text #1 +4 lines]",
+        "opencode" to "[Pasted ~12 lines]",
+        "opencode-image" to "[Image 1]",
+        "vibe" to "[Pasted 1341 characters]",
+        "freehand" to "[Pasted text #1 +60 lines]",
+        "grok" to "[Image #1]",
     )
 
     private class Port(var text: String?) : DraftStash.Port {
@@ -42,7 +52,8 @@ class PasteLabelDraft2220Test {
             assertFalse("$name mixed text is not label only", isPasteLabelOnly("please read $label first"))
         }
         assertTrue(isPasteLabelOnly("[Pasted text #1 +3 lines] [Pasted text #2 +4 lines]"))
-        for (plain in listOf("alpha beta gamma", "[todo] fix", "Pasted Content 12 chars", "[Pasted")) {
+        for (plain in listOf("alpha beta gamma", "[todo] fix", "Pasted Content 12 chars", "[Pasted", "[Image]", "[Pasted]", "[paste]",
+            "[paste bin]", "[Pasted notes] here", "see [1] and [2]", "[Image attached]")) {
             assertFalse(plain, hasPasteLabel(plain))
             assertFalse(plain, isPasteLabelOnly(plain))
         }
