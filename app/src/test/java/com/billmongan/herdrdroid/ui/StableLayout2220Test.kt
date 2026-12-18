@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isPopup
@@ -303,10 +304,23 @@ class StableLayout2220Test {
         rule.onNodeWithText("server a").performClick()
         step()
         staysPut(inMenu, ::step) { state<List<Server>>(v, "servers").value = listOf(server("a"), server("c")) }
-        staysPut(inMenu, ::step) {
+    }
+
+    @Test fun aServerCheckMovesNoMachineInTheOpenList() {
+        val v = model(pane("p1", "claude"))
+        rule.runOnUiThread { state<List<Server>>(v, "servers").value = listOf(server("a"), server("b"), server("c")) }
+        tabs(v)
+        rule.onNodeWithText("server a").performClick()
+        step(); step()
+        fun places() = listOf("server c", "All servers…").map { rule.onNode(hasText(it, substring = true) and inMenu).middle() }
+        val before = places()
+        rule.runOnUiThread {
             state<Map<String, AppViewModel.ServerHealth>>(v, "serverHealth").value =
-                mapOf("c" to AppViewModel.ServerHealth(AppViewModel.Health.DOWN, "Can't reach it", 0L))
+                mapOf("b" to AppViewModel.ServerHealth(AppViewModel.Health.DOWN, "Can't reach it", 0L))
         }
+        step()
+        rule.onNodeWithText("Can't reach it", substring = true).assertExists()
+        assertEquals(before, places())
     }
 
     // ---- 11 and 15. What runs under an agent ---------------------------------------------------
