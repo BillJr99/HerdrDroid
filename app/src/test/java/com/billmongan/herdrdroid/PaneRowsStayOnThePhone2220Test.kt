@@ -44,7 +44,11 @@ class PaneRowsStayOnThePhone2220Test {
         // The only text a key pressed on them can send is the key, after a live frame.
         val store = File(root, "AppViewModelPaneStream.kt").readText().substringAfter("fun AppViewModel.sendKeyOnceLive(").substringBefore("\n}\n")
         assertEquals(listOf("sendTerminalKeys(paneId, frame, key)"), Regex("""\bsend\w*\([^)]*\)""").findAll(store).map { it.value }.toList())
-        assertEquals("compared and nothing else", 1, Regex("""\bshown\b""").findAll(store.substringAfter("{")).count())
+        val uses = store.substringAfter("{").lines().map(String::trim).filter { "shown" in it && !it.startsWith("//") }
+        assertEquals("counted and compared, nothing else", listOf(
+            "val least = screenHeight(sid, paneId) ?: shown.lines().size",
+            "if (frame != null && com.billmongan.herdrdroid.herdr.sameRows(shown, frame.text, least)) {",
+        ), uses)
         assertTrue(drawn.all { it.startsWith("ui/AgentScreen.kt: ") })
         // What the app saves about a screen comes from a live read, never from the rows kept before it.
         val seen = uses(Regex("""\bnoteScreenSeen\(""")).filter { it.startsWith("ui/") }
