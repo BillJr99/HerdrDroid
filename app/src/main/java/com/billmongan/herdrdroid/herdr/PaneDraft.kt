@@ -81,7 +81,7 @@ internal const val PASTE_LABEL_NAMED =
         """|\.\.\.Truncatedtext#\d+\+\d+lines?\.\.\.|\u2726?Teamsetupguide#\d+(?:\+\d+lines?)?)\]"""
 /** The named forms plus the safe default: a word of 3 to 30 letters, an optional ":", "+", "~" or "(", then "#N" or a count. */
 internal val PASTE_LABEL_BODY =
-    PASTE_LABEL_NAMED.dropLast(2) + """|(?:\.\.\.)?[A-Za-z]{3,30}[:~+(]?(?:#\d+|\d[\d,]*(?:chars|characters|lines?|bytes))[^\[\]]{0,60})\]"""
+    PASTE_LABEL_NAMED.dropLast(3) + """|(?:\.\.\.)?[A-Za-z]{3,30}[:~+(]?(?:#\d+|\d[\d,]*(?:chars|characters|lines?|bytes))[^\[\]]{0,60})\]"""
 private val PASTE_LABEL_ANYWHERE = Regex(PASTE_LABEL_BODY)
 private val PASTE_LABEL_ONLY = Regex("^(?:$PASTE_LABEL_NAMED)+$")
 
