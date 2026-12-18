@@ -30,6 +30,8 @@ import androidx.compose.ui.platform.TextToolbar
 import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -37,7 +39,9 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.diag.Redact
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.BangRequest
+import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.stripAnsi
+import com.billmongan.herdrdroid.questions.QuestionsAggregator
 import com.billmongan.herdrdroid.questions.runChosen
 
 /*
@@ -47,7 +51,15 @@ import com.billmongan.herdrdroid.questions.runChosen
  */
 
 /** [run] runs a command of the pane on screen; [check] opens the Run editor with a text that may not be whole. */
-internal class RunOffer(val run: (BangRequest) -> Unit, val check: (String) -> Unit)
+internal class RunOffer(
+    val run: (BangRequest) -> Unit, val check: (String) -> Unit,
+    /** Why it can't run any more: the pane or its session is not the one this offer was made for. */
+    val gone: () -> String? = { null },
+    /** This offer for the pane as it is now, for a menu that opens now; true for text out of the chat's log. */
+    private val pin: ((Boolean) -> RunOffer)? = null,
+) {
+    fun pinned(fromLog: Boolean): RunOffer = pin?.invoke(fromLog) ?: this
+}
 
 /** Null where a command can't be run from, such as a file or another agent's message. */
 internal val LocalRunOffer = staticCompositionLocalOf<RunOffer?> { null }
@@ -55,31 +67,71 @@ internal val LocalRunOffer = staticCompositionLocalOf<RunOffer?> { null }
 /** [content] shows the pane [paneId], whose commands a long press may run. */
 @Composable
 internal fun WithRunOffer(vm: AppViewModel, paneId: String, content: @Composable () -> Unit) {
-    var editing by remember(vm.current?.id, paneId) { mutableStateOf<String?>(null) }
+    var editing by remember(vm.current?.id, paneId) { mutableStateOf<Pair<String, Pane?>?>(null) }
     val offer = remember(vm, paneId) {
-        RunOffer({ r -> vm.pane(paneId)?.let { vm.runChosen(it, r) } }, { editing = it })
+        fun pinned(fromLog: Boolean): RunOffer {
+            val server = vm.current?.id
+            val at = vm.pane(paneId)?.takeIf { !fromLog || vm.chatIsOf(it) }
+            return RunOffer({ r -> at?.let { vm.runChosen(it, r) } }, { editing = it to at }, gone = {
+                if (at != null && vm.current?.id == server && vm.pane(paneId)?.let { QuestionsAggregator.sameOccupant(at, it) } == true) null
+                else "Not run: this pane has another session now. Close this and look at the chat again."
+            })
+        }
+        RunOffer({ pinned(true).run(it) }, { pinned(false).check(it) }, pin = ::pinned)
     }
     CompositionLocalProvider(LocalRunOffer provides offer, content = content)
-    editing?.let { RunCommandDialog(vm, paneId, initial = it) { editing = null } }
+    editing?.let { (text, at) -> RunCommandDialog(vm, paneId, initial = text, at = at) { editing = null } }
 }
 
 /** The most text a menu shows whole; a longer command is read in the Run editor. */
-private const val MENU_CHARS = 400
+private const val MENU_CHARS = 200
+private const val MENU_LINES = 6
+
+/** Several spaces in a row, or a tab, inside or after the text of a line: easy to miss, and something may stand behind them. */
+private val GAP = Regex("""(?<=\S)(?: {2,}|[ ]*\t[ \t]*)""")
+
+/** [command] exactly, with each [GAP] shaded. */
+@Composable
+internal fun commandText(command: String): AnnotatedString {
+    val shade = Palette.Orange.copy(alpha = 0.35f)
+    return remember(command, shade) {
+        buildAnnotatedString {
+            append(command)
+            GAP.findAll(command).forEach { addStyle(SpanStyle(background = shade), it.range.first, it.range.last + 1) }
+        }
+    }
+}
+
+/** Says what the shading means, when there is any. */
+@Composable
+internal fun GapNote(command: String) {
+    if (GAP.containsMatchIn(command)) Text("Shaded: several spaces or a tab.", color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("gap-note"))
+}
 
 /** "Run command" in a long-press menu, over exactly the text that runs. A command with a hidden part has no such item. */
 @Composable
 internal fun RunCommandItem(request: BangRequest, certain: Boolean, offer: RunOffer, onDismiss: () -> Unit) {
     val text = request.command
     if (!BangCommands.valid(text) || Redact.text(text) != text) return
-    val whole = certain && text.length <= MENU_CHARS
+    val whole = certain && text.length <= MENU_CHARS && text.count { it == '\n' } < MENU_LINES
+    // The pane and session the menu opened for, not the ones at the tap.
+    val pinned = remember { offer.pinned(certain) }
+    var gone by remember { mutableStateOf<String?>(null) }
     DropdownMenuItem(
         modifier = Modifier.testTag("run-item"),
-        onClick = { onDismiss(); if (whole) offer.run(request) else offer.check(text) },
+        onClick = {
+            gone = pinned.gone()
+            if (gone == null) { onDismiss(); if (whole) pinned.run(request) else pinned.check(text) }
+        },
         text = {
             Column {
                 Text(if (whole) "Run command" else "Check and run command…", fontWeight = FontWeight.SemiBold)
-                Text(if (whole) text else text.take(MENU_CHARS), fontFamily = Fonts.Mono, fontSize = 12.5.sp, modifier = Modifier.testTag("run-text"))
+                val part = if (whole) text else text.lines().take(MENU_LINES).joinToString("\n").take(MENU_CHARS)
+                Text(commandText(part), fontFamily = Fonts.Mono, fontSize = 12.5.sp, modifier = Modifier.testTag("run-text"))
+                if (part != text) Text("${text.length - part.length} more characters, in the editor.", color = Palette.Muted, fontSize = 12.5.sp)
+                GapNote(part)
                 BangCommands.warning(text)?.let { Text(it, color = Palette.OrangeInk, fontSize = 12.5.sp) }
+                gone?.let { Text(it, color = Palette.Red, fontSize = 12.5.sp, modifier = Modifier.testTag("run-gone")) }
             }
         },
     )
@@ -158,13 +210,13 @@ internal fun TerminalSelection(body: String, content: @Composable (Modifier, (Te
     val layout = remember { arrayOfNulls<TextLayoutResult>(1) }
     if (offer == null) return SelectionContainer { content(Modifier) {} }
     val now by rememberUpdatedState(body)
-    /** The text and the row under the finger when it went down. */
-    val press = remember { arrayOf<Any?>(null, null) }
+    /** The text, the row under the finger and the pane's session when it went down. */
+    val press = remember { arrayOf<Any?>(null, null, null) }
     val real = LocalClipboardManager.current
     val view = LocalView.current
     val clipboard = remember(real) { CapturingClipboard(real) }
     val toolbar = remember(view, clipboard, offer) {
-        RunTextToolbar(view, clipboard) { offer.check(terminalCommand(press[0] as? String ?: now, press[1] as? Int, it)) }
+        RunTextToolbar(view, clipboard) { (press[2] as? RunOffer ?: offer).check(terminalCommand(press[0] as? String ?: now, press[1] as? Int, it)) }
     }
     CompositionLocalProvider(LocalTextToolbar provides toolbar, LocalClipboardManager provides clipboard) {
         SelectionContainer {
@@ -172,6 +224,7 @@ internal fun TerminalSelection(body: String, content: @Composable (Modifier, (Te
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     press[0] = now
+                    press[2] = offer.pinned(false)
                     press[1] = layout[0]?.getLineForVerticalPosition(down.position.y)
                 }
             }) { layout[0] = it }

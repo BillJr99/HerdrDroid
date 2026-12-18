@@ -48,6 +48,8 @@ internal data class BangCard(
     val valid: Boolean get() = BangCommands.valid(request.command)
     val where: String get() = if (!valid) "Copy only" else if (composer) "$agentName's own shell (! in its input box)" else "a new Command tab"
     val folder: String get() = Redact.text(pane.cwd)
+    /** Two panes of one agent may work in the same folder, so the card names its own. */
+    val source: String get() = Redact.text("Proposed by $paneId · ${pane.tabLabel.ifBlank { agentName }}")
     /** Exactly what runs: the one line typed into the input box, or the script for the Command tab. */
     val displayed: String get() = if (composer) checkNotNull(request.sendText) else request.command
 
@@ -220,7 +222,7 @@ internal fun AppViewModel.runBangCommand(card: BangCard, newTab: Boolean = false
         BangState.QUEUED, BangState.FAILED, BangState.MAYBE -> {
             val row = queued.firstOrNull { it.id == now.rowId }
             // Run again is this same row, so there are never two of them.
-            if (row != null && !newTab) { if (now.state != BangState.QUEUED) sendQueuedNow(row); return }
+            if (row != null && !newTab) { if (now.state != BangState.QUEUED) runRowAgain(row.id); return }
             if (row != null && !cancelQueued(row)) return
         }
         BangState.READY -> {}
@@ -256,7 +258,8 @@ internal fun AppViewModel.runChosen(pane: Pane, request: BangRequest, onRefused:
     if (!card.runnable) return
     val open = bangCards.cards.firstOrNull { it.key == card.key && it.sameOccupant(pane) }
     if (open != null && !open.masked && bangRun(open).state != BangState.RAN) { runBangCommand(open); return onStarted() }
-    if (card.composer) { if (executeCommand(pane, checkNotNull(request.sendText)) != null) onStarted(); return }
+    if (card.composer) return if (executeCommand(pane, checkNotNull(request.sendText)) != null) onStarted()
+        else onRefused("Not run: the app could not queue it for this pane.")
     runInNewTab(card) { tab, sent, why ->
         when (sent) {
             true -> { bangCards.showOutput = false; bangCards.output = tab; onStarted() }

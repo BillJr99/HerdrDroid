@@ -258,7 +258,8 @@ fun MarkdownText(text: String, size: Float, family: FontFamily, modifier: Modifi
 
 /** A fenced code block: language label, Copy, and lightly highlighted monospace that scrolls sideways. */
 @Composable
-fun CodeBlock(code: String, lang: String, size: Float) {
+/** [offersRun] is off for a command that waits for an answer: running it too would go around the question. */
+fun CodeBlock(code: String, lang: String, size: Float, offersRun: Boolean = true) {
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
     if (copied) androidx.compose.runtime.LaunchedEffect(Unit) { delay(1500); copied = false }
@@ -286,7 +287,7 @@ fun CodeBlock(code: String, lang: String, size: Float) {
             // 2.2.0: long-press the box to copy just it.
             // 2.2.20: a shell block offers Run command too.
             val copy = rememberCopier()
-            val runs = LocalRunOffer.current != null && remember(code, lang) { com.billmongan.herdrdroid.herdr.BangCommands.fromCode(code, lang) != null }
+            val runs = offersRun && LocalRunOffer.current != null && remember(code, lang) { com.billmongan.herdrdroid.herdr.BangCommands.fromCode(code, lang) != null }
             var pressed by remember { mutableStateOf<String?>(null) }
             pressed?.let { p ->
                 CopyMenu(true, p, emptyList(), onDismiss = { pressed = null }, commands = listOfNotNull(com.billmongan.herdrdroid.herdr.BangCommands.fromCode(p, lang)))

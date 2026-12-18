@@ -50,7 +50,7 @@ internal object BangCommands {
     private val AGAIN = Regex("""(?i)\b(?:again|once more|one more time|retry|re-?run|this time)\b""")
 
     /** The agent takes back what it asked for earlier. */
-    private val TAKEN_BACK = Regex("""(?i)\bnever ?mind\b|\bno (?:longer )?need to run\b|\bno longer need (?:you )?to run\b|\b(?:do not|don't) run (?:that|it)(?: command)?(?: any ?more| now)?[.,;:!]|\bignore (?:that|the (?:last|previous|earlier)) command\b|\brun this instead\b|\binstead,? (?:please )?run\b""")
+    private val TAKEN_BACK = Regex("""(?i)\bnever ?mind(?: (?:that|this|it|running (?:it|that|this)|(?:that|this|the)(?: last| previous| earlier)? command))?\s*(?:[.,;:!\u2013\u2014]|$)|\bno (?:longer )?need to run\b|\bno longer need (?:you )?to run\b|\b(?:do not|don't) run (?:that|it)(?: command)?(?: any ?more| now)?[.,;:!]|\bignore (?:that|the (?:last|previous|earlier)) command\b|\brun this instead\b|\binstead,? (?:please )?run\b""")
 
     /**
      * 2.2.20: what the agent still asks the user to run, each command once, in the order first asked: the requests since
@@ -191,8 +191,24 @@ internal object BangCommands {
         return BangRequest(command, text, fenced, explicitBang = false)
     }
 
-    fun valid(command: String) = command.isNotBlank() && command.length <= MAX_SEND_CHARS &&
-        command.none { (it.isISOControl() && it != '\n' && it != '\t') || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' }
+    fun valid(command: String) = command.isNotBlank() && command.length <= MAX_SEND_CHARS && !hidden(command)
+
+    /** What a refused command says. */
+    const val HIDDEN = "Not run: the command is too long, or it has characters that can't be seen. Copy it and check it first."
+
+    /**
+     * 2.2.20: [text] has a character that does not show, or that shows as something else than the shell reads: a control
+     * character, a zero-width or direction mark, a tag character, a space that is not the plain one, or half a character.
+     */
+    fun hidden(text: String): Boolean = text.codePoints().anyMatch { c ->
+        c != '\n'.code && c != '\t'.code && c != ' '.code && (c in UNSEEN || when (Character.getType(c).toByte()) {
+            Character.CONTROL, Character.FORMAT, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR, Character.SPACE_SEPARATOR,
+            Character.SURROGATE, Character.PRIVATE_USE, Character.UNASSIGNED -> true
+            else -> false
+        })
+    }
+    /** Invisible, though Unicode calls them letters, marks or symbols: joiners, fillers, variation selectors, the blank Braille cell. */
+    private val UNSEEN = setOf(0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2800, 0x3164, 0xFFA0) + (0x180B..0x180F) + (0xFE00..0xFE0F) + (0xE0000..0xE0FFF)
 
     private fun requested(line: String): BangRequest? {
         val rest = ASK.matchEntire(line)?.groupValues?.get(1) ?: return null
@@ -330,31 +346,28 @@ internal object BangCommands {
     /** True when [text] is a message a "!" card may type: "! " and one line of command, nothing else. */
     fun sendable(text: String): Boolean =
         text.startsWith("! ") && text.length > 2 && text.length <= MAX_SEND_CHARS + 2 && text.none { it.isISOControl() } &&
-            text.substring(2).isNotBlank()
+            text.substring(2).isNotBlank() && !hidden(text)
 }
 
 /** 2.2.17: true when a composer draft for [agent] is a single-line "! <cmd>" shell command. */
 internal fun isTypedBangCommand(agent: String?, text: String): Boolean =
     BangCommands.runsInComposer(agent) && BangCommands.sendable(text.trim())
 
-/** Shell-mode signs an agent shows only after "!" in its empty box (Codex, OpenCode, Antigravity, Grok; 2.2.19). */
-private val SHELL_MODE_SIGN = Regex("""(?i)\bshell mode\b|\bbash mode\b|\brun shell command\b""")
-
-/** The rows of [screen] as text, each without the box's side frame. */
-private fun frameRows(screen: String): List<String> =
-    stripAnsi(screen).lines().map { it.trim().trim('\u2502', '\u2503').trim() }.filter { it.isNotEmpty() }
+private val BOX_EDGE = Regex("""^[\s\u00A0]*[╭╰├└┌]?[─━═]{4,}""")
 
 /**
- * 2.2.19: true when [after] shows the agent's shell mode, entered by typing "!" into the empty box of [before]
- * (captured from each agent): Claude Code, Codex, Grok, Antigravity and Muse Code show the "!" alone in the box;
- * OpenCode takes the "!" and names its shell mode instead ("Shell", "esc exit shell mode"). Only a change from
- * [before] counts, so a "!" row or a hint already on the screen (scrollback, a helper list) does not.
+ * 2.2.20: what is typed in [agent]'s input box while it is in its shell mode: "" when only the mode itself shows, null
+ * when the box is not in it. Captured from each agent: Claude Code, Codex, Grok, Antigravity and Muse Code show a "!"
+ * first in the box; OpenCode takes the "!" and names the mode under the box instead. Only the lowest box counts, never a
+ * hint or a "!" row elsewhere on the screen.
  */
-internal fun bangModeShown(before: String, after: String): Boolean {
-    val was = frameRows(before)
-    val now = frameRows(after)
-    if (now.count { it == "!" } > was.count { it == "!" }) return true
-    return now.any { SHELL_MODE_SIGN.containsMatchIn(it) } && was.none { SHELL_MODE_SIGN.containsMatchIn(it) }
+internal fun shellModeText(screen: String, agent: String?): String? {
+    if (isOpenCode(agent)) return openCodeShellBoxEmpty(screen)?.let { if (it) "" else "text" }
+    val rows = withoutClaudeAgentList(stripAnsi(screen).lines().map { it.replace("\r", "") })
+    val close = rows.indexOfLast { BOX_EDGE.containsMatchIn(it) }
+    val open = (close - 1 downTo 0).firstOrNull { BOX_EDGE.containsMatchIn(rows[it]) } ?: return null
+    val typed = rows.subList(open + 1, close).map { it.trim().trim('\u2502', '\u2503').trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+    return if (typed.startsWith("!")) typed.drop(1).trim() else null
 }
 
 /** 2.2.19: true when [screen] shows [command] and the agent's input line no longer holds it (it was submitted). */

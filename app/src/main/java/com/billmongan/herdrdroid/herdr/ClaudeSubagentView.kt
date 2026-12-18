@@ -108,15 +108,20 @@ internal fun claudeBashModeDraft(screen: String): ComposerDraft? {
     return ComposerDraft(line, bounded = true, menu = false)
 }
 
-/** A row of Claude's own spinner while a turn runs: "✶ Crafting… (11s · ↓ 166 tokens)". "Waiting for 1 background agent to finish" has no "…". */
-private val CLAUDE_SPINNER_ROW = Regex("""^\s*[*·✢✳✶✻✽]\s+\S.*…(?:\s+\(\d+[smh](?:\s|·|\)).*|\s*)$""")
+/**
+ * A row of Claude's own spinner while a turn runs: "✶ Crafting… (11s · ↓ 166 tokens)", "✻ Crafting… (thinking)".
+ * "Waiting for 1 background agent to finish" has no "…". At the left edge: the text of a message is indented.
+ */
+private val CLAUDE_SPINNER_ROW = Regex("""^[*·✢✳✶✻✽]\s+\S.*…(?:\s+\(.*|\s*)$""")
+/** Where a message, a tool call or your own line starts: nothing above the newest one is the spinner. */
+private val CLAUDE_ENTRY_ROW = Regex("""^[●⏺❯>]\s""")
 
 /** 2.2.20: Claude Code is running a turn (its footer offers to interrupt, or its spinner shows), whatever herdr's status says. */
 internal fun claudeBusy(screen: String): Boolean {
     if (claudeTurnRunning(screen) || composerFooterSaysWorking(screen, "claude")) return true
     val plain = stripAnsi(screen).lines()
     val box = claudeBoxRegion(screen) ?: return false
-    return plain.take(box.first).filter { it.isNotBlank() }.takeLast(8).any { CLAUDE_SPINNER_ROW.matches(it) }
+    return plain.take(box.first).filter { it.isNotBlank() }.takeLast(40).takeLastWhile { !CLAUDE_ENTRY_ROW.containsMatchIn(it) }.any { CLAUDE_SPINNER_ROW.matches(it) }
 }
 
 /** The rows from the rule above Claude's one-row input box to the rule under it, for a check of the box alone; null when there is none. */

@@ -1236,7 +1236,11 @@ class Herdr internal constructor(
     }
 
     /** 2.2.15: why a "!" command card typed nothing, or that it went ([submitBangCommand]). */
-    internal enum class BangSend { SENT, DRAFT, NOT_IDLE, NOT_CHECKED, HELPER_VIEW, NO_SHELL_MODE, UNCONFIRMED }
+    internal enum class BangSend {
+        SENT, DRAFT, NOT_IDLE, NOT_CHECKED, HELPER_VIEW, NO_SHELL_MODE, UNCONFIRMED,
+        /** 2.2.20: the "!" is (or may be) in the box, but the link or the screen went before the command could follow. */
+        BANG_LEFT,
+    }
 
     /** 2.2.19: reads after "!" (for the shell mode) and after Enter (for the command), [bangReadPauseMs] apart. */
     @Volatile internal var bangReads = 6
@@ -1269,11 +1273,15 @@ class Herdr internal constructor(
      * 2.2.20: Claude Code is judged by its screen, not by herdr's status: herdr calls it working while background agents
      * run, with the turn over and the box free. With [force], the command is typed while a turn runs too: Claude Code
      * keeps it in its own queue and runs it in the shell after the current step (seen in 2.1.352).
+     *
+     * A "!" already in the box is someone's typing, unless [ownBang] says that an earlier try of this same command typed
+     * it; [onBang] reports when that becomes true or stops being true. Text behind the "!" always stops the command.
      */
-    internal suspend fun submitBangCommand(pane: Pane, text: String, connection: Any, force: Boolean = false, allowed: () -> Boolean): BangSend {
+    internal suspend fun submitBangCommand(pane: Pane, text: String, connection: Any, force: Boolean = false,
+                                           ownBang: Boolean = false, onBang: (Boolean) -> Unit = {}, allowed: () -> Boolean): BangSend {
         if (core || !allowed() || !BangCommands.sendable(text)) return BangSend.NOT_CHECKED
         // A refused check typed nothing: the screen moved after the read (a timer, a new row), so it is read again.
-        repeat(BANG_TRIES) { tryBangCommand(pane, text, connection, force, allowed)?.let { return it } }
+        repeat(BANG_TRIES) { tryBangCommand(pane, text, connection, force, ownBang, onBang, allowed)?.let { return it } }
         return BangSend.NOT_CHECKED
     }
 
@@ -1291,7 +1299,7 @@ class Herdr internal constructor(
         r.exit == CARD_CHANGED_EXIT && r.out.lineSequence().none { it.trim() == OCCUPANT_PASSED_MARK }
 
     /** One attempt of [submitBangCommand]; null when nothing was typed because the screen moved between the read and the check. */
-    private suspend fun tryBangCommand(pane: Pane, text: String, connection: Any, force: Boolean, allowed: () -> Boolean): BangSend? {
+    private suspend fun tryBangCommand(pane: Pane, text: String, connection: Any, force: Boolean, ownBang: Boolean, onBang: (Boolean) -> Unit, allowed: () -> Boolean): BangSend? {
         val viewport: String
         val after: Pane
         val occupant: String?
@@ -1315,8 +1323,9 @@ class Herdr internal constructor(
             else after.status == Status.WORKING || composerFooterSaysWorking(viewport, agent)
         if (working) return BangSend.NOT_IDLE
         if (claudeSubagentView(viewport) != null) return BangSend.HELPER_VIEW
-        // Claude already in its shell mode with nothing typed after the "!" (an earlier attempt broke off there).
-        val inShellMode = agent.equals("claude", true) && claudeBashModeComposer(viewport) && claudeBashModeDraft(viewport) == null
+        // Already in its shell mode: taken over only when this command's own earlier try left the "!" there, alone.
+        val inShellMode = shellModeText(viewport, agent)?.also { if (!ownBang || it.isNotEmpty()) return BangSend.DRAFT } != null
+        if (!inShellMode) onBang(false)
         if (!inShellMode && inputLineOf(viewport, agent) == null) return BangSend.NOT_CHECKED
         if (!inShellMode && inputLineOf(viewport, agent) != "" || composerDraftOf(viewport, agent) != null) return BangSend.DRAFT
         // 2.2.19 (Bill: "Run as command doesn't work"): typed in one write, "! cmd" reached OpenCode and Antigravity
@@ -1327,27 +1336,36 @@ class Herdr internal constructor(
         suspend fun write(screen: String, idle: Boolean, vararg keys: String) = runWriteResult(
             sameAgent + bangScreenCheck(after, screen, idle) + " && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", *keys), connection, WritePermit(allowed))
         if (!inShellMode) {
-            val bang = try { write(viewport, true, "send-text", pane.id, "!") } catch (_: WriteRevoked) { return BangSend.NOT_CHECKED }
-            if (checkRefused(bang)) return null
+            onBang(true)
+            val bang = try { write(viewport, true, "send-text", pane.id, "!") } catch (_: WriteRevoked) { onBang(false); return BangSend.NOT_CHECKED }
+            if (checkRefused(bang)) { onBang(false); return null }
             if (bang.exit != 0) {
-                return if (bang.exit == -2 || bang.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK }) BangSend.NO_SHELL_MODE
-                else BangSend.NOT_CHECKED
+                if (bang.exit == -2 || bang.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK }) return BangSend.BANG_LEFT
+                onBang(false)
+                return BangSend.NOT_CHECKED
             }
         }
         val command = text.removePrefix("!").trim()
         repeat(BANG_TRIES) {
-            val mode = (if (inShellMode && it == 0) viewport else readUntil(pane.id, connection) { s -> inShellMode && claudeBashModeComposer(s) || bangModeShown(viewport, s) })
-                ?: return BangSend.NO_SHELL_MODE
-            val result = try { write(mode, false, "run", pane.id, command) } catch (_: WriteRevoked) { return BangSend.NO_SHELL_MODE }
+            // Every read of the shell mode must show its box empty: what was typed there meanwhile is not ours to send.
+            var read = false
+            var typed: String? = null
+            val mode = (if (inShellMode && it == 0) viewport else readUntil(pane.id, connection) { s ->
+                read = true
+                typed = shellModeText(s, agent)
+                typed != null
+            }) ?: return if (read) BangSend.NO_SHELL_MODE else BangSend.BANG_LEFT
+            if (!typed.isNullOrEmpty()) return BangSend.DRAFT
+            val result = try { write(mode, false, "run", pane.id, command) } catch (_: WriteRevoked) { return BangSend.BANG_LEFT }
             if (checkRefused(result)) return@repeat
             if (result.exit != 0) {
                 if (result.exit == -2 || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK })
                     throw DeliveryUncertain("The command may have gone through.")
-                return BangSend.NO_SHELL_MODE
+                return BangSend.BANG_LEFT
             }
             return if (readUntil(pane.id, connection) { bangCommandShown(it, command, agent) } != null) BangSend.SENT else BangSend.UNCONFIRMED
         }
-        return BangSend.NO_SHELL_MODE
+        return BangSend.BANG_LEFT
     }
 
     /** How a resume launch after an update ended. */
@@ -4927,7 +4945,22 @@ internal fun openCodeEmptyComposer(screen: String): Boolean {
 internal fun openCodeSessionComposerEmpty(screen: String): Boolean {
     val rawRows = screen.lines().map { it.replace("\r", "") }.takeLast(40)
     val rows = rawRows.map { it.replace(ANSI_SEQ, "") }
-    val mode = openCodeComposerMode(rows)
+    return openCodeBoxEmpty(rawRows, rows, openCodeComposerMode(rows))
+}
+
+private val OPENCODE_SHELL_MODE = Regex("""^\s*[┃│]\s+Shell(?:\s{2,}.*|\s*)$""")
+
+/** 2.2.20: whether OpenCode's box is empty while it is in its shell mode ("┃  Shell" under it, "esc exit shell mode" in the footer); null in another mode. */
+internal fun openCodeShellBoxEmpty(screen: String): Boolean? {
+    val rawRows = screen.lines().map { it.replace("\r", "") }.takeLast(40)
+    val rows = rawRows.map { it.replace(ANSI_SEQ, "") }
+    val mode = rows.indexOfLast { OPENCODE_SHELL_MODE.matches(it) }
+    if (mode < 0 || rows.drop(mode + 1).none { "exit shell mode" in it }) return null
+    return openCodeBoxEmpty(rawRows, rows, mode)
+}
+
+/** The box over the row [mode], as [openCodeSessionComposerEmpty] describes it. */
+private fun openCodeBoxEmpty(rawRows: List<String>, rows: List<String>, mode: Int): Boolean {
     if (mode < 3) return false
     val bar = rows[mode].indexOfFirst { it == '┃' || it == '│' }
     val edge = rows.subList(mode + 1, rows.size).firstOrNull { it.trimStart().startsWith("╹") } ?: return false

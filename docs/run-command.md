@@ -11,7 +11,7 @@ A clear request gets a card, in Chat and Terminal view above the message box and
 
 Examples, quoted text, reports of what already ran, command output and the contents of files get no card.
 
-The card shows the whole command, the folder, and where it will run. **Run** runs it with one tap. **Copy** puts it on the clipboard. **Dismiss** removes the card without running anything. A command that deletes data, runs as root, or runs a script it downloads has one warning line.
+The card shows the command, which pane asked, the folder, and where it will run. Long lines wrap. A tall command shows its first lines and **Show more lines**, and **Run** works once you have opened the rest. Several spaces in a row, or a tab, are shaded, so that text behind a gap does not go unnoticed. **Run** runs it with one tap. **Copy** puts it on the clipboard. **Dismiss** removes the card without running anything. A command that deletes data, runs as root, or runs a script it downloads has one warning line.
 
 The card stays until you run or dismiss it, or until the agent takes the request back or replaces it. It stays while the agent works and while a question is open. Messages that arrive by themselves, such as a line from another agent or the end of a background task, leave it alone. If a question is open when a new request arrives, the card waits for the question in Chat, so that nothing moves under your finger; the Questions view shows it at once.
 
@@ -19,7 +19,7 @@ A request you ran or dismissed does not come back, also after a restart. To reme
 
 ## With a long press
 
-In Chat, long-press an agent's message or a code block. Each command in it has a **Run command** item that shows exactly what will run. The agent does not have to have asked for it.
+In Chat, long-press an agent's message or a code block. Each command in it has a **Run command** item that shows exactly what will run. The agent does not have to have asked for it. A longer command opens in the editor, where you scroll to its end before **Run** works. The menu belongs to the agent session it opened for. If the pane has another session when you tap, nothing runs and the menu says so. A command that waits for your approval has no **Run command** item.
 
 In Terminal view, long-press a command, then tap **Run command** in the selection bar. The app takes your selection, or the whole command line when you selected only one word of it. A terminal wraps long lines, so the text always opens in the editor first. Check that it is whole, then tap **Run**.
 
@@ -29,7 +29,7 @@ Open the pane menu and choose **Run a command** beside **Send a secret**. Type o
 
 ## Where the command runs
 
-Claude Code, OpenCode, Codex, Grok, Antigravity and Muse run a single line in their own `!` shell mode. The app types it when the agent's input box is empty and no question is open. Until then the command waits as a row in the app's queue. There is no notice, and it runs once, by itself. Long-press the row to send it immediately or to remove it. Look in the same pane for the result.
+Claude Code, OpenCode, Codex, Grok, Antigravity and Muse run a single line in their own `!` shell mode. The app types it when the agent's input box is empty and no question is open. It types `!` first, waits until the box shows the shell mode with nothing else in it, and then types the command. If you type in the box meanwhile, or a `!` of your own stands there, the command waits and your text stays as it is. Until then the command waits as a row in the app's queue. There is no notice, and it runs once, by itself. Long-press the row to send it immediately or to remove it. Look in the same pane for the result.
 
 Claude Code can take a command while its background agents or shells run, so there it goes at once. During a turn it waits; **Send immediately** types it anyway, and Claude Code runs it after its current step.
 
@@ -44,13 +44,13 @@ For other agents, and for scripts that need line breaks, **Run** opens a new **C
 | Ran | The agent's shell took it. The card shows the first line of the output when the agent's log has it. |
 | Running in Command tab | Tap **View output**. |
 | Not sent, or Not run | Nothing ran. The card gives the reason, and **Run** tries again. |
-| May have run | The connection or the app stopped before the answer came. Check the chat or the new tab. Only another tap runs it again. |
+| May have run | The connection or the app stopped before the answer came. Check the chat or the new tab. Only another tap on **Run again** runs it again, with no second question. |
 
 ## Limits
 
 - The command that runs is the text you saw when your finger went down. If the card moves or the command changes before you lift it, the tap does nothing.
 - A card belongs to one server, one pane and one agent session. It never runs in another.
-- A command longer than 4,000 characters is copy only. The same applies to control characters and to characters that reverse the reading direction.
+- A command longer than 4,000 characters is copy only. The same applies to characters you can't see or that look like something else: control characters, zero-width characters, characters that change the reading direction, and spaces other than the plain one. The app does not send such a command from the message box either.
 - If the app hides part of a command, the card offers only **Copy** and **Dismiss**, and a long press does not offer it. Copy includes the hidden text. Review the entire command in the editor before running it. Commands can remain in shell history.
 - Messages, commands and menu actions for one agent go strictly in the order you asked for them. A command that waits holds the later ones of its agent.
 - A command that has waited for an hour needs a tap on **Send immediately**.

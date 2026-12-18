@@ -26,21 +26,21 @@ private fun Pane.destination() = Redact.text("$id · ${tabLabel.ifBlank { agentN
 
 /** Secure dialog for running a guarded shell command against [paneId] (re-checks occupant on submit). */
 @Composable
-internal fun RunCommandDialog(vm: AppViewModel, paneId: String, initial: String = "", close: () -> Unit) {
+internal fun RunCommandDialog(vm: AppViewModel, paneId: String, initial: String = "", at: Pane? = vm.pane(paneId), close: () -> Unit) {
     val submitted = remember { mutableStateOf(false) }
     Dialog(onDismissRequest = { if (!submitted.value) close() },
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)) {
         Surface(shape = MaterialTheme.shapes.extraLarge) {
-            CommandForm(vm, paneId, submitted, initial, close)
+            CommandForm(vm, paneId, submitted, initial, at, close)
         }
     }
 }
 
 @Composable
-internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableState<Boolean>, initial: String = "", close: () -> Unit) {
+internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableState<Boolean>, initial: String = "", at: Pane? = vm.pane(paneId), close: () -> Unit) {
     val refused = remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
-    var selected by remember { mutableStateOf(vm.pane(paneId)) }
+    var selected by remember { mutableStateOf(at) }
     var expanded by remember { mutableStateOf(false) }
     var command by remember { mutableStateOf(initial) }
     val card = selected?.let { BangCard(vm.current?.id.orEmpty(), it, BangCommands.plain(command), 0) }
@@ -48,7 +48,11 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
     val masked = preview != command
     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Run a command", style = MaterialTheme.typography.titleLarge)
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+        val scroll = rememberScrollState()
+        // A command from a message or the screen can't run while some of it is below the edge and was never in view.
+        var readAll by remember { mutableStateOf(initial.isEmpty()) }
+        if (scroll.maxValue != Int.MAX_VALUE && !scroll.canScrollForward && command.isNotEmpty()) LaunchedEffect(Unit) { readAll = true }
+        Column(Modifier.weight(1f, fill = false).verticalScroll(scroll),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box {
                 OutlinedButton(onClick = { expanded = true }, enabled = !submitted.value, modifier = Modifier.testTag("command-target")) {
@@ -71,11 +75,13 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
                 if (initial.isNotEmpty()) Text("Taken off the screen. Check that the command is whole before you run it.")
                 Text(card?.let { if (it.runnable) "Runs in ${it.where}" else it.where } ?: "Choose a pane")
                 BangCommands.warning(command)?.let { Text(it, color = Palette.OrangeInk) }
-                Text(preview, fontFamily = Fonts.Mono, modifier = Modifier.testTag("command-preview"))
+                Text(commandText(preview), fontFamily = Fonts.Mono, modifier = Modifier.testTag("command-preview"))
+                GapNote(preview)
                 if (masked) Text(REDACTION_NOTICE)
-                if (!BangCommands.valid(command)) Text("Copy only. Check the length and control characters.")
+                if (!BangCommands.valid(command)) Text(BangCommands.HIDDEN)
             }
         }
+        if (scroll.maxValue != Int.MAX_VALUE && scroll.canScrollForward) Text("There is more. Scroll down to read the whole command.", color = Palette.OrangeInk, style = MaterialTheme.typography.bodySmall)
         if (refused.value != null) {
             Text(refused.value.orEmpty(), color = Palette.Red, style = MaterialTheme.typography.bodySmall)
         }
@@ -84,7 +90,7 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
             if (card != null && command.isNotEmpty() && !card.runnable) {
                 TextButton(onClick = { copyBangCommand(context, card) }) { Text("Copy") }
             } else {
-                Button(enabled = !submitted.value && card?.runnable == true,
+                Button(enabled = !submitted.value && card?.runnable == true && readAll,
                     modifier = Modifier.testTag("command-run"), onClick = {
                         val chosen = card ?: return@Button
                         if (submitted.value) return@Button

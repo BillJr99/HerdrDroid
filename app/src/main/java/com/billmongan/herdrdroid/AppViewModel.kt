@@ -3535,6 +3535,7 @@ class AppViewModel internal constructor(
         // Keep the chat being left, so going back to it is instant.
         stashOpenChat()
         transcriptPane = paneId
+        transcriptOwner = null
         // An expired Hermes resume hid this chat until a read of herdr's session lands. Do not
         // put the old one back from the cache while sends are still held for that rebind.
         if (hermesRebindHold.containsKey(ck(paneId))) {
@@ -4061,6 +4062,7 @@ class AppViewModel internal constructor(
             transcriptShown = Transcript.keptAcrossReset(transcriptShown, transcriptItems, fresh)
         }
         transcriptCursor = r.cursor
+        transcriptOwner = bound
         noteHostClock(r)
         if (r.reset || r.items.isNotEmpty()) {
             transcriptItems = Transcript.merge(transcriptItems, r.items, r.reset)
@@ -11841,7 +11843,9 @@ class AppViewModel internal constructor(
                             /** 2.2.20: for a [command], on the clock that counts sleep: when it was asked for, its last try, and how many tries. */
                             internal val askedAt: Long = android.os.SystemClock.elapsedRealtime(),
                             internal val triedAt: Long = 0L,
-                            internal val tries: Int = 0) {
+                            internal val tries: Int = 0,
+                            /** 2.2.20: for a [command]: a "!" alone in the agent's box is this row's own, from a try that broke off. */
+                            internal val ownBang: Boolean = false) {
         /** 2.2.20: nothing sends it without a tap, so it holds the later rows of its pane too. */
         internal val stuck: Boolean get() = (needsTap || mayHaveSent) && !inFlight()
 
@@ -12266,6 +12270,7 @@ class AppViewModel internal constructor(
      */
     internal fun executeCommand(pane: Pane, text: String, onRow: (Long) -> Unit = {}): Long? {
         val ahead = goesBehind(pane)
+        if (!com.billmongan.herdrdroid.herdr.BangCommands.sendable(text.trim())) { flashNote(com.billmongan.herdrdroid.herdr.BangCommands.HIDDEN); return null }
         if (!enqueue(pane.id, text.trim(), behindQuestion = true, displayedPane = pane, displayedServer = current?.id, command = true)) return null
         val row = queued.last()
         onRow(row.id)
@@ -12303,6 +12308,8 @@ class AppViewModel internal constructor(
                 // A write that broke off says nothing about whether the command went: never run again without a tap.
                 unknown ->
                     back("The command may have gone to ${p.agentName}. Check the chat before running it again.", tap = true, maybe = true)
+                // The link or the screen went after the "!": the row knows that it is its own, and goes on by itself.
+                why == Herdr.BangSend.BANG_LEFT -> back(null, tap = false)
                 why == Herdr.BangSend.DRAFT -> back("Waits until ${p.agentName}'s input box is empty.", tap = false)
                 why == null || why == Herdr.BangSend.NOT_IDLE || why == Herdr.BangSend.NOT_CHECKED ->
                     back(if (force) com.billmongan.herdrdroid.herdr.sendNowWaitText(p.agentName) else null, tap = false)
@@ -12311,9 +12318,21 @@ class AppViewModel internal constructor(
         }, queuedId = q.id) { t, allowed ->
             started = true
             bangCards.beginRow(q.id)
-            why = t.client.submitBangCommand(t.pane, q.text, t.connection, force, allowed)
+            why = t.client.submitBangCommand(t.pane, q.text, t.connection, force, ownBang = q.ownBang,
+                onBang = { own -> updateQueued(q.id) { it.copy(ownBang = own) } }, allowed = allowed)
             why == Herdr.BangSend.SENT || why == Herdr.BangSend.UNCONFIRMED
         }
+    }
+
+    /**
+     * Run on a card whose row [id] failed or may have run (2.2.20). The card has said so, so the tap is the answer: the row
+     * goes back to waiting, and is tried at once when it is its pane's next one. Not typed into a running turn.
+     */
+    internal fun runRowAgain(id: Long) {
+        val item = queuedById(id)?.takeIf { !it.inFlight() && it.serverId == current?.id } ?: return
+        updateQueued(id) { it.copy(mayHaveSent = false, needsTap = false, note = null, askedAt = android.os.SystemClock.elapsedRealtime(), tries = 0) }
+        val next = queued.first { it.serverId == item.serverId && it.paneId == item.paneId }.id == id && !settling(item.paneId) && !menuAhead(item.paneId, id)
+        if (next && !linkDown) pane(item.paneId)?.let { runQueuedCommand(item, it) }
     }
 
     private fun routeQueuedNow(item: QueuedPrompt, target: Pane, screen: String) {
@@ -14166,6 +14185,13 @@ class AppViewModel internal constructor(
     private fun logSeat(p: Pane) =
         Occupant.of(p).copy(cwd = "", sessionId = null)
 
+    /** 2.2.20: the read the open chat's items came from; null until this visit's first one. */
+    private var transcriptOwner: LogBound? = null
+
+    /** False when the chat on screen is known to be another session's than [p]'s (a new one has not been read yet). */
+    internal fun chatIsOf(p: Pane): Boolean = transcriptPane != p.id ||
+        transcriptOwner?.let { it.seat == logSeat(p) && it.sessionId == paneForLogRead(p).sessionId } != false
+
     private fun logBound(p: Pane, reading: Pane) =
         LogBound(reading.sessionId, logSeat(p), herdr?.connectionIdentity)
 
@@ -14680,6 +14706,12 @@ class AppViewModel internal constructor(
     ): ComposerRoute {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return ComposerRoute.NONE
+        // 2.2.20: as a message it would reach the agent's shell all the same.
+        if (trimmed.startsWith("!") && com.billmongan.herdrdroid.herdr.BangCommands.runsInComposer(pane.agent) &&
+            com.billmongan.herdrdroid.herdr.BangCommands.hidden(trimmed)) {
+            flashNote(com.billmongan.herdrdroid.herdr.BangCommands.HIDDEN)
+            return ComposerRoute.NONE
+        }
         val question = confirmedComposerQuestion(liveQuestion, preview)
         if (terminalView) {
             // 2.2.15 (Bill: "I seem to have to hit enter myself on the virtual keyboard after hitting the blue

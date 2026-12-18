@@ -750,6 +750,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onShowTerminal = if (!fullTerminal) ({ hermesLive = false; fullTerminal = true; termFollow = true }) else null,
             )
         } }
+        // 2.2.15: commands the agent asked you to run, each a card with Run (BangCommandCard);
+        // above the cards below, so that a new one does not move their buttons (2.2.20).
+        CommandOutput(vm)
+        PaneBangCards(vm, paneId, pane, questionOpen = prompt != null)
         // 2.2.19: a question asked in the agent's message, with no dialog on the pane (its own composable, as below).
         if (!fullTerminal && !live && TextQuestion.allowed(questionCard, promptLike, rawAnswerWanted) && !usageBlocksInput &&
             !backgroundDrawer && vm.paneReadProblem == null && openingPreview == null && !waitingForHermes)
@@ -761,9 +765,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         // 2.2.15: an approved agent update, followed to the end and the agent's restart on its session.
         PaneUpdateCard(vm, paneId, pane?.agent, pane?.agentName ?: "the agent", liveScreenText, status,
             onOpenTerminal = { hermesLive = false; fullTerminal = true; termFollow = true })
-        // 2.2.15: commands the agent asked you to run, each a card with Run (BangCommandCard).
-        CommandOutput(vm)
-        PaneBangCards(vm, paneId, pane, questionOpen = prompt != null)
         val questionCoversDraft = prompt != null || (status == Status.NEEDS_YOU && !stuckDraftOnScreen) || visibleDraft?.heldByQuestion == true
         val blockedDraft = when {
             questionCoversDraft -> "Answer the open question before sending or clearing the draft."
