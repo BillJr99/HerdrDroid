@@ -129,6 +129,23 @@ class PaneScreens2220Test {
         assertEquals((1..30).map { "line ${'a' + it % 26}$it" } + frame(30), s.get("srv", "p")!!.rows)
     }
 
+    @Test fun outputWithBlankRowsUnderAChangingTopRowIsJoinedToo() {
+        for (every in 2..6) {
+            val s = PaneScreens()
+            fun line(n: Int) = if (n % every == 0) "" else "line ${'a' + n % 26}$n"
+            fun frame(i: Int) = listOf("${29 + i}k / 256k") + (1..19).map { line(i + it) }
+            for (i in 0..60) s.take("srv", whole(frame(i), "d$i"), i.toLong())
+            assertEquals("a blank row every $every", (1..60).map(::line) + frame(60), s.get("srv", "p")!!.rows)
+        }
+    }
+
+    @Test fun rowsThatRepeatOrBlanksInOtherPlacesJoinNothing() {
+        val old = listOf("a", "", "b", "c", "d", "e", "end")
+        assertNull("the blank is elsewhere", resumesAt(old, listOf("a", "b", "", "c", "d", "e", "end")))
+        assertNull("too few different rows", resumesAt(List(20) { if (it % 2 == 0) "ok" else "" }, List(10) { if (it % 2 == 0) "ok" else "" }))
+        assertEquals(0, resumesAt(old, listOf("a", "", "b", "c", "d", "e", "more")))
+    }
+
     @Test fun ordinaryOutputLosesNoRow() {
         for (i in 0..40) s.take("srv", if (i == 0) whole(screen) else next(1, 9, listOf("row ${10 + i}")), i.toLong())
         assertEquals((1..50).map { "row $it" }, s.get("srv", "p")!!.rows)
