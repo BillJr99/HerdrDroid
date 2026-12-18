@@ -12069,7 +12069,7 @@ class AppViewModel internal constructor(
             val q = queuedById(row.id) ?: continue
             if (q.serverId != server || !looked.add(q.paneId)) continue
             // 2.2.7: never behind a Send now in flight, after one that may have gone in, or one that failed.
-            if (q.inFlight() || q.stuck) continue
+            if (q.stuck || queued.any { it.serverId == server && it.paneId == q.paneId && it.inFlight() }) continue
             val p = pane(q.paneId) ?: continue
             // A row that went back to the message box holds nothing: the pane's next one is looked at now.
             if (occupantChanged(q, p)) { looked.remove(q.paneId); continue }
@@ -12279,7 +12279,8 @@ class AppViewModel internal constructor(
                 result == LoginResult.MAYBE_SENT || started && why == null ->
                     back("The command may have gone to ${p.agentName}. Check the chat before running it again.", tap = true, maybe = true)
                 why == Herdr.BangSend.DRAFT -> back("Waits until ${p.agentName}'s input box is empty.", tap = false)
-                why == null || why == Herdr.BangSend.NOT_IDLE || why == Herdr.BangSend.NOT_CHECKED -> back(null, tap = false)
+                why == Herdr.BangSend.NOT_IDLE -> back("${p.agentName} is working or asking a question. The command runs when it is ready.", tap = false)
+                why == null || why == Herdr.BangSend.NOT_CHECKED -> back(null, tap = false)
                 else -> back(com.billmongan.herdrdroid.questions.bangRefusal(result, why, p.agentName), tap = true)
             }
         }, expectedDraft = composerDraft(p.id), commandOrigin = origin, queuedId = q.id) { t, allowed ->
@@ -13698,9 +13699,13 @@ class AppViewModel internal constructor(
     private fun menuAhead(paneId: String, id: Long = Long.MAX_VALUE): Boolean =
         paneControlBusy[ck(paneId)] != null || (menuPlace[ck(paneId)] ?: Long.MAX_VALUE) < id
 
-    /** Queued rows that go before [paneId]'s menu action: the older ones, or all of them for one tapped just now. */
+    /**
+     * Queued rows that go before [paneId]'s menu action: the older ones, or all of them for one tapped just now. A row
+     * that needs a tap, and those that wait behind it, don't count: they may never go.
+     */
     private fun rowsAhead(paneId: String): Boolean = settling(paneId) ||
-        queued.any { it.serverId == current?.id && it.paneId == paneId && it.id < (menuPlace[ck(paneId)] ?: Long.MAX_VALUE) }
+        queued.asSequence().filter { it.serverId == current?.id && it.paneId == paneId }.takeWhile { !it.stuck }
+            .any { it.id < (menuPlace[ck(paneId)] ?: Long.MAX_VALUE) }
 
     /** 2.2.15: the action waiting for [paneId] on the open server, if any (for tests and the chat's note). */
     internal fun menuActionWaiting(paneId: String): Boolean = menuWaits[ck(paneId)]?.isActive == true

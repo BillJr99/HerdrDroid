@@ -478,6 +478,18 @@ class BangSend2215VmTest {
         assertEquals(1, writes().size)
     }
 
+    /** A tap that cannot run it yet says why on its row. */
+    @Test fun sendImmediatelyOnACommandWhileTheAgentWorksSaysWhy() = fixture("claude", claudeScreen()) {
+        vm.holdReconnectForTest()
+        offline("! echo busy")
+        agentStatus = "working"
+        link(Link.CONNECTED)
+        vm.sendQueuedNow(vm.queued.single())
+        repeat(6) { if (vm.queued.single().note == null) connected(1) }
+        assertEquals("Claude is working or asking a question. The command runs when it is ready.", vm.queued.single().note)
+        assertTrue(writes().isEmpty() && bangs().isEmpty())
+    }
+
     @Test fun aQueuedCommandThatMayHaveRunIsNotRunAgain() = fixture("claude", claudeScreen()) {
         vm.holdReconnectForTest()
         offline("! echo once")
