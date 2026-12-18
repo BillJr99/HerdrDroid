@@ -63,7 +63,7 @@ class QuotaTruth2220Test {
         "claude" to "Quota week 55%",
         "codex" to "Quota week 87%",
         "copilot" to "Quota month 100%",
-        "grok" to "Quota week 60% · 18h ago",
+        "grok" to "Quota week 60% · 19h ago",
         "kiro" to "Quota month 100% · 8h ago",
         "vibe" to "Quota 98%",
         "muse" to "Quota week 9%",
