@@ -72,6 +72,13 @@ internal object ChatFallback {
     fun shows(blocked: Boolean, prompt: Prompt?, promptLike: Boolean, armed: Boolean): Boolean =
         armed || ((blocked || promptLike || prompt != null) && !confident(prompt))
 
+    /**
+     * 2.2.20: [shows], but never while the question is still being read ([com.billmongan.herdrdroid.herdr.QuestionState]):
+     * only for one proven unreadable, or after a refused send.
+     */
+    fun offered(state: com.billmongan.herdrdroid.herdr.QuestionState, armed: Boolean): Boolean =
+        state == com.billmongan.herdrdroid.herdr.QuestionState.FAILED || armed && state != com.billmongan.herdrdroid.herdr.QuestionState.READING
+
     /** A question is on screen but not confirmed as a card yet: the screen is read fast until it is. */
     fun pending(prompt: Prompt?, promptLike: Boolean): Boolean =
         prompt?.readingQuestion == true || (promptLike && !confident(prompt) && prompt?.unreadQuestion != true)
@@ -131,7 +138,6 @@ internal object ChatFallback {
     /** The panel's first line: why it shows. */
     fun reason(prompt: Prompt?, armedNote: String?): String = when {
         armedNote != null -> "$armedNote $HOW"
-        prompt?.readingQuestion == true -> "Answer it now with the keys or text below, as in Terminal. The card shows once the question is read."
         else -> "The app couldn't make a card from this question. Answer it with the keys or text below, as in Terminal."
     }
 
@@ -203,7 +209,7 @@ internal fun AppViewModel.disarmRawAnswer(paneId: String) {
 
 /** The panel, bound to the view model: Terminal's painted frame and Terminal's send path. */
 @Composable
-internal fun ChatRawAnswer(vm: AppViewModel, paneId: String, prompt: Prompt?, onShowTerminal: () -> Unit) {
+internal fun ChatRawAnswer(vm: AppViewModel, paneId: String, prompt: Prompt?, inUse: FallbackInUse, onShowTerminal: () -> Unit) {
     val frame = vm.terminalFrame(paneId)
     val note = vm.rawAnswerNote(paneId)
     RawAnswerPanel(
@@ -216,6 +222,8 @@ internal fun ChatRawAnswer(vm: AppViewModel, paneId: String, prompt: Prompt?, on
         },
         onShowTerminal = onShowTerminal,
         onHide = if (note != null) ({ vm.disarmRawAnswer(paneId) }) else null,
+        modifier = inUse.watchFinger,
+        onTyping = { inUse.typing = it },
     )
 }
 
@@ -231,6 +239,8 @@ internal fun RawAnswerPanel(
     onText: (String) -> Unit,
     onShowTerminal: (() -> Unit)?,
     onHide: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    onTyping: (Boolean) -> Unit = {},
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     val rows = remember(screen) { screen?.let { ChatFallback.snapshot(it) } }
@@ -241,7 +251,7 @@ internal fun RawAnswerPanel(
         shape = RoundedCornerShape(18.dp),
         color = Palette.Card,
         border = BorderStroke(1.dp, Palette.KeyEdge),
-        modifier = guard.watchFinger.fillMaxWidth().padding(top = 10.dp).testTag("raw-answer"),
+        modifier = modifier.then(guard.watchFinger).fillMaxWidth().padding(top = 10.dp).testTag("raw-answer"),
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Answer from the terminal", color = Palette.Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -265,11 +275,11 @@ internal fun RawAnswerPanel(
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = text, onValueChange = { text = it }, singleLine = true, enabled = ready,
+                    value = text, onValueChange = { text = it; onTyping(it.isNotEmpty()) }, singleLine = true, enabled = ready,
                     placeholder = { Text("Type an answer") },
                     modifier = Modifier.weight(1f).testTag("raw-answer-text"),
                 )
-                Button(enabled = ready && text.isNotEmpty(), onClick = { val t = text; text = ""; onText(t) },
+                Button(enabled = ready && text.isNotEmpty(), onClick = { val t = text; text = ""; onTyping(false); onText(t) },
                     modifier = Modifier.testTag("raw-answer-send")) { Text("Send") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

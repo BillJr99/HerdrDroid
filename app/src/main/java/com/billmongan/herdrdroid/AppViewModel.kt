@@ -3409,6 +3409,9 @@ class AppViewModel internal constructor(
     // ---- Confirmed question cards (2.2.2) --------------------------------------------------------
 
     internal val questionConfirm = com.billmongan.herdrdroid.herdr.QuestionConfirm()
+    /** 2.2.20: whether the open pane's question is still being read, read, or proven unreadable ([questionState]). */
+    internal val questionReads = com.billmongan.herdrdroid.herdr.QuestionReads()
+    internal var openQuestion by mutableStateOf<OpenQuestion?>(null)
 
     /** Each pane's last read verdict and the card it was for, "server|pane" to decision; memory only. */
     internal val cardDecisions = androidx.compose.runtime.mutableStateMapOf<String, com.billmongan.herdrdroid.herdr.CardDecision>()

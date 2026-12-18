@@ -939,7 +939,40 @@ internal fun AppViewModel.offerQuestionRead(serverId: String?, paneId: String, t
     if (verdict.gaveUp) com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "$paneId: the dialog kept changing; showing the newest complete read")
     val d = com.billmongan.herdrdroid.herdr.CardDecision(parsed, verdict)
     if (cardDecisions[key] != d) cardDecisions[key] = d
+    noteQuestionState(serverId, paneId, parseText, parsed, verdict.shows == com.billmongan.herdrdroid.herdr.CardShows.CARD)
     return parsed to verdict.shows
+}
+
+/** The state of the open pane's question after a full read of one visit over one connection (2.2.20). */
+internal data class OpenQuestion(val server: String?, val pane: String, val visit: Any, val connection: Any?,
+    val state: com.billmongan.herdrdroid.herdr.QuestionState)
+
+private fun AppViewModel.noteQuestionState(serverId: String?, paneId: String, screen: String, parsed: Prompt?, confirmed: Boolean) {
+    val pane = pane(paneId)
+    val link = herdr?.connectionIdentity
+    val was = openQuestion
+    // Another pane, another visit or a reconnect starts again.
+    if (was == null || was.server != serverId || was.pane != paneId || was.visit != paneVisit || was.connection !== link) questionReads.clear()
+    val status = pane?.let(::cardStatus)
+    val logged = transcriptPane == paneId && com.billmongan.herdrdroid.ui.TextQuestion.dialogOpenInLog(transcriptItems, status)
+    val state = questionReads.onRead("$serverId|$paneId", screen, pane?.agent, parsed, confirmed, status == Status.NEEDS_YOU, logged)
+    if (state == com.billmongan.herdrdroid.herdr.QuestionState.FAILED && (was?.state != state || was.pane != paneId))
+        com.billmongan.herdrdroid.diag.ParserGaps.add(com.billmongan.herdrdroid.diag.ParserGap(System.currentTimeMillis(),
+            pane?.agent ?: "unknown agent", versionOf(paneId), com.billmongan.herdrdroid.ui.ChatFallback.snapshot(screen, 60)))
+    openQuestion = OpenQuestion(serverId, paneId, paneVisit, link, state)
+}
+
+/**
+ * What Chat may say about the question on [paneId] when it would draw [prompt]. Before a full read of this visit, and
+ * while the pane can't be read (a dropped link), it is still being read.
+ */
+internal fun AppViewModel.questionState(paneId: String, waits: Boolean, prompt: Prompt?, promptLike: Boolean): com.billmongan.herdrdroid.herdr.QuestionState = when {
+    com.billmongan.herdrdroid.herdr.answersItself(prompt) -> com.billmongan.herdrdroid.herdr.QuestionState.READ
+    !waits && !promptLike && prompt == null -> com.billmongan.herdrdroid.herdr.QuestionState.NONE
+    paneReadProblem == null && paneTextPane == paneId && openQuestion?.let {
+        it.server == current?.id && it.pane == paneId && it.visit == paneVisit && it.connection === herdr?.connectionIdentity
+    } == true && openQuestion?.state == com.billmongan.herdrdroid.herdr.QuestionState.FAILED -> com.billmongan.herdrdroid.herdr.QuestionState.FAILED
+    else -> com.billmongan.herdrdroid.herdr.QuestionState.READING
 }
 
 internal fun AppViewModel.voiceCardStillReadingImpl(target: CardTarget): Boolean {

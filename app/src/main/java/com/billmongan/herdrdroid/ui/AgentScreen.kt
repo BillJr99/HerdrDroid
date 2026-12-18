@@ -463,12 +463,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val stuckDraftOnScreen = vm.paneReadProblem == null && !com.billmongan.herdrdroid.herdr.hasRealDialogSignal(screenText, pane?.agent) &&
         ((visibleDraft != null && !visibleDraft.heldByQuestion) ||
             com.billmongan.herdrdroid.herdr.isStuckComposerDraft(screenText, pane?.agent))
-    val prompt: Prompt? = com.billmongan.herdrdroid.herdr.withNeedsYouCard(status, parsedPrompt,
+    val readPrompt: Prompt? = com.billmongan.herdrdroid.herdr.withNeedsYouCard(status, parsedPrompt,
         suppressed = usageBlocksInput || backgroundDrawer || agentError != null || stuckDraftOnScreen,
         agent = pane?.agentName ?: "The agent", codexActivityViewport = vm.codexActivityViewport(paneId),
         visibleScreen = screenText.takeIf { vm.paneReadProblem == null }, agentId = pane?.agent)
-    // The question a parser read; the unread-question card leaves the chat's open questions in place.
-    val questionCard: Prompt? = prompt?.takeUnless { it.unreadQuestion || it.readingQuestion }
     // 2.2.19 (Bill: "Terminal view often works when chat view doesn't"): with no confident card, or after a refused
     // send, Chat offers the live terminal's keys and a text field ([ChatRawAnswer]), Terminal's own send path.
     val promptOnScreen = remember(screenText, pane?.agent) {
@@ -478,11 +476,20 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val logItems = if (vm.transcriptPane == paneId) vm.transcriptItems else emptyList()
     val promptLike = promptOnScreen || remember(logItems, status) { TextQuestion.dialogOpenInLog(logItems, status) }
     val rawArmed = vm.rawAnswerNote(paneId) != null
-    val rawAnswerWanted = pane != null && !usageBlocksInput && !backgroundDrawer &&
-        ChatFallback.shows(status == Status.NEEDS_YOU, prompt, promptLike, rawArmed)
+    // 2.2.20 (Bill: it "comes up when not needed just the card hasn't finished rendering yet"): only once the question
+    // is proven unreadable; until then the card's place says that it is being read ([QuestionState]).
+    val fallbackInUse = remember(paneId) { FallbackInUse() }
+    val questionView = vm.questionState(paneId, status == Status.NEEDS_YOU, readPrompt, promptLike).let { state ->
+        fallbackInUse.view(QuestionView(state, com.billmongan.herdrdroid.herdr.cardFor(state, readPrompt, pane?.agentName ?: "The agent", screenText),
+            pane != null && !usageBlocksInput && !backgroundDrawer && ChatFallback.offered(state, rawArmed)))
+    }
+    val prompt = questionView.prompt
+    val rawAnswerWanted = questionView.fallback
+    // The question a parser read; the unread-question card leaves the chat's open questions in place.
+    val questionCard: Prompt? = prompt?.takeUnless { it.unreadQuestion || it.readingQuestion }
     androidx.compose.runtime.SideEffect {
         rawAnswerOn = rawAnswerWanted
-        questionPending = ChatFallback.pending(prompt, promptLike)
+        questionPending = questionView.state == com.billmongan.herdrdroid.herdr.QuestionState.READING || ChatFallback.pending(prompt, promptLike)
     }
     LaunchedEffect(paneId, rawArmed, status, prompt == null, promptLike) {
         if (rawArmed && status != Status.NEEDS_YOU && prompt == null && !promptLike) vm.disarmRawAnswer(paneId)
@@ -667,7 +674,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         }
         prompt?.let { p ->
           // In the terminal view the question is on the terminal itself, so nothing is drawn over it (2.2.19).
-          CardInChat(showingTerminal = fullTerminal) {
+          CardInChat(showingTerminal = fullTerminal) { QuestionPlace(reading = p.readingQuestion) {
             // The transcript already shows prose and attachments. The parsed question has no
             // transcript tool-call ID, so a running tool's plan or diff may belong to another turn.
             // The screen the card was read from, for its layout only (2.1.1); never while a read failed.
@@ -735,7 +742,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 // Terminal navigation is explicit and separate from the answer controls.
                 onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
             )
-          }
+          } }
         } ?: vm.heldCard(vm.current?.id, paneId)?.let { HeldAnswerRow(it) } ?: if (backgroundDrawer && !fullTerminal) {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
                 Text("OpenCode's background drawer is open. Close it in Terminal to resume chat.", color = Palette.Muted)
@@ -757,7 +764,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             !backgroundDrawer && vm.paneReadProblem == null && openingPreview == null && !waitingForHermes)
             PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText) { readScreen(paneId) }
         if (rawAnswerWanted && !fullTerminal)
-            ChatRawAnswer(vm, paneId, prompt) { hermesLive = false; fullTerminal = true; termFollow = true }
+            ChatRawAnswer(vm, paneId, prompt, fallbackInUse) { hermesLive = false; fullTerminal = true; termFollow = true }
         // 2.2.13: a harness's sign-in or connect flow (its own composable, so this function stays within the dex limit).
         PaneLoginCard(vm, paneId, pane?.agent, pane?.agentName ?: "the agent", liveScreenText, status)
         // 2.2.15: an approved agent update, followed to the end and the agent's restart on its session.
@@ -2424,16 +2431,19 @@ internal fun PromptCard(
         modifier = guard.watchFinger,
         shape = RoundedCornerShape(18.dp),
         color = Palette.Card,
-        border = BorderStroke(2.dp, Palette.Orange),
+        // 2.2.20: a question still being read is no warning.
+        border = if (p.readingQuestion) BorderStroke(1.dp, Palette.Line) else BorderStroke(2.dp, Palette.Orange),
     ) { androidx.compose.runtime.key(identity) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Filled.Warning, contentDescription = null, tint = Palette.OrangeInk, modifier = Modifier.size(18.dp))
+                if (!p.readingQuestion) Icon(Icons.Filled.Warning, contentDescription = null, tint = Palette.OrangeInk, modifier = Modifier.size(18.dp))
                 // One line only; the question itself is just above the card, in the chat (1.2.8).
                 // 2.2.13 (Bill: show agents' update prompts as their own card type): an update prompt says so.
                 Text(if (readOnlyPreview) "Preview" else if (sending) "Sending" else if (held?.title != null) held.title
                     else if (p.updateAvailable) "Update available"
-                    else if (p.choices.isEmpty()) "$agent is waiting for you" else "Your answer", color = Palette.OrangeInk,
+                    else if (p.readingQuestion) "Reading the question"
+                    else if (p.choices.isEmpty()) "$agent is waiting for you" else "Your answer",
+                    color = if (p.readingQuestion) Palette.Muted else Palette.OrangeInk,
                     fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.testTag("card-title"))
                 // 2.2.8: a quiet mark that the card now shows what is on screen, with fresh buttons.
                 if (updated) Text("Updated", color = Palette.Blue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
