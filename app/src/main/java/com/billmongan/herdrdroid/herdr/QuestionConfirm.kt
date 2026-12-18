@@ -81,7 +81,8 @@ internal data class QuestionRead(val prompt: Prompt, val topped: Boolean, val co
  */
 internal fun questionRead(text: String, p: Prompt, agent: String?, version: String?, blocked: Boolean, framed: Boolean = false): QuestionRead {
     if (!needsConfirmation(p) || selfFramed(p) || framed) return QuestionRead(p, topped = true, complete = true)
-    val plain = stripAnsi(text)
+    // 2.2.19: Claude Code's status notices (the update notice...) are no rows of the dialog, as in [detectPrompt].
+    val plain = stripAnsi(if (agent.equals("claude", true)) withoutClaudeStatusNotices(text) else text)
     if (p.claudeAsk && (claudeGutteredTabAsk(plain, styled = text) == p || claudeGutteredVisibleAsk(plain, styled = text) == p ||
             claudeVisibleCheckboxAsk(plain, styled = text) == p || claudeVisibleClippedSubmit(plain) == p ||
             (claudeVisibleSubmitReview(plain) == p &&

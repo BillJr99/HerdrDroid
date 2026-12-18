@@ -3047,6 +3047,23 @@ private val DRAFT_TITLED_RULE = Regex("""^([\s\u00A0]*)([╭├┌]?[─━═]{
 private val CLAUDE_AGENT_LIST_ROW = Regex("""^ {2}[●◯○◉✓✔✗✘] \S.*$""")
 /** Claude Code 2.1.329's mode row under its input area: "  ⏵⏵ auto mode on · 4 shells · ↓ to manage", "  ⏸ plan mode on". */
 private val CLAUDE_MODE_ROW = Regex("""^ {1,4}(⏵⏵|⏸|⏵)\s+\S.*$""")
+/**
+ * Claude Code's passing status notices (2.2.19, Bill: "Update installed printed in the terminal seems to throw it off
+ * of rendering questions"): the update notice and a failed update, the context warning, a failed MCP server and the
+ * IDE row. Claude Code draws them right-aligned over or under its input area, so over, inside or under a dialog.
+ */
+private val CLAUDE_STATUS_NOTICE = Regex(
+    """^\s*(?:[✔✓] Update installed\b.*|[✗✘] Auto-update failed\b.*|Context left until auto-compact: \d+%|""" +
+        """\d+ MCP servers? failed · /mcp|◯ IDE connected\b.*)\s*$""",
+)
+
+/** [text] without Claude Code's status notices ([CLAUDE_STATUS_NOTICE]), matched without styling. */
+internal fun withoutClaudeStatusNotices(text: String): String {
+    val rows = text.split("\n")
+    val kept = rows.filterNot { CLAUDE_STATUS_NOTICE.matches(stripAnsi(it).replace("\r", "")) }
+    return if (kept.size == rows.size) text else kept.joinToString("\n")
+}
+
 /** The "  ↓ 13 more" row that ends Claude Code's background-agent list when it is longer than the screen allows. */
 private val CLAUDE_AGENT_LIST_MORE = Regex("""^ {1,4}↓\s*\d+\s+more\s*$""")
 /** The last rows of a Claude dialog: its key hints, or one of its option rows. */
@@ -5908,7 +5925,7 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
     // 2.2.19: a Claude Ask bar wrapped over two rows reads as one ([unwrapClaudeAskBar]).
     // 2.2.19 (Bill: "These questions did not render"): the background-agent list Claude Code keeps under a dialog
     // while subagents run is not part of the dialog; with it the Ask parsers missed the footer.
-    (if (agent.equals("claude", true)) withoutClaudeChromeUnderDialog(unwrapClaudeAskBar(text)) else text).let { screen ->
+    (if (agent.equals("claude", true)) withoutClaudeChromeUnderDialog(withoutClaudeStatusNotices(unwrapClaudeAskBar(text))) else text).let { screen ->
         suppressPromptForStuckDraft(screen, agent, detectPromptCore(screen, blocked, agent, version))
     }
 
