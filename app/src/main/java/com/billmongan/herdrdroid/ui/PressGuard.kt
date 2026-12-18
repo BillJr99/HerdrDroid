@@ -146,18 +146,20 @@ internal fun rememberCardPlace(scroll: ScrollState): CardPlace {
     LaunchedEffect(user) { user.watch() }
     return remember(scroll) {
         object : CardPlace() {
-            private var last: Pair<Any, Float>? = null
+            private var last: Triple<Any, Float, Int>? = null
             override fun scroll(by: Float) = scroll.dispatchRawDelta(by)
             override fun soon(scroll: () -> Unit) = scroll()
             override fun empty() = if (scroll.maxValue == 0) scroll.viewportSize else 0
             override val userScrolling get() = user.active
             override fun hold(id: Any, y: Float): Boolean {
-                // Scrolling alone never changes this sum; a row or a banner above the card does.
-                val at = y + scroll.value
-                val before = last?.takeIf { it.first == id }?.second
-                last = id to at
-                val by = at - (before ?: return false)
-                return putBack(by)
+                val value = scroll.value
+                val before = last?.takeIf { it.first == id }
+                last = Triple(id, y, value)
+                if (before == null) return false
+                // A scroll moves the card by as much as the value; a row or a banner above the card moves the card only.
+                // A view that grew at the end of the chat moved both without a scroll, and that counts as a move.
+                val clamped = value < before.third && value == scroll.maxValue && !scroll.isScrollInProgress
+                return putBack(y - before.second + if (clamped) 0 else value - before.third)
             }
         }
     }
@@ -183,8 +185,9 @@ internal fun rememberCardPlace(state: LazyListState): CardPlace {
                 if (before == null) return false
                 // Scrolling moves the top row and the card alike; a row or a banner between them moves the card only.
                 val top = before.third.entries.firstOrNull { it.key in rows } ?: return false
-                val by = (y - before.second) - (rows.getValue(top.key) - top.value)
-                return putBack(by)
+                val moved = rows.getValue(top.key) - top.value
+                val clamped = moved > 0 && !state.canScrollForward && !state.isScrollInProgress // as for the column above
+                return putBack(y - before.second - if (clamped) 0 else moved)
             }
         }
     }
