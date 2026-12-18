@@ -7753,6 +7753,8 @@ class AppViewModel internal constructor(
         var mismatch = false
         suspend fun read() = freshAnswerGuarded(h, shown, onGone = { gone = true }, onViewport = onViewport,
             fits = { old, live -> fits(old, live).also { mismatch = !it } }, onOccupant = { otherOccupant = true })
+            // Locked while it was read: the question may match, but nothing goes to it.
+            ?.takeIf { !locked }
         read()?.let { return it }
         // hd2219 (Bill: "it says it can't verify the question instead it should just verify the question and send
         // automatically"): a read that could not be checked at all (blank mid-redraw, a dialog still drawing) is
@@ -7760,7 +7762,7 @@ class AppViewModel internal constructor(
         // A read that didn't fit (or found no dialog) still gets its one more read, as in 2.2.18.
         var rereads = answerRereads
         var fitReread = false
-        while (!otherOccupant && isCurrent(h)) {
+        while (!otherOccupant && !locked && isCurrent(h)) {
             if (!gone && !mismatch) {
                 if (rereads-- <= 0) break
                 // Off the main looper, so a tap whose screen stays unreadable ends in real time with its reason.
@@ -7778,6 +7780,8 @@ class AppViewModel internal constructor(
         }
         when {
             otherOccupant -> onOccupant()
+            // Never "gone" while locked: that can send a kept draft to the agent's input line.
+            locked -> onUnavailable()
             gone -> onGone()
             !mismatch -> onUnavailable()
         }
@@ -9598,7 +9602,7 @@ class AppViewModel internal constructor(
             val id = t.pane.id
             suspend fun send(input: CardInput) {
                 sendCheckedCardInput(h, t.server, id, live, input, proof, t.connection,
-                    WritePermit { foreground && t.isCurrent(h) }, remembered = false)
+                    WritePermit { foreground && !locked && t.isCurrent(h) }, remembered = false)
             }
             var latestViewport = ""
             fun sameField(shown: Prompt, candidate: Prompt): Boolean {
@@ -9612,12 +9616,15 @@ class AppViewModel internal constructor(
                 var read: Pair<Prompt, CardGuard?>? = null
                 for (attempt in 0..answerRereads) {
                     delay(if (attempt == 0) 300 else answerRereadMs)
+                    // Locked during the wait or the read: the answer stops here, with no further key or text.
+                    if (locked) return false
                     read = t.freshAnswerGuarded(h, prompt, onViewport = { latestViewport = it }, fits = { shown, candidate ->
                         nfc(candidate.claudeWriteIn) == nfc(value) && candidate.claudeWriteInFocused && candidate.selected == choice.keys &&
                             sameField(shown, candidate)
                     })
                     if (read != null || !foreground || !t.isCurrent(h)) break
                 }
+                if (locked) return false
                 val (next, checked) = read ?: return false
                 if (checked == null || checked.occupant != occupant) return false
                 live = next
@@ -9643,7 +9650,7 @@ class AppViewModel internal constructor(
             // answer, our replacement, or an emptied field); anything else is somebody else's text.
             suspend fun restore(): String {
                 if (!clearSent && !pasteSent) return "Not sent. Nothing was changed; check the current card before answering."
-                if (!foreground || !t.isCurrent(h)) return differs
+                if (!foreground || locked || !t.isCurrent(h)) return differs
                 val (next, checked) = t.freshAnswerGuarded(h, prompt, fits = { shown, candidate ->
                     candidate.claudeWriteInFocused && candidate.selected == choice.keys &&
                         sameField(shown, candidate)
