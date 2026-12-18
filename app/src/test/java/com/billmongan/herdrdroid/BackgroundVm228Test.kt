@@ -151,6 +151,11 @@ class BackgroundVm228Test {
             Thread.sleep(2)
         }
 
+        /** The log reader's answer: nothing new, or (false) a failed read. */
+        var logReads = true
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult =
+            ok(if (logReads) """{"ok":true,"cur":{"off":1},"reset":false,"items":[]}""" else """{"ok":false,"why":"no log"}""")
+
         override suspend fun bulk(command: String): ExecResult = ok("""{"result":{"panes":[${paneOn(terminal)}]}}
             |@@herdrdroid-tabs@@
             |{"result":{"tabs":[]}}
@@ -1431,18 +1436,52 @@ class BackgroundVm228Test {
         assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("stays here"))
     }
 
-    /** M3: an older "continue", already in the log, is not this one. */
-    @Test fun anOlderIdenticalMessageOnTheScreenIsNotTakenForThisOne() = fixture("claude", showing("continue")) {
+    /** M3: the copy on the screen may be an older "continue" or this one (the older scrolled off): kept, not sent, not dropped. */
+    @Test fun anIdenticalMessageOnTheScreenIsNeitherSentNorDropped() = fixture("claude", showing("continue")) {
+        status(Status.IDLE)
+        log("continue")
+        val p = pending("continue").copy(seenBefore = 1).also { state("pendingSends", listOf(it)) }
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertTrue(prompts.isEmpty())
+        assertEquals(listOf(p.id), rows("continue").map { it.id })
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("stays here"))
+    }
+
+    /** M3: a log that was read and a screen without the text: Claude does not have it, so it goes. */
+    @Test fun anOlderIdenticalMessageOnlyInTheLogDoesNotStopTheResend() = fixture("claude", idleClaude) {
         status(Status.IDLE)
         log("continue")
         val p = pending("continue").copy(seenBefore = 1).also { state("pendingSends", listOf(it)) }
         vm.sendPendingImmediately(p.text, p.at)
         drain()
         assertEquals(vm.notice.orEmpty(), 1, prompts.count { "continue" in it })
-        assertEquals(1, rows("continue").size)
     }
 
-    /** M3: one more copy on the screen than the log holds is this one: not sent again, kept until the log has it. */
+    /** M3: when the log can't be read, whether Claude has the message is unknown: kept, not sent. */
+    @Test fun aFailedLogReadKeepsTheMessageUnsent() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        log("something else")
+        logReads = false
+        val p = pending("pick this up")
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertTrue(prompts.isEmpty())
+        assertEquals(listOf(p.id), rows("pick this up").map { it.id })
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("log couldn't be read"))
+    }
+
+    /** M3: a screen whose only prompt row is the message (no input row drawn under it) still counts as showing it. */
+    @Test fun aMessageOnTheOnlyPromptRowCounts() = fixture("claude", "❯ pick this up\n\n● Working") {
+        status(Status.IDLE)
+        val p = pending("pick this up")
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertTrue(prompts.isEmpty())
+        assertEquals(listOf(p.id), rows("pick this up").map { it.id })
+    }
+
+    /** M3: two copies on the screen, one in the log: not sent again, kept until the log has it. */
     @Test fun aSecondIdenticalCopyOnTheScreenIsThisMessage() =
         fixture("claude", idleClaude.replace("Say hello in one word.", "continue\n\n● Working\n\n❯ continue")) {
             status(Status.IDLE)
