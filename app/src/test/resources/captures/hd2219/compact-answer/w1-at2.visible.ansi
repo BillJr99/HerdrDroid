@@ -1,0 +1,12 @@
+  [0m[2m│[0m Question 1: which of these long options should the release lane take next, given
+  [0m[2m│[0m everything we know about the batch, the gate queue and the review backlog right now?
+    [0m[38;2;168;168;168m1. [0mOption 1.1 with a fairly long label to wrap
+       [0m[38;2;168;168;168mThis option has a deliberately long description so that it wraps over several rows [0m
+       [0m[38;2;168;168;168min the terminal, the way long menus do when an agent explains each choice in full [0m
+       [0m[38;2;168;168;168mdetail before asking.[0m
+  [0m[38;2;177;185;249m❯[0m [0m[38;2;168;168;168m2.[0m [0m[38;2;177;185;249mOption 1.2 with a fairly long label to wrap[0m
+       [0m[38;2;168;168;168mThis option has a deliberately long description so that it wraps over several rows [0m
+       [0m[38;2;168;168;168min the terminal, the way long menus do when an agent explains each choice in full [0m
+       [0m[38;2;168;168;168mdetail before asking.[0m
+[0m[38;2;255;193;7m ↑ 3 more lines[0m[38;2;168;168;168m · [0m[38;2;255;193;7m+3 more options [0m
+  [0m[38;2;168;168;168m↑/↓ to navigate · enter to select · esc to cancel[0m

@@ -1,0 +1,28 @@
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50mUse the AskUserQuestion tool once with ONE question, multiSelect true, header 'Which ask',[0m[48;2;50;50;50m [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mquestion 'Which asks should stop for good? Pick all that apply.', and 4 options, each [0m[48;2;50;50;50m     [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mwith a long description of about 25 words: 'Permission prompts', 'Phone message Yes/No', [0m[48;2;50;50;50m  [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50m'Lane deferral questions', 'Disk cleanup menus'. Do nothing else.[0m[48;2;50;50;50m                          [0m
+
+─────────────────────────────────────────────────────────────────────────────────────────────
+  [0m[1mAsk[0m[38;2;168;168;168m · [0mWhich ask
+
+  Which asks should stop for good? Pick all that apply.
+  [0m[38;2;177;185;249m❯[0m [0m[38;2;168;168;168m1.[0m [ ] [0m[38;2;177;185;249mPermission prompts[0m
+           [0m[38;2;168;168;168mStop the tool permission prompts that pause work to ask whether a command, file [0m
+           [0m[38;2;168;168;168medit or connector call may run, so approved kinds of actions proceed without [0m
+           [0m[38;2;168;168;168masking again.[0m
+    [0m[38;2;168;168;168m2. [0m[ ] Phone message Yes/No
+           [0m[38;2;168;168;168mStop the Yes or No confirmation messages sent to your phone before an agent [0m
+           [0m[38;2;168;168;168mcontinues, so routine steps no longer wait on a reply from you while away from [0m
+           [0m[38;2;168;168;168mthe desk.[0m
+    [0m[38;2;168;168;168m3. [0m[ ] Lane deferral questions
+           [0m[38;2;168;168;168mStop questions asking whether a piece of work should be deferred, handed to [0m
+           [0m[38;2;168;168;168manother lane or agent, or kept in the current one, letting agents decide routing[0m
+           [0m[38;2;168;168;168mon their own.[0m
+    [0m[38;2;168;168;168m4. [0m[ ] Disk cleanup menus
+           [0m[38;2;168;168;168mStop the menus that list files, caches or folders and ask which ones to delete [0m
+           [0m[38;2;168;168;168mwhen disk space runs low, so cleanup choices are no longer put to you each time.[0m
+    [0m[38;2;168;168;168m5. [0m[ ] [0m[38;2;168;168;168mType something else[0m
+       [0m[1mSubmit[0m
+
+  [0m[38;2;168;168;168m↑/↓ to navigate · space to toggle · esc to cancel[0m

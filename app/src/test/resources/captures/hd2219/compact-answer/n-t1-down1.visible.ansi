@@ -1,0 +1,12 @@
+  [0m[2m│ [0mnow?
+  [0m[38;2;177;185;249m❯ [0m[38;2;168;168;168m2. [0m[38;2;177;185;249mOption 1.2 with a fairly long [0m
+       [0m[38;2;177;185;249mlabel to wrap[0m
+       [0m[38;2;168;168;168mThis option has a deliberately [0m
+       [0m[38;2;168;168;168mlong description so that it [0m
+       [0m[38;2;168;168;168mwraps over several rows in the [0m
+       [0m[38;2;168;168;168mterminal, the way long menus do[0m
+       [0m[38;2;168;168;168mwhen an agent explains each [0m
+       [0m[38;2;168;168;168mchoice in full detail before [0m
+       [0m[38;2;168;168;168masking.[0m
+[0m[38;2;255;193;7m ↑ 8 more lines[0m[38;2;168;168;168m · [0m[38;2;255;193;7m+4 more options [0m
+  [0m[38;2;168;168;168menter to select · esc to cancel[0m

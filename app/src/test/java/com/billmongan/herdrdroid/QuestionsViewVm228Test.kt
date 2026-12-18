@@ -50,6 +50,23 @@ class QuestionsViewVm228Test {
         assertEquals("the digest check ran before the key", 1, cardChecks)
     }
 
+    /** 2.2.19: a screen read that fails once is taken again with a longer limit, so the question still shows. */
+    @Test fun aFailedScreenReadIsTakenOnceMoreWithALongerLimit() = fixture {
+        failVisible = 1
+        val e = readEntry()
+        assertEquals(EntryState.READY, e.state)
+        assertTrue("limits: $visibleLimits", visibleLimits[0] < 9 && visibleLimits[1] == 9L && visibleLimits.drop(2).all { it < 9 })
+    }
+
+    /** Two failures in a row are a failed read: no third try in the same pass, and no card from nothing. */
+    @Test fun aScreenReadThatFailsTwiceIsAFailedRead() = fixture {
+        failVisible = 2
+        runBlocking { vm.questionsFeed.refreshNow() }
+        assertEquals("limits: $visibleLimits", 2, visibleLimits.size)
+        assertTrue(vm.questionsFeed.entries.none { it.state == EntryState.READY })
+        assertTrue(sent.isEmpty())
+    }
+
     @Test fun agySubagentApprovalSendsOnlyTheGuardedCtrlK() = fixture("agy", agyApproval) {
         val e = readEntry()
         answer(e)
@@ -915,6 +932,9 @@ class QuestionsViewVm228Test {
         var afterSend: String? = null
         var failAfterSend = false
         var visibleReads = 0
+        /** 2.2.19: how many of the next screen reads fail, and each screen read's time limit. */
+        var failVisible = 0
+        val visibleLimits = mutableListOf<Long>()
         var paneGets = 0
         /** Runs at each read of the screen, for a screen that changes between reads. */
         var onVisible: (() -> Unit)? = null
@@ -1008,7 +1028,10 @@ class QuestionsViewVm228Test {
             return when {
                 command.endsWith("'pane' 'get' 'p1'") -> { paneGets++; ok("""{"result":{"pane":$pane}}""") }
                 command.contains("'pane' 'read' 'p1' '--source' 'recent'") -> ok(recent ?: frame)
-                command.contains("'pane' 'read' 'p1' '--source' 'visible'") -> { visibleReads++; onVisible?.invoke(); ok(frame) }
+                command.contains("'pane' 'read' 'p1' '--source' 'visible'") -> {
+                    visibleReads++; visibleLimits += timeoutSeconds; onVisible?.invoke()
+                    if (failVisible > 0) { failVisible--; ExecResult(1, "", "fixture: read lost") } else ok(frame)
+                }
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
                     sent += command.substringAfter("'p1' ").replace("'", "")
                     afterSend?.let { frame = it }

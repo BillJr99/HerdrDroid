@@ -1,0 +1,12 @@
+  [0m[2m│ [0mabout the batch, the gate queue and the review backlog right now?
+  [0m[38;2;168;168;168m↑ 2.[0m [ ] Option 2.2 with a fairly long label to wrap
+           [0m[38;2;168;168;168mThis option has a deliberately long description so that it wraps over several [0m
+           [0m[38;2;168;168;168mrows in the terminal, the way long menus do when an agent explains each choice [0m
+           [0m[38;2;168;168;168min full detail before asking.[0m
+  [0m[38;2;177;185;249m❯[0m [0m[38;2;168;168;168m3.[0m [0m[38;2;78;186;101m[✔][0m [0m[38;2;177;185;249mOption 2.3 with a fairly long label to wrap[0m
+           [0m[38;2;168;168;168mThis option has a deliberately long description so that it wraps over several [0m
+           [0m[38;2;168;168;168mrows in the terminal, the way long menus do when an agent explains each choice [0m
+           [0m[38;2;168;168;168min full detail before asking.[0m
+       [0m[1mNext[0m
+[0m[38;2;255;193;7m ↑ 4 more lines[0m[38;2;168;168;168m · [0m[38;2;255;193;7m+3 more options [0m
+  [0m[38;2;168;168;168m↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel[0m

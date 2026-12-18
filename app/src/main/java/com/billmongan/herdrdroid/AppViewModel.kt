@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.ui.armRawAnswerIfRefusal
 import com.billmongan.herdrdroid.notify.alertIdentity
 import com.billmongan.herdrdroid.notify.alertOptionsSig
 import com.billmongan.herdrdroid.board.BoardEndpoint
@@ -3400,6 +3401,10 @@ class AppViewModel internal constructor(
 
     /** Each pane's last read verdict and the card it was for, "server|pane" to decision; memory only. */
     internal val cardDecisions = androidx.compose.runtime.mutableStateMapOf<String, com.billmongan.herdrdroid.herdr.CardDecision>()
+    /** 2.2.19: the tool calls waiting in each pane's subagent logs, "server|pane" ([completeFromSubagentLog]). */
+    internal val subagentTools = java.util.concurrent.ConcurrentHashMap<String, SubagentTools>()
+    /** 2.2.19: "server|pane" to the refusal that armed the pane's raw-key answer panel ([com.billmongan.herdrdroid.ui.ChatRawAnswer]). */
+    internal val rawAnswerArmed = androidx.compose.runtime.mutableStateMapOf<String, String>()
 
     /** The status the open pane's card is read with: what the pane shows (2.2.2: the same for the card and its confirmation). */
     /** Only a successful screen read for the current Codex occupant may explain a stale wait. */
@@ -5191,6 +5196,9 @@ class AppViewModel internal constructor(
         val onUncertain: (() -> Unit)? = null,
         /** A freshly opened target can precede inventory refresh. The pinned occupant must still be re-read. */
         internal val freshUnlistedTarget: Boolean = false,
+        /** 2.2.19: checked with the occupant, up to the write; false sends nothing and shows [refusedNote]. */
+        internal val admitted: (() -> Boolean)? = null,
+        internal val refusedNote: String? = null,
     )
 
     /** A bound message found another occupant in its pane: back into the message box (unless non-draft), with the note; never sent. */
@@ -5205,7 +5213,7 @@ class AppViewModel internal constructor(
         val draft = composerDraft(paneId)
         if (!draft.contains(bound.text)) setComposerDraft(paneId, if (draft.isBlank()) bound.text else draft.trimEnd() + "\n" + bound.text)
         com.billmongan.herdrdroid.diag.DiagLog.log("send", "to $paneId: the pane's occupant changed before the write; nothing sent, back to the draft")
-        flash(QUEUED_OCCUPANT_CHANGED)
+        flash(bound.refusedNote ?: QUEUED_OCCUPANT_CHANGED)
     }
 
     /**
@@ -5217,7 +5225,7 @@ class AppViewModel internal constructor(
     private suspend fun sendBound(h: Herdr, bound: BoundSend, pane: Pane, text: String, connection: Any?): Boolean {
         val conn = connection ?: h.connectionIdentity ?: throw LinkDown(IllegalStateException("not connected"))
         val (fresh, digest) = h.boundOccupant(pane.id, conn) ?: return false
-        if (!bound.occupant.sameCardOccupant(fresh)) return false
+        if (!bound.occupant.sameCardOccupant(fresh) || bound.admitted?.invoke() == false) return false
         return try {
             h.sendMessage(pane, text, expectedConnection = conn, occupant = digest,
                 shellOnly = current?.id?.let { it in noPython3 } == true)
@@ -5229,6 +5237,7 @@ class AppViewModel internal constructor(
 
     private fun boundMoved(bound: BoundSend?, paneId: String): Boolean =
         bound != null && (
+            bound.admitted?.invoke() == false ||
             (bound.connection != null && herdr?.connectionIdentity !== bound.connection) ||
             (pane(paneId)?.let { !bound.occupant.sameCardOccupant(it) } ?: !bound.freshUnlistedTarget)
         )
@@ -5621,6 +5630,7 @@ class AppViewModel internal constructor(
 
     internal fun noteSendProblem(serverId: String, paneId: String, text: String) {
         if (probePane(serverId, paneId)) return
+        if (serverId == current?.id) armRawAnswerIfRefusal(text, paneId)
         sendNotices = sendNotices.filterNot { it.serverId == serverId && it.paneId == paneId } + SendNotice(serverId, paneId, text)
     }
 
@@ -6420,7 +6430,8 @@ class AppViewModel internal constructor(
      *  were sent, [finished] when the following read is done (2.2.17: the model pick's step outcome). */
     internal fun sendTerminalKeys(paneId: String, frame: TerminalFrame?, vararg keys: String,
         delivered: () -> Unit = {}, finished: () -> Unit = {}) =
-        sendTerminalInput(paneId, frame, delivered, finished, typing = false) { h, live, connection, current ->
+        sendTerminalInput(paneId, frame, delivered, finished, typing = false,
+            navigation = com.billmongan.herdrdroid.ui.ChatFallback.navigationOnly(keys.toList())) { h, live, connection, current ->
             h.sendTerminalKeys(live, keys.toList(), connection, current)
         }
 
@@ -6474,7 +6485,8 @@ class AppViewModel internal constructor(
      * shows, under the same occupant check, once.
      */
     internal fun sendCardReviewKey(paneId: String, card: Prompt, key: String, occupant: Pane? = null) =
-        sendTerminalInput(paneId, null, expected = card, occupant = occupant) { h, live, connection, current ->
+        sendTerminalInput(paneId, null, expected = card, occupant = occupant,
+            navigation = com.billmongan.herdrdroid.ui.ChatFallback.navigationOnly(listOf(key))) { h, live, connection, current ->
             h.sendTerminalKeys(live, listOf(key), connection, current)
         }
 
@@ -6502,7 +6514,8 @@ class AppViewModel internal constructor(
      * shown frame is stale (a scan ran or is running, or none is painted yet), wait for the scan to end,
      * read the terminal again, and use that frame if it is the same occupant. Null when it can't be verified.
      */
-    private suspend fun reverifiedTerminalFrame(paneId: String, shown: TerminalFrame?, typing: Boolean, expected: Prompt? = null, occupant: Pane? = null): TerminalFrame? {
+    private suspend fun reverifiedTerminalFrame(paneId: String, shown: TerminalFrame?, typing: Boolean, expected: Prompt? = null, occupant: Pane? = null,
+        navigation: Boolean = false): TerminalFrame? {
         val server = current?.id ?: return null
         val scanKey = "$server|$paneId"
         val deadline = System.currentTimeMillis() + terminalScanWaitMs
@@ -6512,6 +6525,22 @@ class AppViewModel internal constructor(
         val fresh = terminalFrame(paneId)?.takeIf { terminalFrameMatches(paneId, it, it.source.client) } ?: return null
         val agent = fresh.live.agent
         fun dialog(f: TerminalFrame) = detectPrompt(f.text, blocked = false, agent, versionOf(paneId))?.forCard()
+        // 2.2.19 (Bill: "I couldn't down arrow in terminal view for that question"): arrows, Space and Tab only move
+        // the highlight or tick a box, which the next key can undo, and the highlight a dialog shows changes with
+        // every one of them (a multi-select's ticks too). So they need only the same occupant on a fresh read, never
+        // the exact dialog the stale frame or card showed. Enter, digits, Esc and text keep the dialog checks below.
+        // The dialog itself must still be the one shown, apart from those changes ([sameDialogFamily]): a key never
+        // goes into another question (2.2.15). The raw-key panel sends against its painted frame, so it is checked
+        // the same way.
+        if (navigation) return fresh.takeIf {
+            (occupant == null || com.billmongan.herdrdroid.herdr.sameOccupant(occupant, it.live)) && when {
+                expected != null -> listOf(false, true).any { b -> com.billmongan.herdrdroid.herdr.sameDialogFamily(expected,
+                        detectPrompt(it.text, blocked = b, agent, versionOf(paneId))) }
+                shown != null -> com.billmongan.herdrdroid.herdr.sameOccupant(shown.live, it.live) &&
+                    com.billmongan.herdrdroid.herdr.sameDialogFamily(dialog(shown), dialog(it))
+                else -> true
+            }
+        }
         if (shown == null) {
             // Nothing was shown to press against: a key goes only where no dialog is waiting for it.
             // grok's review, finding 4: typed text as a key: never into a dialog the user was not shown.
@@ -6530,6 +6559,7 @@ class AppViewModel internal constructor(
         finished: () -> Unit = {}, typing: Boolean = false, expected: Prompt? = null, occupant: Pane? = null,
         ephemeral: Boolean = false, dropped: (() -> Unit)? = null,
         onUncertain: (() -> Unit)? = null, revoked: () -> Boolean = { false }, stepAdmitted: () -> Boolean = { false },
+        navigation: Boolean = false,
         send: suspend (Herdr, Pane, Any, () -> Boolean) -> Unit,
     ) {
         if (revoked() || refuseUnconfirmedSend(paneId, pureKey = !typing)) { finished(); return }
@@ -6542,7 +6572,7 @@ class AppViewModel internal constructor(
         // With no server open there is no pane notice to key it to, so only vm.error can carry it.
         val server = current?.id ?: run { error = refusal; finished(); return }
         viewModelScope.launch {
-            val fresh = reverifiedTerminalFrame(paneId, shown, typing, expected, occupant)
+            val fresh = reverifiedTerminalFrame(paneId, shown, typing, expected, occupant, navigation)
             if (revoked()) { finished(); return@launch }
             // The pane's send notice, so the refusal shows on the agent screen where the input was made.
             if (fresh == null) { noteInputRefusal(server, paneId, refusal); finished(); return@launch }
@@ -7538,6 +7568,9 @@ class AppViewModel internal constructor(
         stillCurrent: () -> Boolean,
         navStillCurrent: () -> Boolean = stillCurrent,
     ): RecoveredTallAsk {
+        // 2.2.19: the log gives the whole question, so no history read and no arrow scan.
+        if (com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.card(liveViewport, pendingClaudeAsk(serverId, pane.id)) != null)
+            return RecoveredTallAsk(shownText, null, liveViewport)
         val cacheKey = "$serverId|${pane.id}"
         val occ = Occupant.of(pane)
         val initialDigest = com.billmongan.herdrdroid.herdr.cardScreenDigest(liveViewport, "claude")
@@ -7558,7 +7591,7 @@ class AppViewModel internal constructor(
                     ((e as? HerdrError)?.exit?.let { " exit $it" } ?: ""))
                 null
             }
-        }
+        } ?: if (historyReadFailed || !stillCurrent()) null else completeFromSubagentLog(serverId, pane.id, liveViewport, blocked, version)
         if (historyReadFailed) return RecoveredTallAsk(shownText, null, liveViewport)
         if (completed != null && com.billmongan.herdrdroid.herdr.isVerifiedTallAsk(completed.plain)) {
             val stillLive = stillCurrent() &&
@@ -8382,6 +8415,8 @@ class AppViewModel internal constructor(
         refusal: (() -> String?)? = null,
         /** 2.2.15: whether a fresh read is still the card's question, when a field's text may differ from the card's read. */
         fits: ((Prompt, Prompt) -> Boolean)? = null,
+        /** 2.2.19: whether the sent input is an answer for the chat's history (Next only moves on). */
+        noted: Boolean = true,
         send: suspend (Herdr, CardTarget, Prompt) -> Boolean,
     ) {
         val refused0 = "The current answer field could not be verified. Wait for the card to refresh and try again."
@@ -8433,7 +8468,7 @@ class AppViewModel internal constructor(
             }
             tallAskScans.remove("${target.server}|$id")
             delivered()
-            noteAnswer(id, shown, label, serverId = target.server)
+            if (noted) noteAnswer(id, shown, label, serverId = target.server)
             refreshAnsweredModel(target, fresh)
             readAfter(target.server, id)
             if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$id")
@@ -8823,6 +8858,11 @@ class AppViewModel internal constructor(
         if (prompt.clipped) { report(CLIPPED_NOTE); return }
         // 2.2.18: a tap that reaches here while the app is locked says so, not that the question changed.
         if (locked) { report(LOCKED_ANSWER_NOTE); return }
+        if (prompt.compactAsk != null) {
+            if (voiceAllowed == null) answerCompactAsk(target, prompt, choice, null, feedback) { onDelivered?.invoke() }
+            else feedback?.invoke("Open Chat to answer this question.")
+            return
+        }
         if (prompt.codexQueued) {
             if (voiceAllowed == null) answerCodexQueued(target, prompt, choice, null, feedback) { onDelivered?.invoke() }
             else feedback?.invoke("Open Chat to answer this question.")
@@ -9153,6 +9193,8 @@ class AppViewModel internal constructor(
 
     internal fun flash(text: String) {
         flashCount++
+        // 2.2.19: a refused or unconfirmed send never ends there: Chat offers the terminal's keys ([ChatRawAnswer]).
+        armRawAnswerIfRefusal(text)
         notice = text
         viewModelScope.launch { delay(5_000); if (notice == text) notice = null }
     }
@@ -9202,6 +9244,7 @@ class AppViewModel internal constructor(
             return
         }
         if (prompt.codexQueued) { answerCodexQueued(target, prompt, choice, text, feedback, delivered); return }
+        if (prompt.compactAsk != null) { answerCompactAsk(target, prompt, choice, text, feedback, delivered); return }
         if (prompt.guardedShortcutApproval && !(prompt.recoveredClaudeAsk && prompt.isClaudeWriteInChoice(choice))) return
         val useClaudeWriteIn = prompt.claudeWriteIn != null ||
             (prompt.isClaudeWriteInChoice(choice) && prompt.shownParts().tabs.isNotEmpty() &&
@@ -9374,6 +9417,50 @@ class AppViewModel internal constructor(
                 look = { if (current()) queued.look(h, id, t.connection) { t.pane.sameCardOccupant(it) } else null })
             note = queued.answer(fresh, choice, text, first, io)
             note == null
+        }
+    }
+
+    /**
+     * 2.2.19: an answer to a Claude question whose pane hides some options ([com.billmongan.herdrdroid.herdr.ClaudeCompactAsk]).
+     * A stop says why in words that arm Chat's raw-key panel ([com.billmongan.herdrdroid.ui.ChatFallback.isRefusal]).
+     */
+    private fun answerCompactAsk(target: CardTarget?, shown: Prompt, choice: Choice?, text: String?,
+        feedback: ((String) -> Unit)?, delivered: () -> Unit) {
+        val compact = com.billmongan.herdrdroid.herdr.ClaudeCompactAsk
+        val want = shown.compactAsk ?: return
+        fun refuse(why: String) { flash(why); feedback?.invoke(why) }
+        val goal = choice?.let(want::rowOf) ?: return refuse("Not sent. Choose an option, or Type something else to type an answer.")
+        if ((goal == want.typedRow) != (text != null)) return refuse("Not sent. Type your answer for this choice.")
+        if (text != null && (text.isBlank() || text.any(Char::isISOControl))) return refuse("Not sent. Type one line of text.")
+        val answer = text ?: want.question.labels.getOrNull(goal - 1) ?: choice.label
+        var guard: CardGuard? = null
+        var note: String? = null
+        // A multi-select's answers add up in the history, as its checkbox rows do.
+        answerCardInput(target, shown, if (want.question.multi && goal <= want.typedRow) "[ ] $answer" else answer, delivered,
+            onGuard = { guard = it }, feedback = feedback, refusal = { note }, fits = { a, b -> a.compactAsk == b.compactAsk },
+            noted = goal != want.actionRow) { h, t, fresh ->
+            val id = t.pane.id
+            if (guard == null) { note = FREE_TEXT_NO_CHECK; return@answerCardInput false }
+            fun current() = foreground && t.isCurrent(h)
+            // The call as logged now: it stays the measure for every read of this answer.
+            val ask = pendingClaudeAsk(t.server, id)
+            val outcome = compact.answer(want, goal, text?.trim(), com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.Io(
+                send = { input, g -> sendCheckedCardInput(h, t.server, id, fresh, input, g, t.connection, WritePermit(::current), false) },
+                look = look@{
+                    if (!current()) return@look null
+                    val (live, occupant) = h.cardPaneGuarded(id, t.connection) ?: return@look null
+                    if (occupant == null || !t.pane.sameCardOccupant(live) || live.scrollOffset != 0) return@look null
+                    val raw = h.readStyledViewport(id, t.connection).takeUnless { it.isBlank() } ?: return@look null
+                    val view = compact.view(raw, ask)
+                    val screen = view?.let { com.billmongan.herdrdroid.herdr.cardGuardScreen(raw, it.region, live.agent) }
+                        ?: com.billmongan.herdrdroid.herdr.cardScreenDigest(raw, live.agent)
+                    com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.Look(view, CardGuard(occupant, screen))
+                },
+                pause = submitReceiptPause))
+            com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$id: question with hidden options, row $goal: ${if (outcome.sent) "taken" else "stopped"}")
+            note = outcome.note
+            if (outcome.sent) flash(outcome.note)
+            outcome.sent
         }
     }
 
