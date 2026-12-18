@@ -774,6 +774,83 @@ class AgentMessageRelayTest {
         assertEquals(listOf(prompt), destination.writes)
     }
 
+    @Test fun aManualRetryIsNotLabelledAutomatic() = runBlocking {
+        val card = busyThenIdle()
+        assertTrue(vm.approveCrossServer(checkNotNull(vm.crossServerApprovalOf(card))))
+        val done = settle()
+        assertEquals(CrossServerState.SENT, done.state)
+        assertFalse(checkNotNull(done.note), done.note!!.contains("automatically"))
+        assertEquals(listOf(prompt), destination.writes)
+    }
+
+    @Test fun anAutomaticRetryIsLabelledAutomatic() = runBlocking {
+        busyThenIdle()
+        now += 30_000
+        vm.readPane("p1")
+        val done = settle()
+        assertEquals(CrossServerState.SENT, done.state)
+        assertTrue(checkNotNull(done.note), done.note!!.startsWith("Delivered automatically to "))
+    }
+
+    @Test fun aForcedSendAfterAnAutomaticTryIsNotLabelledAutomatic() = runBlocking {
+        vm.changeAskBeforeAgentMessages(false)
+        vm.changeAgentMessaging(true)
+        destinationStatus(Status.WORKING)
+        frame()
+        val busy = settle()
+        assertTrue(vm.forceCrossServer(checkNotNull(vm.crossServerApprovalOf(busy))))
+        val done = settle()
+        assertEquals(CrossServerState.SENT, done.state)
+        assertFalse(checkNotNull(done.note), done.note!!.contains("automatically"))
+    }
+
+    @Test fun aHeldCardStaysOffTheDialogWhenAskingIsTurnedOn() = runBlocking {
+        vm.changeAskBeforeAgentMessages(false)
+        vm.changeAgentMessaging(true)
+        vm.readPane("p1")
+        for (c in listOf("AAAAA2", "AAAAA3", "AAAAA4", "AAAAA5", "AAAAA6", "AAAAA7")) {
+            source.frame = fixtureClaudeReplyFrame(c, exact, sendTo)
+            vm.readPane("p1")
+            settle(c)
+            now += 1_000
+        }
+        val held = settle("AAAAA7")
+        assertTrue(held.held)
+        vm.changeAskBeforeAgentMessages(true)
+        assertNull("a held message never opens a dialog", vm.crossServerDialogFor("p1"))
+        assertNotNull("Approve stays on its card", vm.crossServerApprovalOf(held))
+    }
+
+    @Test fun theHoldReasonIsTrueWhenNothingWasDelivered() = runBlocking {
+        vm.changeAskBeforeAgentMessages(false)
+        vm.changeAgentMessaging(true)
+        destinationStatus(Status.WORKING)
+        vm.readPane("p1")
+        for (c in listOf("AAAAA2", "AAAAA3", "AAAAA4", "AAAAA5", "AAAAA6", "AAAAA7")) {
+            source.frame = fixtureClaudeReplyFrame(c, exact, sendTo)
+            vm.readPane("p1")
+            settle(c)
+            now += 1_000
+        }
+        assertTrue(destination.writes.isEmpty())
+        val held = settle("AAAAA7")
+        assertTrue(held.held)
+        assertFalse(checkNotNull(held.note), held.note!!.contains("sent more than"))
+        assertTrue(held.note!!, held.note!!.contains("proposed more than 5 messages in 10 minutes"))
+    }
+
+    /** A message refused once without asking because the destination was working; the destination is now idle. */
+    private suspend fun busyThenIdle(): AppViewModel.CrossServerCard {
+        vm.changeAskBeforeAgentMessages(false)
+        vm.changeAgentMessaging(true)
+        destinationStatus(Status.WORKING)
+        frame()
+        val card = settle()
+        assertEquals(CrossServerState.PENDING, card.state)
+        destinationStatus(Status.IDLE)
+        return card
+    }
+
     private suspend fun frame(to: String = sendTo): AppViewModel.CrossServerCard {
         vm.readPane("p1")
         assertTrue(vm.crossServerCardsFor("p1").isEmpty())
