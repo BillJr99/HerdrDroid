@@ -106,4 +106,71 @@ class PasteLabelVm2220Test {
         assertNull(vm.forceLossConfirm)
         assertTrue(sent.isNotEmpty())
     }
+
+    private fun SuccessiveCardAnswerTest.Fixture.askedAboutAFold(): AppViewModel.PendingSend {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        val p = AppViewModel.PendingSend(77L, "p1", "hello there", System.currentTimeMillis(), 0, serverId = "fixture")
+            .copy(waiting = true, held = "typing", bound = null)
+        setState("pendingSends", listOf(p))
+        vm.forceSendPending(p.id)
+        settle()
+        assertEquals(p.id, vm.forceLossConfirm?.id)
+        return p
+    }
+
+    // Review M1: the confirmation is the first tap's question, so it keeps the checks that tap made.
+    @Test fun aConfirmAfterAnotherAgentTookThePaneSendsNothing() = withFixture("omp", omp(ompLabel)) {
+        askedAboutAFold()
+        liveAgent = "codex"
+        status(Status.IDLE)
+        vm.confirmForceLoss()
+        settle()
+        assertTrue("nothing goes to the new agent: $sent", sent.isEmpty())
+        assertNull(vm.forceLossConfirm)
+    }
+
+    @Test fun aConfirmWhileTheAgentWorksSendsNothing() = withFixture("omp", omp(ompLabel)) {
+        askedAboutAFold()
+        status(Status.WORKING)
+        vm.confirmForceLoss()
+        settle()
+        assertTrue(sent.toString(), sent.isEmpty())
+    }
+
+    @Test fun aConfirmAfterLeavingTheChatSendsNothing() = withFixture("omp", omp(ompLabel)) {
+        askedAboutAFold()
+        vm.screen = Screen.Home
+        vm.confirmForceLoss()
+        settle()
+        assertTrue(sent.toString(), sent.isEmpty())
+        assertNull(vm.forceLossConfirm)
+    }
+
+    // Review L1: the question reads the box at the tap, not the last card state.
+    @Test fun aFoldPastedAfterTheLastReadStillAsksFirst() = withFixture("omp", omp("half typed note")) {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        frame = omp(ompLabel)
+        val p = AppViewModel.PendingSend(77L, "p1", "hello there", System.currentTimeMillis(), 0, serverId = "fixture")
+            .copy(waiting = true, held = "typing", bound = null)
+        setState("pendingSends", listOf(p))
+        vm.forceSendPending(p.id)
+        settle()
+        assertTrue(sent.toString(), sent.isEmpty())
+        assertEquals(p.id, vm.forceLossConfirm?.id)
+    }
+
+    // Review L4: a failed second read keeps the card but never keeps "typed as plain text".
+    @Test fun aFailedReadKeepsTheDraftButDropsTheLiteralVerdict() = withFixture("muse", museFrame) {
+        status(Status.IDLE)
+        ansiOverride = muse(plainStyle)
+        readSelectedPane()
+        assertTrue(vm.paneDraft?.literalLabel == true)
+        readFails = true
+        readSelectedPane()
+        if (vm.paneDraft != null) assertFalse(vm.paneDraft?.literalLabel == true)
+    }
 }

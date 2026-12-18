@@ -186,4 +186,19 @@ class PasteLabelDraft2220Test {
         assertFalse(museLiteralLabel(noPrompt, "muse", ComposerDraft("[Pasted Content 1400 chars]", true)))
         assertTrue(museLiteralLabel(museScreen("x", plain), "muse", ComposerDraft("[Pasted Content 1400 chars]", true)))
     }
+
+    @Test fun punctuationBeforeTheCountCommasAndThreeLetterWordsAreLabelsToo() {
+        for (label in listOf("[Pasted: 12 lines]", "[Pasted Text: 5 lines]", "[Pasted +12 lines]", "[Pasted Content 1,341 chars]", "[PDF #1]")) {
+            assertTrue(label, hasPasteLabel("see $label"))
+            assertTrue(label, hasPasteLabel(label))
+        }
+    }
+
+    @Test fun wordsTheUserTypedAreNeverCalledALabelTheAgentDrew() {
+        // The safe default holds the message, but the card must not say "the agent shows only a label" about typed words.
+        for (typed in listOf("[Issue #12]", "[card #4]", "[the first 20 lines]")) {
+            assertTrue(typed, hasPasteLabel(typed))
+            assertFalse(typed, isPasteLabelOnly(typed))
+        }
+    }
 }
