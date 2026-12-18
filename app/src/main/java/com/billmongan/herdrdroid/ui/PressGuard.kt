@@ -81,29 +81,22 @@ internal abstract class CardPlace {
     /** The user's own drag or fling is moving the chat. */
     abstract val userScrolling: Boolean
 
-    /** How far the rows of the chat moved since the last call, with whatever scrolled them; null when none can tell. */
-    protected abstract fun moved(): Float?
+    /** The user, or a jump he asked for, is moving the chat. */
+    protected abstract val jumping: Boolean
 
-    /** The chat shows its end and nothing is scrolling it. */
+    /** The chat shows its end. */
     protected abstract val atEnd: Boolean
 
     private var held: Any? = null
     private var target = 0f
     private var at = 0f
-    /** What [scroll] did since the last [hold]. */
-    private var own = 0f
     private var due = false
 
     /** The options of the card [id] are at [y] on the screen: true when the chat moves itself to put them back. */
     fun hold(id: Any, y: Float): Boolean {
-        val moved = moved()
-        val others = (moved ?: 0f) + own // a scroll by n moves the rows by -n
-        own = 0f
         at = y
-        if (held != id || moved == null) { held = id; target = y; return false }
-        // The user, or a jump he asked for, scrolled the card with the chat: that is its place now. But a chat that
-        // shows its end moves down by itself when its view grows or a row goes, and that is put back.
-        if (!(others > 0 && atEnd)) target += others
+        // Scrolled with the chat: that is its place now. Whatever else moved it (a row, a banner, the chat's own end) is put back.
+        if (held != id || userScrolling || jumping) { held = id; target = y; return false }
         if (abs(y - target) < 1f) return false
         // At its end the chat can't scroll further: the room is asked for now, which saves a frame.
         if (owed == 0f) { if (atEnd && y > target) makeRoom(y - target) else schedule() }
@@ -143,14 +136,13 @@ internal abstract class CardPlace {
         scrolling = true
         val done = scroll(by)
         scrolling = false
-        own += done
         if (by - done >= 1f) makeRoom(by - done)
         after?.let { after = null; it() }
     }
 
     private fun makeRoom(by: Float) { owed = by; room += by + empty() }
 
-    /** True inside [scroll]. A lazy list can lay itself out there, before [own] knows how far it went. */
+    /** True inside [scroll]. A lazy list can lay itself out there, before the scroll is over. */
     var scrolling = false
         private set
     /** What to do once that scroll is over. */
@@ -188,20 +180,31 @@ private class UserScroll(private val source: InteractionSource, private val movi
     }
 }
 
+/** True while anything but [CardPlace] scrolls the chat, and until its last step is laid out. */
+private class Jumps(private val moving: () -> Boolean) {
+    private var last = false
+    val active get() = last || moving()
+
+    suspend fun watch() = snapshotFlow(moving).collectLatest {
+        if (it) last = true else { repeat(2) { withFrameNanos { } }; last = false }
+    }
+}
+
 /** [CardPlace] for a scrolling column. */
 @Composable
 internal fun rememberCardPlace(scroll: ScrollState): CardPlace {
     val user = remember(scroll) { UserScroll(scroll.interactionSource) { scroll.isScrollInProgress } }
     LaunchedEffect(user) { user.watch() }
+    val jump = remember(scroll) { Jumps { scroll.isScrollInProgress } }
+    LaunchedEffect(jump) { jump.watch() }
     return remember(scroll) {
         object : CardPlace() {
-            private var last = scroll.value
             override fun scroll(by: Float) = scroll.dispatchRawDelta(by)
             override fun soon(scroll: () -> Unit) = scroll()
             override fun empty() = if (scroll.maxValue == 0) scroll.viewportSize else 0
             override val userScrolling get() = user.active
-            override val atEnd get() = scroll.value == scroll.maxValue && !scroll.isScrollInProgress
-            override fun moved() = (last - scroll.value).toFloat().also { last = scroll.value }
+            override val jumping get() = jump.active
+            override val atEnd get() = scroll.value == scroll.maxValue
         }
     }
 }
@@ -212,21 +215,16 @@ internal fun rememberCardPlace(state: LazyListState): CardPlace {
     val scope = rememberCoroutineScope()
     val user = remember(state) { UserScroll(state.interactionSource) { state.isScrollInProgress } }
     LaunchedEffect(user) { user.watch() }
+    val jump = remember(state) { Jumps { state.isScrollInProgress } }
+    LaunchedEffect(jump) { jump.watch() }
     return remember(state) {
         object : CardPlace() {
-            private var last = emptyMap<Any, Int>()
             override fun scroll(by: Float) = state.dispatchRawDelta(by)
             override fun soon(scroll: () -> Unit) { scope.launch { scroll() } }
             override fun empty() = state.layoutInfo.let { i -> i.viewportEndOffset - (i.visibleItemsInfo.lastOrNull()?.let { it.offset + it.size } ?: 0) }.coerceAtLeast(0)
             override val userScrolling get() = user.active
-            override val atEnd get() = !state.canScrollForward && !state.isScrollInProgress
-            override fun moved(): Float? {
-                val rows = state.layoutInfo.visibleItemsInfo.associate { it.key to it.offset }
-                val was = last
-                last = rows
-                // A row or a banner between the top row and the card moves the card only.
-                return was.entries.firstOrNull { it.key in rows }?.let { (rows.getValue(it.key) - it.value).toFloat() }
-            }
+            override val jumping get() = jump.active
+            override val atEnd get() = !state.canScrollForward
         }
     }
 }
