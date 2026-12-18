@@ -8,7 +8,6 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
 import com.billmongan.herdrdroid.herdr.claudeChatAnswerFits
 import com.billmongan.herdrdroid.herdr.detectPrompt
-import com.billmongan.herdrdroid.herdr.forCard
 import com.billmongan.herdrdroid.herdr.isOpenCode
 import com.billmongan.herdrdroid.herdr.questionRead
 import com.billmongan.herdrdroid.herdr.sanitizeLivePaneText

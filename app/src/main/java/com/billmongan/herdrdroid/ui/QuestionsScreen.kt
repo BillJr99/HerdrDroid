@@ -681,7 +681,7 @@ private fun QuestionEntryCardContent(
                     if (why != null) {
                         Text(if (offline) "${e.source.serverLabel} isn't connected right now. An answer you give waits here and goes when it is." else why, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("question-why"))
                         if (onReconnect != null) OutlinedButton(onClick = onReconnect, modifier = Modifier.testTag("question-reconnect")) { Text("Reconnect") }
-                        if (!offline) OutlinedButton(onClick = onOpen) { Text("Open pane") }
+                        OutlinedButton(onClick = onOpen) { Text("Open pane") }
                     }
                     if (why == null || offline) PromptCard(
                         p, agent = pane.agentName, agentId = pane.agent, sending = sending,
