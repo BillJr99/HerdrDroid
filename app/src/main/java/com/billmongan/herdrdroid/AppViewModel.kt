@@ -4298,7 +4298,7 @@ class AppViewModel internal constructor(
             target.status == Status.WORKING && !takesInputDuringBackgroundWork(target.agent) ||
             hasPendingQuestion(target) || refuseUnconfirmedSend(target.id))
             // 2.2.19: Resend is never grey, so a refusal says so and keeps the message.
-            return flash("Not sent: ${target.agentName} can't take it just now (not connected, working, or a question is open). The message stays here.")
+            return paneFlash(pending.serverId, pending.paneId, "Not sent: ${target.agentName} can't take it just now (not connected, working, or a question is open). The message stays here.")
         val then = heldThen[pending.id] ?: pending.onDelivered
         val binding = untilLocked(pending.bound ?: BoundSend(target, pending.text))
         if (binding.connection != null && binding.connection !== connection) return

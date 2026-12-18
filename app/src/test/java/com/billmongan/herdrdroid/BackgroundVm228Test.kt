@@ -1515,15 +1515,16 @@ class BackgroundVm228Test {
     }
 
     /** M4: one resend at a time; it can be tapped again when Claude still has not shown the message a minute later. */
-    @Test fun aSecondTapWhileTheResendIsUnderWaySendsNothing() = fixture("claude", queuedTaken) {
+    /** M4: a second tap inside the minute types nothing and says why; after the minute it goes. */
+    @Test fun aSecondTapWhileTheResendIsUnderWaySendsNothing() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
         log("something else")
         val p = pending("pick this up")
         vm.sendPendingImmediately(p.text, p.at)
-        vm.sendPendingImmediately(p.text, p.at)
         drain()
         val row = rows("pick this up").single()
-        vm.askPendingResend(row.id)
-        vm.confirmResend()
+        assertFalse("greyed: $row", row.removable)
+        vm.sendPendingImmediately(row.text, row.at)
         drain()
         assertEquals(1, prompts.count { "pick this up" in it })
         assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().contains("was just sent"))
