@@ -134,6 +134,23 @@ class QuestionPieces2220UiTest {
         rule.onNodeWithTag("raw-answer").assertExists()
     }
 
+    /** Rows read in the background fill the memory; they neither confirm a card nor prove a question unreadable. */
+    @Test fun backgroundRowsNeverCountTowardsAFailure() {
+        val f = fixture("claude", unreadable)
+        try {
+            rule.runOnUiThread {
+                val p = checkNotNull(f.vm.pane("p1"))
+                repeat(20) { f.vm.onPaneText("fixture", p, com.billmongan.herdrdroid.herdr.Occupant.of(p), unreadable, android.os.SystemClock.elapsedRealtime()) }
+            }
+            content(); on(f)
+            assertTrue("before a live read", !up("raw-answer"))
+            f.read()
+            assertTrue("after one live read", !up("raw-answer"))
+            f.read()
+            rule.onNodeWithTag("raw-answer").assertExists()
+        } finally { rule.runOnUiThread { f.vm.clearForTest() } }
+    }
+
     @Test fun aReconnectStartsReadingAgain() = one(unreadable) {
         read(2)
         rule.onNodeWithTag("raw-answer").assertExists()

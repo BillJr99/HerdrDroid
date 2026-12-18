@@ -7,7 +7,8 @@ internal data class ParserGap(val at: Long, val agent: String, val version: Stri
 
 /**
  * 2.2.20: every question that ended in "Answer from the terminal", for the parser self-check page, so that its parser
- * can be fixed. On this device and in memory only, the newest [MAX]; the diagnostic log gets no screen text. Main thread.
+ * can be fixed. Only live reads of the open pane get here. In memory only, the newest [MAX], cleared when the app locks;
+ * the rows never go into the diagnostic log or anything the app sends. Main thread.
  */
 internal object ParserGaps {
     const val MAX = 20

@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid
 
 import androidx.compose.runtime.mutableStateMapOf
 import com.billmongan.herdrdroid.herdr.CardShows
+import com.billmongan.herdrdroid.herdr.Occupant
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
@@ -85,16 +86,19 @@ internal fun AppViewModel.rememberOpenCard(server: String?, paneId: String, prom
 }
 
 /**
- * The entry point for background readers: [text] is the live screen of [pane] (not joined scrollback), read at [readAt]
- * ([android.os.SystemClock.elapsedRealtime] when the read began), with [pane] as it was listed then. Its question is
- * kept only when the screen alone proves the dialog whole; anything else leaves the cache as it is. Main thread.
+ * The entry point for background readers: [rows] is the live screen of [pane] (not joined scrollback), read at [readAt]
+ * ([android.os.SystemClock.elapsedRealtime] when the read began), with [pane] as it was listed then and the [occupant]
+ * the read was made for. Its question is kept only when the screen alone proves the dialog whole; anything else leaves
+ * the cache as it is. It only fills the memory: it never confirms a card and never counts towards a failed question
+ * ([com.billmongan.herdrdroid.herdr.QuestionReads]). Main thread.
  */
-internal fun AppViewModel.onPaneText(server: String, pane: Pane, text: String, readAt: Long) {
+internal fun AppViewModel.onPaneText(server: String, pane: Pane, occupant: Occupant, rows: String, readAt: Long) {
+    if (occupant != Occupant.of(pane) || paneOn(server, pane.id)?.let { Occupant.of(it) != occupant } == true) return
     if ((cardCache.get(server, pane.id, pane)?.at ?: Long.MIN_VALUE) > readAt) return // a newer read was faster
     // These agents' cards need the screen's styles or a read of their own.
     if (isOpenCode(pane.agent) || pane.agent?.lowercase() in setOf("muse", "vibe") || requiresLivePiQuestion(pane)) return
     val blocked = pane.status == Status.NEEDS_YOU
-    val screen = sanitizeLivePaneText(text)
+    val screen = sanitizeLivePaneText(rows)
     val version = versionFor(server, pane.agent)
     val prompt = detectPrompt(screen, blocked, pane.agent, version)?.forCard() ?: return
     val read = questionRead(screen, prompt, pane.agent, version, blocked)

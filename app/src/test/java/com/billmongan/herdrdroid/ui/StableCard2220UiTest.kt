@@ -22,6 +22,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
@@ -54,6 +55,7 @@ class StableCard2220UiTest {
     @get:Rule val rule = createComposeRule()
 
     private var n by mutableIntStateOf(0)
+    private val picked = mutableListOf<String>()
     private val labels = listOf("Yes", "Yes, for this session", "No")
 
     /** The same question each time: a tick on another row, a description that comes and goes, more of its text. */
@@ -62,7 +64,7 @@ class StableCard2220UiTest {
         selected = "${n % 3 + 1}")
 
     @androidx.compose.runtime.Composable
-    private fun card() = PromptCard(prompt(n), agent = "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {}, checking = n % 2 == 0, updated = n % 4 == 1)
+    private fun card() = PromptCard(prompt(n), agent = "Claude", onChoice = { picked += it.label }, onKey = {}, onTypeAnswer = {}, checking = n % 2 == 0, updated = n % 4 == 1)
 
     private fun places() = labels.map { l ->
         rule.onNode(hasClickAction() and androidx.compose.ui.test.hasAnyDescendant(hasText(l)), useUnmergedTree = true).getUnclippedBoundsInRoot().top.value
@@ -79,6 +81,14 @@ class StableCard2220UiTest {
             rule.runOnUiThread { n++ }
             repeat(4) { rule.mainClock.advanceTimeByFrame() }
             places().zip(was).forEach { (now, before) -> assertEquals("redraw $n: ${places()}, first $was", before, now, 1.5f) }
+            // A card that stood still takes the tap, except for 0.3 s after its question text grew.
+            if (n in 11..18) return@repeat
+            picked.clear()
+            val label = labels[n % 3]
+            rule.onNode(hasClickAction() and androidx.compose.ui.test.hasAnyDescendant(hasText(label)), useUnmergedTree = true)
+                .performTouchInput { down(center); up() }
+            repeat(2) { rule.mainClock.advanceTimeByFrame() }
+            assertEquals("the tap on $label after redraw $n", listOf(label), picked.toList())
         }
     }
 
@@ -127,7 +137,7 @@ class StableCard2220UiTest {
         rule.setContent {
             Box(Modifier.size(360.dp, 640.dp)) {
                 QuestionsList(entries = listOf(entry("claude-1", prompt(n))) + if (n % 4 > 1) listOf(entry("claude-2", Prompt("Other?", listOf(Choice("Maybe", "1", false))))) else emptyList(),
-                    now = 240_000L + n * 60_000L, sending = { false }, onReconnect = {}, onOpen = {}, onPress = { _, _ -> }, onChoice = { _, _, _ -> }, onKey = { _, _, _ -> }, onType = { _, _, _ -> })
+                    now = 240_000L + n * 60_000L, sending = { false }, onReconnect = {}, onOpen = {}, onPress = { _, _ -> }, onChoice = { _, _, c -> picked += c.label }, onKey = { _, _, _ -> }, onType = { _, _, _ -> })
             }
         }
         staysPut()
@@ -137,7 +147,7 @@ class StableCard2220UiTest {
         rule.setContent {
             Column(Modifier.size(360.dp, 600.dp)) {
                 Text((1..30 + n).joinToString("\n") { "Step $it finished" }, Modifier.weight(1f))
-                TerminalPermission(prompt(0).copy(selected = "${n % 3 + 1}"), sending = false, onChoice = {})
+                TerminalPermission(prompt(0).copy(selected = "${n % 3 + 1}"), sending = false, onChoice = { picked += it.label })
             }
         }
         staysPut()

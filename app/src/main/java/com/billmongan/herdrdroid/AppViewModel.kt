@@ -945,6 +945,7 @@ class AppViewModel internal constructor(
         boardConnections.remove(server.id)
         cardCache.dropServer(server.id)
         dropAnswers(server.id)
+        com.billmongan.herdrdroid.diag.ParserGaps.kept.clear()
         store.delete(server.id)
         SshKeyVault.delete(server.keystoreAlias)
         prefs.forgetQuotas(server.id)
@@ -1802,6 +1803,7 @@ class AppViewModel internal constructor(
             writeGate.revokeAll()
             locked = true
             summaryOrigins.clear()
+            com.billmongan.herdrdroid.diag.ParserGaps.kept.clear()
             stopHermesGatewayObserver()
             stopHermesPromptWatch()
             updateAgentMessagingSession()
@@ -2403,7 +2405,7 @@ class AppViewModel internal constructor(
             }
             if (text.isBlank() || text.length > 8_192 || paneVisit != visit || !owner.matches(android.os.SystemClock.elapsedRealtime())) return@launch
             recordModelFooter(sid, p, text, modelSequence)
-            onPaneText(sid, p, text, now)
+            onPaneText(sid, p, com.billmongan.herdrdroid.herdr.Occupant.of(p), text, now)
             panePreviews.remove(p.id)
             panePreviews[p.id] = owner.copy(text = text)
             if (panePreviews.size > 8) panePreviews.remove(panePreviews.keys.first())
@@ -2421,8 +2423,7 @@ class AppViewModel internal constructor(
         val preview = panePreviews.remove(paneId)?.takeIf { it.matches(now) }
         openingPanePreview = preview
         if (preview == null) return
-        // 2.2.2: the preview is the visit's first read for the question card too (shown read-only meanwhile).
-        prefetchedPaneText(paneId)?.let { t -> offerQuestionRead(current?.id, paneId, t) }
+        // 2.2.20: shown read-only, and never one of the reads that confirm a card or prove a question unreadable.
         viewModelScope.launch {
             delay(PANE_PREVIEW_TTL_MS - (now - preview.capturedAt))
             if (openingPanePreview === preview) openingPanePreview = null

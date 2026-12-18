@@ -913,7 +913,8 @@ internal fun AppViewModel.questionCardForImpl(paneId: String, parsed: Prompt?, a
     val confirmed = decision?.parsed
     val coherent = if (decision != null && confirmed != null && parsed != null && claudeChatAnswerFits(confirmed, parsed))
         decision.copy(parsed = parsed) else decision
-    val shown = if (!questionConfirm.seen(key)) parsed
+    // 2.2.20: a preview from the background is no read of this visit: its question waits for one.
+    val shown = if (!questionConfirm.seen(key) && prefetchedPaneText(paneId) == null) parsed
         else com.billmongan.herdrdroid.herdr.shownCard(parsed, coherent, agent)
     if ((shown == null || shown.unreadQuestion) && pane(paneId)?.agent.equals("claude", true) && screenText != null)
         return com.billmongan.herdrdroid.herdr.claudeReviewPreview(screenText, parsed) ?: shown

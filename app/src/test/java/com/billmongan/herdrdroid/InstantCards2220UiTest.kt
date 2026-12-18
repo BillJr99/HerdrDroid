@@ -118,6 +118,31 @@ class InstantCards2220UiTest {
         assertTrue("the checking mark goes", !shown("card-checking"))
     }
 
+    /** A card known only from a background read: the tap waits for the live question and goes only to the same one. */
+    private fun tapOnBackgroundCard(live: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture("claude", live)
+        try {
+            f.reconnected(); f.foreground(true)
+            rule.runOnUiThread {
+                AppViewModel::class.java.getDeclaredField("readers").apply { isAccessible = true }.set(f.vm, emptySet<String>())
+                f.vm.holdReconnectForTest()
+                val p = checkNotNull(f.vm.pane("p1"))
+                f.vm.onPaneText("fixture", p, com.billmongan.herdrdroid.herdr.Occupant.of(p), approval, android.os.SystemClock.elapsedRealtime())
+                f.vm.openPane("p1")
+            }
+            f.show()
+            rule.onNodeWithTag("card-checking", useUnmergedTree = true).assertIsDisplayed()
+            f.afterSend = answered
+            option("Yes").performClick()
+            f.settle()
+            f.test()
+        } finally { rule.runOnUiThread { f.vm.clearForTest() } }
+    }
+
+    @Test fun aTapOnABackgroundCardGoesToTheSameLiveQuestion() = tapOnBackgroundCard(approval) { assertEquals(listOf("enter"), sent) }
+
+    @Test fun aTapOnABackgroundCardNeverAnswersAnotherQuestion() = tapOnBackgroundCard(otherApproval) { assertEquals(emptyList<String>(), sent) }
+
     @Test fun anAnswerTappedOfflineIsSentOnceAfterTheReconnect() = run {
         show(); offline()
         option("Yes").performClick()
