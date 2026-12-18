@@ -133,24 +133,24 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
 
     fun tap(label: String) {
         untilShown("a \"$label\" button") { button(label) }
-        press(button(label))
+        press { button(label) }
     }
 
     fun tapTag(tag: String) {
         untilShown(tag) { rule.onNodeWithTag(tag).assertIsEnabled() }
-        press(rule.onNodeWithTag(tag))
+        press { rule.onNodeWithTag(tag) }
     }
 
-    private fun press(node: SemanticsNodeInteraction) {
-        scrollTo(node)
-        settle(200)
-        node.performClick()
+    /** [find] runs again for the tap itself: rows above the button come and go while the list scrolls. */
+    private fun press(find: () -> SemanticsNodeInteraction) {
+        scrollTo(find)
+        find().performClick()
     }
 
     /** performScrollTo repeats until its scroll is done, which never happens while the test clock stands still: scroll, then [settle]. */
-    private fun scrollTo(node: SemanticsNodeInteraction) {
+    private fun scrollTo(find: () -> SemanticsNodeInteraction) {
         repeat(10) {
-            val target = node.fetchSemanticsNode()
+            val target = find().fetchSemanticsNode()
             val list = generateSequence(target.parent) { it.parent }.firstOrNull { SemanticsActions.ScrollBy in it.config } ?: return
             val view = list.boundsInRoot
             val top = target.positionInRoot.y - view.top
@@ -198,6 +198,7 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
     }
 
     fun openTerminal() {
+        untilShown("the More button") { rule.onNodeWithContentDescription("More").assertExists() }
         rule.onNodeWithContentDescription("More").performClick()
         untilShown("the pane menu") { rule.onNodeWithText("Terminal view").assertExists() }
         rule.onNodeWithText("Terminal view").performClick()

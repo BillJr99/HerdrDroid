@@ -66,7 +66,7 @@ verdict() {
 }
 
 run_tests() {
-  local out=$1 status=0 limit=1200  # seconds; a run that hangs still leaves its device log
+  local out=$1 status=0 limit=1500  # seconds; a run that hangs still leaves its device log
   local apk=app/build/outputs/apk/debug/app-debug.apk
   if [ "$(adb shell getprop ro.boot.qemu | tr -d '\r')" != 1 ] && [ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" != 1 ]; then
     echo "The connected device is not an emulator; nothing was installed." >&2

@@ -104,7 +104,7 @@ class ViewsAcceptanceTest {
 
     /** Row 5: a running subagent opens from the pane's header and its own conversation shows, apart from its parent's. */
     @Test fun row5RunningSubagentShowsItsOwnConversation() {
-        val file = "/fixture/subagents/agent-a1.jsonl"
+        val file = "/fixture/.claude/projects/-fixture/s1/subagents/agent-a1.jsonl"
         val host = RecordingHost("claude", asset("claude/working.ansi"), "working")
         host.subagents = """[{"id":"a1","file":"$file","title":"Read the sample files","updated":${System.currentTimeMillis() / 1000},"active":true,"kb":3}]"""
         host.subagentLogs[file] = """{"ok":true,"cur":{"pin":"$file","off":10},"reset":true,"items":[""" +

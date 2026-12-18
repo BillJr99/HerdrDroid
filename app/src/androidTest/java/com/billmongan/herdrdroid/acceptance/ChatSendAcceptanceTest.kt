@@ -39,7 +39,7 @@ internal class ChatSendAcceptanceTest(private val agent: String, private val sta
         }
         OpenApp(rule, host).use { app ->
             fun delivered() = host.received.count { message in it }
-            fun held() = app.vm.pendingSends.any { it.text == message && !it.held.isNullOrBlank() } && app.has(message)
+            fun held() = app.vm.pendingSends.any { it.text == message && !it.held.isNullOrBlank() }
             if (dialog != null) app.untilShown("the card") { assertTrue(app.has(dialog.pick)) }
             app.send(message)
             if (dialog != null) {
@@ -50,6 +50,7 @@ internal class ChatSendAcceptanceTest(private val agent: String, private val sta
                 assertEquals(app.report(), listOf(dialog.pick), picked.toList())
             } else if (state == "working") {
                 app.until("the message to go out or be held with a reason") { delivered() > 0 || held() }
+                if (delivered() == 0) app.untilShown("the held message") { assertTrue(app.has(message)) }
                 if (delivered() == 0) { host.screen = asset(case.idle); host.status = "idle" }
             }
             app.until("the message to reach the agent", 60_000) { delivered() > 0 }
