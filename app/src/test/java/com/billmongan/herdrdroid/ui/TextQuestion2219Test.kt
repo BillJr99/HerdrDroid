@@ -1,0 +1,108 @@
+package com.billmongan.herdrdroid.ui
+
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.transcript.TextItem
+import com.billmongan.herdrdroid.transcript.ToolItem
+import com.billmongan.herdrdroid.transcript.ToolState
+import com.billmongan.herdrdroid.transcript.UserItem
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/** 2.2.19 (Bill, 2026-12-17: "Question only rendered as text in chat view not as a card"). */
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w420dp-h1000dp")
+class TextQuestion2219Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    /** A message that asks, and what each choice sends. */
+    private val asks = mapOf(
+        "The tests pass on 2.2.19. Want me to push it?" to listOf("Yes", "No"),
+        "Done.\n\n**Should I open the pull request now?**" to listOf("Yes", "No"),
+        "What I did:\n\n1. Fixed the parser\n2. Added a test\n\nShall I push it?" to listOf("Yes", "No"),
+        "Which fix should I flash first?\n\n1. The **clock** fix\n2. The audio fix\n   It needs a reboot.\n3. Neither" to
+            listOf("1. The clock fix", "2. The audio fix", "3. Neither"),
+        "Two ways to do it:\n\nA) Keep the branch\nB) Start again\n\nWhich do you prefer?" to listOf("A. Keep the branch", "B. Start again"),
+        "Pick one of these options:\n- Merge now\n- Wait for review" to listOf("Merge now", "Wait for review"),
+        "It printed hi with no errors. What would you like to work on next?" to emptyList(),
+        "Should I push now or wait for the review?" to emptyList(),
+    )
+    private val silent = listOf(
+        "The build is green.",
+        "Why did it fail? The cache was stale.",
+        "Why did the build fail?",
+        "You asked \"Should I push it?\" and I did.",
+        "The dialog said:\n\n> Want me to push it?",
+        "The prompt is:\n\n```\nWant me to push it?\n```",
+        "What changed?\n\n1. The parser\n2. The test",
+        "Want me to push it? I went ahead, since you approved it earlier.",
+    )
+
+    @Test fun everyQuestionInAMessageGetsItsReplies() {
+        for ((message, sends) in asks) {
+            val q = TextQuestion.inLog(listOf(UserItem("u", "go"), TextItem("t", message)))
+            assertEquals(message, sends, checkNotNull(q) { message }.choices.map { it.send })
+        }
+        for (message in silent) assertNull(message, TextQuestion.inLog(listOf(TextItem("t", message))))
+    }
+
+    @Test fun anAnsweredQuestionOrOneFollowedByWorkIsNotAsked() {
+        val ask = TextItem("t", asks.keys.first())
+        assertNull(TextQuestion.inLog(listOf(ask, UserItem("u", "yes"))))
+        assertNull(TextQuestion.inLog(listOf(ask, tool("Bash", ToolState.RUNNING))))
+    }
+
+    /** Agents without a log: the same messages read from their screen. */
+    @Test fun theSameQuestionsAreReadFromEveryAgentsScreen() {
+        val failures = mutableListOf<String>()
+        var cells = 0
+        for (agent in listOf("claude", "codex", "opencode", "pi", "omp", "grok", "copilot", "junie", "muse", "freehand", "kiro", "vibe", "agy"))
+            for (message in listOf("The tests pass. Want me to push it?", "It printed hi with no errors. What would you like to work on next?")) {
+                cells++
+                val screen = "  I ran the tests.\n\n  $message\n"
+                val q = TextQuestion.onScreen(screen, agent)
+                if (q?.choices?.map { it.send } != TextQuestion.of(message)!!.choices.map { it.send }) failures += "$agent: $message: $q"
+            }
+        assertTrue("$cells cells\n" + failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    @Test fun aDialogOpenInTheLogIsNeverTextOnly() {
+        val open = listOf(TextItem("t", "Let me ask."), tool("AskUserQuestion", ToolState.RUNNING))
+        for (status in listOf(Status.NEEDS_YOU, Status.WORKING, Status.UNKNOWN)) {
+            assertTrue(TextQuestion.dialogOpenInLog(open, status))
+            assertTrue(ChatFallback.shows(blocked = false, prompt = null, promptLike = true, armed = false))
+        }
+        assertFalse(TextQuestion.dialogOpenInLog(open, Status.IDLE))
+        assertFalse(TextQuestion.dialogOpenInLog(listOf(tool("AskUserQuestion", ToolState.OK)), Status.NEEDS_YOU))
+        assertFalse(TextQuestion.dialogOpenInLog(listOf(tool("Bash", ToolState.RUNNING)), Status.WORKING))
+    }
+
+    @Test fun tapsAndTextSendOrdinaryMessages() {
+        val sent = mutableListOf<String>()
+        val q = checkNotNull(TextQuestion.of("Which fix should I flash first?\n1. Clock\n2. Audio"))
+        rule.setContent { TextQuestionCard(q, onSend = { sent += it }, onDismiss = { sent += "hidden" }) }
+        rule.onNodeWithTag("text-question-choice-1").performClick()
+        rule.onNodeWithTag("text-question-send").assertIsNotEnabled()
+        rule.onNodeWithTag("text-question-text").performTextInput("both please")
+        rule.onNodeWithTag("text-question-send").performClick()
+        rule.onNodeWithTag("text-question-dismiss").performClick()
+        rule.runOnIdle { assertEquals(listOf("2. Audio", "both please", "hidden"), sent) }
+    }
+
+    private fun tool(name: String, state: ToolState) =
+        ToolItem(key = "k", id = "i", name = name, title = name, kind = "tool", input = "{}", diff = null, patch = null, out = null, state = state)
+}

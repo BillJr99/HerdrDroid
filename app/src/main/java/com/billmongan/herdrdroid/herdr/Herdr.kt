@@ -860,23 +860,27 @@ class Herdr internal constructor(
      * [occupant] (2.2.8): the pane's occupant digest the message is bound to. Each write then goes in one
      * command behind [occupantCheckCommand], so the computer types it only into that occupant;
      * [OccupantChanged] when another one is there, [CardCheckFailed] when the check couldn't run.
-     * [shellOnly]: this computer has no python3.
+     * [shellOnly]: this computer has no python3. [admission] (2.2.19) is asked right before each write starts.
      */
     suspend fun sendMessage(pane: Pane, text: String, allowTerminalFallback: Boolean = true, expectedConnection: Any? = null,
-                            occupant: String? = null, shellOnly: Boolean = false, clearBashMode: Boolean = false) =
-        sendMessage(pane, text, allowTerminalFallback, expectedConnection, permit = null, occupant = occupant, shellOnly = shellOnly, clearBashMode = clearBashMode)
+                            occupant: String? = null, shellOnly: Boolean = false, clearBashMode: Boolean = false,
+                            admission: (() -> Boolean)? = null) =
+        sendMessage(pane, text, allowTerminalFallback, expectedConnection, permit = null, occupant = occupant, shellOnly = shellOnly, clearBashMode = clearBashMode, admission = admission)
 
     private suspend fun sendMessage(
         pane: Pane, text: String, allowTerminalFallback: Boolean, expectedConnection: Any?, permit: WritePermit?,
         busyOk: Boolean = false, occupant: String? = null, shellOnly: Boolean = false, typedFallback: Boolean = false,
-        clearBashMode: Boolean = false,
+        clearBashMode: Boolean = false, admission: (() -> Boolean)? = null,
     ) {
+        // A permit is for one write, so each step asks [admission] with its own.
+        fun next() = permit ?: admission?.let(::WritePermit)
         require(occupant == null || (!core && expectedConnection != null))
         // 2.2.8: behind the occupant check, in the same command. Codex's re-review 3: the check's refusal
         // is told by its own line, and the passed line goes out just before the first write, so a write
         // step's exit (whatever its number) is never taken for a refusal: after that line, a failure is
         // [DeliveryUncertain], never "nothing typed".
-        suspend fun write(command: String, permit: WritePermit? = null) {
+        suspend fun write(command: String) {
+            val permit = next()
             if (occupant == null) { runWrite(command, expectedConnection = expectedConnection, permit = permit); return }
             val full = occupantCheckCommand(pane.id, occupant, shellOnly) + " && echo $OCCUPANT_PASSED_MARK && " + command
             val r = runWriteResult(full, expectedConnection, permit)
@@ -909,8 +913,8 @@ class Herdr internal constructor(
         if (core) {
             // hc send pastes and presses Enter; it refuses a terminal waiting on a question
             // unless forced, and a message sent then is meant as the answer.
-            if (status == Status.NEEDS_YOU) runWrite(hcCmd("send", "--force", pane.id, text), expectedConnection = expectedConnection, permit = permit)
-            else runWrite((clear?.let { hcCmd("keys", pane.id, it) + " && " } ?: "") + hcCmd("send", pane.id, text), expectedConnection = expectedConnection, permit = permit)
+            if (status == Status.NEEDS_YOU) runWrite(hcCmd("send", "--force", pane.id, text), expectedConnection = expectedConnection, permit = next())
+            else runWrite((clear?.let { hcCmd("keys", pane.id, it) + " && " } ?: "") + hcCmd("send", pane.id, text), expectedConnection = expectedConnection, permit = next())
             return
         }
         if (pane.agent != null && status != Status.NEEDS_YOU) {
@@ -922,7 +926,7 @@ class Herdr internal constructor(
             val prompt = if (typed) agentPromptOrTyped(pane.id, text) else cmd("agent", "prompt", pane.id, text)
             if (typed) lastSendRoute = "herdr agent prompt, typed if herdr does not run the agent"
             try {
-                write((clear?.let { cmd("pane", "send-keys", pane.id, it) + " && " } ?: "") + prompt, permit)
+                write((clear?.let { cmd("pane", "send-keys", pane.id, it) + " && " } ?: "") + prompt)
                 return
             } catch (e: HerdrError) {
                 if (!allowTerminalFallback) throw e
@@ -931,7 +935,7 @@ class Herdr internal constructor(
             }
         }
         if (occupant != null) { write(terminalSubmitCommand(pane.id, text)); return }
-        typeAndEnter(pane.id, text, expectedConnection)
+        typeAndEnter(pane.id, text, expectedConnection, admission = admission)
     }
 
     /**
@@ -960,11 +964,12 @@ class Herdr internal constructor(
      * Submit text and Enter as one native input request. A lost acknowledgement cannot authorize
      * a retry or clearing a draft whose origin the app cannot prove.
      */
-    suspend fun typeAndEnter(paneId: String, text: String, expectedConnection: Any? = null, settleMillis: Int = 0) {
-        if (core) { runWrite(hcCmd("send", "--force", paneId, text), expectedConnection = expectedConnection); return }
+    suspend fun typeAndEnter(paneId: String, text: String, expectedConnection: Any? = null, settleMillis: Int = 0, admission: (() -> Boolean)? = null) {
+        val permit = admission?.let(::WritePermit)
+        if (core) { runWrite(hcCmd("send", "--force", paneId, text), expectedConnection = expectedConnection, permit = permit); return }
         require(settleMillis in 0..1_000)
         if (settleMillis == 0) {
-            val result = runWriteResult(terminalSubmitCommand(paneId, text), expectedConnection, null)
+            val result = runWriteResult(terminalSubmitCommand(paneId, text), expectedConnection, permit)
             if (result.exit == 0) return
             val problem = HerdrError(result.terminalFailureMessage(), result.exit)
             if (problem.isMissingPane(paneId)) throw problem
@@ -975,7 +980,7 @@ class Herdr internal constructor(
         val pause = "sleep ${settleMillis / 1_000}.${(settleMillis % 1_000).toString().padStart(3, '0')} && "
         val paste = cmd("pane", "send-text", paneId, text)
         val submit = cmd("pane", "send-keys", paneId, "enter")
-        val result = runWriteResult("$paste && echo $PASTED_MARK && $pause$submit", expectedConnection, null)
+        val result = runWriteResult("$paste && echo $PASTED_MARK && $pause$submit", expectedConnection, permit)
         if (result.exit == 0) return
         if (result.exit == -2 || result.out.lineSequence().any { it.trim() == PASTED_MARK }) {
             // The composer may contain this paste, the submitted message, or a newer user draft.
@@ -1527,8 +1532,10 @@ class Herdr internal constructor(
      * receipt. The same command that writes the file reads back its size and SHA-256 on the
      * computer; a mismatch is written again once, then refused ([UploadMismatch]), so a message
      * never points at a missing or partial file. Logged with the inbox file name, size and result only.
+     * [admission] (2.2.19) is asked right before each try starts ([WriteRevoked]).
      */
-    suspend fun uploadVerified(name: String, bytes: ByteArray, expectedConnection: Any? = connectionIdentity): UploadReceipt {
+    suspend fun uploadVerified(name: String, bytes: ByteArray, expectedConnection: Any? = connectionIdentity,
+                               admission: (() -> Boolean)? = null): UploadReceipt {
         val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('_').take(80).ifBlank { "file" }
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         val want = sha256Hex(bytes)
@@ -1546,8 +1553,9 @@ class Herdr internal constructor(
         ssh.beginSend()
         try {
             for (attempt in 1..2) {
-                val r = commands?.let { it.input(command, bytes, pinned ?: it.connection ?: Any()) }
-                    ?: ssh.execInput(command, bytes, timeoutSeconds = 120, expectedConnection = pinned)
+                val permit = admission?.let(::WritePermit)
+                val r = commands?.let { permit.admit(); it.input(command, bytes, pinned ?: it.connection ?: Any()) }
+                    ?: ssh.execInput(command, bytes, timeoutSeconds = 120, expectedConnection = pinned, permit = permit)
                 if (r.exit != 0) {
                     val err = r.err.trim().lines().lastOrNull { it.isNotBlank() }.orEmpty()
                     // Pre-review M4: a full disk or a refused folder will not get better by trying again.
@@ -2110,6 +2118,8 @@ data class Prompt(
     internal val openCodeForm: Boolean = false,
     /** Claude renders this unnumbered button between the checkboxes and "Chat about this". */
     internal val claudeCheckboxAction: Choice? = null,
+    /** 2.2.19: a Claude question whose pane hides some options; answered by [ClaudeCompactAsk.answer], never by [menuKeys]. */
+    internal val compactAsk: CompactAsk? = null,
     /** Native Hermes clarify choices are available only from a guarded Chat card. */
     internal val hermesClarify: Boolean = false,
     internal val hermesTypedClarify: Boolean = false,
@@ -2254,7 +2264,7 @@ data class Prompt(
     /** Include the native navigation button in Chat only, not in notifications or answer history. */
     internal fun answerRows(): List<Choice> = claudeCheckboxAction?.let { action ->
         val (beforeAction, afterAction) = choices.partition {
-            isCheckbox(it.label) || isClaudeTypeSomethingLabel(it.label)
+            isCheckbox(it.label) || isClaudeTypeSomethingLabel(it.label) || compactAsk != null
         }
         beforeAction + action + afterAction
     } ?: choices
@@ -2528,7 +2538,12 @@ internal fun claudeFramedDialog(raw: List<String>, at: Int, rebuilt: Boolean = f
         if (CLAUDE_DIALOG_TOP_RULE.matches(raw[k]) || header - k > 30) return null
         k--
     }
-    if (k < 0) return null
+    // 2.2.19: a short pane shows only the end of the explanation, the whole command off its top ("↑ 30 more lines").
+    val clipped = raw.drop(at).any { CLAUDE_CLIP_CHIP.containsMatchIn(it.trimEnd()) }
+    if (k < 0 || k == 0 && clipped) return if (!clipped || edit) null else ClaudeFramed(listOf(QLine(CLAUDE_TOP_OFF_NOTE)) +
+        (k + 1 until header).map { (CLAUDE_GUTTER_ROW.find(raw[it])?.groupValues?.get(1) ?: raw[it]).trim() }
+            .filter { it.isNotEmpty() }.mapIndexed { n, t -> QLine(t, gapBefore = n == 0) } +
+        question.mapIndexed { n, q -> QLine(q, gapBefore = n == 0) }, topOffScreen = true)
     val below = k
     val explanation = (below + 1 until header).map { raw[it] }
     // The command's rows: each in the gutter, up to the dashed rule over the command or the screen's top.
@@ -3115,8 +3130,10 @@ private val DRAFT_TITLED_RULE = Regex("""^([\s\u00A0]*)([╭├┌]?[─━═]{
 private val CLAUDE_AGENT_LIST_ROW = Regex("""^ {2}[●◯○◉✓✔✗✘] \S.*$""")
 /** Claude Code 2.1.329's mode row under its input area: "  ⏵⏵ auto mode on · 4 shells · ↓ to manage", "  ⏸ plan mode on". */
 private val CLAUDE_MODE_ROW = Regex("""^ {1,4}(⏵⏵|⏸|⏵)\s+\S.*$""")
+/** The "  ↓ 13 more" row that ends Claude Code's background-agent list when it is longer than the screen allows. */
+private val CLAUDE_AGENT_LIST_MORE = Regex("""^ {1,4}↓\s*\d+\s+more\s*$""")
 /** The last rows of a Claude dialog: its key hints, or one of its option rows. */
-private val CLAUDE_DIALOG_END = Regex("""\bEsc to (cancel|reject)\b|^Esc cancel\b|Enter to select|↑/↓ to navigate|^([❯›]\s*)?\d{1,2}[.)]\s+\S""", RegexOption.IGNORE_CASE)
+private val CLAUDE_DIALOG_END = Regex("""\bEsc to (cancel|reject)\b|^Esc cancel\b|Enter to select|↑/↓ to navigate|^([❯›]\s*)?\d{1,2}[.)]\s+\S|^ctrl\+g to edit\b""", RegexOption.IGNORE_CASE)
 
 /**
  * [text] without the rows Claude Code 2.1.329 can keep under a dialog (2.1.4, Bill: "a claude pane
@@ -3127,29 +3144,11 @@ private val CLAUDE_DIALOG_END = Regex("""\bEsc to (cancel|reject)\b|^Esc cancel\
  * trailing block of such rows and blank rows goes, and only right under a dialog's hints or options.
  */
 /**
- * The hint row under Claude Code 2.1.329's permission dialogs: "Esc to cancel", "Esc to cancel · Tab
- * to amend" (2.1.4, captured against a mock API; "ctrl+e to explain" from the program). Claude draws
- * nothing under an open dialog, so this row last on screen means the dialog is open now.
- */
-private val CLAUDE_PERMISSION_FOOTER_LEAD = Regex("""^Esc to cancel$""", RegexOption.IGNORE_CASE)
-
-/**
- * 2.2.3 (Bill: "Claude tab herdrdroid failed to parse that yes/no question"): the hint row read by
- * its structure, so later chips keep working: "Esc to cancel" first, then any number of " · " chips
- * that are each a key hint ([HINT_SEGMENT]: "Tab to amend", "ctrl+e to explain", Claude Code
- * 2.1.330's "ctrl+x ctrl+k twice to stop background agents"). 2.1.4 took only the first two chips.
- */
-internal fun isClaudePermissionFooter(row: String): Boolean {
-    val chips = row.trim().trim('│', '┃', '|').trim().split(Regex("""\s+·\s+"""))
-    return CLAUDE_PERMISSION_FOOTER_LEAD.matches(chips.first()) && chips.drop(1).all { HINT_SEGMENT.containsMatchIn(it.trim()) }
-}
-
-/**
  * A rule across the screen, plain or with the session's title in it ("──── … ──── Session ─"). 2.2.3:
  * Claude Code 2.1.330 draws its input area's closing rule, with the title, under an open dialog's
  * hint row, so the hint row is no longer the last row on screen.
  */
-private val CLAUDE_CLOSING_RULE = Regex("""^[\s\u00A0]*[╭╰├└┌]?[─━═]{20,}( [^─━═\s][^─━═]{0,60}? [─━═]{1,4})?[╮╯┤┘┐]?[\s\u00A0]*$""")
+internal val CLAUDE_CLOSING_RULE = Regex("""^[\s\u00A0]*[╭╰├└┌]?[─━═]{20,}( [^─━═\s][^─━═]{0,60}? [─━═]{1,4})?[╮╯┤┘┐]?[\s\u00A0]*$""")
 
 /**
  * Whether [text] ends in Claude's permission-dialog hint row ([isClaudePermissionFooter]), 2.1.4;
@@ -3167,13 +3166,18 @@ internal fun withoutClaudeChromeUnderDialog(text: String): String {
     var k = rows.size
     var chrome = false
     while (k > 0) {
-        val r = rows[k - 1].trimEnd()
+        // 2.2.19: matched without styling, so a styled read loses the same rows; "↓ 13 more" ends a long list.
+        val r = stripAnsi(rows[k - 1]).trimEnd()
         if (r.isBlank()) { k--; continue }
-        if (CLAUDE_AGENT_LIST_ROW.matches(r) || CLAUDE_MODE_ROW.matches(r)) { chrome = true; k--; continue }
+        if (CLAUDE_AGENT_LIST_ROW.matches(r) || CLAUDE_MODE_ROW.matches(r) || CLAUDE_AGENT_LIST_MORE.matches(r)) { chrome = true; k--; continue }
         break
     }
+    // 2.2.19: the permission hint row, as Claude Code 2.1.352 draws it, is put in the one form every reader knows.
+    val body = rows.take(k)
+    val canonical = canonicalClaudePermissionTail(body)
+    if (canonical != body) return (canonical + if (chrome) emptyList() else rows.drop(k)).joinToString("\n")
     if (!chrome || k == 0) return text
-    val end = rows.take(k).filter { !isChrome(it) }.takeLast(3).map { it.trim().trim('│', '┃', '|').trim() }
+    val end = rows.take(k).map(::stripAnsi).filter { !isChrome(it) }.takeLast(3).map { it.trim().trim('│', '┃', '|').trim() }
     return if (end.any { CLAUDE_DIALOG_END.containsMatchIn(it) }) rows.take(k).joinToString("\n") else text
 }
 
@@ -3761,7 +3765,7 @@ private val SHORTCUT_LABEL = Regex("""\(([a-z])\)\s*$""")
 
 /** The keys that pick [choice]: arrows from the highlighted option, then Enter; null to type it. */
 fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
-    if (prompt.terminalReview || prompt.historyReviewOnly) return null
+    if (prompt.terminalReview || prompt.historyReviewOnly || prompt.compactAsk != null) return null
     // 2.2.15: the Hermes Telegram pane is answered by its typed command ([Choice.keys], then Enter), never by keys.
     if (prompt.hermesTelegram) return null
     // 2.2.12: Oh My Pi's form: Enter (in its one field, or on Submit) submits it; the rest is typed.
@@ -3907,7 +3911,7 @@ fun showsQuestionDialog(text: String): Boolean {
 }
 
 /** One hint of a dialog's footer: a key, then what it does ("Esc to cancel", "Tab:next option", "1/3:select"). */
-private val HINT_SEGMENT = Regex("""^(?:esc|enter|tab|space|return|↵|(?:shift|ctrl|alt|cmd)[+-]\S+|[↑↓←→/]+(?:/?jk)?|\d+/\d+)(?:\s+|:)\S""", RegexOption.IGNORE_CASE)
+internal val HINT_SEGMENT = Regex("""^(?:esc|enter|tab|space|return|↵|(?:shift|ctrl|alt|cmd)[+-]\S+|[↑↓←→/]+(?:/?jk)?|\d+/\d+)(?:\s+|:)\S""", RegexOption.IGNORE_CASE)
 
 private val CLAUDE_PLAN_EDIT_FOOTER = Regex("""^ctrl\+g to edit in [a-z0-9_][a-z0-9_.+-]*(?:\s*·(?:\s*\S+)?)?$""", RegexOption.IGNORE_CASE)
 
@@ -5753,7 +5757,9 @@ private val COPILOT_PENDING_INPUT_ROW = Regex("""^\s+└ \[pending · ↑ recall
  */
 fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? =
     // 2.2.19: a Claude Ask bar wrapped over two rows reads as one ([unwrapClaudeAskBar]).
-    (if (agent.equals("claude", true)) unwrapClaudeAskBar(text) else text).let { screen ->
+    // 2.2.19 (Bill: "These questions did not render"): the background-agent list Claude Code keeps under a dialog
+    // while subagents run is not part of the dialog; with it the Ask parsers missed the footer.
+    (if (agent.equals("claude", true)) withoutClaudeChromeUnderDialog(withoutClaudeStatusNotices(unwrapClaudeAskBar(text))) else text).let { screen ->
         suppressPromptForStuckDraft(screen, agent, detectPromptCore(screen, blocked, agent, version))
     }
 

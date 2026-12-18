@@ -484,4 +484,48 @@ class TerminalArrowKeys2218Test {
         val sent = runCatching { rule.runOnIdle { keyWrites().toList() } }.getOrElse { emptyList() }
         assertTrue("down with Ask on screen: ${idle.writes}", sent.any { it.contains("'down'") })
     }
+
+    /**
+     * 2.2.19 (Bill: "I couldn't down arrow in terminal view for that question"): the card was read with the
+     * highlight on Yes; an earlier key moved it to No, and a tall-Ask scan cleared the painted frame. The card
+     * path checked the fresh read against the card exactly, highlight included, so every further arrow was
+     * refused. Arrows and Space only move the highlight or tick a box: they need the same occupant, not the same
+     * highlight. Enter still needs the exact dialog the card shows.
+     */
+    private fun movedHighlight(): Pair<Idle, AppViewModel> {
+        val (idle, v) = askHarness()
+        readClaudeCard(v)
+        idle.screen = "Do you want to proceed?\n  1. Yes\n❯ 2. No\nEsc to cancel · Tab to amend\n"
+        rule.runOnIdle { v.clearTerminalFrame() }
+        return idle to v
+    }
+
+    @Test fun downArrowReachesTheDialogAfterItsHighlightMoved() {
+        val (idle, _) = movedHighlight()
+        rule.onNodeWithText("↓").performClick()
+        val sent = settledKeyWrites(idle)
+        assertTrue("down after the highlight moved: $sent", sent.any { it.contains("'down'") })
+    }
+
+    @Test fun spaceReachesTheDialogAfterItsHighlightMoved() {
+        val (idle, _) = movedHighlight()
+        rule.onNodeWithText("Space").performClick()
+        val sent = settledKeyWrites(idle)
+        assertTrue("space after the highlight moved: $sent", sent.any { it.contains("'space'") })
+    }
+
+    @Test fun enterStillNeedsTheDialogTheCardShows() {
+        val (idle, _) = movedHighlight()
+        rule.onNodeWithText("Enter").performClick()
+        val sent = settledKeyWrites(idle)
+        assertTrue("enter went to a dialog whose highlight moved: $sent", sent.none { it.contains("'enter'") })
+    }
+
+    @Test fun downArrowStillRefusedWhenAnotherAgentHoldsThePane() {
+        val (idle, v) = movedHighlight()
+        replaceOccupant(idle, v)
+        rule.onNodeWithText("↓").performClick()
+        val sent = settledKeyWrites(idle)
+        assertTrue("an arrow reached another occupant: $sent", sent.isEmpty())
+    }
 }

@@ -17,7 +17,7 @@ import org.json.JSONObject
  */
 
 /** One question of a logged AskUserQuestion call. */
-internal data class LoggedQuestion(
+data class LoggedQuestion(
     val header: String?,
     val question: String,
     val multi: Boolean,
@@ -328,26 +328,30 @@ internal fun claudeToolLogHistory(screen: String, tool: LoggedToolUse): String? 
         above += "Bash command"
         tool.description?.lines()?.firstOrNull { it.isNotBlank() }?.let { above += it.trim() }
         above += "╌".repeat(width)
-        val rawFullLines = fullCmd.lines().map { it.trimEnd() }
-        val dropTailCount = findTailLineOverlapCount(rawFullLines, visibleCmd)
-        val prefixLines = if (dropTailCount > 0) rawFullLines.dropLast(dropTailCount) else rawFullLines
-        prefixLines.forEach { line -> above += " │ $line" }
+        // 2.2.19: the command up to the first row on screen, which can continue a wrapped line: nothing shows twice.
+        var left = fullNorm.length - visNorm.length
+        val cut = fullCmd.indexOfFirst { !it.isWhitespace() && left-- == 0 }.let { if (it < 0) fullCmd.length else it }
+        fullCmd.take(cut).trimEnd().takeIf { it.isNotEmpty() }?.lines()?.forEach { above += gutterRows(it.trimEnd(), width) }
     }
     return (above + rawRows).joinToString("\n")
 }
 
-private fun findTailLineOverlapCount(fullLines: List<String>, visibleLines: List<String>): Int {
-    val visCollapsed = visibleLines.joinToString("").replace(Regex("""\s+"""), "")
-    val acc = StringBuilder()
-    var count = 0
-    for (line in fullLines.asReversed()) {
-        acc.insert(0, line.replace(Regex("""\s+"""), ""))
-        count++
-        if (acc.toString() == visCollapsed) return count
-        if (acc.length > visCollapsed.length + 200) break
+/**
+ * [line] as the gutter rows Claude draws in a pane [width] wide. A row that fills the frame goes on in the next one
+ * ([claudeFramedDialog]), so a last piece that fills it is closed by an empty row (2.2.19).
+ */
+private fun gutterRows(line: String, width: Int): List<String> {
+    val room = width - 3
+    val out = mutableListOf<String>()
+    var rest = line
+    while (rest.length > room) {
+        val n = if (rest[room - 1].isWhitespace()) room - 1 else room
+        out += " │ " + rest.take(n)
+        rest = rest.drop(n)
     }
-    val k = minOf(fullLines.size, visibleLines.size)
-    return if (fullLines.takeLast(k).map { it.trim() } == visibleLines.takeLast(k).map { it.trim() }) k else 0
+    out += " │ $rest"
+    if (rest.length >= room - 1) out += " │"
+    return out
 }
 
 /** True when a live Claude Ask viewport lost its top header or scrolled inside the dialog frame. */
@@ -509,6 +513,8 @@ internal fun enrichAskWithLog(card: Prompt, ask: LoggedAsk?): Prompt {
 
 /** 2.2.15: [card] for a Claude pane, or the log's read-only card when [card] is missing or only the top-off review. */
 internal fun withLoggedAskReview(card: Prompt?, screen: String, ask: LoggedAsk?): Prompt? {
+    // 2.2.19: options hidden by a short pane: the whole question, answered by [ClaudeCompactAsk.answer].
+    ClaudeCompactAsk.card(screen, ask)?.let { return it }
     val logReview = if (ask != null && (card == null || card.topOffScreen)) {
         claudeAskLogReview(screen, ask)
     } else {

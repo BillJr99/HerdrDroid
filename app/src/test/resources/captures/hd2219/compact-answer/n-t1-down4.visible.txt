@@ -1,0 +1,12 @@
+  Ask  Q1   Q2   Submit
+
+  │ Question 1: which of these long
+  │ options should the release lane
+  │ take next, given everything we
+  │ know about the batch, the gate
+  │ queue and the review backlog right
+  │ now?
+  ❯ 5. Type something else
+ ↑ 1 more line · +4 more options
+  enter to submit · ctrl+g to edit in
+  Vim · esc to cancel

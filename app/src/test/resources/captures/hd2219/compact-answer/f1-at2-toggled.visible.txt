@@ -1,0 +1,28 @@
+     long label to wrap / Option 2.2 with a fairly long label to wrap / Option 2.3 with a
+     fairly long label to wrap / Option 2.4 with a fairly long label to wrap)
+
+❯ another checkRead the file c3.json in this folder and call the AskUserQuestion tool exactly
+  once with its contents as the input, verbatim. Do nothing else.
+
+  Read 1 file
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  P1 ✔   P2   Submit
+
+  Which plans should tonight's batch use? Pick every one that fits.
+    ↑ 1 more
+  ❯ 2. [✔] Plan 1.2: small batch
+           It keeps the current batch small and moves the rest to the next train, which
+           costs one more run. It asks each reviewer again for the files that changed, and
+           waits for all of them to reply. It leaves the release base alone and only updates
+           the notes, so there is nothing to undo later. It checks the queue first and then
+           reads every log in order, so nothing that failed last night is missed. It keeps
+           the current batch small and moves the rest to the next train, which costs one
+           more run. It asks each reviewer again for the files that changed, and waits for
+           all of them to reply. It leaves the release base alone and only updates the
+           notes, so there is nothing to undo later. It checks the queue first and then
+           reads every log in order, so nothing that failed last night is missed.
+    ↓ 3 more
+       Next
+
+  ↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel

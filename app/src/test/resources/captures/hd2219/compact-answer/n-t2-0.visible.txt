@@ -1,0 +1,12 @@
+           long label to wrap
+           This option has a
+           deliberately long
+           description so that it
+           wraps over several rows in
+           the terminal, the way long
+           menus do when an agent
+           explains each choice in
+           full detail before asking.
+       Next
+ ↑ 9 more lines · +4 more options
+  space to toggle · esc to cancel
