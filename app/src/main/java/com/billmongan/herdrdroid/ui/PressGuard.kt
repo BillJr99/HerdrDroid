@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -36,6 +37,7 @@ import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.withoutVolatileRows
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /*
@@ -76,10 +78,13 @@ internal abstract class CardPlace {
     /** The user's own drag or fling is moving the chat. */
     abstract val userScrolling: Boolean
 
-    /** The options of the card [id] are at [y] on the screen: true when the chat moved itself to put them back. */
+    /** The options of the card [id] are at [y] on the screen: true when the chat moves itself to put them back. */
     abstract fun hold(id: Any, y: Float): Boolean
 
     protected abstract fun scroll(by: Float): Float
+
+    /** Runs [scroll] where it is safe: a lazy list lays itself out inside it, which must not happen during a layout. */
+    protected abstract fun soon(scroll: () -> Unit)
 
     /** How much of the view is still empty: at most that much more is needed before it scrolls at all. */
     protected abstract fun empty(): Int
@@ -92,17 +97,18 @@ internal abstract class CardPlace {
         private set
     private var owed = 0f
 
-    /** Scrolls by [by]; false when there was nowhere to scroll to, and then the room for it comes with the next frame. */
+    /** Scrolls by [by]. With nowhere to scroll to, the room for it comes with the next frame. */
     protected fun putBack(by: Float): Boolean {
         if (abs(by) < 1f) return false
-        val left = by - scroll(by)
-        if (abs(left) < 1f) return true
-        if (left > 0) { owed = left; room += left + empty() }
-        return false
+        soon {
+            val left = by - scroll(by)
+            if (left >= 1f) { owed += left; room += left + empty() }
+        }
+        return true
     }
 
     /** The new room is laid out. */
-    fun roomMade() { val by = owed; owed = 0f; if (by > 0) scroll(by) }
+    fun roomMade() { val by = owed; owed = 0f; if (by > 0) soon { scroll(by) } }
 
     fun release(card: Any) { if (owner === card) { owner = null; room = 0f; owed = 0f } }
 
@@ -142,6 +148,7 @@ internal fun rememberCardPlace(scroll: ScrollState): CardPlace {
         object : CardPlace() {
             private var last: Pair<Any, Float>? = null
             override fun scroll(by: Float) = scroll.dispatchRawDelta(by)
+            override fun soon(scroll: () -> Unit) = scroll()
             override fun empty() = if (scroll.maxValue == 0) scroll.viewportSize else 0
             override val userScrolling get() = user.active
             override fun hold(id: Any, y: Float): Boolean {
@@ -159,12 +166,14 @@ internal fun rememberCardPlace(scroll: ScrollState): CardPlace {
 /** [CardPlace] for a lazy list. */
 @Composable
 internal fun rememberCardPlace(state: LazyListState): CardPlace {
+    val scope = rememberCoroutineScope()
     val user = remember(state) { UserScroll(state.interactionSource) { state.isScrollInProgress } }
     LaunchedEffect(user) { user.watch() }
     return remember(state) {
         object : CardPlace() {
             private var last: Triple<Any, Float, Map<Any, Int>>? = null
             override fun scroll(by: Float) = state.dispatchRawDelta(by)
+            override fun soon(scroll: () -> Unit) { scope.launch { scroll() } }
             override fun empty() = state.layoutInfo.let { i -> i.viewportEndOffset - (i.visibleItemsInfo.lastOrNull()?.let { it.offset + it.size } ?: 0) }.coerceAtLeast(0)
             override val userScrolling get() = user.active
             override fun hold(id: Any, y: Float): Boolean {
@@ -201,6 +210,8 @@ internal class PressGuard(private val slop: Float) {
     private var width = 0
     private var freed by mutableIntStateOf(0)
     private var scrolled = false
+    /** Counts the times the chat had to put the card back, so that one it could not put back settles again. */
+    private var away by mutableIntStateOf(0)
 
     /** Whether a tap that ends now counts. */
     fun allows(): Boolean = down ?: still
@@ -243,8 +254,9 @@ internal class PressGuard(private val slop: Float) {
         holds = held
         scrolls(place?.userScrolling == true)
         claim()
-        if (place != null && place.owner === this && place.hold(card, now)) return // put back before it is drawn
         y = now
+        // Being put back, which takes a frame: nothing may be pressed in it, but a press that began before goes on.
+        if (place != null && place.owner === this && place.hold(card, now)) { still = false; away++; return }
         val rest = restY
         when {
             rest == null -> restY = now
@@ -256,7 +268,7 @@ internal class PressGuard(private val slop: Float) {
 
     @Composable
     fun Settle() {
-        LaunchedEffect(stirs) {
+        LaunchedEffect(stirs, away) {
             if (still) return@LaunchedEffect
             val from = withFrameMillis { it }
             while (withFrameMillis { it } - from < CARD_STILL_MS) Unit
@@ -265,8 +277,10 @@ internal class PressGuard(private val slop: Float) {
             still = true
             if (claim()) place?.hold(card, y)
         }
-        DisposableEffect(Unit) { onDispose { leave(); if (down != null) place?.pressed = false } }
     }
+
+    /** The guard is gone with its card. */
+    fun end() { leave(); if (down != null) place?.pressed = false }
 
     private fun claim(): Boolean {
         val place = place ?: return false
@@ -309,11 +323,25 @@ internal fun HeldInPlace(place: CardPlace, content: @Composable () -> Unit) =
 internal fun CardRoom(place: CardPlace) =
     Spacer(Modifier.height(with(LocalDensity.current) { place.room.toDp() }).onGloballyPositioned { place.roomMade() })
 
-/** The guard of one card on screen. Put [PressGuard.watchFinger] around the card and [optionsPlace] on its options. */
 @Composable
-internal fun rememberPressGuard(identity: Any): PressGuard {
+private fun newPressGuard(): PressGuard {
     val slop = with(LocalDensity.current) { 8.dp.toPx() }
     val guard = remember { PressGuard(slop) }
+    DisposableEffect(guard) { onDispose { guard.end() } }
+    return guard
+}
+
+internal val LocalKeptGuard = staticCompositionLocalOf<PressGuard?> { null }
+
+/** For a screen that builds its question card anew on every read: the card's place and guard outlive that. */
+@Composable
+internal fun KeepGuard(content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalKeptGuard provides newPressGuard(), content = content)
+
+/** The guard of one card on screen. Put [PressGuard.watchFinger] around the card and [optionsPlace] on its options. */
+@Composable
+internal fun rememberPressGuard(identity: Any, kept: PressGuard? = null): PressGuard {
+    val guard = kept ?: newPressGuard()
     remember(identity) { guard.shows(identity) }
     guard.Settle()
     return guard

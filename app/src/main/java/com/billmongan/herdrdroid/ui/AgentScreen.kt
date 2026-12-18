@@ -2412,7 +2412,7 @@ internal fun PromptCard(
 ) {
     @Suppress("NAME_SHADOWING") val p = p.forCard()
     val identity = pressIdentity(p)
-    val guard = rememberPressGuard(identity)
+    val guard = rememberPressGuard(identity, LocalKeptGuard.current)
     val ownKey = onKey
     @Suppress("NAME_SHADOWING") val sending = sending || held?.answer?.phase == AnswerPhase.SENDING
     // 2.2.20: only a tap that began on this very card, standing still, does anything ([PressGuard]).

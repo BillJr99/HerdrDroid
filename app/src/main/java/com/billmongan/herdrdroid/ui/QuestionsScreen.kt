@@ -422,7 +422,7 @@ internal fun QuestionsList(
                         modifier = Modifier.padding(start = 16.dp, top = 8.dp))
                 }
             }
-            item(key = e.key) {
+            item(key = e.key) { KeepGuard {
                 QuestionEntryCard(e, now, sending(e), policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
                     carried = carriedAnswer(e),
                     onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
@@ -434,7 +434,7 @@ internal fun QuestionsList(
                     onKeepWaiting = { onKeepWaiting(e) },
                     onStep = onStep?.let { step -> { i, t -> step(e, i, t) } },
                     onBack = onBack?.let { back -> { back(e) } }, held = held(e))
-            }
+            } }
         }
         if (place.room > 0) item(key = "card-room") { CardRoom(place) }
     } }
