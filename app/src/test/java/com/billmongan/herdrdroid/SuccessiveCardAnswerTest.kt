@@ -488,6 +488,78 @@ class SuccessiveCardAnswerTest {
         }
     }
 
+    /** The expand keeps waiting for a busy pane lane: a held lane is a retry, and the key goes once the lane is free. */
+    @Test fun grokExpandRetriesABusyLaneThenSendsOnce() = fixture("grok", grokScreen("approval-clipped.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        val target = checkNotNull(vm.cardTarget("p1"))
+        vm.answerLaneWaitMs = 1
+        val release = checkNotNull(vm.paneDispatch.tryAcquire("fixture" to "p1"))
+        afterSend = grokScreen("approval-whole.ansi")
+        vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100))
+        assertTrue(sent.isEmpty())
+        release()
+        drainWithTime { sent.isNotEmpty() }
+        assertEquals(listOf("ctrl+f"), sent)
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("ctrl+f"), sent)
+    }
+
+    /** A lost acknowledgement is never followed by a second Ctrl+F for the same occupant and screen. */
+    @Test fun grokExpandAfterAnUncertainDeliveryNeverSendsASecondKey() = fixture("grok", grokScreen("approval-clipped.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        val target = checkNotNull(vm.cardTarget("p1"))
+        failAfterSend = true
+        repeat(3) {
+            vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+            drainUntil { !vm.answerInFlight("p1") }
+            readSelectedPane()
+        }
+        assertEquals(listOf("ctrl+f"), sent)
+    }
+
+    /** The occupant changes after the guarded read: the guard refuses before the key reaches the computer, and a later clean expand sends. */
+    @Test fun grokExpandRefusesWhenTheOccupantChangesBeforeTheSend() = fixture("grok", grokScreen("approval-clipped.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        val target = checkNotNull(vm.cardTarget("p1"))
+        afterGuardedVisibleRead = { terminal = "replacement" }
+        vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+        drainUntil { !vm.answerInFlight("p1") }
+        assertTrue(sent.isEmpty())
+        assertEquals("refused by the app's own guard, not by the check on the computer", 0, cardChecksRefused)
+        terminal = "t1"
+        status(Status.NEEDS_YOU)
+        readSelectedPane()
+        afterSend = grokScreen("approval-whole.ansi")
+        vm.answerCardKey(checkNotNull(vm.cardTarget("p1")), displayed(), "ctrl+f", "Pressed Ctrl+F")
+        drainUntil { !vm.answerInFlight("p1") && sent == listOf("ctrl+f") }
+        assertEquals(listOf("ctrl+f"), sent)
+    }
+
+    /** A pane that is closing, or whose close was confirmed after the attempt began, gets no Ctrl+F. */
+    @Test fun grokExpandRefusesWhileTheGateIsClosingOrAfterTheEpochChanged() = fixture("grok", grokScreen("approval-clipped.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        val target = checkNotNull(vm.cardTarget("p1"))
+        val key = listOf("fixture" to "p1")
+        writeGate().beginClose(key)
+        vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+        drainUntil { !vm.answerInFlight("p1") }
+        assertTrue("closing", sent.isEmpty())
+        writeGate().endClose(key)
+        afterGuardedVisibleRead = { writeGate().beginClose(key); writeGate().endClose(key) }
+        vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+        drainUntil { !vm.answerInFlight("p1") }
+        assertTrue("epoch changed during the attempt", sent.isEmpty())
+        afterSend = grokScreen("approval-whole.ansi")
+        vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+        drainUntil { !vm.answerInFlight("p1") && sent == listOf("ctrl+f") }
+        assertEquals(listOf("ctrl+f"), sent)
+    }
+
     private fun res(path: String) = checkNotNull(javaClass.getResource(path)) { path }.readText()
     private val grokScan get() = res("/screens/grok/derived-2.2.8-corpus/001-grok-live-approval-status-above.txt")
     private val grokAlways = "Yes, and don't ask again for anything (always-approve mode)"
@@ -4140,13 +4212,16 @@ class SuccessiveCardAnswerTest {
         fun appLock(on: Boolean) = state("appLock", on)
         fun locked(on: Boolean) = state("locked", on)
 
-        fun status(status: Status, scrollOffset: Int = 0, sessionId: String? = null) {
+        /** The write gate of [vm], to close a pane the way a confirmed close does. */
+        fun writeGate(): com.billmongan.herdrdroid.herdr.WriteGate = field("writeGate").get(vm) as com.billmongan.herdrdroid.herdr.WriteGate
+
+        fun status(status: Status, scrollOffset: Int = 0, sessionId: String? = null, tabLabel: String = "") {
             statusNow = status
             sessionNow = sessionId
             state("panes", listOf(
             // An agentless pane (2.2.15, the Hermes Telegram pane) has no agent, as herdr's JSON reads ("agent":"").
             Pane("p1", "tab", "w1", (liveAgent ?: agent).ifBlank { null }, status, if ((liveAgent ?: agent).isBlank()) agentlessTitle ?: "Hermes Telegram" else "", "/fixture",
-                sessionId = sessionId, scrollOffset = scrollOffset, terminalId = terminal)
+                sessionId = sessionId, scrollOffset = scrollOffset, terminalId = terminal, tabLabel = tabLabel)
             ))
         }
 
