@@ -28,7 +28,7 @@ class PaneStream2220Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val compose = createComposeRule()
 
-    private val lines = listOf(
+    private var lines = listOf(
         """{"p":"b","t":"t2","a":"","s":"idle","d":"d2","f":0,"k":0,"r":["old answer","hello from b"],"h":1}""",
         """{"p":"a","t":"t1","a":"","s":"working","d":"d1","f":0,"k":0,"r":["hello from a"],"h":1}""",
         """{"ready":2}""",
@@ -73,6 +73,82 @@ class PaneStream2220Test {
         assertEquals(2, f.streams.size)
     }
 
+    @Test fun rowsFromAnEarlierStreamAreShownAsOldAndVouchForNothing() = withFixture { f ->
+        f.refresh()
+        assertFalse(f.vm.heldRowsAreOld("b"))
+        f.vm.onBackground()
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofHours(2))
+        lines = emptyList()
+        f.vm.onForeground()
+        f.refresh()
+        assertEquals(2, f.streams.size)
+        assertFalse("a stream that has said nothing", f.vm.paneReader.live(android.os.SystemClock.elapsedRealtime()))
+        f.vm.openPane("b")
+        assertNull(f.vm.prefetchedPaneText("b"))
+        assertNotNull(f.vm.cachedPaneRows("b"))
+        assertTrue(f.vm.heldRowsAreOld("b"))
+    }
+
+    @Test fun aPaneInAnotherStatusNowGetsNoPreview() = withFixture { f ->
+        f.statusB = "blocked"
+        f.refresh()
+        f.vm.openPane("b")
+        assertNull("its rows were read while it was idle", f.vm.prefetchedPaneText("b"))
+    }
+
+    @Test fun timesAreTheReadsOwn() {
+        val r = PaneReader()
+        r.started(1_000, Any(), 1)
+        r.job = kotlinx.coroutines.Job()
+        assertFalse(r.live(1_000))
+        assertEquals("not when it arrived", 1_400L, r.heard(9_000, 400))
+        assertTrue(r.live(9_000))
+        val s = com.billmongan.herdrdroid.herdr.PaneScreen("p", "t", "", "idle", "d", listOf("a"), listOf("a"), listOf("a"), 1_400)
+        assertEquals(1_400L, r.readAt(s, 9_000))
+        r.heard(40_000, 38_000)
+        assertEquals("looked at since, and unchanged", 34_000L, r.readAt(s, 40_000))
+        assertEquals("rows of an earlier stream keep their own time", 900L, r.readAt(s.copy(at = 900), 40_000))
+    }
+
+    @Test fun openingAPaneAgainAndAgainConfirmsNothingAndCountsAsNoRead() = withFixture { f ->
+        f.refresh()
+        repeat(8) { f.vm.openPane("b"); f.vm.openPane("a") }
+        assertFalse(f.vm.questionConfirm.seen("fixture|b"))
+        assertFalse(f.vm.questionConfirm.seen("fixture|a"))
+    }
+
+    @Test fun theLiveScreenOfEveryPaneIsHandedOnOnceAndAgainWhenItsStatusTurns() = withFixture { f ->
+        val got = mutableListOf<String>()
+        f.vm.paneReader.onScreen = { server, pane, occupant, rows, readAt ->
+            assertEquals(com.billmongan.herdrdroid.herdr.Occupant.of(pane), occupant)
+            assertEquals(f.vm.paneReader.startedAt, readAt)
+            got += "$server ${pane.id} ${pane.status} $rows"
+        }
+        repeat(3) { f.refresh() }
+        assertEquals(listOf("fixture b IDLE hello from b", "fixture a WORKING hello from a"), got)
+        f.statusB = "blocked"
+        f.refresh()
+        assertEquals("fixture b NEEDS_YOU hello from b", got.last())
+        assertEquals(3, got.size)
+    }
+
+    @Test fun oneFailedStartIsTriedAgain() = withFixture { f ->
+        f.exit = 3
+        f.refresh()
+        f.exit = null
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(11))
+        f.refresh()
+        assertNotNull(f.vm.cachedPaneRows("b"))
+    }
+
+    @Test fun aRemovedServersStreamStopsAndStaysStopped() = withFixture { f ->
+        f.refresh()
+        f.vm.deleteServer(f.server)
+        assertFalse(f.vm.paneReader.job?.isActive == true)
+        f.refresh()
+        assertNull(f.vm.paneReader.screens.get("fixture", "b"))
+    }
+
     @Test fun anotherProgramInThePaneNeverShowsTheOldRows() = withFixture { f ->
         f.refresh()
         f.terminalB = "t9"
@@ -97,8 +173,11 @@ class PaneStream2220Test {
 
     @Test fun aComputerThatCannotRunTheStreamKeepsTheOldReads() = withFixture { f ->
         f.exit = 3
-        repeat(3) { f.refresh() }
-        assertEquals(1, f.streams.size)
+        repeat(5) {
+            f.refresh()
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(11))
+        }
+        assertEquals("twice, then no more", 2, f.streams.size)
         assertTrue("the one-pane read ahead goes on", f.onePaneReads.isNotEmpty())
     }
 
@@ -141,6 +220,7 @@ class PaneStream2220Test {
         val streams = mutableListOf<String>()
         var exit: Int? = null
         var terminalB = "t2"
+        var statusB = "idle"
 
         fun install() {
             val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
@@ -166,7 +246,7 @@ class PaneStream2220Test {
             fun pane(id: String, status: String, t: String) =
                 """{"pane_id":"$id","workspace_id":"w1","tab_id":"tab","agent":"codex","agent_status":"$status","cwd":"/fixture","terminal_id":"$t","scroll":{"offset_from_bottom":0}}"""
             return if ("'pane' 'list'" !in command) ExecResult(1, "", "fixture") else ExecResult(0,
-                """{"result":{"panes":[${pane("a", "working", "t1")},${pane("b", "idle", terminalB)}]}}
+                """{"result":{"panes":[${pane("a", "working", "t1")},${pane("b", statusB, terminalB)}]}}
                 |@@herdrdroid-tabs@@
                 |{"result":{"tabs":[]}}""".trimMargin(), "")
         }

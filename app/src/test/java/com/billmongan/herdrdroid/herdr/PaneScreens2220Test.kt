@@ -65,6 +65,48 @@ class PaneScreens2220Test {
         assertEquals(emptyList<String>(), rowsAbove(screen, "something else\n$ "))
     }
 
+    @Test fun scrolledOffRowsGoBeforeAnyPaneAndAWaitingPaneGoesLast() {
+        val wide = (1..4).map { "$it".repeat(20) }
+        val small = PaneScreens(maxChars = 200)
+        small.take("srv", whole(wide).copy(pane = "asks", status = "blocked"), 1)
+        small.take("srv", whole(wide).copy(pane = "w"), 2)
+        small.take("srv", next(3, 1, (5..7).map { "$it".repeat(20) }).copy(pane = "w"), 3)
+        assertEquals("only the rows on the computer's side stay", 4, small.get("srv", "w")!!.rows.size)
+        assertFalse(small.lost)
+        small.take("srv", whole(wide).copy(pane = "v"), 4)
+        assertNotNull("the one that waits changes least and matters most", small.get("srv", "asks"))
+        assertNull(small.get("srv", "w"))
+        assertTrue("the computer must send it again", small.lost)
+    }
+
+    @Test fun aChangeToRowsThePhoneDroppedAsksForThemAgain() {
+        assertNull(s.take("srv", next(0, 3, listOf("x")), 1))
+        assertTrue(s.lost)
+    }
+
+    @Test fun anotherAgentInTheSameTerminalNeverFits() {
+        val rows = s.take("srv", whole(screen).copy(agent = "codex", session = ""), 1)!!
+        fun listed(agent: String?, session: String? = null) = Pane("p", "tab", "w", agent, Status.IDLE, "", "/work", terminalId = "t", sessionId = session)
+        assertTrue(rows.fits(listed("codex")))
+        assertFalse(rows.fits(listed("grok")))
+        assertFalse("it quit", rows.fits(listed(null)))
+        assertFalse(rows.fits(listed("codex", "new")))
+    }
+
+    @Test fun paneThatClosedWhileNoStreamRanGoes() {
+        s.take("srv", whole(screen), 1)
+        s.take("other", whole(screen), 1)
+        s.keepOnly("srv", setOf("q"))
+        assertNull(s.get("srv", "p"))
+        assertNotNull(s.get("other", "p"))
+    }
+
+    @Test fun theSameScreenIsTheSameRowsAtTheEnd() {
+        assertTrue(sameRows("old\na\nb  \n\n", "\u001b[1ma\u001b[0m\nb"))
+        assertFalse(sameRows("a\nb", "a\nc"))
+        assertFalse(sameRows("", ""))
+    }
+
     @Test fun serversAreApartAndTheOldestPaneGoesFirst() {
         val small = PaneScreens(maxChars = 150)
         for (p in listOf("a", "b", "c")) small.take("srv", whole(listOf("x".repeat(60))).copy(pane = p), 1)
@@ -81,7 +123,9 @@ class PaneScreens2220Test {
         assertEquals(listOf<Any?>(2, 3, listOf("a"), listOf("b"), false), listOf(n.from, n.keep, n.rest, n.view, n.same))
         assertEquals(PaneNews.Gone(listOf("q")), PaneNews.parse("""{"gone":["q"]}"""))
         assertEquals(PaneNews.Ready(4), PaneNews.parse("""{"ready":4}"""))
-        assertEquals(PaneNews.Alive, PaneNews.parse("{}"))
+        assertEquals(PaneNews.Alive(7), PaneNews.parse("""{"n":7}"""))
+        val m = PaneNews.parse("""{"n":1200,"p":"p","t":"t","a":"","g":"codex","s":"idle","d":"x","f":0,"k":0,"r":["a"],"h":1}""") as PaneNews.Screen
+        assertEquals(1200L to "codex", m.ms to m.agent)
         assertNull(PaneNews.parse("Welcome to the server"))
     }
 }
