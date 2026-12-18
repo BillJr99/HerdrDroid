@@ -1602,13 +1602,13 @@ class Herdr internal constructor(
     internal fun endSecretSend() = ssh.endSend()
 
     /** Automatic usage collection must never write to a pane. No inline-command fallback. */
-    internal suspend fun readQuota(paneIds: List<String>, profile: QuotaProfile): List<QuotaItem>? {
+    internal suspend fun readQuota(paneIds: List<String>, profile: QuotaProfile): QuotaReading? {
         if (profile.cliCommand != null) return cliQuota(profile)
         val parse = profile.screenUsage ?: return null
         if (core) return null
         return paneIds.firstNotNullOfOrNull { pane ->
             try {
-                parse(readVisible(pane)).takeIf { it.isNotEmpty() }
+                parse(readVisible(pane)).takeIf { it.isNotEmpty() }?.let { QuotaReading(System.currentTimeMillis(), it) }
             } catch (_: HerdrError) {
                 null
             }
@@ -1622,12 +1622,14 @@ class Herdr internal constructor(
         return parseContextUse(r.out, System.currentTimeMillis())
     }
 
-    private suspend fun cliQuota(profile: QuotaProfile): List<QuotaItem>? {
+    private suspend fun cliQuota(profile: QuotaProfile): QuotaReading? {
         val cmd = profile.cliCommand ?: return null
         val parse = profile.parseCli ?: return null
         val r = pollExec("PATH=\"\$HOME/.local/bin:\$PATH\" $cmd", timeoutSeconds = 60)
         if (r.exit != 0) return null
-        return runCatching { parse(r.out) }.getOrNull()
+        val items = runCatching { parse(r.out) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
+        val at = if (profile.cliReadAt == null) System.currentTimeMillis() else profile.cliReadAt.invoke(r.out) ?: return null
+        return QuotaReading(at, items)
     }
 
     /**
