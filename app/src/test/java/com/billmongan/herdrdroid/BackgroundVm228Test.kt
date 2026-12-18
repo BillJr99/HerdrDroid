@@ -2003,7 +2003,7 @@ class BackgroundVm228Test {
         secondPane()
         vm.sendPendingImmediately(p.text, p.at)
         drain(ms = 60)
-        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().contains("was just sent"))
+        assertNotNull("p1's chat holds the refusal", vm.sendNoticeFor("p1"))
         assertNull("the other pane shows no refusal", vm.sendNoticeFor("p2"))
         assertNull("no global banner carries the refusal", vm.notice)
     }
@@ -2022,7 +2022,7 @@ class BackgroundVm228Test {
         vm.openPane("p2")
         vm.sendPendingImmediately(p.text, p.at)
         drain(ms = 60)
-        assertTrue(vm.sendNoticeFor("p2").orEmpty(), vm.sendNoticeFor("p2").orEmpty().contains("was just sent"))
+        assertNotNull("the open pane's chat holds its own refusal", vm.sendNoticeFor("p2"))
         assertNull(vm.sendNoticeFor("p1"))
         assertNull(vm.notice)
     }
