@@ -1696,4 +1696,131 @@ class BackgroundVm228Test {
         drain()
         assertEquals(2, prompts.count { "pick this up" in it })
     }
+
+    // -- 2.2.19 (hd2219-force-send-3): every copy that went to Claude counts, not only Send immediately's.
+
+    private fun Fixture.copies(text: String) = prompts.count { text in it }
+
+    /** A tap on the greyed [text] inside the minute types nothing and says why; after the minute it sends. */
+    private fun Fixture.tapWaitsTheMinute(text: String) {
+        assertEquals("the first copy went", 1, copies(text))
+        val row = rows(text).single()
+        assertFalse("greyed: $row", row.removable)
+        vm.sendPendingImmediately(row.text, row.at)
+        drain()
+        assertEquals("no second copy", 1, copies(text))
+        assertEquals(listOf(row.id), rows(text).map { it.id })
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was just sent"))
+        assertNotNull(vm.resendUnderWay(row.text, row.at))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61))
+        assertNull(vm.resendUnderWay(row.text, row.at))
+        vm.sendPendingImmediately(row.text, row.at)
+        drain()
+        assertEquals("after the minute", 2, copies(text))
+    }
+
+    @Test fun aTapJustAfterTheFirstSendSendsNoSecondCopy() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        vm.sendMessage(vm.panes.single(), "pick this up")
+        drain()
+        tapWaitsTheMinute("pick this up")
+    }
+
+    /** The tap comes before herdr has even answered the first write. */
+    @Test fun aTapWhileTheFirstSendIsGoingOutSendsNoSecondCopy() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        vm.sendMessage(vm.panes.single(), "pick this up")
+        val row = rows("pick this up").single()
+        vm.sendPendingImmediately(row.text, row.at)
+        drain()
+        assertEquals(1, copies("pick this up"))
+    }
+
+    @Test fun aTapJustAfterResendSendsNoSecondCopy() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        val p = pending("pick this up").copy(undelivered = true, recipient = vm.panes.single()).also { state("pendingSends", listOf(it)) }
+        vm.askPendingResend(p.id)
+        vm.confirmResend()
+        drain()
+        tapWaitsTheMinute("pick this up")
+    }
+
+    @Test fun aTapJustAfterForceSendSendsNoSecondCopy() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        vm.forceSendPending(heldRow("pick this up").id)
+        drain()
+        tapWaitsTheMinute("pick this up")
+    }
+
+    @Test fun aTapJustAfterAHeldSendGoesSendsNoSecondCopy() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        frame = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/question.txt")).readText().trimEnd()
+        vm.sendMessage(vm.panes.single(), "pick this up")
+        drain(rounds = 20)
+        assertTrue(rows("pick this up").single().waiting)
+        frame = idleClaude
+        drain(ms = 100)
+        tapWaitsTheMinute("pick this up")
+    }
+
+    /** Claude goes idle with its log behind, so the first send's row turns to Resend inside the minute. */
+    @Test fun aFirstSendMarkedUndeliveredIsNotSentAgainWithinTheMinute() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        log("something else")
+        vm.sendMessage(vm.panes.single(), "pick this up")
+        drain()
+        state("pendingSends", vm.pendingSends.map { it.copy(at = it.at - 11_000) })
+        vm.viewModelScope.launch { vm.readTranscript("p1") }
+        drain()
+        val row = rows("pick this up").single()
+        assertTrue("marked undelivered: $row", row.canResend)
+        vm.askPendingResend(row.id)
+        vm.confirmResend()
+        drain()
+        assertEquals(1, copies("pick this up"))
+        vm.forceSendPending(row.id)
+        drain()
+        assertEquals(1, copies("pick this up"))
+        assertEquals(listOf(row.id), rows("pick this up").map { it.id })
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61))
+        vm.askPendingResend(row.id)
+        vm.confirmResend()
+        drain()
+        assertEquals(2, copies("pick this up"))
+    }
+
+    /** The minute only stops typing the text again: a copy Claude shows as queued still goes with Claude's own key. */
+    @Test fun aQueuedCopyStillGoesWithClaudesKeyInsideTheMinute() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        vm.backgroundCheckMs = 10
+        vm.sendMessage(vm.panes.single(), "pick this up")
+        drain()
+        assertEquals(1, copies("pick this up"))
+        status(Status.WORKING)
+        frame = queuedWriting
+        afterCtrlB = queuedTaken
+        val row = rows("pick this up").single()
+        vm.sendPendingImmediately(row.text, row.at)
+        drain()
+        assertEquals(vm.notice.orEmpty(), "p1", vm.claudeSendNowAsk?.paneId)
+        assertNull("the menu does not say wait", vm.resendUnderWay(row.text, row.at))
+        vm.confirmClaudeSendNow("p1")
+        drain(ms = 30, rounds = 120)
+        assertEquals(vm.notice.orEmpty(), listOf("ctrl+enter"), keys)
+        assertEquals(1, copies("pick this up"))
+    }
+
+    /** A send the computer refused is not a copy: the next tap sends at once. */
+    @Test fun aFirstSendThatFailedCanBeTappedAtOnce() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        promptFails = true
+        vm.sendMessage(vm.panes.single(), "pick this up")
+        drain()
+        promptFails = false
+        prompts.clear()
+        val row = rows("pick this up").single()
+        if (row.canResend) vm.forceSendPending(row.id) else vm.sendPendingImmediately(row.text, row.at)
+        drain()
+        assertEquals(vm.notice.orEmpty(), 1, copies("pick this up"))
+    }
 }
