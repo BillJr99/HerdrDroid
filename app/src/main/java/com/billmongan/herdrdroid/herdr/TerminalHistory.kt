@@ -138,13 +138,13 @@ internal data class TerminalScrollback(
         val least = minOf(ANCHOR_ROWS, r.size, t.size)
         if (least == 0) return Shown(rows, gap = true)
         // The held rows end inside the tail: the longest overlap first, so a repeated row isn't shown twice.
-        // Or the tail was read just before the history and all of it is held: its next read catches up.
+        // A tail that ends before the held rows do is never joined: the held rows after it would show nowhere.
         val first = maxOf(0, r.size - t.size)
-        val at = (first..r.size - least).firstOrNull { joins(r, it, t) } ?: (first - 1 downTo 0).firstOrNull { joins(r, it, t) }
+        val at = (first..r.size - least).firstOrNull { joins(r, it, t) }
         return if (at == null) Shown(rows, gap = true) else Shown(rows.subList(0, at), gap = false)
     }
 
-    /** Whether the tail [t] starts at held row [i] and agrees with the held rows [r] to the end of the shorter one. */
+    /** Whether the tail [t] starts at held row [i] and agrees with the held rows [r] to their end. */
     private fun joins(r: List<String>, i: Int, t: List<String>): Boolean {
         val n = minOf(r.size - i, t.size)
         return (0 until n).any { t[it].isNotEmpty() } && (0 until n).all {
