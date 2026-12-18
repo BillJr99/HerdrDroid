@@ -1,0 +1,12 @@
+  [0m[1mAsk[0m  Q1 ✔  [0m[1m[7m Q2 ✔ [0m  Submit
+
+  [0m[2m│[0m Question 2: which of these long checks should run first, given everything we know
+  [0m[2m│[0m about the batch, the gate queue and the review backlog right now?
+  [0m[38;2;168;168;168m↑ 4. [0m[ ] Option 2.4 with a fairly long label to wrap
+           [0m[38;2;168;168;168mThis option has a deliberately long description so that it wraps over several [0m
+           [0m[38;2;168;168;168mrows in the terminal, the way long menus do when an agent explains each choice [0m
+           [0m[38;2;168;168;168min full detail before asking.[0m
+    [0m[38;2;168;168;168m5. [0m[38;2;78;186;101m[✔] [0manother check
+  [0m[38;2;177;185;249m❯    [0m[1m[38;2;177;185;249mNext[0m
+[0m[38;2;255;193;7m ↑ 1 more line[0m[38;2;168;168;168m · [0m[38;2;255;193;7m+3 more options · Option 5 selected [0m
+  [0m[38;2;168;168;168m↑/↓ to navigate · enter to confirm · esc to cancel[0m

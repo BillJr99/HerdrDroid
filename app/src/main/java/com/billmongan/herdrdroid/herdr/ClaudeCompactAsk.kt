@@ -1,0 +1,235 @@
+package com.billmongan.herdrdroid.herdr
+
+/**
+ * 2.2.19: the logged question a card with hidden options was made from: its place in the call and the question itself.
+ * Two cards with the same value ask the same thing, wherever the highlight or the ticks are.
+ */
+data class CompactAsk(val index: Int, val question: LoggedQuestion) {
+    /** The rows as the arrows reach them: the options from 1, the typed row, then Next or Submit on a multi-select. */
+    internal val typedRow: Int get() = question.labels.size + 1
+    internal val actionRow: Int get() = question.labels.size + 2
+    internal fun rowOf(c: Choice): Int? = if (c.keys == CLAUDE_CHECKBOX_ACTION) actionRow.takeIf { question.multi }
+        else c.keys.toIntOrNull()?.takeIf { it in 1..typedRow }
+}
+
+/**
+ * 2.2.19 (Bill, 2026-12-17: "no refusals no failed renders"): a Claude question too tall for its pane, answered from
+ * Chat. Claude Code 2.1.352 then hides options in one of two ways, both captured in captures/hd2219/compact-answer:
+ *  - "↑ 3 more lines · +3 more options" over the footer, with the highlighted option and perhaps a neighbour drawn;
+ *  - "↑ 1 more" and "↓ 3 more" rows inside the options list.
+ * In both, an arrow moves the highlight one row, never past the ends, and the view follows it. So the whole question
+ * comes from Claude's session log, and the screen proves which option is highlighted before anything is picked.
+ */
+internal object ClaudeCompactAsk {
+    private val FOOTER = Regex("""^(?:↑/↓ to navigate · )?(?:←/→ to switch · )?(?:enter to (?:select|submit|confirm)|space to toggle)""" +
+        """(?: · .+)? · esc to cancel$""", RegexOption.IGNORE_CASE)
+    private val MORE = Regex("""^[↑↓] [1-9]\d* more$""")
+    private val OPTION = Regex("""^(?: {2})?(?:([❯›↑↓]) | {2})(\d{1,2})\. (?:\[([ xX✓✔])] ?)?(.*)$""")
+    private val ACTION = Regex("""^\s*([❯›])?\s*(Next|Submit)$""")
+    private const val FOOTER_ROWS = 4
+
+    /** The dialog's rows in a screen: [top] is its first row, [end] the row after its options, [footer]..[last] its key hints. */
+    private class Frame(val top: Int, val end: Int, val footer: Int, val last: Int, val ruled: Boolean)
+
+    /** One read of the dialog. [focus] is a row of [ask]; [ticks] only the boxes on screen; [typed] the text in the typed row. */
+    class View(val ask: CompactAsk, val focus: Int, val ticks: Map<Int, Boolean>, val typed: String?,
+        val action: String?, val region: CardRegion)
+
+    /** A dialog that hides options: its key hints are the screen's last rows, and it says that there is more. */
+    private fun frame(rows: List<String>): Frame? {
+        val last = rows.indexOfLast { it.isNotBlank() }
+        if (last < 1) return null
+        val footer = (last downTo maxOf(1, last - FOOTER_ROWS + 1)).firstOrNull { s ->
+            FOOTER.matches(rows.subList(s, last + 1).joinToString(" ") { it.trim() })
+        } ?: return null
+        val rule = (footer - 1 downTo 0).firstOrNull { CLAUDE_DIALOG_TOP_RULE.matches(rows[it]) }
+        val top = rule?.plus(1) ?: 0
+        val under = (footer - 1 downTo top).firstOrNull { rows[it].isNotBlank() } ?: return null
+        val compact = CLAUDE_COMPACT_ASK_INDICATOR.matches(rows[under].trim())
+        if (!compact && (rule == null || (top..under).none { MORE.matches(rows[it].trim()) })) return null
+        return Frame(top, if (compact) under else footer, footer, last, rule != null)
+    }
+
+    private fun plainRows(screen: String): List<String> {
+        val rows = cardRows(screen).map { stripAnsi(stripUntrustedAnsi(it)).trimEnd() }
+        return rows.take(withoutClaudeChromeUnderDialog(rows.joinToString("\n")).lines().size)
+    }
+
+    /** A dialog that hides options, without the log: its [rows], the question text on screen, and whether that is all of it. */
+    class Hidden(val rows: List<String>, val text: String, val whole: Boolean)
+
+    fun hidden(screen: String): Hidden? {
+        val rows = plainRows(screen)
+        val f = frame(rows) ?: return null
+        val body = rows.subList(f.top, f.end).dropWhile { it.isBlank() || claudeAskTab(it) }
+        val text = body.takeWhile { !MORE.matches(it.trim()) && !OPTION.matches(it) && !ACTION.matches(it) }
+            .filter { f.ruled || it.trimStart().startsWith("│") }
+            .joinToString(" ") { it.trim().removePrefix("│").trim() }.trim()
+        // Three rows off screen are the rule, the tab bar and a blank row: the question itself is whole.
+        val off = CLAUDE_COMPACT_ASK_INDICATOR.matchEntire(rows[f.end].trim())?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        return Hidden(rows.subList(f.top, f.last + 1).dropWhile(String::isBlank), text, text.isNotEmpty() && (f.ruled || off <= 3))
+    }
+
+    /** Letters and digits only: wraps, gutters and Claude's own markup never count. */
+    private fun folded(s: String) = s.filter(Char::isLetterOrDigit)
+    private fun unspaced(s: String) = s.filterNot { it.isWhitespace() || it == '\u00a0' }
+
+    /**
+     * The dialog in [screen] as exactly one question of [ask], with one highlighted row that the screen shows whole
+     * enough to name; null otherwise. A highlighted option counts only by its number and the start of its own label.
+     */
+    fun view(screen: String, ask: LoggedAsk?): View? {
+        ask ?: return null
+        val rows = plainRows(screen)
+        val f = frame(rows) ?: return null
+        var at = f.top
+        var topShown = f.ruled
+        while (at < f.end && (rows[at].isBlank() || claudeAskTab(rows[at]))) { if (rows[at].isNotBlank()) topShown = true; at++ }
+        val first = (at until f.end).firstOrNull { MORE.matches(rows[it].trim()) || OPTION.matches(rows[it]) || ACTION.matches(rows[it]) } ?: return null
+        val lead = folded(rows.subList(at, first).joinToString(""))
+        val actionAt = (f.end - 1 downTo first).firstOrNull { rows[it].isNotBlank() }?.takeIf { ACTION.matches(rows[it]) }
+        val options = (first until (actionAt ?: f.end)).mapNotNull { i -> OPTION.matchEntire(rows[i])?.let { i to it } }
+        val numbers = options.map { it.second.groupValues[2].toInt() }
+        if (numbers != numbers.distinct().sorted()) return null
+        val found = ask.questions.withIndex().filter { (_, q) ->
+            val text = folded(q.question)
+            val typedRow = q.labels.size + 1
+            val named = options.count { it.second.groupValues[2].toInt() <= q.labels.size }
+            (if (topShown) text == lead else text.endsWith(lead)) && (lead.isNotEmpty() || named > 0) &&
+                q.multi == (actionAt != null) && numbers.all { it in 1..typedRow } && options.all { (_, m) ->
+                    val n = m.groupValues[2].toInt()
+                    m.groupValues[3].isNotEmpty() == q.multi &&
+                        (n == typedRow || folded(m.groupValues[4]).let { it.isNotEmpty() && folded(q.labels[n - 1]).startsWith(it) })
+                }
+        }.singleOrNull() ?: return null
+        val q = CompactAsk(found.index, found.value)
+        val focused = options.filter { it.second.groupValues[1] in FOCUS }.map { it.second.groupValues[2].toInt() } +
+            listOfNotNull(q.actionRow.takeIf { actionAt != null && ACTION.matchEntire(rows[actionAt])!!.groupValues[1].isNotEmpty() })
+        val typed = options.lastOrNull()?.takeIf { it.second.groupValues[2].toInt() == q.typedRow }?.let { (i, m) ->
+            (listOf(m.groupValues[4]) + rows.subList(i + 1, actionAt ?: f.end).takeWhile { it.isNotBlank() && !MORE.matches(it.trim()) })
+                .joinToString(" ") { it.trim() }.trim().takeUnless { it.isEmpty() || isClaudeTypeSomethingLabel(it) }
+        }
+        return View(q, focused.singleOrNull() ?: return null,
+            options.filter { it.second.groupValues[3].isNotEmpty() }.associate { it.second.groupValues[2].toInt() to it.second.groupValues[3].isNotBlank() },
+            typed, actionAt?.let { ACTION.matchEntire(rows[it])!!.groupValues[2] },
+            CardRegion(cardRows(screen).lastIndex - f.last, f.last - f.top + 1))
+    }
+
+    private val FOCUS = setOf("❯", "›")
+
+    /** The whole question as a card to answer, when [screen] hides options of it and shows its highlight; else null. */
+    fun card(screen: String, ask: LoggedAsk?): Prompt? {
+        val v = view(screen, ask) ?: return null
+        val q = v.ask.question
+        fun tick(n: Int) = if (!q.multi) "" else when (v.ticks[n]) { true -> "[✔] "; false -> "[ ] "; null -> "" }
+        val choices = q.labels.mapIndexed { i, label ->
+            Choice(tick(i + 1) + label, "${i + 1}", false, description = q.descriptions.getOrNull(i)?.takeIf(String::isNotBlank))
+        } + Choice("Type something else", "${v.ask.typedRow}", false)
+        val several = checkNotNull(ask).questions.size > 1
+        val tabs = if (several) ask.questions.mapIndexed { i, it ->
+            QTab(it.header?.take(25)?.trim()?.takeIf(String::isNotEmpty) ?: "Q${i + 1}", done = false, current = i == v.ask.index)
+        } + QTab("Submit", done = false, current = false, submit = true) else emptyList()
+        return Prompt(q.question, choices,
+            selected = if (v.focus == v.ask.actionRow) CLAUDE_CHECKBOX_ACTION else v.focus.toString(),
+            multi = q.multi, claudeAsk = true, compactAsk = v.ask,
+            claudeCheckboxAction = v.action?.let { Choice(it, CLAUDE_CHECKBOX_ACTION, false) },
+            parts = QuestionParts(tabs, listOfNotNull(q.header).map { QBlock(QKind.HEADING, it) } + QBlock(QKind.TEXT, q.question)))
+    }
+
+    /** One fresh read: the dialog (null when it is not this view any more) and the check the next keys go under. */
+    class Look(val view: View?, val guard: CardGuard)
+
+    /** What the answer needs: keys sent under a screen check, a fresh read (null when it failed or the pane changed), a wait. */
+    class Io(val send: suspend (CardInput, CardGuard) -> Unit, val look: suspend () -> Look?, val pause: suspend (Long) -> Unit)
+
+    /** [sent]: the answer went and Claude showed it. [note]: what to tell the user, a refusal when not [sent]. */
+    class Outcome(val sent: Boolean, val note: String)
+
+    /**
+     * Answers row [goal] of [want], with [text] for the typed row. Each step goes under the check of the read before it:
+     *  1. arrows to the row, then reads until the highlight is on it (a lost arrow is corrected, at most [ROUNDS] times);
+     *  2. for the typed row, the text without Enter, then a read that shows exactly that text there;
+     *  3. Space for a multi-select's option, else Enter, once and only on the confirmed row; then reads that show it took.
+     * Whatever is not confirmed stops it with nothing more sent.
+     */
+    suspend fun answer(want: CompactAsk, goal: Int, text: String?, io: Io): Outcome {
+        val name = when (goal) {
+            want.actionRow -> "Next or Submit"
+            want.typedRow -> "the typed answer row"
+            else -> "\"${want.question.labels[goal - 1].take(40)}\""
+        }
+        fun ours(l: Look?): View? = l?.view?.takeIf { it.ask == want }
+        suspend fun until(ok: (Look) -> Boolean): Pair<Look?, Boolean> {
+            var l: Look? = null
+            repeat(READS) {
+                io.pause(READ_GAP_MS)
+                l = io.look()
+                if (l?.let(ok) == true) return l to true
+            }
+            return l to false
+        }
+        // A redraw between the read and the key is refused on the computer and nothing goes: read again, and send only
+        // if the very same state shows.
+        suspend fun press(input: CardInput, at: Look) {
+            try { io.send(input, at.guard) } catch (e: CardChanged) {
+                io.pause(READ_GAP_MS)
+                val again = io.look() ?: throw e
+                val was = ours(at) ?: throw e
+                val v = ours(again) ?: throw e
+                if (v.focus != was.focus || v.typed != was.typed || v.ticks != was.ticks) throw e
+                io.send(input, again.guard)
+            }
+        }
+        val lost = Outcome(false, "Not sent. The screen did not show $name highlighted, so nothing was picked.")
+
+        var now = io.look()
+        for (round in 1..ROUNDS) {
+            val v = ours(now) ?: return lost
+            val steps = goal - v.focus
+            if (steps == 0) break
+            press(CardInput.Keys(List(kotlin.math.abs(steps)) { if (steps > 0) "down" else "up" }), checkNotNull(now))
+            val (read, there) = until { ours(it)?.focus == goal }
+            if (!there && (ours(read) ?: return lost).focus == v.focus) return lost
+            now = read
+        }
+        var v = ours(now)?.takeIf { it.focus == goal } ?: return lost
+
+        if (text != null) {
+            fun holds(l: Look?) = ours(l)?.let { it.focus == goal && it.typed != null && unspaced(it.typed) == unspaced(text) } == true
+            if (v.typed != null && !holds(now)) return Outcome(false, "Not sent. Claude's answer field already holds other text. Clear it first.")
+            if (v.typed == null) {
+                press(CardInput.Text(text, enter = false), checkNotNull(now))
+                val (read, shown) = until(::holds)
+                if (!shown) return Outcome(false, "Couldn't confirm the typed answer on screen, so Enter was not pressed. The text may be in Claude's answer field.")
+                now = read
+                v = checkNotNull(ours(read))
+            }
+        }
+
+        val toggle = want.question.multi && goal < want.typedRow
+        press(CardInput.Keys(listOf(if (toggle) "space" else "enter")), checkNotNull(now))
+        val ticked = v.ticks[goal] != true
+        var gone = 0
+        val (_, took) = until { l ->
+            val after = ours(l)
+            when {
+                toggle -> after != null && after.focus == goal && after.ticks[goal] == ticked
+                // Twice in a row: a half-drawn screen is not an answered question.
+                after == null -> ++gone == 2
+                else -> { gone = 0; want.question.multi && text != null && after.focus == want.actionRow && after.ticks[goal] == true }
+            }
+        }
+        if (!took) return Outcome(false, "Couldn't confirm that Claude took the answer. Check the question before you answer again.")
+        return Outcome(true, when {
+            toggle -> (if (ticked) "Ticked " else "Unticked ") + name
+            want.question.multi && text != null -> "Added your answer"
+            goal == want.actionRow -> "Moved on"
+            text != null -> "Answered: ${text.take(40)}"
+            else -> "Answered: ${want.question.labels[goal - 1].take(40)}"
+        })
+    }
+
+    private const val ROUNDS = 3
+    private const val READS = 8
+    private const val READ_GAP_MS = 200L
+}
