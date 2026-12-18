@@ -173,16 +173,20 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
 
     /**
      * Drags the list until the button is in its upper half, clear of the floating "Latest" button. It is a real drag: the
-     * chat follows its latest row until a finger moves it, so a scroll made in code is pulled back.
+     * chat follows its latest row until a finger moves it, so a scroll made in code is pulled back. A drag that moves
+     * nothing is tried again later: with the keyboard open on a small screen, a notice can leave the list no height
+     * until it goes away by itself.
      */
     private fun scrollTo(find: () -> SemanticsNodeInteraction) {
         var before: Offset? = null
-        repeat(30) {
+        var stuck = 0
+        repeat(60) {
             val target = find().fetchSemanticsNode()
             val list = generateSequence(target.parent) { it.parent }.firstOrNull { SemanticsActions.ScrollBy in it.config } ?: return
             val view = list.boundsInRoot
             val by = target.positionInRoot.y + target.size.height / 2f - (view.top + view.height * 0.35f)
-            if (abs(by) < view.height / 8 || target.positionInRoot == before) return
+            if (abs(by) < view.height / 8) return
+            if (target.positionInRoot != before) stuck = 0 else { if (++stuck == 4) return; settle(2_000) }
             before = target.positionInRoot
             rule.onNode(SemanticsMatcher("the list") { it.id == list.id }).performTouchInput {
                 val drag = by.coerceIn(-height * 0.35f, height * 0.35f)
