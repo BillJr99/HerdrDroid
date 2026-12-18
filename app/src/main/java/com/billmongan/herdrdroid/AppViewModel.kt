@@ -7763,7 +7763,10 @@ class AppViewModel internal constructor(
         while (!otherOccupant && isCurrent(h)) {
             if (!gone && !mismatch) {
                 if (rereads-- <= 0) break
-                delay(answerRereadMs)
+                // Off the main looper, so a tap whose screen stays unreadable ends in real time with its reason.
+                withContext(Dispatchers.Default) { delay(answerRereadMs) }
+                // Locked during the wait: nothing more is read or sent.
+                if (locked) break
             } else {
                 if (fitReread) break
                 fitReread = true
@@ -8906,6 +8909,10 @@ class AppViewModel internal constructor(
                         else choice.takeIf { it in redrawn.answerRows() }) ?: throw e
                     val redrawnKeys = com.billmongan.herdrdroid.herdr.menuKeys(redrawn, row) ?: throw e
                     if (newGuard == null) throw e
+                    // The redrawn card passes the same refusals as the first read, and is answered by the same final key.
+                    if (redrawn.clipped || com.billmongan.herdrdroid.herdr.blockedChoiceReason(row) != null ||
+                        !nativeChat && redrawnKeys.lastOrNull() != keys?.lastOrNull() ||
+                        fresh.guardedShortcutApproval && redrawnKeys != keys) throw e
                     rememberCardAnswer(target.server, paneId, redrawn)
                     sendCheckedCardInput(h, target.server, paneId, redrawn,
                         CardInput.Keys(redrawnKeys), newGuard, connection)
