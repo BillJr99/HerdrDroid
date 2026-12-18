@@ -4264,6 +4264,7 @@ class AppViewModel internal constructor(
 
     private fun forceSendHeld(p: PendingSend, target: Pane) {
         val id = p.id
+        if (id in resending) return flash(RESEND_BUSY)
         val then = heldThen[id] ?: {}
         dismissPending(id)
         // A deliberate force send bypasses the input-line guard, never the app lock.
@@ -12421,7 +12422,8 @@ class AppViewModel internal constructor(
      * with any copy on it, or with a log that can't be read now, the message is neither sent nor dropped.
      */
     private suspend fun resendGreyed(greyed: PendingSend, paneId: String, screen: String, client: Herdr, connection: Any) {
-        resendUnderWay(greyed.text, greyed.at)?.let { return flash(it) }
+        // By id, whatever the row looks like now: an idle refresh can mark it undelivered during the reads.
+        if (greyed.id in resending) return flash(RESEND_BUSY)
         val hasLog = transcriptPane == paneId && transcriptState == TranscriptMode.ON
         // Read once more when the open chat's own refresh landed first, which makes this read count for nothing.
         val logRead = !hasLog || readTranscript(paneId) || readTranscript(paneId)
@@ -12437,6 +12439,7 @@ class AppViewModel internal constructor(
         }
         val live = pendingSends.firstOrNull { it.id == greyed.id }
             ?: return if (hasLog) flash("Claude already has this message: it is in Claude's log.") else Unit
+        if (live.id in resending) return flash(RESEND_BUSY)
         if (locked) return flash(LOCKED_KEPT)
         if (herdr !== client || link != Link.CONNECTED || !live.isFor(current?.id, paneId))
             return flash("Not connected: not sent. The message stays in Claude's queue.")
