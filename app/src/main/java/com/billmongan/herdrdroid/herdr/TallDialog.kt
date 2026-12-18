@@ -30,10 +30,10 @@ private const val INVISIBLE_MARK_CHARS = "\u2060\u200B\u200C\u200D\uFEFF"
 internal data class RebuiltTallDialog(val plain: String, val styled: String?)
 
 internal fun sanitizeLivePaneText(text: String): String =
-    text.lines().filterNot { line ->
+    withoutClaudeStatusNotices(text.lines().filterNot { line ->
         val t = line.trim()
         t.isNotEmpty() && t.all { it == '\u2060' }
-    }.joinToString("\n")
+    }.joinToString("\n"))
 
 /**
  * Untrusted styled terminal read boundary: keeps ANSI SGR sequences needed to distinguish
@@ -41,7 +41,7 @@ internal fun sanitizeLivePaneText(text: String): String =
  * spoofed invisible-only marker rows and stripping inline U+2060.
  */
 internal fun sanitizeStyledLivePaneText(raw: String): String =
-    raw.lines()
+    withoutClaudeStatusNotices(raw).lines()
         .filterNot { line ->
             val plain = stripAnsi(line).trim()
             plain.isNotEmpty() && plain.all { it in INVISIBLE_MARK_CHARS }

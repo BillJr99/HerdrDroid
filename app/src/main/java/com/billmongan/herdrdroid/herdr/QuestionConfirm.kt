@@ -81,6 +81,9 @@ internal data class QuestionRead(val prompt: Prompt, val topped: Boolean, val co
  */
 internal fun questionRead(text: String, p: Prompt, agent: String?, version: String?, blocked: Boolean, framed: Boolean = false): QuestionRead {
     if (!needsConfirmation(p) || selfFramed(p) || framed) return QuestionRead(p, topped = true, complete = true)
+    // 2.2.19: the rows [detectPrompt] drops or redraws (status notices, the agent list, the permission hint row).
+    @Suppress("NAME_SHADOWING") val text = if (!agent.equals("claude", true) || isVerifiedTallAsk(text)) text
+        else withoutClaudeChromeUnderDialog(withoutClaudeStatusNotices(text))
     val plain = stripAnsi(text)
     if (p.claudeAsk && (claudeGutteredTabAsk(plain, styled = text) == p || claudeGutteredVisibleAsk(plain, styled = text) == p ||
             claudeVisibleCheckboxAsk(plain, styled = text) == p || claudeVisibleClippedSubmit(plain) == p ||
@@ -241,6 +244,13 @@ private fun identityOf(p: Prompt): Any = if (p.claudeExitControl) p.copy(selecte
 
 /** The dialog a card belongs to: a multi-question dialog by its tab titles (its steps change the question), else its identity. */
 private fun familyOf(p: Prompt): Any = p.shownParts().tabs.map { it.title }.takeIf { it.size >= 2 }?.let { "tabs" to it } ?: identityOf(p)
+
+/**
+ * 2.2.19: whether [a] and [b] are the same dialog apart from its highlight, its ticks and its current step
+ * (a multi-question dialog by its tab titles): what an arrow, Space or Tab may change. Both null is the same.
+ */
+internal fun sameDialogFamily(a: Prompt?, b: Prompt?): Boolean =
+    if (a == null || b == null) a == b else familyOf(a.forCard()) == familyOf(b.forCard())
 
 /** Marks that move while you choose (the highlight, a filled radio, the current tab), left out of the comparison. */
 private val MOVING_MARKS = "❯›>▶➤⟩→●◉○◯▸$TAB_CURRENT_MARK"

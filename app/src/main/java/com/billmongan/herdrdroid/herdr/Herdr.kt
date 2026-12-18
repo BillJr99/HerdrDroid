@@ -2485,7 +2485,12 @@ internal fun claudeFramedDialog(raw: List<String>, at: Int, rebuilt: Boolean = f
         if (CLAUDE_DIALOG_TOP_RULE.matches(raw[k]) || header - k > 30) return null
         k--
     }
-    if (k < 0) return null
+    // 2.2.19: a short pane shows only the end of the explanation, the whole command off its top ("↑ 30 more lines").
+    val clipped = raw.drop(at).any { CLAUDE_CLIP_CHIP.containsMatchIn(it.trimEnd()) }
+    if (k < 0 || k == 0 && clipped) return if (!clipped || edit) null else ClaudeFramed(listOf(QLine(CLAUDE_TOP_OFF_NOTE)) +
+        (k + 1 until header).map { (CLAUDE_GUTTER_ROW.find(raw[it])?.groupValues?.get(1) ?: raw[it]).trim() }
+            .filter { it.isNotEmpty() }.mapIndexed { n, t -> QLine(t, gapBefore = n == 0) } +
+        question.mapIndexed { n, q -> QLine(q, gapBefore = n == 0) }, topOffScreen = true)
     val below = k
     val explanation = (below + 1 until header).map { raw[it] }
     // The command's rows: each in the gutter, up to the dashed rule over the command or the screen's top.
@@ -3064,8 +3069,10 @@ private val DRAFT_TITLED_RULE = Regex("""^([\s\u00A0]*)([╭├┌]?[─━═]{
 private val CLAUDE_AGENT_LIST_ROW = Regex("""^ {2}[●◯○◉✓✔✗✘] \S.*$""")
 /** Claude Code 2.1.329's mode row under its input area: "  ⏵⏵ auto mode on · 4 shells · ↓ to manage", "  ⏸ plan mode on". */
 private val CLAUDE_MODE_ROW = Regex("""^ {1,4}(⏵⏵|⏸|⏵)\s+\S.*$""")
+/** The "  ↓ 13 more" row that ends Claude Code's background-agent list when it is longer than the screen allows. */
+private val CLAUDE_AGENT_LIST_MORE = Regex("""^ {1,4}↓\s*\d+\s+more\s*$""")
 /** The last rows of a Claude dialog: its key hints, or one of its option rows. */
-private val CLAUDE_DIALOG_END = Regex("""\bEsc to (cancel|reject)\b|^Esc cancel\b|Enter to select|↑/↓ to navigate|^([❯›]\s*)?\d{1,2}[.)]\s+\S""", RegexOption.IGNORE_CASE)
+private val CLAUDE_DIALOG_END = Regex("""\bEsc to (cancel|reject)\b|^Esc cancel\b|Enter to select|↑/↓ to navigate|^([❯›]\s*)?\d{1,2}[.)]\s+\S|^ctrl\+g to edit\b""", RegexOption.IGNORE_CASE)
 
 /**
  * [text] without the rows Claude Code 2.1.329 can keep under a dialog (2.1.4, Bill: "a claude pane
@@ -3076,29 +3083,11 @@ private val CLAUDE_DIALOG_END = Regex("""\bEsc to (cancel|reject)\b|^Esc cancel\
  * trailing block of such rows and blank rows goes, and only right under a dialog's hints or options.
  */
 /**
- * The hint row under Claude Code 2.1.329's permission dialogs: "Esc to cancel", "Esc to cancel · Tab
- * to amend" (2.1.4, captured against a mock API; "ctrl+e to explain" from the program). Claude draws
- * nothing under an open dialog, so this row last on screen means the dialog is open now.
- */
-private val CLAUDE_PERMISSION_FOOTER_LEAD = Regex("""^Esc to cancel$""", RegexOption.IGNORE_CASE)
-
-/**
- * 2.2.3 (Bill: "Claude tab herdrdroid failed to parse that yes/no question"): the hint row read by
- * its structure, so later chips keep working: "Esc to cancel" first, then any number of " · " chips
- * that are each a key hint ([HINT_SEGMENT]: "Tab to amend", "ctrl+e to explain", Claude Code
- * 2.1.330's "ctrl+x ctrl+k twice to stop background agents"). 2.1.4 took only the first two chips.
- */
-internal fun isClaudePermissionFooter(row: String): Boolean {
-    val chips = row.trim().trim('│', '┃', '|').trim().split(Regex("""\s+·\s+"""))
-    return CLAUDE_PERMISSION_FOOTER_LEAD.matches(chips.first()) && chips.drop(1).all { HINT_SEGMENT.containsMatchIn(it.trim()) }
-}
-
-/**
  * A rule across the screen, plain or with the session's title in it ("──── … ──── Session ─"). 2.2.3:
  * Claude Code 2.1.330 draws its input area's closing rule, with the title, under an open dialog's
  * hint row, so the hint row is no longer the last row on screen.
  */
-private val CLAUDE_CLOSING_RULE = Regex("""^[\s\u00A0]*[╭╰├└┌]?[─━═]{20,}( [^─━═\s][^─━═]{0,60}? [─━═]{1,4})?[╮╯┤┘┐]?[\s\u00A0]*$""")
+internal val CLAUDE_CLOSING_RULE = Regex("""^[\s\u00A0]*[╭╰├└┌]?[─━═]{20,}( [^─━═\s][^─━═]{0,60}? [─━═]{1,4})?[╮╯┤┘┐]?[\s\u00A0]*$""")
 
 /**
  * Whether [text] ends in Claude's permission-dialog hint row ([isClaudePermissionFooter]), 2.1.4;
@@ -3116,13 +3105,18 @@ internal fun withoutClaudeChromeUnderDialog(text: String): String {
     var k = rows.size
     var chrome = false
     while (k > 0) {
-        val r = rows[k - 1].trimEnd()
+        // 2.2.19: matched without styling, so a styled read loses the same rows; "↓ 13 more" ends a long list.
+        val r = stripAnsi(rows[k - 1]).trimEnd()
         if (r.isBlank()) { k--; continue }
-        if (CLAUDE_AGENT_LIST_ROW.matches(r) || CLAUDE_MODE_ROW.matches(r)) { chrome = true; k--; continue }
+        if (CLAUDE_AGENT_LIST_ROW.matches(r) || CLAUDE_MODE_ROW.matches(r) || CLAUDE_AGENT_LIST_MORE.matches(r)) { chrome = true; k--; continue }
         break
     }
+    // 2.2.19: the permission hint row, as Claude Code 2.1.352 draws it, is put in the one form every reader knows.
+    val body = rows.take(k)
+    val canonical = canonicalClaudePermissionTail(body)
+    if (canonical != body) return (canonical + if (chrome) emptyList() else rows.drop(k)).joinToString("\n")
     if (!chrome || k == 0) return text
-    val end = rows.take(k).filter { !isChrome(it) }.takeLast(3).map { it.trim().trim('│', '┃', '|').trim() }
+    val end = rows.take(k).map(::stripAnsi).filter { !isChrome(it) }.takeLast(3).map { it.trim().trim('│', '┃', '|').trim() }
     return if (end.any { CLAUDE_DIALOG_END.containsMatchIn(it) }) rows.take(k).joinToString("\n") else text
 }
 
@@ -3852,7 +3846,7 @@ fun showsQuestionDialog(text: String): Boolean {
 }
 
 /** One hint of a dialog's footer: a key, then what it does ("Esc to cancel", "Tab:next option", "1/3:select"). */
-private val HINT_SEGMENT = Regex("""^(?:esc|enter|tab|space|return|↵|(?:shift|ctrl|alt|cmd)[+-]\S+|[↑↓←→/]+(?:/?jk)?|\d+/\d+)(?:\s+|:)\S""", RegexOption.IGNORE_CASE)
+internal val HINT_SEGMENT = Regex("""^(?:esc|enter|tab|space|return|↵|(?:shift|ctrl|alt|cmd)[+-]\S+|[↑↓←→/]+(?:/?jk)?|\d+/\d+)(?:\s+|:)\S""", RegexOption.IGNORE_CASE)
 
 private val CLAUDE_PLAN_EDIT_FOOTER = Regex("""^ctrl\+g to edit in [a-z0-9_][a-z0-9_.+-]*(?:\s*·(?:\s*\S+)?)?$""", RegexOption.IGNORE_CASE)
 
@@ -5925,7 +5919,9 @@ private val COPILOT_PENDING_INPUT_ROW = Regex("""^\s+└ \[pending · ↑ recall
  */
 fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? =
     // 2.2.19: a Claude Ask bar wrapped over two rows reads as one ([unwrapClaudeAskBar]).
-    (if (agent.equals("claude", true)) unwrapClaudeAskBar(text) else text).let { screen ->
+    // 2.2.19 (Bill: "These questions did not render"): the background-agent list Claude Code keeps under a dialog
+    // while subagents run is not part of the dialog; with it the Ask parsers missed the footer.
+    (if (agent.equals("claude", true)) withoutClaudeChromeUnderDialog(withoutClaudeStatusNotices(unwrapClaudeAskBar(text))) else text).let { screen ->
         suppressPromptForStuckDraft(screen, agent, detectPromptCore(screen, blocked, agent, version))
     }
 
