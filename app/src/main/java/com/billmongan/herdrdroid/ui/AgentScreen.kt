@@ -456,9 +456,12 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val questionCard: Prompt? = prompt?.takeUnless { it.unreadQuestion || it.readingQuestion }
     // 2.2.19 (Bill: "Terminal view often works when chat view doesn't"): with no confident card, or after a refused
     // send, Chat offers the live terminal's keys and a text field ([ChatRawAnswer]), Terminal's own send path.
-    val promptLike = remember(screenText, pane?.agent) {
+    val promptOnScreen = remember(screenText, pane?.agent) {
         vm.paneReadProblem == null && ChatFallback.promptLike(screenText, pane?.agent)
     }
+    // A question dialog the log says is open is never left as chat text only, whatever the screen read gave.
+    val logItems = if (vm.transcriptPane == paneId) vm.transcriptItems else emptyList()
+    val promptLike = promptOnScreen || remember(logItems, status) { TextQuestion.dialogOpenInLog(logItems, status) }
     val rawArmed = vm.rawAnswerNote(paneId) != null
     val rawAnswerWanted = pane != null && !usageBlocksInput && !backgroundDrawer &&
         ChatFallback.shows(status == Status.NEEDS_YOU, prompt, promptLike, rawArmed)
@@ -713,6 +716,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onShowTerminal = if (!fullTerminal) ({ hermesLive = false; fullTerminal = true; termFollow = true }) else null,
             )
         } }
+        // 2.2.19: a question asked in the agent's message, with no dialog on the pane (its own composable, as below).
+        if (!fullTerminal && !live && questionCard == null && !promptLike && !usageBlocksInput && !backgroundDrawer &&
+            vm.paneReadProblem == null && openingPreview == null)
+            PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText) { text ->
+                pane != null && vm.sendComposerText(pane, text, null, shownTarget, terminalView = false,
+                    holdForAgent = waitingForHermes, displayedServer = draftServer) != AppViewModel.ComposerRoute.NONE
+            }
         if (rawAnswerWanted && !fullTerminal)
             ChatRawAnswer(vm, paneId, prompt) { hermesLive = false; fullTerminal = true; termFollow = true }
         // 2.2.13: a harness's sign-in or connect flow (its own composable, so this function stays within the dex limit).
@@ -1146,7 +1156,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         // while its card is showing, so it isn't on screen twice.
         val questionsNow = vm.questionsFor(paneId)
         // Claude's sessions-list card (2.1.1) is not the question itself: the question stays in the chat.
-        val cardUp = questionCard != null && !questionCard.claudeBackground
+        // 2.2.19: nor while the raw-key panel shows that question's own rows.
+        val cardUp = questionCard != null && !questionCard.claudeBackground || rawAnswerWanted && promptOnScreen
         // Placed again when item times or the clock offset change, not only the items (1.4.3, from review).
         val chatItems = remember(vm.transcriptItems, questionsNow, cardUp, vm.transcriptTimes, vm.transcriptSeen, vm.hostOffsets) {
             com.billmongan.herdrdroid.transcript.QuestionLog.withQuestions(vm.transcriptItems, questionsNow, vm.transcriptTimes, vm.hostOffsetMs(), vm.transcriptSeen)
