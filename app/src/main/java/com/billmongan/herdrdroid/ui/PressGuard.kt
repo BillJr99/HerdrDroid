@@ -19,6 +19,7 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -51,7 +52,9 @@ private val CHECKBOX = Regex("""^\[[ xX✓✔]]\s*""")
 internal fun pressIdentity(p: Prompt): Any {
     val q = withoutVolatileRows(p)
     return listOf(q.question, q.parts?.blocks, q.parts?.tabs?.map { it.title to it.current }, q.terminalReview,
-        q.choices.map { it.keys to it.label.replace(CHECKBOX, "") }, q.region.takeIf { q.choices.isEmpty() })
+        q.choices.map { it.keys to it.label.replace(CHECKBOX, "") },
+        // A card of the raw screen: without its focus marker, so the arrow keys can be pressed one after the other.
+        q.region?.takeIf { q.choices.isEmpty() }?.let { CardFormat.regionView(it).rows })
 }
 
 /** Where a chat keeps its question card. */
@@ -128,14 +131,15 @@ internal fun rememberCardPlace(state: LazyListState, following: () -> Boolean): 
 }
 
 internal class PressGuard(private val slop: Float) {
-    private var still = true
+    /** False from the first frame of a card: another question may have been in its place a moment ago. */
+    private var still = false
     /** Whether the card was still when the finger now on it went down; null with no finger on it. */
     private var down: Boolean? = null
     private var restY: Float? = null
     private var y = 0f
     private var id: Any? = null
-    /** The card replaced another and has not been still since: being in the old place does not make it ready. */
-    private var replaced = false
+    /** The card is new and has not been still since: being in the old place does not make it ready. */
+    private var fresh = true
     private var stirs by mutableIntStateOf(0)
 
     /** Whether a tap that ends now counts. */
@@ -145,20 +149,20 @@ internal class PressGuard(private val slop: Float) {
     fun shows(now: Any) {
         val other = id != null && id != now
         id = now
-        if (other) { replaced = true; restY = null; stir() }
+        if (other) { fresh = true; restY = null; stir() }
     }
 
     private fun stir() { still = false; if (down == true) down = false; stirs++ }
 
-    fun at(now: Float, place: CardPlace?) {
-        if (place?.hold(checkNotNull(id), now) == true) return // put back before it is drawn
+    fun at(now: Float, place: CardPlace?, held: Boolean) {
+        if (held && place?.hold(checkNotNull(id), now) == true) return // put back before it is drawn
         y = now
         val rest = restY
         when {
             rest == null -> restY = now
             place?.userScrolling == true -> restY = now
             abs(now - rest) > slop -> stir()
-            !replaced -> still = true // a chat that follows its end has put the card back
+            !fresh -> still = true // a chat that follows its end has put the card back
         }
     }
 
@@ -169,17 +173,26 @@ internal class PressGuard(private val slop: Float) {
             val from = withFrameMillis { it }
             while (withFrameMillis { it } - from < CARD_STILL_MS) Unit
             restY = y
-            replaced = false
+            fresh = false
             still = true
         }
     }
 
+    /**
+     * Around everything that sends: no control inside sees a tap that began, or is held, while this is not still. A
+     * drag still scrolls the chat, which takes a finger another has already used.
+     */
     val watchFinger = Modifier.pointerInput(this) {
         awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             down = still
+            if (!still) first.consume()
             try {
-                do { val e = awaitPointerEvent(PointerEventPass.Final) } while (e.changes.any { it.pressed })
+                do {
+                    val e = awaitPointerEvent(PointerEventPass.Initial)
+                    if (down != true) e.changes.forEach { if (it.changedToUpIgnoreConsumed()) it.consume() }
+                    val last = awaitPointerEvent(PointerEventPass.Final)
+                } while (last.changes.any { it.pressed })
             } finally {
                 down = null
             }
@@ -207,7 +220,14 @@ internal fun rememberPressGuard(identity: Any): PressGuard {
 }
 
 @Composable
-internal fun Modifier.optionsPlace(guard: PressGuard): Modifier {
+internal fun Modifier.optionsPlace(guard: PressGuard, held: Boolean = true): Modifier {
     val place = LocalCardPlace.current
-    return onGloballyPositioned { guard.at(it.positionInRoot().y, place) }
+    return onGloballyPositioned { guard.at(it.positionInRoot().y, place, held) }
+}
+
+/** The same guard for the other things beside a card that send to the pane; only the card itself holds the chat. */
+@Composable
+internal fun Modifier.pressGuarded(identity: Any): Modifier {
+    val guard = rememberPressGuard(identity)
+    return then(guard.watchFinger).optionsPlace(guard, held = false)
 }

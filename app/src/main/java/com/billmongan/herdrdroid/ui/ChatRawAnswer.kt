@@ -215,6 +215,8 @@ internal fun ChatRawAnswer(vm: AppViewModel, paneId: String, prompt: Prompt?, on
     )
 }
 
+private val MENU_ROW = Regex("""^\s*\d{1,2}[.)]\s""")
+
 /** The live prompt region with tap-to-send keys and a text field that sends text then Enter. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -229,11 +231,13 @@ internal fun RawAnswerPanel(
     var text by rememberSaveable { mutableStateOf("") }
     val rows = remember(screen) { screen?.let { ChatFallback.snapshot(it) } }
     val ready = rows != null
+    // 2.2.20: a menu that changed or keys that moved ignore taps for a moment; a running timer above them does not count.
+    val guard = rememberPressGuard(rows?.let { r -> CardFormat.regionView(r).rows.filter { MENU_ROW.containsMatchIn(it) } }.orEmpty())
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = Palette.Card,
         border = BorderStroke(1.dp, Palette.KeyEdge),
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp).testTag("raw-answer"),
+        modifier = guard.watchFinger.fillMaxWidth().padding(top = 10.dp).testTag("raw-answer"),
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Answer from the terminal", color = Palette.Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -250,7 +254,7 @@ internal fun RawAnswerPanel(
                         .padding(10.dp).testTag("raw-answer-screen"),
                 )
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(Modifier.optionsPlace(guard, held = false), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 (rows?.let(ChatFallback::numberKeys).orEmpty().map { it to it } + ChatFallback.FIXED_KEYS).forEach { (label, key) ->
                     RawKey(label, enabled = ready) { onKey(key) }
                 }
