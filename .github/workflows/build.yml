@@ -69,6 +69,9 @@ jobs:
       - name: lint gate unit tests
         run: python3 -I tools/ci/test_lint_gate.py
 
+      - name: emulator acceptance script tests
+        run: python3 -I tools/ci/test_emulator_acceptance.py
+
       - name: refusal registry
         run: python3 -I tools/refusal-registry/check_refusals.py
 
@@ -483,7 +486,7 @@ jobs:
           disable-animations: true
           disk-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash tools/ci/emulator_boot.sh ./gradlew --no-daemon --console=plain connectedDebugAndroidTest
+          script: bash tools/ci/emulator_boot.sh ./gradlew --no-daemon --console=plain connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notPackage=com.billmongan.herdrdroid.acceptance
 
       - name: Emulator test reports
         if: always()
@@ -491,5 +494,30 @@ jobs:
         with:
           name: emulator-test-reports
           path: app/build/reports/androidTests/
+          if-no-files-found: ignore
+          overwrite: true
+
+  # The release acceptance rows on an emulator in a container, with a normal debug build (emulator proof only).
+  # Not one of the jobs a release waits for.
+  acceptance-rows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h / | tail -1
+
+      - name: Acceptance rows
+        run: bash tools/ci/emulator_acceptance.sh docker
+
+      - name: Acceptance row results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-rows
+          path: out/emulator-acceptance/
           if-no-files-found: ignore
           overwrite: true
