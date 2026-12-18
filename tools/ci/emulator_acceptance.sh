@@ -66,7 +66,7 @@ verdict() {
 }
 
 run_tests() {
-  local out=$1 status=0
+  local out=$1 status=0 limit=1200  # seconds; a run that hangs still leaves its device log
   local apk=app/build/outputs/apk/debug/app-debug.apk
   if [ "$(adb shell getprop ro.boot.qemu | tr -d '\r')" != 1 ] && [ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" != 1 ]; then
     echo "The connected device is not an emulator; nothing was installed." >&2
@@ -76,10 +76,10 @@ run_tests() {
   adb install -r "$apk"
   adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
   adb logcat -c || true
-  adb shell am instrument -w -r -e class "$suites" "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/instrumentation.log"
+  timeout "$limit" adb shell am instrument -w -r -e class "$suites" "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/instrumentation.log" || status=1
   # The signed release's own suite of composable and parser checks, here on the debug build.
-  adb shell am instrument -w -r -e releaseAcceptance true -e class "$app.ui.ReleaseAcceptanceTest" \
-    "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/instrumentation-composables.log"
+  timeout "$limit" adb shell am instrument -w -r -e releaseAcceptance true -e class "$app.ui.ReleaseAcceptanceTest" \
+    "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/instrumentation-composables.log" || status=1
   adb logcat -d > "$out/logcat.txt" || true
   { results "$out/instrumentation.log"; results "$out/instrumentation-composables.log"; } > "$out/results.txt"
   for log in instrumentation instrumentation-composables; do

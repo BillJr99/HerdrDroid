@@ -9,7 +9,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -133,6 +135,9 @@ class ReleaseAcceptanceTest {
         }
     }
 
+    /** The card's button, not the dialog tab of the same name above it. */
+    private fun button(label: String) = compose.onNode(hasText(label) and hasClickAction())
+
     @Test fun claudeMultiSelectFullFourCheckboxesTypeSomethingAndSubmitReachAgent() {
         val full = checkNotNull(detectPrompt(capture("hd2217-release-acceptance/claude-multiselect-full.txt"), true, "claude")).forCard()
         val withType = checkNotNull(detectPrompt(capture("hd2217-release-acceptance/claude-submit-multi.ansi"), true, "claude")).forCard()
@@ -168,10 +173,10 @@ class ReleaseAcceptanceTest {
             }
         }.use {
             listOf("Backup before flash", "RX self-calibration", "Browser flasher", "RX-only tools", "Submit").forEach { label ->
-                compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+                button(label).performScrollTo().assertIsDisplayed()
             }
             compose.onNodeWithText("Browser flasher").performScrollTo().performClick()
-            compose.onNodeWithText("Submit").performScrollTo().performClick()
+            button("Submit").performScrollTo().performClick()
             compose.runOnIdle {
                 assertEquals(listOf("down", "down", "space"), keys[0])
                 assertTrue("Submit must send navigation and enter: ${keys[1]}", keys[1].last() == "enter")
@@ -179,12 +184,12 @@ class ReleaseAcceptanceTest {
                 step.value = 1
             }
             listOf("Ribbon", "Tassel", "Next").forEach { label ->
-                compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+                button(label).performScrollTo().assertIsDisplayed()
             }
             compose.onNodeWithText("Type your answer").performScrollTo().performClick()
             compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("Gold fringe")
             compose.onNodeWithContentDescription("Send").performScrollTo().performClick()
-            compose.onNodeWithText("Next").performScrollTo().performClick()
+            button("Next").performScrollTo().performClick()
             compose.runOnIdle {
                 assertEquals(listOf("Gold fringe"), typed)
                 assertTrue("Next must send navigation and enter: $keys", keys.isNotEmpty() && keys.last().last() == "enter")

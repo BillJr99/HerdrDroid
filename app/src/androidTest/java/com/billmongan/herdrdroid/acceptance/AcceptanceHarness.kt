@@ -157,10 +157,18 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         until("\"$label\" to reach the agent") { host.received.size > before && !vm.answerInFlight("p1") }
     }
 
+    /** The lowest text box on the screen; the closed side drawer, left of the edge, has a filter box of its own. */
+    private fun messageBox(): SemanticsNodeInteraction {
+        val boxes = rule.onAllNodes(hasSetTextAction())
+        val at = boxes.fetchSemanticsNodes(false).withIndex().filter { it.value.positionInRoot.x >= 0 }
+            .maxByOrNull { it.value.positionInRoot.y } ?: throw AssertionError("no text box on the screen")
+        return boxes[at.index]
+    }
+
     /** Types [text] in the message box and presses Send, as a person does. */
     fun send(text: String) {
-        untilShown("the message box") { rule.onNode(hasSetTextAction()).assertExists() }
-        rule.onNode(hasSetTextAction()).performTextInput(text)
+        untilShown("the message box") { messageBox().assertExists() }
+        messageBox().performTextInput(text)
         untilShown("the Send button") { rule.onNodeWithContentDescription("Send").assertIsEnabled() }
         rule.onNodeWithContentDescription("Send").performClick()
     }

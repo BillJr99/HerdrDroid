@@ -53,7 +53,7 @@ class ViewsAcceptanceTest {
             app.answer(qs[0].labels[1])
             assertEquals(app.report(), qs[0].labels[1], sim.single[0])
 
-            app.tap("Type your answer")
+            app.tap("Type something else")
             app.untilShown("the answer box") { rule.onNodeWithTag("chat-typed-answer-input").assertExists() }
             rule.onNodeWithTag("chat-typed-answer-input").performTextInput("Only after the retest")
             app.tapTag("chat-typed-answer-send")
@@ -110,7 +110,7 @@ class ViewsAcceptanceTest {
         host.subagentLogs[file] = """{"ok":true,"cur":{"pin":"$file","off":10},"reset":true,"items":[""" +
             """{"k":"u1","t":"user","text":"Read the three sample files"},{"k":"t1","t":"text","text":"The helper read all three sample files."}]}"""
         OpenApp(rule, host).use { app ->
-            app.tap("0 sh - 1 sub")
+            app.tap("1 sub")
             app.tap("Read the sample files")
             app.untilShown("the subagent's conversation") {
                 assertTrue(app.has("Read the three sample files") && app.has("The helper read all three sample files."))

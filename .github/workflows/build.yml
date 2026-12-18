@@ -69,6 +69,9 @@ jobs:
       - name: lint gate unit tests
         run: python3 -I tools/ci/test_lint_gate.py
 
+      - name: emulator acceptance script tests
+        run: python3 -I tools/ci/test_emulator_acceptance.py
+
       - name: refusal registry
         run: python3 -I tools/refusal-registry/check_refusals.py
 
