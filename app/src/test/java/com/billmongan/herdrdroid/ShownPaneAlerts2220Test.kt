@@ -311,16 +311,16 @@ class ShownPaneAlerts2220Test {
      * The view Bill named: a key answers the question in the terminal, and the app is left while the key is on its
      * way. The dialog is still drawn then, and closes when the key is in.
      */
-    @Test fun aQuestionAnsweredWithATerminalKeyIsNotAnnounced() = terminalKey("enter", after = DONE) { f ->
-        assertFalse("answered in the terminal", f.terminalAlertIsShowing())
+    @Test fun aQuestionAnsweredWithATerminalKeyIsNotAnnounced() = terminalKey("enter", after = DONE) { _, everShown ->
+        assertFalse("answered in the terminal, so no alert even for a moment", everShown)
     }
 
     /** The key left the question open (a refused number, say): it is announced after all. */
-    @Test fun aTerminalKeyThatDoesNotCloseTheQuestionDoesNotLoseIt() = terminalKey("enter", after = question) { f ->
+    @Test fun aTerminalKeyThatDoesNotCloseTheQuestionDoesNotLoseIt() = terminalKey("enter", after = question) { f, _ ->
         assertTrue(f.terminalAlertIsShowing())
     }
 
-    private fun terminalKey(key: String, after: String, check: (SuccessiveCardAnswerTest.Fixture) -> Unit) {
+    private fun terminalKey(key: String, after: String, check: (SuccessiveCardAnswerTest.Fixture, Boolean) -> Unit) {
         val f = SuccessiveCardAnswerTest.Fixture("claude", question)
         try {
             state("servers", listOf(checkNotNull(f.vm.current)), f.vm)
@@ -329,13 +329,14 @@ class ShownPaneAlerts2220Test {
             idle()
             val frame = f.readTerminal()
             f.afterSend = after
-            f.delayKeysMs = 100
+            f.delayKeysMs = 2_000 // on the main looper's clock: the key is still on its way when the app is left
             f.vm.sendTerminalKeys("p1", frame, key)
             idle()
             f.foreground(false) // Home at once
-            repeat(40) { step() }
+            var everShown = false
+            repeat(60) { step(); everShown = everShown || f.terminalAlertIsShowing() }
             assertEquals(listOf(key), f.sent)
-            check(f)
+            check(f, everShown)
         } finally {
             f.clearTerminalAlert()
             f.vm.clearForTest()
