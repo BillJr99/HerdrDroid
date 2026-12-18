@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -86,10 +87,12 @@ internal fun PaneTitleLines(
     val chipDensity = Density(density.density, minOf(density.fontScale, 1.3f))
     fun width(text: String, style: TextStyle, at: Density = density) =
         measurer.measure(text, base.merge(style), softWrap = false, maxLines = 1, density = at).size.width
+    // A line's height grows with its own font size: Android makes small text grow more than large text.
+    fun lineOf(font: TextUnit, line: Float) = with(density) { font.toDp() } * (line / font.value)
     val gap = with(density) { 8.dp.roundToPx() }
     Column(if (chips == null) Modifier else Modifier.fillMaxWidth()) {
         // 20 sp: the arrow in "Hermes · this pane ▾" comes from a taller font than the name's 19 sp.
-        Row(if (chips == null) Modifier else Modifier.height(with(density) { 20.sp.toDp() }), verticalAlignment = Alignment.CenterVertically) {
+        Row(if (chips == null) Modifier else Modifier.height(lineOf(TITLE_NAME.fontSize, 20f)), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f, fill = chips != null)) {
                 Text(
                     name, style = TITLE_NAME, color = Palette.Ink,
@@ -126,13 +129,13 @@ internal fun PaneTitleLines(
             }
         }
         if (chips == null) lines() else Row(
-            Modifier.height(maxOf(30.dp, with(density) { 29.sp.toDp() })), verticalAlignment = Alignment.CenterVertically,
+            Modifier.height(maxOf(30.dp, lineOf(MaterialTheme.typography.bodySmall.fontSize, 15f) + lineOf(MaterialTheme.typography.labelSmall.fontSize, 14f))), verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) { lines() }
             // By the longest status, so a change of status never changes a chip's width.
             val words = chipTexts.sumOf { width(it, TITLE_CHIP, chipDensity) + 2 * gap }
             val longest = width(listOfNotNull(server, "Update waiting").joinToString(" · "), MaterialTheme.typography.bodySmall) + 3 * gap
-            val least = with(chipDensity) { chipTexts.size * 34 * fontScale + 40 }
+            val least = with(chipDensity) { chipTexts.size * 34 * fontScale + 48 }
             val fit = ChipFit(short = words + longest > room, tight = least > room / density.density)
             CompositionLocalProvider(LocalDensity provides chipDensity) { chips(fit) }
         }

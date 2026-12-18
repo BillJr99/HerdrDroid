@@ -117,7 +117,7 @@ class QuotaTruth2220Test {
     private inner class Fake(val report: String) : Herdr.Commands {
         val client = Herdr(HerdrSsh("127.0.0.1", 3, "fake", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, this)
         var reportReads = 0
-        /** Every command in order: "list", "log", "muse", "omp", "report", "screen" or "other". */
+        /** Every command in order: "list" (the panes), "check" (their questions), "log", "muse", "omp", "report", "screen" or "other". */
         val sent: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
         /** Set to hold the chat's log read, or the report, until it completes. */
         var logGate: CompletableDeferred<Unit>? = null
@@ -134,7 +134,7 @@ class QuotaTruth2220Test {
             """{"pane_id":"${it.id}","tab_id":"${it.tabId}","workspace_id":"w1","agent":"${it.agent}","agent_status":"idle","cwd":"${it.cwd}","terminal_id":"${it.terminalId}"}"""
         } + """]}}
 @@herdrdroid-tabs@@ 0
-{"result":{"tabs":[]}}""", "").also { sent += "list" }
+{"result":{"tabs":[]}}""", "").also { sent += if ("'pane' 'list'" in command) "list" else "check" }
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             sent += when { "--report" in command -> "report"; "muse usage" in command -> "muse"; "omp usage" in command -> "omp"; "read" in command -> "screen"; else -> "other" }
             if ("--report" in command) { reportReads++; reportGate?.await(); return reportAnswer() }

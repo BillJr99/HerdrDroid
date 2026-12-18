@@ -178,7 +178,8 @@ class PaneTitleFit2220UiTest {
                 roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
             val names = rule.onAllNodes(hasText(shownName)).fetchSemanticsNodes()
             if (names.isEmpty()) { wrong += "$at: no such name"; continue }
-            if (rule.onAllNodes(hasText(shownName))[0].cut()) wrong += "$at: the name is cut"
+            // Sixteen letters of double size are wider than a 320 dp phone has between the two buttons.
+            if ((w > 320 || s < 2f || agent == "claude") && rule.onAllNodes(hasText(shownName))[0].cut()) wrong += "$at: the name is cut"
             val top = names.first().boundsInRoot.top
             fun beside(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().any { it.boundsInRoot.top < top + 120 * 2 }
             val quota = rule.onAllNodes(hasText("Quota", substring = true))
@@ -189,7 +190,7 @@ class PaneTitleFit2220UiTest {
             if (s == 1f && (bar == null || bar.height > 63 * 2)) wrong += "$at: the title bar is ${bar?.height} px high, over 63 dp"
             if (rule.onAllNodes(hasText(shownName.take(1).uppercase())).fetchSemanticsNodes().isNotEmpty()) wrong += "$at: the letter tile is in the title bar"
             rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Model ", substring = true)).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
-                .let { if (it == null || it.width < 28 * 2) wrong += "$at: the model line has no room (${it?.width} px)" }
+                .let { if (it == null || it.width < 28 * 2 || it.height < 13 * 2) wrong += "$at: the model line has no room (${it?.width} x ${it?.height} px)" }
             val areas = mutableListOf<Pair<String, androidx.compose.ui.geometry.Rect>>()
             for (c in controls) {
                 val found = rule.onAllNodes(androidx.compose.ui.test.hasContentDescription(c, substring = true) or hasText(c)).fetchSemanticsNodes()
