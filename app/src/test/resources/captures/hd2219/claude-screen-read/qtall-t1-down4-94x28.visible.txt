@@ -1,0 +1,28 @@
+  Ask  Lane 1   Lane 2   Submit
+
+  │ Lane 1: before the batch runs tonight, the coordinator needs one decision about this
+  │ release lane. The gate queue has three lanes waiting, two reviews are pending, and the
+  │ disk on the build host is at seventy percent. Which way should lane 1 go next?
+    1. Choice 1.1: a fairly long option label for lane 1
+       This option has a very long description on purpose. It explains the trade-offs in
+       detail, names the hosts, the gates, the reviews and the risks, and then it repeats
+       the main point again so that the description alone fills five or six rows of the
+       terminal at ninety columns wide.
+    2. Choice 1.2: a fairly long option label for lane 1
+       This option has a very long description on purpose. It explains the trade-offs in
+       detail, names the hosts, the gates, the reviews and the risks, and then it repeats
+       the main point again so that the description alone fills five or six rows of the
+       terminal at ninety columns wide.
+    3. Choice 1.3: a fairly long option label for lane 1
+       This option has a very long description on purpose. It explains the trade-offs in
+       detail, names the hosts, the gates, the reviews and the risks, and then it repeats
+       the main point again so that the description alone fills five or six rows of the
+       terminal at ninety columns wide.
+    4. Choice 1.4: a fairly long option label for lane 1
+       This option has a very long description on purpose. It explains the trade-offs in
+       detail, names the hosts, the gates, the reviews and the risks, and then it repeats
+       the main point again so that the description alone fills five or six rows of the
+       terminal at ninety columns wide.
+  ❯ 5. Type something else
+ ↑ 1 more line
+  ↑/↓ to navigate · enter to submit · ctrl+g to edit in Vim · esc to cancel
