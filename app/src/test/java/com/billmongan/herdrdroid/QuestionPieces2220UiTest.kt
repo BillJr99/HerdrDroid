@@ -154,6 +154,12 @@ class QuestionPieces2220UiTest {
     @Test fun aReconnectStartsReadingAgain() = one(unreadable) {
         read(2)
         rule.onNodeWithTag("raw-answer").assertExists()
+        rule.runOnUiThread {
+            @Suppress("UNCHECKED_CAST")
+            (AppViewModel::class.java.getDeclaredField("link\$delegate").apply { isAccessible = true }.get(vm) as androidx.compose.runtime.MutableState<Link>).value = Link.RECONNECTING
+        }
+        rule.waitForIdle()
+        assertTrue("with no link", !up("raw-answer"))
         rule.runOnUiThread { swapConnection(); reconnected() }
         rule.waitForIdle()
         assertTrue("after the reconnect", !up("raw-answer"))

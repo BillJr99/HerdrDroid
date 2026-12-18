@@ -31,7 +31,7 @@ internal class FallbackInUse {
     private var drawn: QuestionView? = null
 
     fun view(now: QuestionView): QuestionView {
-        val keep = drawn?.takeIf { it.fallback && (pressed || typing && now.state == QuestionState.READ) }
+        val keep = drawn?.takeIf { it.fallback && (pressed || typing && now.state != QuestionState.NONE) }
         return keep ?: now.also { drawn = it; if (!it.fallback) typing = false }
     }
 

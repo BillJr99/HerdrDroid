@@ -970,7 +970,7 @@ private fun AppViewModel.noteQuestionState(serverId: String?, paneId: String, sc
 internal fun AppViewModel.questionState(paneId: String, waits: Boolean, prompt: Prompt?, promptLike: Boolean): com.billmongan.herdrdroid.herdr.QuestionState = when {
     com.billmongan.herdrdroid.herdr.answersItself(prompt) -> com.billmongan.herdrdroid.herdr.QuestionState.READ
     !waits && !promptLike && prompt == null -> com.billmongan.herdrdroid.herdr.QuestionState.NONE
-    paneReadProblem == null && paneTextPane == paneId && openQuestion?.let {
+    link == Link.CONNECTED && paneReadProblem == null && paneTextPane == paneId && openQuestion?.let {
         it.server == current?.id && it.pane == paneId && it.visit == paneVisit && it.connection === herdr?.connectionIdentity
     } == true && openQuestion?.state == com.billmongan.herdrdroid.herdr.QuestionState.FAILED -> com.billmongan.herdrdroid.herdr.QuestionState.FAILED
     else -> com.billmongan.herdrdroid.herdr.QuestionState.READING

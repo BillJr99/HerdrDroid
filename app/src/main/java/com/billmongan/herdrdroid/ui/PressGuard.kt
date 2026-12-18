@@ -78,8 +78,36 @@ internal abstract class CardPlace {
     /** The user's own drag or fling is moving the chat. */
     abstract val userScrolling: Boolean
 
+    /** How far the rows of the chat moved since the last call, with whatever scrolled them; null when none can tell. */
+    protected abstract fun moved(): Float?
+
+    /** The chat shows its end and nothing is scrolling it. */
+    protected abstract val atEnd: Boolean
+
+    private var held: Any? = null
+    private var target = 0f
+    private var at = 0f
+    /** What [scroll] did since the last [hold]. */
+    private var own = 0f
+    private var due = false
+
     /** The options of the card [id] are at [y] on the screen: true when the chat moves itself to put them back. */
-    abstract fun hold(id: Any, y: Float): Boolean
+    fun hold(id: Any, y: Float): Boolean {
+        val moved = moved()
+        val others = (moved ?: 0f) + own // a scroll by n moves the rows by -n
+        own = 0f
+        at = y
+        if (held != id || moved == null) { held = id; target = y; return false }
+        // The user, or a jump he asked for, scrolled the card with the chat: that is its place now. But a chat that
+        // shows its end moves down by itself when its view grows or a row goes, and that is put back.
+        if (!(others > 0 && atEnd)) target += others
+        if (abs(y - target) < 1f) return false
+        if (!due && owed == 0f) { due = true; soon { due = false; putBack(at - target) } }
+        return true
+    }
+
+    /** The card came to rest at [y], even if the chat could not scroll far enough to put it back: it stays there now. */
+    fun rests(y: Float) { target = y }
 
     protected abstract fun scroll(by: Float): Float
 
@@ -98,19 +126,16 @@ internal abstract class CardPlace {
     private var owed = 0f
 
     /** Scrolls by [by]. With nowhere to scroll to, the room for it comes with the next frame. */
-    protected fun putBack(by: Float): Boolean {
-        if (abs(by) < 1f) return false
-        soon {
-            val left = by - scroll(by)
-            if (left >= 1f) { owed += left; room += left + empty() }
-        }
-        return true
+    private fun putBack(by: Float) {
+        val done = scroll(by)
+        own += done
+        if (by - done >= 1f) { owed += by - done; room += by - done + empty() }
     }
 
     /** The new room is laid out. */
-    fun roomMade() { val by = owed; owed = 0f; if (by > 0) soon { scroll(by) } }
+    fun roomMade() { val by = owed; owed = 0f; if (by > 0) soon { own += scroll(by) } }
 
-    fun release(card: Any) { if (owner === card) { owner = null; room = 0f; owed = 0f } }
+    fun release(card: Any) { if (owner === card) { owner = null; held = null; room = 0f; owed = 0f } }
 
     /** A finger is on a card. */
     var pressed by mutableStateOf(false)
@@ -146,21 +171,13 @@ internal fun rememberCardPlace(scroll: ScrollState): CardPlace {
     LaunchedEffect(user) { user.watch() }
     return remember(scroll) {
         object : CardPlace() {
-            private var last: Triple<Any, Float, Int>? = null
+            private var last = scroll.value
             override fun scroll(by: Float) = scroll.dispatchRawDelta(by)
             override fun soon(scroll: () -> Unit) = scroll()
             override fun empty() = if (scroll.maxValue == 0) scroll.viewportSize else 0
             override val userScrolling get() = user.active
-            override fun hold(id: Any, y: Float): Boolean {
-                val value = scroll.value
-                val before = last?.takeIf { it.first == id }
-                last = Triple(id, y, value)
-                if (before == null) return false
-                // A scroll moves the card by as much as the value; a row or a banner above the card moves the card only.
-                // A view that grew at the end of the chat moved both without a scroll, and that counts as a move.
-                val clamped = value < before.third && value == scroll.maxValue && !scroll.isScrollInProgress
-                return putBack(y - before.second + if (clamped) 0 else value - before.third)
-            }
+            override val atEnd get() = scroll.value == scroll.maxValue && !scroll.isScrollInProgress
+            override fun moved() = (last - scroll.value).toFloat().also { last = scroll.value }
         }
     }
 }
@@ -173,21 +190,18 @@ internal fun rememberCardPlace(state: LazyListState): CardPlace {
     LaunchedEffect(user) { user.watch() }
     return remember(state) {
         object : CardPlace() {
-            private var last: Triple<Any, Float, Map<Any, Int>>? = null
+            private var last = emptyMap<Any, Int>()
             override fun scroll(by: Float) = state.dispatchRawDelta(by)
             override fun soon(scroll: () -> Unit) { scope.launch { scroll() } }
             override fun empty() = state.layoutInfo.let { i -> i.viewportEndOffset - (i.visibleItemsInfo.lastOrNull()?.let { it.offset + it.size } ?: 0) }.coerceAtLeast(0)
             override val userScrolling get() = user.active
-            override fun hold(id: Any, y: Float): Boolean {
+            override val atEnd get() = !state.canScrollForward && !state.isScrollInProgress
+            override fun moved(): Float? {
                 val rows = state.layoutInfo.visibleItemsInfo.associate { it.key to it.offset }
-                val before = last?.takeIf { it.first == id }
-                last = Triple(id, y, rows)
-                if (before == null) return false
-                // Scrolling moves the top row and the card alike; a row or a banner between them moves the card only.
-                val top = before.third.entries.firstOrNull { it.key in rows } ?: return false
-                val moved = rows.getValue(top.key) - top.value
-                val clamped = moved > 0 && !state.canScrollForward && !state.isScrollInProgress // as for the column above
-                return putBack(y - before.second - if (clamped) 0 else moved)
+                val was = last
+                last = rows
+                // A row or a banner between the top row and the card moves the card only.
+                return was.entries.firstOrNull { it.key in rows }?.let { (rows.getValue(it.key) - it.value).toFloat() }
             }
         }
     }
@@ -276,6 +290,7 @@ internal class PressGuard(private val slop: Float) {
             val from = withFrameMillis { it }
             while (withFrameMillis { it } - from < CARD_STILL_MS) Unit
             restY = y
+            place?.let { if (it.owner === this) it.rests(y) }
             fresh = false
             still = true
             if (claim()) place?.hold(card, y)
