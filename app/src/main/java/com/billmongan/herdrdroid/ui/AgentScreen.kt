@@ -15,6 +15,7 @@ import com.billmongan.herdrdroid.HeldCard
 import com.billmongan.herdrdroid.giveCardAnswer
 import com.billmongan.herdrdroid.giveTypedAnswer
 import com.billmongan.herdrdroid.heldCard
+import com.billmongan.herdrdroid.questionState
 import com.billmongan.herdrdroid.instantCard
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
