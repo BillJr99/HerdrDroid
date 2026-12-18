@@ -740,11 +740,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         } }
         // 2.2.19: a question asked in the agent's message, with no dialog on the pane (its own composable, as below).
         if (!fullTerminal && !live && TextQuestion.allowed(questionCard, promptLike, rawAnswerWanted) && !usageBlocksInput &&
-            !backgroundDrawer && vm.paneReadProblem == null && openingPreview == null)
-            PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText) { text ->
-                pane != null && vm.sendComposerText(pane, text, null, shownTarget, terminalView = false,
-                    holdForAgent = waitingForHermes, displayedServer = draftServer) != AppViewModel.ComposerRoute.NONE
-            }
+            !backgroundDrawer && vm.paneReadProblem == null && openingPreview == null && !waitingForHermes)
+            PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText) { readScreen(paneId) }
         if (rawAnswerWanted && !fullTerminal)
             ChatRawAnswer(vm, paneId, prompt) { hermesLive = false; fullTerminal = true; termFollow = true }
         // 2.2.13: a harness's sign-in or connect flow (its own composable, so this function stays within the dex limit).

@@ -5173,6 +5173,9 @@ class AppViewModel internal constructor(
         val onUncertain: (() -> Unit)? = null,
         /** A freshly opened target can precede inventory refresh. The pinned occupant must still be re-read. */
         internal val freshUnlistedTarget: Boolean = false,
+        /** 2.2.19: checked with the occupant, up to the write; false sends nothing and shows [refusedNote]. */
+        internal val admitted: (() -> Boolean)? = null,
+        internal val refusedNote: String? = null,
     )
 
     /** A bound message found another occupant in its pane: back into the message box (unless non-draft), with the note; never sent. */
@@ -5187,7 +5190,7 @@ class AppViewModel internal constructor(
         val draft = composerDraft(paneId)
         if (!draft.contains(bound.text)) setComposerDraft(paneId, if (draft.isBlank()) bound.text else draft.trimEnd() + "\n" + bound.text)
         com.billmongan.herdrdroid.diag.DiagLog.log("send", "to $paneId: the pane's occupant changed before the write; nothing sent, back to the draft")
-        flash(QUEUED_OCCUPANT_CHANGED)
+        flash(bound.refusedNote ?: QUEUED_OCCUPANT_CHANGED)
     }
 
     /**
@@ -5199,7 +5202,7 @@ class AppViewModel internal constructor(
     private suspend fun sendBound(h: Herdr, bound: BoundSend, pane: Pane, text: String, connection: Any?): Boolean {
         val conn = connection ?: h.connectionIdentity ?: throw LinkDown(IllegalStateException("not connected"))
         val (fresh, digest) = h.boundOccupant(pane.id, conn) ?: return false
-        if (!bound.occupant.sameCardOccupant(fresh)) return false
+        if (!bound.occupant.sameCardOccupant(fresh) || bound.admitted?.invoke() == false) return false
         return try {
             h.sendMessage(pane, text, expectedConnection = conn, occupant = digest,
                 shellOnly = current?.id?.let { it in noPython3 } == true)
@@ -5211,6 +5214,7 @@ class AppViewModel internal constructor(
 
     private fun boundMoved(bound: BoundSend?, paneId: String): Boolean =
         bound != null && (
+            bound.admitted?.invoke() == false ||
             (bound.connection != null && herdr?.connectionIdentity !== bound.connection) ||
             (pane(paneId)?.let { !bound.occupant.sameCardOccupant(it) } ?: !bound.freshUnlistedTarget)
         )
