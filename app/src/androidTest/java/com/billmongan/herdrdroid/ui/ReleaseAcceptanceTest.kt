@@ -186,7 +186,7 @@ class ReleaseAcceptanceTest {
             listOf("Ribbon", "Tassel", "Next").forEach { label ->
                 button(label).performScrollTo().assertIsDisplayed()
             }
-            compose.onNodeWithText("Type your answer").performScrollTo().performClick()
+            button("Type something else").performScrollTo().performClick()
             compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("Gold fringe")
             compose.onNodeWithContentDescription("Send").performScrollTo().performClick()
             button("Next").performScrollTo().performClick()

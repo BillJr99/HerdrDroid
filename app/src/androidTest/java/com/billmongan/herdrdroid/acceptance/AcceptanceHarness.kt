@@ -2,10 +2,14 @@ package com.billmongan.herdrdroid.acceptance
 
 import android.content.Context
 import androidx.compose.runtime.MutableState
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -44,6 +48,9 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         user = "fixture", herdrPath = "/fixture/herdr")
 
     init {
+        // The app reads its pane for as long as it is open. With the test clock left to run by itself, waiting for an
+        // idle screen can replay those reads forever, so only [step] moves the clock.
+        rule.mainClock.autoAdvance = false
         // No update check: these tests contact no real host.
         InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("updates", Context.MODE_PRIVATE)
             .edit().putBoolean("dailyCheck", false).commit()
@@ -137,6 +144,7 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
     private fun press(node: SemanticsNodeInteraction) {
         // A card taller than the screen scrolls; a node outside a scrolling list is already in place.
         runCatching { node.performScrollTo() }
+        settle(200)
         node.performClick()
     }
 
@@ -169,17 +177,22 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
     fun send(text: String) {
         untilShown("the message box") { messageBox().assertExists() }
         messageBox().performTextInput(text)
-        untilShown("the Send button") { rule.onNodeWithContentDescription("Send").assertIsEnabled() }
-        rule.onNodeWithContentDescription("Send").performClick()
+        untilShown("the Send button") { rule.onNode(SEND).assertIsEnabled() }
+        rule.onNode(SEND).performClick()
     }
 
     fun openTerminal() {
         rule.onNodeWithContentDescription("More").performClick()
+        untilShown("the pane menu") { rule.onNodeWithText("Terminal view").assertExists() }
         rule.onNodeWithText("Terminal view").performClick()
-        rule.waitForIdle()
     }
 
     override fun close() { scenario.close() }
+}
+
+/** The round Send button, or the Send half of the split button a working agent's pane shows. */
+private val SEND = hasContentDescription("Send") or SemanticsMatcher("sends immediately") {
+    it.config.getOrNull(SemanticsActions.OnClick)?.label == "Send immediately"
 }
 
 private val ROW_NUMBER = Regex("""^\d+[.)]?\s+""")
