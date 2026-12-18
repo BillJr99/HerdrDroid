@@ -240,7 +240,7 @@ internal fun AppViewModel.sendKeyOnceLive(paneId: String, shown: String, key: St
 
 /** How many rows the pane's screen had when the stream last read it, down to its last written one. */
 internal fun AppViewModel.screenHeight(server: String, paneId: String): Int? =
-    paneReader.screens.get(server, pane(paneId) ?: return null)?.viewport?.dropLastWhile { it.isBlank() }?.size
+    pane(paneId)?.let { paneReader.screens.get(server, it) }?.viewport?.dropLastWhile { it.isBlank() }?.size
 
 /** The pane's screen as the stream vouches for it now, without the rows kept above it; null when they are too old for that. */
 internal fun AppViewModel.heldScreen(paneId: String): String? {
