@@ -141,25 +141,30 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         press { rule.onNodeWithTag(tag) }
     }
 
-    /** [find] runs again for the tap itself: rows above the button come and go while the list scrolls. */
+    /**
+     * Taps as a person does, once the list stands still: a touch on a moving list only stops it. [find] runs again
+     * for the tap itself, because rows above the button come and go while the list scrolls.
+     */
     private fun press(find: () -> SemanticsNodeInteraction) {
+        settle(600)
         scrollTo(find)
         find().performClick()
     }
 
-    /** performScrollTo repeats until its scroll is done, which never happens while the test clock stands still: scroll, then [settle]. */
+    /**
+     * Scrolls toward the middle of the list, clear of the floating "Latest" button at its lower edge. Not performScrollTo:
+     * that repeats until its scroll is done, which never happens while the test clock stands still.
+     */
     private fun scrollTo(find: () -> SemanticsNodeInteraction) {
-        repeat(10) {
+        repeat(2) {
             val target = find().fetchSemanticsNode()
             val list = generateSequence(target.parent) { it.parent }.firstOrNull { SemanticsActions.ScrollBy in it.config } ?: return
             val view = list.boundsInRoot
-            val top = target.positionInRoot.y - view.top
-            val bottom = target.positionInRoot.y + target.size.height - view.bottom
-            if (top >= 0 && bottom <= 0 || top < 0 && bottom > 0) return
-            val by = if (abs(top) < abs(bottom)) top else bottom
+            val by = target.positionInRoot.y + target.size.height / 2f - view.center.y
+            if (abs(by) < view.height / 4) return
             val reversed = list.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.reverseScrolling == true
             rule.runOnUiThread { list.config[SemanticsActions.ScrollBy].action?.invoke(0f, if (reversed) -by else by) }
-            settle(300)
+            settle(600)
         }
     }
 
@@ -193,15 +198,14 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         untilShown("the message box") { messageBox().assertExists() }
         messageBox().performTextInput(text)
         untilShown("the Send button") { rule.onNode(SEND).assertIsEnabled() }
-        settle(500) // the keyboard moves the button
-        rule.onNode(SEND).performClick()
+        press { rule.onNode(SEND) } // the keyboard moves the button
     }
 
     fun openTerminal() {
         untilShown("the More button") { rule.onNodeWithContentDescription("More").assertExists() }
-        rule.onNodeWithContentDescription("More").performClick()
+        press { rule.onNodeWithContentDescription("More") }
         untilShown("the pane menu") { rule.onNodeWithText("Terminal view").assertExists() }
-        rule.onNodeWithText("Terminal view").performClick()
+        press { rule.onNodeWithText("Terminal view") }
     }
 
     override fun close() { scenario.close() }
