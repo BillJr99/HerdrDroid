@@ -96,6 +96,7 @@ class RelayNoAsk2219Test {
         // A name can't close the bracket, break the line or leave it empty.
         assertEquals("[Relay from x) !id (y] hi", RelayText.framed("x] !id\n[y", "hi").replace("  ", " "))
         assertEquals("[Relay from another agent] hi", RelayText.framed(" \n", "hi"))
+        assertEquals("a line separator in a pane name", "[Relay from a b c] hi", RelayText.framed("a\u2028b\u2029c", "hi"))
         assertFalse(RelayText.framed("a", "x\u0007y\u001B[2Jz\tq").any { it.isISOControl() })
     }
 
