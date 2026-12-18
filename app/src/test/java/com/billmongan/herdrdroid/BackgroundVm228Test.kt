@@ -1464,7 +1464,7 @@ class BackgroundVm228Test {
         val p = pending("continue").copy(seenBefore = 1).also { state("pendingSends", listOf(it)) }
         vm.sendPendingImmediately(p.text, p.at)
         drain()
-        assertEquals(vm.sendNoticeFor("p1").orEmpty(), 1, prompts.count { "continue" in it })
+        assertEquals(1, prompts.count { "continue" in it })
     }
 
     /** M3: when the log can't be read, whether Claude has the message is unknown: kept, not sent. */
@@ -1522,10 +1522,11 @@ class BackgroundVm228Test {
         vm.sendPendingImmediately(p.text, p.at)
         drain()
         val row = rows("pick this up").single()
-        vm.sendPendingImmediately(row.text, row.at)
+        vm.askPendingResend(row.id)
+        vm.confirmResend()
         drain()
         assertEquals(1, prompts.count { "pick this up" in it })
-        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().contains("was just sent"))
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was just sent"))
         assertNotNull(vm.resendUnderWay(row.text, row.at))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61))
         assertNull(vm.resendUnderWay(row.text, row.at))
@@ -1706,7 +1707,7 @@ class BackgroundVm228Test {
         drain()
         assertEquals(1, prompts.count { "pick this up" in it })
         assertEquals(listOf(row.id), rows("pick this up").map { it.id })
-        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().contains("was just sent"))
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was just sent"))
 
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61))
         vm.askPendingResend(row.id)
@@ -1729,7 +1730,7 @@ class BackgroundVm228Test {
         drain()
         assertEquals("no second copy", 1, copies(text))
         assertEquals(listOf(row.id), rows(text).map { it.id })
-        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().contains("was just sent"))
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was just sent"))
         assertNotNull(vm.resendUnderWay(row.text, row.at))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61))
         assertNull(vm.resendUnderWay(row.text, row.at))
@@ -1916,7 +1917,7 @@ class BackgroundVm228Test {
         assertFalse("greyed: $row", row.removable)
         vm.sendPendingImmediately(row.text, row.at)
         drain(rounds = 20)
-        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().contains("was just sent"))
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was just sent"))
         answerTheWrite()
         assertEquals(1, copies("pick this up"))
         assertEquals(listOf(row.id), rows("pick this up").map { it.id })
