@@ -774,7 +774,8 @@ private suspend fun AppViewModel.readPaneDraft(paneId: String, text: String, que
     val plain = com.billmongan.herdrdroid.herdr.paneDraftOf(text, agent)?.text
         ?: com.billmongan.herdrdroid.herdr.inputLineOf(text, agent)
     val key = listOf(paneId, plain, Occupant.of(o.pane), o.visit, o.connection, now.status)
-    if (key == draftReadFor) {
+    // 2.2.20: a "typed as plain text" verdict is never reused: the same words can be a real paste now (its styles are not in the key).
+    if (key == draftReadFor && paneDraft?.literalLabel != true) {
         // Same plain line, occupant and status: the last verdict stands (a draft keeps its card).
         if (paneDraftShown?.target?.pane?.id != paneId && paneDraftShown != null) paneDraft = null
         return

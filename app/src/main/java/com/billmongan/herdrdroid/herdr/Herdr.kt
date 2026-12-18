@@ -3518,17 +3518,20 @@ internal fun museLiteralLabel(screen: String, agent: String?, draft: ComposerDra
     val raw = screen.lines().map { it.replace("\r", "") }.takeLast(48)
     val rules = raw.indices.filter { DRAFT_BOX_RULE.matches(raw[it].replace(ANSI_SEQ, "")) }
     if (rules.size < 2) return false
+    // The box's own prompt row is right under its opening rule; a region without it is not read as the composer.
+    if (!INPUT_LEAD.containsMatchIn(raw[rules[rules.size - 2] + 1].replace(ANSI_SEQ, ""))) return false
     val labels = Regex(PASTE_LABEL_BODY)
     var found = 0
     for (row in raw.subList(rules[rules.size - 2] + 1, rules.last())) {
-        val chars = styledChars(row)
+        val chars = styledChars(row).filterNot { it.ch.isWhitespace() }
         for (m in labels.findAll(chars.joinToString("") { it.ch.toString() })) {
             found++
             val plain = m.range.all { k -> chars[k].let { c -> c.rgb == (204 shl 16 or (211 shl 8) or 219) && !c.bold && !c.faint && !c.italic && !c.reverse } }
             if (!plain) return false
         }
     }
-    return found > 0 && found == labels.findAll(draft.text).count()
+    // A label wrapped over two rows is found by neither row, so it is counted in the draft and not here: unknown.
+    return found > 0 && found == labels.findAll(draft.text.filterNot(Char::isWhitespace)).count()
 }
 
 /**

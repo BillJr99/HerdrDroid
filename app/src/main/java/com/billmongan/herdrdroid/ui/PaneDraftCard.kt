@@ -87,8 +87,8 @@ internal fun <T> PaneDraftCard(
             )
             if (labelOnly) Text(
                 if (literalLabel) "These words were typed as plain text. They are not a real paste, so nothing pasted is behind them. " +
-                    "Clear draft removes them. Messages from the app wait until it is sent or cleared."
-                else "$agent shows only a label for pasted text, so the app can't show or copy what is in it. " +
+                    (if (canClear) "Clear draft removes them. " else "") + "Messages from the app wait until it is sent or cleared."
+                else "$agent shows only a label for pasted content, so the app can't show or copy what is in it. " +
                     "The label below is not the message. Messages from the app wait until it is sent or cleared.",
                 color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("pane-draft-note"),
             )
@@ -134,7 +134,7 @@ internal fun <T> PaneDraftCard(
             title = { Text("Clear the draft?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (labelOnly) "This deletes what is in $agent's input box at the computer, which the app can't show or copy. The app can't bring it back. Enter is not pressed."
+                    Text(if (labelOnly && !literalLabel) "This deletes what is in $agent's input box at the computer, which the app can't show or copy. The app can't bring it back. Enter is not pressed."
                         else "This deletes this text from $agent's input box at the computer. The app can't bring it back. Enter is not pressed.")
                     Text(
                         capturedText, fontFamily = FontFamily.Monospace, fontSize = 13.sp,
@@ -154,7 +154,7 @@ internal fun <T> PaneDraftCard(
             title = { Text("Send the draft?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (labelOnly) "This presses Enter once to send what is in $agent's input box at the computer. The app can't show it; $agent draws only this label for it."
+                    Text(if (labelOnly && !literalLabel) "This presses Enter once to send what is in $agent's input box at the computer. The app can't show it; $agent draws only this label for it."
                         else "This presses Enter once to send this text from $agent's input box at the computer.")
                     Text(
                         capturedText, fontFamily = FontFamily.Monospace, fontSize = 13.sp,
@@ -168,4 +168,25 @@ internal fun <T> PaneDraftCard(
             dismissButton = { TextButton(onClick = { confirmSend = null }) { Text("Cancel") } },
         )
     }
+}
+
+/**
+ * 2.2.20: Force send on Oh My Pi or Copilot presses Ctrl+U first, which would delete a folded paste in the box. This asks
+ * first and names the loss; Send anyway goes on, Keep it holds the message.
+ */
+@Composable
+internal fun ForcePasteLossHost(vm: com.billmongan.herdrdroid.AppViewModel, paneId: String, agent: String) {
+    if (vm.forceLossConfirm?.isFor(vm.current?.id, paneId) != true) return
+    val onSend = { vm.confirmForceLoss() }
+    val onKeep = { vm.cancelForceLoss() }
+    AlertDialog(
+        onDismissRequest = onKeep,
+        title = { Text("Send over the pasted text?") },
+        text = {
+            Text("$agent's input box holds pasted content that the app can't show or copy. Sending now clears the box first, " +
+                "so that pasted content is lost and the app can't bring it back.")
+        },
+        confirmButton = { Button(onClick = onSend, modifier = Modifier.testTag("force-paste-loss-send")) { Text("Send anyway") } },
+        dismissButton = { TextButton(onClick = onKeep, modifier = Modifier.testTag("force-paste-loss-keep")) { Text("Keep it") } },
+    )
 }

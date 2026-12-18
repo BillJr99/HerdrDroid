@@ -803,6 +803,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         )
     }
     // 2.2.13 (Bill, 2026-12-01): Background found no task, but Claude holds queued messages: Send now (interrupt)?
+    ForcePasteLossHost(vm, paneId, pane?.agentName ?: "The agent")
     ClaudeSendNowDialog(vm, paneId, pane?.agentName ?: "Claude")
     ClaudeRemoveDialog(vm, paneId, pane?.agentName ?: "Claude")
 

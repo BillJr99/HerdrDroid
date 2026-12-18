@@ -4270,12 +4270,23 @@ class AppViewModel internal constructor(
     /** 2.2.20: a Force send that would clear a folded paste (Oh My Pi, Copilot press Ctrl+U first) waits for a tap that names the loss. */
     internal var forceLossConfirm by mutableStateOf<PendingSend?>(null)
         private set
-    internal fun confirmForceLoss() {}
+    internal fun confirmForceLoss() {
+        val p = forceLossConfirm?.let { asked -> pendingSends.firstOrNull { it.id == asked.id && it.removable } }
+        forceLossConfirm = null
+        val target = p?.let { pane(it.paneId) } ?: return
+        forceSendHeld(p, target, lossConfirmed = true)
+    }
     internal fun cancelForceLoss() { forceLossConfirm = null }
 
-    private fun forceSendHeld(p: PendingSend, target: Pane) {
+    private fun forceSendHeld(p: PendingSend, target: Pane, lossConfirmed: Boolean = false) {
         val id = p.id
         if (sentOrWriting(id)) return flash(JUST_SENT)
+        // Oh My Pi and Copilot press Ctrl+U before the message; with a folded paste in the box that deletes it.
+        if (!lossConfirmed && com.billmongan.herdrdroid.herdr.AgentComposers.clearKey(target.agent) != null &&
+            paneDraft?.takeIf { it.target.pane.id == target.id }?.text.let { com.billmongan.herdrdroid.herdr.hasPasteLabel(it) }) {
+            forceLossConfirm = p
+            return
+        }
         val then = heldThen[id] ?: {}
         dismissPending(id)
         // A deliberate force send bypasses the input-line guard, never the app lock.

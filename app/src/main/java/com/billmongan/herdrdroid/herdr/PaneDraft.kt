@@ -61,21 +61,28 @@ internal fun paneDraftOf(screen: String, agent: String?): ComposerDraft? = when 
 /**
  * 2.2.20: the stand-in an agent draws for pasted text it keeps out of sight. The real text is not on the screen, so the
  * app can show, save, retype or copy nothing but the label. Forms found in the installed agents (2026-12-18): Claude Code,
- * Agy, Oh My Pi and Freehand "[Pasted text #1 +12 lines]", "[Pasted text #2]", "[Pasted text #3 900 chars]"; Codex and
- * Muse "[Pasted Content 1341 chars]"; pi "[paste #1 +4 lines]", "[paste #1 1341 chars]", "[paste #2]"; OpenCode
- * "[Pasted ~12 lines]"; Vibe "[Pasted 1341 characters]"; images "[Image #1]" and OpenCode's "[Image 1]". Kiro, Junie and
- * Grok pastes are not confirmed. The pattern is narrow so ordinary bracketed text ("[todo]", "[Image]") is not a label.
+ * Agy, Oh My Pi and Freehand "[Pasted text #1 +12 lines]" ("+1 line", "#2", "#3 900 chars"); Claude Code also
+ * "[...Truncated text #1 +40 lines...]" and "[✦ Team setup guide #2 +3 lines]"; Codex and Muse "[Pasted Content 1341 chars]"; pi
+ * "[paste #1 +4 lines]", "[paste #1 1341 chars]", "[paste #2]"; OpenCode "[Pasted ~12 lines]"; Vibe "[Pasted 1341
+ * characters]"; images "[Image #1]", Grok "[Image #1: path]" and OpenCode's "[Image 1]". Kiro, Junie and Grok text pastes are
+ * not confirmed. An agent may break a row inside a label, at a space or inside a word or number, so every match is made
+ * on the text with all whitespace removed, which is why [PASTE_LABEL_BODY] has none. The default for a stand-in not
+ * listed: a bracket holding a word of 4 to 30 letters and then "#N" or a count of chars, characters, lines or bytes is a
+ * label too, so a message waits rather than a paste being lost when this list ages. "[todo]", "[v2]", "[PR #12]" and
+ * "[Image]" are not labels.
  */
-internal fun hasPasteLabel(text: String?): Boolean = text != null && PASTE_LABEL_ANYWHERE.containsMatchIn(text)
+internal fun hasPasteLabel(text: String?): Boolean = text != null && PASTE_LABEL_ANYWHERE.containsMatchIn(text.filterNot(Char::isWhitespace))
 
 internal const val PASTE_LABEL_BODY =
-    """\[(?:Pasted (?:text #\d+(?: (?:\+\d+ lines|\d+ chars))?|Content \d+ chars|~\d+ lines|\d+ characters)""" +
-        """|paste #\d+(?: (?:\+\d+ lines|\d+ chars))?|Image #?\d+)\]"""
+    """\[(?:Pasted(?:text#\d+(?:\+\d+lines?|\d+chars)?|Content\d+chars|~\d+lines?|\d+characters?)""" +
+        """|paste#\d+(?:\+\d+lines?|\d+chars)?|Image#?\d+(?::[^\[\]]{1,200})?""" +
+        """|\.\.\.Truncatedtext#\d+\+\d+lines?\.\.\.|\u2726?Teamsetupguide#\d+(?:\+\d+lines?)?""" +
+        """|(?:\.\.\.)?[A-Za-z]{4,30}~?(?:#\d+|\d+(?:chars|characters|lines?|bytes))[^\[\]]{0,60})\]"""
 private val PASTE_LABEL_ANYWHERE = Regex(PASTE_LABEL_BODY)
-private val PASTE_LABEL_ONLY = Regex("^$PASTE_LABEL_BODY(?:\\s+$PASTE_LABEL_BODY)*$")
+private val PASTE_LABEL_ONLY = Regex("^(?:$PASTE_LABEL_BODY)+$")
 
-/** True when [text] is nothing but paste labels. */
-internal fun isPasteLabelOnly(text: String?): Boolean = text != null && PASTE_LABEL_ONLY.matches(text.trim())
+/** True when [text] is nothing but paste labels (each possibly wrapped over rows). */
+internal fun isPasteLabelOnly(text: String?): Boolean = text != null && PASTE_LABEL_ONLY.matches(text.filterNot(Char::isWhitespace))
 
 /** 2.2.8: [agent]'s input box positively found empty on [screen] (a placeholder counts as empty). */
 internal fun paneBoxEmpty(screen: String?, agent: String?, display: Boolean = false): Boolean {
