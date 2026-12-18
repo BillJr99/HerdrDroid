@@ -5786,7 +5786,7 @@ class AppViewModel internal constructor(
                 if (current?.id != serverId || link != Link.CONNECTED || herdr == null) continue
                 val p = pane(pane.id) ?: continue
                 if (!p.sameCardOccupant(pane)) { usageWaitSince.remove(key); return@launch }
-                if (!com.billmongan.herdrdroid.herdr.idleForInput(p) || (p.scrollOffset ?: 0) != 0 || answerInFlight(p.id) ||
+                if (queueStatus(p).let { it != Status.IDLE && it != Status.DONE } || (p.scrollOffset ?: 0) != 0 || answerInFlight(p.id) ||
                     pendingSends.any { it.isFor(serverId, p.id) && it.id != pendingId && (it.waiting || it.awaitingLink) }) continue
                 break
             }
@@ -12068,7 +12068,7 @@ class AppViewModel internal constructor(
     internal fun queueStatus(p: Pane): Status {
         val listed = com.billmongan.herdrdroid.herdr.inputStatus(p)
         if (listed != Status.WORKING || !takesInputDuringBackgroundWork(p.agent) || paneTextPane != p.id || paneReadProblem != null) return listed
-        return if (com.billmongan.herdrdroid.herdr.claudeBoxRegion(paneText) != null && !com.billmongan.herdrdroid.herdr.claudeBusy(paneText)) Status.IDLE else listed
+        return com.billmongan.herdrdroid.herdr.inputStatus(p, paneText)
     }
 
     /**
@@ -14516,7 +14516,7 @@ class AppViewModel internal constructor(
     fun retryAfterError(pane: Pane, notice: com.billmongan.herdrdroid.herdr.AgentErrorNotice) {
         val text = retryTextFor(pane, notice) ?: return
         val fresh = pane(pane.id) ?: return
-        val shown = if (fresh.backgroundBusy && takesInputDuringBackgroundWork(fresh.agent)) Status.IDLE else shownStatus(fresh)
+        val shown = if (fresh.status == Status.WORKING && queueStatus(fresh) == Status.IDLE) Status.IDLE else shownStatus(fresh)
         if (shown == Status.WORKING || shown == Status.NEEDS_YOU) {
             // 2.2.15: queued, and sent once the agent is ready. Its row says so.
             if (enqueue(pane.id, text)) retriedErrors[errorKey(current?.id, pane, notice)] = System.currentTimeMillis()
