@@ -351,7 +351,7 @@ fun TranscriptChat(
                                 Column {
                                     UserBubble(text, size, sending = true, onQuote = actions.onQuote,
                                         onSendNow = actions.onSendPendingNow?.let { f -> { f(text, at) } },
-                                        sendNowOff = actions.sendPendingNowOff, sendNowNote = actions.sendPendingNowNote,
+                                        sendNowOff = actions.sendPendingNowBusy?.invoke(text, at) ?: actions.sendPendingNowOff, sendNowNote = actions.sendPendingNowNote,
                                         onRemove = actions.onRemovePending?.let { f -> { f(text, at) } },
                                         removeOff = actions.removePendingOff)
                                     ChatTimestamp(at, end = true)

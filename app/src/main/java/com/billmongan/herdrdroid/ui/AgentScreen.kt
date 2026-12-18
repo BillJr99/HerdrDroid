@@ -1228,6 +1228,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     // 2.2.18: hidden for agents with no key that sends a queued message sooner.
                     onSendPendingNow = if (com.billmongan.herdrdroid.herdr.sendImmediatelyOffered(pane?.agent) && !vm.sendImmediatelyHidden(paneId)) ({ t, at -> vm.sendPendingImmediately(t, at) }) else null,
                     sendPendingNowOff = vm.sendImmediatelyBlock(paneId),
+                    sendPendingNowBusy = vm::resendUnderWay,
                     // 2.2.18: long-press a greyed message for Remove (out of the agent's own queue, after a confirm).
                     onRemovePending = { t, at -> vm.removePendingInAgent(t, at) },
                     removePendingOff = vm.removePendingOff(paneId),

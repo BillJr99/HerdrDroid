@@ -4200,6 +4200,9 @@ class AppViewModel internal constructor(
     /** Held sends whose Force send is waiting on its fresh read, so a second tap does not send twice (2.2.19). */
     private val forceReads = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
 
+    /** The app locked while a tap's read was on its way (2.2.19): nothing is typed behind the lock. */
+    private val LOCKED_KEPT = "Not sent: HerdrDroid is locked. The message stays here."
+
     private fun forceSendAfterFreshRead(p: PendingSend, target: Pane) {
         val h = herdr ?: return
         val connection = h.connectionIdentity ?: return flash("Not sent: not connected. The message stays here until the link is back.")
@@ -4209,6 +4212,7 @@ class AppViewModel internal constructor(
             try {
                 val fresh = runCatching { h.readStyledViewport(target.id, connection) }.getOrNull().orEmpty()
                 val row = pendingSends.firstOrNull { it.id == p.id && it.removable } ?: return@launch
+                if (locked) return@launch flash(LOCKED_KEPT)
                 val now = pane(target.id)
                 if (fresh.isBlank() || now == null || !now.sameCardOccupant(target) || herdr !== h || current?.id != server ||
                     link != Link.CONNECTED || waitingForHermesComposer(now.id) || blocksNormalSend(now, fresh, freshScreen = true))
@@ -12155,33 +12159,77 @@ class AppViewModel internal constructor(
             val s = quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }?.takeIf { it.isNotBlank() }
                 ?: return@launch flash("Not sent: Claude's screen couldn't be read. The message stays in its queue.")
             if (current?.id != server || herdr !== client || link != Link.CONNECTED) return@launch
+            if (locked) return@launch flash(LOCKED_KEPT)
             workScreens = workScreens + (paneId to s)
             val p = pane(paneId) ?: return@launch flash(PANE_NOT_LISTED)
             // 2.2.19 (Bill, 2026-12-17: "Claude shows no queued message but it won't send my queued message when I do
             // send immediately fix in 2.2.19"): with no queued copy, no draft and no dialog on the fresh screen, the
-            // message is not waiting in Claude. It is either already on Claude's screen (cleared here) or sent again.
+            // message is not waiting in Claude. It is sent again, unless the log or the screen shows Claude has it.
             if (greyed != null && com.billmongan.herdrdroid.herdr.claudeQueuedMessages(s).isEmpty() &&
-                holdReason(p.id, s) == null && !claudeDialogOn(p, s, fresh = true)) return@launch resendGreyed(greyed, p, s)
+                holdReason(p.id, s) == null && !claudeDialogOn(p, s, fresh = true)) return@launch resendGreyed(greyed, paneId, s, client, connection)
             raiseClaudeSendNow(paneId, s, claudeSendNowOfferOn(p, s, fresh = true))
         }
     }
 
-    /** What Send immediately on a greyed message is doing now (2.2.19): being sent again, or null when a tap can send. */
-    fun resendUnderWay(text: String, at: Long): String? = null
+    /** Resends herdr took that Claude has not shown yet (2.2.19), by row id, each for at most [RESEND_WAIT_MS]. */
+    private var resending by mutableStateOf<Set<Long>>(emptySet())
+    private val RESEND_WAIT_MS = 60_000L
 
-    /** A greyed message Claude's fresh [screen] shows neither queued nor in its box: cleared if shown as sent, else sent again (2.2.19). */
-    private fun resendGreyed(greyed: PendingSend, p: Pane, screen: String) {
-        val live = pendingSends.firstOrNull { it.id == greyed.id } ?: return
-        val want = norm(live.text)
-        val shown = want.isNotEmpty() && com.billmongan.herdrdroid.herdr.stripAnsi(screen).lines().any { line ->
-            val t = line.trimStart()
-            t.startsWith("❯ ") && norm(t.removePrefix("❯ ")).let { r -> r == want || (r.length >= 20 && want.startsWith(r)) }
+    /** What Send immediately on a greyed message is doing now (2.2.19): being sent again, or null when a tap can send. */
+    fun resendUnderWay(text: String, at: Long): String? =
+        "This message is already being sent again. Waiting for Claude to show it."
+            .takeIf { pendingSends.any { it.text == text && it.at == at && it.id in resending && !it.removable } }
+
+    /** A message's first row as Claude draws it, for comparing (2.2.19): its first letters and digits, or the row itself when it has none. */
+    private fun firstRowKey(t: String): String {
+        val row = t.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+        return norm(row).take(20).ifEmpty { row }
+    }
+
+    /**
+     * A greyed message Claude's fresh [screen] shows neither queued nor in its box is sent again (2.2.19), once at a
+     * time. Only Claude's log clears a row. The screen can't tell this message from an older one with the same text, so
+     * it counts as shown only when the screen has more copies than the log; then it is neither sent nor dropped.
+     */
+    private suspend fun resendGreyed(greyed: PendingSend, paneId: String, screen: String, client: Herdr, connection: Any) {
+        resendUnderWay(greyed.text, greyed.at)?.let { return flash(it) }
+        val hasLog = transcriptPane == paneId && transcriptState == TranscriptMode.ON
+        if (hasLog) readTranscript(paneId)
+        // The same agent it was typed for, as the computer reports it now; a /clear or another folder is still that agent.
+        (greyed.bound?.occupant ?: greyed.recipient)?.let { was ->
+            val seen = quietly { h ->
+                if (h !== client) null
+                else com.billmongan.herdrdroid.herdr.harnessChanged(was) { h.relayPane(paneId, connection) }.orEmpty()
+            }
+            if (seen == null || seen.isNotEmpty() && seen.all { it == null })
+                return flash("Not sent: Claude's screen couldn't be read. The message stays in its queue.")
+            if (seen.isNotEmpty()) return flash("Not sent: the pane has another agent now. The message stays here.")
         }
-        pendingSends = pendingSends.filterNot { it.id == live.id }
-        if (shown) return flash("Claude already has this message: it shows on Claude's screen.")
+        val live = pendingSends.firstOrNull { it.id == greyed.id }
+            ?: return if (hasLog) flash("Claude already has this message: it is in Claude's log.") else Unit
+        if (locked) return flash(LOCKED_KEPT)
+        if (herdr !== client || link != Link.CONNECTED || !live.isFor(current?.id, paneId))
+            return flash("Not connected: not sent. The message stays in Claude's queue.")
+        val p = pane(paneId) ?: return flash(PANE_NOT_LISTED)
+        val key = firstRowKey(live.text)
+        // The last prompt row is Claude's own input box.
+        val copies = com.billmongan.herdrdroid.herdr.stripAnsi(screen).lines().map { it.trimStart() }
+            .filter { it.startsWith("❯") }.dropLast(1).count { firstRowKey(it.removePrefix("❯")) == key }
+        val logged = if (hasLog) transcriptItems.count { it is UserItem && firstRowKey(it.text) == key } else 0
+        if (copies > logged)
+            return flash("Claude's screen already shows this text, so it was not sent again. It stays here until Claude's log has it.")
         com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${p.id}: send immediately found no queued copy; sending it again")
         flash("Claude showed no queued copy of this message, so it is being sent again.")
-        sendMessage(p, live.text, bound = BoundSend(p, live.text))
+        pendingSends = pendingSends.filterNot { it.id == live.id }
+        var id = 0L
+        var taken = false
+        val job = sendOne(p, live.text, bound = BoundSend(p, live.text), onPendingId = { id = it; resending = resending + it }, delivered = {
+            taken = true
+            resending = resending + id
+            viewModelScope.launch { delay(RESEND_WAIT_MS); resending = resending - id }
+        })
+        // Refused, failed or held: not under way, so the next tap can send it.
+        if (job == null) resending = resending - id else job.invokeOnCompletion { if (!taken) resending = resending - id }
     }
 
     private fun raiseClaudeSendNow(paneId: String, screen: String?, offer: ClaudeOffer) {
