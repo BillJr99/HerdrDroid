@@ -38,8 +38,7 @@ class DialogConfirm2220Test {
         "muse/sim/approval.ansi", "omp/sim/approval.ansi", "opencode/sim/permission.ansi", "pi/sim/approval.ansi",
         "vibe/sim/approval.ansi")))
 
-    /** Known gap: Freehand's picker has a blank row under its heading, which the confirm step does not accept yet. */
-    @Test fun everyAgentsQuestionButFreehandsPassesTheConfirmStep() = assertEquals(listOf("freehand/sim/question.ansi: READING"), failures(listOf(
+    @Test fun everyAgentsQuestionPassesTheConfirmStep() = assertEquals(emptyList<String>(), failures(listOf(
         "agy/sim/question.ansi", "claude-2214-composer/question.txt", "codex/sim/question.ansi", "copilot/sim/question.ansi",
         "freehand/sim/question.ansi", "grok/sim/question.ansi", "hermes/sim/sim-question.ansi", "junie/sim/question.ansi",
         "omp/sim/ask-recommend.ansi", "opencode/sim/question.ansi", "pi/sim/question.ansi", "vibe/sim/question.ansi")))
@@ -47,6 +46,29 @@ class DialogConfirm2220Test {
     @Test fun juniesRecordedDialogsPassTheConfirmStep() = assertEquals(emptyList<String>(), failures(
         listOf("permission", "question-single", "trust").map { "junie/captured-2.2.17/fixture-$it.txt" } +
             "junie/phantom-2218/live-question.txt"))
+
+    private val freehandPickers = listOf("sim/question.ansi", "sim/undo.ansi", "captured-2.2.17/fixture-trust.txt", "captured-2.2.17/fixture-undo.txt")
+        .map { "freehand/$it" }
+
+    @Test fun freehandsTrustAndUndoPickersPassTheConfirmStep() = assertEquals(emptyList<String>(), failures(freehandPickers))
+
+    /** An answered picker left above newer output or the input box is history: no card and no "needs you". */
+    @Test fun anAnsweredFreehandPickerIsGone() {
+        val idle = screen("freehand/sim/idle.ansi")
+        for (name in freehandPickers) for (below in listOf("\n\n ╰─ ✓ Worked for 2s\n", "\n" + idle)) for (blocked in listOf(true, false)) {
+            val text = screen(name).trimEnd() + below
+            assertNull("$name blocked=$blocked", detectPrompt(text, blocked, "freehand")?.takeIf { it.choices.isNotEmpty() })
+            assertNull("$name needs you", screenChoicePromptReason(stripAnsi(text), "freehand"))
+        }
+    }
+
+    @Test fun freehandsTrustAlertOffersItsAnswers() = runBlocking {
+        val text = screen("freehand/sim/question.ansi")
+        val confirmed = confirmByReads(text, requireNotNull(detectPrompt(text, true, "freehand")), "freehand", null) { text }
+        assertNotNull("the alert never confirms the dialog", confirmed)
+        val buttons = alertPlan(requireNotNull(alertCard(confirmed!!.first, confirmed = true, agent = "Freehand")), "freehand").buttons.map { it.title }
+        assertTrue("$buttons", buttons.any { it.startsWith("Yes, I trust") } && buttons.any { it.startsWith("No") })
+    }
 
     /** One read may be half drawn, so Junie's card still takes two. */
     @Test fun juniesCardStillTakesTwoReads() {
