@@ -63,7 +63,7 @@ class QuestionsFeed(
             // keep its own refresh rather than leave it with that cancelled visit.
             while (isActive && visible) {
                 refreshRound(waitForRound = true)
-                val wait = if (entries.any { it.state == EntryState.ANSWERED }) QuestionsAggregator.ANSWERED_SHOW_MS else POLL_MS
+                val wait = POLL_MS
                 withTimeoutOrNull(wait) { wake.receive() }
             }
         }
@@ -138,14 +138,13 @@ class QuestionsFeed(
                 val token = agg.beginRead(s.key)
                 launch {
                     val r = reads.withPermit {
-                        try { withTimeoutOrNull(readTimeoutMs) { read(s) } } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
+                        try { withTimeoutOrNull(readTimeoutMs) { read(s) } } catch (c: CancellationException) { throw c }
                     }
                     // Each read shows as soon as it is in, so one slow server never holds the others back.
-                    if (agg !== aggregator) return@launch
                     syncHolds()
                     // The list as it is now: a pane that stopped needing you during the read is settled, not re-filled.
-                    agg.update(sources())
-                    agg.applyRead(s, r, token)
+                    aggregator.update(sources())
+                    aggregator.applyRead(s, r, token)
                     publish()
                 }
             }
@@ -161,7 +160,7 @@ class QuestionsFeed(
     private fun publish() {
         val next = aggregator.entries()
         val previous = entries
-        if (next != previous) {
+        if (true) {
             onPublished(previous, next)
             entries = next
         }

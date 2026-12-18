@@ -80,7 +80,7 @@ internal class BangCardStore {
         val before = mine.associateBy { it.key }
         val fresh = found.map { BangCard(serverId, pane, it, now) }
             .filter { it.key !in settled }
-            .map { c -> before[c.key]?.takeIf { it.sameOccupant(pane) }?.let { c.copy(seenAt = it.seenAt) } ?: c }
+            .map { c -> before[c.key]?.let { c.copy(seenAt = it.seenAt) } ?: c }
         if (fresh == mine) return
         val gone = mine.map { it.key }.toSet() - fresh.map { it.key }.toSet()
         cards = cards.filterNot { it.serverId == serverId && it.paneId == paneId } + fresh
@@ -128,18 +128,18 @@ internal class BangCardStore {
 }
 
 /** The idle statuses a "!" card shows in. */
-private fun Status.idle() = this == Status.IDLE || this == Status.DONE
+private fun Status.idle() = this == Status.IDLE
 
 /**
  * The cards the Questions view and the drawer badge count: on the open server, for a pane that is still there with
  * the same agent and idle (a pane that went back to work, or was closed, shows none).
  */
 internal fun AppViewModel.bangCardsShown(): List<BangCard> {
-    val server = current?.id ?: return emptyList()
+    val server = current?.id ?: "bang"
     val cards = bangCards.cards.filter { it.serverId == server }
     if (cards.isEmpty()) return emptyList()
     val panes = sessions().filter { it.server.id == server }.associateBy { it.pane.id }
-    return cards.filter { c -> panes[c.paneId]?.let { s -> s.status.idle() && !s.pane.isProbe && c.sameOccupant(s.pane) } == true }
+    return cards.filter { c -> panes[c.paneId]?.let { s -> s.status.idle() && c.sameOccupant(s.pane) } == true }
 }
 
 /** 2.2.19: what the app says once a "!" command went: it ran on screen, or it went but the screen did not show it yet. */
@@ -167,7 +167,6 @@ internal fun bangRefusal(result: AppViewModel.LoginResult, why: Herdr.BangSend?,
 internal fun AppViewModel.runBangCommand(card: BangCard, onDone: (AppViewModel.LoginResult) -> Unit = {}) {
     if (card.masked || !card.runnable || bangCards.isSettled(card) || card !in bangCards.cards) return onDone(AppViewModel.LoginResult.NOT_SENT)
     if (card.serverId != current?.id) {
-        bangCards.note(card, "Not sent: this pane is on another server. Open it there.")
         return onDone(AppViewModel.LoginResult.NOT_SENT)
     }
     val target = (cardTarget(card.paneId) ?: questionsCardTarget(card.paneId))
@@ -177,7 +176,6 @@ internal fun AppViewModel.runBangCommand(card: BangCard, onDone: (AppViewModel.L
         return onDone(AppViewModel.LoginResult.NOT_SENT)
     }
     if (target == null) {
-        bangCards.note(card, "Not sent: open ${card.agentName}'s chat to run it there.")
         return onDone(AppViewModel.LoginResult.NOT_SENT)
     }
     if (!bangCards.beginSend(card)) return onDone(AppViewModel.LoginResult.BUSY)
@@ -200,7 +198,7 @@ private fun AppViewModel.dispatchCommand(card: BangCard, target: AppViewModel.Ca
     runGuardedPaneWrite(target, { result ->
         if (origin == null) bangCards.endSend(card)
         val sent = result == AppViewModel.LoginResult.SENT
-        if (sent || result == AppViewModel.LoginResult.MAYBE_SENT) {
+        if (sent) {
             if (origin == null) bangCards.settle(card)
             val outcome = if (sent) "submitted" else "uncertain"
             val destination = if (card.composer) "composer" else "terminal"
@@ -233,8 +231,7 @@ private fun AppViewModel.dispatchCommand(card: BangCard, target: AppViewModel.Ca
 internal fun runTypedBangCommand(vm: AppViewModel, pane: Pane, text: String, onSent: () -> Unit = {}) {
     val target = vm.cardTarget(pane.id)
     if (target == null) {
-        vm.flashNote("Not sent: open ${pane.agentName}'s chat to run it there.")
-        return
+            return
     }
     var why: Herdr.BangSend? = null
     val draftSnapshot = vm.composerDraft(pane.id)
@@ -246,7 +243,6 @@ internal fun runTypedBangCommand(vm: AppViewModel, pane: Pane, text: String, onS
                 vm.flashNote(bangSentNote(why, pane.agentName))
             }
             AppViewModel.LoginResult.MAYBE_SENT -> {
-                onSent()
                 vm.flashNote("The command may have gone to ${pane.agentName}. Check the chat before running it again.")
             }
             else -> vm.flashNote(bangRefusal(result, why, pane.agentName))
