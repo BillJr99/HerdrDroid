@@ -1,8 +1,6 @@
 package com.billmongan.herdrdroid.acceptance
 
 import android.content.Context
-import android.os.Looper
-import android.util.Log
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -20,7 +18,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.printToString
 import androidx.lifecycle.ViewModelProvider
@@ -37,7 +34,7 @@ import com.billmongan.herdrdroid.holdReconnectForTest
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
-import kotlin.concurrent.thread
+import kotlin.math.abs
 
 internal fun asset(name: String): String =
     InstrumentationRegistry.getInstrumentation().context.assets.open(name).bufferedReader().use { it.readText() }
@@ -49,20 +46,6 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         private set
     private val server = Server(id = "acceptance-${System.nanoTime()}", name = "Fixture", host = "127.0.0.1", port = 1,
         user = "fixture", herdrPath = "/fixture/herdr")
-
-    /** A screen that never goes idle would stop the whole run: after two minutes, log what the app is doing and fail this test. */
-    private val watchdog = Thread.currentThread().let { test ->
-        thread(isDaemon = true, name = "acceptance watchdog") {
-            runCatching {
-                Thread.sleep(120_000)
-                repeat(5) {
-                    Log.e("Acceptance", "stuck; main thread:\n" + Looper.getMainLooper().thread.stackTrace.take(60).joinToString("\n") { "  at $it" })
-                    Thread.sleep(50)
-                }
-                test.interrupt()
-            }
-        }
-    }
 
     init {
         // The app reads its pane for as long as it is open. With the test clock left to run by itself, waiting for an
@@ -159,10 +142,25 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
     }
 
     private fun press(node: SemanticsNodeInteraction) {
-        // A card taller than the screen scrolls; a node outside a scrolling list is already in place.
-        runCatching { node.performScrollTo() }
+        scrollTo(node)
         settle(200)
         node.performClick()
+    }
+
+    /** performScrollTo repeats until its scroll is done, which never happens while the test clock stands still: scroll, then [settle]. */
+    private fun scrollTo(node: SemanticsNodeInteraction) {
+        repeat(10) {
+            val target = node.fetchSemanticsNode()
+            val list = generateSequence(target.parent) { it.parent }.firstOrNull { SemanticsActions.ScrollBy in it.config } ?: return
+            val view = list.boundsInRoot
+            val top = target.positionInRoot.y - view.top
+            val bottom = target.positionInRoot.y + target.size.height - view.bottom
+            if (top >= 0 && bottom <= 0 || top < 0 && bottom > 0) return
+            val by = if (abs(top) < abs(bottom)) top else bottom
+            val reversed = list.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.reverseScrolling == true
+            rule.runOnUiThread { list.config[SemanticsActions.ScrollBy].action?.invoke(0f, if (reversed) -by else by) }
+            settle(300)
+        }
     }
 
     fun untilShown(what: String, check: () -> Unit) {
@@ -205,7 +203,7 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         rule.onNodeWithText("Terminal view").performClick()
     }
 
-    override fun close() { watchdog.interrupt(); scenario.close() }
+    override fun close() { scenario.close() }
 }
 
 /** The round Send button, or the Send half of the split button a working agent's pane shows. */
