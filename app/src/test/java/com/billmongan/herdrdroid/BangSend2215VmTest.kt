@@ -497,7 +497,7 @@ class BangSend2215VmTest {
         assertTrue(vm.queued.single().toString(), tried(1))
         val first = commands.size
         connected(1)
-        assertEquals("no new read in the next 3 s", first, commands.size)
+        assertEquals("no new read in the next 3 s", emptyList<String>(), commands.drop(first))
         repeat(8) { if (!tried(2)) connected(1) }
         assertTrue(vm.queued.single().toString(), tried(2) && commands.size > first)
         assertFalse(vm.queued.single().showsSending)
