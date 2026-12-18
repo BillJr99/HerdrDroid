@@ -1,0 +1,12 @@
+
+● Your answer to c1.json's question is "Option 1.2 with a fairly long label to wrap".
+
+  Earlier, the c1m.json question was rejected when I tried to call the tool, so it was not
+  asked. I did nothing else.
+
+✻ Baked for 6s · done 8:29 PM
+
+────────────────────────────────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)
