@@ -265,7 +265,7 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         fun list() = rule.onAllNodes(hasClickAction() and !hasSetTextAction()).fetchSemanticsNodes(false)
             .filter { it.positionInRoot.x >= 0 }.mapIndexed { i, n -> "$i:${words(n).take(24)}@${n.positionInRoot.y.toInt()}" }
         val node = button(label)
-        out.append("looked up: ${words(node.fetchSemanticsNode())} in ${list()}\n")
+        out.append("notice ${vm.notice}; looked up: ${words(node.fetchSemanticsNode())} in ${list()}\n")
         repeat(10) {
             val target = node.fetchSemanticsNode()
             val l = generateSequence(target.parent) { it.parent }.firstOrNull { SemanticsActions.ScrollBy in it.config } ?: return@repeat
@@ -279,7 +279,7 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
             out.append("after scroll by $by: ${words(node.fetchSemanticsNode())} in ${list()}\n")
         }
         settle(200)
-        out.append("at the tap: ${words(node.fetchSemanticsNode())} in ${list()}\n")
+        out.append("notice ${vm.notice}; at the tap: ${words(node.fetchSemanticsNode())} in ${list()}\n")
         node.performClick()
         settle(4_000)
         return out.append("sent ${host.received}\n").toString()

@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.acceptance
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -53,7 +54,7 @@ internal class MovingCardAcceptanceTest(private val card: String, private val vi
     /** Off the bottom by a finger, so the chat no longer follows its latest row. */
     private fun scrollUpALittle(app: OpenApp) {
         val (_, at) = app.placeOf(labels)
-        app.dragDown(Offset(at.x, at.y), at.y * 0.12f)
+        app.dragDown(Offset(at.x, at.y), 70 * InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density)
         app.settle(2_000)
     }
 
@@ -63,13 +64,20 @@ internal class MovingCardAcceptanceTest(private val card: String, private val vi
         val pressed = app.under(at)
         app.fingerDown(at)
         h.screen = second
-        app.untilShown("the next dialog") { assertTrue(app.has(secondMark)) }
-        app.settle(1_000)
+        val seen = mutableListOf<String?>(pressed)
+        repeat(90) { app.tick(); app.under(at).let { if (it != seen.last()) seen += it } }
+        note("swap: under the finger over time $seen notice ${app.vm.notice}")
         val now = app.under(at)
         app.fingerUp()
         app.settle()
-        note("swap: down on <$pressed> ($label), up on <$now>, sent ${h.received} picked $picked")
-        assertEquals("down on <$pressed>, up on <$now>", emptyList<String>(), h.received.toList())
+        val held = h.received.toList()
+        note("swap: down on <$pressed> ($label), up on <$now>, sent $held refused ${h.refused.size} notice ${app.vm.notice}")
+        val again = app.placeOf(listOf("Mouse", "Bird", "Cat").takeIf { card == "question" } ?: labels)
+        app.fingerDown(again.second); app.fingerUp()
+        app.settle()
+        note("swap control: a fresh tap on ${again.first} sent ${h.received.drop(held.size)} refused ${h.refused.size} notice ${app.vm.notice}")
+        assertEquals("down on <$pressed>, up on <$now>", emptyList<String>(), held)
+        assertTrue("the control tap sent nothing", h.received.size > held.size)
     }
 
     /** A new row moves the card under a finger that is down: the pressed option is sent, or nothing. */
@@ -114,6 +122,29 @@ internal class MovingCardAcceptanceTest(private val card: String, private val vi
         app.settle()
         note("aim-shift: aimed at <$aimed> ($label) top $top then ${app.topOf(label)}, landed on <$hit>, sent ${h.received} picked $picked")
         assertTrue("aimed at <$aimed>, landed on <$hit>, picked $picked", picked.isEmpty() && h.received.isEmpty() || picked == listOf(label))
+    }
+
+    /** The banner over the chat goes away by itself: an option a person scrolled to stays where it is. */
+    @Test fun aBannerThatGoesAwayDoesNotMoveTheCard() = open { app, h ->
+        app.send("Report this when you are done")
+        app.settle(1_500)
+        scrollUpALittle(app)
+        val (label, at) = app.placeOf(labels)
+        val aimed = app.under(at)
+        val top = app.topOf(label)!!
+        val log = mutableListOf("$top notice=${app.vm.notice}")
+        var moved = false
+        for (i in 0 until 250) {
+            app.tick()
+            val line = "${app.topOf(label)} notice=${app.vm.notice}"
+            if (line != log.last()) log += line
+            if (app.topOf(label)?.let { abs(it - top) >= 8 } != false) { moved = true; break }
+        }
+        val hit = app.under(at)
+        app.fingerDown(at); app.fingerUp()
+        app.settle()
+        note("banner: aimed at <$aimed> ($label), $log, landed on <$hit>, sent ${h.received} picked $picked")
+        assertTrue("$label moved: $log, landed on <$hit>, sent ${h.received}", !moved)
     }
 
     /** Scrolled up by finger to read the card: a new row leaves every option where it is. */
