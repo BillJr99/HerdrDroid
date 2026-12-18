@@ -620,4 +620,62 @@ class CodexQueuedQuestion2215Test {
         assertTrue(rendered.choices.isEmpty())
         assertEquals(listOf("shift+left"), sent)
     }
+
+    /**
+     * The hidden indicator is read while [hold] is in force and nothing is sent; once [release] undoes it, the
+     * next reads send the one key. The second half shows the first half held because of [hold] and nothing else.
+     */
+    private fun heldThenReleased(hold: SuccessiveCardAnswerTest.Fixture.() -> Unit, release: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture("codex", hidden())
+        try {
+            f.status(Status.NEEDS_YOU)
+            f.hold()
+            repeat(3) { f.readSelectedPane() }
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            assertTrue("no key while held", f.sent.isEmpty())
+            f.release()
+            repeat(3) { f.readSelectedPane() }
+            f.drainWithTime { f.sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), f.sent)
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test fun aProbePaneIsNeverRevealed() = heldThenReleased(
+        hold = { status(Status.NEEDS_YOU, tabLabel = "probe-check") },
+        release = { status(Status.NEEDS_YOU) })
+
+    @Test fun aBackgroundedAppNeverRevealsTheQuestion() = heldThenReleased(
+        hold = { foreground(false) }, release = { foreground(true) })
+
+    @Test fun aLockedAppNeverRevealsTheQuestion() = heldThenReleased(
+        hold = { locked(true) }, release = { locked(false) })
+
+    @Test fun aScrolledPaneNeverRevealsTheQuestion() = heldThenReleased(
+        hold = { liveScrollOffset = 1; status(Status.NEEDS_YOU, scrollOffset = 1) },
+        release = { liveScrollOffset = 0; status(Status.NEEDS_YOU, scrollOffset = 0) })
+
+    /** A write refused before any input forgets the shot, so the next read of the same indicator can send the key. */
+    @Test fun aRevealRefusedBeforeInputCanBeTriedAgain() {
+        val f = SuccessiveCardAnswerTest.Fixture("codex", hidden())
+        try {
+            f.status(Status.NEEDS_YOU)
+            f.beforeCheck = { f.terminal = "replacement" }
+            repeat(2) { f.readSelectedPane() }
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            assertTrue(f.sent.isEmpty())
+            assertEquals("the check on the computer refused it", 1, f.cardChecksRefused)
+            f.beforeCheck = null
+            f.terminal = "t1"
+            f.status(Status.NEEDS_YOU)
+            repeat(2) { f.readSelectedPane() }
+            f.drainWithTime { f.sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), f.sent)
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
 }
