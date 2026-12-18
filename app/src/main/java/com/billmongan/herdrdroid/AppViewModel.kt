@@ -7971,7 +7971,8 @@ class AppViewModel internal constructor(
 
     /**
      * The whole of the question the live [screen] shows a part of, from the pane's log as the chat last read it
-     * (2.2.20). To read only. A null [screen] means the pane's latest one from [paneReader].
+     * (2.2.20). To read only. A null [screen] means the pane's latest one from [paneReader]. Only the
+     * rows of the visible screen prove a question: one above them may be answered already.
      */
     internal fun wholeQuestionFor(serverId: String?, paneId: String, screen: String?): com.billmongan.herdrdroid.herdr.LoggedQuestion? {
         val items = if (serverId == current?.id && transcriptPane == paneId) transcriptItems
@@ -7982,8 +7983,10 @@ class AppViewModel internal constructor(
         val open = call.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING ||
             call.name.endsWith("_async") && items.drop(at + 1).none { it is com.billmongan.herdrdroid.transcript.UserItem }
         val ask = com.billmongan.herdrdroid.herdr.loggedAskOf(call.input)?.takeIf { open } ?: return null
-        val shown = screen ?: cachedPaneRows(paneId)?.takeIf { serverId == current?.id } ?: return null
-        return com.billmongan.herdrdroid.herdr.wholeQuestion(shown, ask)
+        if (serverId != current?.id) return null
+        val provingRows = if (screen == null) heldScreen(paneId) ?: return null
+            else screenHeight(serverId ?: return null, paneId)?.let { screen.trimEnd().lines().takeLast(it).joinToString("\n") } ?: screen
+        return com.billmongan.herdrdroid.herdr.wholeQuestion(provingRows, ask)
     }
 
     private fun pendingClaudeToolUse(serverId: String?, paneId: String): com.billmongan.herdrdroid.herdr.LoggedToolUse? {

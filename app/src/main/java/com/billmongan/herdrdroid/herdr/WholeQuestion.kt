@@ -55,7 +55,7 @@ private val POINTED = Regex("""^[\s┃│]*[❯›]\s+(\S.*)$""")
  * the pointer) is that question's option, at its number and in order, at least one of them. Two that fit are none.
  */
 internal fun wholeQuestion(screen: String, ask: LoggedAsk): LoggedQuestion? {
-    val rows = stripAnsi(screen).lines()
+    val rows = stripAnsi(screen).lines().takeLastWhile { it != PANE_ROWS_GAP }
     val fit = ask.questions.filter { showsPartOf(rows, it) }.singleOrNull() ?: return null
     val text = flat(rows.joinToString("\n"))
     return fit.takeUnless { q -> flat(q.question) in text && q.labels.indices.all { flat(q.labels[it] + q.descriptions.getOrElse(it) { "" }) in text } }

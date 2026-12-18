@@ -102,9 +102,39 @@ class PaneScreens2220Test {
     }
 
     @Test fun theSameScreenIsTheSameRowsAtTheEnd() {
-        assertTrue(sameRows("old\na\nb  \n\n", "\u001b[1ma\u001b[0m\nb"))
-        assertFalse(sameRows("a\nb", "a\nc"))
-        assertFalse(sameRows("", ""))
+        assertTrue(sameRows("old\na\nb  \n\n", "\u001b[1ma\u001b[0m\nb", 2))
+        assertFalse(sameRows("a\nb", "a\nc", 2))
+        assertFalse(sameRows("", "", 0))
+        assertFalse("a cleared pane's last row is no proof", sameRows("question\n1. Yes\n> ", "> ", 3))
+    }
+
+    private val grok = stripAnsi(checkNotNull(javaClass.getResource("/captures/hd2215-tall/grok/tall-44x21.visible.ansi")).readText())
+        .lines().map { it.trimEnd() }.dropLastWhile { it.isEmpty() }
+
+    @Test fun aFullScreenRedrawWithAChangingTopRowStaysOneScreen() {
+        var last = grok
+        repeat(60) { i ->
+            last = grok.toMutableList().also { r ->
+                r[0] = r[0].replace("29k", "${29 + i}k")
+                r[if (i % 2 == 0) 1 else 6] = "    step $i"
+            }
+            s.take("srv", whole(last, "d$i"), i.toLong())
+        }
+        assertEquals(last, s.get("srv", "p")!!.rows)
+    }
+
+    @Test fun outputUnderAChangingTopRowLosesNothingAndKeepsOneTopRow() {
+        fun frame(i: Int) = listOf("${29 + i}k / 256k") + (1..10).map { "line ${'a' + (i + it) % 26}${i + it}" }
+        for (i in 0..30) s.take("srv", whole(frame(i), "d$i"), i.toLong())
+        assertEquals((1..30).map { "line ${'a' + it % 26}$it" } + frame(30), s.get("srv", "p")!!.rows)
+    }
+
+    @Test fun ordinaryOutputLosesNoRow() {
+        for (i in 0..40) s.take("srv", if (i == 0) whole(screen) else next(1, 9, listOf("row ${10 + i}")), i.toLong())
+        assertEquals((1..50).map { "row $it" }, s.get("srv", "p")!!.rows)
+        // Another page with some rows in the same place is still another page.
+        s.take("srv", whole((1..10).map { if (it < 4) "row ${40 + it}" else "other $it" }, "dx"), 99)
+        assertEquals(50 + 1 + 10, s.get("srv", "p")!!.rows.size)
     }
 
     @Test fun serversAreApartAndTheOldestPaneGoesFirst() {

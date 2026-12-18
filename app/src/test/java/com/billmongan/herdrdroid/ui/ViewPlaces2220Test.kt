@@ -8,8 +8,8 @@ import org.junit.Test
 /** 2.2.20: a pane's chat and terminal open where they were left, and rows being read do not move. */
 class ViewPlaces2220Test {
     private val places = ViewPlaces()
-    private fun pane(id: String, terminal: String? = "t", session: String? = "s") = Pane(
-        id = id, tabId = "tab", workspaceId = "w", agent = "codex", tabLabel = "", status = Status.IDLE, title = "", cwd = "/work",
+    private fun pane(id: String, terminal: String? = "t", session: String? = "s", agent: String? = "codex") = Pane(
+        id = id, tabId = "tab", workspaceId = "w", agent = agent, tabLabel = "", status = Status.IDLE, title = "", cwd = "/work",
         sessionId = session, focused = false, scrollOffset = 0, terminalId = terminal)
 
     @Test fun aPaneKeepsItsPlaceWhileOthersAreOpen() {
@@ -28,6 +28,12 @@ class ViewPlaces2220Test {
         val b = places.of("srv", "a", pane("a", session = "s2"))
         assertNotSame(a, b)
         assertNotSame(b, places.of("srv", "a", pane("a", terminal = "t2", session = "s2")))
+    }
+
+    @Test fun anotherAgentInTheSameTerminalStartsAfresh() {
+        val a = places.of("srv", "a", pane("a", session = null))
+        assertSame("it quit", a, places.of("srv", "a", pane("a", session = null, agent = null)))
+        assertNotSame(a, places.of("srv", "a", pane("a", session = null, agent = "grok")))
     }
 
     @Test fun textBeingReadStandsStillUntilTheBottomOrAnotherDialog() {

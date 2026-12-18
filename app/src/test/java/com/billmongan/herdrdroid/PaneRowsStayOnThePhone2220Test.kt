@@ -21,7 +21,7 @@ class PaneRowsStayOnThePhone2220Test {
     }.toSet()
 
     /** Every name the rows go by, from the store to the composables that draw them. A new name shows up as a changed line here. */
-    private val names = Regex("""\b(paneReader|PaneReader|PaneScreens?|PaneNews|cachedPaneRows|rowsSeenAbove|rowsAbove|ensurePaneReader|sendKeyOnceLive|openingPanePreview|streamedPreview|prefetchedPaneText|openCardText|openingPreview|heldRows|seenAbove)\b""")
+    private val names = Regex("""\b(paneReader|PaneReader|PaneScreens?|PaneNews|cachedPaneRows|rowsSeenAbove|rowsAbove|ensurePaneReader|sendKeyOnceLive|openingPanePreview|streamedPreview|prefetchedPaneText|openCardText|openingPreview|heldRows|seenAbove|heldScreen|screenHeight|provingRows|frozenRows|terminalText|wholeQuestionFor)\b""")
     private val drawnNames = Regex("""\b(screenText|scrollingScreenText|readingText)\b|\bTerminalView\(text|liveTail\(text|ChatView\(displayTail|\bvisibleTail\b""")
 
     /**

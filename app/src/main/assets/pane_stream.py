@@ -123,6 +123,8 @@ def end_with_the_channel():
 
 def one_reader(phone):
     """Ends the reader an earlier connection of this phone left running, and lets the next one end this. No file."""
+    if not sys.platform.startswith("linux"):
+        return False  # no such sockets there: the old one ends with its channel, or by its alarm
     name = "\0herdrdroid-panes-%d-%s" % (os.getuid(), phone)
     for _ in range(20):
         s = socket.socket(socket.AF_UNIX)
@@ -145,7 +147,7 @@ def one_reader(phone):
             os._exit(0)
         threading.Thread(target=wait, daemon=True).start()
         return True
-    return False  # no such sockets on this system: SECONDS ends the old one
+    return False
 
 
 def stream(seconds, slow, known, out, clock=time.monotonic, sleep=time.sleep, alive=lambda: True):

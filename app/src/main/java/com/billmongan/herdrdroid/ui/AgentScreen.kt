@@ -1328,7 +1328,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     // here for a moment first, then jumped to the chat. The card below still shows at once.
                     Text("Loading the chat…", color = Palette.Muted, fontSize = 15.sp)
                     // 2.2.20: what the agent shows now is readable meanwhile, as the terminal it is.
-                    if (text.isNotBlank()) TerminalView(text, null, liveSize)
+                    if (text.isNotBlank()) { TerminalView(text, null, liveSize); CarryPlaceIntoChat(scroll, chatFollow) }
                 } else if (text.isBlank()) {
                     // Say why the screen isn't there, rather than "Loading…" for ever (1.4.2).
                     Text(vm.terminalReadProblem?.let { "The app couldn't read this pane's screen yet ($it). It keeps trying." } ?: "Loading…",
