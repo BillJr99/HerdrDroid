@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Tests for app/src/main/assets/pane_stream.py, the one command that reads every pane (2.2.20)."""
+import ast
 import importlib.util
 import os
-import sys
+import re
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -124,6 +125,17 @@ class PaneStreamTest(unittest.TestCase):
         f = Fake({"w": {"s": "working", "r": ["a"]}})
         f.run(60, slow=3.0)
         self.assertLessEqual(len(f.reads), 22)
+
+    def test_it_only_prints_the_rows_and_never_writes_them_anywhere(self):
+        with open(spec.origin, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        imports = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+        self.assertEqual({"hashlib", "json", "os", "re", "socket", "sys", "time"}, imports)
+        self.assertFalse([n for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)])
+        calls = [ast.unparse(n) for n in ast.walk(tree) if isinstance(n, ast.Call)]
+        opens = [c for c in calls if re.match(r"(os\.)?(open|fdopen|system|popen|exec\w*|spawn\w*)\(", c)]
+        self.assertEqual(["os.open(os.devnull, os.O_WRONLY)"], opens)
+        self.assertEqual({"pane.list", "pane.read"}, {c.split("'")[1] for c in calls if c.startswith("call(")})
 
     def test_escapes_are_dropped(self):
         self.assertEqual(["a b", "link"], ps.rows_of("\x1b[1;31ma\x1b[0m b  \r\n\x1b]8;;http://x\x07link\x1b]8;;\x1b\\\n\n"))
