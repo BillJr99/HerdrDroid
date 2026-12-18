@@ -127,18 +127,18 @@ class SendNowMenu227Test {
 
     @Test fun aQueuedMessageOffersSendNowWhichAsksForceSendForAWorkingClaude() =
         withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "a queued hello") }) { vm, commands, link ->
-            rule.onNodeWithText("Queued until idle").assertExists()
+            rule.onNodeWithText("Queued: sends when ready").assertExists()
             // 2.2.19 (Bill): the row's own button is Send now, always enabled.
             rule.onNodeWithText("Send now").assertExists()
             rule.onNodeWithText("a queued hello").performTouchInput { longClick() }
             // 2.2.8: 2.2.13: Claude's Send now never presses a key; with Share.
-            rule.onAllNodesWithText("Send now").assertCountEquals(2)
+            rule.onAllNodesWithText("Send now").assertCountEquals(1)
             rule.onNodeWithText("Share").assertExists()
             rule.onNodeWithText("Copy").assertExists()
             // Some reads (agent versions, quotas) still go past the fake to a connection that is
             // refused and mark the link lost; the dialog only needs the link up when Send now is tapped.
             link(Link.CONNECTED)
-            rule.onNode(hasText("Send now") and hasAnyAncestor(isPopup())).performClick()
+            rule.onNode(hasText("Send immediately") and hasAnyAncestor(isPopup())).performClick()
             // Claude is working and its screen shows no background hint: the Force Send question.
             rule.onNodeWithText("Force send?").assertExists()
             rule.onNodeWithText("Send anyway").assertExists()
@@ -163,7 +163,7 @@ class SendNowMenu227Test {
             setup = { vm, _ -> vm.enqueue("p1", "omp queued hello") },
             agent = "omp",
         ) { vm, commands, _ ->
-                rule.onNodeWithText("Queued until idle").assertExists()
+                rule.onNodeWithText("Queued: sends when ready").assertExists()
                 rule.onNodeWithText("Send now").assertExists()
                 rule.onNodeWithText("omp queued hello").performTouchInput { longClick() }
                 // Copy/Share prove the long-press menu actually opened; both immediate-send
@@ -171,6 +171,7 @@ class SendNowMenu227Test {
                 rule.onNodeWithText("Copy").assertExists()
                 rule.onNodeWithText("Share").assertExists()
                 rule.onNodeWithText("Send immediately (background running tasks)").assertDoesNotExist()
+                rule.onNodeWithText("Send immediately").assertDoesNotExist()
                 rule.onAllNodesWithText("Send now").assertCountEquals(1)
                 rule.runOnIdle {
                     assertEquals("stays queued, no Force Send dialog", listOf("omp queued hello"), vm.queued.map { it.text })
@@ -194,7 +195,8 @@ class SendNowMenu227Test {
             rule.onNodeWithText("Send now").performClick()
             // Tapping explains why it did not go; it never just stays grey, and nothing is typed.
             rule.runOnIdle {
-                assertTrue(vm.notice != null)
+                assertNotNull(vm.queued.single().note)
+                assertNull(vm.notice)
                 assertEquals(listOf("queued at a prompt"), vm.queued.map { it.text })
                 assertTrue(commands.writes.isEmpty())
             }
@@ -326,7 +328,8 @@ class SendNowMenu227Test {
             forceSendIsEnabledAndExplains("held offline")
             rule.onNode(hasText("Force send immediately") and hasAnyAncestor(isPopup())).performClick()
             rule.runOnIdle {
-                assertNotNull(vm.notice)
+                assertNotNull(vm.pendingSends.single().said)
+                assertNull(vm.notice)
                 assertEquals(listOf("held offline"), vm.pendingSends.map { it.text })
                 assertTrue(commands.writes.isEmpty())
             }
@@ -355,7 +358,8 @@ class SendNowMenu227Test {
             link(Link.CONNECTED)
             rule.onNodeWithText("Force send immediately").performClick()
             rule.runOnIdle {
-                assertNotNull(vm.notice)
+                assertNotNull(vm.pendingSends.single().said)
+                assertNull(vm.notice)
                 assertEquals(listOf("held omp"), vm.pendingSends.map { it.text })
                 assertTrue(commands.writes.isEmpty())
             }

@@ -46,7 +46,7 @@ class SendNowVm227Test {
         }
     }
 
-    private class Fixture(val agent: String, var frame: String) : Herdr.Commands {
+    internal class Fixture(var agent: String, var frame: String) : Herdr.Commands {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         private val server = Server(id = "fixture", name = "Fixture", host = "127.0.0.1", port = 1, user = "fixture", herdrPath = "/fixture/herdr")
         private val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
@@ -74,6 +74,9 @@ class SendNowVm227Test {
         /** 2.2.8: runs as a screen read is answered (once), for a change while the send reads the pane. */
         var duringRead: (() -> Unit)? = null
         var duringCodexCheck: (() -> Unit)? = null
+        /** 2.2.20: an agent prompt waits here before it is typed, so a test can tap while the message is being sent. */
+        @Volatile var promptGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+        @Volatile var prompting = false
 
         init {
             field("herdr").set(vm, Herdr(ssh, server.herdrPath, Backend.TUI, null, this))
@@ -124,6 +127,7 @@ class SendNowVm227Test {
         """.trimMargin())
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            if ("'agent' 'prompt' 'p1'" in command) { prompting = true; promptGate?.await() }
             // 2.2.8: the occupant check before a bound write, run as the computer would, then each write it guards.
             Regex("""(?s)'p1' '([0-9a-f]{64})' '-'.*\) && (.*)$""").find(command)?.takeIf { "herdrdroid-check" in command }?.let { m ->
                 occupantChecks++
@@ -624,7 +628,7 @@ class SendNowVm227Test {
         assertTrue(writes.isEmpty())
     }
 
-    /** 2.2.18 (card hd2218-remove-queued): Remove on a "Queued until idle" row deletes it, so it never goes. */
+    /** 2.2.18 (card hd2218-remove-queued): Remove on a "Queued: sends when ready" row deletes it, so it never goes. */
     @Test fun removedQueuedRowIsNeverSentWhenThePaneGoesIdle() = fixture("claude", working) {
         val q = queue("remove me before idle")
         vm.cancelQueued(q)
