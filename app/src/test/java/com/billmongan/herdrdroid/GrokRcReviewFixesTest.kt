@@ -25,8 +25,6 @@ import com.billmongan.herdrdroid.store.Server
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import java.time.Duration
-import kotlin.coroutines.Continuation
-import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -215,7 +213,7 @@ class GrokRcReviewFixesTest {
         assertTrue(vm.pendingSends.single().awaitingLink)
         state(vm, "current", b)
         state(vm, "link", Link.CONNECTED)
-        callSuspend("flushQueue")
+        vm.flushQueue()
         idle()
         assertTrue(fake.writes().toString(), fake.writes().isEmpty())
         val row = vm.pendingSends.single()
@@ -236,11 +234,6 @@ class GrokRcReviewFixesTest {
 
     private fun idle() {
         repeat(6) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(3) }
-    }
-
-    private suspend fun callSuspend(name: String) {
-        val m = AppViewModel::class.java.getDeclaredMethod(name, Continuation::class.java).apply { isAccessible = true }
-        suspendCoroutineUninterceptedOrReturn<Any?> { c -> m.invoke(vm, c) }
     }
 
     /** One Claude pane on a fake herdr: reads give the last N lines of [screen]; writes are recorded. */
