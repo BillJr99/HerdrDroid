@@ -5,6 +5,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -114,19 +115,28 @@ class LastActivityDrawer2217UiTest {
         val vm = stampedVm()
         try {
             var fakeNow = System.currentTimeMillis()
+            // One clock for every composition, as in the app. A lambda written inside setContent is a new
+            // one each time, and a new clock refreshes the ages whether or not reopening does.
+            val clock = { fakeNow }
             var opening by mutableStateOf(true)
+            // Compose hears of a write made here only when the snapshot is applied. Left to a later
+            // looper task, that can come after the one frame the test advances, which then draws nothing.
+            fun setOpening(value: Boolean) = rule.runOnUiThread {
+                opening = value
+                Snapshot.sendApplyNotifications()
+            }
             rule.mainClock.autoAdvance = false
-            rule.setContent { SessionDrawer(vm, opening = opening, clock = { fakeNow }) }
+            rule.setContent { SessionDrawer(vm, opening = opening, clock = clock) }
             rule.runOnIdle { }
             rule.onNode(textMatches(Regex("\\d+s ago"))).assertExists()
             // The drawer closes and two minutes pass; reopening must show the real age,
             // not the age frozen when the drawer was closed. With autoAdvance=false, each
             // state change needs a frame advance to recompose.
-            rule.runOnUiThread { opening = false }
+            setOpening(false)
             rule.mainClock.advanceTimeByFrame()
             rule.runOnIdle { }
             fakeNow += 120_000
-            rule.runOnUiThread { opening = true }
+            setOpening(true)
             rule.mainClock.advanceTimeByFrame()
             rule.runOnIdle { }
             rule.onNodeWithText("active 2m ago").assertExists()
