@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
@@ -166,18 +167,25 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
     }
 
     /**
-     * Scrolls toward the middle of the list, clear of the floating "Latest" button at its lower edge. Not performScrollTo:
-     * that repeats until its scroll is done, which never happens while the test clock stands still.
+     * Drags the list until the button is near its middle, clear of the floating "Latest" button. It is a real drag: the
+     * chat follows its latest row until a finger moves it, so a scroll made in code is pulled back.
      */
     private fun scrollTo(find: () -> SemanticsNodeInteraction) {
-        repeat(2) {
+        var before: Offset? = null
+        repeat(30) {
             val target = find().fetchSemanticsNode()
             val list = generateSequence(target.parent) { it.parent }.firstOrNull { SemanticsActions.ScrollBy in it.config } ?: return
             val view = list.boundsInRoot
             val by = target.positionInRoot.y + target.size.height / 2f - view.center.y
-            if (abs(by) < view.height / 4) return
-            val reversed = list.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.reverseScrolling == true
-            rule.runOnUiThread { list.config[SemanticsActions.ScrollBy].action?.invoke(0f, if (reversed) -by else by) }
+            if (abs(by) < view.height / 4 || target.positionInRoot == before) return
+            before = target.positionInRoot
+            rule.onNode(SemanticsMatcher("the list") { it.id == list.id }).performTouchInput {
+                val drag = by.coerceIn(-height * 0.35f, height * 0.35f)
+                down(center)
+                repeat(10) { moveBy(Offset(0f, -drag / 10)) }
+                moveBy(Offset.Zero, delayMillis = 200) // no fling
+                up()
+            }
             still(find)
         }
     }
