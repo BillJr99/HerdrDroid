@@ -2095,6 +2095,9 @@ class AppViewModel internal constructor(
         val trace = com.billmongan.herdrdroid.ssh.SendTrace()
         // The whole action counts as a send in flight, from its guard reads through its write, so
         // the fallback's reconnect can't reset the connection in between (Grok's re-review).
+        // 2.2.19: a replay's own job ended long ago, so its row is claimed again here, before it reads or waits for anything.
+        val claimed = q.pendingId?.takeIf { id -> pendingSends.any { it.id == id && it.recipient?.agent.equals("claude", true) } }
+        if (claimed != null) writing = writing + claimed
         val lane = h.transport
         var executing: Herdr? = null
         suspend fun runOn(client: Herdr) {
@@ -2164,6 +2167,7 @@ class AppViewModel internal constructor(
             error = "${q.label}: ${friendly(e)}"
         } finally {
             lane.endSend()
+            if (claimed != null) writing = writing - claimed
         }
     }
 
@@ -4208,7 +4212,7 @@ class AppViewModel internal constructor(
      */
     fun forceSendPending(id: Long) {
         val p = pendingSends.firstOrNull { it.id == id && it.removable } ?: return
-        if (id in justSent) return flash(JUST_SENT)
+        if (sentOrWriting(id)) return flash(JUST_SENT)
         if (!canForceSendPending) return flash("Not sent: not connected. The message stays here until the link is back.")
         // A send for another server's pane is never resent here, where the same pane id names another pane (2.1.1).
         if (p.serverId != current?.id) return
@@ -4264,7 +4268,7 @@ class AppViewModel internal constructor(
 
     private fun forceSendHeld(p: PendingSend, target: Pane) {
         val id = p.id
-        if (id in justSent) return flash(JUST_SENT)
+        if (sentOrWriting(id)) return flash(JUST_SENT)
         val then = heldThen[id] ?: {}
         dismissPending(id)
         // A deliberate force send bypasses the input-line guard, never the app lock.
@@ -4283,7 +4287,7 @@ class AppViewModel internal constructor(
     }
 
     private fun resendPending(pending: PendingSend) {
-        if (pending.id in justSent) return flash(JUST_SENT)
+        if (sentOrWriting(pending.id)) return flash(JUST_SENT)
         val target = pane(pending.paneId) ?: return
         val client = herdr ?: return
         val connection = client.connectionIdentity ?: return
@@ -5387,15 +5391,12 @@ class AppViewModel internal constructor(
         onPendingId?.invoke(pendingId)
         // 2.2.19: while this copy goes out, and for a minute once herdr took it, its row's text is not typed to Claude again.
         val guarded = pane.agent.equals("claude", true)
-        if (guarded) justSent = justSent + pendingId
+        if (guarded) writing = writing + pendingId
         var acknowledged = false
         fun acknowledge() {
             if (acknowledged) return
             acknowledged = true
-            if (guarded) {
-                justSent = justSent + pendingId
-                viewModelScope.launch { delay(SENT_AGAIN_MS); justSent = justSent - pendingId }
-            }
+            if (guarded) tookCopy(pendingId)
             delivered()
         }
         pendingSends = pendingSends + PendingSend(
@@ -5595,9 +5596,9 @@ class AppViewModel internal constructor(
             if (usageRecord != null) followOpened(usageRecord)
             readPane(pane.id)
         }
-        // Refused, failed or held: no copy went, so the next tap can send it.
-        if (job == null) justSent = justSent - pendingId
-        else job.invokeOnCompletion { if (!acknowledged) justSent = justSent - pendingId }
+        // Refused, failed, held or queued for the link: no copy went, so the next tap can send it.
+        if (job == null) writing = writing - pendingId
+        else job.invokeOnCompletion { writing = writing - pendingId }
         return job
     }
 
@@ -5927,7 +5928,17 @@ class AppViewModel internal constructor(
         }
     }
 
+    /** Writes held message [p], its row claimed for the whole write; a copy herdr took counts at once, before a draft goes back. */
     internal suspend fun deliverHeld(p: PendingSend) {
+        if (!pane(p.paneId)?.agent.equals("claude", true)) return writeHeld(p)
+        writing = writing + p.id
+        try {
+            writeHeld(p)
+            tookCopy(p.id)
+        } finally { writing = writing - p.id }
+    }
+
+    private suspend fun writeHeld(p: PendingSend) {
         if (hermesUnconfirmed(p.paneId)) throw HermesSessionUnconfirmed()
         val h = herdr ?: throw IllegalStateException("not connected")
         val pn = pane(p.paneId) ?: throw IllegalStateException("the pane closed")
@@ -12412,14 +12423,28 @@ class AppViewModel internal constructor(
         }
     }
 
-    /** Rows whose text is going to Claude now, or went less than [SENT_AGAIN_MS] ago (2.2.19), by id; every send counts ([sendOne]). */
+    /**
+     * Rows (by id) whose text is being written to Claude now (2.2.19). Every write claims its row before its first read
+     * and lets go when it ends: a new send ([sendOne]), a replay ([perform]) and a held message's retry ([deliverHeld]).
+     */
+    private var writing by mutableStateOf<Set<Long>>(emptySet())
+    /** Rows (by id) whose text herdr took less than [SENT_AGAIN_MS] ago (2.2.19). */
     private var justSent by mutableStateOf<Set<Long>>(emptySet())
     private val SENT_AGAIN_MS = 60_000L
     private val JUST_SENT = "This message was just sent. Waiting for Claude to show it; you can send it again after a minute."
 
+    /** No tap types row [id] again now; asked in the same step that starts the new send, with nothing read in between. */
+    private fun sentOrWriting(id: Long) = id in writing || id in justSent
+
+    /** Herdr took a copy of row [id]: it is not typed again for [SENT_AGAIN_MS]. */
+    private fun tookCopy(id: Long) {
+        justSent = justSent + id
+        viewModelScope.launch { delay(SENT_AGAIN_MS); justSent = justSent - id }
+    }
+
     /** Why Send immediately on a greyed message would not type it again now (2.2.19), or null; never when Claude shows a queue, which its own key sends. */
     fun resendUnderWay(text: String, at: Long): String? = JUST_SENT.takeIf {
-        pendingSends.any { it.text == text && it.at == at && it.id in justSent && !it.removable &&
+        pendingSends.any { it.text == text && it.at == at && sentOrWriting(it.id) && !it.removable &&
             com.billmongan.herdrdroid.herdr.claudeQueuedMessages(claudeSendNowScreen(it.paneId).orEmpty()).isEmpty() }
     }
 
@@ -12436,7 +12461,7 @@ class AppViewModel internal constructor(
      */
     private suspend fun resendGreyed(greyed: PendingSend, paneId: String, screen: String, client: Herdr, connection: Any) {
         // By id, whatever the row looks like now: an idle refresh can mark it undelivered during the reads.
-        if (greyed.id in justSent) return flash(JUST_SENT)
+        if (sentOrWriting(greyed.id)) return flash(JUST_SENT)
         val hasLog = transcriptPane == paneId && transcriptState == TranscriptMode.ON
         // Read once more when the open chat's own refresh landed first, which makes this read count for nothing.
         val logRead = !hasLog || readTranscript(paneId) || readTranscript(paneId)
@@ -12452,7 +12477,7 @@ class AppViewModel internal constructor(
         }
         val live = pendingSends.firstOrNull { it.id == greyed.id }
             ?: return if (hasLog) flash("Claude already has this message: it is in Claude's log.") else Unit
-        if (live.id in justSent) return flash(JUST_SENT)
+        if (sentOrWriting(live.id)) return flash(JUST_SENT)
         if (locked) return flash(LOCKED_KEPT)
         if (herdr !== client || link != Link.CONNECTED || !live.isFor(current?.id, paneId))
             return flash("Not connected: not sent. The message stays in Claude's queue.")
