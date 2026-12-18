@@ -573,3 +573,9 @@ captures/hd2219/claude-other/q8-t1-field	CARD	Which release channel should this 
 captures/hd2219/claude-other/q8-t1-typed	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something.	
 captures/hd2219/claude-other/q8-t2-a	CARD	What should the release notes lead with?	The new chat card | The bug fixes | Type something else	
 captures/hd2219/claude-other/q8-t2-typed	CARD	What should the release notes lead with?	The new chat card | The bug fixes | Type something.	
+captures/hd2219-pi-draft/pi-busy-scrolled	NONE			not a live question: an empty working composer, pinned in PiPhantomDraft2219Test
+captures/hd2219-pi-draft/pi-compacting	NONE			not a live question: an empty composer while pi compacts, pinned in PiPhantomDraft2219Test
+captures/hd2219-pi-draft/pi-reported-scrolled	NONE			not a live question: an empty composer, scrolled back, pinned in PiPhantomDraft2219Test
+captures/hd2219-pi-draft/pi-scrolled-draft	NONE			not a live question: a typed draft, scrolled back, pinned in PiPhantomDraft2219Test
+captures/hd2219-pi-draft/pi-scrolled-draft-multi	NONE			not a live question: a typed two-row draft, scrolled back, pinned in PiPhantomDraft2219Test
+captures/hd2219-pi-draft/pi-scrolled-empty	NONE			not a live question: an empty composer, scrolled back, pinned in PiPhantomDraft2219Test

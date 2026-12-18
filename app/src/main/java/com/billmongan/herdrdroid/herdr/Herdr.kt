@@ -3209,6 +3209,10 @@ private fun withoutGhost(raw: String, text: String, from: Int, agent: String?, m
 }
 
 internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDraft? {
+    // 2.2.19 (hd2219-pi-phantom-draft): pi, Oh My Pi and Copilot draw no prompt glyph; their boxes are read by shape
+    // only, so a transcript row that starts with a glyph ("❯ git status" in a tool's output) is never their draft.
+    if (AgentComposers.handles(agent)) return AgentComposers.line(screen, agent)
+        ?.takeIf { it.isNotBlank() }?.let { ComposerDraft(it, bounded = true, menu = false) }
     if (agent.equals("claude", true)) claudeBashModeDraft(screen)?.let { return it }
     val rawRows = withoutClaudeAgentList(screen.lines().map { it.replace("\r", "") }).takeLast(48)
     val rows = rawRows.map { it.replace(ANSI_SEQ, "") }
