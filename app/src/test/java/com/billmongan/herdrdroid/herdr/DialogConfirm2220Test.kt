@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 import com.billmongan.herdrdroid.notify.alertPlan
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -13,7 +14,7 @@ import org.junit.Test
  * the confirm step ([QuestionConfirm]), so its card said the app could not read the question.
  */
 class DialogConfirm2220Test {
-    private fun screen(name: String) = requireNotNull(javaClass.getResource("/screens/$name")) { name }.readText()
+    private fun screen(name: String) = requireNotNull(javaClass.getResource("/screens/$name") ?: javaClass.getResource("/captures/$name")) { name }.readText()
 
     /** What Chat shows after [reads] reads of the same screen. */
     private fun shows(text: String, agent: String, reads: Int = FALLBACK_READS): CardShows {
@@ -65,5 +66,21 @@ class DialogConfirm2220Test {
     @Test fun aJunieDialogWithRowsUnderItHasNoCard() {
         for (name in listOf("junie/sim/approval.ansi", "junie/sim/question.ansi"))
             assertNull(name, detectPrompt(screen(name) + "\n\n  Done.\n", false, "junie"))
+    }
+
+    /** Only Junie's parsers vouch for a dialog this way: no recorded screen changes for any other agent. */
+    @Test fun noOtherAgentsScreenIsTrustedAsJunies() {
+        val agents = listOf("agy", "claude", "codex", "copilot", "freehand", "grok", "hermes", "kiro", "muse", "omp", "opencode", "pi", "vibe", null)
+        val root = File(requireNotNull(javaClass.getResource("/screens/junie")).toURI()).parentFile!!
+        val files = root.walkTopDown().filter { it.extension == "ansi" || it.extension == "txt" }.toList()
+        assertTrue("only ${files.size} screens", files.size > 100)
+        val wrong = files.flatMap { file ->
+            val text = file.readText()
+            val own = file.relativeTo(root).path.substringBefore('/')
+            // Every screen as its own agent's, and Junie's screens as every other agent's.
+            (if (own == "junie") agents else agents.filter { it != null && own.startsWith(it) })
+                .filter { detectPrompt(text, true, it)?.junieDialog == true }.map { "${file.name} as $it" }
+        }
+        assertEquals(emptyList<String>(), wrong)
     }
 }
