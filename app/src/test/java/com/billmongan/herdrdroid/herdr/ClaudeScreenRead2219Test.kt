@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -86,5 +87,21 @@ class ClaudeScreenRead2219Test {
         assertFalse(p.terminalReview)
         assertEquals(5, p.choices.size)
         assertEquals(CardShows.CARD, verdicts("q4long-t1-94x28", p).last())
+    }
+
+    /** With Claude's session log, the compact view shows the whole question and every option, to read. */
+    @Test fun compactViewShowsTheWholeLoggedQuestion() = runBlocking {
+        fun text(i: Int) = "Question $i: which of these long options should the release lane take next, given everything " +
+            "we know about the batch, the gate queue and the review backlog right now?"
+        val ask = LoggedAsk((1..4).map { i ->
+            LoggedQuestion("Q$i", text(i), multi = i == 4, labels = (1..4).map { "Option $i.$it with a fairly long label to wrap" })
+        })
+        for (name in listOf("q4long-t1-narrow-short", "q4long-t1-wide-short")) {
+            val p = checkNotNull(QuestionCaptures.pipelineCard(raw(name), "claude", true, null, ask) { null }) { name }
+            assertEquals(name, text(1), p.question)
+            val shown = QuestionCaptures.cardText(p)
+            for (j in 1..4) assertTrue("$name shows option $j", "Option 1.$j with a fairly long label to wrap" in shown)
+            assertTrue("$name never offers only the options on screen", p.terminalReview && p.choices.isEmpty())
+        }
     }
 }
