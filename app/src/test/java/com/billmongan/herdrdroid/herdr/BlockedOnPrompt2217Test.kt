@@ -30,7 +30,10 @@ class BlockedOnPrompt2217Test {
 
     /** The Freehand picker reports the row its arrow marks, not always the first. */
     @Test fun theFreehandPickerReportsTheRowItsArrowMarks() {
-        val screen = res("/screens/freehand/captured-2.2.17/fixture-undo.txt").replace(" ❯ No, keep them", "   No, keep them")
+        // SIMULATED: the capture starts under the list of files; 2.2.20 needs it on the screen to offer the options.
+        val screen = res("/screens/freehand/captured-2.2.17/fixture-undo.txt")
+            .replace("\n Undo these changes?", "\n  Restore the files to how they were before “tidy up”:\n    restore           main.py\n\n Undo these changes?")
+            .replace(" ❯ No, keep them", "   No, keep them")
             .replace("   Yes, restore these files", " ❯ Yes, restore these files")
         val prompt = detectPrompt(screen, blocked = false, agent = "freehand") ?: error("no prompt")
         assertEquals("2", prompt.selected)
@@ -58,12 +61,11 @@ class BlockedOnPrompt2217Test {
     }
 
     /** A marker that no row matches (a redraw left it behind) falls back to the first row's key. */
-    @Test fun theFreehandPickerFallsBackWhenItsMarkerMatchesNoRow() {
+    @Test fun theFreehandPickerPointsToTheTerminalWhenItsMarkerMatchesNoRow() {
         val screen = res("/screens/freehand/captured-2.2.17/fixture-undo.txt")
             .replace("\n ❯ No, keep them", "\n ❯\n   No, keep them")
         val prompt = detectFreehandPicker(screen) ?: error("no freehand prompt")
-        assertEquals(listOf("No, keep them", "Yes, restore these files"), prompt.choices.map { it.label })
-        assertEquals("1", prompt.selected)
+        assertTrue("2.2.20: the chosen row is never assumed", prompt.terminalReview && prompt.choices.isEmpty())
         assertEquals(prompt, detectPrompt(screen, blocked = false, agent = "freehand"))
     }
 
@@ -138,7 +140,7 @@ class BlockedOnPrompt2217Test {
         // Freehand and Junie have no per-agent mark; only the shared rule can promote them.
         for ((agent, fixture) in listOf(
             "freehand" to "/screens/freehand/captured-2.2.17/fixture-trust.txt",
-            "freehand" to "/screens/freehand/captured-2.2.17/fixture-undo.txt",
+            "freehand" to "/screens/freehand/captured-2.2.20/undo-wide.ansi",
             "junie" to "/screens/junie/captured-2.2.17/fixture-trust.txt",
             "junie" to "/screens/junie/captured-2.2.17/fixture-permission.txt",
         )) {

@@ -37,9 +37,10 @@ private fun indent(s: String) = s.length - s.trimStart().length
 
 /** [raw] without the dash Junie draws in the screen's last column as its scroll bar. */
 private fun junieRows(raw: List<String>): List<String> {
-    val rule = raw.lastOrNull { JUNIE_RULE.matches(it) } ?: return raw
-    // The permission dialog's rule ends at the scroll bar's column, the question's four columns before it.
-    val edge = cells(rule) + if (indent(rule) == 5) 4 else 0
+    // The permission dialog's rule ends at the scroll bar's column, the question's four columns before it. A very short pane
+    // shows no rule: there the bar is the one column in which several rows end with it.
+    val edge = raw.lastOrNull { JUNIE_RULE.matches(it) }?.let { cells(it) + if (indent(it) == 5) 4 else 0 }
+        ?: raw.filter { it.endsWith(" \u2014") }.map(::cells).groupingBy { it }.eachCount().entries.singleOrNull { it.value > 1 }?.key ?: return raw
     return raw.map { if (it.endsWith('\u2014') && cells(it) == edge && it.dropLast(1).let { t -> t.isEmpty() || t.last() == ' ' }) it.dropLast(1).trimEnd() else it }
 }
 

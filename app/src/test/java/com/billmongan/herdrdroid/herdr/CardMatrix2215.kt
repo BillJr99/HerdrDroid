@@ -205,6 +205,10 @@ internal object CardMatrix2215 {
                 val text = listOf(live.keys) + if (live.pressEnter) listOf("enter") else emptyList()
                 simRow("text", text, sim.run(rows, shown, c, text, typed = true)); continue
             }
+            // 2.2.20: Junie's permission dialog names no Esc, but Esc denies it from any row (seen live on 26.12.2).
+            if (shown.junieDialog && shown.escRejects && live.label == "Deny" && keys == listOf("esc")) {
+                out += row("junie-deny", keys, "", "OK", "Esc denies the permission dialog"); continue
+            }
             simRow(if (ask != null) "confirm-keys" else "keys", keys, sim.run(rows, shown, c, keys))
         }
         return out
