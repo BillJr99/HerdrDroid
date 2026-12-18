@@ -288,19 +288,22 @@ private fun GroupLabel(text: String) {
 internal fun QuotaHoldsSection(report: QuotaReport, nowMs: Long) {
     Column {
         GroupLabel("Quota holds")
-        for (hold in report.holds) QuotaHoldRow(hold)
+        val note = report.note(nowMs)
+        if (note != null) Text(note, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        for (hold in report.holds) QuotaHoldRow(hold, current = note == null)
     }
 }
 
 @Composable
-private fun QuotaHoldRow(hold: QuotaHold) {
+private fun QuotaHoldRow(hold: QuotaHold, current: Boolean) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(hold.pane, color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         Text(percentText(hold.usedPercent), color = Palette.Muted, fontSize = 13.sp)
-        Text(
+        // An old or failed report can't say whether the pane is held now.
+        if (current) Text(
             if (hold.held) "yes" else "no",
             color = if (hold.held) Palette.OrangeInk else Palette.Muted,
             fontSize = 13.sp,
@@ -310,7 +313,7 @@ private fun QuotaHoldRow(hold: QuotaHold) {
 }
 
 private fun percentText(percent: Double): String {
-    val format = java.text.NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
+    val format = java.text.NumberFormat.getNumberInstance(java.util.Locale.US).apply { maximumFractionDigits = 1 }
     return format.format(percent) + "%"
 }
 
