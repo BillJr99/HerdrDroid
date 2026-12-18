@@ -49,6 +49,14 @@ class UnreadDialog2220Test {
         assertTrue("a dialog between two rules", unreadDialog("● Run.\n\n$rule\n  Continue?\n\n❯ 1. Yes\n  2. No\n\n  Esc to go back\n$rule\n", "claude"))
     }
 
+    /** Claude's last option sits under a rule of its own, so highlighted it looks like a draft. */
+    @Test fun theHighlightOnChatAboutThisIsNoDraft() {
+        val ask = res("/claudecorpus/q1-basic/focus-chat-134.visible.txt").trimEnd()
+        assertTrue("❯ 5. Chat about this" in ask)
+        for (row in listOf("❯ 5. Chat about this", "❯ Chat about this"))
+            assertTrue(row, unreadDialog(ask.replace("❯ 5. Chat about this", row) + "\n" + "─".repeat(60) + "\n", "claude"))
+    }
+
     /** Herdr can call Grok working while it asks: its screen decides. */
     @Test fun anOpenGrokAskNeedsYouWhateverHerdrSays() {
         assertEquals("an ask dialog is open", extraScreenNeedsYouReason(grok, "grok"))

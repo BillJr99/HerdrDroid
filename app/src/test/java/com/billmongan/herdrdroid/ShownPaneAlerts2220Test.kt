@@ -632,6 +632,89 @@ class ShownPaneAlerts2220Test {
         assertFalse(shows(here))
     }
 
+    /** The link was replaced under the alert: the new one is read, and its question can be answered from the alert. */
+    @Test fun anUnreadNoticeBecomesItsQuestionAfterAReconnect() {
+        val pane = here.copy(terminalId = "term-1", sessionId = "session-1")
+        val before = Fake(unreadExitDialog())
+        vm.herdr = before.client
+        asks(pane) { vm.herdr }
+        waitFor { shows(pane) }
+        vm.herdr = null
+        repeat(3) { settle() }
+        assertTrue("no link: the notice stays", shows(pane))
+        val after = Fake(question)
+        vm.herdr = after.client
+        waitFor { title(pane) == "Claude needs you · FixtureA" }
+        assertTrue("no second sound", silent(pane))
+        waitFor { answers(pane) > 0 }
+    }
+
+    /** The link is replaced while a question is being read a second time: the alert still gets its answers. */
+    @Test fun aQuestionIsConfirmedOverTheNewLinkAfterAReconnect() {
+        val pane = here.copy(terminalId = "term-1", sessionId = "session-1")
+        val before = Fake(question)
+        val after = Fake(question)
+        before.onRead = { n -> if (n == 0) null else "" }
+        vm.herdr = before.client
+        asks(pane) { vm.herdr }
+        waitFor { shows(pane) }
+        vm.herdr = after.client
+        waitFor { answers(pane) > 0 }
+    }
+
+    /** Another server is open now: its pane with the same id is not read for this alert. */
+    @Test fun anUnreadNoticeIsNotReadFromTheNextServer() {
+        vm.herdr = Fake(unreadExitDialog()).client
+        asks(here) { vm.clientFor(server.id) }
+        waitFor { shows(here) }
+        val next = Fake(question)
+        state("current", server.copy(id = "fixture-b"))
+        vm.herdr = next.client
+        repeat(10) { settle() } // 40 s, past a later look
+        assertEquals(emptyList<String>(), next.reads())
+        assertEquals("Claude may need you · FixtureA", title(here))
+    }
+
+    /** Left open for hours, the dialog is read once a minute, not twice, and its card still comes. */
+    @Test fun anUnreadNoticeIsReadLessOftenAfterFiveMinutes() {
+        val fake = Fake(unreadExitDialog())
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { shows(here) }
+        seconds(330)
+        val reads = fake.reads().size
+        seconds(600)
+        val later = fake.reads().size - reads
+        assertTrue("$later reads in ten minutes", later in 5..10)
+        fake.screen = question
+        seconds(70)
+        waitFor { title(here) == "Claude needs you · FixtureA" }
+    }
+
+    /** The first read is half drawn and the second one fails: the pane is looked at again. */
+    @Test fun aDialogHalfDrawnBeforeALostReadIsAnnounced() {
+        val half = unreadExitDialog().trimEnd().lines().dropLast(1).joinToString("\n")
+        val fake = Fake(unreadExitDialog())
+        fake.onRead = { n -> when (n) { 0 -> half; 1 -> ""; else -> null } }
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { fake.reads().size > 1 }
+        repeat(10) { settle(); poll { fake.client } } // 40 s, past the later look
+        waitFor { shows(here) }
+        assertEquals("Claude may need you · FixtureA", title(here))
+    }
+
+    /** Alerts turned off while the screen is being read: what that read shows is not announced. */
+    @Test fun turningAlertsOffDuringAReadRaisesNothing() {
+        val fake = Fake(unreadExitDialog())
+        fake.onRead = { n -> if (n == 1) state("watching", false); null }
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { fake.reads().size > 1 }
+        repeat(3) { settle() }
+        assertFalse(shows(here))
+    }
+
     /** Copilot's dialog, and one whose only key hint is Esc, take two equal reads too, not a count the alert never reaches. */
     @Test fun twoEqualReadsAreEnoughForEveryUnreadDialog() {
         val oneHint = unreadExitDialog().replace("Enter to confirm · Esc to cancel", "Esc to go back")
@@ -838,6 +921,10 @@ class ShownPaneAlerts2220Test {
     private fun silent(p: Pane) =
         active().single { it.tag == null && it.id == "${server.id}|${p.id}".hashCode() }.notification.group == NotificationCompat.GROUP_KEY_SILENT
 
+    /** How many buttons the alert has. */
+    private fun answers(p: Pane) =
+        active().singleOrNull { it.tag == null && it.id == "${server.id}|${p.id}".hashCode() }?.notification?.actions?.size ?: 0
+
     /** The user swipes the alert away (a tap removes it the same way): the app is not told. */
     private fun swipe() = app.getSystemService(NotificationManager::class.java).cancelAll()
 
@@ -862,6 +949,13 @@ class ShownPaneAlerts2220Test {
         Snapshot.sendApplyNotifications()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
         Thread.sleep(10)
+    }
+
+    /** A long wait, a second at a time. */
+    private fun seconds(n: Int) = repeat(n) {
+        Snapshot.sendApplyNotifications()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        Thread.sleep(5)
     }
 
     private fun waitFor(done: () -> Boolean) {
