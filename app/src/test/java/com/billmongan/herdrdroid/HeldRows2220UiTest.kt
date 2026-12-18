@@ -65,6 +65,7 @@ class HeldRows2220UiTest {
     private fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
 
     private fun show(terminal: Boolean) {
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(1)) // the kept rows are that old
         rule.runOnUiThread {
             vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
             field("herdr").set(vm, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, pane))
