@@ -56,7 +56,7 @@ class TextQuestionChat2219UiTest {
         (AppViewModel::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }.get(this) as MutableState<Any?>).value = value
     }
 
-    private fun chat(screen: String, status: Status, log: List<Item>, test: (SuccessiveCardAnswerTest.Fixture) -> Unit) {
+    private fun chat(screen: String, status: Status, log: List<Item>, mode: TranscriptMode = TranscriptMode.ON, test: (SuccessiveCardAnswerTest.Fixture) -> Unit) {
         val f = SuccessiveCardAnswerTest.Fixture("claude", screen)
         try {
             f.reconnected()
@@ -69,13 +69,13 @@ class TextQuestionChat2219UiTest {
             }
             f.readSelectedPane()
             f.readSelectedPane()
-            rule.setContent { AgentScreen(f.vm, "p1", readScreen = {}) }
+            rule.setContent { AgentScreen(f.vm, "p1", readScreen = { if (mode == TranscriptMode.OFF) f.vm.readPane(it) }) }
             rule.waitForIdle()
             rule.runOnIdle {
                 f.reconnected()
                 f.vm.transcriptPane = "p1"
                 f.vm.set("transcriptItems", log)
-                f.vm.set("transcriptState", TranscriptMode.ON)
+                f.vm.set("transcriptState", mode)
             }
             rule.waitForIdle()
             test(f)
@@ -130,6 +130,28 @@ class TextQuestionChat2219UiTest {
             gone("raw-key-Enter")
             gone("text-question")
         }
+
+    /** An agent with no log: the question is read from the screen, and read again before the reply goes. */
+    private fun screenReply(test: (SuccessiveCardAnswerTest.Fixture) -> Unit) =
+        chat("● $ask\n\n$box", Status.IDLE, emptyList(), TranscriptMode.OFF) { f ->
+            f.recordPrompts = true
+            rule.onNodeWithTag("text-question").assertExists()
+            test(f)
+        }
+
+    @Test fun aQuestionReadFromTheScreenTakesAReply() = screenReply { f ->
+        rule.onNodeWithTag("text-question-choice-0").performClick()
+        f.drainWithTime { f.sent.isNotEmpty() || f.vm.composerDraft("p1").isNotEmpty() }
+        assertTrue("sent=${f.sent} notice=${f.vm.notice}", f.sent.first().endsWith("Yes"))
+    }
+
+    @Test fun aQuestionWhoseScreenIsLostTakesNoReply() = screenReply { f ->
+        f.readFails = true
+        rule.onNodeWithTag("text-question-choice-0").performClick()
+        f.drainWithTime { f.sent.isNotEmpty() || f.vm.composerDraft("p1").isNotEmpty() }
+        assertEquals(emptyList<String>(), f.sent)
+        assertEquals("Yes", f.vm.composerDraft("p1"))
+    }
 
     /** A tap whose fresh read of the log did not work sends nothing: the app can't tell the question is still open. */
     private fun unreadLog(prepare: (SuccessiveCardAnswerTest.Fixture) -> Unit) =
@@ -223,6 +245,33 @@ class TextQuestionChat2219UiTest {
     @Test fun aLockAtTheWriteStopsAForcedSend() = refused { f, pane ->
         f.vm.set("pendingSends", listOf(AppViewModel.PendingSend(7L, "p1", "Yes", 0L, 0, undelivered = true, serverId = "fixture", bound = locking(pane))))
         f.vm.forceSendPending(7L)
+    }
+
+    /** [AppViewModel.BoundSend.keepRow] (Force send): refused by its check, the message keeps its row, not sent, and can be tapped again. */
+    @Test fun aForcedSendThatKeepsItsRowWaitsThereWhenTheAppLocks() = chatDirect { f ->
+        var locked = true
+        rule.runOnUiThread {
+            val pane = checkNotNull(f.vm.pane("p1"))
+            f.vm.setComposerDraft("p1", "half typed")
+            f.vm.sendMessage(pane, "Yes", force = true, bound = AppViewModel.BoundSend(pane, "Yes",
+                admitted = { !locked || lockedAtTheWrite() }, refusedNote = "locked", keepRow = true))
+        }
+        f.drainWithTime { f.sent.isNotEmpty() || f.vm.pendingSends.any { it.undelivered } }
+        assertEquals(emptyList<String>(), f.sent)
+        val row = f.vm.pendingSends.single()
+        assertEquals("Yes" to "locked", row.text to row.held)
+        assertEquals("half typed", f.vm.composerDraft("p1"))
+        locked = false
+        rule.runOnUiThread { f.vm.forceSendPending(row.id) }
+        f.drainWithTime { f.sent.isNotEmpty() }
+        assertEquals(1, f.sent.count { it.endsWith("Yes") })
+    }
+
+    /** Another agent in the pane is not the lock: the text goes back to the message box even with [AppViewModel.BoundSend.keepRow]. */
+    @Test fun aForcedSendWhoseAgentLeftGoesBackToTheMessageBox() = refused { f, pane ->
+        f.vm.sendMessage(pane, "Yes", force = true, bound = AppViewModel.BoundSend(pane.copy(), "Yes", admitted = { true }, refusedNote = "locked", keepRow = true))
+        f.terminal = "t2"
+        f.status(Status.IDLE)
     }
 
     /** Held behind a typed draft, then retried by itself once the box is empty. */

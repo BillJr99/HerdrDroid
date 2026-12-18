@@ -860,23 +860,27 @@ class Herdr internal constructor(
      * [occupant] (2.2.8): the pane's occupant digest the message is bound to. Each write then goes in one
      * command behind [occupantCheckCommand], so the computer types it only into that occupant;
      * [OccupantChanged] when another one is there, [CardCheckFailed] when the check couldn't run.
-     * [shellOnly]: this computer has no python3.
+     * [shellOnly]: this computer has no python3. [admission] (2.2.19) is asked right before each write starts.
      */
     suspend fun sendMessage(pane: Pane, text: String, allowTerminalFallback: Boolean = true, expectedConnection: Any? = null,
-                            occupant: String? = null, shellOnly: Boolean = false, clearBashMode: Boolean = false) =
-        sendMessage(pane, text, allowTerminalFallback, expectedConnection, permit = null, occupant = occupant, shellOnly = shellOnly, clearBashMode = clearBashMode)
+                            occupant: String? = null, shellOnly: Boolean = false, clearBashMode: Boolean = false,
+                            admission: (() -> Boolean)? = null) =
+        sendMessage(pane, text, allowTerminalFallback, expectedConnection, permit = null, occupant = occupant, shellOnly = shellOnly, clearBashMode = clearBashMode, admission = admission)
 
     private suspend fun sendMessage(
         pane: Pane, text: String, allowTerminalFallback: Boolean, expectedConnection: Any?, permit: WritePermit?,
         busyOk: Boolean = false, occupant: String? = null, shellOnly: Boolean = false, typedFallback: Boolean = false,
-        clearBashMode: Boolean = false,
+        clearBashMode: Boolean = false, admission: (() -> Boolean)? = null,
     ) {
+        // A permit is for one write, so each step asks [admission] with its own.
+        fun next() = permit ?: admission?.let(::WritePermit)
         require(occupant == null || (!core && expectedConnection != null))
         // 2.2.8: behind the occupant check, in the same command. Codex's re-review 3: the check's refusal
         // is told by its own line, and the passed line goes out just before the first write, so a write
         // step's exit (whatever its number) is never taken for a refusal: after that line, a failure is
         // [DeliveryUncertain], never "nothing typed".
-        suspend fun write(command: String, permit: WritePermit? = null) {
+        suspend fun write(command: String) {
+            val permit = next()
             if (occupant == null) { runWrite(command, expectedConnection = expectedConnection, permit = permit); return }
             val full = occupantCheckCommand(pane.id, occupant, shellOnly) + " && echo $OCCUPANT_PASSED_MARK && " + command
             val r = runWriteResult(full, expectedConnection, permit)
@@ -909,8 +913,8 @@ class Herdr internal constructor(
         if (core) {
             // hc send pastes and presses Enter; it refuses a terminal waiting on a question
             // unless forced, and a message sent then is meant as the answer.
-            if (status == Status.NEEDS_YOU) runWrite(hcCmd("send", "--force", pane.id, text), expectedConnection = expectedConnection, permit = permit)
-            else runWrite((clear?.let { hcCmd("keys", pane.id, it) + " && " } ?: "") + hcCmd("send", pane.id, text), expectedConnection = expectedConnection, permit = permit)
+            if (status == Status.NEEDS_YOU) runWrite(hcCmd("send", "--force", pane.id, text), expectedConnection = expectedConnection, permit = next())
+            else runWrite((clear?.let { hcCmd("keys", pane.id, it) + " && " } ?: "") + hcCmd("send", pane.id, text), expectedConnection = expectedConnection, permit = next())
             return
         }
         if (pane.agent != null && status != Status.NEEDS_YOU) {
@@ -922,7 +926,7 @@ class Herdr internal constructor(
             val prompt = if (typed) agentPromptOrTyped(pane.id, text) else cmd("agent", "prompt", pane.id, text)
             if (typed) lastSendRoute = "herdr agent prompt, typed if herdr does not run the agent"
             try {
-                write((clear?.let { cmd("pane", "send-keys", pane.id, it) + " && " } ?: "") + prompt, permit)
+                write((clear?.let { cmd("pane", "send-keys", pane.id, it) + " && " } ?: "") + prompt)
                 return
             } catch (e: HerdrError) {
                 if (!allowTerminalFallback) throw e
@@ -931,7 +935,7 @@ class Herdr internal constructor(
             }
         }
         if (occupant != null) { write(terminalSubmitCommand(pane.id, text)); return }
-        typeAndEnter(pane.id, text, expectedConnection)
+        typeAndEnter(pane.id, text, expectedConnection, admission = admission)
     }
 
     /**
@@ -960,11 +964,12 @@ class Herdr internal constructor(
      * Submit text and Enter as one native input request. A lost acknowledgement cannot authorize
      * a retry or clearing a draft whose origin the app cannot prove.
      */
-    suspend fun typeAndEnter(paneId: String, text: String, expectedConnection: Any? = null, settleMillis: Int = 0) {
-        if (core) { runWrite(hcCmd("send", "--force", paneId, text), expectedConnection = expectedConnection); return }
+    suspend fun typeAndEnter(paneId: String, text: String, expectedConnection: Any? = null, settleMillis: Int = 0, admission: (() -> Boolean)? = null) {
+        val permit = admission?.let(::WritePermit)
+        if (core) { runWrite(hcCmd("send", "--force", paneId, text), expectedConnection = expectedConnection, permit = permit); return }
         require(settleMillis in 0..1_000)
         if (settleMillis == 0) {
-            val result = runWriteResult(terminalSubmitCommand(paneId, text), expectedConnection, null)
+            val result = runWriteResult(terminalSubmitCommand(paneId, text), expectedConnection, permit)
             if (result.exit == 0) return
             val problem = HerdrError(result.terminalFailureMessage(), result.exit)
             if (problem.isMissingPane(paneId)) throw problem
@@ -975,7 +980,7 @@ class Herdr internal constructor(
         val pause = "sleep ${settleMillis / 1_000}.${(settleMillis % 1_000).toString().padStart(3, '0')} && "
         val paste = cmd("pane", "send-text", paneId, text)
         val submit = cmd("pane", "send-keys", paneId, "enter")
-        val result = runWriteResult("$paste && echo $PASTED_MARK && $pause$submit", expectedConnection, null)
+        val result = runWriteResult("$paste && echo $PASTED_MARK && $pause$submit", expectedConnection, permit)
         if (result.exit == 0) return
         if (result.exit == -2 || result.out.lineSequence().any { it.trim() == PASTED_MARK }) {
             // The composer may contain this paste, the submitted message, or a newer user draft.
@@ -1527,8 +1532,10 @@ class Herdr internal constructor(
      * receipt. The same command that writes the file reads back its size and SHA-256 on the
      * computer; a mismatch is written again once, then refused ([UploadMismatch]), so a message
      * never points at a missing or partial file. Logged with the inbox file name, size and result only.
+     * [admission] (2.2.19) is asked right before each try starts ([WriteRevoked]).
      */
-    suspend fun uploadVerified(name: String, bytes: ByteArray, expectedConnection: Any? = connectionIdentity): UploadReceipt {
+    suspend fun uploadVerified(name: String, bytes: ByteArray, expectedConnection: Any? = connectionIdentity,
+                               admission: (() -> Boolean)? = null): UploadReceipt {
         val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('_').take(80).ifBlank { "file" }
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         val want = sha256Hex(bytes)
@@ -1546,8 +1553,9 @@ class Herdr internal constructor(
         ssh.beginSend()
         try {
             for (attempt in 1..2) {
-                val r = commands?.let { it.input(command, bytes, pinned ?: it.connection ?: Any()) }
-                    ?: ssh.execInput(command, bytes, timeoutSeconds = 120, expectedConnection = pinned)
+                val permit = admission?.let(::WritePermit)
+                val r = commands?.let { permit.admit(); it.input(command, bytes, pinned ?: it.connection ?: Any()) }
+                    ?: ssh.execInput(command, bytes, timeoutSeconds = 120, expectedConnection = pinned, permit = permit)
                 if (r.exit != 0) {
                     val err = r.err.trim().lines().lastOrNull { it.isNotBlank() }.orEmpty()
                     // Pre-review M4: a full disk or a refused folder will not get better by trying again.
