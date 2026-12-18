@@ -141,6 +141,19 @@ class PaneStream2220Test {
         assertNotNull(f.vm.cachedPaneRows("b"))
     }
 
+    @Test fun aRefusedChannelIsAskedForAgainHoweverOften() = withFixture { f ->
+        f.exit = -3
+        repeat(4) {
+            f.refresh()
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(11))
+        }
+        assertEquals(4, f.streams.size)
+        assertTrue("panes are read one by one meanwhile", f.onePaneReads.isNotEmpty())
+        f.exit = null
+        f.refresh()
+        assertNotNull(f.vm.cachedPaneRows("b"))
+    }
+
     @Test fun aRemovedServersStreamStopsAndStaysStopped() = withFixture { f ->
         f.refresh()
         f.vm.deleteServer(f.server)

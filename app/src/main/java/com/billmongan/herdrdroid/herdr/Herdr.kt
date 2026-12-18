@@ -13,6 +13,9 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
+/** The computer had no free channel (sshd takes 10 sessions on one connection): nothing ran, and the link is fine. */
+internal const val NO_CHANNEL = -3
+
 enum class Status { NEEDS_YOU, WORKING, DONE, IDLE, UNKNOWN }
 
 data class Pane(
@@ -276,11 +279,15 @@ class Herdr internal constructor(
 
     /**
      * 2.2.20: runs `pane_stream.py` ([script]) for up to [seconds] on its own channel: one line per changed pane to
-     * [onLine], leaving out the rows whose digests are in [known]. It ends an earlier one of the same [phone]. Returns its exit status.
+     * [onLine], leaving out the rows whose digests are in [known]. It ends an earlier one of the same [phone]. Returns its exit status, or [NO_CHANNEL].
      */
     suspend fun streamPanes(seconds: Int, slow: Int, known: Map<String, String>, phone: String, script: ByteArray, onLine: suspend (String) -> Unit): Int {
         val command = "$PYZ __panes__ $seconds $slow ${shq(JSONObject(known).toString())} ${shq(phone)}"
-        return commands?.follow(command, z(script), onLine) ?: ssh.execStream(command, z(script), onLine)
+        return commands?.follow(command, z(script), onLine) ?: try {
+            ssh.execStream(command, z(script), onLine)
+        } catch (_: net.schmizz.sshj.connection.channel.OpenFailException) {
+            NO_CHANNEL
+        }
     }
 
     private suspend fun run(command: String): String {

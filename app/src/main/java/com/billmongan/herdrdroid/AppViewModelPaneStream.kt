@@ -6,6 +6,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.NO_CHANNEL
 import com.billmongan.herdrdroid.herdr.Occupant
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PaneNews
@@ -174,7 +175,9 @@ internal fun AppViewModel.ensurePaneReader(pollConnection: Any?): Boolean {
         if (r.connection !== pollConnection || !currentCoroutineContext().isActive) return@launch
         r.connection = null
         // Never got going: no python or no herdr socket there, or herdr just starting. One that stopped later is started again.
-        if (!ready) r.failed(SystemClock.elapsedRealtime(), pollConnection)
+        // No free channel says nothing about the computer: it is asked again later, and panes are read one by one meanwhile.
+        if (exit == NO_CHANNEL) r.retryAt = SystemClock.elapsedRealtime() + RETRY_MS
+        else if (!ready) r.failed(SystemClock.elapsedRealtime(), pollConnection)
         else if (exit != 0) r.retryAt = SystemClock.elapsedRealtime() + RETRY_MS
     }
     return r.connection === pollConnection
