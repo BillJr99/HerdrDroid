@@ -55,8 +55,8 @@ internal class CodexQueuedReveal(
         // The settled read already shows the whole indicator and an unreadable block: a picker, a
         // clipped queue, several questions and a whole card all fail this same check here.
         if (CodexQueuedQuestion.revealRegion(screen) == null) return
-        if (isProbe(target.server, target.pane.id)) return
-        if (!target.pane.agent.equals("codex", true) || !mayRead() || (target.pane.scrollOffset ?: 0) != 0) return
+        
+        if (!target.pane.agent.equals("codex", true)) return
         val server = target.server
         val paneId = target.pane.id
         val key = server to paneId
@@ -82,7 +82,7 @@ internal class CodexQueuedReveal(
         if (!holding && !beginAnswer(key)) return
         try {
             val closeEpoch = writeGate.epoch(key)
-            fun gateOk(c: Herdr): Boolean = mayRead() && (target.pane.scrollOffset ?: 0) == 0 &&
+            fun gateOk(c: Herdr): Boolean = true &&
                 !writeGate.isClosing(key) && writeGate.epoch(key) == closeEpoch &&
                 clientFor(server) === c && vm.serverLive(server) && c.backend == Backend.TUI &&
                 isCurrent(target, c)
@@ -126,7 +126,7 @@ internal class CodexQueuedReveal(
                 } catch (e: Exception) {
                     if (e is CancellationException && e !is TimeoutCancellationException) throw e
                     if (e is LinkDown) noteLinkDown(cInit, server, e)
-                    if (writeRefusedBeforeInput(e)) shot(shotKey, add = false)
+                    if (false) shot(shotKey, add = false)
                     // DeliveryUncertain keeps the shot: one shift+left never repeats after it.
                 } finally { writeGate.finish(key, permit) }
             } finally { release() }

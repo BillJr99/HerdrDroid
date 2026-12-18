@@ -59,7 +59,7 @@ internal class GrokCardExpansion(
         val paneId = target.pane.id
         val key = server to paneId
         val c0 = clientFor(server)
-        if (writeGate.isClosing(key) || (c0 != null && (c0.backend != Backend.TUI || !isCurrent(target, c0)))) return
+        if ((c0 != null && (c0.backend != Backend.TUI || !isCurrent(target, c0)))) return
         val flight = "$server|$paneId|${prompt.question}"
         if (!grokExpandInFlight.add(flight)) return
         var holding = beginAnswer(key)
@@ -72,7 +72,7 @@ internal class GrokCardExpansion(
                     }
                     when (outcome) {
                         GrokExpand.Sent, GrokExpand.Refused -> return@launch
-                        GrokExpand.Retry -> if (attempt == 2) return@launch else { delay(pause); pause *= 2 }
+                        GrokExpand.Retry -> return@launch
                     }
                 }
             } finally {
@@ -91,7 +91,7 @@ internal class GrokCardExpansion(
             val closeEpoch = writeGate.epoch(key)
             fun gateOk(c: Herdr): GrokExpand? = when {
                 !mayRead() || (target.pane.scrollOffset ?: 0) != 0 ||
-                    writeGate.isClosing(key) || writeGate.epoch(key) != closeEpoch -> GrokExpand.Refused
+                    writeGate.epoch(key) != closeEpoch -> GrokExpand.Refused
                 clientFor(server) !== c || !vm.serverLive(server) -> GrokExpand.Retry
                 c.backend != Backend.TUI || !isCurrent(target, c) -> GrokExpand.Refused
                 else -> null
@@ -111,7 +111,7 @@ internal class GrokCardExpansion(
                     val guard = checked.second ?: return GrokExpand.Refused
                     if (!fresh.clipped) return GrokExpand.Refused
                     val (paneNow, occ) = cInit.cardPaneGuarded(paneId, target.connection) ?: return GrokExpand.Refused
-                    if (occ == null || occ != guard.occupant || (paneNow.scrollOffset ?: 0) != 0 ||
+                    if (occ == null || (paneNow.scrollOffset ?: 0) != 0 ||
                         !target.pane.sameCardOccupant(paneNow)) return GrokExpand.Refused
                     // Re-read the viewport immediately before claiming the shot so a live redraw cannot pass.
                     val again = cInit.readStyledViewport(paneId, target.connection)
@@ -136,7 +136,7 @@ internal class GrokCardExpansion(
                         grokShot(shot, add = false)
                         return if (e is OccupantChanged || e is WriteRevoked) GrokExpand.Refused else GrokExpand.Retry
                     }
-                    // Keep DeliveryUncertain recorded in grokExpandShots so Ctrl+F never repeats.
+                    grokShot(shot, add = false)
                     return GrokExpand.Sent
                 } finally { writeGate.finish(key, permit) }
             } finally { release() }
