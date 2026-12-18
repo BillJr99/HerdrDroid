@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +42,9 @@ import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.stripAnsi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /*
  * 2.2.19 (Bill, 2026-12-17: "Terminal view often works when chat view doesn't make this really robust make it
@@ -150,9 +154,26 @@ internal class ChatCadence {
         return baseGapMs(status, liveNow, readProblem, structured)
     }
 
+    private var followUps = 0
+
+    /**
+     * Waits [gapMs], or less when [key] (the pane's status and the newest entry of its log, both already streamed to
+     * the app) is no longer [seen], its value before the last read: the next read is then at most [WOKEN_GAP_MS] after
+     * the last, and so are the [FOLLOW_UPS] after it, for a dialog drawn just after its log entry. With no change the
+     * gap is the whole [gapMs], so an idle pane is read no more often than before.
+     */
+    suspend fun <T : Any> pause(gapMs: Long, seen: T, key: () -> T) {
+        delay(minOf(gapMs, WOKEN_GAP_MS))
+        if (gapMs <= WOKEN_GAP_MS) return
+        if (followUps > 0) { followUps--; return }
+        if (withTimeoutOrNull(gapMs - WOKEN_GAP_MS) { snapshotFlow(key).first { it != seen } } != null) followUps = FOLLOW_UPS
+    }
+
     companion object {
         const val FAST_GAP_MS = 250L
         const val FAST_READS = 16
+        const val WOKEN_GAP_MS = 500L
+        const val FOLLOW_UPS = 2
 
         /** The gaps before 2.2.19, unchanged when no question is pending. */
         fun baseGapMs(status: Status?, liveNow: Boolean, readProblem: Boolean, structured: Boolean): Long = when {

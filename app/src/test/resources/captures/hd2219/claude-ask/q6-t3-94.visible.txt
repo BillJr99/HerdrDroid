@@ -1,0 +1,24 @@
+  - Host: Build host B
+  - Checks: Unit tests, Lint, UI tests, Leak scan
+  - Start: After midnight
+  - Notify: The reviewer, The author, The release owner
+
+  I did only what you asked: read q5.json and asked the four questions once. I have not
+  scheduled or started the batch.
+
+✻ Cooked for 10s · done 3:06 PM
+
+❯ Call the AskUserQuestion tool again with exactly the four questions in q5.json. Do nothing
+  else.
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Host ✔   Checks ✔   Start   Notify   Submit
+
+  When should it start?
+  ❯ 1. Now (Recommended)
+       Start as soon as a slot is free.
+    2. After midnight
+       Wait for the quiet hours.
+    3. Type something else
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel

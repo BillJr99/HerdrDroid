@@ -53,13 +53,13 @@ internal fun CrossServerPanel(vm: AppViewModel, paneId: String) {
             val approval = vm.crossServerApprovalOf(card)
             CrossServerCardView(
                 source = crossServerSource(vm, card), requested = card.requested, destination = crossServerDestination(card),
-                text = card.text, code = card.code, state = card.state, note = card.note,
+                text = card.shown, code = card.code, state = card.state, note = card.note,
                 choices = if (card.state == CrossServerState.PENDING) choices.keys.toList() else emptyList(),
                 onChoose = { label -> choices[label]?.let { vm.chooseCrossServerDestination(card, it) } },
                 onApprove = approval?.let { a -> { vm.approveCrossServer(a); Unit } },
                 onCancel = { vm.cancelCrossServerCard(card) },
                 onClose = { vm.closeCrossServerCard(card) },
-                retry = card.state == CrossServerState.PENDING && card.refusal != null,
+                retry = card.state == CrossServerState.PENDING && card.refusal != null, held = card.held,
                 onForce = approval?.takeIf { vm.crossServerForceOffered(card) }?.let { a ->
                     card.choice?.let { to -> { forcing = a to to } }
                 },
@@ -82,7 +82,7 @@ internal fun CrossServerPanel(vm: AppViewModel, paneId: String) {
                 val waiting = cards.count { it.id != card.id && it.state == CrossServerState.PENDING }
                 CrossServerApprovalDialog(
                     source = crossServerSource(vm, card), destination = crossServerDestination(card) ?: card.requested,
-                    text = card.text, code = card.code, waiting = waiting,
+                    text = card.shown, code = card.code, waiting = waiting,
                     onYes = { vm.approveCrossServer(approval) },
                     onNo = { vm.cancelCrossServerCard(card) },
                     onLater = { vm.deferCrossServerDialog(card) },
@@ -195,6 +195,8 @@ internal fun CrossServerCardView(
     onClose: () -> Unit,
     /** 2.2.2: pending again after a refused try: the first button is Retry (the same checks as Approve). */
     retry: Boolean = false,
+    /** 2.2.19: it waits here for a tap and no dialog asks about it: the first button is Deliver. */
+    held: Boolean = false,
     /** 2.2.2: Force Send, only after a refusal for a busy destination (working or background work); null hides it. */
     onForce: (() -> Unit)? = null,
 ) {
@@ -224,7 +226,7 @@ internal fun CrossServerCardView(
         Row {
             when (state) {
                 CrossServerState.PENDING -> {
-                    TextButton(onClick = { onApprove?.invoke() }, enabled = onApprove != null) { Text(if (retry) "Retry" else "Approve") }
+                    TextButton(onClick = { onApprove?.invoke() }, enabled = onApprove != null) { Text(if (retry) "Retry" else if (held) "Deliver" else "Approve") }
                     if (retry && onForce != null) TextButton(onClick = onForce) { Text("Force Send") }
                     TextButton(onClick = onCancel) { Text("Cancel") }
                 }

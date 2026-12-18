@@ -48,13 +48,22 @@ class CrossServerNoticeTest {
         assertTrue(text.contains("at most 1024 UTF-8 bytes"))
         assertTrue(text.contains("do not send it yourself"))
         assertTrue(text.contains("Agents on other servers: Claude on server1, Hermes on server1, OpenCode · opencode-college on server1."))
-        // 2.2.0: the user approves with Yes or No on the phone; nobody types the code back.
-        assertTrue(text.endsWith("delivered only if the user taps Yes on the phone; you will not see that answer."))
-        assertTrue(text.contains("with a Yes/No question"))
+        // 2.2.19: delivered without a Yes/No question by default.
+        assertTrue(text, text.endsWith(". The phone checks your message and delivers it without asking the user; you will not see a reply about it."))
+        assertFalse(text.contains("Yes/No") || text.contains("taps Yes"))
         assertFalse(text.contains("types the code") || text.contains("type the code"))
         assertFalse(text.contains("name it in your reply"))
         assertFalse(text.contains("\u2014"))
         // The notice's own template, echoed in a pane, is never a frame.
+        assertTrue(crossServerFrames(text).isEmpty())
+    }
+
+    /** 2.2.19: with "Ask before delivering agent messages" on, the notice still says the user approves each one. */
+    @Test fun withAskOnTheNoticeSaysTheUserApproves() {
+        val text = checkNotNull(CrossServerNotice.text(others, ask = true))
+        assertTrue(text.endsWith("delivered only if the user taps Yes on the phone; you will not see that answer."))
+        assertTrue(text.contains("with a Yes/No question"))
+        assertTrue(text.length <= CrossServerNotice.MAX_CHARS)
         assertTrue(crossServerFrames(text).isEmpty())
     }
 

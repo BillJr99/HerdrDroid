@@ -26,7 +26,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Reflow
 import com.billmongan.herdrdroid.herdr.Seg
 import com.billmongan.herdrdroid.herdr.Status
@@ -38,6 +42,7 @@ import com.billmongan.herdrdroid.transcript.ThinkItem
 import com.billmongan.herdrdroid.transcript.ToolItem
 import com.billmongan.herdrdroid.transcript.ToolState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * 2.2.19 (Bill, 2026-12-17: "Question only rendered as text in chat view not as a card"): a question the agent asked
@@ -126,14 +131,20 @@ internal data class TextQuestion(val message: String, val question: String, val 
         /** The same from the screen, for an agent with no readable log. */
         fun onScreen(screen: String, agent: String?): TextQuestion? {
             val segs = Reflow.parse(screen, agent == "agy", agent == "grok", agent, false).dropLastWhile { it is Seg.Footer }
-            val own = segs.takeLastWhile { it is Seg.Para || it is Seg.Code }
+            val own = segs.takeLastWhile { it is Seg.Para || it is Seg.Code || it is Seg.Gap }.filterNot { it is Seg.Para && it.detail } // quiet rows ("Worked for 7m")
             return own.joinToString("\n") { s ->
                 when (s) {
-                    is Seg.Para -> if (s.mark?.firstOrNull()?.isLetterOrDigit() == true || s.mark in setOf("-", "*", "•")) "${s.mark} ${s.text}" else "\n${s.text}\n"
+                    // At the margin "•" is Codex's mark on a message, not an option's.
+                    is Seg.Para -> if (s.mark?.firstOrNull()?.isLetterOrDigit() == true || s.mark == "-" || s.mark == "*" || s.mark == "•" && s.indent > 0)
+                        "${s.mark} ${s.text}" else "\n${s.text}\n"
+                    is Seg.Gap -> ""
                     else -> "\n```\n```\n"
                 }
             }.takeIf(String::isNotBlank)?.let(::of)
         }
+
+        /** A dialog on the pane always wins: no reply card next to its card, its raw keys or its rows. */
+        fun allowed(card: Prompt?, promptLike: Boolean, rawKeys: Boolean): Boolean = card == null && !promptLike && !rawKeys
 
         /** A question dialog the agent's log says is still open ("AskUserQuestion", OpenCode's "question"). */
         fun dialogOpenInLog(items: List<Item>, status: Status?): Boolean =
@@ -148,10 +159,10 @@ internal const val TEXT_QUESTION_SETTLE_MS = 3_000L
 
 /**
  * The open pane's [TextQuestion], from its log ([items]) or, with none, its [screen]. Hidden once replied to or while
- * a message is on its way. [send] says whether the message was taken.
+ * a message is on its way. [readScreen] reads the pane again before a reply goes out.
  */
 @Composable
-internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?, items: List<Item>?, screen: String, send: (String) -> Boolean) {
+internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?, items: List<Item>?, screen: String, readScreen: suspend () -> Unit) {
     val agent = canonicalAgent(vm.pane(paneId)?.agent.orEmpty())
     val q = remember(items, if (items == null) screen else "", agent) {
         if (items != null) TextQuestion.inLog(items) else TextQuestion.onScreen(screen, agent)
@@ -163,12 +174,53 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
         settled = q?.message
     }
     if (q == null || q.message != settled || q.message == repliedTo || vm.pendingFor(paneId).isNotEmpty()) return
-    TextQuestionCard(q, onSend = { if (send(it)) repliedTo = q.message }, onDismiss = { repliedTo = q.message })
+    var sending by remember(paneId, q.message) { mutableStateOf(false) }
+    TextQuestionCard(q, sending, onDismiss = { repliedTo = q.message }, onSend = { text ->
+        val pane = vm.pane(paneId)
+        if (pane != null && !sending) {
+            sending = true
+            // A stream that applied a newer entry meanwhile fails the first read: the second sees it.
+            vm.replyToTextQuestion(pane, q, text, log = items != null,
+                refresh = { if (items == null) readScreen() else if (vm.hasTranscriptReader(paneId) && !vm.readTranscript(paneId)) vm.readTranscript(paneId) }) {
+                sending = false
+                repliedTo = q.message
+            }
+        }
+    })
 }
+
+/**
+ * Sends [text] as an ordinary message, once a fresh read ([refresh]) shows [q] still unanswered, and checks that and
+ * the app lock again up to the write. Otherwise nothing is sent and the reply waits in the message box. Text already
+ * in the message box stays there either way. [done] says whether the reply went to the send path.
+ */
+internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text: String, log: Boolean, refresh: suspend () -> Unit, done: (Boolean) -> Unit) {
+    val server = current?.id
+    val agent = canonicalAgent(pane.agent.orEmpty())
+    fun open(): Boolean = !locked && current?.id == server && when {
+        // Another pane is on screen: its own log says nothing about this one.
+        (screen as? Screen.Agent)?.paneId != pane.id -> true
+        log -> transcriptPane != pane.id || TextQuestion.inLog(transcriptItems)?.message == q.message
+        else -> TextQuestion.onScreen(paneText, agent)?.question == q.question
+    }
+    viewModelScope.launch {
+        refresh()
+        val asked = open()
+        if (asked) sendMessage(pane, text, bound = AppViewModel.BoundSend(pane, text, admitted = ::open, refusedNote = TEXT_QUESTION_CHANGED))
+        else {
+            val draft = composerDraft(pane.id)
+            setComposerDraft(pane.id, if (draft.isBlank()) text else draft.trimEnd() + "\n" + text)
+            flash(TEXT_QUESTION_CHANGED)
+        }
+        done(asked)
+    }
+}
+
+internal const val TEXT_QUESTION_CHANGED = "That question has moved on, so your reply was not sent. It is in the message box."
 
 /** A light card under the message: its choices and a text box, both sent as an ordinary message. */
 @Composable
-internal fun TextQuestionCard(q: TextQuestion, onSend: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun TextQuestionCard(q: TextQuestion, sending: Boolean = false, onSend: (String) -> Unit, onDismiss: () -> Unit) {
     var text by rememberSaveable(q.message) { mutableStateOf("") }
     Surface(shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.KeyEdge),
         modifier = Modifier.fillMaxWidth().padding(top = 10.dp).testTag("text-question")) {
@@ -178,14 +230,14 @@ internal fun TextQuestionCard(q: TextQuestion, onSend: (String) -> Unit, onDismi
                 TextButton(onClick = onDismiss, modifier = Modifier.testTag("text-question-dismiss")) { Text("Hide") }
             }
             q.choices.forEachIndexed { i, c ->
-                OutlinedButton(onClick = { onSend(c.send) }, modifier = Modifier.fillMaxWidth().testTag("text-question-choice-$i")) {
+                OutlinedButton(enabled = !sending, onClick = { onSend(c.send) }, modifier = Modifier.fillMaxWidth().testTag("text-question-choice-$i")) {
                     Text(c.label, color = Palette.Ink, modifier = Modifier.fillMaxWidth())
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text("Type a reply") },
                     modifier = Modifier.weight(1f).testTag("text-question-text"))
-                Button(enabled = text.isNotBlank(), onClick = { val t = text.trim(); text = ""; onSend(t) },
+                Button(enabled = text.isNotBlank() && !sending, onClick = { val t = text.trim(); text = ""; onSend(t) },
                     modifier = Modifier.testTag("text-question-send")) { Text("Send") }
             }
         }

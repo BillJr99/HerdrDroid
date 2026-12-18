@@ -308,10 +308,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val cadence = remember(paneId) { ChatCadence() }
     LaunchedEffect(vm, paneId, structured, fullTerminal, screenReadable, pane?.status == Status.NEEDS_YOU) {
         while (!fullTerminal && screenReadable && canReadScreen()) {
+            // 2.2.19: a status change or a new log entry ends the wait early ([ChatCadence.pause]).
+            fun signs() = vm.pane(paneId)?.status to if (vm.transcriptPane == paneId) vm.transcriptItems.lastOrNull() else null
+            val seen = signs()
             // 2.2.12 crash fix: a failed read is shown and the loop goes on; it never kills the app.
             vm.guardScreenRead(paneId) { readScreen(paneId) }
             // 2.2.19: fast while a question on screen is not yet a confirmed card ([ChatCadence]).
-            kotlinx.coroutines.delay(cadence.gapMs(vm.pane(paneId)?.status, liveNow, vm.paneReadProblem != null, structured, questionPending))
+            cadence.pause(cadence.gapMs(vm.pane(paneId)?.status, liveNow, vm.paneReadProblem != null, structured, questionPending), seen, ::signs)
         }
     }
     // The list every 4 s, every 2 s while the drawer and its badges are out (2.1.4); herdr's own
@@ -736,12 +739,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             )
         } }
         // 2.2.19: a question asked in the agent's message, with no dialog on the pane (its own composable, as below).
-        if (!fullTerminal && !live && questionCard == null && !promptLike && !usageBlocksInput && !backgroundDrawer &&
-            vm.paneReadProblem == null && openingPreview == null)
-            PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText) { text ->
-                pane != null && vm.sendComposerText(pane, text, null, shownTarget, terminalView = false,
-                    holdForAgent = waitingForHermes, displayedServer = draftServer) != AppViewModel.ComposerRoute.NONE
-            }
+        if (!fullTerminal && !live && TextQuestion.allowed(questionCard, promptLike, rawAnswerWanted) && !usageBlocksInput &&
+            !backgroundDrawer && vm.paneReadProblem == null && openingPreview == null && !waitingForHermes)
+            PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText) { readScreen(paneId) }
         if (rawAnswerWanted && !fullTerminal)
             ChatRawAnswer(vm, paneId, prompt) { hermesLive = false; fullTerminal = true; termFollow = true }
         // 2.2.13: a harness's sign-in or connect flow (its own composable, so this function stays within the dex limit).
@@ -1263,6 +1263,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 ),
                 header = {},
                 footer = promptCard,
+                footerKey = prompt?.question,
                 state = listState,
                 modifier = Modifier.fillMaxSize().then(pinchToZoom),
                 follow = chatFollow,

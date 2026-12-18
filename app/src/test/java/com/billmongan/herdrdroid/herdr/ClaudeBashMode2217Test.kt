@@ -61,7 +61,8 @@ class ClaudeBashMode2217Test {
         assertFalse(isTypedBangCommand("hermes", "! ls"))
     }
 
-    private class Seam(private val viewport: String = "") : Herdr.Commands {
+    private class Seam(viewport: String = "") : Herdr.Commands {
+        private val sim = BangSim(viewport)
         override val connection: Any = Any()
         val writes = mutableListOf<String>()
         private val paneJson =
@@ -70,9 +71,10 @@ class ClaudeBashMode2217Test {
         override suspend fun bulk(command: String) = ExecResult(0, "", "")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult = when {
             command.contains("'pane' 'get' 'p1'") -> ExecResult(0, paneJson, "")
-            command.contains("'pane' 'read' 'p1'") -> ExecResult(0, viewport, "")
+            command.contains("'pane' 'read' 'p1'") -> ExecResult(0, sim.screen, "")
             else -> {
                 writes += command
+                sim.write(command)
                 ExecResult(0, "", "")
             }
         }
@@ -81,6 +83,7 @@ class ClaudeBashMode2217Test {
     private val claudePane = Pane("p1", "t1", "w1", "claude", Status.IDLE, "", "/work", scrollOffset = 0, terminalId = "term-1", sessionId = "s1")
 
     private fun client(seam: Seam) = Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, seam)
+        .also { it.bangReadPauseMs = 0 }
 
     @Test fun submitBangCommandRefusesHelperViewWithoutWriting() = runBlocking {
         val helperScreen = checkNotNull(javaClass.getResource("/screens/claude/subagent-view-2.1.341/subagent-view.txt")) { "fixture" }.readText()
@@ -93,7 +96,10 @@ class ClaudeBashMode2217Test {
         val mainSeam = Seam(mainScreen)
         val sent = client(mainSeam).submitBangCommand(claudePane, "! ls", mainSeam.connection) { true }
         assertEquals(Herdr.BangSend.SENT, sent)
-        assertTrue(mainSeam.writes.single().contains("'pane' 'run' 'p1' '! ls'"))
+        // 2.2.19: "!" alone, then the command with Enter once the shell mode shows.
+        assertEquals(2, mainSeam.writes.size)
+        assertTrue(mainSeam.writes[0].contains("'pane' 'send-text' 'p1' '!'"))
+        assertTrue(mainSeam.writes[1].contains("'pane' 'run' 'p1' 'ls'"))
     }
 
     @Test fun sendMessageClearsEmptyBashModeWithBackspaceFirst() = runBlocking {

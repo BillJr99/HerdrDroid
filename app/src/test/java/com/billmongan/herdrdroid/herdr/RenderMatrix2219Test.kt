@@ -2,6 +2,10 @@ package com.billmongan.herdrdroid.herdr
 
 import com.billmongan.herdrdroid.ui.ChatCadence
 import com.billmongan.herdrdroid.ui.ChatFallback
+import com.billmongan.herdrdroid.ui.TextQuestion
+import com.billmongan.herdrdroid.transcript.TextItem
+import com.billmongan.herdrdroid.transcript.ToolItem
+import com.billmongan.herdrdroid.transcript.ToolState
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,6 +22,11 @@ import java.io.File
  * under the footer, a row between the options and the footer). Each cell must give, within about a second of
  * the screen settling on the fast reads, the template's own card (the same options) or, when no card can be
  * read, the raw-key panel: never nothing, never another question's options.
+ *
+ * Bill, 2026-12-17: "Question only rendered as text in chat view not as a card". Two more kinds of cell: a dialog
+ * open in the agent's log whose screen shows no sign of one (its footer not drawn), which must still be answerable,
+ * and a question asked in a message, on every agent's screen at phone to desktop widths. A dialog on the pane always
+ * keeps the message's own reply card away.
  */
 class RenderMatrix2219Test {
     private data class Cell(val capture: String, val agent: String, val variant: String, val blocked: Boolean)
@@ -133,6 +142,8 @@ class RenderMatrix2219Test {
                 val promptLike = ChatFallback.promptLike(screen, c.agent)
                 val panel = !accurate && ChatFallback.shows(blocked, card?.takeIf { ms != null && ms <= 1_000L }, promptLike, armed = false)
                 if (name == "as-captured" && accurate) cardAsCaptured += cell.copy(variant = "")
+                if ((accurate || panel) && TextQuestion.allowed(card.takeIf { accurate }, promptLike, panel))
+                    failures += "$cell: a message's reply card next to the dialog"
                 when {
                     // Claude's own status rows (the update notice Bill saw, the agent list...) never cost a card the
                     // screen without them gives.
@@ -151,5 +162,68 @@ class RenderMatrix2219Test {
         degraded.take(400).forEach { println("panel: $it") }
         assertTrue("no capture fed the matrix", cells > 0)
         assertTrue(report + "\n" + failures.take(200).joinToString("\n"), failures.isEmpty())
+    }
+
+    /** Claude and OpenCode log their question tool: while it is open Chat is answerable whatever the screen shows. */
+    @Test fun aDialogOpenInTheLogIsAnswerableWithNoSignOfItOnScreen() = runBlocking {
+        var cells = 0
+        val failures = mutableListOf<String>()
+        for (c in QuestionCaptures.all()) {
+            val tool = when (c.agent) { "claude" -> "AskUserQuestion"; "opencode" -> "question"; else -> continue }
+            val log = listOf(TextItem("t", "Let me ask."),
+                ToolItem("k", "i", tool, tool, "tool", c.ask ?: "{}", null, null, null, ToolState.RUNNING))
+            val rows = c.screen.readText().replace("\r", "").split("\n")
+            val first = rows.indexOfFirst { optionRow.containsMatchIn(stripAnsi(it)) }
+            if (first < 1) continue
+            // Before the dialog is drawn, and with only its question row drawn.
+            for ((name, kept) in listOf("not drawn" to 0, "question only" to first)) for (status in listOf(Status.WORKING, Status.NEEDS_YOU)) {
+                cells++
+                val screen = rows.take(kept).joinToString("\n")
+                val promptLike = ChatFallback.promptLike(screen, c.agent) || TextQuestion.dialogOpenInLog(log, status)
+                val panel = ChatFallback.shows(status == Status.NEEDS_YOU, null, promptLike, armed = false)
+                if (!panel || TextQuestion.allowed(null, promptLike, panel) || TextQuestion.inLog(log) != null)
+                    failures += "${c.id} $name $status: panel=$panel"
+            }
+        }
+        println("2.2.19 open in the log: $cells cells, ${failures.size} failures")
+        assertTrue("no capture fed the cells", cells > 0)
+        assertTrue(failures.take(50).joinToString("\n"), failures.isEmpty())
+    }
+
+    /** [text] as an agent draws it at [width]: wrapped, its options' later rows indented. */
+    private fun drawn(text: String, width: Int): List<String> = text.split("\n").flatMap { line ->
+        val indent = if (line.matches(Regex("""\d\. .*"""))) "   " else ""
+        val out = mutableListOf<String>()
+        var row = ""
+        for (word in line.split(" ")) {
+            if (row.isNotEmpty() && row.length + word.length + 1 > width - 4) { out += row; row = indent + word }
+            else row = if (row.isEmpty()) word else "$row $word"
+        }
+        out + row
+    }
+
+    @Test fun aQuestionInAMessageIsReadFromEveryAgentsScreenAtEveryWidth() {
+        val asks = listOf(
+            "The tests pass on the new build and the branch is clean. Want me to push it to the shared branch now?" to listOf("Yes", "No"),
+            "Both fixes are ready on their own branches. Which fix should I apply first?\n\n1. The clock fix, which is small and needs no restart\n2. The audio fix\n3. Neither of them yet" to
+                listOf("1. The clock fix, which is small and needs no restart", "2. The audio fix", "3. Neither of them yet"),
+            "It printed the expected rows with no errors. What would you like to work on next?" to emptyList(),
+            "All of the checks are green on the new build." to null,
+            "Why did the build fail? The cache was stale, so I cleared it." to null,
+        )
+        var cells = 0
+        val failures = mutableListOf<String>()
+        for (agent in listOf("claude", "codex", "opencode", "pi", "omp", "grok", "copilot", "junie", "muse", "freehand", "kiro", "vibe", "agy"))
+            for (width in listOf(36, 48, 60, 80, 120, 200)) for ((message, sends) in asks) for (eol in listOf("\n", "\r\n")) {
+                cells++
+                val mark = when (agent) { "claude" -> "● "; "codex" -> "• "; else -> "  " }
+                val rows = drawn(message, width).mapIndexed { i, r -> if (r.isEmpty()) "" else (if (i == 0) mark else "  ") + r }
+                val rule = "─".repeat(width)
+                val box = when (agent) { "claude" -> listOf("", rule, "❯ ", rule, "  ⏵⏵ auto mode on"); else -> emptyList() }
+                val got = TextQuestion.onScreen((rows + box).joinToString(eol), agent)?.choices?.map { it.send }
+                if (got != sends) failures += "$agent $width ${if (eol == "\n") "lf" else "crlf"}: \"${message.take(30)}\": $got"
+            }
+        println("2.2.19 question in a message: $cells cells, ${failures.size} failures")
+        assertTrue(failures.take(60).joinToString("\n"), failures.isEmpty())
     }
 }

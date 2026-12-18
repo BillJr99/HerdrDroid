@@ -282,6 +282,8 @@ class AppViewModel internal constructor(
     }
 
     fun changeAgentMessaging(on: Boolean) {
+        // Turned on in this version, next to the setting that says messages go without asking: nothing more to tell.
+        if (on && !agentMessagingEnabled && !prefs.askBeforeAgentMessagesChosen) changeAskBeforeAgentMessages(askBeforeAgentMessages)
         agentMessagingEnabled = on
         updateAgentMessagingSession()
         prefs.agentMessagingEnabled = on
@@ -300,6 +302,27 @@ class AppViewModel internal constructor(
         crossServerNotice = on
         prefs.crossServerNotice = on
         updateNoticeLoop()
+    }
+
+    /**
+     * 2.2.19: "Ask before
+     * delivering agent messages". Off by default: a checked agent message is delivered without a
+     * Yes/No question. On brings the 2.2.0 question back. Agents are told again either way.
+     */
+    var askBeforeAgentMessages by mutableStateOf(prefs.askBeforeAgentMessages)
+        private set
+
+    /**
+     * 2.2.19: cross-server messaging was on before this version, whose default stops its Yes/No question, and
+     * the user hasn't been told: a banner says so, with no dialog, until it is answered or the setting is changed.
+     */
+    var agentMessagesDefaultUntold by mutableStateOf(prefs.agentMessagingEnabled && !prefs.askBeforeAgentMessagesChosen)
+        private set
+
+    fun changeAskBeforeAgentMessages(on: Boolean) {
+        agentMessagesDefaultUntold = false
+        askBeforeAgentMessages = on
+        prefs.askBeforeAgentMessages = on
     }
 
     fun changeCrossServerNoticeQuota(percent: Int) {
@@ -5173,6 +5196,9 @@ class AppViewModel internal constructor(
         val onUncertain: (() -> Unit)? = null,
         /** A freshly opened target can precede inventory refresh. The pinned occupant must still be re-read. */
         internal val freshUnlistedTarget: Boolean = false,
+        /** 2.2.19: checked with the occupant, up to the write; false sends nothing and shows [refusedNote]. */
+        internal val admitted: (() -> Boolean)? = null,
+        internal val refusedNote: String? = null,
     )
 
     /** A bound message found another occupant in its pane: back into the message box (unless non-draft), with the note; never sent. */
@@ -5187,7 +5213,7 @@ class AppViewModel internal constructor(
         val draft = composerDraft(paneId)
         if (!draft.contains(bound.text)) setComposerDraft(paneId, if (draft.isBlank()) bound.text else draft.trimEnd() + "\n" + bound.text)
         com.billmongan.herdrdroid.diag.DiagLog.log("send", "to $paneId: the pane's occupant changed before the write; nothing sent, back to the draft")
-        flash(QUEUED_OCCUPANT_CHANGED)
+        flash(bound.refusedNote ?: QUEUED_OCCUPANT_CHANGED)
     }
 
     /**
@@ -5199,7 +5225,7 @@ class AppViewModel internal constructor(
     private suspend fun sendBound(h: Herdr, bound: BoundSend, pane: Pane, text: String, connection: Any?): Boolean {
         val conn = connection ?: h.connectionIdentity ?: throw LinkDown(IllegalStateException("not connected"))
         val (fresh, digest) = h.boundOccupant(pane.id, conn) ?: return false
-        if (!bound.occupant.sameCardOccupant(fresh)) return false
+        if (!bound.occupant.sameCardOccupant(fresh) || bound.admitted?.invoke() == false) return false
         return try {
             h.sendMessage(pane, text, expectedConnection = conn, occupant = digest,
                 shellOnly = current?.id?.let { it in noPython3 } == true)
@@ -5211,6 +5237,7 @@ class AppViewModel internal constructor(
 
     private fun boundMoved(bound: BoundSend?, paneId: String): Boolean =
         bound != null && (
+            bound.admitted?.invoke() == false ||
             (bound.connection != null && herdr?.connectionIdentity !== bound.connection) ||
             (pane(paneId)?.let { !bound.occupant.sameCardOccupant(it) } ?: !bound.freshUnlistedTarget)
         )
@@ -6764,7 +6791,19 @@ class AppViewModel internal constructor(
          * when the refusal is one forcing may pass ([crossServerForceable]).
          */
         val refusal: RelayRefusal? = null,
-    )
+        /** 2.2.19: when the app last tried it without asking (0: never); a passing refusal is tried again after [RelayFloodLimit.RETRY_MS]. */
+        val autoAt: Long = 0,
+        /** 2.2.19: why it waits for Deliver on its card: never sent by itself, never asked about in a dialog. */
+        val hold: RelayHold? = null,
+        /** 2.2.19: the chat log shows the frame as the agent's own whole message ([com.billmongan.herdrdroid.herdr.standaloneFrame]). */
+        val standalone: Boolean = false,
+        /** 2.2.19: the message as the card shows it, when that is not [text]: a suspected secret is taken out. */
+        val shown: String = text,
+    ) {
+        val held get() = hold != null
+    }
+
+    internal enum class RelayHold { FLOOD, SECRET, NOT_STANDALONE }
 
 
     internal var crossServerCards by mutableStateOf<List<CrossServerCard>>(emptyList())
@@ -6775,6 +6814,9 @@ class AppViewModel internal constructor(
     internal var crossServerPermit: WritePermit? = null
     /** Proposals whose dialog the user put aside (Back): they stay on their cards, with Approve and Cancel. */
     internal var crossServerDeferred by mutableStateOf<Set<String>>(emptySet())
+    /** 2.2.19: messages delivered without asking, per source pane. */
+    internal val crossServerFlood = com.billmongan.herdrdroid.herdr.RelayFloodLimit(
+        { prefs.crossServerFlood }, { prefs.crossServerFlood = it })
 
 
 
@@ -7826,6 +7868,10 @@ class AppViewModel internal constructor(
      * fits the question the card shows. [onGone] is told only when the last read found no dialog; no second
      * read is taken when a guard prevents verification ([onUnavailable]) or the target is no longer current.
      */
+    /** hd2219: how many more reads a tap takes when its fresh read can't be checked, and how far apart. */
+    @Volatile internal var answerRereads = 3
+    @Volatile internal var answerRereadMs = 250L
+
     private suspend fun CardTarget.freshAnswerRetried(h: Herdr, shown: Prompt,
         onGone: () -> Unit = {},
         onViewport: (String) -> Unit = {},
@@ -7838,8 +7884,26 @@ class AppViewModel internal constructor(
         var mismatch = false
         suspend fun read() = freshAnswerGuarded(h, shown, onGone = { gone = true }, onViewport = onViewport,
             fits = { old, live -> fits(old, live).also { mismatch = !it } }, onOccupant = { otherOccupant = true })
+            // Locked while it was read: the question may match, but nothing goes to it.
+            ?.takeIf { !locked }
         read()?.let { return it }
-        if ((gone || mismatch) && isCurrent(h)) {
+        // hd2219 (Bill: "it says it can't verify the question instead it should just verify the question and send
+        // automatically"): a read that could not be checked at all (blank mid-redraw, a dialog still drawing) is
+        // read again too, a little later, up to [answerRereads] times. Another occupant is never read again.
+        // A read that didn't fit (or found no dialog) still gets its one more read, as in 2.2.18.
+        var rereads = answerRereads
+        var fitReread = false
+        while (!otherOccupant && !locked && isCurrent(h)) {
+            if (!gone && !mismatch) {
+                if (rereads-- <= 0) break
+                // Off the main looper, so a tap whose screen stays unreadable ends in real time with its reason.
+                withContext(Dispatchers.Default) { delay(answerRereadMs) }
+                // Locked during the wait: nothing more is read or sent.
+                if (locked) break
+            } else {
+                if (fitReread) break
+                fitReread = true
+            }
             com.billmongan.herdrdroid.diag.DiagLog.log("answer", "${pane.id}: the fresh read didn't fit the card; reading once more")
             gone = false
             mismatch = false
@@ -7847,6 +7911,8 @@ class AppViewModel internal constructor(
         }
         when {
             otherOccupant -> onOccupant()
+            // Never "gone" while locked: that can send a kept draft to the agent's input line.
+            locked -> onUnavailable()
             gone -> onGone()
             !mismatch -> onUnavailable()
         }
@@ -8973,12 +9039,22 @@ class AppViewModel internal constructor(
                 } catch (e: com.billmongan.herdrdroid.herdr.CardChanged) {
                     // The atomic guard refused before any keys. Only a second complete read of
                     // the same question can authorize one fresh key sequence.
-                    if (!nativeChat) throw e
-                    val (redrawn, newGuard) = target.freshAnswerGuarded(h, prompt,
-                        onViewport = { priorViewport = it }, fits = ::claudeChatAnswerFits) ?: throw e
-                    val row = redrawn.answerRows().singleOrNull { it.keys == choice.keys } ?: throw e
+                    // hd2219 (Bill: "it should just verify the question and send automatically"): for every
+                    // keyed answer, not only Claude's chat answer: the screen redrew between the app's read and
+                    // the computer's check (a resize, a status row), and the same question still shows.
+                    if (!nativeChat && keys == null) throw e
+                    val (redrawn, newGuard) = target.freshAnswerRetried(h, prompt, onViewport = { priorViewport = it },
+                        fits = { shown, candidate -> if (nativeChat) claudeChatAnswerFits(shown, candidate) else cardAnswerStillFits(shown, candidate) })
+                        ?: throw e
+                    com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$paneId: the screen redrew before the check; the same question is still there, sending to it")
+                    val row = (if (nativeChat) redrawn.answerRows().singleOrNull { it.keys == choice.keys }
+                        else choice.takeIf { it in redrawn.answerRows() }) ?: throw e
                     val redrawnKeys = com.billmongan.herdrdroid.herdr.menuKeys(redrawn, row) ?: throw e
                     if (newGuard == null) throw e
+                    // The redrawn card passes the same refusals as the first read, and is answered by the same final key.
+                    if (redrawn.clipped || com.billmongan.herdrdroid.herdr.blockedChoiceReason(row) != null ||
+                        !nativeChat && redrawnKeys.lastOrNull() != keys?.lastOrNull() ||
+                        fresh.guardedShortcutApproval && redrawnKeys != keys) throw e
                     rememberCardAnswer(target.server, paneId, redrawn)
                     sendCheckedCardInput(h, target.server, paneId, redrawn,
                         CardInput.Keys(redrawnKeys), newGuard, connection)
@@ -9711,7 +9787,7 @@ class AppViewModel internal constructor(
             val id = t.pane.id
             suspend fun send(input: CardInput) {
                 sendCheckedCardInput(h, t.server, id, live, input, proof, t.connection,
-                    WritePermit { foreground && t.isCurrent(h) }, remembered = false)
+                    WritePermit { foreground && !locked && t.isCurrent(h) }, remembered = false)
             }
             var latestViewport = ""
             fun sameField(shown: Prompt, candidate: Prompt): Boolean {
@@ -9720,11 +9796,21 @@ class AppViewModel internal constructor(
                 return cardAnswerStillFits(old, new) || claudeChatAnswerFits(old, new)
             }
             suspend fun verify(value: String?): Boolean {
-                delay(300)
-                val (next, checked) = t.freshAnswerGuarded(h, prompt, onViewport = { latestViewport = it }, fits = { shown, candidate ->
-                    nfc(candidate.claudeWriteIn) == nfc(value) && candidate.claudeWriteInFocused && candidate.selected == choice.keys &&
-                        sameField(shown, candidate)
-                }) ?: return false
+                // hd2219 (Bill: "it says it can't verify the question"): Claude may not have redrawn 300 ms after a key,
+                // so the field is read again, a little later, before the answer is refused.
+                var read: Pair<Prompt, CardGuard?>? = null
+                for (attempt in 0..answerRereads) {
+                    delay(if (attempt == 0) 300 else answerRereadMs)
+                    // Locked during the wait or the read: the answer stops here, with no further key or text.
+                    if (locked) return false
+                    read = t.freshAnswerGuarded(h, prompt, onViewport = { latestViewport = it }, fits = { shown, candidate ->
+                        nfc(candidate.claudeWriteIn) == nfc(value) && candidate.claudeWriteInFocused && candidate.selected == choice.keys &&
+                            sameField(shown, candidate)
+                    })
+                    if (read != null || !foreground || !t.isCurrent(h)) break
+                }
+                if (locked) return false
+                val (next, checked) = read ?: return false
                 if (checked == null || checked.occupant != occupant) return false
                 live = next
                 proof = checked
@@ -9749,7 +9835,7 @@ class AppViewModel internal constructor(
             // answer, our replacement, or an emptied field); anything else is somebody else's text.
             suspend fun restore(): String {
                 if (!clearSent && !pasteSent) return "Not sent. Nothing was changed; check the current card before answering."
-                if (!foreground || !t.isCurrent(h)) return differs
+                if (!foreground || locked || !t.isCurrent(h)) return differs
                 val (next, checked) = t.freshAnswerGuarded(h, prompt, fits = { shown, candidate ->
                     candidate.claudeWriteInFocused && candidate.selected == choice.keys &&
                         sameField(shown, candidate)
