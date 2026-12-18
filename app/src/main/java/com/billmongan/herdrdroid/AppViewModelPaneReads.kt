@@ -800,7 +800,8 @@ private suspend fun AppViewModel.readPaneDraft(paneId: String, text: String, que
             // A suggestion list may be in the box's buffer: no Clear either.
             // 2.2.8: per agent's clear key (Backspace, or Ctrl+U on a one-row draft).
             statusAllowsAction && o.client.backend == Backend.TUI && com.billmongan.herdrdroid.herdr.clearableDraft(agent, it),
-            com.billmongan.herdrdroid.herdr.draftSendBlock(it, effectiveDraftStatus, now.agentName))
+            com.billmongan.herdrdroid.herdr.draftSendBlock(it, effectiveDraftStatus, now.agentName),
+            literalLabel = it.literalLabel)
         paneDraft?.takeIf { d -> d == shown } ?: shown
     }
 }

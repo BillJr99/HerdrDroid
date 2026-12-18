@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.billmongan.herdrdroid.herdr.isPasteLabelOnly
 
 /**
  * A draft typed in the pane's input box at the computer (2.1.0, Bill: "show it in chat view and
@@ -61,6 +62,7 @@ internal fun <T> PaneDraftCard(
 ) {
     var confirmClear by remember { mutableStateOf<Pair<T, String>?>(null) }
     var confirmSend by remember { mutableStateOf<Pair<T, String>?>(null) }
+    val labelOnly = isPasteLabelOnly(text)
     val interact = canAct && draft != null && text != null && blockedNote == null && !lastVerified
     LaunchedEffect(draft, text, interact, canClear, sendNote) {
         if (!interact || !canClear || confirmClear?.let { it.first != draft || it.second != text } == true)
@@ -82,6 +84,13 @@ internal fun <T> PaneDraftCard(
                         "Messages from the app wait until it is sent or cleared."
                 },
                 color = Palette.Muted, fontSize = 12.5.sp,
+            )
+            if (labelOnly) Text(
+                if (literalLabel) "These words were typed as plain text. They are not a real paste, so nothing pasted is behind them. " +
+                    "Clear draft removes them. Messages from the app wait until it is sent or cleared."
+                else "$agent shows only a label for pasted text, so the app can't show or copy what is in it. " +
+                    "The label below is not the message. Messages from the app wait until it is sent or cleared.",
+                color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("pane-draft-note"),
             )
             if (holdNote != null) Text(holdNote, color = Palette.Muted, fontSize = 12.5.sp)
             if (text != null) {
@@ -125,7 +134,8 @@ internal fun <T> PaneDraftCard(
             title = { Text("Clear the draft?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("This deletes this text from $agent's input box at the computer. The app can't bring it back. Enter is not pressed.")
+                    Text(if (labelOnly) "This deletes what is in $agent's input box at the computer, which the app can't show or copy. The app can't bring it back. Enter is not pressed."
+                        else "This deletes this text from $agent's input box at the computer. The app can't bring it back. Enter is not pressed.")
                     Text(
                         capturedText, fontFamily = FontFamily.Monospace, fontSize = 13.sp,
                         modifier = Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()).testTag("pane-draft-confirm-text"),
@@ -144,7 +154,8 @@ internal fun <T> PaneDraftCard(
             title = { Text("Send the draft?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("This presses Enter once to send this text from $agent's input box at the computer.")
+                    Text(if (labelOnly) "This presses Enter once to send what is in $agent's input box at the computer. The app can't show it; $agent draws only this label for it."
+                        else "This presses Enter once to send this text from $agent's input box at the computer.")
                     Text(
                         capturedText, fontFamily = FontFamily.Monospace, fontSize = 13.sp,
                         modifier = Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()).testTag("pane-draft-confirm-send-text"),

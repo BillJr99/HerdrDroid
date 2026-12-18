@@ -784,6 +784,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
                 holdNote = reason,
                 blockedNote = blockedDraft,
+                literalLabel = checked?.literalLabel == true,
             )
         }
     }
