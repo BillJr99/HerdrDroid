@@ -120,6 +120,11 @@ data class QuotaProfile(
     val cliCommand: String? = null,
     val parseCli: ((String) -> List<QuotaItem>)? = null,
     /**
+     * When the command's figures were read, for a command that prints a saved report; null from it means they
+     * can't be dated and are not taken. Unset, the command reads live and its figures are as new as the read.
+     */
+    val cliReadAt: ((String) -> Long?)? = null,
+    /**
      * Usage the agent always shows on its own screen (Mistral Vibe's footer gauge). When set, the
      * pane's screen is only read, nothing is typed, and the agent's status doesn't matter.
      */
@@ -415,6 +420,7 @@ object QuotaProfiles {
             // server's saved quota report, read without touching any pane, so every Claude pane on the
             // server shows the same account figure. A server without the report shows no Claude usage.
             cliCommand = SAVED_QUOTA_REPORT_COMMAND, parseCli = ::claudeReportUsage,
+            cliReadAt = { com.billmongan.herdrdroid.quota.savedReportTime(it, "claude") },
         ),
         QuotaProfile(setOf("codex"), "/status", emptyList(), 2_500),
         QuotaProfile(setOf("copilot"), "/usage", emptyList(), 3_000),
@@ -803,6 +809,9 @@ fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime): String
     // context gauge never holds a pane), and its reset text belongs to that window.
     val tightest = reading?.plan ?: return null
     if (tightest.usedPercent < CrossServerNotice.DEFAULT_QUOTA_THRESHOLD.toDouble()) return null
+    // Until its reset a window only fills, so an old reading still holds; once the reset has passed it doesn't.
+    val resetAt = tightest.resets?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }
+    if (resetAt != null && !resetAt.isAfter(now.toInstant())) return null
     val reset = tightest.resets?.takeIf { it.isNotBlank() }?.let { shortReset(it, now) }?.takeIf { it.isNotBlank() }
     return reset?.let { "Held until $it" } ?: "Held"
 }
