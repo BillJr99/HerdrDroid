@@ -66,9 +66,10 @@ internal fun selfFramed(p: Prompt): Boolean =
     // 2.2.15: a queued Codex question is proven by its parser (the queue title, count row and hint row, exactly).
     // 2.2.20: Junie's dialogs are proven by their parsers (exact rows, nothing under them). Junie indents its rules past
     // the two columns [topEdge] allows, so before this its cards said the app could not read the question.
+    // 2.2.20: the same for Freehand's picker, whose heading has a blank row under it.
     // 2.2.17: Codex's resume-directory picker after an update is proven by its own heading, four options and footer.
     p.updateAvailable || p.codexQueued || p.compactAsk != null || p.codexResumePicker || p.limitNotice ||
-    p.ompAsk != null || p.ompForm != null || p.guardedShortcutApproval || p.hermesClarify || p.openCodeQuestionFrame != null || p.openCodePermission || p.numberKeys || p.museQuota || p.museTrust || p.junieDialog || p == GROK_PRIVACY_PROMPT
+    p.ompAsk != null || p.ompForm != null || p.guardedShortcutApproval || p.hermesClarify || p.openCodeQuestionFrame != null || p.openCodePermission || p.numberKeys || p.museQuota || p.museTrust || p.junieDialog || p.freehandPicker || p == GROK_PRIVACY_PROMPT
 
 /**
  * One read's card: [topped] when its top is proven (an edge from which the same card reads, with no

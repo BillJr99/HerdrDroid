@@ -91,8 +91,8 @@ class DialogConfirm2220Test {
             assertNull(name, detectPrompt(screen(name) + "\n\n  Done.\n", false, "junie"))
     }
 
-    /** Only Junie's parsers vouch for a dialog this way: no recorded screen changes for any other agent. */
-    @Test fun noOtherAgentsScreenIsTrustedAsJunies() {
+    /** Only Junie's and Freehand's own parsers vouch for a dialog this way: no recorded screen changes for any other agent. */
+    @Test fun noOtherAgentsScreenIsTrustedAsJuniesOrFreehands() {
         val agents = listOf("agy", "claude", "codex", "copilot", "freehand", "grok", "hermes", "kiro", "muse", "omp", "opencode", "pi", "vibe", null)
         val root = File(requireNotNull(javaClass.getResource("/screens/junie")).toURI()).parentFile!!
         val files = root.walkTopDown().filter { it.extension == "ansi" || it.extension == "txt" }.toList()
@@ -100,9 +100,9 @@ class DialogConfirm2220Test {
         val wrong = files.flatMap { file ->
             val text = file.readText()
             val own = file.relativeTo(root).path.substringBefore('/')
-            // Every screen as its own agent's, and Junie's screens as every other agent's.
-            (if (own == "junie") agents else agents.filter { it != null && own.startsWith(it) })
-                .filter { detectPrompt(text, true, it)?.junieDialog == true }.map { "${file.name} as $it" }
+            // Every screen as its own agent's, and Junie's and Freehand's screens as every other agent's.
+            (if (own == "junie" || own == "freehand") agents else agents.filter { it != null && own.startsWith(it) })
+                .filter { detectPrompt(text, true, it).let { p -> p?.junieDialog == true || it != "freehand" && p?.freehandPicker == true } }.map { "${file.name} as $it" }
         }
         assertEquals(emptyList<String>(), wrong)
     }

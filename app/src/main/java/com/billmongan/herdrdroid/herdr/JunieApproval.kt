@@ -23,7 +23,7 @@ private val JUNIE_TRUST_ROW = Regex("""^\s*(→)?\s*(Trust this project|Trust al
  * idle prompt, newer output) mean the answer has been given and the old dialog scrolled up; a
  * trailing blank row is still the screen's edge.
  */
-private fun liveAtBottom(rows: List<String>, lastRow: Int): Boolean =
+internal fun liveAtBottom(rows: List<String>, lastRow: Int): Boolean =
     rows.drop(lastRow + 1).all { it.isBlank() }
 
 private val JUNIE_QUESTION_FOOTER = Regex("""^\s*enter / space to select\s*$""")
