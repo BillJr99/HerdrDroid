@@ -143,7 +143,7 @@ class HeldRows2220UiTest {
         rule.runOnUiThread {
             state("transcriptItems", (1..80).map { com.billmongan.herdrdroid.transcript.UserItem("u$it", "message $it") })
             vm.transcriptPane = "p1"
-            vm.transcriptState = TranscriptMode.ON
+            state("transcriptState", TranscriptMode.ON)
         }
         repeat(20) { rule.mainClock.advanceTimeBy(50) }
         rule.waitForIdle()
