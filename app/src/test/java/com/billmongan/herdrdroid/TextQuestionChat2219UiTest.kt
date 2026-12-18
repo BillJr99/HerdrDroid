@@ -199,7 +199,7 @@ class TextQuestionChat2219UiTest {
     @Test fun aLogOfAnotherPaneSaysNothingAboutTheQuestion() = staleReply { f -> f.vm.transcriptPane = "p2" }
 
     @Test fun aReplyGoesBackToTheServerItWasTypedOn() = staleReply { f ->
-        f.vm.set("current", com.billmongan.herdrdroid.store.Server(id = "other", name = "Other", host = "127.0.0.1", port = 1, user = "fixture"))
+        f.vm.set("current", com.billmongan.herdrdroid.store.Server(id = "other", name = "Other", host = "127.0.0.1", port = 1, user = "fixture", herdrPath = "/fixture/herdr"))
     }
 
     private fun picks(first: String, second: String) = "● Which one should I do first?\n\n  1. $first\n  2. $second\n\n$box"
