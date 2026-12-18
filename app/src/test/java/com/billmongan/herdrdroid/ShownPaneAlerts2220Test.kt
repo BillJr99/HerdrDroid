@@ -469,10 +469,7 @@ class ShownPaneAlerts2220Test {
 
     /** Copilot's dialog in a shape the app can't read as a card is still a question, so its notice sounds. */
     @Test fun aDialogTheAppCannotReadSounds() {
-        val narrow = res("/captures/hd2215-keys/copilot/30-narrow-question.ansi").trimEnd()
-        val dialog = narrow.replace(" ↑/↓ select · enter accept · ctrl+d decline · esc", " ↑/↓ select · enter accept · ctrl+d")
-            .replace("\n cancel", "\n decline · esc cancel")
-        assertTrue(dialog != narrow && detectPrompt(dialog, blocked = true, agent = "copilot") == null)
+        val dialog = unreadCopilotDialog()
         open(server.copy(wsUrl = "ws://127.0.0.1:1/"))
         val copilot = here.copy(agent = "copilot")
         vm.openPane(copilot.id)
@@ -482,6 +479,36 @@ class ShownPaneAlerts2220Test {
         idle()
         assertTrue(shows(copilot))
         assertFalse(silent(copilot))
+    }
+
+    /** The same dialog where the screen can be read: one alert, gone when the agent stops waiting. */
+    @Test fun aDialogTheAppCannotReadIsAnnouncedOnceOverALiveLink() {
+        val fake = Fake(unreadCopilotDialog())
+        val copilot = here.copy(agent = "copilot")
+        vm.herdr = fake.client
+        asks(copilot) { fake.client }
+        waitFor { shows(copilot) }
+        assertFalse(silent(copilot))
+        poll(copilot.copy(status = Status.WORKING)) { fake.client }
+        assertFalse("no longer waiting", shows(copilot))
+        vm.openPane(copilot.id)
+        asks(copilot) { fake.client }
+        assertFalse("on screen", shows(copilot))
+        vm.screen = Screen.Tabs
+        waitFor { shows(copilot) }
+        assertFalse(silent(copilot))
+        swipe()
+        repeat(10) { settle(); poll(copilot) { fake.client } } // 40 s, past any later look
+        settle()
+        assertFalse("announced once", shows(copilot))
+    }
+
+    private fun unreadCopilotDialog(): String {
+        val narrow = res("/captures/hd2215-keys/copilot/30-narrow-question.ansi").trimEnd()
+        val dialog = narrow.replace(" ↑/↓ select · enter accept · ctrl+d decline · esc", " ↑/↓ select · enter accept · ctrl+d")
+            .replace("\n cancel", "\n decline · esc cancel")
+        assertTrue(dialog != narrow && detectPrompt(dialog, blocked = true, agent = "copilot") == null)
+        return dialog
     }
 
     /** The answer settled the question before this one. */
