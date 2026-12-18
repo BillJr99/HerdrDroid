@@ -60,6 +60,15 @@ class PaneStream2220Test {
         assertTrue(f.streams[1], "\"b\":\"d2\"" in f.streams[1])
     }
 
+    @Test fun aStreamThatGoesSilentIsStartedAgainAndVouchesForNothing() = withFixture { f ->
+        f.refresh()
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(46))
+        f.vm.openPane("b")
+        assertNull(f.vm.prefetchedPaneText("b"))
+        f.refresh()
+        assertEquals(2, f.streams.size)
+    }
+
     @Test fun anotherProgramInThePaneNeverShowsTheOldRows() = withFixture { f ->
         f.refresh()
         f.terminalB = "t9"
