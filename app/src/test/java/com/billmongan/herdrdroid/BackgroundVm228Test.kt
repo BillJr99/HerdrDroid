@@ -1527,7 +1527,8 @@ class BackgroundVm228Test {
         val was = vm.panes.single().copy(agent = "codex")
         val p = pending("pick this up").copy(recipient = was).also { state("pendingSends", listOf(it)) }
         vm.sendPendingImmediately(p.text, p.at)
-        drain(ms = 100)
+        // Long enough for the second read, short of the five seconds a notice stays up.
+        drain(ms = 50)
         assertTrue(prompts.isEmpty())
         assertEquals(listOf(p.id), rows("pick this up").map { it.id })
         assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("another agent"))
