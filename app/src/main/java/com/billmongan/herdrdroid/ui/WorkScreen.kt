@@ -174,7 +174,10 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Spacer(Modifier.height(6.dp)) }
             // Three groups, matching the header's "N sh / K ag": shells, subagents, then finished.
-            if (w.activeCount(pane?.agent) == 0 && w.subagentCount(pane?.agent) != null) item {
+            val claude = pane?.agent.equals("claude", true)
+            // 2.2.13 (Bill, 2026-12-01): a working Claude with queued messages and no shell still gets Send now (interrupt).
+            val queuedOnly = claude && vm.claudeSendNowOffer(paneId) is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly
+            if (w.activeCount(pane?.agent) == 0 && w.subagentCount(pane?.agent) != null && !queuedOnly) item {
                 Text("Nothing is running underneath right now.", color = Palette.Muted, fontSize = 13.sp)
             }
             if (w.subagentCount(pane?.agent) == null) item {
@@ -185,18 +188,14 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
             // 2.2.13 (Bill, 2026-12-01): foreground commands Claude's screen shows that no listed shell runs.
             val screenOnly = vm.screenOnlyForeground(paneId)
             val shellCount = maxOf(w.shellCount(pane?.agent), screenOnly.size)
-            // 2.2.13 (Bill, 2026-12-01): a working Claude with queued messages and no shell still gets Send now (interrupt).
-            if (shellCount == 0 && pane?.agent.equals("claude", true) &&
-                vm.claudeSendNowOffer(paneId) is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly) item {
-                ClaudeKeyButtons(vm, paneId, pane?.agentName ?: "Claude")
-            }
-            if (shellCount > 0) {
-                item { SectionTitle("Shells", "$shellCount observed running") }
+            // 2.2.20: the same heading and buttons with a shell and without one, so the last shell's end moves neither button.
+            if (shellCount > 0 || queuedOnly) {
+                item { SectionTitle("Shells", if (shellCount > 0) "$shellCount observed running" else "none running") }
+                if (claude) item { ClaudeKeyButtons(vm, paneId, pane?.agentName ?: "Claude") }
                 w.reportedBackgroundShells?.let { count ->
                     item { Text("$count background reported by Claude Code", color = Palette.Muted, fontSize = 13.sp) }
                 }
-                if (pane?.agent.equals("claude", true)) item { ClaudeKeyButtons(vm, paneId, pane?.agentName ?: "Claude") }
-                else if (activeProcs.isNotEmpty() && com.billmongan.herdrdroid.herdr.Backgrounding.supported(pane?.agent)) item {
+                if (!claude && activeProcs.isNotEmpty() && com.billmongan.herdrdroid.herdr.Backgrounding.supported(pane?.agent)) item {
                     // 2.2.8: only where the screen shows the move; elsewhere, why not.
                     val off = com.billmongan.herdrdroid.herdr.backgroundSupport(pane?.agent, pane?.agentName ?: "The agent", manual = true)
                     if (off == null) BackgroundButton(vm, paneId, pane?.agentName ?: "The agent")
@@ -384,40 +383,32 @@ private fun BackgroundButton(vm: AppViewModel, paneId: String, agentName: String
 private fun ClaudeKeyButtons(vm: AppViewModel, paneId: String, agentName: String) {
     val busy = paneId in vm.backgroundingPanes
     val offer = vm.claudeKeyOffer(paneId)
+    val sendNow = vm.claudeSendNowOffer(paneId) as? com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly
+    val ready = offer is com.billmongan.herdrdroid.herdr.ClaudeOffer.Ready
+    // 2.2.20: both buttons are always there, each in its own place, and grey while Claude's screen does not allow it.
+    // Before, "Send now (interrupt)" took the place of "Background it" as soon as the running task ended.
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        when (offer) {
-            is com.billmongan.herdrdroid.herdr.ClaudeOffer.Ready -> {
-                OutlinedButton(onClick = { vm.backgroundForeground(paneId) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (busy) "Moving to the background…" else "Background it (Ctrl+B)")
-                }
-                Text(
-                    "Sends one key to $agentName, which should move the task it is running to the background.",
-                    color = Palette.Muted, fontSize = 12.sp,
-                )
-            }
-            is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly -> {
-                // 2.2.13 (Bill, 2026-12-01): nothing Claude can move, but it holds queued messages behind its turn.
-                OutlinedButton(onClick = { vm.askClaudeSendNow(paneId) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (busy) "Sending…" else "Send now (interrupt)")
-                }
-                Text(
-                    "Nothing to move to the background. $agentName holds ${offer.queued.size} queued " +
-                        "${if (offer.queued.size == 1) "message" else "messages"} until its turn ends; Send now interrupts the turn to take them.",
-                    color = Palette.Muted, fontSize = 12.sp,
-                )
-            }
-            is com.billmongan.herdrdroid.herdr.ClaudeOffer.Refused ->
-                Text("No key offered: ${offer.why}.", color = Palette.Muted, fontSize = 12.sp)
+        OutlinedButton(onClick = { vm.backgroundForeground(paneId) }, enabled = ready && !busy, modifier = Modifier.fillMaxWidth()) {
+            Text(if (ready && busy) "Moving to the background…" else "Background it (Ctrl+B)")
         }
-        // 2.2.18: queued messages behind a running task (one or several) can still be sent into the turn.
-        val sendNow = vm.claudeSendNowOffer(paneId)
-        if (offer !is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly && sendNow is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly) {
-            OutlinedButton(onClick = { vm.askClaudeSendNow(paneId) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                Text(if (busy) "Sending…" else "Send now (interrupt)")
-            }
+        OutlinedButton(onClick = { vm.askClaudeSendNow(paneId) }, enabled = sendNow != null && !busy, modifier = Modifier.fillMaxWidth()) {
+            Text(if (sendNow != null && busy) "Sending…" else "Send now (interrupt)")
+        }
+        Text(
+            when (offer) {
+                is com.billmongan.herdrdroid.herdr.ClaudeOffer.Ready ->
+                    "Background sends one key to $agentName, which should move the task it is running to the background."
+                is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly -> "Nothing to move to the background."
+                is com.billmongan.herdrdroid.herdr.ClaudeOffer.Refused -> "No background key offered: ${offer.why}."
+            },
+            color = Palette.Muted, fontSize = 12.sp,
+        )
+        // 2.2.18: queued messages can be sent into the turn with or without a running task.
+        sendNow?.let {
             Text(
-                "$agentName holds ${sendNow.queued.size} queued ${if (sendNow.queued.size == 1) "message" else "messages"} until its turn ends; " +
-                    "Send now sends ${sendNow.sendKey.label} to take them now.",
+                "$agentName holds ${it.queued.size} queued ${if (it.queued.size == 1) "message" else "messages"} until its turn ends; " +
+                    if (offer is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly) "Send now interrupts the turn to take them."
+                    else "Send now sends ${it.sendKey.label} to take them now.",
                 color = Palette.Muted, fontSize = 12.sp,
             )
         }
@@ -494,24 +485,27 @@ private fun ProcessDialog(vm: AppViewModel, paneId: String, p: ProcInfo, canStop
                 Text("pid ${p.pid} · running ${ageText(p.ageSec)} · ${p.cpu}% CPU on average · ${p.rssKb / 1024} MB", color = Palette.Muted, fontSize = 13.sp)
                 if (!canStop) Text("This is the pane's shell or the agent itself, so it has no Stop here. Use the agent's Stop to interrupt it.",
                     color = Palette.Muted, fontSize = 13.sp)
-                if (confirm && result == null) Text(
-                    "Stop ${p.name} and everything it started? They get a stop signal (TERM) and can clean up; anything unsaved in them may be lost.",
-                    color = Palette.OrangeInk, fontSize = 14.sp,
-                )
-                result?.let { Text(it, color = Palette.Blue, fontSize = 13.sp) }
-                bgTarget?.takeIf { result == null }?.let { (occupant, task) ->
+                bgTarget?.let { (occupant, task) ->
                     TextButton(
                         onClick = { onDismiss(); vm.backgroundCommand(paneId, occupant, task) },
-                        enabled = paneId !in vm.backgroundingPanes,
+                        enabled = result == null && paneId !in vm.backgroundingPanes,
                     ) { Text("Background it (Ctrl+B)") }
                 }
+                // 2.2.20: room for the longest of these from the start, so the buttons below do not move as it changes.
+                if (canStop) Text(
+                    result ?: if (confirm) "Stop ${p.name} and everything it started? They get a stop signal (TERM) and can clean up; anything unsaved in them may be lost."
+                        else "Stop… asks first. Force stop is there if it does not end.",
+                    color = if (result != null) Palette.Blue else if (confirm) Palette.OrangeInk else Palette.Muted, fontSize = 13.sp, minLines = 5,
+                )
             }
         },
         confirmButton = {
-            when {
-                !canStop -> Unit
-                !confirm -> TextButton(onClick = { confirm = true }) { Text("Stop…", color = Palette.OrangeInk) }
-                result == null -> Button(
+            // 2.2.20: the three steps each have their own place from the start, and only the next one is enabled. They
+            // used to follow each other in one place, so a double tap on "Stop…" also confirmed it.
+            if (canStop) {
+                TextButton(enabled = !confirm, onClick = { confirm = true }) { Text("Stop…") }
+                Button(
+                    enabled = confirm && result == null,
                     onClick = {
                         result = "Stopping…"
                         vm.stopProcess(paneId, p.pid, force = false) { r ->
@@ -521,15 +515,14 @@ private fun ProcessDialog(vm: AppViewModel, paneId: String, p: ProcInfo, canStop
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Palette.Orange, contentColor = Palette.OnBlue),
                 ) { Text("Stop it") }
-                stopped -> TextButton(onClick = {
+                TextButton(enabled = stopped, onClick = {
                     vm.stopProcess(paneId, p.pid, force = true) { r ->
                         result = r.fold({ "Force stop (KILL) sent to $it process(es)." }, { it.message ?: "Couldn't stop it." })
                     }
-                }) { Text("Force stop", color = Palette.OrangeInk) }
-                else -> Unit
+                }) { Text("Force stop") }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(if (result != null) "Close" else "Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }
 

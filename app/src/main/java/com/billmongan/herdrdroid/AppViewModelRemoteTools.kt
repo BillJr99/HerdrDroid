@@ -694,14 +694,15 @@ internal fun AppViewModel.crossServerApprovalOfImpl(card: CrossServerCard): Cros
     return CrossServerApproval(live.id, live.code, to.server.id, to.pane.id)
 }
 
-internal fun AppViewModel.crossServerDialogForImpl(paneId: String): CrossServerCard? {
+internal fun AppViewModel.crossServerDialogForImpl(paneId: String, keep: String?): CrossServerCard? {
     // 2.2.19: no Yes/No question unless "Ask before delivering agent messages" is on.
     if (!askBeforeAgentMessages) return null
     val now = crossServerClock()
-    return crossServerCardsFor(paneId).lastOrNull {
+    val open = crossServerCardsFor(paneId).filter {
         it.state == CrossServerState.PENDING && it.choice != null && !it.held && it.id !in crossServerDeferred &&
             now < it.deadline && crossServerSourceCurrent(it.source)
     }
+    return open.firstOrNull { it.id == keep } ?: open.lastOrNull()
 }
 
 internal fun AppViewModel.deferCrossServerDialogImpl(card: CrossServerCard) {

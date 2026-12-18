@@ -282,6 +282,12 @@ class StableLayout2220Test {
         }
     }
 
+    @Test fun stopEverythingLeavesOutWhatFinishedWhatCameLaterAndWhatWasReplaced() {
+        val listed = listOf(pane("p1", "claude", Status.WORKING), pane("p2", "codex", Status.WORKING), pane("p3", "pi", Status.WORKING))
+        val now = listOf(pane("p1", "claude", Status.WORKING), pane("p2", "codex"), pane("p3", "grok", Status.WORKING), pane("p4", "omp", Status.WORKING))
+        assertEquals(listOf("p1"), stillToStop(listed, now).map { it.id })
+    }
+
     @Test fun theOpenMenuOnTheAgentListKeepsItsItems() {
         val v = model(pane("p1", "claude"))
         rule.runOnUiThread { state<List<Server>>(v, "servers").value = listOf(server("a"), server("b")) }
