@@ -374,8 +374,9 @@ internal fun QuestionsList(
         return
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    // Several cards share this list, so none is held in place; one that moves ignores taps for a moment ([PressGuard]).
-    HeldInPlace(listState, { true }) { LazyColumn(Modifier.fillMaxSize().testTag("questions-list"), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    // Several cards share this list: the first on screen is held in place, and one that moves ignores taps ([PressGuard]).
+    val place = rememberCardPlace(listState)
+    HeldInPlace(place) { LazyColumn(Modifier.fillMaxSize().testTag("questions-list"), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items(serverProblems, key = { "problem:" + it.serverId }) { p ->
             Surface(shape = RoundedCornerShape(16.dp), color = Palette.Card,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("server-problem")) {
@@ -435,6 +436,7 @@ internal fun QuestionsList(
                     onBack = onBack?.let { back -> { back(e) } }, held = held(e))
             }
         }
+        if (place.room > 0) item(key = "card-room") { CardRoom(place) }
     } }
 }
 

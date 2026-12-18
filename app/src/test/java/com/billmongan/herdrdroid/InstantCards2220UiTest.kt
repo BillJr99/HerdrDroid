@@ -289,4 +289,21 @@ class InstantCards2220UiTest {
             assertTrue("aimed at No, sent $sent", sent.isEmpty() || sent == listOf("down enter"))
         }
     }
+
+    /** The same while the chat follows its end: redraws, a running timer and new output never move the options. */
+    @Config(qualifiers = "w360dp-h900dp")
+    @Test fun redrawsNeverMoveTheOptionsInTheScreenChat() {
+        fun output(n: Int) = (1..n).joinToString("") { "● Step $it of the build finished.\n\n" } + "✻ Working (${n}s)\n\n" + approval
+        run(output(30)) {
+            show()
+            readTerminal(); settle()
+            val was = option("No").getUnclippedBoundsInRoot().top.value
+            for (n in 31..40) {
+                frame = output(n)
+                readSelectedPane(); readTerminal()
+                rule.waitForIdle()
+                assertEquals("redraw $n", was, option("No").getUnclippedBoundsInRoot().top.value, 2f)
+            }
+        }
+    }
 }

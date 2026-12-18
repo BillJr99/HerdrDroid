@@ -597,7 +597,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val terminalFocusedLine = if (fullTerminal) dialogState.focusedLine else null
     // Following stops the moment your finger starts dragging (not when it lifts, which let new
     // output pull the view down mid-drag) and resumes only if you let go at the bottom (1.2.8).
-    TerminalFollowEffects(scroll, follow, scrollingScreenText, enabled = !structured, focusedLine = terminalFocusedLine)
+    val cardPlace = rememberCardPlace(scroll)
+    TerminalFollowEffects(scroll, follow, scrollingScreenText, enabled = !structured, focusedLine = terminalFocusedLine, place = cardPlace)
     TerminalDialogFollowEffect(fullTerminal, dialogState.identity, follow)
     // 2.2.19 (Bill: "Make sure I can scroll up in terminal view as far as I want"): reaching the top of
     // the Terminal view reads the next older page of herdr's scrollback, and the view keeps its place.
@@ -1354,7 +1355,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         times = vm.screenTimesFor(paneId), onSeen = { vm.noteScreenSeen(paneId, it) },
                         hostOffsetMs = vm.hostOffsetMs(), hostTz = vm.hostTzMinutes())
                 }
-                HeldInPlace(scroll, { termFollow }, promptCard)
+                HeldInPlace(cardPlace, promptCard)
+                if (cardPlace.room > 0) CardRoom(cardPlace)
             }
             if (vm.paneUpdating(paneId) && !fullTerminal) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
             if (!termFollow && scrollingScreenText.isNotBlank()) {
@@ -1368,13 +1370,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = if (keyboardUp) 2.dp else 6.dp, bottom = if (keyboardUp) 4.dp else 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // 2.2.19: Claude never draws the cut-off top of a tall permission, so Terminal view shows the whole of it here.
-            if (fullTerminal) prompt?.takeIf(::terminalPermissionShown)?.let { p ->
-                TerminalPermission(p, sending = vm.answerInFlight(paneId)) { c ->
-                    vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Pick(c), c.label)
-                }
-                vm.heldCard(vm.current?.id, paneId)?.let { HeldAnswerRow(it) }
-            }
             if (modifiersOn) {
                 val names = listOfNotNull("Ctrl".takeIf { ctrl != Hold.OFF }, "Alt".takeIf { alt != Hold.OFF }, "Shift".takeIf { shift != Hold.OFF }).joinToString("+")
                 val held = ctrl == Hold.LOCKED || alt == Hold.LOCKED || shift == Hold.LOCKED
@@ -1452,6 +1447,14 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                             )
                         }
                     }
+                }
+            }
+            // 2.2.19: Claude never draws the cut-off top of a tall permission, so Terminal view shows the whole of it here.
+            // 2.2.20: under what comes and goes, since this column stands on the bottom of the screen.
+            if (fullTerminal) prompt?.takeIf(::terminalPermissionShown)?.let { p ->
+                vm.heldCard(vm.current?.id, paneId)?.let { HeldAnswerRow(it) }
+                TerminalPermission(p, sending = vm.answerInFlight(paneId)) { c ->
+                    vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Pick(c), c.label)
                 }
             }
             if (fullTerminal) {
@@ -2580,7 +2583,7 @@ internal fun PromptCard(
                             onClick = { onChoice(c) },
                             shape = RoundedCornerShape(14.dp),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("choice-blocked"),
+                            modifier = Modifier.optionHeight(guard, c.keys to c.label).fillMaxWidth().heightIn(min = 52.dp).testTag("choice-blocked"),
                         ) {
                             Column(Modifier.fillMaxWidth()) {
                                 Text(c.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp, color = Palette.Muted)
@@ -2653,7 +2656,7 @@ internal fun PromptCard(
                         }
                     }
                     val pad = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                    val rowModifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).then(
+                    val rowModifier = Modifier.optionHeight(guard, c.keys to c.label).fillMaxWidth().heightIn(min = 52.dp).then(
                         if (selectedBox == null) Modifier
                         else Modifier.semantics { stateDescription = if (selectedBox) "Checked" else "Unchecked" }
                     )

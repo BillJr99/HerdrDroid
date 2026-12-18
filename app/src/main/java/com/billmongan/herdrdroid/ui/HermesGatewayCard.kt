@@ -62,7 +62,7 @@ internal fun HermesGatewayCard(p: GatewayPrompt, sending: Boolean, onAnswer: (ch
     var typedAnswer by remember(p.promptId) { mutableStateOf("") }
     var picked by remember(p.promptId) { mutableStateOf(emptySet<String>()) }
     val canAnswer = p.generation > 0 && !sending
-    Surface(Modifier.pressGuarded(p.promptId), shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(2.dp, Palette.Orange)) {
+    Surface(Modifier.pressGuarded(p.promptId, held = true), shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(2.dp, Palette.Orange)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Filled.Warning, contentDescription = null, tint = Palette.OrangeInk, modifier = Modifier.size(18.dp))

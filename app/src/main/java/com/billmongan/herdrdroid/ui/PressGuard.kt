@@ -5,12 +5,17 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -18,9 +23,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -35,8 +42,9 @@ import kotlin.math.abs
  * 2.2.20 (card hd2220-press-identity): a tap answers only what was under the finger when the finger went down.
  *
  * Seen on the emulator: with the chat scrolled up a little, one new row above pushed the question card down by more
- * than one option, and a finger aimed at Green pressed Red. The chat now holds the card where it is on the screen
- * ([CardPlace.hold]), and a card whose options did move, or whose question was replaced, ignores taps until it has been
+ * than one option, and a finger aimed at Green pressed Red. First, nothing moves: once a card has stood still, its
+ * options keep their heights ([PressGuard.height]), the chat does not follow its end ([CardPlace.stands]) and scrolls
+ * by just as much as the card would have moved ([CardPlace.hold]). Second, a card whose options did move, or whose question was replaced, ignores taps until it has been
  * still for [CARD_STILL_MS] ([PressGuard]).
  */
 
@@ -49,21 +57,57 @@ internal const val CARD_STILL_MS = 300L
 private val CHECKBOX = Regex("""^\[[ xX✓✔]]\s*""")
 
 /** What a card asks, the same for every redraw of it: not the highlight, the ticks or a running timer. */
-internal fun pressIdentity(p: Prompt): Any {
+internal data class PressIdentity(val text: String, val answers: List<Any?>, val rest: List<Any?>) {
+    /** The same question with more of its text read: its options stay where they are. */
+    fun sameCard(o: PressIdentity) = answers == o.answers && answers.isNotEmpty() && (text in o.text || o.text in text)
+}
+
+internal fun pressIdentity(p: Prompt): PressIdentity {
     val q = withoutVolatileRows(p)
-    return listOf(q.question, q.parts?.blocks, q.parts?.tabs?.map { it.title to it.current }, q.terminalReview,
+    return PressIdentity((q.parts?.blocks?.joinToString("") { it.text } ?: q.question).filterNot { it.isWhitespace() },
         q.choices.map { it.keys to it.label.replace(CHECKBOX, "") },
-        // A card of the raw screen: without its focus marker, so the arrow keys can be pressed one after the other.
-        q.region?.takeIf { q.choices.isEmpty() }?.let { CardFormat.regionView(it).rows })
+        listOf(q.question, q.parts?.blocks, q.parts?.tabs?.map { it.title to it.current }, q.terminalReview,
+            // A card of the raw screen: without its focus marker, so the arrow keys can be pressed one after the other.
+            q.region?.takeIf { q.choices.isEmpty() }?.let { CardFormat.regionView(it).rows }))
 }
 
 /** Where a chat keeps its question card. */
-internal interface CardPlace {
+internal abstract class CardPlace {
     /** The user's own drag or fling is moving the chat. */
-    val userScrolling: Boolean
+    abstract val userScrolling: Boolean
 
     /** The options of the card [id] are at [y] on the screen: true when the chat moved itself to put them back. */
-    fun hold(id: Any, y: Float): Boolean
+    abstract fun hold(id: Any, y: Float): Boolean
+
+    protected abstract fun scroll(by: Float): Float
+
+    /** The card this chat keeps where it is: the first one that has stood still. */
+    var owner by mutableStateOf<Any?>(null)
+
+    /** Empty space under a chat too short to scroll, so that its card can be put back ([CardRoom]). */
+    var room by mutableFloatStateOf(0f)
+        private set
+    private var owed = 0f
+
+    /** Scrolls by [by]; false when there was nowhere to scroll to, and then the room for it comes with the next frame. */
+    protected fun putBack(by: Float): Boolean {
+        if (abs(by) < 1f) return false
+        val left = by - scroll(by)
+        if (abs(left) < 1f) return true
+        if (left > 0) { owed = left; room += left }
+        return false
+    }
+
+    /** The new room is laid out. */
+    fun roomMade() { val by = owed; owed = 0f; if (by > 0) scroll(by) }
+
+    fun release(card: Any) { if (owner === card) { owner = null; room = 0f; owed = 0f } }
+
+    /** A finger is on a card. */
+    var pressed by mutableStateOf(false)
+
+    /** The chat must not scroll by itself: a card he can answer stands in it, or he is pressing one. */
+    val stands: Boolean get() = owner != null || pressed
 }
 
 internal val LocalCardPlace = staticCompositionLocalOf<CardPlace?> { null }
@@ -88,12 +132,13 @@ private class UserScroll(private val source: InteractionSource, private val movi
 
 /** [CardPlace] for a scrolling column. */
 @Composable
-internal fun rememberCardPlace(scroll: ScrollState, following: () -> Boolean): CardPlace {
+internal fun rememberCardPlace(scroll: ScrollState): CardPlace {
     val user = remember(scroll) { UserScroll(scroll.interactionSource) { scroll.isScrollInProgress } }
     LaunchedEffect(user) { user.watch() }
     return remember(scroll) {
-        object : CardPlace {
+        object : CardPlace() {
             private var last: Pair<Any, Float>? = null
+            override fun scroll(by: Float) = scroll.dispatchRawDelta(by)
             override val userScrolling get() = user.active
             override fun hold(id: Any, y: Float): Boolean {
                 // Scrolling alone never changes this sum; a row or a banner above the card does.
@@ -101,20 +146,21 @@ internal fun rememberCardPlace(scroll: ScrollState, following: () -> Boolean): C
                 val before = last?.takeIf { it.first == id }?.second
                 last = id to at
                 val by = at - (before ?: return false)
-                return abs(by) >= 1f && !following() && abs(scroll.dispatchRawDelta(by) - by) < 1f
+                return putBack(by)
             }
         }
     }
 }
 
-/** [CardPlace] for a lazy list. [following] always true: only tells a user's scroll from other moves. */
+/** [CardPlace] for a lazy list. */
 @Composable
-internal fun rememberCardPlace(state: LazyListState, following: () -> Boolean): CardPlace {
+internal fun rememberCardPlace(state: LazyListState): CardPlace {
     val user = remember(state) { UserScroll(state.interactionSource) { state.isScrollInProgress } }
     LaunchedEffect(user) { user.watch() }
     return remember(state) {
-        object : CardPlace {
+        object : CardPlace() {
             private var last: Triple<Any, Float, Map<Any, Int>>? = null
+            override fun scroll(by: Float) = state.dispatchRawDelta(by)
             override val userScrolling get() = user.active
             override fun hold(id: Any, y: Float): Boolean {
                 val rows = state.layoutInfo.visibleItemsInfo.associate { it.key to it.offset }
@@ -124,7 +170,7 @@ internal fun rememberCardPlace(state: LazyListState, following: () -> Boolean): 
                 // Scrolling moves the top row and the card alike; a row or a banner between them moves the card only.
                 val top = before.third.entries.firstOrNull { it.key in rows } ?: return false
                 val by = (y - before.second) - (rows.getValue(top.key) - top.value)
-                return abs(by) >= 1f && !following() && abs(state.dispatchRawDelta(by) - by) < 1f
+                return putBack(by)
             }
         }
     }
@@ -138,24 +184,61 @@ internal class PressGuard(private val slop: Float) {
     private var restY: Float? = null
     private var y = 0f
     private var id: Any? = null
+    /** Stands for the card in [CardPlace.hold]: kept while more of the same question is read. */
+    private var card = Any()
     /** The card is new and has not been still since: being in the old place does not make it ready. */
     private var fresh = true
     private var stirs by mutableIntStateOf(0)
+    private var place: CardPlace? = null
+    private var holds = false
+    /** The height each option had when the card came to rest; a change waits until the user scrolls. */
+    private val heights = mutableMapOf<Any, Int>()
+    private var width = 0
+    private var freed by mutableIntStateOf(0)
+    private var scrolled = false
 
     /** Whether a tap that ends now counts. */
     fun allows(): Boolean = down ?: still
 
     /** The card [now] is about to be drawn. */
     fun shows(now: Any) {
-        val other = id != null && id != now
+        val old = id
         id = now
-        if (other) { fresh = true; restY = null; stir() }
+        if (old == null || old == now) return
+        fresh = true
+        if (old !is PressIdentity || now !is PressIdentity || !old.sameCard(now)) {
+            restY = null
+            card = Any()
+            heights.clear()
+            leave()
+        }
+        stir()
+    }
+
+    /** The card left the screen, or another took its place: the chat may follow its end again. */
+    fun leave() { place?.release(this) }
+
+    /** The height to give the option [key], whose content is [height] high now. */
+    fun height(key: Any, height: Int, width: Int): Int {
+        if (freed < 0) return height // read here, so that a scroll lays the options out again
+        if (width != this.width) { this.width = width; heights.clear() }
+        if (fresh && place?.owner !== this) heights[key] = height
+        return heights.getOrPut(key) { height }
+    }
+
+    private fun scrolls(now: Boolean) {
+        if (now && !scrolled && heights.isNotEmpty()) { heights.clear(); freed++ }
+        scrolled = now
     }
 
     private fun stir() { still = false; if (down == true) down = false; stirs++ }
 
     fun at(now: Float, place: CardPlace?, held: Boolean) {
-        if (held && place?.hold(checkNotNull(id), now) == true) return // put back before it is drawn
+        this.place = place
+        holds = held
+        scrolls(place?.userScrolling == true)
+        claim()
+        if (place != null && place.owner === this && place.hold(card, now)) return // put back before it is drawn
         y = now
         val rest = restY
         when {
@@ -175,7 +258,16 @@ internal class PressGuard(private val slop: Float) {
             restY = y
             fresh = false
             still = true
+            if (claim()) place?.hold(card, y)
         }
+        DisposableEffect(Unit) { onDispose { leave(); if (down != null) place?.pressed = false } }
+    }
+
+    private fun claim(): Boolean {
+        val place = place ?: return false
+        if (!holds || fresh || place.owner != null) return false
+        place.owner = this
+        return true
     }
 
     /**
@@ -186,6 +278,7 @@ internal class PressGuard(private val slop: Float) {
         awaitEachGesture {
             val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             down = still
+            place?.pressed = true
             if (!still) first.consume()
             try {
                 do {
@@ -195,19 +288,21 @@ internal class PressGuard(private val slop: Float) {
                 } while (last.changes.any { it.pressed })
             } finally {
                 down = null
+                place?.pressed = false
             }
         }
     }
 }
 
-/** [content] is a question card inside the scrolling column of [scroll]: held in place while [following] is false. */
+/** [content] has the question card of the scrolling view of [place]. */
 @Composable
-internal fun HeldInPlace(scroll: ScrollState, following: () -> Boolean, content: @Composable () -> Unit) =
-    CompositionLocalProvider(LocalCardPlace provides rememberCardPlace(scroll, following), content = content)
+internal fun HeldInPlace(place: CardPlace, content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalCardPlace provides place, content = content)
 
+/** At the end of what the chat of [place] scrolls, when its [CardPlace.room] is not 0. */
 @Composable
-internal fun HeldInPlace(state: LazyListState, following: () -> Boolean, content: @Composable () -> Unit) =
-    CompositionLocalProvider(LocalCardPlace provides rememberCardPlace(state, following), content = content)
+internal fun CardRoom(place: CardPlace) =
+    Spacer(Modifier.height(with(LocalDensity.current) { place.room.toDp() }).onGloballyPositioned { place.roomMade() })
 
 /** The guard of one card on screen. Put [PressGuard.watchFinger] around the card and [optionsPlace] on its options. */
 @Composable
@@ -225,9 +320,15 @@ internal fun Modifier.optionsPlace(guard: PressGuard, held: Boolean = true): Mod
     return onGloballyPositioned { guard.at(it.positionInRoot().y, place, held) }
 }
 
-/** The same guard for the other things beside a card that send to the pane; only the card itself holds the chat. */
+/** One option of the card: a redraw that makes it taller or shorter does not move the ones under it. */
+internal fun Modifier.optionHeight(guard: PressGuard, key: Any): Modifier = clipToBounds().layout { content, limits ->
+    val it = content.measure(limits)
+    layout(it.width, guard.height(key, it.height, limits.maxWidth)) { it.place(0, 0) }
+}
+
+/** The same guard for the other cards that send to the pane. [held]: the chat keeps this one in its place too. */
 @Composable
-internal fun Modifier.pressGuarded(identity: Any): Modifier {
+internal fun Modifier.pressGuarded(identity: Any, held: Boolean = false): Modifier {
     val guard = rememberPressGuard(identity)
-    return then(guard.watchFinger).optionsPlace(guard, held = false)
+    return then(guard.watchFinger).optionsPlace(guard, held)
 }
