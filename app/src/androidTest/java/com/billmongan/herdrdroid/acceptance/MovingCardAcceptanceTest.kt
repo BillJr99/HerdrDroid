@@ -70,6 +70,8 @@ internal class MovingCardAcceptanceTest(private val card: String, private val vi
     private fun tapAt(app: OpenApp, at: Offset): String? {
         val hit = app.under(at)
         app.fingerDown(at); app.fingerUp()
+        app.tick()
+        if (app.has("It just moved")) note("the tap on <$hit> was refused: It just moved. Tap again.")
         app.settle()
         return hit
     }

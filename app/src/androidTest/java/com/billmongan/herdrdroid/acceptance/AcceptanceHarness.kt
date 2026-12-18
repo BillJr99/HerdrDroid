@@ -4,11 +4,11 @@ import android.content.Context
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -23,7 +23,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -196,12 +195,23 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
             if (abs(by) < view.height / 8) return
             if (target.positionInRoot != before) stuck = 0 else { if (++stuck == 4) return; settle(2_000) }
             before = target.positionInRoot
-            rule.onNode(SemanticsMatcher("the list") { it.id == list.id }).performTouchInput {
-                val drag = by.coerceIn(-height * 0.35f, height * 0.35f)
-                drag(-drag)
-            }
+            dragBy(list) { -by.coerceIn(-it * 0.35f, it * 0.35f) }
             still(find)
         }
+    }
+
+    /**
+     * Drags [list] by [by] of its height, one small move in each frame as a finger does. A drag that begins and ends
+     * between two frames is one no person can make, and the app may not see it as a scroll.
+     */
+    private fun dragBy(list: SemanticsNode, by: (Int) -> Float) {
+        val each = by(list.size.height) / 10
+        val from = list.boundsInRoot.center
+        val root = rule.onRoot()
+        root.performTouchInput { down(from) }
+        repeat(10) { rule.mainClock.advanceTimeByFrame(); root.performTouchInput { moveBy(Offset(0f, each)) } }
+        repeat(3) { step() } // no fling
+        root.performTouchInput { moveBy(Offset.Zero); up() }
     }
 
     /** The first of [labels] whose whole button is on the screen: its centre, as a place to touch. */
@@ -239,9 +249,8 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
             val (top, view) = option.positionInRoot.y to list.boundsInRoot
             println("SCROLL option at $top, list ${view.top} to ${view.bottom}")
             val below = top + option.size.height > view.bottom
-            rule.onNode(SemanticsMatcher("the list") { it.id == list.id }).performTouchInput {
-                minOf(70.dp.toPx(), height * 0.35f).let { drag(if (below) -it else it) }
-            }
+            val reach = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density * 70
+            dragBy(list) { minOf(reach, it * 0.35f).let { by -> if (below) -by else by } }
             settle(800) // the chat decides 400 ms after the finger whether it still follows its latest row
             if (runCatching { placeOf(labels) }.isSuccess) return
         }
@@ -304,13 +313,6 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
     }
 
     override fun close() { scenario.close() }
-}
-
-private fun TouchInjectionScope.drag(by: Float) {
-    down(center)
-    repeat(10) { moveBy(Offset(0f, by / 10)) }
-    moveBy(Offset.Zero, delayMillis = 200) // no fling
-    up()
 }
 
 /** The round Send button, or the Send half of the split button a working agent's pane shows. */
