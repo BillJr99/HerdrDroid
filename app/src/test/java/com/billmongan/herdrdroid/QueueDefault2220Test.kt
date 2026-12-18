@@ -48,6 +48,7 @@ class QueueDefault2220Test {
         val question = res("/captures/claude-2214-composer/question.txt")
         const val TITLE = "Queued: sends when ready"
         const val ON_ITS_WAY = "already on its way"
+        const val WAITING = "Queued, waiting to connect"
     }
 
     @org.junit.Before fun plainSeal() {
@@ -290,12 +291,151 @@ class QueueDefault2220Test {
         rule.onNodeWithText("Still queued.", substring = true).assertExists()
     }
 
-    @Test fun offlineSaysWhyOnTheRowAndKeepsIt() = screen {
-        send("no link")
-        rule.runOnUiThread { state("link", Link.OFFLINE); vm.sendQueuedNow(vm.queued.single()) }
-        rule.onNodeWithText("Reconnect", substring = true).assertExists()
-        assertNull(vm.notice)
+    // -- No link (Bill: "waiting to connect should just show up as queued no need for a toast box") --
+
+    private fun SendNowVm227Test.Fixture.down(link: Link = Link.OFFLINE) { rule.runOnUiThread { state("link", link) }; rule.waitForIdle() }
+
+    /** As [send], with no link. */
+    private fun SendNowVm227Test.Fixture.sendOffline(text: String, link: Link = Link.OFFLINE) {
+        rule.runOnUiThread { vm.setComposerDraft("p1", text) }
+        down(link)
+        rule.onAllNodes((hasContentDescription("Send") or hasText("Send") or hasText("Execute")) and hasClickAction()).onFirst().performClick()
+        rule.waitForIdle()
+        down(link)
+    }
+
+    /** No toast, banner, pane notice or dialog says anything. */
+    private fun SendNowVm227Test.Fixture.quiet() {
+        assertNull("no note", vm.notice)
+        assertNull("no error", vm.error)
+        assertNull("no pane notice", vm.sendNoticeFor("p1"))
+        assertEquals("no dialog", 0, rule.onAllNodes(isDialog()).fetchSemanticsNodes().size)
+        assertEquals("no banner about the message", 0, rule.onAllNodes(hasText("What you sent", substring = true)).fetchSemanticsNodes().size)
+    }
+
+    private fun SendNowVm227Test.Fixture.waitsThenGoes(text: String) {
+        assertEquals(listOf(text), vm.queued.map { it.text })
+        assertTrue(vm.pendingSends.toString(), vm.pendingSends.isEmpty())
+        rule.onNodeWithText(WAITING).assertExists()
+        quiet()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(7))
+        assertTrue("nothing typed without a link: $writes", writes.isEmpty())
+        until("sent once connected") { prompts().isNotEmpty() }
+        passes()
+        assertEquals(listOf("prompt:$text"), prompts())
+        assertTrue(vm.queued.isEmpty())
+        quiet()
+    }
+
+    @Test fun aMessageWhileReconnectingIsAQueuedRowAndGoesOnceConnected() = screen(status = Status.IDLE, frame = idle) {
+        sendOffline("while reconnecting", Link.RECONNECTING)
+        assertEquals("the box is free", "", vm.composerDraft("p1"))
+        hold("while reconnecting")
+        listOf("Send immediately", "Edit", "Copy", "Share", "Remove").forEach { menu(it).assertExists() }
+        menu("Copy").performClick()
+        waitsThenGoes("while reconnecting")
+    }
+
+    @Test fun aMessageWhileOfflineIsAQueuedRowAndGoesOnceConnected() = screen(status = Status.IDLE, frame = idle) {
+        sendOffline("while offline")
+        waitsThenGoes("while offline")
+    }
+
+    @Test fun aMessageFromTerminalViewWaitsTheSameWay() = screen(status = Status.IDLE, frame = idle, terminal = true) {
+        down()
+        rule.runOnUiThread {
+            assertEquals(AppViewModel.ComposerRoute.QUEUED, vm.sendComposerText(checkNotNull(vm.pane("p1")), "from terminal", null, null, terminalView = true))
+        }
+        rule.waitForIdle()
+        waitsThenGoes("from terminal")
+    }
+
+    @Test fun sendAsSubagentWaitsTheSameWay() = screen(status = Status.IDLE, frame = idle) {
+        down()
+        rule.runOnUiThread { vm.sendAsSubagent(vm.pane("p1"), "look into it", null, terminalView = false) }
+        rule.waitForIdle()
+        down()
         assertEquals(1, vm.queued.size)
+        rule.onNodeWithText(WAITING).assertExists()
+        quiet()
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test fun messagesWrittenOfflineGoInOrder() = screen(status = Status.IDLE, frame = idle) {
+        listOf("one", "two").forEach { sendOffline(it) }
+        until("both") { prompts().size >= 2 }
+        passes()
+        assertEquals(listOf("prompt:one", "prompt:two"), prompts())
+    }
+
+    @Test fun aMessageWrittenOfflineWaitsForAWorkingAgentToo() = screen(status = Status.IDLE, frame = idle) {
+        sendOffline("not mid-turn")
+        becomes(Status.WORKING, busy)
+        passes()
+        assertTrue("the agent works: $writes", writes.isEmpty())
+        rule.onNodeWithText(TITLE).assertExists()
+        becomes(Status.IDLE)
+        until("once idle") { prompts().isNotEmpty() }
+        assertEquals(listOf("prompt:not mid-turn"), prompts())
+    }
+
+    /** Send immediately with no link is not refused: the row goes on waiting, and even one that had failed goes by itself. */
+    @Test fun sendImmediatelyOfflineKeepsTheRowQuietAndItGoesOnceConnected() = screen(status = Status.IDLE, frame = idle) {
+        sendOffline("tapped offline")
+        rule.runOnUiThread { state("queued", vm.queued.map { it.copy(needsTap = true, note = "Not sent: refused. Still queued.") }) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Send immediately").performClick()
+        rule.waitForIdle()
+        assertNull(vm.queued.single().note)
+        waitsThenGoes("tapped offline")
+    }
+
+    /** The Force send question was open when the link went: its answer sends once connected. */
+    @Test fun theForceSendAnswerOfflineKeepsTheRowQuiet() = screen {
+        send("force me")
+        rule.onNodeWithText("Send immediately").performClick()
+        rule.waitForIdle()
+        assertNotNull(vm.sendNowConfirm)
+        down()
+        rule.runOnUiThread { vm.confirmSendNow() }
+        rule.waitForIdle()
+        assertNull(vm.queued.single().note)
+        rule.onNodeWithText(WAITING).assertExists()
+        quiet()
+    }
+
+    /** A message sent by the app itself (a retry after an error) has the same row and actions. */
+    @Test fun aMessageTheAppSendsOfflineHasTheSameRow() = screen(status = Status.IDLE, frame = idle) {
+        down()
+        rule.runOnUiThread { vm.sendMessage(checkNotNull(vm.pane("p1")), "from a retry") }
+        rule.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+        down()
+        rule.onNodeWithText(WAITING).assertExists()
+        rule.onNodeWithText("Send immediately").performClick()
+        rule.waitForIdle()
+        assertNull("not refused", vm.pendingSends.single().said)
+        hold("from a retry")
+        listOf("Send immediately", "Edit", "Copy", "Share", "Remove").forEach { menu(it).assertExists() }
+        quiet()
+        assertTrue(writes.isEmpty())
+    }
+
+    /** A model change asked for with no link: a queued row, no note, and Remove drops it. */
+    @Test fun aModelChangeOfflineIsAQueuedRowThatRemoveDrops() = screen(status = Status.IDLE, frame = idle) {
+        down()
+        rule.runOnUiThread { vm.runCommand("p1", "/model opus") }
+        rule.waitForIdle()
+        rule.onNodeWithText(WAITING).assertExists()
+        rule.onNodeWithText("Change the model").assertExists()
+        quiet()
+        assertTrue(vm.menuActionWaiting("p1"))
+        rule.onNodeWithText("Remove").performClick()
+        rule.waitForIdle()
+        assertFalse(vm.menuActionWaiting("p1"))
+        rule.onNodeWithText("Change the model").assertDoesNotExist()
+        passes()
+        assertTrue("dropped: $writes", writes.isEmpty())
     }
 
     @Test fun aMessageWrittenOverABackgroundDrawerWaitsUntilItIsClosed() {

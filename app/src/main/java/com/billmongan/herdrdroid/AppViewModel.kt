@@ -2816,6 +2816,8 @@ class AppViewModel internal constructor(
         onResult: (LoginResult) -> Unit,
         expectedDraft: String = "",
         commandOrigin: CardTarget? = null,
+        /** 2.2.20: the queued row this write is for, which does not hold its own pane. */
+        queuedId: Long? = null,
         submit: suspend (CardTarget, () -> Boolean) -> Boolean,
     ) {
         val target = to ?: return onResult(LoginResult.NOT_SENT)
@@ -2823,7 +2825,7 @@ class AppViewModel internal constructor(
         val key = target.server to paneId
         // A command sheet may target a different pane. Pin both the opening visit and the chosen session.
         fun allowed(): Boolean {
-            if (!foreground || writeGate.isClosing(key) || !terminalLaneClear(target.server, paneId, expectedDraft)) return false
+            if (!foreground || writeGate.isClosing(key) || !terminalLaneClear(target.server, paneId, expectedDraft, queuedId)) return false
             if (commandOrigin == null) return target.isCurrent(target.client)
             val live = pane(paneId) ?: return false
             return commandOrigin.isCurrent(target.client) && commandOrigin.server == target.server &&
@@ -4207,7 +4209,13 @@ class AppViewModel internal constructor(
     fun removableSendsFor(paneId: String): List<PendingSend> =
         pendingSends.filter { it.isFor(current?.id, paneId) && it.removable }
 
-    val canForceSendPending: Boolean get() = link == Link.CONNECTED && herdr != null
+    /** 2.2.20: nothing can reach the computer now (no link yet, or it is being made again). */
+    internal val linkDown: Boolean get() = link != Link.CONNECTED || herdr == null
+
+    /** A tap on a held message with the link down (2.2.20): its row already says it waits for the connection, so an older reason goes. */
+    private fun keepForLink(id: Long) {
+        pendingSends = pendingSends.map { if (it.id == id) it.copy(said = null) else it }
+    }
 
     /**
      * Force send immediately on a held message. 2.2.19 (Bill, 2026-12-17: "Force send immediately is still greyed out
@@ -4218,7 +4226,11 @@ class AppViewModel internal constructor(
         val p = pendingSends.firstOrNull { it.id == id && it.removable } ?: return
         if (id in typingHeld) return sayOnRow(id, ON_ITS_WAY)
         if (sentOrWriting(id)) return sayOnRow(id, JUST_SENT)
-        if (!canForceSendPending) return sayOnRow(id, "Not sent: not connected. The message stays here until the link is back.")
+        if (linkDown) {
+            if (p.undelivered) sayOnRow(id, "Not sent: not connected. The message stays here until the link is back.")
+            else keepForLink(id)
+            return
+        }
         // A send for another server's pane is never resent here, where the same pane id names another pane (2.1.1).
         if (p.serverId != current?.id) return
         // A pane that isn't listed keeps the message, with its Resend (1.4.4, from Grok's review).
@@ -4250,7 +4262,7 @@ class AppViewModel internal constructor(
 
     private fun forceSendAfterFreshRead(p: PendingSend, target: Pane) {
         val h = herdr ?: return
-        val connection = h.connectionIdentity ?: return sayOnRow(p.id, "Not sent: not connected. The message stays here until the link is back.")
+        val connection = h.connectionIdentity ?: return keepForLink(p.id)
         val server = current?.id
         if (!forceReads.add(p.id)) return
         viewModelScope.launch {
@@ -4299,7 +4311,7 @@ class AppViewModel internal constructor(
         val target = pane(pending.paneId) ?: return
         val client = herdr ?: return
         val connection = client.connectionIdentity ?: return
-        if (!pending.canResend || pending !in pendingSends || !canForceSendPending ||
+        if (!pending.canResend || pending !in pendingSends || linkDown ||
             (pending.serverId != current?.id || pending.paneId != (screen as? Screen.Agent)?.paneId) ||
             pending.recipient?.sameCardOccupant(target) != true ||
             target.status == Status.NEEDS_YOU ||
@@ -11571,7 +11583,9 @@ class AppViewModel internal constructor(
                              * 2.2.8 (Codex's review 1): the pane's occupant when the message was queued behind an open
                              * question; it goes only to that occupant (see [occupantChanged]).
                              */
-                            internal val occupant: Pane? = null) {
+                            internal val occupant: Pane? = null,
+                            /** 2.2.20: a "! command" run while the link was down: it goes only through Execute's own guarded write. */
+                            internal val command: Boolean = false) {
         /** 2.2.8: what a bound row's send carries to the write (see [BoundSend]); null for an unbound row. */
         internal fun bound(): BoundSend? = occupant?.let { BoundSend(it, text, id) }
 
@@ -11733,6 +11747,7 @@ class AppViewModel internal constructor(
         behindQuestion: Boolean = false,
         displayedPane: Pane? = null,
         displayedServer: String? = null,
+        command: Boolean = false,
     ): Boolean {
         val serverId = current?.id ?: return false
         if (text.isBlank()) return false
@@ -11745,7 +11760,7 @@ class AppViewModel internal constructor(
             return false
         }
         queued = queued + QueuedPrompt(System.nanoTime(), serverId, paneId, text, now,
-            occupant = displayedPane?.takeIf { behindQuestion })
+            occupant = displayedPane?.takeIf { behindQuestion }, command = command)
         saveDrafts()
         if (queueJob?.isActive == true) return true
         queueJob = viewModelScope.launch {
@@ -11777,6 +11792,7 @@ class AppViewModel internal constructor(
                             // 2.2.14: herdr still says blocked, but the open pane's latest read shows its empty composer and no dialog.
                             paneTextPane == p.id && paneReadProblem == null && staleNeedsYouScreen(p.agent, paneText, p.id))
                     if (ready && !hasPendingQuestion(p) && !waitingForHermesComposer(p.id)) {
+                        if (q.command) { runQueuedCommand(q, p); continue }
                         leaveQueue(q.id)
                         sendMessage(p, q.text, bound = q.bound())
                     }
@@ -11806,8 +11822,9 @@ class AppViewModel internal constructor(
             flash("Waiting for Hermes to return to its composer after Usage.")
             return
         }
-        if (link != Link.CONNECTED || hasPendingQuestion(target)) {
-            flash("Reconnect or answer the pending question before sending.")
+        if (waitsForLink(q.id)) return
+        if (hasPendingQuestion(target)) {
+            flash("Answer the pending question before sending.")
             return
         }
         leaveQueue(q.id)
@@ -11872,10 +11889,7 @@ class AppViewModel internal constructor(
         if (occupantChanged(item, target)) return
         if (item.writtenFor.otherHarness(target)) return agentGone(item)
         if (waitingForHermesComposer(target.id)) { sayOnRow(item.id, "Waiting for Hermes to return to its composer after Usage."); return }
-        if (link != Link.CONNECTED || herdr == null) {
-            sayOnRow(item.id, "Reconnect or answer the pending question before sending.")
-            return
-        }
+        if (waitsForLink(item.id)) return
         if (hasPendingQuestion(target)) {
             // 2.2.19 (Bill): Terminal view sent this same message while Chat held it. The Chat view's screen
             // read can be old or missing, so a blocked status is judged once more by a read made right now.
@@ -11895,7 +11909,8 @@ class AppViewModel internal constructor(
                 val now = pane(target.id)
                 if (fresh.isBlank() || now == null || !now.sameCardOccupant(target) || herdr !== h || current?.id != server ||
                     link != Link.CONNECTED || waitingForHermesComposer(now.id) || blocksNormalSend(now, fresh, freshScreen = true)) {
-                    release("Reconnect or answer the pending question before sending.")
+                    release("Answer the pending question before sending.")
+                    waitsForLink(item.id)
                 } else {
                     updateQueued(row.id) { it.copy(sending = false) }
                     routeQueuedNow(row, now, fresh)
@@ -11906,7 +11921,55 @@ class AppViewModel internal constructor(
         routeQueuedNow(item, target, if (paneTextPane == target.id && paneReadProblem == null) paneText else "")
     }
 
+    /**
+     * 2.2.20 (Bill: "waiting to connect should just show up as queued"): a tap with the link down keeps the row queued and
+     * says nothing more, since the row says it waits for the connection; it goes by itself after. False when connected.
+     */
+    private fun waitsForLink(id: Long): Boolean {
+        if (!linkDown) return false
+        updateQueued(id) { it.copy(needsTap = false, note = null) }
+        return true
+    }
+
+    /** A "! command" for [pane], run while the link is down: queued like a message, for this same agent session only. */
+    internal fun queueCommand(pane: Pane, text: String): Boolean =
+        enqueue(pane.id, text.trim(), behindQuestion = true, displayedPane = pane, displayedServer = current?.id, command = true)
+
+    /**
+     * Types a queued "! command" through the guarded write that Execute uses, from the chat that is open (it waits while
+     * none is). A busy agent or a draft keeps it waiting; a write that may have gone in is never repeated by itself.
+     */
+    private fun runQueuedCommand(q: QueuedPrompt, p: Pane) {
+        val origin = (screen as? Screen.Agent)?.paneId?.let(::cardTarget) ?: return
+        if (!foreground || occupantChanged(q, p)) return
+        updateQueued(q.id) { it.copy(sending = true, leaving = true, sendingSince = System.currentTimeMillis(), needsTap = false) }
+        var why: Herdr.BangSend? = null
+        var started = false
+        runGuardedPaneWrite(origin.copy(pane = p), { result ->
+            fun back(note: String?, tap: Boolean, maybe: Boolean = false) = updateQueued(q.id) {
+                it.copy(sending = false, leaving = false, needsTap = tap, mayHaveSent = maybe, note = note)
+            }
+            when {
+                result == LoginResult.SENT -> {
+                    leaveQueue(q.id)
+                    if (why == Herdr.BangSend.UNCONFIRMED) paneFlash(q.serverId, q.paneId, com.billmongan.herdrdroid.questions.bangSentNote(why, p.agentName))
+                }
+                // A write that broke off says nothing about whether the command went: never run again without a tap.
+                result == LoginResult.MAYBE_SENT || started && why == null ->
+                    back("The command may have gone to ${p.agentName}. Check the chat before running it again.", tap = true, maybe = true)
+                why == Herdr.BangSend.DRAFT -> back("Waits until ${p.agentName}'s input box is empty.", tap = false)
+                why == null || why == Herdr.BangSend.NOT_IDLE || why == Herdr.BangSend.NOT_CHECKED -> back(null, tap = false)
+                else -> back(com.billmongan.herdrdroid.questions.bangRefusal(result, why, p.agentName), tap = true)
+            }
+        }, expectedDraft = composerDraft(p.id), commandOrigin = origin, queuedId = q.id) { t, allowed ->
+            started = true
+            why = t.client.submitBangCommand(t.pane, q.text, t.connection, allowed)
+            why == Herdr.BangSend.SENT || why == Herdr.BangSend.UNCONFIRMED
+        }
+    }
+
     private fun routeQueuedNow(item: QueuedPrompt, target: Pane, screen: String) {
+        if (item.command) return runQueuedCommand(item, target)
         val route = com.billmongan.herdrdroid.herdr.sendNowRoute(target.agent, com.billmongan.herdrdroid.herdr.inputStatus(target), screen,
             codexSteeringProven = codexSteeringIsCurrent(target))
         com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${target.id}: send now, route ${route.name.lowercase()}")
@@ -11935,10 +11998,11 @@ class AppViewModel internal constructor(
         cancelSendNow()
         if (item == null || item.inFlight() || item.serverId != current?.id) return
         val target = pane(item.paneId) ?: return sayOnRow(item.id, PANE_NOT_LISTED)
-        if (link != Link.CONNECTED || hasPendingQuestion(target)) { sayOnRow(item.id, "Reconnect or answer the pending question before sending."); return }
+        if (waitsForLink(item.id)) return
+        if (hasPendingQuestion(target)) { sayOnRow(item.id, "Answer the pending question before sending."); return }
         val confirmedPane = confirmed?.occupant
         if (confirmedPane?.agent == "codex") {
-            if (connection == null || herdr == null) return sayOnRow(item.id, "Not sent: not connected.")
+            if (connection == null) return sayOnRow(item.id, "Not sent: not connected.")
             if (confirmedPane.otherHarness(target)) return agentGone(item)
             steerQueuedCodex(item, target)
         } else dispatchQueued(item, target)
@@ -13321,7 +13385,9 @@ class AppViewModel internal constructor(
         val occupant = pane(paneId)
         menuWaits.remove(key)?.cancel()
         if (error?.startsWith(what) == true) error = null
-        notice = "$what: waiting, because $why. HerdrDroid does it by itself once that clears."
+        // 2.2.20: with the link down it shows as a queued row in the chat, with no note over it.
+        if (linkDown) linkWaits = linkWaits + (key to what)
+        else notice = "$what: waiting, because $why. HerdrDroid does it by itself once that clears."
         com.billmongan.herdrdroid.diag.DiagLog.log("menu", "$paneId: $what waits: $why")
         val job = viewModelScope.launch {
             while (isActive) {
@@ -13347,8 +13413,17 @@ class AppViewModel internal constructor(
             action()
         }
         menuWaits[key] = job
-        job.invokeOnCompletion { if (menuWaits[key] === job) menuWaits.remove(key) }
+        job.invokeOnCompletion { if (menuWaits[key] === job || menuWaits[key] == null) { menuWaits.remove(key); linkWaits = linkWaits - key } }
         return true
+    }
+
+    /** 2.2.20: menu actions asked for while the link was down, by "server|pane": each shows as a queued row until it runs. */
+    private var linkWaits by mutableStateOf<Map<String, String>>(emptyMap())
+    internal fun linkWaitFor(paneId: String): String? = linkWaits[ck(paneId)]
+    internal fun cancelLinkWait(paneId: String) {
+        menuWaitSince.remove(ck(paneId))
+        menuWaits.remove(ck(paneId))?.cancel()
+        linkWaits = linkWaits - ck(paneId)
     }
 
     private inline fun <T> controlling(paneId: String, what: String, block: () -> T): T {
@@ -14315,13 +14390,13 @@ class AppViewModel internal constructor(
 
     /**
      * 2.2.20 (Bill: "Send when ready should be the default"): Send puts the message in this app's queue because the
-     * agent is working, or because earlier messages to it still wait there (they go in order). With the link down and
-     * nothing queued, a message waits for the link as before.
+     * agent is working, because earlier messages to it still wait there (they go in order), or because the link is
+     * down (Bill: "waiting to connect should just show up as queued"): it goes once the app is connected.
      */
     internal fun sendWaits(pane: Pane): Boolean {
         val now = pane(pane.id) ?: pane
         return queued.any { it.serverId == current?.id && it.paneId == pane.id && !it.needsTap && !it.mayHaveSent } ||
-            link == Link.CONNECTED && !now.agent.isNullOrBlank() && com.billmongan.herdrdroid.herdr.inputStatus(now) == Status.WORKING
+            !now.agent.isNullOrBlank() && (linkDown || com.billmongan.herdrdroid.herdr.inputStatus(now) == Status.WORKING)
     }
 
     /** 2.2.17: wrap and dispatch [rawText] as a one-subagent task without mutating the draft when blocked or refused. */
@@ -14363,6 +14438,11 @@ class AppViewModel internal constructor(
         }
         val wrapped = com.billmongan.herdrdroid.herdr.SubagentTemplates.wrap(pane.agent, rawText.trim())
         if (refuseUnconfirmedSend(pane.id, if (terminalView) null else rawText)) return ComposerRoute.NONE
+        if (question == null && !holdForAgent && linkDown) {
+            if (!enqueue(pane.id, wrapped)) return ComposerRoute.NONE
+            if (terminalView) clearTerminalDraft?.invoke() else clearComposerDraft(pane.id)
+            return ComposerRoute.QUEUED
+        }
         if (question != null || holdForAgent) {
             if (enqueue(pane.id, wrapped, behindQuestion = true, displayedPane = pane, displayedServer = displayedServer)) {
                 if (terminalView) clearTerminalDraft?.invoke() else clearComposerDraft(pane.id)

@@ -392,6 +392,45 @@ class BangSend2215VmTest {
         assertEquals(1, writes().size)
     }
 
+    /** 2.2.20 (Bill: "waiting to connect should just show up as queued"): no note, and Execute's own guarded write once connected. */
+    @Test fun aCommandRunWithNoLinkIsQueuedAndRunsOnceConnected() = fixture("claude", claudeScreen()) {
+        vm.holdReconnectForTest()
+        offline("! echo later")
+        assertEquals(listOf("! echo later"), vm.queued.map { it.text })
+        assertTrue("the message box is freed", cleared)
+        assertNull(vm.notice)
+        assertTrue(writes().isEmpty())
+        connected()
+        assertEquals(writes().toString(), 1, writes().size)
+        assertTrue(writes().single(), writes().single().contains("'pane' 'run' 'p1' 'echo later'"))
+        assertEquals("the ! goes alone first", 1, bangs().size)
+        assertTrue(vm.queued.toString(), vm.queued.isEmpty())
+        assertNull(vm.notice)
+    }
+
+    @Test fun aQueuedCommandWaitsForADraftAndNeverGoesToAnotherSession() = fixture("claude", claudeScreen("half a message")) {
+        vm.holdReconnectForTest()
+        offline("! echo later")
+        connected(2)
+        assertTrue(writes().toString(), writes().isEmpty() && bangs().isEmpty())
+        assertTrue(vm.queued.single().toString(), vm.queued.single().note.orEmpty().contains("input box is empty"))
+        setPane(pane.copy(sessionId = "session-2", terminalId = "terminal-2"))
+        viewport = claudeScreen()
+        connected()
+        assertTrue("another session: ${writes()}", writes().isEmpty() && bangs().isEmpty())
+        assertTrue(vm.queued.isEmpty())
+        assertEquals("back in the message box", "! echo later", vm.composerDraft("p1"))
+    }
+
+    @Test fun aQueuedCommandThatMayHaveRunIsNotRunAgain() = fixture("claude", claudeScreen()) {
+        vm.holdReconnectForTest()
+        offline("! echo once")
+        runExit = -2
+        connected()
+        assertEquals(writes().toString(), 1, writes().size)
+        assertTrue(vm.queued.single().toString(), vm.queued.single().mayHaveSent)
+    }
+
     @Test fun aTypedCommandWhoseDeliveryIsUncertainCountsAsSentAndWarns() = fixture("claude", claudeScreen()) {
         runExit = -2
         assertTrue("onSent must run", runTyped("! ls"))
@@ -476,7 +515,29 @@ class BangSend2215VmTest {
             return ExecResult(0, """{"ok":true,"tab":"w1:t2","pane":"w1:p2"}""", "")
         }
 
-        override suspend fun bulk(command: String): ExecResult = error("Unexpected command")
+        fun link(l: Link) = state("link", l)
+
+        private val paneJson get() = """{"pane_id":"${pane.id}","workspace_id":"w1","tab_id":"tab","agent":"$paneAgent","agent_status":"$agentStatus",
+            "agent_session":{"kind":"id","agent":"$paneAgent","value":"${pane.sessionId}"},"cwd":"/fixture","terminal_id":"${pane.terminalId}",
+            "scroll":{"offset_from_bottom":0}}""".replace("\n", "")
+        /** Only the queue's own check lists panes (2.2.20). */
+        override suspend fun bulk(command: String): ExecResult =
+            ExecResult(0, """{"result":{"panes":[$paneJson]}}""" + "\n@@herdrdroid-tabs@@\n" + """{"result":{"tabs":[]}}""", "")
+
+        fun offline(text: String) {
+            link(Link.OFFLINE)
+            runTypedBangCommand(vm, pane, text) { cleared = true }
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        var cleared = false
+
+        /** Connected again, with several passes of the queue's check. */
+        fun connected(passes: Int = 4) = repeat(passes) {
+            link(Link.CONNECTED)
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(3_200))
+            repeat(20) { Thread.sleep(5); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20)) }
+        }
+
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             commands += command
             val data = when {

@@ -245,6 +245,31 @@ class SendSecret227Test {
         }
     }
 
+    @Test fun runWithNoLinkQueuesTheCommandAndClosesTheSheet() {
+        val pc = Computer()
+        val vm = setUp(pc)
+        var closed = false
+        fun down() = rule.runOnUiThread {
+            @Suppress("UNCHECKED_CAST")
+            (AppViewModel::class.java.getDeclaredField("link\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Link>).value = Link.OFFLINE
+        }
+        try {
+            down()
+            rule.setContent { CommandForm(vm, "p1", androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }) { closed = true } }
+            rule.onNodeWithTag("command-input").performTextInput("pwd")
+            down()
+            rule.onNodeWithTag("command-run").performClick()
+            rule.runOnIdle {
+                assertEquals(listOf("! pwd"), vm.queued.map { it.text })
+                assertTrue(closed)
+                assertNull(vm.notice)
+                assertTrue(pc.writes.isEmpty() && pc.inputs.isEmpty())
+            }
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
     @Test fun anotherPaneOnTheOpenServerIsSentThePathWithNoDraft() {
         val pc = Computer()
         val vm = setUp(pc)

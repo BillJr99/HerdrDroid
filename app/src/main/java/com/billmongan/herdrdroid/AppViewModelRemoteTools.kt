@@ -120,9 +120,10 @@ internal fun AppViewModel.noteVoiceComposerDraftImpl(server: String, pane: Strin
     if (hasDraft) voiceComposerDrafts.add(server to pane) else voiceComposerDrafts.remove(server to pane)
 }
 
-internal fun AppViewModel.promptLaneClear(serverId: String, paneId: String, allowComposerDraft: Boolean = false): Boolean =
+/** [queuedId]: the queued row being typed (2.2.20); rows that only wait behind it do not hold the pane. */
+internal fun AppViewModel.promptLaneClear(serverId: String, paneId: String, allowComposerDraft: Boolean = false, queuedId: Long? = null): Boolean =
     (serverId to paneId) !in answeringCards &&
-        queued.none { it.serverId == serverId && it.paneId == paneId } &&
+        queued.none { it.serverId == serverId && it.paneId == paneId && it.id != queuedId && (queuedId == null || it.inFlight()) } &&
         (allowComposerDraft || (serverId to paneId) !in voiceComposerDrafts) &&
         // Pending sends belong to the foreground server; pane IDs alone are not global.
         pendingSends.none { it.isFor(serverId, paneId) && (it.waiting || it.awaitingLink) } &&
@@ -276,8 +277,8 @@ internal fun AppViewModel.readyBoardEndpointImpl(server: String): BoardEndpoint?
     }
 }
 
-internal fun AppViewModel.terminalLaneClear(server: String, pane: String, expectedDraft: String = ""): Boolean =
-    promptLaneClear(server, pane, allowComposerDraft = expectedDraft.isNotEmpty()) &&
+internal fun AppViewModel.terminalLaneClear(server: String, pane: String, expectedDraft: String = "", queuedId: Long? = null): Boolean =
+    promptLaneClear(server, pane, allowComposerDraft = expectedDraft.isNotEmpty(), queuedId = queuedId) &&
         composerDrafts[draftKey(server, pane)].orEmpty() == expectedDraft &&
         draftsInFlight[draftKey(server, pane)].isNullOrEmpty()
 

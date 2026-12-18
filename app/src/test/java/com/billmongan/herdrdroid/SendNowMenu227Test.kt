@@ -127,6 +127,7 @@ class SendNowMenu227Test {
 
     @Test fun aQueuedMessageOffersSendNowWhichAsksForceSendForAWorkingClaude() =
         withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "a queued hello") }) { vm, commands, link ->
+            link(Link.CONNECTED)
             rule.onNodeWithText("Queued: sends when ready").assertExists()
             // 2.2.19 (Bill): the row's own button is always enabled. 2.2.20: it has the menu's name.
             rule.onNodeWithText("Send immediately").assertExists()
@@ -260,7 +261,7 @@ class SendNowMenu227Test {
             (pending.get(vm) as MutableState<List<AppViewModel.PendingSend>>).value = listOf(unconfirmed, waiting)
         }) { vm, commands, link ->
             rule.onNodeWithText("Delivery not confirmed").assertExists()
-            rule.onNodeWithText("Waiting to reconnect").assertExists()
+            rule.onNodeWithText("Queued, waiting to connect").assertExists()
             rule.onNodeWithText("Resend").assertExists()
             link(Link.CONNECTED)
             rule.onNodeWithText("Resend").performClick()
@@ -306,7 +307,7 @@ class SendNowMenu227Test {
     }
 
     // -- 2.2.19 (Bill, 2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19") --
-    // "Force send immediately" on a held message ("Waiting for the input line", "Waiting to reconnect") is never grey:
+    // "Force send immediately" on a held message ("Waiting for the input line") is never grey:
     // a tap that cannot send says why and keeps the message.
 
     private fun held(claude: Pane, vm: AppViewModel, text: String, awaitingLink: Boolean = false) {
@@ -317,9 +318,9 @@ class SendNowMenu227Test {
         (pending.get(vm) as MutableState<List<AppViewModel.PendingSend>>).value = listOf(p)
     }
 
-    private fun forceSendIsEnabledAndExplains(text: String) {
+    private fun forceSendIsEnabledAndExplains(text: String, label: String = "Force send immediately") {
         rule.onNodeWithText(text).performTouchInput { longClick() }
-        rule.onNode(hasText("Force send immediately") and hasAnyAncestor(isPopup())).assertIsEnabled()
+        rule.onNode(hasText(label) and hasAnyAncestor(isPopup())).assertIsEnabled()
     }
 
     @Test fun forceSendIsEnabledWhileTheLinkIsDown() =
@@ -327,8 +328,9 @@ class SendNowMenu227Test {
             link(Link.OFFLINE)
             forceSendIsEnabledAndExplains("held offline")
             rule.onNode(hasText("Force send immediately") and hasAnyAncestor(isPopup())).performClick()
+            rule.onNodeWithText("Queued, waiting to connect").assertExists()
             rule.runOnIdle {
-                assertNotNull(vm.pendingSends.single().said)
+                assertNull("2.2.20: it waits for the connection, not refused", vm.pendingSends.single().said)
                 assertNull(vm.notice)
                 assertEquals(listOf("held offline"), vm.pendingSends.map { it.text })
                 assertTrue(commands.writes.isEmpty())
@@ -338,7 +340,7 @@ class SendNowMenu227Test {
     @Test fun forceSendIsEnabledOnAReconnectingRow() =
         withClaudeScreen(setup = { vm, claude -> held(claude, vm, "held reconnecting", awaitingLink = true) }) { vm, commands, link ->
             link(Link.RECONNECTING)
-            forceSendIsEnabledAndExplains("held reconnecting")
+            forceSendIsEnabledAndExplains("held reconnecting", "Send immediately")
         }
 
     @Test fun forceSendIsEnabledWhenThePaneNeedsYou() =

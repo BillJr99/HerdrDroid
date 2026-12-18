@@ -231,6 +231,11 @@ private fun AppViewModel.dispatchCommand(card: BangCard, target: AppViewModel.Ca
 
 /** 2.2.17: route a manually typed "! <cmd>" draft in Chat through [Herdr.submitBangCommand]. */
 internal fun runTypedBangCommand(vm: AppViewModel, pane: Pane, text: String, onSent: () -> Unit = {}) {
+    // 2.2.20: with no link it is queued like any message, and runs through this same guarded write once connected.
+    if (vm.linkDown) {
+        if (vm.queueCommand(pane, text)) onSent()
+        return
+    }
     val target = vm.cardTarget(pane.id)
     if (target == null) {
         vm.flashNote("Not sent: open ${pane.agentName}'s chat to run it there.")

@@ -1381,7 +1381,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
-            if (idleQueue.isNotEmpty() || unsent.isNotEmpty()) {
+            val linkWait = vm.linkWaitFor(paneId)
+            if (idleQueue.isNotEmpty() || unsent.isNotEmpty() || linkWait != null) {
                 Column(
                     Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1402,7 +1403,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                                     q.inFlight() -> "Sending now"
                                     q.mayHaveSent -> "Delivery not confirmed"
                                     q.needsTap -> "Not sent"
-                                    else -> "Queued: sends when ready"
+                                    else -> queuedTitle(vm.linkDown)
                                 },
                                 text = q.text,
                                 note = if (q.note == null) QUEUED_FOR_QUESTION.takeIf { questionCard != null && !q.inFlight() }
@@ -1433,7 +1434,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                             }
                             PendingMessageRow(
                                 title = when {
-                                    p.awaitingLink -> "Waiting to reconnect"
+                                    p.awaitingLink || p.waiting && vm.linkDown -> WAITING_TO_CONNECT
                                     p.waiting -> "Waiting for the input line"
                                     else -> "Delivery not confirmed"
                                 },
@@ -1444,6 +1445,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                                     else ({ vm.editHeld(p.id)?.let(::backToBox) }),
                                 sendLabel = when {
                                     p.canResend -> "Resend"
+                                    p.awaitingLink -> "Send immediately"
                                     p.waiting -> "Force send immediately"
                                     else -> null
                                 },
@@ -1451,11 +1453,16 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                                     p.canResend -> ({ forceWhy?.let { vm.flashNote(it) } ?: vm.askPendingResend(p.id) })
                                     else -> ({ forceWhy?.let { vm.sayOnRow(p.id, it) } ?: vm.forceSendPending(p.id) })
                                 },
-                                menuSendLabel = if (p.canResend) "Resend" else "Force send immediately",
+                                menuSendLabel = if (p.canResend) "Resend" else if (p.awaitingLink) "Send immediately" else "Force send immediately",
                                 sendEnabled = true,
                                 forceSendMenu = true,
                             )
                         }
+                    }
+                    // 2.2.20: a menu action (a model change, a new session) asked for while the link was down.
+                    linkWait?.let {
+                        PendingMessageRow(title = queuedTitle(vm.linkDown), text = it, onRemove = { vm.cancelLinkWait(paneId) },
+                            sendLabel = null, onSend = null, forceSendMenu = true)
                     }
                 }
             }
@@ -1544,7 +1551,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onStop = pane?.let { p -> { vm.stopPane(p) } },
                 // 2.2.20 (Bill): Send waits in the app while the agent works; Steer, in the arrow's menu, reaches it
                 // now (herdr's agent prompt reaches a working agent).
-                onSteer = if (pane?.agent != null && vm.sendWaits(pane) && !typingAnswer && prompt == null && !usageBlocksInput && !backgroundDrawer) ({ send(steer = true) }) else null,
+                onSteer = if (pane?.agent != null && !vm.linkDown && vm.sendWaits(pane) && !typingAnswer && prompt == null && !usageBlocksInput && !backgroundDrawer) ({ send(steer = true) }) else null,
                 onAttach = { uri -> vm.attach(uri, paneId) },
                 attachBusy = vm.uploading,
                 commands = SlashCommands.forAgent(pane?.agent),
@@ -3085,6 +3092,12 @@ internal class ComposerDraftBox(private val vm: AppViewModel, private val paneId
 }
 
 /** The note on a queued row while a question is open (2.2.20: on the row, not a passing note); it is never typed into the dialog. */
+/** 2.2.20 (Bill: "waiting to connect should just show up as queued"): the title of every row that waits for the connection. */
+const val WAITING_TO_CONNECT = "Queued, waiting to connect"
+
+/** A queued row's title, for messages and for anything else that waits the same way. */
+internal fun queuedTitle(linkDown: Boolean): String = if (linkDown) WAITING_TO_CONNECT else "Queued: sends when ready"
+
 const val QUEUED_FOR_QUESTION = "Goes once the open question is answered or gone."
 
 /** 2.2.15: Terminal view's Send while a question with a typed-answer row is open: typed into it, not submitted. */
