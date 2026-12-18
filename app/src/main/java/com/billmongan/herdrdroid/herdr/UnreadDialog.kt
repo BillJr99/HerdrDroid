@@ -28,12 +28,20 @@ internal fun unreadDialog(screen: String, agent: String?): Boolean = when (agent
 
 /** Claude's key hints as the last rows (a narrow pane wraps them over up to three), under options numbered in order. */
 private fun unreadClaudeDialog(all: List<String>): Boolean {
-    val rows = all.map { it.trimEnd() }.dropLastWhile { it.isBlank() || CLAUDE_CLOSING_RULE.matches(it) }
+    val drawn = all.map { it.trimEnd() }
+    val rows = drawn.dropLastWhile { it.isBlank() || CLAUDE_CLOSING_RULE.matches(it) }
+    // Rows between two rules that start at the "❯" are a draft in the input box, whatever was pasted there.
+    val over = rows.indexOfLast(DIALOG_RULE::matches)
+    if (over >= 0 && drawn.drop(rows.size).any(DIALOG_RULE::matches) && rows.getOrElse(over + 1) { "" }.startsWith("❯") &&
+        rows[over + 1].drop(1).trim() != "Chat about this") return false
     val hint = (1..minOf(3, rows.size)).firstOrNull { n ->
         val chips = rows.takeLast(n).joinToString(" ") { it.trim() }.split(" · ").map { it.trim() }
         chips.any(DIALOG_ESC_HINT::matches) && chips.all { DIALOG_ESC_HINT.matches(it) || DIALOG_KEY_HINT.matches(it) }
     } ?: return false
     val body = rows.dropLast(hint).takeLast(DIALOG_ROWS)
+    // The panel /login opens, as /model's: the user opened it, so it is no question.
+    val panel = body.indexOfLast(DIALOG_PANEL_TOP::matches)
+    if (panel >= 0 && body.drop(panel + 1).firstOrNull(String::isNotBlank)?.trim() == "Login") return false
     var below: Int? = null
     var focused = false
     for (i in body.indices.reversed()) {

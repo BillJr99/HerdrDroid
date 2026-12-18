@@ -10606,6 +10606,8 @@ class AppViewModel internal constructor(
     private val LOOK_AGAIN_MS = 30_000L
     /** The pauses before each further read of a dialog the app can't read: quick ones until it stands still, then slow ones in case it can be read after all. */
     private val UNREAD_LOOKS_MS = longArrayOf(700L, 700L, 1_500L, 3_000L, 10_000L, LOOK_AGAIN_MS)
+    /** The pause after a read that no longer showed the dialog, before a second one settles that it went. */
+    private val GONE_LOOK_MS = 1_500L
 
     /** "server|pane" keys whose current wait was seen to be an error, or to ask nothing. */
     private val notAsking = HashSet<Pair<String, String>>()
@@ -10831,6 +10833,31 @@ class AppViewModel internal constructor(
                     }
                     fun cardOn(screen: String) = HermesTelegramPrompt.forPane(detectPrompt(screen, blocked = true, agent = p.agent), p)?.let { if (it.historyReviewOnly) it.forCard() else it }
                     var prompt = cardOn(text)
+                    /** The wait this job began for goes on, and nobody is looking at it. */
+                    fun waitsUnseen() = watching && !probePane(serverId, p.id) && lastStatus[key] == Status.NEEDS_YOU && !paneOnScreen(serverId, p.id)
+                    /** The screen again over the same link; blank when it can't be read. */
+                    suspend fun nextRead(): String = when {
+                        alertClient == null || alertClient !== client() || alertClient.connectionIdentity !== alertConnection -> ""
+                        codexWaiting && alertConnection != null -> readCodexAlertViewport(alertClient, p, alertConnection).orEmpty()
+                        else -> runCatching { alertClient.read(p.id, NOTIFY_READ_LINES, preserveGlyphs = true) }.getOrNull().orEmpty()
+                    }
+                    // 2.2.20: nothing asks on this read, but herdr says the agent waits. The dialog may be half drawn, so it is
+                    // read once more. A pane that was left has its own second look below.
+                    if (prompt == null && !left && !com.billmongan.herdrdroid.herdr.unreadDialog(text, p.agent) &&
+                        com.billmongan.herdrdroid.herdr.agentErrorNotice(text, p.agent, p.agentName) == null) {
+                        delay(SECOND_LOOK_MS)
+                        if (!waitsUnseen()) return@launch
+                        val next = nextRead()
+                        if (!isActive || !waitsUnseen()) return@launch
+                        if (codexWaiting && codexAlertIsQueued(next)) {
+                            Notify.clear(app, serverId, p.id)
+                            return@launch
+                        }
+                        if (next.isNotBlank()) {
+                            text = next
+                            prompt = cardOn(next)
+                        }
+                    }
                     // An agent's error, not a question (1.4.2): its own alert, once per change of state.
                     // 2.2.0: OpenCode's failed turn too, read whole; one already acknowledged raises nothing.
                     val notice = if (prompt == null) com.billmongan.herdrdroid.herdr.agentErrorNotice(text, p.agent, p.agentName) else null
@@ -10845,30 +10872,41 @@ class AppViewModel internal constructor(
                     var unreadShown = false
                     if (prompt == null && com.billmongan.herdrdroid.herdr.unreadDialog(text, p.agent)) {
                         val reads = com.billmongan.herdrdroid.herdr.UnreadReads().also { it.onRead(text, p.agent, null) }
-                        for (pause in UNREAD_LOOKS_MS) {
-                            delay(pause)
-                            if (!watching || probePane(serverId, p.id) || lastStatus[key] != Status.NEEDS_YOU || paneOnScreen(serverId, p.id) ||
-                                unreadShown && !Notify.isShowing(app, serverId, p.id)) return@launch
-                            val next = runCatching { alertClient?.read(p.id, NOTIFY_READ_LINES, preserveGlyphs = true) }.getOrNull().orEmpty()
-                            if (!isActive) return@launch
+                        val pauses = ArrayDeque(UNREAD_LOOKS_MS.toList())
+                        var gone = 0
+                        fun tell() {
+                            notAsking -= key
+                            Notify.unread(app, serverId, serverLabel, p.id, p.agentName, dialog = true)
+                            unreadShown = true
+                        }
+                        while (true) {
+                            if (pauses.isEmpty() && !unreadShown) {
+                                // No two reads agreed (the link dropped, or a row over the dialog keeps moving), but the
+                                // last one that came back has it open: a question missed is worse than one half read.
+                                if (gone > 0) break
+                                tell()
+                            }
+                            delay(pauses.removeFirstOrNull() ?: LOOK_AGAIN_MS)
+                            if (!waitsUnseen() || unreadShown && !Notify.isShowing(app, serverId, p.id)) return@launch
+                            val next = nextRead()
+                            if (!isActive || unreadShown && !Notify.isShowing(app, serverId, p.id)) return@launch
                             if (next.isBlank()) continue
                             text = next
                             prompt = cardOn(next)
                             val failed = reads.onRead(next, p.agent, prompt)
                             if (prompt != null) break
                             if (!com.billmongan.herdrdroid.herdr.unreadDialog(next, p.agent)) {
+                                // One read without it can be a redraw; the next one, soon, says whether it went.
+                                if (++gone < 2) { pauses.addFirst(GONE_LOOK_MS); continue }
                                 if (unreadShown) Notify.clear(app, serverId, p.id)
                                 unreadShown = false
                                 break
                             }
-                            if (failed && !unreadShown) {
-                                notAsking -= key
-                                Notify.unread(app, serverId, serverLabel, p.id, p.agentName, dialog = true)
-                                unreadShown = true
-                            }
+                            gone = 0
+                            if (failed && !unreadShown) tell()
                         }
                         if (prompt == null) {
-                            if (!unreadShown) lookAgain[key] = android.os.SystemClock.elapsedRealtime() + LOOK_AGAIN_MS
+                            lookAgain[key] = android.os.SystemClock.elapsedRealtime() + LOOK_AGAIN_MS
                             return@launch
                         }
                     }
