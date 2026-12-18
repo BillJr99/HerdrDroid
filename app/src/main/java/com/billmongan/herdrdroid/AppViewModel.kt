@@ -10804,7 +10804,7 @@ class AppViewModel internal constructor(
                     // no alert. A screen that couldn't be read still alerts, saying so.
                     if (prompt == null && text.isNotBlank()) {
                         // Copilot's dialog in a shape the app can't read as a card is still a question (2.2.20).
-                        if (p.agent.equals("copilot", true) &&
+                        if (p.agent?.let { com.billmongan.herdrdroid.herdr.canonicalAgent(it) } == "copilot" &&
                             com.billmongan.herdrdroid.herdr.copilotAskShapeUnread(com.billmongan.herdrdroid.herdr.stripAnsi(text))) {
                             notAsking -= key
                             Notify.unread(app, serverId, serverLabel, p.id, p.agentName, quiet = false)
