@@ -116,6 +116,15 @@ class BangSend2215VmTest {
         assertTrue(vm.bangCardsShown().isEmpty())
     }
 
+    @Test fun aCommandTabThatGotNoChannelDidNotRun() = fixture("pi", "idle") {
+        val card = card("Run:\n```sh\npwd\n```")
+        inputExit = -3
+        assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
+        assertEquals(1, inputs.size)
+        assertTrue(vm.bangCards.notes[card.key].orEmpty(), vm.bangCards.notes[card.key].orEmpty().contains("Nothing was typed"))
+        assertEquals("the card stays, to try again", listOf(card), vm.bangCards.cards)
+    }
+
     @Test fun anotherAgentInThePaneGetsNothing() = fixture("claude", claudeScreen()) {
         val card = card(example)
         paneAgent = "vibe"
@@ -470,9 +479,11 @@ class BangSend2215VmTest {
         }
 
         val inputs = mutableListOf<Pair<String, String>>()
+        var inputExit: Int? = null
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             assertTrue(connection === expectedConnection)
             inputs += command to input.decodeToString()
+            inputExit?.let { return ExecResult(it, "", "the computer is busy") }
             return ExecResult(0, """{"ok":true,"tab":"w1:t2","pane":"w1:p2"}""", "")
         }
 

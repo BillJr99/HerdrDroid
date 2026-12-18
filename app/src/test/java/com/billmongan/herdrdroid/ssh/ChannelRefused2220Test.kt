@@ -44,6 +44,10 @@ import org.junit.Test
 class ChannelRefused2220Test {
     private class Computer(val limit: Int = 9) {
         val open = AtomicInteger()
+        /** As sshd does: a place is free again when its command ends, not when the phone closes the channel. Counted per connection. */
+        @Volatile var keepsPlaces = false
+        private val kept = java.util.concurrent.ConcurrentHashMap<Session, AtomicInteger>()
+        private fun keptOn(session: Session) = kept.getOrPut(session) { AtomicInteger() }
         val refused = AtomicInteger()
         /** Every command that started, in order. */
         val started = CopyOnWriteArrayList<String>()
@@ -68,7 +72,7 @@ class ChannelRefused2220Test {
                 override fun getName() = "session"
                 override fun createChannel(session: Session): Channel = object : ChannelSession() {
                     override fun doInit(buffer: Buffer): OpenFuture {
-                        if (open.get() >= limit) {
+                        if ((if (keepsPlaces) keptOn(session).get() else open.get()) >= limit) {
                             refused.incrementAndGet()
                             return DefaultOpenFuture(this, this).also {
                                 it.setException(SshChannelOpenException(0L, SshConstants.SSH_OPEN_RESOURCE_SHORTAGE, "no more sessions"))
@@ -89,6 +93,7 @@ class ChannelRefused2220Test {
                     override fun setExitCallback(callback: ExitCallback) { exit = callback }
                     override fun start(channel: ChannelSession, env: Environment) {
                         started += name
+                        if (keepsPlaces && name != "quick" && name != "answer") keptOn(channel.session).incrementAndGet()
                         if (name == "quick" || name == "answer") exit.onExit(0) else running += name to exit
                     }
                     override fun destroy(channel: ChannelSession) = Unit
@@ -158,7 +163,8 @@ class ChannelRefused2220Test {
         assertEquals(-3, answer.exit)
         assertFalse(permit.submitted)
         assertFalse("answer" in computer.started)
-        assertSame(identity, ssh.connectionIdentity)
+        assertTrue("the reads in flight go on", reads.all { it.isActive })
+        assertEquals("the next answer goes out", 0, ssh.execNow("answer", 5).exit)
         repeat(9) { computer.end("read") }
         reads.forEach { assertEquals(0, it.await().exit) }
     }
@@ -175,5 +181,27 @@ class ChannelRefused2220Test {
         assertFalse("answer" in computer.started)
         repeat(8) { computer.end("read") }
         reads.forEach { assertEquals(0, it.await().exit) }
+    }
+
+    @Test fun placesThatNeverComeFreeGetANewConnection() = with { computer, ssh, identity ->
+        computer.keepsPlaces = true
+        List(9) { async { ssh.execInputNow("left", ByteArray(0), 1, identity) } }.forEach { assertEquals(-2, it.await().exit) }
+        assertEquals("a read, the first time", 0, ssh.exec("quick", timeoutSeconds = 5).exit)
+        repeat(5) { assertEquals(0, ssh.exec("quick", timeoutSeconds = 5).exit) }
+        assertEquals("a send", 0, ssh.execNow("answer", 5, ssh.connectionIdentity).exit)
+        computer.waitFor { computer.server.activeSessions.size == 1 }
+    }
+
+    @Test fun aSendInFlightIsFinishedBeforeItsConnectionCloses() = with { computer, ssh, identity ->
+        computer.keepsPlaces = true
+        List(8) { async { ssh.execInputNow("left", ByteArray(0), 1, identity) } }.forEach { assertEquals(-2, it.await().exit) }
+        val send = async { ssh.execNow("send", 60, identity) }
+        computer.waitFor { "send" in computer.started }
+        assertEquals("a read does not wait for the send", 0, ssh.exec("quick", timeoutSeconds = 5).exit)
+        assertTrue("the send is still running", send.isActive)
+        computer.end("send")
+        assertEquals(0, send.await().exit)
+        assertEquals("the send ran once", 1, computer.started.count { it == "send" })
+        computer.waitFor { computer.server.activeSessions.size == 1 }
     }
 }

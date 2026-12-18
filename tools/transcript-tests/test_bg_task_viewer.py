@@ -6,8 +6,10 @@ paging back through output, secret masking, and a subagent's own log read as a t
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -710,6 +712,33 @@ class BgTaskViewer(unittest.TestCase):
         finally:
             self.r.PIN.clear()
         self.assertNotIn("SIDECHAIN ONLY", json.dumps(out["items"]))
+
+
+class FollowEndsWithItsChannel(unittest.TestCase):
+    def test_nothing_is_left_after_20_quick_visits_to_a_quiet_chat(self):
+        # sshd frees a session's place only when its program exits, and a quiet chat gives nothing to write.
+        with tempfile.TemporaryDirectory() as home:
+            folder = Path(home, ".claude", "projects", SLUG)
+            folder.mkdir(parents=True)
+            (folder / "demo.jsonl").write_text(json.dumps({"type": "user", "message": {"role": "user", "content": "hello"}}) + "\n")
+            script = Path(__file__).resolve().parents[2] / "app" / "src" / "main" / "assets" / "transcript.py"
+            visits = []
+            for i in range(20):
+                p = subprocess.Popen([sys.executable, str(script), "__follow__", "claude", CWD, "{}", "60"],
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, env={**os.environ, "HOME": home})
+                if i % 2:
+                    self.assertTrue(json.loads(p.stdout.readline())["ok"])
+                p.stdout.close()
+                visits.append(p)
+            end = time.monotonic() + 4
+            while time.monotonic() < end and any(p.poll() is None for p in visits):
+                time.sleep(0.05)
+            left = [p for p in visits if p.poll() is None]
+            for p in left:
+                p.kill()
+            for p in visits:
+                p.wait()
+            self.assertEqual(0, len(left))
 
 
 if __name__ == "__main__":
