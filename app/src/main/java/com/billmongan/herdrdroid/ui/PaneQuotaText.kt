@@ -32,6 +32,6 @@ internal fun paneQuotaLabel(reading: PaneQuotaReading, now: Instant): String {
         minutes < 1_440 -> "${minutes / 60}h ago"
         else -> "${minutes / 1_440}d ago"
     }
-    val percent = java.text.NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
+    val percent = java.text.NumberFormat.getNumberInstance(java.util.Locale.US).apply { maximumFractionDigits = 1 }
     return "Quota ${percent.format(reading.usedPercent)}% · $age"
 }
