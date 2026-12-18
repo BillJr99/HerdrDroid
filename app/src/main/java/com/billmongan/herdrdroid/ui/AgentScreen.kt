@@ -1388,8 +1388,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 ) {
                     idleQueue.forEach { q ->
                         androidx.compose.runtime.key(q.id) {
-                            // 2.2.19 (Bill): the row's button is always Send now and always enabled. A tap that
-                            // cannot send says why (a flash) and keeps the message queued; it is never grey.
+                            // 2.2.19 (Bill): the row's button is always enabled. A tap that cannot send says why
+                            // on the row and keeps the message queued. 2.2.20: it has the menu's name, Send immediately.
                             val blockedWhy = when {
                                 q.inFlight() -> "Already sending this message."
                                 usageBlocksInput -> "Close the usage panel before sending."
@@ -1410,11 +1410,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                                 onEdit = if (q.inFlight() || q.mayHaveSent || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(q.text)) null
                                     else ({ vm.editQueued(q)?.let(::backToBox) }),
                                 onRemove = { vm.cancelQueued(q) },
-                                sendLabel = "Send now",
+                                sendLabel = "Send immediately",
                                 onSend = { blockedWhy?.let { vm.sayOnRow(q.id, it) } ?: vm.sendQueuedNow(q) },
                                 sendEnabled = true,
-                                // 2.2.7: long-press for Send now (Ctrl+B first where Claude shows its background hint).
-                                // 2.2.8: named Send immediately there, with Share, for agents that background tasks.
+                                // 2.2.7: long-press for the same send, with Edit, Copy, Share and Remove.
                                 forceSendMenu = true,
                                 menuSendLabel = if (backgroundSupport(pane?.agent, pane?.agentName ?: "") == null) "Send immediately (background running tasks)" else "Send immediately",
                                 onMenuSend = if (vm.queuedSendAvailable(pane, status, liveScreenText))
@@ -1969,7 +1968,7 @@ internal fun PanelBanner(
  * Esc, Tab, Backspace, Enter and Ctrl+C. Shift is a full modifier here: tap it for the next key
  * only (one shifted arrow selects text), long-press to hold it for every key until tapped again.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun PendingMessageRow(
     title: String,
@@ -1980,7 +1979,7 @@ internal fun PendingMessageRow(
     note: String? = null,
     sendEnabled: Boolean = true,
     forceSendMenu: Boolean = false,
-    /** 2.2.7: the long-press menu's send entry and its action (a queued message's Send now). */
+    /** 2.2.7: the long-press menu's send entry and its action (a queued message's Send immediately). */
     menuSendLabel: String = "Force send immediately",
     onMenuSend: (() -> Unit)? = onSend,
     /** 2.2.20: takes the message back into the message box; null when it may have gone already. */
@@ -2023,11 +2022,10 @@ internal fun PendingMessageRow(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        // 2.2.20: on a narrow phone with large text, Remove goes to a second line and no label is cut.
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             if (sendLabel != null && onSend != null) {
-                TextButton(onClick = onSend, enabled = sendEnabled) {
-                    Text(sendLabel, fontSize = 12.sp, softWrap = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                TextButton(onClick = onSend, enabled = sendEnabled) { Text(sendLabel, fontSize = 12.sp) }
             }
             TextButton(onClick = onRemove) { Text("Remove", fontSize = 12.sp, softWrap = false, maxLines = 1) }
         }

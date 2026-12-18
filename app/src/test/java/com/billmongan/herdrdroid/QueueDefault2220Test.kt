@@ -231,7 +231,7 @@ class QueueDefault2220Test {
         becomes(Status.NEEDS_YOU, question)
         passes()
         assertTrue("never typed into the prompt: $writes", writes.isEmpty())
-        rule.onAllNodesWithText("Send now").onFirst().performClick()
+        rule.onAllNodesWithText("Send immediately").onFirst().performClick()
         passes(1)
         assertTrue(writes.isEmpty())
         assertNull("no passing note", vm.notice)
@@ -310,6 +310,20 @@ class QueueDefault2220Test {
             assertTrue("never typed into the drawer: $writes", writes.isEmpty())
             assertNull(vm.notice)
         }
+    }
+
+    /** pi, Oh My Pi and OpenCode take no input while they work: the row's button types nothing and the row says so. */
+    @Test fun sendImmediatelyOnAWorkingAgentThatTakesNoInputSaysSoOnTheRow() = screen(agent = "pi", frame = "pi is working") {
+        send("after this step")
+        rule.onNodeWithText("Send immediately").performClick()
+        passes(2)
+        assertTrue("nothing typed: $writes", writes.isEmpty())
+        rule.onNodeWithText("can't take a message while it works", substring = true).assertExists()
+        assertNull(vm.notice)
+        hold("after this step")
+        menu("Copy").assertExists()
+        menu("Send immediately").assertDoesNotExist()
+        assertEquals(listOf("after this step"), vm.queued.map { it.text })
     }
 
     @Test fun terminalViewQueuesTooAndShowsTheRow() = screen(terminal = true) {

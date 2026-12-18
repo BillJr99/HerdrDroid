@@ -5411,10 +5411,10 @@ class AppViewModel internal constructor(
                     refuseBound(checked, server)
                     if (!checked.state.denied) flash("Not sent: the pasted text couldn't be put on the computer whole ($why). It is back in the message box.")
                 } else if (failed != null) failed(why, false) else {
-                    // Pre-review M4: it waits for a tap (Send now), never retried by itself every few seconds.
+                    // Pre-review M4: it waits for a tap (Send immediately), never retried by itself every few seconds.
                     enqueue(pane.id, text)
                     queued.lastOrNull()?.let { q -> updateQueued(q.id) { if (bound != null) it.copy(occupant = bound.occupant) else it }; updateQueued(q.id) { it.copy(needsTap = true,
-                        note = "Not sent yet: the pasted text couldn't be put on the computer whole ($why). Long-press for Send now to try again.") } }
+                        note = "Not sent yet: the pasted text couldn't be put on the computer whole ($why). Tap Send immediately to try again.") } }
                 }
                 return@act
             }
@@ -11516,7 +11516,7 @@ class AppViewModel internal constructor(
                             internal val sendToken: Long = 0L,
                             /** 2.2.7: when [sending] began; a row stuck sending past [SENDING_STALE_MS] is free again (pre-review L1). */
                             internal val sendingSince: Long = 0L,
-                            /** 2.2.7: a send of it failed; it waits for a tap (Send now, Send immediately) instead of the idle loop (pre-review M4). */
+                            /** 2.2.7: a send of it failed; it waits for a tap (Send immediately) instead of the idle loop (pre-review M4). */
                             val needsTap: Boolean = false,
                             /**
                              * 2.2.8 (Codex's review 1): the pane's occupant when the message was queued behind an open
@@ -11807,7 +11807,7 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * The long-press "Send now" on a queued message. Every send guard still applies (a question, a
+     * "Send immediately" on a queued message: its button and its long-press entry. Every send guard still applies (a question, a
      * panel, a draft, the link); then the route ([com.billmongan.herdrdroid.herdr.sendNowRoute]):
      * an idle agent gets it at once; a Claude Code command showing its background hint is moved to
      * the background with Ctrl+B first; a working Claude Code asks first (Force Send); any other

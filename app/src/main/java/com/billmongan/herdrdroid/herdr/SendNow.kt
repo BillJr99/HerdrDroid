@@ -1,13 +1,13 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * "Send now" on a message queued until the pane is idle (2.2.7, Bill: "if a message queues because
+ * "Send immediately" on a message queued until the pane is ready (2.2.7, Bill: "if a message queues because
  * of a pane being busy it should allow me to long press the queued message and pick send
  * immediately which should background the task if possible and then send").
  *
  * The route is chosen from the pane's status and its latest screen:
  * - [SendNowRoute.NORMAL]: the agent is not working; an ordinary send with every guard.
- * - Claude Code never gets Ctrl+B from Send now (2.2.13): the Background button is the one place the app sends it, once per tap.
+ * - Claude Code never gets Ctrl+B from Send immediately (2.2.13): the Background button is the one place the app sends it, once per tap.
  * - [SendNowRoute.FORCE_CONFIRM]: Claude Code is working with no such hint: the 2.2.2 Force Send
  *   confirmation, since Claude takes text typed during a turn after its current step.
  *   Codex also supports confirmed steering from its verified working composer.
@@ -95,7 +95,7 @@ internal fun sendNowRoute(agent: String?, status: Status, screen: String,
     else -> SendNowRoute.WAIT_FOR_IDLE
 }
 
-/** Why Send now keeps a message queued for an agent that takes no input while it works. */
+/** Why Send immediately keeps a message queued for an agent that takes no input while it works. */
 internal fun sendNowWaitText(agentName: String) =
     "$agentName can't take a message while it works, so this one stays queued and goes when $agentName is idle."
 
