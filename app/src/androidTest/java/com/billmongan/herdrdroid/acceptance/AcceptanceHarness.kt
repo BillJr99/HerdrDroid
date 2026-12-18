@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.acceptance
 
 import android.content.Context
 import androidx.compose.runtime.MutableState
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -146,9 +147,22 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
      * for the tap itself, because rows above the button come and go while the list scrolls.
      */
     private fun press(find: () -> SemanticsNodeInteraction) {
-        settle(600)
+        still(find)
         scrollTo(find)
         find().performClick()
+    }
+
+    /** Waits until the node has kept its place for a second on the screen's own clock. */
+    private fun still(find: () -> SemanticsNodeInteraction) {
+        var at: Offset? = null
+        var same = 0
+        repeat(150) {
+            step()
+            val now = runCatching { find().fetchSemanticsNode().positionInRoot }.getOrNull()
+            if (now != null && now == at) same++ else { at = now; same = 0 }
+            if (same == 10) return
+        }
+        throw AssertionError("the screen never stood still\n" + report())
     }
 
     /**
@@ -164,7 +178,7 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
             if (abs(by) < view.height / 4) return
             val reversed = list.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.reverseScrolling == true
             rule.runOnUiThread { list.config[SemanticsActions.ScrollBy].action?.invoke(0f, if (reversed) -by else by) }
-            settle(600)
+            still(find)
         }
     }
 

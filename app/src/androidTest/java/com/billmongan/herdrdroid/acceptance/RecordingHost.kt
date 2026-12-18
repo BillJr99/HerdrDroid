@@ -109,7 +109,8 @@ internal class RecordingHost(val agent: String, @Volatile var screen: String, @V
         "__workcounts__" in command -> ok("""{"ok":true,"counts":{},"busy":{}}""")
         "__work__" in command ->
             ok("""{"ok":true,"procs":[],"subagents":$subagents,"tasks":[],"subagents_verified":true}""")
-        "transcript.py" in command -> ok(subagentLogs.entries.firstOrNull { it.key in command }?.value
+        // Android writes a slash in JSON with a backslash before it.
+        "transcript.py" in command -> ok(subagentLogs.entries.firstOrNull { it.key in command.replace("\\/", "/") }?.value
             ?: """{"ok":false,"why":"no log"}""")
         else -> unknownCommand(command)
     }
