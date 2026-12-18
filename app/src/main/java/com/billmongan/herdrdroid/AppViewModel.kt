@@ -10803,6 +10803,13 @@ class AppViewModel internal constructor(
                     // "Blocked" with nothing on screen that asks is a stale status, not a question (1.4.2):
                     // no alert. A screen that couldn't be read still alerts, saying so.
                     if (prompt == null && text.isNotBlank()) {
+                        // Copilot's dialog in a shape the app can't read as a card is still a question (2.2.20).
+                        if (p.agent.equals("copilot", true) &&
+                            com.billmongan.herdrdroid.herdr.copilotAskShapeUnread(com.billmongan.herdrdroid.herdr.stripAnsi(text))) {
+                            notAsking -= key
+                            Notify.unread(app, serverId, serverLabel, p.id, p.agentName, quiet = false)
+                            return@launch
+                        }
                         if (!left || firstLook) com.billmongan.herdrdroid.diag.DiagLog.log("watch", "${p.id}: herdr says blocked, but nothing on screen asks; no alert")
                         if (left) {
                             lookAgain[key] = android.os.SystemClock.elapsedRealtime() + if (firstLook) SECOND_LOOK_MS else LOOK_AGAIN_MS
