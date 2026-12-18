@@ -63,7 +63,7 @@ class BangSend2215VmTest {
         // occupant and the shell-mode screen before the command.
         val b = bangs().single()
         assertTrue(b, b.indexOf("&& echo") < b.indexOf("'pane' 'send-text' 'p1' '!'"))
-        assertTrue(b, b.contains(" bottom screenidle"))
+        assertFalse("the whole screen is not compared, and herdr's working is not a refusal", b.contains("screenidle"))
         assertTrue(w.indexOf("&& echo") < w.indexOf("'pane' 'run'"))
         assertTrue(w, w.contains(" bottom"))
         // Sent: the card goes and is never offered again for the same turn.
@@ -108,6 +108,7 @@ class BangSend2215VmTest {
     @Test fun aWorkingAgentKeepsTheCardAndSaysWhy() = fixture("claude", claudeScreen()) {
         val card = card(example)
         agentStatus = "working"
+        viewport = claudeScreen() + " · esc to interrupt"
         assertEquals(AppViewModel.LoginResult.NOT_SENT, run(card))
         assertTrue(writes().isEmpty())
         assertTrue(vm.bangCards.notes[card.key].orEmpty().contains("working or showing a question"))
@@ -168,7 +169,7 @@ class BangSend2215VmTest {
         fixture("claude", helperScreen) {
             assertFalse(runTyped("! ls"))
             assertTrue("helper view must not write: ${writes()}", writes().isEmpty())
-            assertTrue("expected helper-view notice, got ${vm.notice}", vm.notice.orEmpty().contains("helper's view"))
+            assertTrue(rowNote(), rowNote().contains("helper's view"))
         }
         val mainScreen = checkNotNull(javaClass.getResource("/screens/claude/subagent-view-2.1.341/main-view.txt")) { "fixture" }.readText()
         fixture("claude", mainScreen) {
@@ -242,6 +243,7 @@ class BangSend2215VmTest {
         try {
             assertFalse(runTyped("! ls"))
             assertTrue(writes().isEmpty())
+            assertEquals("queued without a word", "", rowNote())
         } finally { release() }
     }
 
@@ -272,9 +274,10 @@ class BangSend2215VmTest {
 
     @Test fun executeStillRefusesAWorkingAgentOnTheFreshRead() = fixture("claude", claudeScreen()) {
         agentStatus = "working"
+        viewport = claudeScreen() + " · esc to interrupt"
         assertFalse(runTypedWith(pane.copy(status = Status.IDLE), "! ls"))
         assertTrue(writes().isEmpty())
-        assertTrue(vm.notice.orEmpty().contains("working or showing a question"))
+        assertEquals("queued without a word", "", rowNote())
     }
 
     @Test fun executeStillRefusesARealDialogOnScreen() = fixture("claude",
@@ -303,7 +306,7 @@ class BangSend2215VmTest {
                 val run = writes().single()
                 assertTrue(run, run.contains("'pane' 'run' 'p1' 'echo hi-2step-$agent'"))
                 assertTrue(commands.indexOf(bang) < commands.indexOf(run))
-                assertEquals(agent, "Ran in ${pane.agentName}'s shell mode.", vm.notice)
+                assertNull(agent, vm.notice)
             }
         }
     }
@@ -314,14 +317,15 @@ class BangSend2215VmTest {
         assertFalse(runTyped("! echo hi"))
         assertEquals(1, bangs().size)
         assertTrue("the command must not be typed: ${writes()}", writes().isEmpty())
-        assertTrue("notice=${vm.notice}", vm.notice.orEmpty().contains("did not show its shell mode"))
+        assertTrue(rowNote(), rowNote().contains("did not show its shell mode"))
     }
 
     @Test fun executeSaysSoWhenTheCommandWentButDoesNotShowOnTheScreen() = fixture("claude", claudeScreen()) {
         afterScreen = claudeScreen()
-        assertTrue(runTyped("! ls"))
+        assertFalse(runTyped("! ls"))
         assertEquals(1, writes().size)
-        assertTrue("notice=${vm.notice}", vm.notice.orEmpty().contains("does not show the command yet"))
+        assertTrue(rowNote(), rowNote().contains("does not show the command yet"))
+        assertTrue("never again without a tap", vm.queued.single().mayHaveSent)
     }
 
     @Test fun approveOnACardAlsoTypesBangAloneFirst() = fixture("agy",
@@ -368,11 +372,10 @@ class BangSend2215VmTest {
         assertFalse(vm.bangCards.isSettled(card))
     }
 
-    @Test fun aTypedCommandWithNoOpenChatForThePaneSaysSoAndTypesNothing() = fixture("claude", claudeScreen()) {
+    @Test fun aTypedCommandGoesToItsOwnPaneWhicheverChatIsOpen() = fixture("claude", claudeScreen()) {
         vm.screen = Screen.Agent("some-other-pane")
-        assertFalse(runTyped("! ls"))
-        assertTrue(commands.isEmpty())
-        assertEquals("Not sent: open Claude's chat to run it there.", vm.notice)
+        assertTrue(runTyped("! ls"))
+        assertTrue(writes().single().contains("'pane' 'run' 'p1' 'ls'"))
     }
 
     /** The command was typed but the answer never came back: it may be there, so it is never offered or typed again. */
@@ -433,9 +436,10 @@ class BangSend2215VmTest {
 
     @Test fun aTypedCommandWhoseDeliveryIsUncertainCountsAsSentAndWarns() = fixture("claude", claudeScreen()) {
         runExit = -2
-        assertTrue("onSent must run", runTyped("! ls"))
+        assertFalse(runTyped("! ls"))
         assertEquals(1, writes().size)
-        assertEquals("The command may have gone to Claude. Check the chat before running it again.", vm.notice)
+        assertEquals("The command may have gone to Claude. Check the chat before running it again.", rowNote())
+        assertTrue(vm.queued.single().mayHaveSent)
     }
 
     private class Fixture(agent: String, screen: String) : Herdr.Commands {
@@ -497,16 +501,19 @@ class BangSend2215VmTest {
 
         fun runTyped(text: String): Boolean = runTypedWith(pane, text)
 
+        /** True when the command went: its queue row is gone. */
         fun runTypedWith(shown: Pane, text: String): Boolean {
             var sent = false
             runTypedBangCommand(vm, shown, text) { sent = true }
             repeat(50) {
                 shadowOf(Looper.getMainLooper()).idle()
-                if (sent || vm.notice != null) return sent
+                if (vm.queued.none { it.inFlight() }) return sent && vm.queued.isEmpty()
                 Thread.sleep(20)
             }
-            return sent
+            return false
         }
+        /** Why the typed command's row still waits (2.2.20: on the row, never a toast). */
+        fun rowNote(): String { assertNull(vm.notice); return vm.queued.single().note.orEmpty() }
 
         val inputs = mutableListOf<Pair<String, String>>()
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {

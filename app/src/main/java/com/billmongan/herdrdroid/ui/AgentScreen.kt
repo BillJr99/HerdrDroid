@@ -553,6 +553,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // confirmed, and the ordinary send reads the pane first and holds only for a live dialog.
             if (!fullTerminal && questionCard == null && com.billmongan.herdrdroid.herdr.isTypedBangCommand(pane.agent, text)) {
                 val snapshot = normalMessage
+                if (vm.composerDraft(paneId) != snapshot) return // A second tap: the first one took it.
                 com.billmongan.herdrdroid.questions.runTypedBangCommand(vm, pane, text) {
                     if (draftServer == vm.current?.id && vm.composerDraft(paneId) == snapshot) vm.clearComposerDraft(paneId)
                 }

@@ -277,9 +277,9 @@ internal fun AppViewModel.readyBoardEndpointImpl(server: String): BoardEndpoint?
     }
 }
 
-internal fun AppViewModel.terminalLaneClear(server: String, pane: String, expectedDraft: String = "", queuedId: Long? = null): Boolean =
-    promptLaneClear(server, pane, allowComposerDraft = expectedDraft.isNotEmpty(), queuedId = queuedId) &&
-        composerDrafts[draftKey(server, pane)].orEmpty() == expectedDraft &&
+internal fun AppViewModel.terminalLaneClear(server: String, pane: String): Boolean =
+    promptLaneClear(server, pane) &&
+        composerDrafts[draftKey(server, pane)].isNullOrEmpty() &&
         draftsInFlight[draftKey(server, pane)].isNullOrEmpty()
 
 /** Revalidate when pulled or reconnected. Only a successful inventory can confirm absence. */

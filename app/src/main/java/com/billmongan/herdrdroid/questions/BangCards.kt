@@ -144,8 +144,10 @@ internal fun AppViewModel.bangCardsShown(): List<BangCard> {
 
 /** 2.2.19: what the app says once a "!" command went: it ran on screen, or it went but the screen did not show it yet. */
 internal fun bangSentNote(why: Herdr.BangSend?, agentName: String): String =
-    if (why == Herdr.BangSend.UNCONFIRMED) "Sent to $agentName, but its screen does not show the command yet. Check the chat before running it again."
-    else "Ran in $agentName's shell mode."
+    if (why == Herdr.BangSend.UNCONFIRMED) bangUnconfirmed(agentName) else "Ran in $agentName's shell mode."
+
+internal fun bangUnconfirmed(agentName: String) =
+    "Sent to $agentName, but its screen does not show the command yet. Check the chat before running it again."
 
 /** What the card says when Approve typed nothing. */
 internal fun bangRefusal(result: AppViewModel.LoginResult, why: Herdr.BangSend?, agentName: String): String = when {
@@ -220,7 +222,7 @@ private fun AppViewModel.dispatchCommand(card: BangCard, target: AppViewModel.Ca
             t.pane.status == card.pane.status && !t.pane.stale && !t.pane.isProbe
         if (!current()) return@runGuardedPaneWrite false
         if (card.composer) {
-            why = t.client.submitBangCommand(t.pane, checkNotNull(card.request.sendText), t.connection, ::current)
+            why = t.client.submitBangCommand(t.pane, checkNotNull(card.request.sendText), t.connection, allowed = ::current)
             why == Herdr.BangSend.SENT || why == Herdr.BangSend.UNCONFIRMED
         } else {
             tab = t.client.runInCommandTab(t.server, t.pane, card.request.command, t.connection, tmpScriptBytes(), ::current)
@@ -229,36 +231,7 @@ private fun AppViewModel.dispatchCommand(card: BangCard, target: AppViewModel.Ca
     }
 }
 
-/** 2.2.17: route a manually typed "! <cmd>" draft in Chat through [Herdr.submitBangCommand]. */
+/** Execute on a typed "! <cmd>" draft, and long-press Execute in Chat: one queue row that goes at once when it can (2.2.20). */
 internal fun runTypedBangCommand(vm: AppViewModel, pane: Pane, text: String, onSent: () -> Unit = {}) {
-    // 2.2.20: with no link it is queued like any message, and runs through this same guarded write once connected.
-    if (vm.linkDown) {
-        if (vm.queueCommand(pane, text)) onSent()
-        return
-    }
-    val target = vm.cardTarget(pane.id)
-    if (target == null) {
-        vm.flashNote("Not sent: open ${pane.agentName}'s chat to run it there.")
-        return
-    }
-    var why: Herdr.BangSend? = null
-    val draftSnapshot = vm.composerDraft(pane.id)
-    vm.runGuardedPaneWrite(target, { result ->
-        when (result) {
-            AppViewModel.LoginResult.SENT -> {
-                onSent()
-                DiagLog.log("command", "submitted ${pane.id} composer")
-                vm.flashNote(bangSentNote(why, pane.agentName))
-            }
-            AppViewModel.LoginResult.MAYBE_SENT -> {
-                onSent()
-                vm.flashNote("The command may have gone to ${pane.agentName}. Check the chat before running it again.")
-            }
-            else -> vm.flashNote(bangRefusal(result, why, pane.agentName))
-        }
-    }, expectedDraft = draftSnapshot) { t, allowed ->
-        val r = t.client.submitBangCommand(t.pane, text, t.connection, allowed)
-        why = r
-        r == Herdr.BangSend.SENT || r == Herdr.BangSend.UNCONFIRMED
-    }
+    if (vm.executeCommand(pane, text) != null) onSent()
 }

@@ -87,10 +87,10 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
                     modifier = Modifier.testTag("command-run"), onClick = {
                         // Read the pane again here: the sheet may have been open while the pane changed.
                         val fresh = vm.cardTarget(paneId)
-                        // 2.2.20: with no link, a command for the agent's own shell mode is queued like a message.
-                        val bang = card?.takeIf { vm.linkDown && it.composer && selected == it.pane }
+                        // 2.2.20: a command for the agent's own shell mode is queued like a message, and goes at once when it can.
+                        val bang = card?.takeIf { (vm.linkDown || fresh != null) && it.composer && selected == it.pane }
                         if (!submitted.value && bang != null) {
-                            if (vm.queueCommand(bang.pane, checkNotNull(bang.request.sendText))) close()
+                            if (vm.executeCommand(bang.pane, checkNotNull(bang.request.sendText)) != null) close()
                             return@Button
                         }
                         if (!submitted.value && fresh != null && card != null &&

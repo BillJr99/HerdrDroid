@@ -433,6 +433,8 @@ class Herdr internal constructor(
                 p.optJSONObject("tokens")?.optString("bill_session")?.takeIf { it.isNotBlank() }
             },
             focused = p.optBoolean("focused", false),
+            // 2.2.20: herdr says working for Claude's background agents too; its title shows "✳" then, a spinner in a turn.
+            backgroundBusy = agent == "claude" && p.optString("agent_status") == "working" && p.optString("terminal_title").startsWith("✳ "),
             scrollOffset = p.optJSONObject("scroll")?.takeIf { it.has("offset_from_bottom") }?.optInt("offset_from_bottom"),
             terminalId = p.opt("terminal_id")?.takeUnless { it == JSONObject.NULL }?.toString()?.takeIf { it.isNotBlank() },
         )
@@ -1257,52 +1259,95 @@ class Herdr internal constructor(
     }
 
     /**
-     * 2.2.15: a "!" command an agent asked you to run ([BangCommands]): [text] ("! " and one line) typed into [pane]
-     * only when a fresh read shows an agent whose composer runs "!" in the shell, idle, with its input box
-     * positively empty and no question open, and the occupant and screen are byte for byte what that read saw (the
-     * checks of an update's quit command). 2.2.19: "!" goes first and alone; the command, with Enter, only once a
-     * fresh read shows the agent's shell mode ([NO_SHELL_MODE][BangSend.NO_SHELL_MODE] otherwise); [SENT][BangSend.SENT]
-     * only once a read shows it ran ([UNCONFIRMED][BangSend.UNCONFIRMED] otherwise). [DeliveryUncertain] when the
-     * command may have gone.
+     * 2.2.15: a "!" command ([BangCommands]): [text] ("! " and one line) typed into [pane] only when a fresh read shows
+     * an agent whose composer runs "!" in the shell, free, with its input box positively empty and no question open,
+     * and the occupant and the box are still what that read saw. 2.2.19: "!" goes first and alone; the command, with
+     * Enter, only once a fresh read shows the agent's shell mode ([NO_SHELL_MODE][BangSend.NO_SHELL_MODE] otherwise);
+     * [SENT][BangSend.SENT] only once a read shows it ran ([UNCONFIRMED][BangSend.UNCONFIRMED] otherwise).
+     * [DeliveryUncertain] when the command may have gone.
+     *
+     * 2.2.20: Claude Code is judged by its screen, not by herdr's status: herdr calls it working while background agents
+     * run, with the turn over and the box free. With [force], the command is typed while a turn runs too: Claude Code
+     * keeps it in its own queue and runs it in the shell after the current step (seen in 2.1.352).
      */
-    internal suspend fun submitBangCommand(pane: Pane, text: String, connection: Any, allowed: () -> Boolean): BangSend {
+    internal suspend fun submitBangCommand(pane: Pane, text: String, connection: Any, force: Boolean = false, allowed: () -> Boolean): BangSend {
         if (core || !allowed() || !BangCommands.sendable(text)) return BangSend.NOT_CHECKED
-        val (live, occupant) = cardPaneGuarded(pane.id, connection) ?: return BangSend.NOT_CHECKED
-        if (occupant == null || !sameOccupant(pane, live) || !allowed()) return BangSend.NOT_CHECKED
-        val viewport = readStyledViewport(pane.id, connection, timeoutSeconds = 2)
-        val (after, afterOccupant) = cardPaneGuarded(pane.id, connection) ?: return BangSend.NOT_CHECKED
-        if (occupant != afterOccupant || !sameOccupant(live, after) || !allowed()) return BangSend.NOT_CHECKED
+        // A refused check typed nothing: the screen moved after the read (a timer, a new row), so it is read again.
+        repeat(BANG_TRIES) { tryBangCommand(pane, text, connection, force, allowed)?.let { return it } }
+        return BangSend.NOT_CHECKED
+    }
+
+    /** The check that runs on the computer right before a write: Claude's input box alone (timers tick around it), else the whole screen. */
+    private fun bangScreenCheck(pane: Pane, viewport: String, screenIdle: Boolean): String {
+        val box = if (judgedByScreen(pane)) claudeBoxRegion(viewport) else null
+        return if (box == null) exactViewportCheck(pane.id, viewport, requireBottom = true, screenIdle = screenIdle && !judgedByScreen(pane))
+        else "$PY -c ${shq(DRAFT_REGION_CHECK)} $herdr ${shq(pane.id)} " + draftRegionArgs(viewport, box).joinToString(" ") { shq(it) }
+    }
+
+    /** A blocked status herdr left behind is not judged here: that pane keeps the whole-screen check. */
+    private fun judgedByScreen(pane: Pane) = takesInputDuringBackgroundWork(pane.agent) && pane.status != Status.NEEDS_YOU
+
+    private fun checkRefused(r: com.billmongan.herdrdroid.ssh.ExecResult) =
+        r.exit == CARD_CHANGED_EXIT && r.out.lineSequence().none { it.trim() == OCCUPANT_PASSED_MARK }
+
+    /** One attempt of [submitBangCommand]; null when nothing was typed because the screen moved between the read and the check. */
+    private suspend fun tryBangCommand(pane: Pane, text: String, connection: Any, force: Boolean, allowed: () -> Boolean): BangSend? {
+        val viewport: String
+        val after: Pane
+        val occupant: String?
+        try {
+            val (live, digest) = cardPaneGuarded(pane.id, connection) ?: return BangSend.NOT_CHECKED
+            if (digest == null || !sameOccupant(pane, live) || !allowed()) return BangSend.NOT_CHECKED
+            viewport = readStyledViewport(pane.id, connection, timeoutSeconds = 2)
+            val (now, nowDigest) = cardPaneGuarded(pane.id, connection) ?: return BangSend.NOT_CHECKED
+            if (digest != nowDigest || !sameOccupant(live, now) || !allowed()) return BangSend.NOT_CHECKED
+            // 2.2.19: the status of this read, never the one the chat row held at the tap (it can be a turn behind).
+            if (!takesInputDuringBackgroundWork(now.agent) && live.status == Status.WORKING) return BangSend.NOT_IDLE
+            after = now
+            occupant = digest
+        } catch (_: HerdrError) {
+            return BangSend.NOT_CHECKED
+        }
         val agent = after.agent ?: return BangSend.NOT_CHECKED
         if (!BangCommands.runsInComposer(agent)) return BangSend.NOT_CHECKED
-        // 2.2.19 (Bill: "It says that the pane is busy or asking a question even though it is not"): like Terminal
-        // view's send, the fresh read decides. Not the status the chat row held at the tap (it can be a turn
-        // behind), and not herdr's blocked left over after a dialog was dismissed. Refused: herdr says working, the
-        // footer says working, or a dialog is on the screen now.
-        if (live.status == Status.WORKING || after.status == Status.WORKING || composerFooterSaysWorking(viewport, agent) ||
-            detectPrompt(viewport, blocked = after.status == Status.NEEDS_YOU, agent = agent) != null) return BangSend.NOT_IDLE
+        if (detectPrompt(viewport, blocked = after.status == Status.NEEDS_YOU, agent = agent) != null) return BangSend.NOT_IDLE
+        val working = if (takesInputDuringBackgroundWork(agent)) claudeTurnRunning(viewport) && !force
+            else after.status == Status.WORKING || composerFooterSaysWorking(viewport, agent)
+        if (working) return BangSend.NOT_IDLE
         if (claudeSubagentView(viewport) != null) return BangSend.HELPER_VIEW
-        val line = inputLineOf(viewport, agent) ?: return BangSend.NOT_CHECKED
-        if (line != "" || composerDraftOf(viewport, agent) != null) return BangSend.DRAFT
+        // Claude already in its shell mode with nothing typed after the "!" (an earlier attempt broke off there).
+        val inShellMode = agent.equals("claude", true) && claudeBashModeComposer(viewport) && claudeBashModeDraft(viewport) == null
+        if (!inShellMode && inputLineOf(viewport, agent) == null) return BangSend.NOT_CHECKED
+        if (!inShellMode && inputLineOf(viewport, agent) != "" || composerDraftOf(viewport, agent) != null) return BangSend.DRAFT
         // 2.2.19 (Bill: "Run as command doesn't work"): typed in one write, "! cmd" reached OpenCode and Antigravity
         // as a message to their model, because their shell mode starts only when "!" is typed into an empty box. So
         // "!" goes alone, a fresh read must show the shell mode, and only then the command goes, with Enter. A last
         // read confirms the command left the input box and shows on the screen.
-        val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true, screenIdle = true)
-        val bang = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", "send-text", pane.id, "!"), connection, WritePermit(allowed))
-        if (bang.exit != 0) {
-            return if (bang.exit == -2 || bang.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK }) BangSend.NO_SHELL_MODE
-            else BangSend.NOT_CHECKED
+        val sameAgent = occupantCheckCommand(pane.id, checkNotNull(occupant)) + " && "
+        suspend fun write(screen: String, idle: Boolean, vararg keys: String) = runWriteResult(
+            sameAgent + bangScreenCheck(after, screen, idle) + " && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", *keys), connection, WritePermit(allowed))
+        if (!inShellMode) {
+            val bang = try { write(viewport, true, "send-text", pane.id, "!") } catch (_: WriteRevoked) { return BangSend.NOT_CHECKED }
+            if (checkRefused(bang)) return null
+            if (bang.exit != 0) {
+                return if (bang.exit == -2 || bang.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK }) BangSend.NO_SHELL_MODE
+                else BangSend.NOT_CHECKED
+            }
         }
-        val mode = readUntil(pane.id, connection) { bangModeShown(viewport, it) } ?: return BangSend.NO_SHELL_MODE
         val command = text.removePrefix("!").trim()
-        val modeCheck = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, mode, requireBottom = true)
-        val result = runWriteResult("$modeCheck && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", "run", pane.id, command), connection, WritePermit(allowed))
-        if (result.exit != 0) {
-            if (result.exit == -2 || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK })
-                throw DeliveryUncertain("The command may have gone through.")
-            return BangSend.NO_SHELL_MODE
+        repeat(BANG_TRIES) {
+            val mode = (if (inShellMode && it == 0) viewport else readUntil(pane.id, connection) { s -> inShellMode && claudeBashModeComposer(s) || bangModeShown(viewport, s) })
+                ?: return BangSend.NO_SHELL_MODE
+            val result = try { write(mode, false, "run", pane.id, command) } catch (_: WriteRevoked) { return BangSend.NO_SHELL_MODE }
+            if (checkRefused(result)) return@repeat
+            if (result.exit != 0) {
+                if (result.exit == -2 || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK })
+                    throw DeliveryUncertain("The command may have gone through.")
+                return BangSend.NO_SHELL_MODE
+            }
+            return if (readUntil(pane.id, connection) { bangCommandShown(it, command, agent) } != null) BangSend.SENT else BangSend.UNCONFIRMED
         }
-        return if (readUntil(pane.id, connection) { bangCommandShown(it, command, agent) } != null) BangSend.SENT else BangSend.UNCONFIRMED
+        return BangSend.NO_SHELL_MODE
     }
 
     /** How a resume launch after an update ended. */
@@ -7431,6 +7476,9 @@ internal class CardChanged : Exception("The question changed; not sent.")
 internal class CardCheckFailed : Exception("Not sent. The check on the computer failed.")
 
 internal const val CARD_CHANGED_EXIT = 3
+
+/** 2.2.20: how often a "!" command is read and checked again while the screen keeps moving. */
+internal const val BANG_TRIES = 3
 /** Printed by the card check command when python3 was missing and the shell check ran instead. */
 internal const val SHELL_CHECK_MARK = "@@herdrdroid-shell-check@@"
 

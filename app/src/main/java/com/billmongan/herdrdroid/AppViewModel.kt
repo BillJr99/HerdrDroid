@@ -2820,7 +2820,6 @@ class AppViewModel internal constructor(
     internal fun runGuardedPaneWrite(
         to: CardTarget?,
         onResult: (LoginResult) -> Unit,
-        expectedDraft: String = "",
         commandOrigin: CardTarget? = null,
         /** 2.2.20: the queued row this write is for, which does not hold its own pane. */
         queuedId: Long? = null,
@@ -2831,7 +2830,12 @@ class AppViewModel internal constructor(
         val key = target.server to paneId
         // A command sheet may target a different pane. Pin both the opening visit and the chosen session.
         fun allowed(): Boolean {
-            if (!foreground || writeGate.isClosing(key) || !terminalLaneClear(target.server, paneId, expectedDraft, queuedId)) return false
+            if (!foreground || writeGate.isClosing(key)) return false
+            // 2.2.20: a queued row goes from any screen of the open server; what is typed on the phone meanwhile is not its concern.
+            if (queuedId != null) return !locked && link == Link.CONNECTED && herdr === target.client && current?.id == target.server &&
+                target.client.connectionIdentity === target.connection && promptLaneClear(target.server, paneId, allowComposerDraft = true, queuedId = queuedId) &&
+                pane(paneId)?.let { it.sameCardOccupant(target.pane) && !it.isProbe } == true
+            if (!terminalLaneClear(target.server, paneId)) return false
             if (commandOrigin == null) return target.isCurrent(target.client)
             val live = pane(paneId) ?: return false
             return commandOrigin.isCurrent(target.client) && commandOrigin.server == target.server &&
@@ -12160,45 +12164,57 @@ class AppViewModel internal constructor(
         return true
     }
 
-    /** A "! command" for [pane], run while the link is down: queued like a message, for this same agent session only. */
-    internal fun queueCommand(pane: Pane, text: String): Boolean =
-        enqueue(pane.id, text.trim(), behindQuestion = true, displayedPane = pane, displayedServer = current?.id, command = true)
+    /**
+     * A "! command" for [pane] (2.2.20):
+     * a row in the queue, for this same agent session only, tried at once unless other rows for the pane are ahead of it.
+     * What can't go now waits there like any message. Null when it could not be queued; else the row's id.
+     */
+    internal fun executeCommand(pane: Pane, text: String): Long? {
+        val ahead = queued.any { it.serverId == current?.id && it.paneId == pane.id }
+        if (!enqueue(pane.id, text.trim(), behindQuestion = true, displayedPane = pane, displayedServer = current?.id, command = true)) return null
+        val row = queued.last()
+        if (!ahead && !linkDown) pane(pane.id)?.let { runQueuedCommand(row, it) }
+        return row.id
+    }
 
     /**
-     * Types a queued "! command" through the guarded write that Execute uses, from the chat that is open (it waits while
-     * none is). A busy agent or a draft keeps it waiting; a write that may have gone in is never repeated by itself.
+     * Types a queued "! command" through the guarded write. A busy agent or a draft keeps it waiting; a write that may
+     * have gone in is never repeated by itself. [force] is Send immediately: Claude Code takes it while a turn runs.
      */
-    private fun runQueuedCommand(q: QueuedPrompt, p: Pane) {
-        val origin = (screen as? Screen.Agent)?.paneId?.let(::cardTarget) ?: return
+    private fun runQueuedCommand(q: QueuedPrompt, p: Pane, force: Boolean = false) {
+        val h = herdr ?: return
+        val origin = CardTarget(h, h.connectionIdentity ?: return, q.serverId, paneVisit, p)
         if (!foreground || occupantChanged(q, p)) return
         updateQueued(q.id) { it.copy(sending = true, leaving = true, sendingSince = System.currentTimeMillis(), needsTap = false) }
         var why: Herdr.BangSend? = null
         var started = false
-        runGuardedPaneWrite(origin.copy(pane = p), { result ->
+        runGuardedPaneWrite(origin, { result ->
             fun back(note: String?, tap: Boolean, maybe: Boolean = false) = updateQueued(q.id) {
                 it.copy(sending = false, leaving = false, needsTap = tap, mayHaveSent = maybe, note = note)
             }
             when {
                 result == LoginResult.SENT -> {
-                    leaveQueue(q.id)
-                    if (why == Herdr.BangSend.UNCONFIRMED) paneFlash(q.serverId, q.paneId, com.billmongan.herdrdroid.questions.bangSentNote(why, p.agentName))
+                    com.billmongan.herdrdroid.diag.DiagLog.log("command", "submitted ${p.id} composer")
+                    if (why == Herdr.BangSend.UNCONFIRMED) back(com.billmongan.herdrdroid.questions.bangUnconfirmed(p.agentName), tap = true, maybe = true)
+                    else leaveQueue(q.id)
                 }
                 // A write that broke off says nothing about whether the command went: never run again without a tap.
                 result == LoginResult.MAYBE_SENT || started && why == null ->
                     back("The command may have gone to ${p.agentName}. Check the chat before running it again.", tap = true, maybe = true)
                 why == Herdr.BangSend.DRAFT -> back("Waits until ${p.agentName}'s input box is empty.", tap = false)
-                why == null || why == Herdr.BangSend.NOT_IDLE || why == Herdr.BangSend.NOT_CHECKED -> back(null, tap = false)
+                why == null || why == Herdr.BangSend.NOT_IDLE || why == Herdr.BangSend.NOT_CHECKED ->
+                    back(if (force) com.billmongan.herdrdroid.herdr.sendNowWaitText(p.agentName) else null, tap = false)
                 else -> back(com.billmongan.herdrdroid.questions.bangRefusal(result, why, p.agentName), tap = true)
             }
-        }, expectedDraft = composerDraft(p.id), commandOrigin = origin, queuedId = q.id) { t, allowed ->
+        }, queuedId = q.id) { t, allowed ->
             started = true
-            why = t.client.submitBangCommand(t.pane, q.text, t.connection, allowed)
+            why = t.client.submitBangCommand(t.pane, q.text, t.connection, force, allowed)
             why == Herdr.BangSend.SENT || why == Herdr.BangSend.UNCONFIRMED
         }
     }
 
     private fun routeQueuedNow(item: QueuedPrompt, target: Pane, screen: String) {
-        if (item.command) return runQueuedCommand(item, target)
+        if (item.command) return runQueuedCommand(item, target, force = true)
         val route = com.billmongan.herdrdroid.herdr.sendNowRoute(target.agent, com.billmongan.herdrdroid.herdr.inputStatus(target), screen,
             codexSteeringProven = codexSteeringIsCurrent(target))
         com.billmongan.herdrdroid.diag.DiagLog.log("send", "to ${target.id}: send now, route ${route.name.lowercase()}")
