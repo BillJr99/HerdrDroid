@@ -259,18 +259,30 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         press { rule.onNodeWithText("Terminal view") }
     }
 
+    /** Run 6's own steps: one lookup by place in the list, its scroll in code, then the tap. */
     fun run6Drift(label: String): String {
+        val out = StringBuilder()
         fun list() = rule.onAllNodes(hasClickAction() and !hasSetTextAction()).fetchSemanticsNodes(false)
-            .map { "${words(it).take(40)}@${it.positionInRoot.y.toInt()}" }
-        val node = button(label); val before = list(); val out = StringBuilder("before: $before\n")
-        repeat(3) {
+            .filter { it.positionInRoot.x >= 0 }.mapIndexed { i, n -> "$i:${words(n).take(24)}@${n.positionInRoot.y.toInt()}" }
+        val node = button(label)
+        out.append("looked up: ${words(node.fetchSemanticsNode())} in ${list()}\n")
+        repeat(10) {
             val target = node.fetchSemanticsNode()
-            val l = generateSequence(target.parent) { it.parent }.first { SemanticsActions.ScrollBy in it.config }
-            val by = target.positionInRoot.y - l.boundsInRoot.center.y
+            val l = generateSequence(target.parent) { it.parent }.firstOrNull { SemanticsActions.ScrollBy in it.config } ?: return@repeat
+            val view = l.boundsInRoot
+            val top = target.positionInRoot.y - view.top
+            val bottom = target.positionInRoot.y + target.size.height - view.bottom
+            if (top >= 0 && bottom <= 0 || top < 0 && bottom > 0) return@repeat
+            val by = if (abs(top) < abs(bottom)) top else bottom
             rule.runOnUiThread { l.config[SemanticsActions.ScrollBy].action?.invoke(0f, by) }
-            repeat(8) { step(); out.append("node now: ${words(node.fetchSemanticsNode()).take(40)} of ${list()}\n") }
+            settle(300)
+            out.append("after scroll by $by: ${words(node.fetchSemanticsNode())} in ${list()}\n")
         }
-        return out.toString()
+        settle(200)
+        out.append("at the tap: ${words(node.fetchSemanticsNode())} in ${list()}\n")
+        node.performClick()
+        settle(4_000)
+        return out.append("sent ${host.received}\n").toString()
     }
 
     override fun close() { scenario.close() }

@@ -50,13 +50,20 @@ internal class MovingCardAcceptanceTest(private val card: String, private val vi
         }
     }
 
+    /** Off the bottom by a finger, so the chat no longer follows its latest row. */
+    private fun scrollUpALittle(app: OpenApp) {
+        val (_, at) = app.placeOf(labels)
+        app.dragDown(Offset(at.x, at.y), at.y * 0.12f)
+        app.settle(2_000)
+    }
+
     /** The agent's dialog is replaced while the finger is down: the new dialog was never under the finger. */
     @Test fun aPressStartedOnOneDialogNeverAnswersTheNext() = open { app, h ->
         val (label, at) = app.placeOf(labels)
         val pressed = app.under(at)
         app.fingerDown(at)
         h.screen = second
-        app.until("the next dialog") { app.vm.notice != null || app.has(secondMark) }
+        app.untilShown("the next dialog") { assertTrue(app.has(secondMark)) }
         app.settle(1_000)
         val now = app.under(at)
         app.fingerUp()
@@ -67,6 +74,7 @@ internal class MovingCardAcceptanceTest(private val card: String, private val vi
 
     /** A new row moves the card under a finger that is down: the pressed option is sent, or nothing. */
     @Test fun aPressOnAMovingCardSendsThePressedOptionOrNothing() = open { app, h ->
+        scrollUpALittle(app)
         val (label, at) = app.placeOf(labels)
         val pressed = app.under(at)
         val tops = mutableListOf(app.topOf(label))
@@ -85,7 +93,7 @@ internal class MovingCardAcceptanceTest(private val card: String, private val vi
         val (label, at) = app.placeOf(labels)
         val aimed = app.under(at)
         h.screen = second
-        app.until("the next dialog") { app.has(secondMark) }
+        app.untilShown("the next dialog") { assertTrue(app.has(secondMark)) }
         val hit = app.under(at)
         app.fingerDown(at); app.fingerUp()
         app.settle()
@@ -93,12 +101,25 @@ internal class MovingCardAcceptanceTest(private val card: String, private val vi
         assertEquals("aimed at <$aimed>, landed on <$hit>", emptyList<String>(), h.received.toList())
     }
 
+    /** A person aims at an option, a new row moves the card, and the finger lands at once. */
+    @Test fun aTapAimedBeforeTheCardMovedIsNotSent() = open { app, h ->
+        scrollUpALittle(app)
+        val (label, at) = app.placeOf(labels)
+        val aimed = app.under(at)
+        val top = app.topOf(label)
+        newRow(h)
+        for (i in 0 until 60) { app.tick(); if (app.topOf(label) != top) break }
+        val hit = app.under(at)
+        app.fingerDown(at); app.fingerUp()
+        app.settle()
+        note("aim-shift: aimed at <$aimed> ($label) top $top then ${app.topOf(label)}, landed on <$hit>, sent ${h.received} picked $picked")
+        assertTrue("aimed at <$aimed>, landed on <$hit>, picked $picked", picked.isEmpty() && h.received.isEmpty() || picked == listOf(label))
+    }
+
     /** Scrolled up by finger to read the card: a new row leaves every option where it is. */
     @Test fun aNewRowDoesNotMoveACardReachedByFinger() = open { app, h ->
-        val (_, at) = app.placeOf(labels)
         val before0 = labels.map { it to app.topOf(it) }
-        app.dragDown(Offset(at.x, at.y), at.y * 0.25f)
-        app.settle(2_000)
+        scrollUpALittle(app)
         val (label, _) = app.placeOf(labels)
         val before = app.topOf(label)!!
         val tops = mutableListOf<Float?>(before)

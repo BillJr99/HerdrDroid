@@ -7,7 +7,7 @@ import org.junit.Test
 internal class Run6DriftTest {
     @get:Rule val rule = createEmptyComposeRule()
     private fun drift(agent: String, d: Dialog) = OpenApp(rule, RecordingHost(agent, asset(d.asset), "blocked")).use { app ->
-        app.untilShown("the card") { app.placeOf(listOf(d.pick)) }
+        app.untilShown("the card") { checkNotNull(app.topOf(d.pick)) }
         println("DRIFT $agent " + app.run6Drift(d.pick).lines().joinToString("\nDRIFT $agent "))
     }
     @Test fun claude() = drift("claude", AGENT_CASES.single { it.agent == "claude" }.question!!)

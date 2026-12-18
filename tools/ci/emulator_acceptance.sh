@@ -119,8 +119,10 @@ container() {
   fi
   yes 2>/dev/null | sdkmanager --licenses > /out/sdk.log 2>&1 || true
   # The same API level as the CI emulator job; the automated-test image has no Play Store.
-  sdkmanager "platform-tools" "emulator" "platforms;android-34" "build-tools;34.0.0" \
-    "system-images;android-30;aosp_atd;x86_64" >> /out/sdk.log 2>&1
+  local packages=("platform-tools" "emulator" "platforms;android-34" "build-tools;34.0.0" "system-images;android-30;aosp_atd;x86_64")
+  # A download that breaks off is tried once more; a second failure shows why.
+  sdkmanager "${packages[@]}" >> /out/sdk.log 2>&1 || sdkmanager "${packages[@]}" >> /out/sdk.log 2>&1 ||
+    { tail -20 /out/sdk.log; return 1; }
   need_space
   local status=0
   # The build ends before the emulator starts, so the two never share the container's memory.
