@@ -784,8 +784,12 @@ private suspend fun AppViewModel.readPaneDraft(paneId: String, text: String, que
     if (!stillShown()) return
     val draft = live?.takeIf { o.isCurrent(o.client) && detectPrompt(forPhone(it), false, agent, versionOf(paneId)) == null }
         ?.let { com.billmongan.herdrdroid.herdr.stuckComposerDraft(it, agent) ?: com.billmongan.herdrdroid.herdr.paneDraftOf(it, agent) }
-    // A failed read is not a verdict: read again next time.
+    // A failed read is not a verdict: read again next time. A shown draft stays, but "typed as plain text" is not kept on it.
     draftReadFor = key.takeIf { live != null }
+    if (live == null && paneDraft?.literalLabel == true && paneDraft?.target?.pane?.id == paneId) {
+        paneDraft = paneDraft?.copy(literalLabel = false)
+        return
+    }
     if (live != null) {
         val nextSet = if (draft != null) paneDrafts + paneId else paneDrafts - paneId
         if (nextSet != paneDrafts) {

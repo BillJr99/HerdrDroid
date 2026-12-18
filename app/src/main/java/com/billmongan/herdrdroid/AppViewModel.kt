@@ -4211,7 +4211,10 @@ class AppViewModel internal constructor(
      * please fix in 2.2.19"): the button is never grey, so every refusal here says why and keeps the message; a blocked
      * status is judged once more by a read made at the tap, since Chat's status or screen can be old.
      */
-    fun forceSendPending(id: Long) {
+    fun forceSendPending(id: Long) = forceSendPending(id, null)
+
+    /** [asked] is the pane a 2.2.20 loss question named; the confirmation runs every check of the first tap again on it. */
+    private fun forceSendPending(id: Long, asked: Pane?) {
         val p = pendingSends.firstOrNull { it.id == id && it.removable } ?: return
         if (sentOrWriting(id)) return flash(JUST_SENT)
         if (!canForceSendPending) return flash("Not sent: not connected. The message stays here until the link is back.")
@@ -4231,9 +4234,12 @@ class AppViewModel internal constructor(
             return
         }
         if (p.hermesTarget?.sameCardOccupant(target) == false) return flash("Not sent: the pane has another agent now. The message stays here.")
+        if (asked != null && !asked.sameCardOccupant(target)) return flash("Not sent: the pane has another agent now. The message stays here.")
         if (waitingForHermesComposer(target.id)) return flash("Waiting for Hermes to return to its composer after Usage.")
-        if (hasPendingQuestion(target)) return forceSendAfterFreshRead(p, target)
-        forceSendHeld(p, target)
+        if (hasPendingQuestion(target)) return forceSendAfterFreshRead(p, target, asked != null)
+        // 2.2.20: Oh My Pi and Copilot clear the box first, so the box is read at this tap, not taken from the last card.
+        if (asked == null && com.billmongan.herdrdroid.herdr.AgentComposers.clearKey(target.agent) != null) return forceSendAfterFreshRead(p, target, false)
+        forceSendHeld(p, target, asked != null)
     }
 
     /** Held sends whose Force send is waiting on its fresh read, so a second tap does not send twice (2.2.19). */
@@ -4242,7 +4248,7 @@ class AppViewModel internal constructor(
     /** The app locked while a tap's read was on its way (2.2.19): nothing is typed behind the lock. */
     private val LOCKED_KEPT = "Not sent: HerdrDroid is locked. The message stays here."
 
-    private fun forceSendAfterFreshRead(p: PendingSend, target: Pane) {
+    private fun forceSendAfterFreshRead(p: PendingSend, target: Pane, lossConfirmed: Boolean) {
         val h = herdr ?: return
         val connection = h.connectionIdentity ?: return flash("Not sent: not connected. The message stays here until the link is back.")
         val server = current?.id
@@ -4253,10 +4259,15 @@ class AppViewModel internal constructor(
                 val row = pendingSends.firstOrNull { it.id == p.id && it.removable } ?: return@launch
                 if (locked) return@launch flash(LOCKED_KEPT)
                 val now = pane(target.id)
+                if (!hasPendingQuestion(target)) {  // 2.2.20: only the box is read here; an unreadable box leaves the last card to decide
+                    if (now == null || !now.sameCardOccupant(target) || herdr !== h || current?.id != server || link != Link.CONNECTED)
+                        return@launch flash("Not sent: the pane has another agent now. The message stays here.")
+                    return@launch forceSendHeld(row, now, lossConfirmed, fresh.takeIf { it.isNotBlank() })
+                }
                 if (fresh.isBlank() || now == null || !now.sameCardOccupant(target) || herdr !== h || current?.id != server ||
                     link != Link.CONNECTED || waitingForHermesComposer(now.id) || blocksNormalSend(now, fresh, freshScreen = true))
                     return@launch flash("Not sent: answer ${target.agentName}'s question first. The message stays here.")
-                forceSendHeld(row, now)
+                forceSendHeld(row, now, lossConfirmed, fresh)
             } finally { forceReads.remove(p.id) }
         }
     }
@@ -4270,21 +4281,28 @@ class AppViewModel internal constructor(
     /** 2.2.20: a Force send that would clear a folded paste (Oh My Pi, Copilot press Ctrl+U first) waits for a tap that names the loss. */
     internal var forceLossConfirm by mutableStateOf<PendingSend?>(null)
         private set
+    /** The pane as it was when the question was asked: the confirmation needs the same occupant (2.2.20, review M1). */
+    private var forceLossPane: Pane? = null
     internal fun confirmForceLoss() {
-        val p = forceLossConfirm?.let { asked -> pendingSends.firstOrNull { it.id == asked.id && it.removable } }
-        forceLossConfirm = null
-        val target = p?.let { pane(it.paneId) } ?: return
-        forceSendHeld(p, target, lossConfirmed = true)
+        val asked = forceLossConfirm
+        val askedPane = forceLossPane
+        cancelForceLoss()
+        // The question belongs to its chat: from another screen, a tap is not a confirmation.
+        if (asked == null || askedPane == null || (screen as? Screen.Agent)?.paneId != askedPane.id) return
+        forceSendPending(asked.id, askedPane)
     }
-    internal fun cancelForceLoss() { forceLossConfirm = null }
+    internal fun cancelForceLoss() { forceLossConfirm = null; forceLossPane = null }
 
-    private fun forceSendHeld(p: PendingSend, target: Pane, lossConfirmed: Boolean = false) {
+    private fun forceSendHeld(p: PendingSend, target: Pane, lossConfirmed: Boolean = false, fresh: String? = null) {
         val id = p.id
         if (sentOrWriting(id)) return flash(JUST_SENT)
         // Oh My Pi and Copilot press Ctrl+U before the message; with a folded paste in the box that deletes it.
+        // The box is read at the tap when it can be (fresh); otherwise the last card state decides.
         if (!lossConfirmed && com.billmongan.herdrdroid.herdr.AgentComposers.clearKey(target.agent) != null &&
-            paneDraft?.takeIf { it.target.pane.id == target.id }?.text.let { com.billmongan.herdrdroid.herdr.hasPasteLabel(it) }) {
+            (if (fresh != null) com.billmongan.herdrdroid.herdr.paneDraftOf(fresh, target.agent)?.text
+             else paneDraft?.takeIf { it.target.pane.id == target.id }?.text).let { com.billmongan.herdrdroid.herdr.hasPasteLabel(it) }) {
             forceLossConfirm = p
+            forceLossPane = target
             return
         }
         val then = heldThen[id] ?: {}

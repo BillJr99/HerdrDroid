@@ -176,6 +176,8 @@ internal fun <T> PaneDraftCard(
  */
 @Composable
 internal fun ForcePasteLossHost(vm: com.billmongan.herdrdroid.AppViewModel, paneId: String, agent: String) {
+    // The question belongs to this chat: leaving it closes the question (2.2.20, review M1).
+    androidx.compose.runtime.DisposableEffect(paneId) { onDispose { vm.cancelForceLoss() } }
     if (vm.forceLossConfirm?.isFor(vm.current?.id, paneId) != true) return
     val onSend = { vm.confirmForceLoss() }
     val onKeep = { vm.cancelForceLoss() }

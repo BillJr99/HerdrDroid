@@ -67,21 +67,25 @@ internal fun paneDraftOf(screen: String, agent: String?): ComposerDraft? = when 
  * characters]"; images "[Image #1]", Grok "[Image #1: path]" and OpenCode's "[Image 1]". Kiro, Junie and Grok text pastes are
  * not confirmed. An agent may break a row inside a label, at a space or inside a word or number, so every match is made
  * on the text with all whitespace removed, which is why [PASTE_LABEL_BODY] has none. The default for a stand-in not
- * listed: a bracket holding a word of 4 to 30 letters and then "#N" or a count of chars, characters, lines or bytes is a
- * label too, so a message waits rather than a paste being lost when this list ages. "[todo]", "[v2]", "[PR #12]" and
- * "[Image]" are not labels.
+ * listed: a bracket holding a word of 3 to 30 letters, an optional ":", "+", "~" or "(", and then "#N" or a count (commas
+ * allowed) of chars, characters, lines or bytes holds the message, so a paste is not lost when this list ages. That also
+ * holds typed words such as "[Issue #12]"; only the named forms are called "a label the agent shows" ([isPasteLabelOnly]).
+ * "[todo]", "[v2]", "[PR #12]" and "[Image]" are not labels.
  */
 internal fun hasPasteLabel(text: String?): Boolean = text != null && PASTE_LABEL_ANYWHERE.containsMatchIn(text.filterNot(Char::isWhitespace))
 
-internal const val PASTE_LABEL_BODY =
+/** The forms listed above, by name: these are what the card calls "a label the agent shows". */
+internal const val PASTE_LABEL_NAMED =
     """\[(?:Pasted(?:text#\d+(?:\+\d+lines?|\d+chars)?|Content\d+chars|~\d+lines?|\d+characters?)""" +
         """|paste#\d+(?:\+\d+lines?|\d+chars)?|Image#?\d+(?::[^\[\]]{1,200})?""" +
-        """|\.\.\.Truncatedtext#\d+\+\d+lines?\.\.\.|\u2726?Teamsetupguide#\d+(?:\+\d+lines?)?""" +
-        """|(?:\.\.\.)?[A-Za-z]{4,30}~?(?:#\d+|\d+(?:chars|characters|lines?|bytes))[^\[\]]{0,60})\]"""
+        """|\.\.\.Truncatedtext#\d+\+\d+lines?\.\.\.|\u2726?Teamsetupguide#\d+(?:\+\d+lines?)?)\]"""
+/** The named forms plus the safe default: a word of 3 to 30 letters, an optional ":", "+", "~" or "(", then "#N" or a count. */
+internal const val PASTE_LABEL_BODY =
+    PASTE_LABEL_NAMED.dropLast(2) + """|(?:\.\.\.)?[A-Za-z]{3,30}[:~+(]?(?:#\d+|\d[\d,]*(?:chars|characters|lines?|bytes))[^\[\]]{0,60})\]"""
 private val PASTE_LABEL_ANYWHERE = Regex(PASTE_LABEL_BODY)
-private val PASTE_LABEL_ONLY = Regex("^(?:$PASTE_LABEL_BODY)+$")
+private val PASTE_LABEL_ONLY = Regex("^(?:$PASTE_LABEL_NAMED)+$")
 
-/** True when [text] is nothing but paste labels (each possibly wrapped over rows). */
+/** True when [text] is nothing but named paste labels (each possibly wrapped over rows). */
 internal fun isPasteLabelOnly(text: String?): Boolean = text != null && PASTE_LABEL_ONLY.matches(text.filterNot(Char::isWhitespace))
 
 /** 2.2.8: [agent]'s input box positively found empty on [screen] (a placeholder counts as empty). */
