@@ -62,6 +62,56 @@ class DialogConfirm2220Test {
         }
     }
 
+    /** Live Freehand 0.1.5 at 93, 58 and 30 columns, and in a short pane: details under their options and a cut footer. */
+    @Test fun freehandsPickersReadTheSameAtEveryPaneSize() {
+        for (size in listOf("wide", "mid", "narrow", "short")) {
+            val text = screen("freehand/captured-2.2.20/trust-$size.ansi")
+            val p = requireNotNull(detectPrompt(text, true, "freehand")) { size }
+            assertEquals(size, listOf("Yes, I trust this folder", "No"), p.choices.map { it.label })
+            assertEquals(size, "Do you trust the files in t", p.question.take(27))
+            assertEquals(size, listOf("down", "enter"), menuKeys(p, p.choices[1]))
+            assertEquals(size, CardShows.CARD, shows(text, "freehand"))
+            assertNotNull(size, screenChoicePromptReason(stripAnsi(text), "freehand"))
+            assertTrue(size, Regex(requireNotNull(extraScreenWakeRegex("freehand"))).containsMatchIn(stripAnsi(text)))
+        }
+        for (size in listOf("wide", "mid", "narrow")) {
+            val text = screen("freehand/captured-2.2.20/undo-$size.ansi")
+            val p = requireNotNull(detectPrompt(text, true, "freehand")) { size }
+            assertEquals(size, "Undo these changes?" to listOf("No, keep them", "Yes, restore these files"), p.question to p.choices.map { it.label })
+            assertEquals(size, CardShows.CARD, shows(text, "freehand"))
+        }
+        val onNo = requireNotNull(detectPrompt(screen("freehand/captured-2.2.20/trust-narrow-no.ansi"), true, "freehand"))
+        assertEquals(listOf("up", "enter"), menuKeys(onNo, onNo.choices[0]))
+        for (size in listOf("mid", "narrow")) for (blocked in listOf(true, false))
+            assertNull("answered $size", detectPrompt(screen("freehand/captured-2.2.20/undo-answered-$size.ansi"), blocked, "freehand")?.takeIf { it.choices.isNotEmpty() })
+    }
+
+    /** SIMULATED from tui.py picker_body: /rewind's options with their details under them keep one Down per option. */
+    @Test fun aDetailUnderAnOptionIsNotAnOption() {
+        val p = requireNotNull(detectPrompt(""" Rewind to before “fix the build”
+
+ ❯ Restore code and conversation
+     2 files and everything from this message on
+   Restore conversation
+     keep the files as they are
+   Restore code
+     2 files; keep the conversation
+   Never mind
+
+ ↑↓ move · enter select · esc cancel""", true, "freehand"))
+        assertEquals(listOf("Restore code and conversation", "Restore conversation", "Restore code", "Never mind"), p.choices.map { it.label })
+        assertEquals(listOf("down", "enter"), menuKeys(p, p.choices[1]))
+    }
+
+    /** SIMULATED at 30 columns: a wrapped label looks like one more option, so its options are not offered. */
+    @Test fun aWrappedOptionIsNotSplitInTwo() = assertNull(detectFreehandPicker(""" Put back your changes to a…
+
+ ❯ No, undo the last turn
+   instead
+   Yes, put them back
+
+ ↑↓ move · enter select · es…"""))
+
     @Test fun freehandsTrustAlertOffersItsAnswers() = runBlocking {
         val text = screen("freehand/sim/question.ansi")
         val confirmed = confirmByReads(text, requireNotNull(detectPrompt(text, true, "freehand")), "freehand", null) { text }
