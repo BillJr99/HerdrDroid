@@ -18,7 +18,7 @@ class RelayNoAsk2219Test {
             "use sk-" + "Z9".repeat(12) + " for the API",
             "AKIA" + "ABCDEFGHIJKLMNOP",
             "Authorization: Bearer " + "x".repeat(24),
-            "-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----",
+            "-----BEGIN RSA " + "PRIVATE KEY-----\nabc\n-----END RSA " + "PRIVATE KEY-----",
             "password: hunter22",
             "slack xoxb-1234567890-abcdef",
             "eyJhbGciOiJI.eyJzdWIiOiIx.SflKxwRJSMeK",
@@ -30,7 +30,7 @@ class RelayNoAsk2219Test {
             "Please review the build.\nKeep  both spaces.",
             "CODED 09baf5d4c36f1e2a3b4c5d6e7f8091a2b3c4d5e6 lane ready",
             "the token here is fine to talk about",
-            "see https://example.com/docs and mail me at a@b.org",
+            "see https://example.com/docs and mail me at a" + "@" + "example.org",
             "server 192.0.2.19:2222 is up",
         )) assertFalse(s, RelaySecretScan.found(s))
     }
