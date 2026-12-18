@@ -12,13 +12,17 @@ import org.json.JSONObject
  * how to propose a message, which agents on other servers the phone can reach (by name and
  * server label only), and that the phone user approves every delivery. 2.1.5: the agent proposes
  * only when the user asks it in chat, with a code it picks. 2.2.0: the user approves with Yes or No
- * on the phone, which then uses the frame's code itself; nobody types it back.
+ * on the phone, which then uses the frame's code itself; nobody types it back. 2.2.19: delivered
+ * without that question unless the user turns asking back on.
  */
 internal object CrossServerNotice {
     const val MAX_CHARS = 1_200
 
-    /** The notice for one agent, or null when no agent on another server is reachable. */
-    fun text(others: List<String>): String? {
+    /**
+     * The notice for one agent, or null when no agent on another server is reachable. 2.2.19:
+     * messages go without asking unless [ask] ("Ask before delivering agent messages") is on.
+     */
+    fun text(others: List<String>, ask: Boolean = false): String? {
         val names = others.asSequence().filter { name ->
             name.codePoints().noneMatch { cp ->
                 Character.isISOControl(cp) || when (Character.getType(cp)) {
@@ -28,14 +32,15 @@ internal object CrossServerNotice {
             }
         }.map(String::trim).filter { it.length in 1..120 }.distinct().sorted()
         val prefix = """HerdrDroid notice, for information only. No reply is needed; if you must answer, reply only "ok".
-When the user asks you in chat to send a message to an agent on another server, do not send it yourself. Render only this frame in a plain fenced code block, then wait:
+When the user asks you in chat to send a message to an agent on another server, do not send it yourself. Render only this frame in a plain fenced code block, with no other text, then wait:
 HDMSG2 <code>
 HDTO <destination>
 HD> <standard padded Base64 of your UTF-8 message, chunks of at most 40 characters, each with its own HD> prefix>
 HDEND <code>
 <code> is a new code you pick for each frame: 6 characters from ${CrossServerCode.ALPHABET}. <destination> is one name from the list below, exactly as written. The message must be nonblank, at most 1024 UTF-8 bytes, with no controls except line feeds and no secrets. Do not run a remote command.
 Agents on other servers: """
-        val suffix = ". The phone shows your message to the user with a Yes/No question, and it is delivered only if the user taps Yes on the phone; you will not see that answer."
+        val suffix = if (ask) ". The phone shows your message to the user with a Yes/No question, and it is delivered only if the user taps Yes on the phone; you will not see that answer."
+        else ". The phone checks your message and delivers it without asking the user; you will not see a reply about it."
         val budget = MAX_CHARS - prefix.length - suffix.length
         val chosen = mutableListOf<String>()
         var used = 0

@@ -69,6 +69,10 @@ class RelayFrames228Test {
         assertTrue(shown.isNotEmpty())
         assertTrue(shown.all(longList::contains))
         assertTrue(shown.size < longList.size)
-        assertTrue(text.endsWith("you will not see that answer."))
+        // 2.2.19: delivered without asking by default; the budget holds with asking on too.
+        assertTrue(text.endsWith("you will not see a reply about it."))
+        val asked = checkNotNull(CrossServerNotice.text(unsafe + longList, ask = true))
+        assertTrue(asked.length <= CrossServerNotice.MAX_CHARS)
+        assertTrue(asked.endsWith("you will not see that answer."))
     }
 }
