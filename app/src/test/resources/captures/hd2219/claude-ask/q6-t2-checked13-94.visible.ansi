@@ -1,0 +1,29 @@
+  - [0m[1mHost: [0mBuild host B
+  - [0m[1mChecks:[0m Unit tests, Lint, UI tests, Leak scan
+  - [0m[1mStart: [0mAfter midnight
+  - [0m[1mNotify:[0m The reviewer, The author, The release owner
+ 
+  I did only what you asked: read q5.json and asked the four questions once. I have not
+  scheduled or started the batch.
+
+[0m[38;2;168;168;168m✻ Cooked for 10s · done 3:06 PM[0m
+  
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50mCall the AskUserQuestion tool again with exactly the four questions in q5.json. Do nothing [0m[48;2;50;50;50m [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50melse.[0m[48;2;50;50;50m                                                                                       [0m
+  
+──────────────────────────────────────────────────────────────────────────────────────────────
+  [0m[1mAsk[0m  Host ✔  [0m[1m[7m Checks ✔ [0m  Start   Notify   Submit
+
+  Which checks should the batch run? Pick every one that applies.
+    [0m[38;2;168;168;168m1.[0m [0m[38;2;78;186;101m[✔][0m Unit tests  
+           [0m[38;2;168;168;168mThe fast suite.[0m
+    [0m[38;2;168;168;168m2.[0m [ ] Lint
+           [0m[38;2;168;168;168mStyle and static checks.[0m
+  [0m[38;2;177;185;249m❯ [0m[38;2;168;168;168m3. [0m[38;2;78;186;101m[✔][0m [0m[38;2;177;185;249mUI tests[0m
+           [0m[38;2;168;168;168mThe slow Compose suite.[0m
+    [0m[38;2;168;168;168m4.[0m [ ] Leak scan
+           [0m[38;2;168;168;168mNames, addresses and keys.[0m
+    [0m[38;2;168;168;168m5. [0m[ ] [0m[38;2;168;168;168mType something else[0m
+       [0m[1mNext[0m
+
+  [0m[38;2;168;168;168m↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel[0m

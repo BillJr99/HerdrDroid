@@ -529,6 +529,27 @@ captures/hd2219/claude-ask/q4-t4-60	CARD	Four cards have had no progress and nee
 captures/hd2218-hermes-unparsed/hermes/answered	NONE			no option card on this screen (the clarify and approval are answered; only their summary lines remain); new 2.2.18 capture
 captures/hd2218-hermes-unparsed/hermes/approval-over-clarify	CARD	⚠️ Dangerous Command Terminal command preview: anna-agent-ta	Allow once | Allow for this session | Add to permanent allowlist | Deny | Show full command	
 captures/hd2218-hermes-unparsed/hermes/clarify-alone	CARD	HostPC can check HostPC2 over SSH, but neither HostPC nor Or	I’ll provision a send-only Telegram command on HostPC (Recommended) | I’ll identify an existing independent sender | Defer reverse alerts and keep the current HostPC monitor | Other	
+captures/hd2219/claude-ask/q6-after-94	NONE			Claude's receipt after Submit (2.2.19 capture, Claude Code 2.1.352): the dialog is answered, not a live question
+captures/hd2219/claude-ask/q6-submit-94	CARD	Review your answers	Submit answers | Cancel	
+captures/hd2219/claude-ask/q6-t1-94	CARD	Which build host should run tonight	Build host A (Recommended) | Build host B | Cloud runner | Type something else	
+captures/hd2219/claude-ask/q6-t1-down-94	CARD	Which build host should run tonight	Build host A (Recommended) | Build host B | Cloud runner | Type something else	
+captures/hd2219/claude-ask/q6-t2-94	CARD	Which checks should the batch run?	[ ] Unit tests | [ ] Lint | [ ] UI tests | [ ] Leak scan | [ ] Type something else	
+captures/hd2219/claude-ask/q6-t2-checked13-94	CARD	Which checks should the batch run?	[✔] Unit tests | [ ] Lint | [✔] UI tests | [ ] Leak scan | [ ] Type something else	
+captures/hd2219/claude-ask/q6-t2-next-94	CARD	Which checks should the batch run?	[✔] Unit tests | [ ] Lint | [✔] UI tests | [ ] Leak scan | [ ] Type something else	
+captures/hd2219/claude-ask/q6-t2-space1-94	CARD	Which checks should the batch run?	[✔] Unit tests | [ ] Lint | [ ] UI tests | [ ] Leak scan | [ ] Type something else	
+captures/hd2219/claude-ask/q6-t3-94	CARD	When should it start?	Now (Recommended) | After midnight | Type something else	
+captures/hd2219/claude-ask/q6-t4-94	CARD	Who should hear about the result?	[ ] The author | [ ] The reviewer | [ ] The release owner | [ ] Type something else	
+captures/hd2219/claude-ask/q6-t4-checked12-94	CARD	Who should hear about the result?	[✔] The author | [✔] The reviewer | [ ] The release owner | [ ] Type something else	
+captures/hd2219/claude-ask/q6-t4-checked13-94	CARD	Who should hear about the result?	[✔] The author | [ ] The reviewer | [✔] The release owner | [ ] Type something else	
+captures/hd2219/opencode/251-permission-bgshell	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-chain	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-edit	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-sidebar	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-sidebar-long	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-subagent	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-wide	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-wrapped	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2219/opencode/251-permission-mount	CARD	Permission required	Allow once | Always allow | Reject	
 captures/hd2219/claude-other/q7-after-0	NONE			Claude's receipt after the typed answer (2.2.19 capture, Claude Code 2.1.352): answered, not a live question
 captures/hd2219/claude-other/q7-after-done	NONE			Claude's receipt after the typed answer (2.2.19 capture, Claude Code 2.1.352): answered, not a live question
 captures/hd2219/claude-other/q7-field	CARD	Which release channel should this build go to?	Beta (Recommended) | Stable | Type something else	
