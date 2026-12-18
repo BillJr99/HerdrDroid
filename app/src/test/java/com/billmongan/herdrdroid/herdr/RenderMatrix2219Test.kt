@@ -40,6 +40,7 @@ class RenderMatrix2219Test {
         "  ↓ 13 more",
     )
 
+    private val chatRows = setOf("tip", "waiting-agents")
     private val noticeVariants = setOf("update-installed-above", "update-failed-above", "context-low-above", "mcp-status-above",
         "ide-above", "waiting-agents-above", "waiting+update-above", "agent-list-under", "update-under", "update-over-footer")
 
@@ -48,11 +49,11 @@ class RenderMatrix2219Test {
     private val ruleRow = Regex("""^\s*─{20,}\s*$""")
 
     /** [raw] with [row] put above the dialog (over its top rule, else over its first option). */
-    private fun aboveDialog(raw: String, row: String): String? {
+    private fun aboveDialog(raw: String, row: String, needsRule: Boolean = false): String? {
         val lines = raw.split("\n")
         val plain = lines.map { stripAnsi(it) }
         val first = plain.indexOfFirst { optionRow.containsMatchIn(it) }.takeIf { it >= 0 } ?: return null
-        val rule = (first downTo 0).firstOrNull { ruleRow.matches(plain[it]) } ?: first
+        val rule = (first downTo 0).firstOrNull { ruleRow.matches(plain[it]) } ?: if (needsRule) return null else first
         return (lines.take(rule) + row + lines.drop(rule)).joinToString("\n")
     }
 
@@ -70,9 +71,10 @@ class RenderMatrix2219Test {
         val out = linkedMapOf("as-captured" to raw, "crlf" to raw.replace("\n", "\r\n"))
         if (agent == "claude") {
             claudeTransients.forEach { (name, row) ->
-                aboveDialog(raw, row)?.let { out["$name-above"] = it }
+                // A chat row is never inside a dialog; a right-aligned notice can be drawn over one.
+                aboveDialog(raw, row, needsRule = name in chatRows)?.let { out["$name-above"] = it }
             }
-            aboveDialog(raw, claudeTransients.getValue("waiting-agents"))?.let { w -> aboveDialog(w, banner)?.let { out["waiting+update-above"] = it } }
+            aboveDialog(raw, claudeTransients.getValue("waiting-agents"), needsRule = true)?.let { w -> aboveDialog(w, banner)?.let { out["waiting+update-above"] = it } }
             out["agent-list-under"] = under(raw, agentList)
             out["update-under"] = under(raw, listOf(banner))
             overFooter(raw, banner)?.let { out["update-over-footer"] = it }
@@ -109,7 +111,8 @@ class RenderMatrix2219Test {
         val degraded = mutableListOf<String>()
         for (c in QuestionCaptures.all() + extra) {
             val base = runCatching { QuestionCaptures.card(c) }.getOrNull()
-            if (!ChatFallback.confident(base)) continue
+            // Freehand's captures have no agent of their own in [QuestionCaptures]: never Claude's rows around them.
+            if (!ChatFallback.confident(base) || "freehand" in c.id) continue
             val raw = c.screen.readText().replace("\r", "")
             // A template that is a card only while herdr says the pane waits, with no dialog hint on screen (an echoed
             // message read as a menu in the negative corpus, a typed field): quiet is right while herdr says otherwise.
