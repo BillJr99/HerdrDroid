@@ -438,7 +438,7 @@ internal fun backgroundSupport(agent: String?, agentName: String, manual: Boolea
     "grok", "agy" -> null
     "opencode" -> "The app can’t verify a shortcut that moves a running $agentName task to the background. Use Terminal."
     "muse" -> if (manual) null else "Use the Background button for $agentName. Send immediately stays queued."
-    else -> "$agentName has no key that moves a running task to the background, so this waits until it is idle."
+    else -> "$agentName has no key that moves a running task to the background, so this waits until it is ready."
 }
 
 /**

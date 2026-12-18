@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * "Send immediately" on a message queued until the pane is ready (2.2.7, Bill: "if a message queues because
+ * "Send immediately" on a message queued until the pane is ready (2.2.7: "if a message queues because
  * of a pane being busy it should allow me to long press the queued message and pick send
  * immediately which should background the task if possible and then send").
  *
@@ -97,7 +97,7 @@ internal fun sendNowRoute(agent: String?, status: Status, screen: String,
 
 /** Why Send immediately keeps a message queued for an agent that takes no input while it works. */
 internal fun sendNowWaitText(agentName: String) =
-    "$agentName can't take a message while it works, so this one stays queued and goes when $agentName is idle."
+    "$agentName can't take a message while it works, so this one stays queued and goes when it is ready."
 
 internal val CODEX_WORKING_ROW = Regex("""^[•◦] Working \(([0-9]+h )?([0-9]+m )?[0-9]+s • esc to interrupt\)$""")
 
