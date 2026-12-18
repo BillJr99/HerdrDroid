@@ -219,6 +219,10 @@ internal class NotificationButtonsAcceptanceTest(private val pair: String) {
     @Test fun aQuestionAfterAQuietWhileAnswersFromItsAlert() = withFirstAlert { app, host, aimed ->
         host.screen = asset("claude/working.ansi"); host.status = "working"
         poll(app)
+        // The quiet time starts when the first alert is gone, not when its question is.
+        val gone = SystemClock.elapsedRealtime() + 15_000
+        while (look().isNotEmpty() && SystemClock.elapsedRealtime() < gone) app.tick()
+        assertEquals("the first alert stayed", 0, look().size)
         val quiet = SystemClock.elapsedRealtime() + 12_000
         while (SystemClock.elapsedRealtime() < quiet) { app.tick(); look() }
         ask(app, host, second)
