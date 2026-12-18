@@ -127,10 +127,13 @@ internal data class TextQuestion(val message: String, val question: String, val 
         /** The same from the screen, for an agent with no readable log. */
         fun onScreen(screen: String, agent: String?): TextQuestion? {
             val segs = Reflow.parse(screen, agent == "agy", agent == "grok", agent, false).dropLastWhile { it is Seg.Footer }
-            val own = segs.takeLastWhile { it is Seg.Para || it is Seg.Code }
+            val own = segs.takeLastWhile { it is Seg.Para || it is Seg.Code || it is Seg.Gap }.filterNot { it is Seg.Para && it.detail } // quiet rows ("Worked for 7m")
             return own.joinToString("\n") { s ->
                 when (s) {
-                    is Seg.Para -> if (s.mark?.firstOrNull()?.isLetterOrDigit() == true || s.mark in setOf("-", "*", "•")) "${s.mark} ${s.text}" else "\n${s.text}\n"
+                    // At the margin "•" is Codex's mark on a message, not an option's.
+                    is Seg.Para -> if (s.mark?.firstOrNull()?.isLetterOrDigit() == true || s.mark == "-" || s.mark == "*" || s.mark == "•" && s.indent > 0)
+                        "${s.mark} ${s.text}" else "\n${s.text}\n"
+                    is Seg.Gap -> ""
                     else -> "\n```\n```\n"
                 }
             }.takeIf(String::isNotBlank)?.let(::of)
