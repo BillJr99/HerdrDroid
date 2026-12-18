@@ -1,0 +1,135 @@
+package com.billmongan.herdrdroid.acceptance
+
+import com.billmongan.herdrdroid.herdr.CARD_CHANGED_EXIT
+import com.billmongan.herdrdroid.herdr.CARD_REFUSED_MARK
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.OCCUPANT_CHANGED_EXIT
+import com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK
+import com.billmongan.herdrdroid.herdr.OCCUPANT_REFUSED_MARK
+import com.billmongan.herdrdroid.herdr.cardGuardScreenMatches
+import com.billmongan.herdrdroid.herdr.cardOccupantDigest
+import com.billmongan.herdrdroid.herdr.draftRegionArgs
+import com.billmongan.herdrdroid.herdr.sha256Hex
+import com.billmongan.herdrdroid.ssh.ExecResult
+import org.json.JSONObject
+
+/**
+ * One agent pane on a computer that does not exist. It answers the commands the app would run over SSH,
+ * applies the app's own checks before a write as the computer would, and records each write that reaches the
+ * agent: "prompt:TEXT" (a message), "text:TEXT" (pasted or typed text) and one entry for each key.
+ * [react] is the agent: it gets each entry and changes [screen] and [status]. A command this host does not
+ * know fails, so a test never passes on a write it did not see.
+ */
+internal class RecordingHost(val agent: String, @Volatile var screen: String, @Volatile var status: String) : Herdr.Commands {
+    override val connection: Any = Any()
+    val received: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+    val refused: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+    val unknown: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+    @Volatile var react: (String) -> Unit = {}
+    /** What the log reader says is running under the pane, and each subagent's own log by its file. */
+    @Volatile var subagents = "[]"
+    val subagentLogs = mutableMapOf<String, String>()
+
+    private val pane get() = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent",""" +
+        """"agent_status":"$status","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
+    private fun ok(out: String = "") = ExecResult(0, out, "")
+    private fun refuse(exit: Int, mark: String, command: String): ExecResult {
+        refused += command.takeLast(200)
+        return ExecResult(exit, "$mark\n", "")
+    }
+    private fun got(entry: String) { received += entry; react(entry) }
+
+    override suspend fun bulk(command: String) = run(command)
+    override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = run(command)
+
+    private fun run(command: String): ExecResult {
+        // The check before a card's keys: the pane's occupant and the question's rows, then each key write.
+        if ("herdrdroid-check" in command) CARD_CHECK.find(command)?.let { m ->
+            val (occupant, digest, writes) = m.destructured
+            if (occupant != occupantNow() || !cardGuardScreenMatches(screen, digest, agent))
+                return refuse(CARD_CHANGED_EXIT, CARD_REFUSED_MARK, command)
+            val out = StringBuilder()
+            for (part in writes.split(" && ")) {
+                if (part.startsWith("echo ")) { out.append(part.removePrefix("echo ")).append('\n'); continue }
+                val result = write(part) ?: return unknownCommand(part)
+                if (result.exit != 0) return result
+                out.append(result.out)
+            }
+            return ok(out.toString())
+        }
+        // The check before a message, a terminal key or a draft action: the occupant, then what the check names.
+        val passed = " && echo $OCCUPANT_PASSED_MARK && "
+        if (passed in command) {
+            val occupant = OCCUPANT.find(command)?.groupValues?.get(1)
+            if (occupant != occupantNow()) return refuse(OCCUPANT_CHANGED_EXIT, OCCUPANT_REFUSED_MARK, command)
+            val check = command.substringBefore(passed)
+            val same = when {
+                "def same_edge" in check -> REGION.find(command)!!.groupValues.drop(1).let { args ->
+                    screen.split('\n').size == args[5].toInt() && draftRegionArgs(screen, args[3].toInt()..args[4].toInt()) == args
+                }
+                "hashlib.sha256(screen)" in check -> SCREEN.find(command)!!.groupValues[1] == sha256Hex(screen.toByteArray())
+                else -> true
+            }
+            if (!same) return refuse(CARD_CHANGED_EXIT, CARD_REFUSED_MARK, command)
+            val result = write(command.substringAfter(passed)) ?: return unknownCommand(command)
+            return result.copy(out = OCCUPANT_PASSED_MARK + "\n" + result.out)
+        }
+        return when {
+            "@@herdrdroid-tabs@@" in command ->
+                ok("""{"result":{"panes":[$pane]}}""" + "\n@@herdrdroid-tabs@@ 0\n" + """{"result":{"tabs":[]}}""")
+            command.endsWith("'pane' 'list'") -> ok("""{"result":{"panes":[$pane]}}""")
+            command.endsWith("'pane' 'get' 'p1'") -> ok("""{"result":{"pane":$pane}}""")
+            "'pane' 'read' 'p1'" in command -> ok(screen)
+            "'plugin' 'list'" in command -> ok("""{"result":{"plugins":[]}}""")
+            "def occupant():" in command -> ok()
+            else -> write(command) ?: unknownCommand(command)
+        }
+    }
+
+    private fun unknownCommand(command: String): ExecResult {
+        unknown += command.takeLast(200)
+        return ExecResult(1, "", "not on this computer")
+    }
+
+    /** One write to the agent, or null when [command] is not one. A message goes in one write with its own Enter. */
+    private fun write(command: String): ExecResult? {
+        PROMPT.find(command)?.let { got("prompt:" + unquote(it.groupValues[1])); return ok() }
+        RUN.find(command)?.let { got("prompt:" + unquote(it.groupValues[1])); return ok() }
+        val text = TEXT.find(command)
+        val keys = KEYS.find(command)
+        if (text == null && keys == null) return null
+        text?.let { got("text:" + unquote(it.groupValues[1])) }
+        keys?.let { k -> KEY.findAll(k.groupValues[1]).forEach { got(it.groupValues[1]) } }
+        return ok(if (PASTED in command) PASTED else "")
+    }
+
+    override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult = when {
+        command.endsWith("- status") || "- status --label" in command -> ok("""{"ok":true,"tmp":[]}""")
+        command.endsWith("- probe") -> ok("""{"ok":true,"launcher":false,"agents":[],"tmp":[]}""")
+        "__workcounts__" in command -> ok("""{"ok":true,"counts":{},"busy":{}}""")
+        "__work__" in command ->
+            ok("""{"ok":true,"procs":[],"subagents":$subagents,"tasks":[],"subagents_verified":true}""")
+        "transcript.py" in command -> ok(subagentLogs.entries.firstOrNull { it.key in command }?.value
+            ?: """{"ok":false,"why":"no log"}""")
+        else -> unknownCommand(command)
+    }
+    /** No log to follow: the app reads the screen. */
+    override suspend fun follow(command: String, input: ByteArray, onLine: suspend (String) -> Unit): Int = 1
+
+    private fun occupantNow() = cardOccupantDigest(JSONObject(pane))
+    private fun unquote(quoted: String) = quoted.replace("'\\''", "'")
+
+    private companion object {
+        const val PASTED = "@@herdrdroid-text-pasted@@"
+        const val Q = """'((?:[^']|'\\'')*)'"""
+        val CARD_CHECK = Regex("""(?s)'p1' '([0-9a-f]{64})' '((?:r:[0-9]+:[0-9]+:)?[0-9a-f]{64})'.*\) && (.*)$""")
+        val OCCUPANT = Regex("""'p1' '([0-9a-f]{64})' '-'""")
+        val SCREEN = Regex("""'p1' '([0-9a-f]{64})'(?: bottom)?(?: idle)? && echo""")
+        val REGION = Regex("""'([^']*)' '([^']*)' '([^']*)' '(\d+)' '(\d+)' '(\d+)' && echo""")
+        val PROMPT = Regex("""'agent' 'prompt' 'p1' $Q""")
+        val RUN = Regex("""'pane' 'run' 'p1' $Q""")
+        val TEXT = Regex("""'pane' 'send-text' 'p1' $Q""")
+        val KEYS = Regex("""'pane' 'send-keys' 'p1' ((?:'[^']+' ?)+)""")
+        val KEY = Regex("""'([^']+)'""")
+    }
+}
