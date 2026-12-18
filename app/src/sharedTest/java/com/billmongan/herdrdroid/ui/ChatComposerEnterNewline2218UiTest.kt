@@ -99,7 +99,7 @@ class ChatComposerEnterNewline2218UiTest {
     @Test fun theSendButtonStillSendsTheWholeMultiLineMessage() {
         eachLayout { layout, sent, _ ->
             rule.onNodeWithText("Message").performTextInput("line one\nline two")
-            val button = if (layout.working) rule.onNodeWithText("Steer") else rule.onNodeWithContentDescription("Send")
+            val button = if (layout.working) rule.onNodeWithText("Send") else rule.onNodeWithContentDescription("Send")
             button.performClick()
             rule.waitForIdle()
             assertEquals("${layout.name}: Send sends both lines once", listOf("line one\nline two"), sent)

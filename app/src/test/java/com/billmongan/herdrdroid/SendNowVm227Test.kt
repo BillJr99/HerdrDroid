@@ -126,6 +126,10 @@ class SendNowVm227Test {
             |{"result":{"tabs":[]}}
         """.trimMargin())
 
+        /** 2.2.20: Terminal view's own status reads carry stdin; this computer has no launcher for them. */
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any) =
+            ExecResult(3, """{"ok":false,"phase":"probe","why":"no launcher"}""", "")
+
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             if ("'agent' 'prompt' 'p1'" in command) { prompting = true; promptGate?.await() }
             // 2.2.8: the occupant check before a bound write, run as the computer would, then each write it guards.
