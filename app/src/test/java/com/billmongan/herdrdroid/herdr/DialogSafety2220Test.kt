@@ -322,4 +322,146 @@ $keys""", "freehand")
         assertNull(detectPrompt(undo("    restore           main.py") + "\n\n  Kept.\n", false, "freehand")?.takeIf { it.freehandPicker })
         assertNotNull(read(undo("    restore           main.py"), "freehand"))
     }
+
+    // ---- Second review (delta).
+
+    /** M1: "Allow for session" lasts past this one request. */
+    @Test fun allowForSessionAsksAgainAndIsNoAlertButton() {
+        val edit = answerable("edit", junie("edit"), "junie")
+        val session = edit.choices.filter { it.label.startsWith("Allow for session") }
+        assertEquals(2, session.size)
+        for (c in session) {
+            assertTrue(c.label, approvesFromNowOn(c))
+            assertNotNull(c.label, approveAllAsk(edit, c))
+        }
+        for (c in edit.choices - session.toSet()) assertFalse(c.label, approvesFromNowOn(c))
+        val plan = alertPlan(edit, "junie")
+        assertTrue("${plan.buttons}", plan.buttons.none { it.choice in session })
+        assertTrue("${plan.inApp}", session.all { c -> c.label in plan.inApp })
+        assertTrue("${plan.buttons}", plan.buttons.any { it.choice?.label == "Allow once" } && plan.buttons.any { it.choice?.label == "Deny" })
+    }
+
+    private fun shallI(first: String, about: String = "go on", over: String = "\n   > Tidy up the server\n\n\n") = """$over
+     $first
+
+     Shall I continue?
+
+   → ○ Yes
+       $about
+     ○ No
+       stop here
+
+     >  Or type your own answer…
+     ────────────────────────────────────────────────
+     Chat about this
+
+     enter / space to select
+     esc to cancel
+"""
+
+    /** M2: every paragraph and description is part of the question. */
+    @Test fun aJunieQuestionIsAllItsParagraphs() {
+        val a = answerable("database", shallI("Drop the production database?"), "junie")
+        val b = answerable("logs", shallI("Delete the old log files?"), "junie")
+        assertEquals("Shall I continue?", a.question)
+        assertTrue(alertBody(a), alertBody(a).contains("Drop the production database?"))
+        assertNotEquals(alertIdentity(a), alertIdentity(b))
+        assertFalse(cardAnswerStillFits(a, b))
+        val c = answerable("other description", shallI("Drop the production database?", about = "and empty the backups"), "junie")
+        assertNotEquals(alertIdentity(a), alertIdentity(c))
+        assertFalse(cardAnswerStillFits(a, c))
+        assertFalse("an older prompt is in the question", alertBody(a).contains("Tidy up the server"))
+        assertFalse(alertBody(a), alertBody(a).contains("terminal"))
+        val cut = answerable("no start on the screen", shallI("Drop the production database?", over = ""), "junie")
+        assertTrue(alertBody(cut), alertBody(cut).contains("More may stand above this in the terminal."))
+        val tabs = answerable("two questions", junie("question-tabs"), "junie")
+        assertFalse(alertBody(tabs), alertBody(tabs).contains("Summary") || alertBody(tabs).contains("so I know which options"))
+    }
+
+    private fun fileDialog(rows: String, title: String, pattern: String) = """
+   > Do the next step
+
+$rows
+
+   ────────────────────────────────────────────────────────
+
+     $title
+
+   → Allow once
+     Allow for session ("$pattern")
+     Deny
+   >  Or reject with a reason
+"""
+
+    /** M3: the file on the card is the one the options allow. */
+    @Test fun aJunieFileThatTheOptionsDoNotNameGoesToTheTerminal() {
+        val a = "   ⠇ Editing /home/user/a.txt +2  15s"
+        val b = "   ⠇ Editing /home/user/b.txt +1  3s"
+        val changes = "Allow changes in this file?"
+        assertEquals("Editing /home/user/a.txt +2", answerable("a", fileDialog(a, changes, "/home/user/a.txt"), "junie").parts?.command)
+        onlyInTerminal("the options allow a, the row says b", fileDialog("$a\n$b", changes, "/home/user/a.txt"), "junie")
+        onlyInTerminal("reading under a change title", fileDialog(b.replace("Editing", "Reading"), changes, "/home/user/b.txt"), "junie")
+        onlyInTerminal("editing under a view title", fileDialog(b, "Allow viewing files?", "/home/user/b.txt"), "junie")
+    }
+
+    private fun models(keyRow: String) = (1..10).joinToString("\n", " Model\n\n", "\n   1 of 15\n\n $keyRow") { (if (it == 1) " ❯ " else "   ") + "model-$it" }
+
+    /** M4: the keys row of a list that filters, whole or cut at any width. */
+    @Test fun freehandsFilterKeysRowIsAKeysRow() {
+        val whole = "↑↓ move · enter select · esc cancel · type to filter"
+        val rows = listOf(whole) + ("↑↓ move · ent".length until whole.length).map { whole.take(it) + "…" }
+        for (row in rows) {
+            val p = answerable(row, models(row), "freehand")
+            assertTrue(row, p.freehandPicker)
+            assertEquals(row, (1..10).map { "model-$it" }, labels(p))
+            assertTrue("$row does not wake the status watcher", Regex(requireNotNull(extraScreenWakeRegex("freehand"))).containsMatchIn(models(row)))
+        }
+        assertNull(detectPrompt(models("↑↓ move · enter select · esc back · type to filter"), false, "freehand")?.takeIf { it.freehandPicker })
+        onlyInTerminal("trust at 16 columns", """ Do you trust…
+
+ /home/user/pro
+ ject
+ Either way,
+ commands run
+ with your
+ permissions
+
+ ❯ Yes, I trust 
+   this folder
+   No
+
+ ↑↓ move · ent…""", "freehand")
+    }
+
+    /** L2: a half-drawn dialog is being read, not unreadable, until a second read agrees. */
+    @Test fun oneReadNeverSaysOpenTheTerminal() {
+        for ((agent, text) in listOf("junie" to junie("run-narrow-cut"), "freehand" to screen("freehand/captured-2.2.20/trust-short.ansi"))) {
+            val p = requireNotNull(read(text, agent)).forCard()
+            assertTrue(agent, p.terminalReview)
+            val gate = QuestionConfirm()
+            val first = gate.decide("p", questionRead(text, p, agent, null, true))
+            val early = requireNotNull(shownCard(p, CardDecision(p, first), agent))
+            assertTrue("$agent: ${early.question}", early.readingQuestion && !early.question.contains("Open the terminal"))
+            assertTrue("$agent: the alert speaks too early", requireNotNull(alertCard(p, confirmed = false, agent = agent)).readingQuestion)
+            val second = gate.decide("p", questionRead(text, p, agent, null, true))
+            assertEquals(agent, p, shownCard(p, CardDecision(p, second), agent))
+        }
+        // The half-drawn read, then the whole dialog: the terminal is never named.
+        val whole = approval("ls docs", "ls *")
+        val half = whole.replace("→", " ")
+        val gate = QuestionConfirm()
+        val seen = listOf(half, whole, whole).map { text ->
+            val p = requireNotNull(read(text, "junie")).forCard()
+            requireNotNull(shownCard(p, CardDecision(p, gate.decide("p", questionRead(text, p, "junie", null, true))), "junie"))
+        }
+        assertTrue("${seen.map { it.question }}", seen.none { it.terminalReview && !it.readingQuestion })
+        assertEquals(listOf("Allow once", "Always allow (\"ls *\")", "Deny", "Or reject with a reason"), labels(seen.last()))
+    }
+
+    /** L3: a list that does not show all its options says so. */
+    @Test fun aFreehandListThatShowsAPartSaysSo() {
+        val p = answerable("short", " Model\n ❯ model-1\n   model-2\n 1 of 15\n ↑↓ move · enter select · es…", "freehand")
+        assertTrue(alertBody(p), alertBody(p).contains("1 to 2 of 15"))
+        assertFalse(alertBody(answerable("whole", " Effort\n ❯ low\n   high\n 1 of 2\n ↑↓ move · enter select · es…", "freehand")).contains(" of 2"))
+    }
 }

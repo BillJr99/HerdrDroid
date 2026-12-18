@@ -5,7 +5,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.voice.voiceCardKeys
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -134,6 +136,61 @@ class DialogSend2220Test {
         val p = shown()
         assertNull(voiceCardKeys(p, p.choices[0]))
         assertEquals(listOf("esc"), voiceCardKeys(p, p.choices[2]))
+    }
+
+    /** The screen after an answer: Junie's row for what it did, then [rest]. */
+    private fun replied(rest: String, command: String = "ls docs") = """
+   > List the docs
+
+     Ran $command
+
+$rest
+
+      >   Type your prompt...
+
+     ~ proj   Brave off ctrl + b   Junie Lite
+"""
+
+    private val rejected = replied("""   ✓ TASK RESULT  in 0:14 · Dec 18 14:15
+     ───────────
+
+     The requested command could not be run because execution was
+     rejected.""")
+
+    /** Second review L1 (seen live): keys that come while Junie still starts its dialog can count as a denial. */
+    @Test fun anAllowThatJunieRejectsIsReported() = fixture("junie", junie(1)) {
+        afterKeys = { "\n     Ran ls docs\n\n   ⠇ Thinking... esc to stop\n" }
+        tap(card(), 0)
+        assertEquals(listOf("enter"), sent)
+        frame = rejected
+        drainWithTime { vm.notice?.contains("execution was rejected") == true }
+        assertTrue(vm.notice, vm.notice!!.startsWith("Junie's own reply"))
+    }
+
+    @Test fun anAllowThatRanIsNotReported() {
+        for (after in listOf(replied("     The folder has three files."), replied("     The command failed: permission denied."),
+            rejected.replace("Ran ls docs", "Ran ls src"), rejected.substringBefore("      >   Type") + replied("     The folder has three files.")))) fixture("junie", junie(1)) {
+            afterKeys = { after }
+            tap(card(), 0)
+            var told = false
+            repeat(400) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)); Thread.sleep(1); told = told || vm.notice.orEmpty().contains("Junie's own reply") }
+            assertFalse(after, told)
+        }
+    }
+
+    /** M1: the options left for the app are named in the alert, and a cut one ends with "…". */
+    @Test fun anAlertCutsNoPathWithoutASign() = fixture("junie", junie(1)) {
+        val app = vm.getApplication<android.app.Application>()
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        com.billmongan.herdrdroid.notify.Notify.channels(app)
+        val text = checkNotNull(javaClass.getResource("/screens/junie/captured-2.2.20/edit.ansi")).readText()
+        val edit = checkNotNull(com.billmongan.herdrdroid.herdr.detectPrompt(text, true, "junie"))
+        com.billmongan.herdrdroid.notify.Notify.needsYou(app, "fixture", "Fixture", "p1", "Junie", edit.question, edit.choices, "junie", prompt = edit)
+        val shown = shadowOf(app.getSystemService(android.app.NotificationManager::class.java)).allNotifications
+            .single { it.extras.getCharSequence(androidx.core.app.NotificationCompat.EXTRA_BIG_TEXT)?.contains("Allow changes") == true }
+        val body = shown.extras.getCharSequence(androidx.core.app.NotificationCompat.EXTRA_BIG_TEXT).toString()
+        assertTrue(body, body.contains("Allow for session (\"/home/user/junie-ch…"))
+        assertFalse(shown.actions.joinToString { it.title }, shown.actions.any { it.title.contains("session") })
     }
 
     private fun fixture(agent: String, screen: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
