@@ -625,8 +625,8 @@ class ShownPaneAlerts2220Test {
         vm.herdr = fake.client
         asks(here) { fake.client }
         waitFor { shows(here) }
-        fake.onRead = { swipe(); question }
         val before = fake.reads().size
+        fake.onRead = { n -> if (n == before) swipe(); question } // once: a later swipe would hide an alert posted again
         waitFor { fake.reads().size > before }
         settle()
         assertFalse(shows(here))
