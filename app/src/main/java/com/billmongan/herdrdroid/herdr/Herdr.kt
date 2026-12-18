@@ -701,6 +701,23 @@ class Herdr internal constructor(
         }
     }
 
+    /**
+     * 2.2.19: rows [range] of the pane's scrollback, or with no range the last
+     * [TerminalScrollback.INITIAL_ROWS] rows ([TERMINAL_HISTORY_READ]). Null on herdr-core, on a herdr
+     * without the socket method, or when the answer can't be read: the view then keeps its live tail.
+     */
+    internal suspend fun readHistoryRows(paneId: String, range: IntRange?, connection: Any): HistoryPage? {
+        if (core) return null
+        val args = if (range == null) "bottom ${TerminalScrollback.INITIAL_ROWS} 0" else "range ${range.first} ${range.last + 1}"
+        return try {
+            parseHistoryPage(runNow("$PY -I -B -c ${shq(TERMINAL_HISTORY_READ)} ${shq(paneId)} $args", timeoutSeconds = 10,
+                expectedConnection = connection))
+        } catch (e: HerdrError) {
+            if (e.exit == -2) throw e
+            null
+        }
+    }
+
     suspend fun read(paneId: String, lines: Int = 200, preserveGlyphs: Boolean = false, expectedConnection: Any? = null): String =
         if (core) screenText(runNow(hcCmd("read", paneId, "--lines", lines.toString()), timeoutSeconds = 5, expectedConnection = expectedConnection), preserveGlyphs)
         else try {
@@ -4421,6 +4438,11 @@ fun detectUnnumberedMenu(text: String): Prompt? {
     fun framed(i: Int) = marker.find(raw[i])?.groupValues?.get(1)?.any { it in border } == true
     val at = if (last >= 0 && inputBox(last)) raw.indices.lastOrNull { it < last && marker.matches(raw[it]) && framed(it) } ?: -1 else last
     if (at < 0) return null
+    // 2.2.19 (Claude Code 2.1.352): with the input box empty ("❯" alone between its rules), the last marked row is
+    // the transcript's echo of your sent message, wrapped onto a second row ("❯ Call the tool again ... Do nothing"
+    // over "  else."). An unframed marked row above an input box is that echo, never a menu.
+    val emptyBox = Regex("""^\s*[❯›>]\s*$""")
+    if (!framed(at) && (at + 1 until raw.size).any { j -> emptyBox.matches(raw[j]) && inputBox(j) }) return null
     val m = marker.find(raw[at])!!
     val col = raw[at].length - m.groupValues[3].length
     fun row(l: String): String? {
