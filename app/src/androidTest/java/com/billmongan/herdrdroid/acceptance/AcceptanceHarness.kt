@@ -1,8 +1,15 @@
 package com.billmongan.herdrdroid.acceptance
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -259,6 +266,49 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
 
     fun hideKeyboard() {
         scenario.onActivity { it.window.insetsController?.hide(android.view.WindowInsets.Type.ime()) }
+    }
+
+    // Only when a test asks for it: the phone counts it as an accessibility service.
+    private val phone by lazy {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.apply {
+            serviceInfo = serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
+        }
+    }
+
+    /** Where the phone's own keyboard is on the glass, or null while it is down. */
+    fun keyboard(): Rect? = phone.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        ?.let { w -> Rect().also(w::getBoundsInScreen) }?.takeIf { it.height() > 0 }
+
+    private fun place(node: SemanticsNode): Pair<Int, Int> {
+        val at = IntArray(2).also { (node.root as ViewRootForTest).view.getLocationOnScreen(it) }
+        return at[0] to at[1]
+    }
+    /** Where the part of [what] that shows is on the glass, in any window of the app. */
+    fun onScreen(what: SemanticsMatcher): Rect = rule.onNode(what).fetchSemanticsNode().let { n ->
+        val (x, y) = place(n)
+        n.boundsInRoot.let { Rect(it.left.toInt() + x, it.top.toInt() + y, it.right.toInt() + x, it.bottom.toInt() + y) }
+    }
+    /** Whether all of [what] shows, over the line [bottom]. */
+    fun wholeAbove(what: SemanticsMatcher, bottom: Int): Boolean =
+        onScreen(what).bottom <= bottom && rule.onNode(what).fetchSemanticsNode().let { it.boundsInRoot.height >= it.size.height - 1 }
+
+    private var downAt = 0L
+    private fun glass(action: Int, x: Int, y: Int) {
+        val now = SystemClock.uptimeMillis()
+        if (action == MotionEvent.ACTION_DOWN) downAt = now
+        val event = MotionEvent.obtain(downAt, now, action, x.toFloat(), y.toFloat(), 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+        check(phone.injectInputEvent(event, true)) { "the touch at $x, $y did not go in" }
+        event.recycle()
+    }
+    /** A touch on the glass itself: it reaches whatever window is there, the keyboard too. */
+    fun fingerTap(at: Pair<Int, Int>) {
+        glass(MotionEvent.ACTION_DOWN, at.first, at.second); tick(); glass(MotionEvent.ACTION_UP, at.first, at.second); settle(500)
+    }
+    fun fingerDrag(x: Int, from: Int, by: Int) {
+        glass(MotionEvent.ACTION_DOWN, x, from)
+        for (i in 1..10) { rule.mainClock.advanceTimeByFrame(); glass(MotionEvent.ACTION_MOVE, x, from + by * i / 10) }
+        repeat(3) { tick() }
+        glass(MotionEvent.ACTION_UP, x, from + by); settle(500)
     }
 
     /** Opens another pane, as a tap on it in the drawer does. */

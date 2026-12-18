@@ -20,17 +20,19 @@ set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 app=com.billmongan.herdrdroid
-# Which part of the rows to run, so that CI can run the parts side by side: rows (1 to 7), cards (8 and 9),
-# small (8 and 9 on a small screen) or all.
+# Which part of the rows to run, so that CI can run the parts side by side: rows (1 to 7), cards (8 to 10),
+# small (8 to 10 on a small screen) or all.
 part=${EMULATOR_ACCEPTANCE_PART:-all}
 case $part in
   rows) judged="1 2 3 4 5 6 7" ;;
-  cards|small) judged="8 9" ;;
-  all) judged="1 2 3 4 5 6 7 8 9" ;;
+  cards|small) judged="8 9 10" ;;
+  all) judged="1 2 3 4 5 6 7 8 9 10" ;;
   *) echo "EMULATOR_ACCEPTANCE_PART is rows, cards, small or all, not $part" >&2; exit 2 ;;
 esac
 rows_1_to_7=$app.acceptance.ChatSendAcceptanceTest,$app.acceptance.ApprovalAcceptanceTest,$app.acceptance.ViewsAcceptanceTest
-rows_8_9=$app.acceptance.MovingCardAcceptanceTest,$app.acceptance.ViewsAcceptanceTest#row9TitleBarStaysStill
+title_bar=$app.acceptance.ViewsAcceptanceTest#row9TitleBarStaysStill
+secret_window=$app.acceptance.ViewsAcceptanceTest#row10SecretWindowScrollsAndSavesWithTheKeyboardUp
+rows_8_to_10=$app.acceptance.MovingCardAcceptanceTest,$title_bar,$secret_window
 sdk_volume=herdrdroid-emulator-sdk
 gradle_volume=herdrdroid-emulator-gradle
 image=eclipse-temurin:17-jdk
@@ -62,7 +64,7 @@ results() {
       if (class == "ChatSendAcceptanceTest") row = 1
       else if (class == "ApprovalAcceptanceTest") row = 4
       else if (class == "MovingCardAcceptanceTest") row = 8
-      else if (match(test, /^row[0-9]/)) row = substr(test, 4, 1)
+      else if (match(test, /^row[0-9]+/)) row = substr(test, 4, RLENGTH - 3)
       else row = "-"
       if (code == 1) open = 1
       else if (code == 0) put("PASS")
@@ -107,25 +109,25 @@ run_tests() {
   adb logcat -G 16M || true
   adb logcat -c || true
   if [ "$part" = all ] || [ "$part" = rows ]; then
-    instrument "$out/instrumentation.log" "$rows_1_to_7" -e notClass "$app.acceptance.ViewsAcceptanceTest#row9TitleBarStaysStill" || status=1
+    instrument "$out/instrumentation.log" "$rows_1_to_7" -e notClass "$title_bar,$secret_window" || status=1
     # The signed release's own suite of composable and parser checks, here on the debug build.
     instrument "$out/instrumentation-composables.log" "$app.ui.ReleaseAcceptanceTest" -e releaseAcceptance true || status=1
   fi
   if [ "$part" = all ] || [ "$part" = cards ]; then
-    instrument "$out/instrumentation-cards.log" "$rows_8_9" || status=1
+    instrument "$out/instrumentation-cards.log" "$rows_8_to_10" || status=1
     # The title bar once more with the phone's text set larger.
     adb shell settings put system font_scale 1.3
-    instrument "$out/instrumentation-large-text.log" "$app.acceptance.ViewsAcceptanceTest#row9TitleBarStaysStill" || status=1
+    instrument "$out/instrumentation-large-text.log" "$title_bar" || status=1
     adb shell settings put system font_scale 1.0
   fi
   if [ "$part" = all ] || [ "$part" = small ]; then
     # A small phone, where a card's options are closer together and fewer fit.
     adb shell wm size 320x640; adb shell wm density 160
-    instrument "$out/instrumentation-small.log" "$rows_8_9" || status=1
+    instrument "$out/instrumentation-small.log" "$rows_8_to_10" || status=1
     adb shell wm size reset; adb shell wm density reset
   fi
   adb logcat -d > "$out/logcat.txt" || true
-  grep -ohE '(MOVING \[|SCROLL option|TITLE ).*' "$out/logcat.txt" > "$out/moving-cards.txt" || true
+  grep -ohE '(MOVING \[|SCROLL option|TITLE |SECRET ).*' "$out/logcat.txt" > "$out/moving-cards.txt" || true
   for log in "$out"/instrumentation*.log; do
     case $log in *-small.log) results "$log" | sed 's/$/ (320x640)/' ;; *-large-text.log) results "$log" | sed 's/$/ (text 1.3)/' ;; *) results "$log" ;; esac
   done > "$out/results.txt"

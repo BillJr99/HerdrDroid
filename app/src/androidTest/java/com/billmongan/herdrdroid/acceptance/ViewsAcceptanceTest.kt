@@ -1,7 +1,18 @@
 package com.billmongan.herdrdroid.acceptance
 
+import android.graphics.Rect
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.ClaudeAskSim
@@ -12,6 +23,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.QuotaItem
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.WorkInfo
+import com.billmongan.herdrdroid.ui.SEND_SECRET_ITEM
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -19,7 +31,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Release acceptance rows 2, 3, 5, 6, 7 and 9, each on the app's real screens with a recording agent behind them. */
+/** Release acceptance rows 2, 3, 5, 6, 7, 9 and 10, each on the app's real screens with a recording agent behind them. */
 @RunWith(AndroidJUnit4::class)
 class ViewsAcceptanceTest {
     @get:Rule val rule = createEmptyComposeRule()
@@ -270,4 +282,57 @@ class ViewsAcceptanceTest {
         val reading = made("WarningReading", app.vm.panes.single(), count, android.os.SystemClock.elapsedRealtime(), null)
         return made("WarningBatch", app.vm.current!!.id, herdr, herdr.connectionIdentity, mapOf("p1" to reading))
     }
+
+    /**
+     * Row 10: with the phone's keyboard up, a finger scrolls the Send a secret window to its last row and back, and its
+     * Save button stays in sight and works. The text is a dummy.
+     */
+    @Test fun row10SecretWindowScrollsAndSavesWithTheKeyboardUp() {
+        val host = RecordingHost("claude", asset("claude/sim/idle.ansi"), "idle")
+        OpenApp(rule, host).use { app ->
+            app.untilShown("the menu") { rule.onNodeWithContentDescription("More").assertExists() }
+            rule.onNodeWithContentDescription("More").performClick()
+            app.untilShown("the menu item") { rule.onNodeWithText(SEND_SECRET_ITEM).assertExists() }
+            rule.onNodeWithText(SEND_SECRET_ITEM).performScrollTo()
+            app.settle(500)
+            rule.onNodeWithText(SEND_SECRET_ITEM).performClick()
+            val field = hasContentDescription("Secret text")
+            app.untilShown("the window") { rule.onNode(field).assertExists() }
+            app.fingerTap(app.onScreen(field).center())
+            rule.onNode(field).performTextInput("dummy text for this test")
+            var keyboard: Rect? = null
+            app.until("the keyboard") { app.keyboard().also { keyboard = it } != null }
+            app.settle(1_500)
+            keyboard = app.keyboard()
+            val top = checkNotNull(keyboard).top
+            val log = mutableListOf("keyboard from $top")
+
+            fun sees(what: SemanticsMatcher) = app.wholeAbove(what, top)
+            fun scrolledTo(name: String, what: SemanticsMatcher, up: Boolean): Boolean {
+                repeat(12) {
+                    if (sees(what)) return true
+                    val area = app.onScreen(hasScrollAction() and hasAnyDescendant(field))
+                    val middle = (area.top + minOf(area.bottom, top)) / 2
+                    log += "$name at ${app.onScreen(what).toShortString()}, window's rows ${area.toShortString()}"
+                    val reach = (minOf(area.bottom, top) - area.top) * 2 / 5
+                    app.fingerDrag(area.centerX(), middle + (if (up) reach else -reach) / 2, if (up) -reach else reach)
+                }
+                return sees(what)
+            }
+            val save = hasText("Save on server") and hasClickAction()
+            val wrong = mutableListOf<String>()
+            if (!sees(save)) wrong += "Save is not in sight: ${app.onScreen(save).toShortString()}"
+            if (!scrolledTo("the last row", hasContentDescription("Session"), up = true)) wrong += "the last row can't be reached"
+            if (!sees(save)) wrong += "Save is not in sight at the last row: ${app.onScreen(save).toShortString()}"
+            if (!scrolledTo("the text", field, up = false)) wrong += "the secret's own box can't be reached again"
+            if (app.keyboard() == null) wrong += "the keyboard went away"
+            val what = "$wrong; $log"
+            println("SECRET $what")
+            assertTrue(what, wrong.isEmpty())
+            app.fingerTap(app.onScreen(save).center())
+            app.untilShown("the window to close after Save") { rule.onNode(field).assertDoesNotExist() }
+        }
+    }
+
+    private fun Rect.center() = centerX() to centerY()
 }

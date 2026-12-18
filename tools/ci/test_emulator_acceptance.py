@@ -29,6 +29,7 @@ ROWS = [
     ("acceptance.ViewsAcceptanceTest", "row7GrokGhost"),
     ("acceptance.MovingCardAcceptanceTest", "aNewRowDoesNotMoveACardReachedByFinger[question log]"),
     ("acceptance.ViewsAcceptanceTest", "row9TitleBarStaysStill"),
+    ("acceptance.ViewsAcceptanceTest", "row10SecretWindowScrollsAndSavesWithTheKeyboardUp"),
 ]
 MISSING = 99
 
@@ -53,17 +54,17 @@ class EmulatorAcceptanceTest(unittest.TestCase):
 
     def test_each_test_is_listed_under_its_row(self) -> None:
         result = self.script("results", "".join(event(cls, test, 0) for cls, test in ROWS))
-        self.assertEqual([f"row {n} PASS" for n in range(1, 10)], [" ".join(line.split()[:3]) for line in result.stdout.splitlines()])
+        self.assertEqual([f"row {n} PASS" for n in range(1, 11)], [" ".join(line.split()[:3]) for line in result.stdout.splitlines()])
         self.assertIn("ChatSendAcceptanceTest theMessageReachesTheAgentOnce[claude idle]", result.stdout)
 
     def test_all_rows_passing_is_a_pass(self) -> None:
         result = self.judge({})
         self.assertEqual(0, result.returncode, result.stdout)
-        self.assertEqual(9, result.stdout.count("passed on the emulator"))
+        self.assertEqual(10, result.stdout.count("passed on the emulator"))
 
     def test_a_failed_skipped_missing_or_unfinished_row_is_not_a_pass(self) -> None:
         for code in (-2, -1, -3, -4, MISSING):
-            for row in (1, 4, 7, 8, 9):
+            for row in (1, 4, 7, 8, 9, 10):
                 with self.subTest(code=code, row=row):
                     result = self.judge({row: code})
                     self.assertEqual(1, result.returncode, result.stdout)
@@ -71,7 +72,7 @@ class EmulatorAcceptanceTest(unittest.TestCase):
         self.assertIn("row 8: NOT passed", self.judge({8: 1}).stdout, "the run stopped inside the last test")
 
     def test_a_part_is_judged_on_its_own_rows_only(self) -> None:
-        for part, rows in (("rows", range(1, 8)), ("cards", (8, 9)), ("small", (8, 9))):
+        for part, rows in (("rows", range(1, 8)), ("cards", (8, 9, 10)), ("small", (8, 9, 10))):
             with self.subTest(part=part):
                 lines = [f"row {n} PASS SomeTest t" for n in rows]
                 whole = self.script("verdict", "\n".join(lines) + "\n", part)
