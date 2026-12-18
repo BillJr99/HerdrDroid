@@ -30,6 +30,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -566,6 +567,24 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // output pull the view down mid-drag) and resumes only if you let go at the bottom (1.2.8).
     TerminalFollowEffects(scroll, follow, scrollingScreenText, enabled = !structured, focusedLine = terminalFocusedLine)
     TerminalDialogFollowEffect(fullTerminal, dialogState.identity, follow)
+    // 2.2.19 (Bill: "Make sure I can scroll up in terminal view as far as I want"): reaching the top of
+    // the Terminal view reads the next older page of herdr's scrollback, and the view keeps its place.
+    val terminalHistory = if (fullTerminal) vm.terminalHistory(paneId) else null
+    if (fullTerminal) {
+        LaunchedEffect(vm, paneId) {
+            androidx.compose.runtime.snapshotFlow { scroll.value == 0 && scroll.maxValue > 0 && !follow.following }
+                .collect { atTop -> if (atTop) vm.loadTerminalHistory(paneId, older = true) }
+        }
+        val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { (liveSize * 0.88f * 1.35f).sp.toPx() }
+        val historySeq = terminalHistory?.seq ?: 0
+        LaunchedEffect(paneId, historySeq) {
+            val h = terminalHistory ?: return@LaunchedEffect
+            val added = if (h.prepended < 0) h.scrollback.display(terminalFrame?.text.orEmpty()).rows.size else h.prepended
+            if (added <= 0 || follow.following) return@LaunchedEffect
+            androidx.compose.runtime.withFrameNanos { } // the taller text is laid out first
+            scroll.scrollBy(added * rowPx)
+        }
+    }
     val onZoom by rememberUpdatedState<(Float) -> Unit> { z -> pinch = (pinch * z) }
     val onZoomEnd by rememberUpdatedState<() -> Unit> {
         if (pinch != 1f) {
@@ -1216,6 +1235,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 ),
                 header = {},
                 footer = promptCard,
+                footerKey = prompt?.question,
                 state = listState,
                 modifier = Modifier.fillMaxSize().then(pinchToZoom),
                 follow = chatFollow,
@@ -1237,7 +1257,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 if (fullTerminal) {
                     // The terminal view (1.4.8: before, a pane with no good read yet showed the same note as
                     // the card, so Show terminal looked like it did nothing).
-                    TerminalView(terminalFrame?.text.orEmpty(), vm.terminalReadProblem, liveSize)
+                    TerminalView(terminalFrame?.text.orEmpty(), vm.terminalReadProblem, liveSize, history = terminalHistory,
+                        onOlder = { vm.loadTerminalHistory(paneId, older = true) },
+                        onNewer = { vm.loadTerminalHistory(paneId, older = false) })
                 } else if (identity.loading && vm.paneReadProblem == null) {
                     // 2.2.7: the agent is not known yet, so neither its chat nor a guessed screen view
                     // shows; the real view draws once the pane list says which agent this is.
@@ -2128,9 +2150,18 @@ private fun QuestionSteps(parts: com.billmongan.herdrdroid.herdr.QuestionParts,
 /**
  * The pane's terminal (1.4.8): the last screen read, in its own font, with a note when the latest
  * read failed; with nothing read yet, a heading that says it is the terminal view and why it is empty.
+ * 2.2.19: above it, [history] read from herdr's scrollback as Bill scrolls up ([onOlder]), with a
+ * button to read the rows between when newer output or the page bound left a gap ([onNewer]).
  */
 @Composable
-internal fun TerminalView(text: String, readProblem: String?, size: Float) {
+internal fun TerminalView(
+    text: String,
+    readProblem: String?,
+    size: Float,
+    history: AppViewModel.TerminalHistory? = null,
+    onOlder: (() -> Unit)? = null,
+    onNewer: (() -> Unit)? = null,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Terminal", color = Palette.Muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
         if (text.isBlank()) {
@@ -2138,11 +2169,16 @@ internal fun TerminalView(text: String, readProblem: String?, size: Float) {
                 ?: "Reading this pane's screen…", color = Palette.Muted, fontSize = 15.sp)
             return@Column
         }
+        val sb = history?.scrollback
+        val shown = remember(sb, text) { sb?.display(text) }
+        if (onOlder != null) TerminalHistoryTop(sb, history?.loading == true, history?.problem, onOlder)
         // The last screen that was read, saying so when the latest read failed (1.4.2, from review).
         readProblem?.let { Text("The latest read failed ($it); this is the last screen the app read.", color = Palette.OrangeInk, fontSize = 12.5.sp) }
-        SelectionContainer {
+        val horizontal = rememberScrollState()
+        @Composable
+        fun TerminalText(body: String) = SelectionContainer {
             Text(
-                text,
+                body,
                 color = Palette.TerminalInk,
                 fontFamily = Fonts.Mono,
                 fontSize = (size * 0.88f).sp,
@@ -2151,9 +2187,45 @@ internal fun TerminalView(text: String, readProblem: String?, size: Float) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Palette.Terminal, RoundedCornerShape(12.dp))
-                    .horizontalScroll(rememberScrollState())
+                    .horizontalScroll(horizontal)
                     .padding(12.dp),
             )
+        }
+        val above = shown?.rows.orEmpty()
+        when {
+            above.isEmpty() -> TerminalText(text)
+            shown?.gap == true -> {
+                TerminalText(above.joinToString("\n"))
+                TextButton(onClick = { onNewer?.invoke() }, enabled = history?.loading != true && onNewer != null) {
+                    Text("Newer lines aren't loaded here · Load newer lines")
+                }
+                TerminalText(text)
+            }
+            else -> TerminalText(above.joinToString("\n") + "\n" + text)
+        }
+    }
+}
+
+/** 2.2.19: the line above the Terminal view's text: load earlier lines, the start of what herdr holds, or why there is none. */
+@Composable
+private fun TerminalHistoryTop(sb: com.billmongan.herdrdroid.herdr.TerminalScrollback?, loading: Boolean, problem: String?, onOlder: () -> Unit) {
+    val note = when {
+        sb?.noScrollback == true ->
+            "This program draws on the terminal's alternate screen, where the terminal keeps no scrollback. Its earlier output is in the chat view."
+        sb != null && !sb.olderAvailable -> "Start of this pane's history (herdr keeps ${sb.total} lines)"
+        else -> null
+    }
+    if (note != null) {
+        Text(note, color = Palette.Muted, fontSize = 12.5.sp)
+        return
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = onOlder, enabled = !loading) {
+            Text(if (loading) "Loading earlier lines…" else "Load earlier lines")
+        }
+        val where = sb?.takeIf { it.loaded }?.let { "${it.first} earlier lines in herdr" }
+        (problem ?: where)?.let {
+            Text(it, color = if (problem != null) Palette.OrangeInk else Palette.Muted, fontSize = 12.5.sp)
         }
     }
 }
