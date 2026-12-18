@@ -1,7 +1,7 @@
 
  ▐▛███▛█   Claude Code v2.1.352
 ▝▜██████▀  Haiku 5.5 with medium effort · Claude Ultra
- ▝▝   ▝▝   ~/Documents/workspace/active/claude-hd2219-answer-reverify/cap
+ ▝▝   ▝▝   ~/work/demo
 
 
 ❯ Call the AskUserQuestion tool once with exactly four questions (headers: Scope, Audience,

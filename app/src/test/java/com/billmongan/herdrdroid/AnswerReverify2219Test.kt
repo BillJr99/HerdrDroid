@@ -46,7 +46,7 @@ class AnswerReverify2219Test {
 
     private fun cap(n: String) = checkNotNull(javaClass.getResource("/reverify-2219/$n.visible.ansi")) { n }.readText()
 
-    // Bill, 2026-12-17 (relayed by codex): on the "File names" step he chose "Send something else", typed his
+    // Bill, 2026-12-17: on the "File names" step he chose "Send something else", typed his
     // answer, and the app said it could not verify the question. Claude's screen had moved to its own input row.
     private fun Fixture.typedAnswer(cardFrom: String, liveAtSend: String, text: String) {
         frame = cap(cardFrom)
@@ -109,6 +109,45 @@ class AnswerReverify2219Test {
         settle()
         assertEquals("keys $sent / notice ${vm.notice}", listOf("Lowercase kebab-case names"), sentText)
         assertEquals(listOf("down down", "enter"), sent)
+    }
+
+    /** Sends a typed answer on "File names"; [afterMove] and [afterPaste] see each screen read (1-based) after that write. */
+    private fun Fixture.typeWhileLocking(afterMove: (Int) -> Unit, afterPaste: (Int) -> Unit = {}) {
+        frame = cap("q3")
+        fun watch(each: (Int) -> Unit) { var reads = 0; onVisibleRead = { each(++reads) } }
+        onSendKeys = { if (sent.last() == "down down") watch(afterMove) }
+        onSendText = { watch(afterPaste) }
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
+        vm.answerTyped(checkNotNull(vm.cardTarget("p1")), card, card.choices.last(), "Lowercase kebab-case names") {}
+        settle()
+    }
+
+    @Test fun lockingWhileClaudeOpensItsFieldTypesNothing() = fixture {
+        typeWhileLocking(afterMove = { read -> if (read == 1) state("locked", true) else frame = cap("q3-field") })
+        assertTrue("typed while locked: $sentText", sentText.isEmpty())
+        assertEquals(listOf("down down"), sent)
+    }
+
+    @Test fun lockingDuringTheReadThatFindsTheFieldTypesNothing() = fixture {
+        typeWhileLocking(afterMove = { frame = cap("q3-field"); state("locked", true) })
+        assertTrue("typed while locked: $sentText", sentText.isEmpty())
+        assertEquals(listOf("down down"), sent)
+    }
+
+    @Test fun lockingAfterTheTextIsTypedPressesNoEnter() = fixture {
+        typeWhileLocking(afterMove = { frame = cap("q3-field") },
+            afterPaste = { read -> if (read == 1) state("locked", true) else frame = cap("q3-typed") })
+        assertEquals(listOf("Lowercase kebab-case names"), sentText)
+        assertEquals("keys sent while locked", listOf("down down"), sent)
+    }
+
+    // The typed text never shows in the check's reads, only when the app would clear the field again.
+    @Test fun lockingAfterTheTextIsTypedDoesNotClearTheField() = fixture {
+        typeWhileLocking(afterMove = { frame = cap("q3-field") },
+            afterPaste = { read -> if (read <= 1 + vm.answerRereads) frame = "" else { frame = cap("q3-typed"); state("locked", true) } })
+        assertEquals(listOf("Lowercase kebab-case names"), sentText)
+        assertEquals("keys sent while locked", listOf("down down"), sent)
     }
 
     // A Claude Code permission prompt: Yes goes when a fresh read, taken after a redraw, still shows it.
@@ -185,6 +224,40 @@ class AnswerReverify2219Test {
         }
         answer(card)
         assertTrue(sent.toString(), sent.isEmpty())
+    }
+
+    @Test fun lockingDuringTheReadThatShowsTheQuestionSendsNothing() = permission {
+        readSelectedPane()
+        val card = displayed()
+        afterGuardedVisibleRead = { locked(true) }
+        answer(card)
+        assertTrue(sent.toString(), sent.isEmpty())
+    }
+
+    @Test fun lockingDuringTheSecondReadSendsNothing() = permission {
+        readSelectedPane()
+        val card = displayed()
+        afterGuardedVisibleRead = {
+            frame = otherCommand()
+            afterGuardedVisibleRead = { frame = cap("perm-after2"); locked(true) }
+        }
+        answer(card)
+        assertTrue(sent.toString(), sent.isEmpty())
+    }
+
+    @Test fun lockingDuringTheReadAfterTheComputerCheckRefusedSendsNothing() = permission {
+        readSelectedPane()
+        val card = displayed()
+        var redraws = 1
+        beforeCheck = {
+            if (redraws-- > 0) {
+                frame = cap("perm-split")
+                afterGuardedVisibleRead = { frame = cap("perm-after2"); locked(true) }
+            }
+        }
+        answer(card)
+        assertTrue(sent.toString(), sent.isEmpty())
+        assertEquals(1, cardChecksRefused)
     }
 
     @Test fun aBlankScreenThatStaysBlankIsStillRefused() = permission {
