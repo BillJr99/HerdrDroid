@@ -76,6 +76,7 @@ internal class NotificationButtonsAcceptanceTest(private val pair: String) {
             all += node
             for (i in 0 until node.childCount) add(node.getChild(i))
         }
+        if (android.os.Build.VERSION.SDK_INT >= 34) shade.clearCache()
         shade.windows.mapNotNull { it.root }.filter { it.packageName == "com.android.systemui" }.forEach { it.refresh(); add(it) }
         return all.filter { it.isVisibleToUser }
     }

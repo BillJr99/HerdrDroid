@@ -145,8 +145,8 @@ container() {
     mv /tmp/tools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
   fi
   yes 2>/dev/null | sdkmanager --licenses > /out/sdk.log 2>&1 || true
-  # The same API level as the CI emulator job; the automated-test image has no Play Store.
-  local packages=("platform-tools" "emulator" "platforms;android-34" "build-tools;34.0.0" "system-images;android-30;aosp_atd;x86_64")
+  # The same API level as the CI emulator job; not the automated-test image, which has no notification shade.
+  local packages=("platform-tools" "emulator" "platforms;android-34" "build-tools;34.0.0" "system-images;android-34;default;x86_64")
   # A download that breaks off is tried once more; a second failure shows why.
   sdkmanager "${packages[@]}" >> /out/sdk.log 2>&1 || sdkmanager "${packages[@]}" >> /out/sdk.log 2>&1 ||
     { tail -20 /out/sdk.log; return 1; }
@@ -155,8 +155,8 @@ container() {
   # The build ends before the emulator starts, so the two never share the container's memory.
   if build 2>&1 | tee /out/build.log; then
     mkdir -p "$ANDROID_AVD_HOME"
-    echo no | avdmanager create avd -n "$AVD_NAME" -k "system-images;android-30;aosp_atd;x86_64" -d pixel_5 > /out/avd.log 2>&1
-    local options="-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot -no-metrics -memory 2048 -cores 2 -partition-size 2048"
+    echo no | avdmanager create avd -n "$AVD_NAME" -k "system-images;android-34;default;x86_64" -d pixel_5 > /out/avd.log 2>&1
+    local options="-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot -no-metrics -memory 3072 -cores 2 -partition-size 4096"
     # shellcheck disable=SC2086
     emulator -avd "$AVD_NAME" $options > /out/emulator.log 2>&1 &
     EMULATOR_OPTIONS=$options EMULATOR_PORT=5554 bash tools/ci/emulator_boot.sh bash tools/ci/emulator_acceptance.sh test /out || status=$?
