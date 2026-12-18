@@ -97,7 +97,7 @@ internal fun vibePaneDraftOf(screen: String): ComposerDraft? {
  * real questions are never suppressed as stuck composer drafts.
  */
 internal fun hasRealDialogSignal(screen: String, agent: String?): Boolean {
-    val plain = stripAnsi(screen)
+    val plain = stripAnsi(if (agent.equals("claude", true)) withoutClaudeStatusNotices(screen) else screen)
     if (plain.isBlank()) return false
     val outsideComposer = if (agent.equals("vibe", true)) {
         vibeComposerRegion(screen)?.let { region ->
