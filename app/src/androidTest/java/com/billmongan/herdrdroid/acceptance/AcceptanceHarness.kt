@@ -301,6 +301,22 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         return out.append("sent ${host.received}\n").toString()
     }
 
+    fun dragProbe(label: String, part: Float): String {
+        fun list() = generateSequence(button(label).fetchSemanticsNode().parent) { it.parent }.first { SemanticsActions.ScrollBy in it.config }
+        fun at() = list().let { l -> l.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.let { "${it.value().toInt()}/${it.maxValue().toInt()}" } }
+        val l = list(); val seen = mutableListOf(at())
+        rule.onNode(SemanticsMatcher("the list") { it.id == l.id }).performTouchInput {
+            val by = height * part
+            down(androidx.compose.ui.geometry.Offset(width / 2f, height * 0.1f))
+            repeat(10) { moveBy(Offset(0f, by / 10)) }
+            moveBy(Offset.Zero, delayMillis = 200)
+            up()
+        }
+        seen += "up:" + at()
+        repeat(40) { step(); at().let { if (it != seen.last()) seen += it } }
+        return "list ${l.boundsInRoot.top.toInt()}..${l.boundsInRoot.bottom.toInt()} drag ${(l.size.height * part).toInt()} px: $seen $label at ${topOf(label)}"
+    }
+
     override fun close() { scenario.close() }
 }
 
