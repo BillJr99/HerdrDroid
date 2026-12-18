@@ -10583,7 +10583,7 @@ class AppViewModel internal constructor(
             return
         }
         attach(s.uri) { path ->
-            prefills[prefillKey(serverId, pane.id)] = (if (text.isNotBlank()) "$text\n\n" else "") + path + " "
+            prefills[prefillKey(serverId, pane.id)] = if (text.isNotBlank()) "$text\n\n$path " else com.billmongan.herdrdroid.herdr.withAttachment("", path)
             openPane(pane.id)
         }
     }
