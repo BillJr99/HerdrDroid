@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,17 +19,18 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.TmpOpenState
@@ -68,11 +70,14 @@ internal fun NewTmpPaneDialog(
     val state = vm.tmpOpenStateFor(serverId)
     val sendMode = onOpenAndSend != null
     val currentAgent = (vm.screen as? Screen.Agent)?.paneId?.let { vm.pane(it)?.agent }
-    val defaultAgent = listOfNotNull(
-        currentAgent?.takeIf { n -> agents.any { it.name == n } },
-        "pi".takeIf { n -> agents.any { it.name == n } },
-        agents.firstOrNull()?.name,
-    ).firstOrNull()
+    // 2.2.20: chosen once, when the agents are known; a later reading never changes it behind the user's back.
+    val defaultAgent = remember(serverId, agents.isNotEmpty()) {
+        listOfNotNull(
+            currentAgent?.takeIf { n -> agents.any { it.name == n } },
+            "pi".takeIf { n -> agents.any { it.name == n } },
+            agents.firstOrNull()?.name,
+        ).firstOrNull()
+    }
     var pickedAgent by remember(serverId) { mutableStateOf<String?>(null) }
     val agent = pickedAgent ?: defaultAgent
     var model by remember(serverId) { mutableStateOf("") }
@@ -109,8 +114,6 @@ internal fun NewTmpPaneDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-        modifier = Modifier.padding(horizontal = 16.dp),
         title = { Text("New temporary pane") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -153,16 +156,16 @@ internal fun NewTmpPaneDialog(
                         if (agents.isEmpty()) {
                             Text("No agent can be opened here.", color = Palette.Muted, fontSize = 13.sp)
                         } else {
-                            for (a in agents) {
+                            for ((a, here) in rememberSteadyRows(agents, id = { it.name })) key(a.name) {
                                 val on = a.name == agent
                                 Row(
                                     Modifier.fillMaxWidth()
                                         .background(if (on) Palette.BlueSoft else Palette.Ground, RoundedCornerShape(10.dp))
-                                        .clickable(enabled = latchedSend == null) { pickedAgent = a.name }
+                                        .clickable(enabled = here && latchedSend == null) { pickedAgent = a.name }
                                         .padding(horizontal = 12.dp, vertical = 8.dp)
                                         .testTag("tmpagent-${a.name}"),
                                 ) {
-                                    Text(a.name, color = Palette.Ink, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                                    Text(if (here) a.name else "${a.name} (no longer available)", color = if (here) Palette.Ink else Palette.Muted, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
                                 }
                             }
                         }
@@ -181,18 +184,22 @@ internal fun NewTmpPaneDialog(
                             label = { Text("Card (optional)") },
                             modifier = Modifier.fillMaxWidth().testTag("tmp-card"),
                         )
-                        Text(statusLine(state), color = Palette.Muted, fontSize = 12.sp, modifier = Modifier.testTag("tmp-status"))
+                        // 2.2.20: the way on from an opened or unsure pane is beside the status, in room kept for it, so
+                        // Cancel and Create stay where they are.
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(statusLine(state), color = Palette.Muted, fontSize = 12.sp, minLines = 3, modifier = Modifier.weight(1f).testTag("tmp-status"))
+                            if (state is TmpOpenState.Ready || state is TmpOpenState.Found) {
+                                TextButton(onClick = { navTick += 1 }, modifier = Modifier.testTag("tmp-open-pane")) { Text("Open pane") }
+                            }
+                            if (state is TmpOpenState.Unknown) {
+                                TextButton(onClick = { vm.reconcileTmpPane(serverId) }, modifier = Modifier.testTag("tmp-reconcile")) { Text("Check status") }
+                            }
+                        }
                     }
                 }
             }
         },
         confirmButton = {
-            if (state is TmpOpenState.Ready || state is TmpOpenState.Found) {
-                TextButton(onClick = { navTick += 1 }, modifier = Modifier.testTag("tmp-open-pane")) { Text("Open pane") }
-            }
-            if (state is TmpOpenState.Unknown) {
-                TextButton(onClick = { vm.reconcileTmpPane(serverId) }, modifier = Modifier.testTag("tmp-reconcile")) { Text("Check status") }
-            }
             if (sendMode) {
                 Button(
                     enabled = canOpenAndSend,

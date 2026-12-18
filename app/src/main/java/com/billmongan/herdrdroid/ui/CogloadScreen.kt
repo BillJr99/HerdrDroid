@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -506,9 +507,11 @@ internal fun CogloadBody(
                     }
                     if (section == "Queue" && actions.isNotEmpty()) {
                         actions.forEach { action ->
-                            OutlinedButton(onClick = {
-                                if (action.kind == "cancel") onCancel(action.id) else onMerge(action.tab)
-                            }) { Text(action.label) }
+                            key(action.kind, action.id, action.tab) {
+                                OutlinedButton(onClick = {
+                                    if (action.kind == "cancel") onCancel(action.id) else onMerge(action.tab)
+                                }) { Text(action.label) }
+                            }
                         }
                         Text(
                             "Cancel drops one waiting message; Merge combines everything queued for a tab into one send.",
@@ -557,24 +560,26 @@ private fun CoordinatorPanePicker(
                 }
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                if (candidates.isEmpty()) {
+                val rows = rememberSteadyRows(candidates, id = { it.id }) { a, b -> a.agent == b.agent }
+                if (rows.isEmpty()) {
                     DropdownMenuItem(
                         text = { Text("No open agent panes on this server") },
                         onClick = { expanded = false },
                         enabled = false,
                     )
                 } else {
-                    candidates.forEach { pane ->
+                    rows.forEach { (pane, here) -> key(pane.id) {
                         val value = coordinatorChoiceValue(pane, candidates)
                         DropdownMenuItem(
-                            text = { Text(coordinatorOptionLabel(pane)) },
+                            text = { Text(coordinatorOptionLabel(pane) + if (here) "" else " (no longer open)") },
+                            enabled = here,
                             onClick = {
                                 expanded = false
                                 onSelect(value)
                             },
                             modifier = Modifier.testTag("cogload-coordinator-option-${pane.id}"),
                         )
-                    }
+                    } }
                 }
             }
         }

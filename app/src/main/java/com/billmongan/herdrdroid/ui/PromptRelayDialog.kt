@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,7 +39,7 @@ internal fun PromptRelayDialog(
         onDismissRequest = { if (!sending) onDismiss() },
         title = { Text("Send prompt to $destination") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(draft, { draft = it }, enabled = !sending, label = { Text("Prompt") },
                     modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 5)
                 val feedback = when {
