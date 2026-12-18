@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -240,6 +241,51 @@ class CrossServerHermesDestinationTest {
         assertTrue(server1.writes.isEmpty())
     }
 
+
+    // ---- 2.2.20: what is under the finger stays there when the agent proposes or the list changes ----
+
+    private val later = "M4N5P6"
+
+    /** The agent proposes a second message, under [later], while the first one still waits. */
+    private suspend fun secondFrame() {
+        source.frame = "⏺ Here is the request:\n" + (fixtureMessageFrame(code, exact, "Hermes on server1") + "\n\n" +
+            fixtureMessageFrame(later, "Second message.", "Hermes on server1")).prependIndent("  ")
+        vm.readPane("p1")
+        assertEquals(2, vm.crossServerCardsFor("p1").size)
+    }
+
+    @Test fun anOpenQuestionStaysOpenWhenANewerProposalArrives() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        runBlocking { frame("Hermes on server1") }
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        rule.onNodeWithText("Proposal $code, expires", substring = true).assertExists()
+        val yes = rule.onNodeWithText("Yes, send").fetchSemanticsNode().positionOnScreen
+        rule.runOnUiThread { runBlocking { secondFrame() } }
+        rule.waitForIdle()
+        rule.onNodeWithText("Proposal $later, expires", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Proposal $code, expires", substring = true).assertExists()
+        rule.onNodeWithText("1 more proposal is waiting on its card.").assertExists()
+        assertEquals("Yes stays where it was", yes, rule.onNodeWithText("Yes, send").fetchSemanticsNode().positionOnScreen)
+    }
+
+    @Test fun aHeldApproveNeverSendsTheNextProposal() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        runBlocking { frame("Hermes on server1"); secondFrame() }
+        // Both questions put aside: the cards themselves are what the finger is on.
+        vm.crossServerCardsFor("p1").forEach(vm::deferCrossServerDialog)
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        val first = vm.crossServerCardsFor("p1").first()
+        val at = rule.onAllNodesWithText("Approve")[0].fetchSemanticsNode().boundsInRoot.center
+        rule.onRoot().performTouchInput { down(at) }
+        rule.runOnUiThread { vm.cancelCrossServerCard(first); vm.closeCrossServerCard(first) }
+        rule.waitForIdle()
+        rule.onRoot().performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(AppViewModel.CrossServerState.PENDING, vm.crossServerCardsFor("p1").single().state)
+        assertTrue(server1.writes.isEmpty())
+    }
 
     private fun unnameServer1() {
         val unnamed = server1.server.copy(name = "")
