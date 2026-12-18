@@ -386,4 +386,24 @@ class SendNowMenu227Test {
         rule.onNodeWithText("Send immediately").performClick()
         rule.runOnIdle { assertEquals(1, tapped) }
     }
+
+    /** A message being sent again says so on its own Send immediately; another greyed message does not. */
+    @Test fun aMessageBeingSentAgainSaysSoUnderSendImmediately() {
+        rule.setContent {
+            com.billmongan.herdrdroid.ui.TranscriptChat(
+                rows = emptyList(), working = true, workingLabel = "", agentName = "Claude",
+                pending = listOf("first one" to 1L, "second one" to 2L), more = false, size = 14f,
+                family = androidx.compose.ui.text.font.FontFamily.Default,
+                state = androidx.compose.foundation.lazy.rememberLazyListState(),
+                actions = com.billmongan.herdrdroid.ui.ChatActions(onQuote = {}, onSendPendingNow = { _, _ -> },
+                    sendPendingNowBusy = { t, _ -> if (t == "first one") "Being sent again." else null }),
+            )
+        }
+        rule.onNodeWithText("second one").performTouchInput { longClick() }
+        rule.onNodeWithText("Being sent again.").assertDoesNotExist()
+        rule.onNodeWithText("Send immediately").performClick()
+        rule.onNodeWithText("first one").performTouchInput { longClick() }
+        rule.onNodeWithText("Being sent again.").assertExists()
+        rule.onNodeWithText("Send immediately").assertIsEnabled()
+    }
 }

@@ -91,6 +91,8 @@ class BackgroundVm228Test {
         var reads = 0
         var pushReads = 0
         val prompts = mutableListOf<String>()
+        /** The computer refuses the message write (nothing is typed). */
+        var promptFails = false
         var afterRead: (() -> Unit)? = null
         var afterKey: (() -> Unit)? = null
         var beforeNthRead: ((Int) -> Unit)? = null
@@ -220,7 +222,7 @@ class BackgroundVm228Test {
                     beforeNthRead?.invoke(reads)
                     ok(frame).also { afterRead?.also { afterRead = null }?.invoke() }
                 }
-                command.contains("'agent' 'prompt' 'p1' ") -> { prompts += command; ok("") }
+                command.contains("'agent' 'prompt' 'p1' ") -> { prompts += command; if (promptFails) ExecResult(1, "", "refused") else ok("") }
                 command.contains("'pane' 'send-text' 'p1' ") -> { prompts += command; ok("") }
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
                     keys += Regex("""'pane' 'send-keys' 'p1' '([^']+)'""").find(command)?.groupValues?.get(1).orEmpty()
@@ -1410,13 +1412,135 @@ class BackgroundVm228Test {
         assertTrue(vm.pendingSends.none { it.text == "pick this up" && it.waiting })
     }
 
-    @Test fun sendImmediatelyForAMessageClaudeAlreadyShowsClearsItWithoutSending() =
-        fixture("claude", idleClaude.replace("Say hello in one word.", "pick this up")) {
+    private fun Fixture.log(vararg texts: String) {
+        vm.transcriptPane = "p1"
+        state("transcriptState", TranscriptMode.ON)
+        state("transcriptItems", texts.mapIndexed { i, t -> com.billmongan.herdrdroid.transcript.UserItem("u$i", t) })
+    }
+    private fun Fixture.rows(text: String) = vm.pendingSends.filter { it.text == text }
+    private fun showing(text: String) = idleClaude.replace("Say hello in one word.", text)
+
+    /** The screen shows the text but the log does not yet say whose it is: never typed twice, and never dropped. */
+    @Test fun sendImmediatelyForAMessageClaudeAlreadyShowsKeepsItWithoutSending() = fixture("claude", showing("pick this up")) {
+        status(Status.IDLE)
+        val p = pending("pick this up")
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertTrue(prompts.isEmpty())
+        assertEquals(listOf(p.id), rows("pick this up").map { it.id })
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("stays here"))
+    }
+
+    /** M3: an older "continue", already in the log, is not this one. */
+    @Test fun anOlderIdenticalMessageOnTheScreenIsNotTakenForThisOne() = fixture("claude", showing("continue")) {
+        status(Status.IDLE)
+        log("continue")
+        val p = pending("continue").copy(seenBefore = 1).also { state("pendingSends", listOf(it)) }
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertEquals(vm.notice.orEmpty(), 1, prompts.count { "continue" in it })
+        assertEquals(1, rows("continue").size)
+    }
+
+    /** M3: one more copy on the screen than the log holds is this one: not sent again, kept until the log has it. */
+    @Test fun aSecondIdenticalCopyOnTheScreenIsThisMessage() =
+        fixture("claude", idleClaude.replace("Say hello in one word.", "continue\n\n● Working\n\n❯ continue")) {
             status(Status.IDLE)
-            val p = pending("pick this up")
+            log("continue")
+            val p = pending("continue").copy(seenBefore = 1).also { state("pendingSends", listOf(it)) }
             vm.sendPendingImmediately(p.text, p.at)
             drain()
             assertTrue(prompts.isEmpty())
-            assertTrue(vm.pendingSends.none { it.text == "pick this up" })
+            assertEquals(listOf(p.id), rows("continue").map { it.id })
         }
+
+    /** M3: only a short first row of a message with several lines is compared. */
+    @Test fun aShortFirstLineOnTheScreenCountsAsTheMessage() = fixture("claude", showing("Fix it")) {
+        status(Status.IDLE)
+        val p = pending("Fix it\nand run the sample again")
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertTrue(prompts.isEmpty())
+        assertEquals(1, rows(p.text).size)
+    }
+
+    /** M4: one resend at a time; it can be tapped again when Claude still has not shown the message a minute later. */
+    @Test fun aSecondTapWhileTheResendIsUnderWaySendsNothing() = fixture("claude", queuedTaken) {
+        val p = pending("pick this up")
+        vm.sendPendingImmediately(p.text, p.at)
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        val row = rows("pick this up").single()
+        vm.sendPendingImmediately(row.text, row.at)
+        drain()
+        assertEquals(1, prompts.count { "pick this up" in it })
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("already being sent again"))
+        assertNotNull(vm.resendUnderWay(row.text, row.at))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61))
+        assertNull(vm.resendUnderWay(row.text, row.at))
+        vm.sendPendingImmediately(row.text, row.at)
+        drain()
+        assertEquals(2, prompts.count { "pick this up" in it })
+    }
+
+    /** M4: a resend the computer refused is not under way; the row stays and the next tap sends. */
+    @Test fun aFailedResendCanBeTappedAgain() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        promptFails = true
+        val p = pending("pick this up")
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        val row = rows("pick this up").single()
+        assertNull(vm.resendUnderWay(row.text, row.at))
+        promptFails = false
+        prompts.clear()
+        vm.sendPendingImmediately(row.text, row.at)
+        drain()
+        assertEquals(vm.notice.orEmpty(), 1, prompts.count { "pick this up" in it })
+    }
+
+    /** M1: the app locks while the tap's read is on its way. */
+    @Test fun aResendStopsWhenTheAppLocksDuringTheRead() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        val p = pending("pick this up")
+        afterRead = { state("locked", true) }
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertTrue(prompts.isEmpty())
+        assertEquals(listOf(p.id), rows("pick this up").map { it.id })
+    }
+
+    /** M1: the same for Force send immediately on a held message, which reads first under a blocked status. */
+    @Test fun aForceSendStopsWhenTheAppLocksDuringTheRead() = fixture("claude", idleClaude) {
+        status(Status.NEEDS_YOU)
+        val p = pending("held one").copy(waiting = true, held = "a question is open").also { state("pendingSends", listOf(it)) }
+        afterRead = { state("locked", true) }
+        vm.forceSendPending(p.id)
+        drain()
+        assertTrue(prompts.isEmpty())
+        assertEquals(listOf(p.id), rows("held one").map { it.id })
+    }
+
+    /** M2: the pane held another agent when this message was typed. */
+    @Test fun aResendStopsWhenThePaneHasAnotherAgentNow() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        val was = vm.panes.single().copy(agent = "codex")
+        val p = pending("pick this up").copy(recipient = was).also { state("pendingSends", listOf(it)) }
+        vm.sendPendingImmediately(p.text, p.at)
+        drain(ms = 100)
+        assertTrue(prompts.isEmpty())
+        assertEquals(listOf(p.id), rows("pick this up").map { it.id })
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("another agent"))
+    }
+
+    /** M2: the computer reports another agent that the app's list does not show yet. */
+    @Test fun aResendStopsWhenTheComputerReportsAnotherAgent() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        val p = pending("pick this up").copy(recipient = vm.panes.single()).also { state("pendingSends", listOf(it)) }
+        remoteAgent = "codex"
+        vm.sendPendingImmediately(p.text, p.at)
+        drain(ms = 100)
+        assertTrue(prompts.isEmpty())
+        assertEquals(listOf(p.id), rows("pick this up").map { it.id })
+    }
 }

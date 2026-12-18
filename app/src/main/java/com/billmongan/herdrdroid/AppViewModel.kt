@@ -12166,6 +12166,9 @@ class AppViewModel internal constructor(
         }
     }
 
+    /** What Send immediately on a greyed message is doing now (2.2.19): being sent again, or null when a tap can send. */
+    fun resendUnderWay(text: String, at: Long): String? = null
+
     /** A greyed message Claude's fresh [screen] shows neither queued nor in its box: cleared if shown as sent, else sent again (2.2.19). */
     private fun resendGreyed(greyed: PendingSend, p: Pane, screen: String) {
         val live = pendingSends.firstOrNull { it.id == greyed.id } ?: return

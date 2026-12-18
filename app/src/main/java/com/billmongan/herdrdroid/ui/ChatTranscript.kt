@@ -131,6 +131,8 @@ class ChatActions(
     val removePendingOff: String? = null,
     /** 2.2.18: what Send immediately does for this agent ([com.billmongan.herdrdroid.herdr.sendImmediatelyNote]). */
     val sendPendingNowNote: String? = null,
+    /** 2.2.19: what one greyed message's Send immediately is doing now (being sent again), by its text and time, or null. */
+    val sendPendingNowBusy: ((String, Long) -> String?)? = null,
 )
 
 /**
