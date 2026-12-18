@@ -16,6 +16,8 @@ import com.billmongan.herdrdroid.transcript.ToolItem
 import com.billmongan.herdrdroid.transcript.ToolState
 import com.billmongan.herdrdroid.transcript.UserItem
 import com.billmongan.herdrdroid.ui.AgentScreen
+import com.billmongan.herdrdroid.ui.TextQuestion
+import com.billmongan.herdrdroid.ui.replyToTextQuestion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -119,4 +121,53 @@ class TextQuestionChat2219UiTest {
             gone("raw-key-Enter")
             gone("text-question")
         }
+
+    /** The reply is judged again after a fresh read of the log: [change] is what that read brings. */
+    private fun staleReply(change: (SuccessiveCardAnswerTest.Fixture) -> Unit) =
+        chat("● $ask\n\n$box", Status.IDLE, listOf(TextItem("t", ask))) { f ->
+            f.recordPrompts = true
+            val took = mutableListOf<Boolean>()
+            val q = checkNotNull(TextQuestion.of(ask))
+            rule.runOnUiThread {
+                f.vm.setComposerDraft("p1", "half typed")
+                f.vm.replyToTextQuestion(checkNotNull(f.vm.pane("p1")), q, "Yes", log = true, refresh = { change(f) }) { took += it }
+            }
+            f.drainWithTime { took.isNotEmpty() }
+            rule.runOnUiThread { f.locked(false) }
+            assertEquals(listOf(false), took)
+            assertEquals(emptyList<String>(), f.sent)
+            assertEquals("half typed\nYes", f.vm.composerDraft("p1"))
+        }
+
+    @Test fun aQuestionAnsweredAtTheComputerTakesNoSecondReply() =
+        staleReply { f -> f.vm.set("transcriptItems", listOf(TextItem("t", ask), UserItem("u", "no"))) }
+
+    @Test fun aLockedAppSendsNoReply() = staleReply { f -> f.locked(true) }
+
+    /** The app can lock, or the question be answered, at any step before the write: nothing is typed then. */
+    @Test fun aReplyIsCheckedUpToItsWrite() {
+        for (allowed in 0..2) chatDirect { f ->
+            var checks = 0
+            rule.runOnUiThread {
+                val pane = checkNotNull(f.vm.pane("p1"))
+                f.vm.sendMessage(pane, "Yes", bound = AppViewModel.BoundSend(pane, "Yes", admitted = { checks++ < allowed }, refusedNote = "changed"))
+            }
+            f.drainWithTime { f.vm.notice == "changed" || f.sent.isNotEmpty() }
+            assertEquals("after $allowed checks", emptyList<String>(), f.sent)
+            assertEquals("Yes", f.vm.composerDraft("p1"))
+        }
+    }
+
+    private fun chatDirect(test: (SuccessiveCardAnswerTest.Fixture) -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture("claude", "● $ask\n\n$box")
+        try {
+            f.reconnected()
+            f.foreground(true)
+            rule.runOnUiThread { f.status(Status.IDLE); f.vm.holdReconnectForTest() }
+            f.recordPrompts = true
+            test(f)
+        } finally {
+            rule.runOnUiThread { f.vm.clearForTest() }
+        }
+    }
 }
