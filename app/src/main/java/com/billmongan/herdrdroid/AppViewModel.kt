@@ -690,6 +690,8 @@ class AppViewModel internal constructor(
         val sendNote: String? = null,
         /** True only while a verified draft is retained display-only beneath an active question. */
         val heldByQuestion: Boolean = false,
+        /** 2.2.20: a Muse draft that is a paste label typed as plain text. */
+        val literalLabel: Boolean = false,
     )
     internal var paneDraftShown by mutableStateOf<PaneDraftShown?>(null)
 

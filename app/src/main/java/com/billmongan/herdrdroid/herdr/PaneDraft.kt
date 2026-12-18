@@ -53,8 +53,28 @@ internal fun paneDraftOf(screen: String, agent: String?): ComposerDraft? = when 
         ?.let { ComposerDraft(it, bounded = true, menu = false) } ?: piPartDraft(screen, agent)
     isOpenCode(agent) -> openCodeComposerDraft(screen)?.let { ComposerDraft(it, bounded = true, menu = false) }
     agent.equals("vibe", true) -> vibePaneDraftOf(screen)
-    else -> composerDraftOf(screen, agent)
+    else -> composerDraftOf(screen, agent)?.let { d ->
+        if (museLiteralLabel(screen, agent, d)) d.copy(literalLabel = true) else d
+    }
 }
+
+/**
+ * 2.2.20: the stand-in an agent draws for pasted text it keeps out of sight, as Muse's "[Pasted Content 1341 chars]",
+ * Claude Code's "[Pasted text #1 +12 lines]", Codex's "[Pasted Content 1234 chars]" or an "[Image #1]". The real text
+ * is not on the screen, so the app can show, save, retype or copy nothing but the label.
+ */
+internal fun hasPasteLabel(text: String?): Boolean = false
+
+/** True when [text] is nothing but paste labels. */
+internal fun isPasteLabelOnly(text: String?): Boolean = false
+
+/**
+ * 2.2.20 (live check on a throwaway Muse 1.5.0 tab): a real Muse paste is drawn bold in grey 138,144,152; the same
+ * words typed as text are drawn in the ordinary 204,211,219 with no bold. True only for a label-only Muse draft
+ * whose label is not in the paste style, so a leftover typed label can be named as such. Anything else, or a
+ * screen without styles, is false: the app does not guess.
+ */
+internal fun museLiteralLabel(screen: String, agent: String?, draft: ComposerDraft): Boolean = false
 
 /** 2.2.8: [agent]'s input box positively found empty on [screen] (a placeholder counts as empty). */
 internal fun paneBoxEmpty(screen: String?, agent: String?, display: Boolean = false): Boolean {

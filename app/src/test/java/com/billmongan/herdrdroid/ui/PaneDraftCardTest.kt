@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -29,10 +30,10 @@ class PaneDraftCardTest {
 
     private fun show(canAct: Boolean = true, canClear: Boolean = true, sendNote: String? = null,
                      verified: Boolean = true, holdNote: String? = null, blockedNote: String? = null,
-                     lastVerified: Boolean = false) = rule.setContent {
+                     lastVerified: Boolean = false, literalLabel: Boolean = false) = rule.setContent {
         val t = text.value.takeIf { verified }
         PaneDraftCard("Hermes", draft = t, text = text.value.takeIf { verified || lastVerified }, canAct = canAct, canClear = canClear, busy = null, sendNote = sendNote,
-            onSend = { sends++ }, onClear = { clears++; cleared += it }, onShowTerminal = {}, holdNote = holdNote, blockedNote = blockedNote, lastVerified = lastVerified)
+            onSend = { sends++ }, onClear = { clears++; cleared += it }, onShowTerminal = {}, holdNote = holdNote, blockedNote = blockedNote, lastVerified = lastVerified, literalLabel = literalLabel)
     }
 
     @Test fun confirmClearsTheCapturedDraftAndADraftChangeDismissesIt() {
@@ -146,5 +147,33 @@ class PaneDraftCardTest {
         rule.onNodeWithText("Answer the open question before sending or clearing the draft.").assertIsDisplayed()
         rule.onAllNodesWithText("Clear the draft?").assertCountEquals(0)
         assertEquals(0, sends + clears)
+    }
+
+    @Test fun aLabelOnlyDraftSaysThePastedTextIsOutOfReachAndNeverCallsTheLabelTheMessage() {
+        text.value = "[Pasted Content 1341 chars]"
+        show()
+        rule.onNodeWithTag("pane-draft-note").assertIsDisplayed()
+        rule.onNodeWithText("shows only a label for pasted text", substring = true).assertIsDisplayed()
+        rule.onNodeWithTag("pane-draft-send").assertIsDisplayed()
+        rule.onNodeWithTag("pane-draft-send").performClick()
+        rule.onNodeWithText("Send the draft?").assertIsDisplayed()
+        rule.onAllNodesWithText("This presses Enter once to send this text", substring = true).assertCountEquals(0)
+        rule.onNodeWithText("what is in Hermes's input box", substring = true).assertIsDisplayed()
+        rule.onNodeWithTag("pane-draft-confirm-send").performClick()
+        assertEquals(1, sends)
+        rule.onNodeWithTag("pane-draft-clear").performClick()
+        rule.onNodeWithTag("pane-draft-confirm-clear").performClick()
+        assertEquals(listOf("[Pasted Content 1341 chars]"), cleared)
+    }
+
+    @Test fun aLiteralTypedLabelIsNamedAsTypedWordsAndOrdinaryDraftsHaveNoNote() {
+        text.value = "[Pasted Content 1341 chars]"
+        show(literalLabel = true)
+        rule.onNodeWithText("typed as plain text", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun anOrdinaryDraftHasNoLabelNote() {
+        show()
+        rule.onAllNodesWithTag("pane-draft-note").assertCountEquals(0)
     }
 }

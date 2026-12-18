@@ -3111,6 +3111,8 @@ internal data class ComposerDraft(
     val text: String, val bounded: Boolean, val menu: Boolean = false,
     /** 2.2.19: the box holds more rows than the screen shows, so no key is ever offered for it. */
     val partial: Boolean = false,
+    /** 2.2.20: a Muse draft that is the words of a paste label typed as text, not a real fold (see [museLiteralLabel]). */
+    val literalLabel: Boolean = false,
 )
 
 /** A pi draft taller than its box ([AgentComposers.piPart]): shown, and holding every send, but never sent or cleared. */

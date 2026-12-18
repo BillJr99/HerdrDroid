@@ -57,6 +57,7 @@ internal fun <T> PaneDraftCard(
     holdNote: String? = null,
     blockedNote: String? = null,
     lastVerified: Boolean = false,
+    literalLabel: Boolean = false,
 ) {
     var confirmClear by remember { mutableStateOf<Pair<T, String>?>(null) }
     var confirmSend by remember { mutableStateOf<Pair<T, String>?>(null) }
