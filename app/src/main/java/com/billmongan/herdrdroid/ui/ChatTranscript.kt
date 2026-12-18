@@ -367,7 +367,7 @@ fun TranscriptChat(
                     AnimatedVisibility(working, enter = fadeIn(), exit = fadeOut()) {
                         WorkingLine(workingLabel, agentName)
                     }
-                    footer?.invoke()
+                    footer?.let { HeldInPlace(state, { stick }, it) }
                 }
             }
             if (grokQueue) item(key = "_pending") { pendingMessages() }

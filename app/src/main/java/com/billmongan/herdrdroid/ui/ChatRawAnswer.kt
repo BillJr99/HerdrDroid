@@ -299,8 +299,10 @@ internal fun terminalPermissionShown(p: Prompt?): Boolean =
 @Composable
 internal fun TerminalPermission(p: Prompt, sending: Boolean, onChoice: (Choice) -> Unit) {
     val parts = p.shownParts()
+    val identity = pressIdentity(p)
+    val guard = rememberPressGuard(identity)
     Surface(shape = RoundedCornerShape(14.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.KeyEdge),
-        modifier = Modifier.fillMaxWidth().testTag("terminal-permission")) {
+        modifier = guard.watchFinger.fillMaxWidth().testTag("terminal-permission")) { androidx.compose.runtime.key(identity) {
         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 (listOfNotNull(parts.command) + parts.details + listOfNotNull(parts.heading)).joinToString("\n\n"),
@@ -309,12 +311,12 @@ internal fun TerminalPermission(p: Prompt, sending: Boolean, onChoice: (Choice) 
                     .background(Palette.Terminal, RoundedCornerShape(10.dp))
                     .verticalScroll(rememberScrollState()).padding(8.dp).testTag("terminal-permission-text"),
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FlowRow(Modifier.optionsPlace(guard), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 p.choices.forEach { c ->
-                    Button(enabled = !sending, onClick = { onChoice(c) },
+                    Button(enabled = !sending, onClick = { if (guard.allows()) onChoice(c) },
                         modifier = Modifier.testTag("terminal-permission-${c.keys}")) { Text(c.label) }
                 }
             }
         }
-    }
+    } }
 }

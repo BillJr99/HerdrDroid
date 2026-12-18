@@ -703,6 +703,7 @@ internal suspend fun AppViewModel.readPaneImpl(paneId: String, forceLive: Boolea
         if (p != null) autoOpenCodexQueued(cardOwner, p, text)
         // 2.2.2: a card shows once the reads confirm it; only then is it recorded.
         val (cardParsed, cardShows) = offerQuestionRead(serverId, paneId, text)
+        rememberOpenCard(serverId, paneId, cardParsed, cardShows, text)
         if (cardShows != com.billmongan.herdrdroid.herdr.CardShows.READING)
             invalidateCarry(serverId, paneId, cardParsed, fromQuestions = false)
         if (cardShows == com.billmongan.herdrdroid.herdr.CardShows.CARD || cardShows == com.billmongan.herdrdroid.herdr.CardShows.NONE)
