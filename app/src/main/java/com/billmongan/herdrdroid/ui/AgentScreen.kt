@@ -328,6 +328,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // What runs under this agent (subagents, background tasks, processes), every 5 seconds.
     LaunchedEffect(paneId) {
         if (vm.link == Link.CONNECTED) vm.refreshContextIfNeeded()
+        if (vm.link == Link.CONNECTED) vm.refreshQuotasOnReturn()
         while (true) {
             if (vm.inFront) {
                 vm.refreshWork(paneId)

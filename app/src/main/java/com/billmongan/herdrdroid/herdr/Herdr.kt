@@ -1602,8 +1602,11 @@ class Herdr internal constructor(
     internal fun endSecretSend() = ssh.endSend()
 
     /** Automatic usage collection must never write to a pane. No inline-command fallback. */
-    internal suspend fun readQuota(paneIds: List<String>, profile: QuotaProfile): QuotaReading? {
-        if (profile.cliCommand != null) return cliQuota(profile)
+    internal suspend fun readQuota(paneIds: List<String>, profile: QuotaProfile): QuotaReading? =
+        (if (profile.cliCommand != null) cliQuota(profile) else screenQuota(paneIds, profile))
+            ?: profile.reportProvider?.let { provider -> savedReport()?.let { com.billmongan.herdrdroid.quota.savedReportReading(it, provider) } }
+
+    private suspend fun screenQuota(paneIds: List<String>, profile: QuotaProfile): QuotaReading? {
         val parse = profile.screenUsage ?: return null
         if (core) return null
         return paneIds.firstNotNullOfOrNull { pane ->
@@ -1613,6 +1616,18 @@ class Herdr internal constructor(
                 null
             }
         }
+    }
+
+    private val reportLock = kotlinx.coroutines.sync.Mutex()
+    private var lastReport: Pair<Long, String?>? = null
+
+    /** The server's saved quota report, read at most once a minute for every agent and the drawer together; null without one. */
+    internal suspend fun savedReport(): String? = reportLock.withLock {
+        lastReport?.takeIf { System.nanoTime() - it.first < 60_000_000_000L }?.let { return@withLock it.second }
+        val r = pollExec(SAVED_QUOTA_REPORT_COMMAND, timeoutSeconds = 30)
+        val json = r.out.takeIf { r.exit == 0 && it.length <= 256 * 1024 }
+        lastReport = System.nanoTime() to json
+        json
     }
 
     /** 2.2.12: each agent session's context use by tab label; empty when the report is missing or fails. */
@@ -1628,8 +1643,7 @@ class Herdr internal constructor(
         val r = pollExec("PATH=\"\$HOME/.local/bin:\$PATH\" $cmd", timeoutSeconds = 60)
         if (r.exit != 0) return null
         val items = runCatching { parse(r.out) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
-        val at = if (profile.cliReadAt == null) System.currentTimeMillis() else profile.cliReadAt.invoke(r.out) ?: return null
-        return QuotaReading(at, items)
+        return QuotaReading(System.currentTimeMillis(), items)
     }
 
     /**

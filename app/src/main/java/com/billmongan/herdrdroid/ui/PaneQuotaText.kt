@@ -7,6 +7,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.herdr.PaneQuotaReading
+import com.billmongan.herdrdroid.herdr.ago
+import com.billmongan.herdrdroid.quota.QUOTA_REPORT_MAX_AGE_MS
 import java.time.Instant
 import kotlinx.coroutines.delay
 
@@ -24,14 +26,18 @@ internal fun PaneQuotaText(reading: PaneQuotaReading) {
     )
 }
 
-internal fun paneQuotaLabel(reading: PaneQuotaReading, now: Instant): String {
-    val minutes = ((now.epochSecond - reading.observedAt.epochSecond) / 60).coerceAtLeast(0)
-    val age = when {
-        minutes == 0L -> "just now"
-        minutes < 60 -> "${minutes}m ago"
-        minutes < 1_440 -> "${minutes / 60}h ago"
-        else -> "${minutes / 1_440}d ago"
-    }
-    val percent = java.text.NumberFormat.getNumberInstance(java.util.Locale.US).apply { maximumFractionDigits = 1 }
-    return "Quota ${percent.format(reading.usedPercent)}% · $age"
-}
+internal fun paneQuotaLabel(reading: PaneQuotaReading, now: Instant): String =
+    "Quota " + quotaFigure(reading) + quotaAge(reading, now)?.let { " · $it" }.orEmpty()
+
+/** "week 55%", or "55%" for a window without a name. */
+internal fun quotaFigure(reading: PaneQuotaReading): String =
+    reading.window?.let { "$it " }.orEmpty() + quotaPercent(reading.usedPercent)
+
+/** The age of a figure that is more than two hours old; a newer one needs none. */
+internal fun quotaAge(reading: PaneQuotaReading, now: Instant): String? =
+    ago(reading.observedAt.toEpochMilli(), now.toEpochMilli())
+        .takeIf { now.toEpochMilli() - reading.observedAt.toEpochMilli() > QUOTA_REPORT_MAX_AGE_MS }
+
+/** One format in every place and on every phone: "97.3%". */
+internal fun quotaPercent(percent: Double): String =
+    java.text.NumberFormat.getNumberInstance(java.util.Locale.US).apply { maximumFractionDigits = 1 }.format(percent) + "%"

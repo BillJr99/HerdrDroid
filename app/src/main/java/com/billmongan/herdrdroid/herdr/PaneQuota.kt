@@ -7,7 +7,8 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import org.json.JSONTokener
 
-data class PaneQuotaReading(val usedPercent: Double, val observedAt: Instant)
+/** A quota figure as the rows show it: percent used, when that was read, and the [window] it is of, when known. */
+data class PaneQuotaReading(val usedPercent: Double, val observedAt: Instant, val window: String? = null)
 
 internal const val QUOTA_COMMAND_LIMIT = 1024
 internal const val QUOTA_OUTPUT_LIMIT = 64 * 1024
@@ -113,12 +114,13 @@ internal fun accountReadings(own: Map<Pane, PaneQuotaReading?>): Map<String, Pan
         .mapValues { (_, rs) -> rs.maxWith(compareBy<PaneQuotaReading> { it.observedAt }.thenBy { it.usedPercent }) }
 
 /**
- * The quick quota figure a pane's row shows (2.2.19, Bill: "Remember you have usage info already via the usage
- * window, you can refer to that for the quick quota view in the agents left menu"). When the app has a usage
- * reading for the pane's agent (the one the Usage screen lists), the row shows that reading's account figure,
- * the same on every pane of the agent, or nothing when it has no plan window; never a figure of the pane's own.
- * Only an agent the usage window has no data for falls back to the pane's own reading.
+ * The one quota figure for [pane]'s agent (2.2.20): the title, the agent list, the drawer, the servers list and, through
+ * the same [usage], the Usage screen and the Held badge. [usage] is what is known of the account now
+ * ([com.billmongan.herdrdroid.AppViewModel.quotaFor]); its highest plan window shows, and nothing when it has none.
+ * The pane quota command's figure is only for an agent the app has no account data for, and never for one on free routes.
  */
-internal fun shownPaneQuota(usage: QuotaReading?, pane: Pane): PaneQuotaReading? =
-    if (usage == null) pane.quotaReading
-    else planPercentExact(usage)?.let { PaneQuotaReading(it, Instant.ofEpochMilli(usage.at)) }
+internal fun shownPaneQuota(usage: QuotaReading?, pane: Pane): PaneQuotaReading? = when {
+    usage != null -> usage.plan?.let { PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(usage.at), quotaWindowName(it.label)) }
+    pane.agent?.lowercase()?.trim() in QuotaProfiles.NO_PLAN -> null
+    else -> pane.quotaReading
+}

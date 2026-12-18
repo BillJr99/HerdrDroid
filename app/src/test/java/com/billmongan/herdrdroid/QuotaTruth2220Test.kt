@@ -17,6 +17,7 @@ import com.billmongan.herdrdroid.herdr.QuotaItem
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.shownPaneQuota
+import com.billmongan.herdrdroid.herdr.withNewest
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -26,9 +27,11 @@ import com.billmongan.herdrdroid.ui.ServersScreen
 import com.billmongan.herdrdroid.ui.SessionDrawer
 import com.billmongan.herdrdroid.ui.paneQuotaLabel
 import java.time.Instant
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -80,7 +83,7 @@ class QuotaTruth2220Test {
     private val panes = truth.keys.mapIndexed { i, a ->
         // The pane quota command's figure: this pane's context use, which is nobody's quota.
         Pane("p$i", "t$i", "w1", a, Status.IDLE, a, "/fixture/$a", scrollOffset = 0, terminalId = "term$i",
-            quotaReading = PaneQuotaReading(20.0 + i, Instant.ofEpochMilli(start)).takeIf { a in noPlan })
+            quotaReading = PaneQuotaReading(20.0 + i, Instant.ofEpochMilli(start)).takeIf { a in noPlan + setOf("agy", "hermes") })
     }
 
     /** The captured report, with every time moved so that it was made two minutes ago. */
@@ -205,4 +208,77 @@ class QuotaTruth2220Test {
     }
 
     @Test fun aPhoneWithNothingSavedShowsTheSame() { round(saved = emptyMap()); assertTruth("title, nothing saved", ::title) }
+
+    @Test fun everyAgentTogetherCostsOneReadOfTheReport() = assertEquals(1, round().reportReads)
+
+    @Test fun theDrawersHoldListHasTheSameFiguresAndOneFetch() {
+        val fake = round()
+        // Muse's own reading is newer than the report's, and the list must not go back to the older one.
+        state("quotas", vm.quotas + ("muse" to QuotaReading(System.currentTimeMillis(), listOf(QuotaItem("Muse weekly", 12.0, null)))))
+        val report = runBlocking { vm.savedQuotaReport() }.showing(vm.quotas, System.currentTimeMillis())
+        assertEquals(1, fake.reportReads)
+        assertEquals(mapOf("claude" to 55.0, "codex" to 87.0, "copilot" to 100.0, "grok" to 60.0, "kiro" to 100.0, "muse" to 12.0, "vibe" to 98.0),
+            report.holds.associate { it.pane to it.usedPercent }.toSortedMap())
+        assertEquals(listOf("copilot", "kiro", "vibe"), report.holds.filter { it.held }.map { it.pane })
+    }
+
+    @Test fun aFigureLeavesEveryPlaceWhenItsWindowResets() {
+        val now = System.currentTimeMillis()
+        fun at(ms: Long) = Instant.ofEpochMilli(ms).toString()
+        val r = QuotaReading(now - 60_000, listOf(QuotaItem("Muse window", 90.0, at(now + 5_000)), QuotaItem("Muse weekly", 9.0, at(now + day))))
+        assertEquals(90.0, r.current(now)!!.plan!!.usedPercent, 0.0)
+        assertEquals(9.0, r.current(now + 6_000)!!.plan!!.usedPercent, 0.0)
+        assertNull(r.current(now + 2 * day))
+        // "in 2h 23m" counts from the reading, not from now.
+        assertNull(QuotaReading(now - 3 * 3_600_000, listOf(QuotaItem("Gemini 5-hour", 90.0, "in 2h 23m"))).current(now))
+    }
+
+    @Test fun aReadingOlderThanTwoDaysIsNotShownAtAll() {
+        val now = System.currentTimeMillis()
+        val r = QuotaReading(now - 47 * 3_600_000L, listOf(QuotaItem("Grok weekly", 60.0, null)))
+        assertEquals(r, r.current(now))
+        assertNull(r.current(now + 2 * 3_600_000L))
+    }
+
+    @Test fun aFigureNamesItsWindowAndItsAgeOnlyWhenOld() {
+        val at = Instant.parse("2026-12-18T12:00:00Z")
+        fun label(name: String, minutes: Long) =
+            paneQuotaLabel(PaneQuotaReading(55.0, at, com.billmongan.herdrdroid.herdr.quotaWindowName(name)), at.plusSeconds(minutes * 60))
+        assertEquals("Quota week 55%", label("Claude weekly", 119))
+        assertEquals("Quota week 55% · 2h ago", label("Claude weekly", 121))
+        assertEquals("Quota Claude/GPT 5h 55%", label("Claude and GPT 5-hour", 0))
+        assertEquals("Quota Gemini week 55%", label("Gemini weekly", 0))
+        assertEquals("Quota Sonnet week 55%", label("Claude sonnet weekly", 0))
+        assertEquals("Quota 55%", label("Vibe usage", 0))
+    }
+
+    @Test fun antigravitysGroupsAreReadFromTheReportAndTheFullestIsNamed() {
+        val json = checkNotNull(javaClass.getResource("/quota/sample-report.json")).readText()
+        val r = checkNotNull(com.billmongan.herdrdroid.quota.savedReportReading(json, "gemini"))
+        assertEquals(listOf("Gemini weekly", "Gemini 5-hour", "Claude and GPT weekly", "Claude and GPT 5-hour"), r.items.map { it.label })
+        val agy = panes.first { it.agent == "agy" }
+        assertEquals("Quota Gemini week 59.8%", paneQuotaLabel(shownPaneQuota(r, agy)!!, Instant.ofEpochMilli(r.at)))
+        assertEquals(Instant.ofEpochMilli(r.at).plusSeconds(2 * 3600 + 23 * 60), Instant.parse(r.items[1].resets))
+    }
+
+    @Test fun aNewerReadingIsNeverReplacedByAnOlderOne() {
+        val newer = mapOf("vibe" to QuotaReading(2_000, listOf(QuotaItem("Vibe usage", 98.0, null))))
+        val older = mapOf("vibe" to QuotaReading(1_000, listOf(QuotaItem("Vibe usage", 90.0, null))))
+        assertEquals(newer, newer.withNewest(older, 3_000))
+        assertEquals(newer, older.withNewest(newer, 3_000))
+        // A reading from a phone clock that was ahead doesn't block every later one.
+        assertEquals(older, mapOf("vibe" to newer.getValue("vibe").copy(at = 900_000_000)).withNewest(older, 3_000))
+    }
+
+    @Test fun comingBackAsksAgainAfterTwoMinutesButNotSooner() {
+        round()
+        @Suppress("UNCHECKED_CAST") val tries = field("lastQuotaTry").get(vm) as MutableMap<String, Long>
+        val now = System.currentTimeMillis()
+        tries["codex"] = now - 3 * 60_000L
+        tries["claude"] = now - 60_000L
+        field("herdr").set(vm, null)
+        vm.refreshQuotasOnReturn()
+        assertNull(tries["codex"])
+        assertEquals(now - 60_000L, tries["claude"])
+    }
 }

@@ -151,6 +151,8 @@ import com.billmongan.herdrdroid.herdr.recoverPaneRead
 import com.billmongan.herdrdroid.herdr.QuotaProfile
 import com.billmongan.herdrdroid.herdr.QuotaProfiles
 import com.billmongan.herdrdroid.herdr.QuotaReading
+import com.billmongan.herdrdroid.herdr.current
+import com.billmongan.herdrdroid.herdr.withNewest
 import com.billmongan.herdrdroid.herdr.UsageOverlay
 import com.billmongan.herdrdroid.herdr.dismissUsageOverlay
 import com.billmongan.herdrdroid.herdr.dismissibleUsageFrame
@@ -179,6 +181,7 @@ import com.billmongan.herdrdroid.herdr.policyPluginInstalled
 import com.billmongan.herdrdroid.herdr.policyPropose
 import com.billmongan.herdrdroid.herdr.renameSession
 import com.billmongan.herdrdroid.store.Pins
+import com.billmongan.herdrdroid.quota.readQuotaReport
 import com.billmongan.herdrdroid.ssh.AuthRejected
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -1186,7 +1189,7 @@ class AppViewModel internal constructor(
                 models = modelCache[saved.id].orEmpty()
                 efforts = emptyMap()
                 contextUse = emptyMap(); lastContextTry = 0L
-                quotas = prefs.quotas(saved.id).let { q -> q + serverQuotas[saved.id].orEmpty().filter { (k, r) -> (q[k]?.at ?: 0L) < r.at } }
+                quotas = prefs.quotas(saved.id).withNewest(serverQuotas[saved.id].orEmpty(), System.currentTimeMillis())
                 lastQuotaTry.clear()
                 unlockedThisSession += saved.id
                 // Each agent's version on this computer, once per connection (1.4.0), for the parsers.
@@ -1503,7 +1506,7 @@ class AppViewModel internal constructor(
             if (maxOf(stored[agentKey]?.at ?: 0L, backgroundTry["${s.id}/$agentKey"] ?: 0L) > now - every) continue
             if (!profile.hasPassiveSource) continue
             // Let the open server collect its own footer readings.
-            if (s.id == current?.id && profile.cliCommand == null) continue
+            if (s.id == current?.id && profile.screenUsage != null) continue
             backgroundTry["${s.id}/$agentKey"] = now
             val r = try {
                 h.readQuota(list.map { it.id }, profile)
@@ -1513,11 +1516,13 @@ class AppViewModel internal constructor(
                 null
             }
             if (r != null) {
+                if (stored.withNewest(mapOf(agentKey to r), now)[agentKey] != r) continue
                 stored[agentKey] = r
                 recordQuota(s.id, agentKey, r)
             }
         }
-        prefs.saveQuotas(s.id, stored)
+        // The open server's own round may have saved newer readings meanwhile.
+        prefs.saveQuotas(s.id, prefs.quotas(s.id).withNewest(stored, now))
         // Models for the drawer, read only (nothing is typed): every agent's from the footer it
         // draws, and Claude's (whose footer has none) from its session log.
         val withAgent = fresh.filter { it.agent != null && (it.scrollOffset ?: 0) == 0 }
@@ -1539,7 +1544,7 @@ class AppViewModel internal constructor(
         }
         serverQuotas = serverQuotas + (s.id to stored.toMap())
         // The open server's cards take the new readings at once.
-        if (s.id == current?.id) quotas = quotas + stored.filter { (k, r) -> (quotas[k]?.at ?: 0L) < r.at }
+        if (s.id == current?.id) quotas = quotas.withNewest(stored, now)
     }
 
     /**
@@ -1772,6 +1777,7 @@ class AppViewModel internal constructor(
         // Keystore authentication and any lock already in effect are unchanged.
         if (!handsFreeActive) refreshAppLock()
         if (backgroundAt > 0 && !locked) refreshWaitingSummaryAndTile()
+        if (backgroundAt > 0) refreshQuotasOnReturn()
         if (watchOthers && herdr != null) fleet?.watch(watchable())
         if (herdr != null && backgroundAt > 0) {
             if (current?.overWebSocket == true) {
@@ -10147,9 +10153,38 @@ class AppViewModel internal constructor(
         viewModelScope.launch { runCatching { quotaRound(force = force) } }
     }
 
+    /** An agent was opened, or the app came back to the front: usage last asked for over two minutes ago is due again. */
+    internal fun refreshQuotasOnReturn() {
+        val now = System.currentTimeMillis()
+        lastQuotaTry.entries.removeAll { now - it.value > 2 * 60_000L }
+        refreshQuotasSoon(force = false)
+    }
+
+    /** The saved quota report for the drawer; its figures also go to every other place that shows them. */
+    internal suspend fun savedQuotaReport(): com.billmongan.herdrdroid.quota.QuotaReport {
+        val client = herdr ?: return com.billmongan.herdrdroid.quota.QuotaReport()
+        val serverId = current?.id
+        val report = client.readQuotaReport()
+        if (serverId != null && herdr === client && current?.id == serverId) takeQuotas(serverId, report.readings)
+        return report
+    }
+
+    /** Keeps each of [new] that was read later than the one shown now. */
+    private fun takeQuotas(serverId: String, new: Map<String, QuotaReading>) {
+        val before = quotas
+        val next = before.withNewest(new, System.currentTimeMillis())
+        if (next == before) return
+        quotas = next
+        prefs.saveQuotas(serverId, next)
+        new.forEach { (key, r) -> if (next[key] == r && before[key] != r) recordQuota(serverId, key, r) }
+    }
+
     /** Refresh due usage from CLI reports and visible footers, never from typed commands. */
     private suspend fun quotaRound(force: Boolean) = quotaLock.withLock {
         val serverId = current?.id ?: return@withLock
+        // A limit that has reset, or a reading too old to mean anything, leaves the screen at once.
+        val still = quotas.current(System.currentTimeMillis())
+        if (still != quotas) quotas = still
         val client = herdr ?: return@withLock
         val readConnection = client.connectionIdentity
         val sequence = ++paneInventorySequence
@@ -10178,11 +10213,7 @@ class AppViewModel internal constructor(
                 val reading = quietly { it.readQuota(list.map { pane -> pane.id }, profile) }
                 if (current?.id != serverId) return@launch
                 lastQuotaTry[agentKey] = now
-                if (reading != null) {
-                    quotas = quotas + (agentKey to reading)
-                    prefs.saveQuotas(serverId, quotas)
-                    recordQuota(serverId, agentKey, reading)
-                }
+                if (reading != null) takeQuotas(serverId, mapOf(agentKey to reading))
             }
         }
         jobs.joinAll()
@@ -10195,17 +10226,21 @@ class AppViewModel internal constructor(
         }
     }
 
-    fun quotaFor(pane: Pane?): QuotaReading? =
-        if (!showQuotas) null else QuotaProfiles.key(pane?.agent)?.let { quotas[it] }
+    fun quotaFor(pane: Pane?): QuotaReading? = quotaFor(current?.id.orEmpty(), pane, isCurrent = true)
 
     /**
-     * The usage reading for [pane] on [serverId]: the live reading when that server is the open one,
-     * else its stored copy. Null when the agent has no profile.
+     * What is known now of the account [pane]'s agent uses on [serverId]: the live reading when that server is the
+     * open one, else its stored copy. Null when the agent has no profile. 2.2.20: on a server with the saved quota
+     * report, an agent nobody could read has an empty reading, so no other figure stands in for it.
      */
-    internal fun quotaFor(serverId: String, pane: Pane?, isCurrent: Boolean): QuotaReading? =
-        QuotaProfiles.key(pane?.agent)?.let {
-            (if (isCurrent) quotas else serverQuotas[serverId].orEmpty())[it]
+    internal fun quotaFor(serverId: String, pane: Pane?, isCurrent: Boolean): QuotaReading? {
+        val profile = QuotaProfiles.forAgent(pane?.agent)?.takeIf { showQuotas } ?: return null
+        val now = System.currentTimeMillis()
+        val all = if (isCurrent) quotas else serverQuotas[serverId].orEmpty()
+        return all[profile.agents.first()]?.current(now) ?: QuotaReading(now, emptyList()).takeIf {
+            all.any { (key, r) -> QuotaProfiles.forAgent(key)?.reportOnly == true && r.current(now) != null }
         }
+    }
 
     // ---- 0.4.0: alerts, other servers, queue, files ------------------
 
@@ -10336,7 +10371,7 @@ class AppViewModel internal constructor(
 
     /** Every agent with readings on the open server: its latest reading and its history. */
     fun usageOverview(): List<Triple<String, QuotaReading, List<QuotaPoint>>> =
-        buildUsageOverview(current?.id, quotas, prefs.quotaHistory)
+        buildUsageOverview(current?.id, quotas.current(System.currentTimeMillis()), prefs.quotaHistory)
 
     // -- Shared from other apps ----------------------------------------------------------------------
 
