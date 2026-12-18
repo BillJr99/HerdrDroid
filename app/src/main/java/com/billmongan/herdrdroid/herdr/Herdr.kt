@@ -1311,7 +1311,7 @@ class Herdr internal constructor(
         val agent = after.agent ?: return BangSend.NOT_CHECKED
         if (!BangCommands.runsInComposer(agent)) return BangSend.NOT_CHECKED
         if (detectPrompt(viewport, blocked = after.status == Status.NEEDS_YOU, agent = agent) != null) return BangSend.NOT_IDLE
-        val working = if (takesInputDuringBackgroundWork(agent)) claudeTurnRunning(viewport) && !force
+        val working = if (takesInputDuringBackgroundWork(agent)) claudeBusy(viewport) && !force
             else after.status == Status.WORKING || composerFooterSaysWorking(viewport, agent)
         if (working) return BangSend.NOT_IDLE
         if (claudeSubagentView(viewport) != null) return BangSend.HELPER_VIEW

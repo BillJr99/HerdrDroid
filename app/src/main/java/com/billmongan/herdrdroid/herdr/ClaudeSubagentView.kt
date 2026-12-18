@@ -112,8 +112,8 @@ internal fun claudeBashModeDraft(screen: String): ComposerDraft? {
 private val CLAUDE_SPINNER_ROW = Regex("""^\s*[*·✢✳✶✻✽]\s+\S.*…(?:\s+\(\d+[smh](?:\s|·|\)).*|\s*)$""")
 
 /** 2.2.20: Claude Code is running a turn (its footer offers to interrupt, or its spinner shows), whatever herdr's status says. */
-internal fun claudeTurnRunning(screen: String): Boolean {
-    if (composerFooterSaysWorking(screen, "claude")) return true
+internal fun claudeBusy(screen: String): Boolean {
+    if (claudeTurnRunning(screen) || composerFooterSaysWorking(screen, "claude")) return true
     val plain = stripAnsi(screen).lines()
     val box = claudeBoxRegion(screen) ?: return false
     return plain.take(box.first).filter { it.isNotBlank() }.takeLast(8).any { CLAUDE_SPINNER_ROW.matches(it) }
