@@ -146,23 +146,29 @@ internal object BangCommands {
     private val QUOTE = Regex("""^ {0,3}>""")
     private val SPAN = Regex("""(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)""")
 
-    private val ASK = Regex("""(?i)^ {0,3}(?:run this(?: command)?|please run(?: this(?: command)?)?|you can run|ask \w+ to run|run:)(?::|[ \t]|$)[ \t]*(.*)$""")
+    /** An ask that starts its line, with its colon, and what follows it. */
+    private val ASK = Regex("""(?i)^ {0,3}((?:run this(?: command)?|please run(?: this(?: command)?)?|you can run|ask \w+ to run|run:)(?::|[ \t]|$))[ \t]*(.*)$""")
     private val SHELL = setOf("", "sh", "shell", "bash", "zsh")
     private val BARE = Regex("""(?:[./~][^ ]+|[a-zA-Z0-9_+-]+)(?:[ \t]+[^\r\n]+)?""")
     private val PROSE = Regex("""(?i)^(?:the|this|these|your|it|a|an|some|that|tests?)\b| (?:to|for example|because|which|when|if|so that) |[.?!]$""")
 
     /** Who is asked: "run", "execute" and the like as an order to the reader, not as a report or a possibility. */
-    private const val ORDER = """(?:^|[.;:!,(]\s+|\b(?:please|then|now|just|you(?:'ll| will)? (?:need|have) to|you (?:should|must)|(?:could|can|would) you(?: please)?|(?:need|want|like|ask) you to|and|next,?)\s+)"""
+    private const val ORDER = """(?:^|[.;:!,(]\s+|\b(?:please|(?:(?<!\w )|(?<=\b(?:and|please|so|to|you|you should|you must) ))(?:then|now|just)|you(?:'ll| will)? (?:need|have) to|you (?:should|must)|(?:could|can|would) you(?: please)?|(?:need|want|like|ask) you to|and|next,?)\s+)"""
     private const val VERB = """(?:run|execute|type|paste|enter|(?:re)?install(?: it)? with|start(?: it)? with|fix(?: it)? with|finish with)"""
-    private val ORDERS = Regex("""(?i)$ORDER$VERB\b|\brun (?:it|this|that|these|them)(?: \w+)? yourself\b|\byourself:\W*$|\b(?:on|from) your (?:own )?(?:machine|computer|side|end|laptop|terminal|shell)\b|\bin (?:a|your)(?: \w+)? (?:terminal|shell)\b""")
+    private val ORDERS = Regex("""(?i)$ORDER$VERB\b|\brun (?:it|this|that|these|them)(?: \w+)? yourself\b|\byourself:\W*$|(?:^|\b(?:$VERB|do|try|use)\b[^.]*?\b)(?:(?:on|from) your (?:own )?(?:machine|computer|side|end|laptop|terminal|shell)|in (?:a|your)(?: \w+)? (?:terminal|shell))\b""")
     private val ORDER_SPAN = Regex("""(?i)$ORDER$VERB(?: (?:this|the following)(?: command)?)?:?\s*$""")
     /** After the span: the sentence ends, or goes on about the reader doing it, not about what the command is for. */
     private val ORDER_TAIL = Regex("""(?i)^\s*(?:[.:!]?\s*$|[.!]\s|yourself\b|(?:in|from|on) (?:a|your|the)\b|and (?:then )?(?:tell|let|send|paste|reply|share|report|say)\b|,? (?:then|and then)\b|(?:when|once) you\b|now\b|for me\b)""")
     /** An example, a report of what ran, someone's output or a file's content: never a request. */
-    private val NOT_ORDER = Regex("""(?i)\bfor (?:example|instance)\b|\be\.g\.|\bexamples?\b|\bsuch as\b|\b(?:I|we|it|he|she|they|you|CI|which|that|script|hook|job|workflow|test|step|agent)(?:'ve|'ll|'d| have| has| had| will| would| just| already| also| then| can| could)* (?:run|ran|runs|executed?s?|typed?|used|installed)\b(?! it yourself)|\b(?:do not|don't|never|avoid|instead of|rather than|without|if you (?:ever|want|like|prefer|would))\b|\b(?:contains?|contents?|reads|outputs?|prints?|printed|shows?|showed|says|said|returns?|returned|results?|looks? like|logs?|failed|see|quoted?)\b[^.]*:\W*$""")
+    private val NOT_ORDER = Regex("""(?i)\bfor (?:example|instance)\b|\be\.g\.|\bexamples?\b|\bme to (?:run|execute)\b|\bsuch as\b|\b(?:I|we|it|he|she|they|you|CI|which|that|script|hook|job|workflow|test|step|agent)(?:'ve|'ll|'d| have| has| had| will| would| just| already| also| then| can| could)* (?:run|ran|runs|executed?s?|typed?|used|installed)\b(?! it yourself)|\b(?:do not|don't|never|avoid|instead of|rather than|without|if you (?:ever|want|like|prefer|would))\b|\b(?:contains?|contents?|reads|outputs?|prints?|printed|shows?|showed|says|said|returns?|returned|results?|looks? like|logs?|failed|see|quoted?)\b[^.]*:\W*$""")
     private val YOU_RUN = Regex("""(?i)\b(?:can|could|would|will) you (?:please )?(?:run|execute)\b|\byou (?:can|could|will|'ll) (?:now |then )?(?:run|execute)\b|\byou(?:'ll| will)? (?:need|have) to (?:run|execute|type|paste)\b""")
     private val ASKED_AFTER = Regex("""(?i)^\W*(?:please )?run (?:it|that|this|them|these)\b(?! (?:to|will|would))""")
     private val FIRST_WORD = Regex("""^\s*(?:#|[A-Za-z_][A-Za-z0-9_]*=|\(?\s*(?:[./~]\S*|[a-z][A-Za-z0-9_.+-]*)(?:\s+\S|\s*$))""")
+
+    /** A heading over the agent's own steps ("My plan:", "Next steps for me:"); one that speaks to the reader is not. */
+    private val OWN_STEPS = Regex("""(?i)\b(?:my (?:plan|next steps?|to-?dos?)|I['\u2019]ll|I will|I['\u2019]m going to|for me)\b""")
+    private val READER = Regex("""(?i)\b(?:you|your|please)\b""")
+    private fun ownSteps(line: String) = line.trimEnd().split(Regex("""[.!?] +""")).last().let { OWN_STEPS.containsMatchIn(it) && !READER.containsMatchIn(it) }
 
     /** Judged by the words around a command, not by the command's own. */
     private fun notOrder(line: String) = NOT_ORDER.containsMatchIn(YOU_RUN.replace(SPAN.replace(line, "`"), "run"))
@@ -263,10 +269,11 @@ internal object BangCommands {
     private val UNSEEN = setOf(0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2800, 0x3164, 0xFFA0) + (0x180B..0x180F) + (0xFE00..0xFE0F) + (0xE0000..0xE0FFF)
 
     private fun requested(line: String): BangRequest? {
-        val rest = ASK.matchEntire(line)?.groupValues?.get(1) ?: return null
+        val (_, ask, rest) = ASK.matchEntire(line)?.groupValues ?: return null
         val span = SPAN.matchEntire(rest.removeSuffix(".").trimEnd())
+        // Words that are no code span are a command only behind a colon: "You can run into trouble there" is not one.
         val body = span?.groupValues?.get(2) ?: rest.takeIf {
-            BARE.matches(it) && !PROSE.containsMatchIn(it) && '`' !in it
+            ask.trimEnd().endsWith(':') && BARE.matches(it) && !PROSE.containsMatchIn(it) && '`' !in it
         } ?: return null
         return body.takeUnless { it.isBlank() || it.startsWith("!") || placeholder(it) }?.let { plain(it) }
     }
@@ -281,6 +288,8 @@ internal object BangCommands {
         /** The last line of text, for the block under it. */
         var before = ""
         var awaitingBlock = false
+        /** In a list of the agent's own steps: only an explicit "! command" there is for the reader. */
+        var own = false
         var i = 0
         while (i < lines.size) {
             val raw = lines[i]
@@ -295,6 +304,7 @@ internal object BangCommands {
             // 2.2.20: a list item's own text counts like a paragraph's, and its blocks are indented with it.
             val item = LIST.find(raw)
             val line = if (item != null) raw.substring(item.range.last + 1) else raw
+            if (item == null && raw.isNotBlank() && !raw.startsWith(" ")) own = ownSteps(raw)
             val open = FENCE.matchEntire(line)
             if (open != null) {
                 val marker = open.groupValues[1]
@@ -307,7 +317,7 @@ internal object BangCommands {
                 val bang = fromBlock(body)
                 val after = lines.drop(j + 1).firstOrNull { it.isNotBlank() }.orEmpty()
                 if (bang != null) { if (!notOrder(before)) out += bang }
-                else if (j < lines.size && open.groupValues[2].trim().lowercase() in SHELL && (followsAsk || asksFor(before, after, body))) {
+                else if (j < lines.size && open.groupValues[2].trim().lowercase() in SHELL && !own && (followsAsk || asksFor(before, after, body))) {
                     val command = body.joinToString("\n")
                     if (command.isNotBlank() && !placeholder(command.trim())) out += plain(command, fenced = true)
                 }
@@ -323,11 +333,11 @@ internal object BangCommands {
                 i++
                 continue
             }
-            if (ASK.matchEntire(line)?.groupValues?.get(1) == "") awaitingBlock = true
-            val asked = requested(line)
+            if (ASK.matchEntire(line)?.groupValues?.get(2) == "") awaitingBlock = true
+            val asked = requested(line).takeUnless { own }
             if (asked != null) out += asked
             else {
-                if (line.length - line.trimStart(' ').length <= 3) out += ordered(line)
+                if (line.length - line.trimStart(' ').length <= 3 && !own) out += ordered(line)
                 for (m in SPAN.findAll(line)) fromSpan(m.groupValues[2])?.takeIf { !notOrder(line.substring(0, m.range.first)) }?.let(out::add)
             }
             if (line.isNotBlank()) before = line
