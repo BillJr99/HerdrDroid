@@ -420,12 +420,13 @@ internal fun draftOutcomeText(outcome: PaneDraftAction.Outcome, agent: String, c
  * suggestion list, or whose draft starts a command ("/", "!") or ends in a "/" or "@" word, may
  * pick the highlighted entry (a /clear, say) rather than send the text. And only an idle agent
  * gets it, as with a relayed prompt. 2.2.20: the lost-Enter watch gives the text the app [sent]; a box that
- * holds exactly that goes when it ends in a path the app wrote ([LostEnter.typedPath]).
+ * holds exactly that goes also when it ends in a path the app wrote ([LostEnter.typedPath]).
  */
 internal fun draftSendBlock(draft: ComposerDraft, status: Status?, agent: String, sent: String? = null): String? {
-    val text = draft.text.trim()
-    val path = sent != null && LostEnter.typedPath(sent) && LostEnter.same(sent, text)
+    val own = sent?.takeIf { LostEnter.typedPath(it) && LostEnter.same(it, draft.text) }
+    val text = (own ?: draft.text).trim()
     val last = text.split(Regex("""\s+""")).lastOrNull().orEmpty()
+    val path = own != null && "/.herdrdroid/" in last
     return when {
         draft.partial -> "Send draft is off: the box holds more rows than the screen shows. Send it or clear it at the computer."
         draft.menu || !path && (text.startsWith("/") || text.startsWith("!") || last.startsWith("/") || last.startsWith("@")) ->

@@ -50,11 +50,11 @@ internal object LostEnter {
         return a.isNotEmpty() && (a == squash(boxText) || typedPath(sent) && sent.filterNot(Char::isWhitespace) == boxText.filterNot(Char::isWhitespace))
     }
 
-    private val OWN_FILE = Regex("""\s/\S*/\.herdrdroid/inbox/\S+$""")
+    private val OWN_FILE = Regex("""\s/\S*/\.herdrdroid/inbox/\S""")
 
     /**
-     * 2.2.20: [sent] ends in the path of a file the app saved (a secret, an attachment, a long text), so its "/" word is
-     * not a command or a suggestion to pick.
+     * 2.2.20: [sent] is or names the path of a file the app saved (a secret, an attachment, a long text), so that "/"
+     * word is not a command or a suggestion to pick.
      */
     fun typedPath(sent: String): Boolean = sent.trim().let { SecretDrop.isSecretPath(it) || eligible(it) && OWN_FILE.containsMatchIn(it) }
 

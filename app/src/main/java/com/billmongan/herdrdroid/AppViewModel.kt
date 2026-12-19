@@ -12071,9 +12071,15 @@ class AppViewModel internal constructor(
         for (row in queued.toList()) {
             val q = queuedById(row.id) ?: continue
             if (q.serverId != server || !looked.add(q.paneId)) continue
+            val p = pane(q.paneId)
+            if (p == null) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - paneAway.getOrPut(ck(q.paneId)) { now } >= PANE_AWAY_MS) paneClosed(server, q.paneId)
+                continue
+            }
+            paneAway.remove(ck(p.id))
             // 2.2.7: never behind a Send now in flight, after one that may have gone in, or one that failed.
             if (q.stuck || queued.any { it.serverId == server && it.paneId == q.paneId && it.inFlight() }) continue
-            val p = pane(q.paneId) ?: continue
             // A row that went back to the message box holds nothing: the pane's next one is looked at now.
             if (occupantChanged(q, p)) { looked.remove(q.paneId); continue }
             if (hermesUnconfirmed(p.id)) continue
@@ -12084,7 +12090,7 @@ class AppViewModel internal constructor(
             }
             if (q.agentAway) updateQueued(q.id) { it.copy(agentAway = false) }
             if (settling(p.id) || menuAhead(p.id, q.id) ||
-                pendingSends.any { it.isFor(server, p.id) && (it.waiting || it.awaitingLink) }) continue
+                pendingSends.any { it.isFor(server, p.id) && (it.waiting || it.awaitingLink) } || heldNeedsTap(p.id)) continue
             // 2.2.0: an OpenCode pane herdr keeps blocked with no dialog on screen counts as ready; the send still checks.
             // 2.2.15: a Claude pane whose only activity is a background task takes it now.
             val ready = queueStatus(p).let { it == Status.IDLE || it == Status.DONE } ||
@@ -12101,12 +12107,36 @@ class AppViewModel internal constructor(
             }
             leaveQueue(q.id)
             sendMessage(p, q.text, bound = q.bound())
-            handingOver[ck(p.id)] = viewModelScope.launch {
-                // Behind the send in the pane's lane; a long text takes it twice, for its file and for its line.
-                repeat(2) { paneDispatch.run(server to p.id) { } }
-                settledAt["$server|${p.id}"] = android.os.SystemClock.elapsedRealtime()
-            }
+            handOver(server, p.id)
         }
+    }
+
+    /** Something was just sent to [paneId]: what comes next waits until a list read after it went ([settling]). */
+    private fun handOver(server: String, paneId: String) {
+        handingOver["$server|$paneId"] = viewModelScope.launch {
+            // Behind the send in the pane's lane; a long text takes it twice, for its file and for its line.
+            repeat(2) { paneDispatch.run(server to paneId) { } }
+            settledAt["$server|$paneId"] = android.os.SystemClock.elapsedRealtime()
+        }
+    }
+
+    /** A second quick Send to [pane] waits for what this one starts. Steer asks for no wait, and a plain shell has no turns. */
+    private fun handOver(pane: Pane) { if (!pane.agent.isNullOrBlank()) current?.id?.let { handOver(it, pane.id) } }
+
+    /** A held message for [paneId] failed and waits for a tap: what was written after it waits too, as behind a failed row. */
+    internal fun heldNeedsTap(paneId: String): Boolean = pendingSends.any { it.isFor(current?.id, paneId) && it.canResend && it.held != null }
+
+    /** By "server|pane": since when a pane with queued rows is in no list. */
+    private val paneAway = mutableMapOf<String, Long>()
+    /** A pane out of the list this long is closed, not just missing from one odd read. */
+    private val PANE_AWAY_MS = 60_000L
+
+    /** The queued rows of a closed pane show nowhere: their text becomes that pane's draft, and a note says what did not go. */
+    private fun paneClosed(server: String, paneId: String) {
+        paneAway.remove("$server|$paneId")
+        val text = queued.filter { it.serverId == server && it.paneId == paneId }.onEach { leaveQueue(it.id) }.joinToString("\n") { it.text }
+        setComposerDraft(paneId, listOf(composerDraft(paneId).trimEnd(), text).filter { it.isNotBlank() }.joinToString("\n"))
+        flash("Not sent, because its pane was closed: ${text.take(200)}")
     }
 
     /** By "server|pane": the queue's send still being typed, and when the last thing from the queue went in. */
@@ -12288,8 +12318,7 @@ class AppViewModel internal constructor(
                 else -> back(com.billmongan.herdrdroid.questions.bangRefusal(result, why, p.agentName), tap = true)
             }
         }, expectedDraft = composerDraft(p.id), commandOrigin = origin, queuedId = q.id) { t, allowed ->
-            started = true
-            why = t.client.submitBangCommand(t.pane, q.text, t.connection, allowed)
+            why = t.client.submitBangCommand(t.pane, q.text, t.connection, allowed, typing = { started = true })
             why == Herdr.BangSend.SENT || why == Herdr.BangSend.UNCONFIRMED
         }
     }
@@ -13738,7 +13767,13 @@ class AppViewModel internal constructor(
         val job = viewModelScope.launch {
             while (isActive) {
                 delay(menuWaitPollMs)
-                if (current?.id != server) { menuWaitSince.remove(key); return@launch }
+                // 2.2.20: with another server open it waits here, like a queued message.
+                if (current?.id != server) {
+                    if (System.currentTimeMillis() - since < menuWaitLimitMs) continue
+                    menuWaitSince.remove(key)
+                    noteSendProblem(server, paneId, "$what: not done; another server was open for ${menuWaitLimitMs / 60_000} minutes. Try again.")
+                    return@launch
+                }
                 val p = pane(paneId) ?: continue
                 if (occupant != null && !p.sameCardOccupant(occupant)) {
                     menuWaitSince.remove(key)
@@ -14673,6 +14708,7 @@ class AppViewModel internal constructor(
                 if (refuseUnconfirmedSend(pane.id, trimmed)) return ComposerRoute.NONE
                 if (!steer && sendWaits(pane)) return if (enqueue(pane.id, trimmed)) ComposerRoute.QUEUED else ComposerRoute.NONE
                 sendMessage(pane, trimmed)
+                if (!steer) handOver(pane)
                 return ComposerRoute.SENT
             }
             if (refuseUnconfirmedSend(pane.id, trimmed)) return ComposerRoute.NONE
@@ -14737,6 +14773,7 @@ class AppViewModel internal constructor(
         if (!steer && sendWaits(pane))
             return if (queueComposerWhenIdle(pane, trimmed, null, preview, displayedServer)) ComposerRoute.QUEUED else ComposerRoute.NONE
         sendFromComposer(pane, trimmed)
+        if (!steer) handOver(pane)
         return ComposerRoute.SENT
     }
 
@@ -14815,10 +14852,12 @@ class AppViewModel internal constructor(
         }
         if (terminalView) {
             sendMessage(pane, wrapped)
+            handOver(pane)
             clearTerminalDraft?.invoke()
             return ComposerRoute.SENT
         }
         sendFromComposer(pane, wrapped, recoveryText = rawText)
+        handOver(pane)
         return ComposerRoute.SENT
     }
 
@@ -14900,7 +14939,7 @@ class AppViewModel internal constructor(
         }
     }
 
-    private val SECRET_PATH_LOST get() = "The app closed before it could send the path of your secret, so it was not sent. The file is in ~/.herdrdroid/secrets on the computer."
+    private val SECRET_PATH_LOST get() = "The app closed while the path of your secret waited to be sent, so it may not have been sent. Check the chat. The file is in ~/.herdrdroid/secrets on the computer."
 
     /** How long unsent drafts are kept on the phone after the app last saved them. */
     private val DRAFT_KEEP_MS = 6 * 60 * 60_000L
