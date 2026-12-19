@@ -37,10 +37,12 @@ internal fun HermesQuestionCard(
     actionsAvailable: Boolean,
     onShow: () -> Unit,
     onOpen: () -> Unit,
+    /** Its number in the list, for [rememberReady]. */
+    place: Int = 0,
     answer: (String, Boolean) -> Unit,
 ) {
     val id = card.native?.target ?: card.summary
-    val ready = rememberReady(id)
+    val ready = rememberReady(id, place)
     Surface(
         shape = RoundedCornerShape(16.dp), color = Palette.Card,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).pressGuarded(id).testTag("hermes-question-entry"),

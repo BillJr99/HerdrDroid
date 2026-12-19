@@ -58,10 +58,11 @@ internal fun SteadyText(text: String, among: List<String>, color: Color, fontSiz
 /**
  * False until the card or dialog [id] has been on screen for [CARD_STILL_MS]. [PressGuard] lets every click through that
  * has no finger (a screen reader, a switch, a key held down), so what sends or drops something for good asks this too.
+ * In a list, [place] is its number there: one that moves up into the place of a card just answered starts again.
  */
 @Composable
-internal fun rememberReady(id: Any): () -> Boolean {
-    val ready = remember(id) { booleanArrayOf(false) }
+internal fun rememberReady(id: Any, place: Int = 0): () -> Boolean {
+    val ready = remember(id, place) { booleanArrayOf(false) }
     LaunchedEffect(ready) {
         val from = withFrameMillis { it }
         while (withFrameMillis { it } - from < CARD_STILL_MS) Unit

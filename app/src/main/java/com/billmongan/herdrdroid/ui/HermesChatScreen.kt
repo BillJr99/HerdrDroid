@@ -221,10 +221,10 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
             footer = {
                 if (external == null) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        chat.asks.forEach { a ->
+                        chat.asks.forEachIndexed { i, a ->
                             // 2.2.20: its own slot, so a press held while it goes never answers the next question.
                             key(a.id) {
-                                val ready = rememberReady(a.id)
+                                val ready = rememberReady(a.id, i)
                                 Box(Modifier.pressGuarded(a.id)) {
                                     when (a) {
                                         is Ask.Approval -> ApprovalCard(a, onChoice = { if (ready()) chat.approve(a, it) })
@@ -236,11 +236,11 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        chat.externalPrompts.forEach { prompt ->
+                        chat.externalPrompts.forEachIndexed { i, prompt ->
                             key(prompt.target) {
                                 val status = chat.nativePromptStatus(prompt.target)
                                 val enabled = status == null || status == HermesNativePromptStatus.REFUSED
-                                val ready = rememberReady(prompt.target)
+                                val ready = rememberReady(prompt.target, i)
                                 Box(Modifier.pressGuarded(prompt.target)) { when (prompt.kind) {
                                     HermesNativePromptKind.APPROVAL -> ExternalHermesApproval(
                                         prompt.title, prompt.command, prompt.description, prompt.choices, enabled, status?.displayText(),

@@ -49,14 +49,14 @@ internal fun CrossServerPanel(vm: AppViewModel, paneId: String) {
     androidx.compose.runtime.LaunchedEffect(forcing, forcingLive) { if (forcing != null && forcingLive == null) forcing = null }
     if (cards.isEmpty()) return
     Column(Modifier.fillMaxWidth().heightIn(max = crossServerPanelMax()).verticalScroll(rememberScrollState())) {
-        cards.forEach { card ->
+        cards.forEachIndexed { i, card ->
             // 2.2.20: its own slot, so a press held while a card goes never acts on the next one.
             androidx.compose.runtime.key(card.id) {
                 val choices = destinationLabels(vm.crossServerChoices(card))
                 val approval = vm.crossServerApprovalOf(card)
                 // What its buttons mean, and where they are.
                 val face = listOf(card.id, card.state, card.refusal != null, card.held, card.note)
-                val ready = rememberReady(face)
+                val ready = rememberReady(face, i)
                 Box(Modifier.pressGuarded(face)) { CrossServerCardView(
                     source = crossServerSource(vm, card), requested = card.requested, destination = crossServerDestination(card),
                     text = card.shown, code = card.code, state = card.state, note = card.note,

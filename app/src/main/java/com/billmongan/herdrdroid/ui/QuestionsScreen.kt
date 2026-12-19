@@ -231,6 +231,7 @@ fun QuestionsScreen(vm: AppViewModel) {
                     actionsAvailable = chat?.nativePromptActionsAvailable == true,
                     onShow = { vm.loadHermesPrompt(card) },
                     onOpen = { vm.openHermesConversation(card.session) },
+                    place = vm.hermesPromptCards.indexOf(card),
                 ) { value, confirmed -> card.native?.let { p -> chat?.nativePromptAnswer(p.target, value, confirmed) } }
             },
             bang = vm.bangCardsShown(),

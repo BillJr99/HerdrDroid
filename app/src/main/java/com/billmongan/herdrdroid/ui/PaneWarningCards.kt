@@ -71,10 +71,10 @@ internal fun PaneWarningCards(
             if (!review.loading && review.issue == null && review.warnings.isEmpty()) {
                 Text("No new warnings", color = Palette.Muted)
             }
-            review.warnings.forEach { warning ->
+            review.warnings.forEachIndexed { i, warning ->
                 // 2.2.20: its own slot, so a press held while a warning goes never acts on the next one.
                 key(warning.text) {
-                    val ready = rememberReady(warning.text)
+                    val ready = rememberReady(warning.text, i)
                     Surface(shape = RoundedCornerShape(12.dp), color = Palette.Card, modifier = Modifier.pressGuarded(warning.text),
                         border = BorderStroke(1.dp, Palette.OrangeEdge)) {
                         Column(Modifier.fillMaxWidth().padding(10.dp)) {

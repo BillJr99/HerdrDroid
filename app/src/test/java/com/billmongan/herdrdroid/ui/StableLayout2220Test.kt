@@ -149,7 +149,7 @@ class StableLayout2220Test {
      */
     private fun onlyTheFirstTapCounts(control: String, done: () -> Int, twoCards: () -> Unit) {
         rule.mainClock.autoAdvance = false
-        fun settle() { rule.mainClock.advanceTimeBy(1_000); rule.waitForIdle() }
+        fun settle() { rule.waitForIdle(); rule.mainClock.advanceTimeBy(1_000); rule.waitForIdle() }
         fun first() = rule.onAllNodesWithText(control, substring = true).onFirst()
         for (gap in listOf(50L, 150L, 300L)) {
             rule.runOnUiThread { twoCards() }
