@@ -127,7 +127,7 @@ internal fun AppViewModel.promptLaneClear(serverId: String, paneId: String, allo
         (allowComposerDraft || (serverId to paneId) !in voiceComposerDrafts) &&
         // Pending sends belong to the foreground server; pane IDs alone are not global.
         // A waiting message waits for the "!" of this very command to leave the box, so it does not hold that command.
-        (queuedId != null && queuedById(queuedId)?.ownBang == true ||
+        (queued.any { it.id == queuedId && it.ownBang } ||
             pendingSends.none { it.isFor(serverId, paneId) && (it.waiting || it.awaitingLink) }) &&
         prefills[prefillKey(serverId, paneId)].isNullOrBlank()
 
