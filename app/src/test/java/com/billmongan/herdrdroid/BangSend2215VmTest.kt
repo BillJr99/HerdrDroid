@@ -614,6 +614,29 @@ class BangSend2215VmTest {
         assertEquals(1, writes().size)
     }
 
+    /**
+     * A user's report on 2.2.19: Execute on an agent's own line said "Not sent: open Claude's chat to run it there" in that very
+     * chat, because the connection was being made again. It waits without a word and runs once, at once when it can.
+     */
+    @Test fun aCommandTappedWhileTheLinkComesBackRunsByItselfWithNoWarning() {
+        val line = "!  bash ~/work/active/example-project/proposals/example-change/install.sh"
+        val command = BangCommands.find("Please run this:\n\n`$line`").single()
+        val idle = claudeScreen().replace("? for shortcuts", "\u23f5\u23f5 accept edits on \u00b7 1 shell")
+        for (l in listOf(Link.RECONNECTING, Link.OFFLINE, Link.CONNECTED)) for (text in listOf(line, checkNotNull(command.sendText))) fixture("claude", idle) {
+            vm.holdReconnectForTest()
+            agentStatus = "working" // its helpers still run
+            link(l)
+            runTypedBangCommand(vm, pane, text) { cleared = true }
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue("$l: taken", cleared)
+            assertNull("$l", vm.notice)
+            connected(6)
+            assertTrue("$l: ${writes()}", writes().single().contains("'bash ~/work/active/example-project/proposals/example-change/install.sh'"))
+            assertTrue("$l: ${vm.queued}", vm.queued.isEmpty())
+            assertNull("$l", vm.notice)
+        }
+    }
+
     private fun captured(name: String) = checkNotNull(javaClass.getResource("/screens/codex/run-as-command-2219/$name.ansi")).readText()
 
     /** A message sent meanwhile waits for the "!" to go, and the command that it belongs to does not wait for the message. */
