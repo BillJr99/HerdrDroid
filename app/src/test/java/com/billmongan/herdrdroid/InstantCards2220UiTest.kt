@@ -236,8 +236,9 @@ class InstantCards2220UiTest {
     @Test fun ticksThenNextWithNoLinkSendNothing() = run(multi) {
         show(); offline()
         for (tap in listOf("Option A", "Option B")) { option(tap).performClick(); rule.waitForIdle() }
-        rule.onNodeWithText("Next").performClick(); rule.waitForIdle()
-        rule.onNodeWithText("Not sent: needs the connection").assertIsDisplayed()
+        option("Enter -> Next").performClick(); rule.waitForIdle()
+        option("not sent").assertIsDisplayed()
+        rule.onNodeWithText("Not sent: needs the connection").assertExists()
         rule.onNodeWithText("Will send when connected").assertDoesNotExist()
         rule.runOnUiThread { reconnected() }
         settle()

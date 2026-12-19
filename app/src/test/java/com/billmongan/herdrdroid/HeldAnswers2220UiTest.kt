@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid
 
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -131,7 +132,8 @@ class HeldAnswers2220UiTest {
         option("Yes").performClick()
         rule.waitForIdle()
         // Said at once, instead of a promise that could not be kept.
-        rule.onNodeWithText("Not sent: needs the connection").assertIsDisplayed()
+        option("Yes").assertIsDisplayed().assertTextContains("not sent")
+        rule.onNodeWithText("Not sent: needs the connection").assertExists()
         rule.runOnUiThread { swapConnection(); reconnected() }
         settle()
         assertEquals(emptyList<String>(), sent)
@@ -251,6 +253,7 @@ class HeldAnswers2220UiTest {
         val name = rule.onNode(hasText("claude", substring = true, ignoreCase = true) and hasClickAction())
         val was = name.getUnclippedBoundsInRoot()
         rule.runOnUiThread { vm.giveCardAnswer("p1", vm.pane("p1"), shown(), AnswerAct.Pick(shown().choices.first()), "Yes") }
+        drainWithTime { vm.heldAnswer("fixture", "p1")?.phase == AnswerPhase.HELD }
         rule.mainClock.advanceTimeBy(200)
         assertTrue("a mark on the agent's row", shown("held-mark-p1"))
         assertEquals(was, name.getUnclippedBoundsInRoot())

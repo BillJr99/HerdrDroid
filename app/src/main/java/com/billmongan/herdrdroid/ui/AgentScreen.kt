@@ -2618,7 +2618,8 @@ internal fun PromptCard(
                     // the answer's dispatch uses; a row the model wrote ("None of the above") is tapped.
                     val typed = !p.hermesClarify && com.billmongan.herdrdroid.herdr.isCardTypedRow(p, c)
                     val what = when {
-                        held != null && held.answer.phase != com.billmongan.herdrdroid.AnswerPhase.DROPPED && held.answer.choice?.let { it.keys == c.keys && it.label == c.label } == true -> "your answer"
+                        held != null && held.answer.choice?.let { it.keys == c.keys && it.label == c.label } == true ->
+                            if (held.answer.phase == com.billmongan.herdrdroid.AnswerPhase.DROPPED) "not sent" else "your answer"
                         typed -> "opens an answer field in Chat"
                         p.codexQueued -> if (c.keys == com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.SKIP_KEYS)
                             "opens the picker and skips the question" else "opens the picker and verifies this answer"

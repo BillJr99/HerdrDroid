@@ -147,3 +147,6 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent: that isn't a model name.` | A-guard | A-input: the OpenCode model choice failed ModelSwitch.guidedQuery validation; pick a listed model or use Terminal. |
 | `Not sent: OpenCode's screen could not be read, so the model list's state is unknown. Nothing was selected.` | A-guard | Guard 3: OpenCode's terminal frame could not be read before typing, so typing could land outside the model list; check the pane in Terminal. |
 | `Not sent: OpenCode's model list is not open any more.` | A-guard | Guard 3: OpenCode's model list closed before the search was typed, so typing would go to the prompt instead; reopen /models or use Terminal. |
+| `Not sent` | A-guard | Title of a question card whose waiting answer was dropped; the full reason is under its options, with OK. |
+| `Not sent: needs the connection` | A-guard | The same title, for an answer that can't wait for the connection because nothing above the question would tell it from a later one. |
+| `Not sent: the question may be new` | A-guard | The same title, when the app can't prove that the question is the one the answer was given to. A new tap answers it. |

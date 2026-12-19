@@ -35,6 +35,9 @@ internal fun rowsAboveAsk(screen: String, p: Prompt): List<String>? {
     return rows.take(top).map { volatileFreeRow(it).replace(LEADING_MARKS, "").trim() }.filter { it.isNotEmpty() }
 }
 
+/** Whether [above] is enough to know the question by later. */
+internal fun tellsApart(above: List<String>?): Boolean = above != null && above.size >= ROWS_NEEDED
+
 /**
  * Whether [now] can only be the question [before] was read over: the same rows stand above it, enough of them, and they
  * do not repeat themselves, as an agent in a loop leaves the same rows above each of its questions.

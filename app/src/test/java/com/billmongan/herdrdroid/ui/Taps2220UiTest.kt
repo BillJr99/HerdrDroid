@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -297,7 +298,11 @@ class Taps2220UiTest {
 
     // ---- scrolling is never touched ---------------------------------------------------------------------------
 
-    private var asked by mutableStateOf(colours)
+    private var asked by mutableStateOf<Prompt?>(colours)
+    private var earlier by mutableIntStateOf(0)
+    /** How often the card was laid out. Two scrolls that answer each other never end, so too many is an error at once. */
+    private var layouts = 0
+    private val counted = Modifier.onGloballyPositioned { if (++layouts > 2_000) error("laid out without end") }
     private lateinit var scrolled: () -> Float
     private fun chat(lazy: Boolean) {
         rule.setContent {
@@ -306,8 +311,8 @@ class Taps2220UiTest {
                 val place = rememberCardPlace(state)
                 scrolled = { state.firstVisibleItemIndex * 40f * density + state.firstVisibleItemScrollOffset }
                 androidx.compose.foundation.lazy.LazyColumn(Modifier.size(360.dp, 600.dp).testTag("frame").cardView(place), state) {
-                    items(40) { Text("Row $it", Modifier.height(40.dp)) }
-                    item { HeldInPlace(place) { PromptCard(asked, agent = "Claude", onChoice = { taps += it.label }, onKey = {}, onTypeAnswer = {}) } }
+                    items(40 + earlier) { Text("Row $it", Modifier.height(40.dp)) }
+                    item { HeldInPlace(place) { asked?.let { a -> Box(counted) { PromptCard(a, agent = "Claude", onChoice = { taps += it.label }, onKey = {}, onTypeAnswer = {}) } } } }
                     items(40) { Text("Under $it", Modifier.height(40.dp)) }
                 }
             } else {
@@ -315,8 +320,8 @@ class Taps2220UiTest {
                 val place = rememberCardPlace(scroll)
                 scrolled = { scroll.value.toFloat() }
                 Column(Modifier.size(360.dp, 600.dp).testTag("frame").cardView(place).verticalScroll(scroll)) {
-                    repeat(40) { Text("Row $it", Modifier.height(40.dp)) }
-                    HeldInPlace(place) { PromptCard(asked, agent = "Claude", onChoice = { taps += it.label }, onKey = {}, onTypeAnswer = {}) }
+                    repeat(40 + earlier) { Text("Row $it", Modifier.height(40.dp)) }
+                    HeldInPlace(place) { asked?.let { a -> Box(counted) { PromptCard(a, agent = "Claude", onChoice = { taps += it.label }, onKey = {}, onTypeAnswer = {}) } } }
                     repeat(40) { Text("Under $it", Modifier.height(40.dp)) }
                 }
             }
@@ -368,6 +373,35 @@ class Taps2220UiTest {
     }
     @Test fun aFlingOnANewQuestionScrollsTheLogChat() = flungFromANewQuestion(lazy = true)
     @Test fun aFlingOnANewQuestionScrollsTheScreenChat() = flungFromANewQuestion(lazy = false)
+
+    // ---- nothing runs while nothing moves ------------------------------------------------------------------------
+
+    /** After a card shows, moves, is replaced and leaves, the screen comes to rest, and few layouts are needed for it. */
+    private fun comesToRest(lazy: Boolean) {
+        chat(lazy)
+        val steps = listOf<Pair<String, () -> Unit>>("one row more" to { earlier++ }, "three more" to { earlier += 3 }, "two fewer" to { earlier -= 2 },
+            "another question" to { asked = ask("Delete it?") }, "it leaves" to { asked = null }, "a new one" to { asked = colours; earlier++ })
+        for ((what, step) in steps) {
+            // With the clock standing, only layouts that start each other could go on.
+            layouts = 0
+            change(step)
+            frames(1)
+            rule.waitForIdle()
+            assertTrue("$what: $layouts layouts in one frame", layouts <= 12)
+            val from = rule.mainClock.currentTime
+            rule.mainClock.autoAdvance = true
+            rule.waitForIdle()
+            val took = rule.mainClock.currentTime - from
+            assertTrue("$what: busy for $took ms", took <= 2_000)
+            assertTrue("$what: $layouts layouts", layouts <= 40)
+            layouts = 0
+            rule.mainClock.advanceTimeBy(5_000)
+            assertEquals("$what: at rest", 0, layouts)
+            rule.mainClock.autoAdvance = false
+        }
+    }
+    @Test fun theLogChatComesToRest() = comesToRest(lazy = true)
+    @Test fun theScreenChatComesToRest() = comesToRest(lazy = false)
 
     // ---- a question that replaces another ------------------------------------------------------------------------
 
