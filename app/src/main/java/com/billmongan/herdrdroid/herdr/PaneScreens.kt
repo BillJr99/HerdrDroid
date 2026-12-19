@@ -117,7 +117,7 @@ internal class PaneScreens(private val maxRows: Int = 2_000, private val maxChar
     private fun rowsBefore(old: PaneScreen, next: List<String>): List<String>? {
         val above = (old.rows.size - old.wire.size).coerceAtLeast(0)
         for (top in 0..TOP_ROWS) {
-            val back = resumesAt(old.rows, next.drop(top)) ?: continue
+            val back = resumesAt(old.rows, next.drop(top), above) ?: continue
             // The old top rows go when nothing scrolled, or when the new ones are the same but for their numbers.
             val replaced = top > 0 && old.wire.size >= top && (back == above + top || back > above + top && (0 until top).all { COUNTS.replace(old.wire[it], "") == COUNTS.replace(next[it], "") })
             return if (replaced) old.rows.subList(0, above) + old.rows.subList(above + top, back) else old.rows.subList(0, back)
@@ -168,14 +168,19 @@ internal const val PANE_ROWS_GAP = "⋯ rows may be missing here ⋯"
 
 private const val RESUME_RUN = 5
 
-/** Where [next] takes up [rows] again, as when a menu that covered the screen closes; null when nothing proves it. */
-internal fun resumesAt(rows: List<String>, next: List<String>): Int? {
+/**
+ * Where [next] takes up [rows] again, as when a menu that covered the screen closes; null when nothing proves it.
+ * The rows from [screen] on were on the screen: there the first place counts, the least scrolling, as a log may
+ * print the same lines over and over. Above it the latest place counts.
+ */
+internal fun resumesAt(rows: List<String>, next: List<String>, screen: Int = rows.size): Int? {
     // As far as it takes to hold enough different written rows; blank ones between them must match in place too.
     val seen = HashSet<String>()
     val last = next.indexOfFirst { it.isNotBlank() && seen.add(it) && seen.size == RESUME_RUN }
     if (last < 0) return null
     val run = next.subList(0, last + 1)
-    return (rows.size - run.size downTo 0).firstOrNull { rows.subList(it, it + run.size) == run }
+    val end = rows.size - run.size
+    return ((screen..end) + (minOf(end, screen - 1) downTo 0)).firstOrNull { rows.subList(it, it + run.size) == run }
 }
 
 /** The kept rows above the screen [shown], or none when nothing proves where it belongs. */
