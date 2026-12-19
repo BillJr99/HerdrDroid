@@ -312,8 +312,11 @@ class StableLayout2220Test {
         rule.setContent { TabsScreen(v) }
         step()
     }
-    /** A menu's window is laid out only when the main thread is idle; without that its opening animation starts after the first look. */
-    private fun step() { rule.mainClock.advanceTimeBy(500); rule.waitForIdle() }
+    /**
+     * A change reaches the frozen clock only when the main thread is idle, and so does a menu's new window: without the
+     * first wait the frames run before the change and the test looks at the old screen.
+     */
+    private fun step() { rule.waitForIdle(); rule.mainClock.advanceTimeBy(500); rule.waitForIdle() }
 
     @Test fun stopEverythingStopsOnlyTheAgentsItListed() {
         val v = model(pane("p1", "claude", Status.WORKING), pane("p2", "codex"))
@@ -516,6 +519,7 @@ class StableLayout2220Test {
                 idle = true, onNew = {}, onPick = { fired += it.ref }, onPicker = null, dismissOnPick = false, onDismiss = {})
         }
         staysPut(inDialog) { sessions = listOf(session("new"), session("b"), session("c")) }
+        rule.onNodeWithText("Session new").assertDoesNotExist()
         rule.onNodeWithText("Session b").performClick()
         rule.runOnIdle { assertEquals(listOf("b"), fired) }
     }
