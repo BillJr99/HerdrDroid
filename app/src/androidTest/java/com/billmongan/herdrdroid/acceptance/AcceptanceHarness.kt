@@ -254,17 +254,22 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         root.performTouchInput { moveBy(Offset.Zero); up() }
     }
 
-    /** The first of [labels] whose whole button is on the screen with nothing over its centre: that centre, as a place to touch. */
+    /** A free place to touch on the first of [labels] whose whole button is on the screen: its centre, or near one of its ends. */
     fun placeOf(labels: List<String>): Offset = labels.firstNotNullOfOrNull { label ->
-        runCatching { button(label).fetchSemanticsNode() }.getOrNull()?.takeIf { it.boundsInRoot.height >= it.size.height - 1 && !covered(it) }?.boundsInRoot?.center
+        runCatching { button(label).fetchSemanticsNode() }.getOrNull()?.takeIf { it.boundsInRoot.height >= it.size.height - 1 }?.let(::freePlace)
     } ?: throw AssertionError("none of $labels is wholly on the screen\n" + report())
 
-    /** Another button, such as the floating "Latest", lies over the centre of [button]: a finger there would press that one. */
-    private fun covered(button: SemanticsNode): Boolean {
+    /** A place on [button] that no other button, such as the floating "Latest", lies over: a finger there would press that one. */
+    private fun freePlace(button: SemanticsNode): Offset? {
         val around = generateSequence(button.parent) { it.parent }.map { it.id }.toSet() + button.id
-        val over = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes(false).firstOrNull { it.id !in around && it.boundsInRoot.contains(button.boundsInRoot.center) } ?: return false
-        println("SCROLL button is under ${over.config.getOrElse(SemanticsProperties.Text) { emptyList() }.joinToString { it.text }} ${over.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() }}")
-        return true
+        val others = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes(false).filter { it.id !in around }
+        val box = button.boundsInRoot
+        for (part in listOf(0.5f, 0.2f, 0.8f)) {
+            val at = Offset(box.left + box.width * part, box.center.y)
+            val over = others.firstOrNull { it.boundsInRoot.contains(at) } ?: return at
+            println("SCROLL button is at $part under ${over.config.getOrElse(SemanticsProperties.Text) { emptyList() }.joinToString { it.text }} ${over.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() }}")
+        }
+        return null
     }
 
     /** The name of the button a finger at [at] is on, or null. */
