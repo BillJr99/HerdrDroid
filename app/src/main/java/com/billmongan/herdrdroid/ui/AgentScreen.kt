@@ -1220,18 +1220,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             if (structured && chatAgentName == "grok" && openingPreview == null && screenText.isNotBlank()) vm.noteScreenClocks(paneId, screenText)
         }
 
-        // 2.2.20: what comes and goes by itself is drawn over the chat, so it never moves a question card.
-        OverChat(
-            // A held send's problem shows only in its own pane's chat, on its own server (2.1.2).
-            sendNotice?.takeUnless { pane?.isProbe == true || (showChatDraft && vm.isPaneDraftHold(it)) },
-            onDismiss = { vm.dismissSendNotice(paneId) },
-            notes = listOfNotNull(
-                // 2.2.15: what the app is recovering by itself (a lost Enter, a held message waiting on): one quiet line.
-                if (pane?.isProbe != true) vm.recoveryNoteFor(paneId) else null,
-                vm.paneControlBusy(paneId),
-                if (openingPreview != null) "Checking the live pane…" else null,
-            ),
-        )
+        // 2.2.15: what the app is recovering by itself (a lost Enter, a held message waiting on): one quiet line.
+        if (pane?.isProbe != true) vm.recoveryNoteFor(paneId)?.let {
+            Text(it, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+        }
 
         // ---- The conversation ---------------------------------------------------------------
         if (live) {
