@@ -29,8 +29,8 @@ AppViewModelPaneReads.kt: val shown = if (!questionConfirm.seen(key) && prefetch
 AppViewModelPaneReads.kt: val text = openCardText(id) ?: return true
 AppViewModelRemoteTools.kt: val displayed = openCardText(target.pane.id)?.let { cardParse(target.pane.id, it) }?.let { parsed ->
 ui/AgentScreen.kt: !backgroundDrawer && vm.paneReadProblem == null && openingPreview == null && !waitingForHermes)
-ui/AgentScreen.kt: (openingPreview == null || rawArmed) && ChatFallback.shows(status == Status.NEEDS_YOU, prompt, promptLike, rawArmed)
 ui/AgentScreen.kt: (terminalFrame?.unwrappedChatText.takeIf { terminalChat } ?: terminalFrame?.text ?: heldRows).orEmpty()
+ui/AgentScreen.kt: pane?.agentName ?: "The agent", screenText),
 ui/AgentScreen.kt: .takeIf { it != logical || visibleTail == text }
 ui/AgentScreen.kt: Button(onClick = { confirmCtrlC = false; if (heldRows != null) vm.sendKeyOnceLive(paneId, heldRows, "ctrl+c") else vm.sendTerminalKeys(paneId, terminalFrame, "ctrl+c"); if (fullTerminal) follow.reopen() }) { Text("Interrupt") }
 ui/AgentScreen.kt: ChatView(displayTail, pending, liveSize, vm.readingFont, pendingAt = vm.lastSentAt,
@@ -47,7 +47,6 @@ ui/AgentScreen.kt: else h.scrollback.display(readingText).rows.size.let { if (it
 ui/AgentScreen.kt: else if (openingPreview != null) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp), CHECKING_PANE)
 ui/AgentScreen.kt: else vm.questionCardFor(paneId, vm.cardParse(paneId, screenText)
 ui/AgentScreen.kt: if (!fullTerminal && !live && vm.paneReadProblem == null) PaneWholeQuestion(vm, paneId, screenText)
-ui/AgentScreen.kt: if (!termFollow && scrollingScreenText.isNotBlank()) {
 ui/AgentScreen.kt: if (heldRows != null) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp),
 ui/AgentScreen.kt: if (heldRows != null) { vm.current?.id?.let { vm.noteInputRefusal(it, paneId, com.billmongan.herdrdroid.HELD_KEY_REFUSAL) }; return }
 ui/AgentScreen.kt: if (onOlder != null) TerminalHistoryTop(sb, history?.loading == true, history?.problem, onOlder, seen = seenAbove.isNotEmpty())

@@ -486,7 +486,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val stuckDraftOnScreen = vm.paneReadProblem == null && !com.billmongan.herdrdroid.herdr.hasRealDialogSignal(screenText, pane?.agent) &&
         ((visibleDraft != null && !visibleDraft.heldByQuestion) ||
             com.billmongan.herdrdroid.herdr.isStuckComposerDraft(screenText, pane?.agent))
-    val prompt: Prompt? = com.billmongan.herdrdroid.herdr.withNeedsYouCard(status, parsedPrompt,
+    val readPrompt: Prompt? = com.billmongan.herdrdroid.herdr.withNeedsYouCard(status, parsedPrompt,
         suppressed = usageBlocksInput || backgroundDrawer || agentError != null || stuckDraftOnScreen,
         agent = pane?.agentName ?: "The agent", codexActivityViewport = vm.codexActivityViewport(paneId),
         visibleScreen = screenText.takeIf { vm.paneReadProblem == null }, agentId = pane?.agent)
@@ -503,15 +503,19 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // the question is proven unreadable; until then the card's place says that it is being read ([QuestionState]).
     // Kept rows say nothing about a question that can't be read: the panel waits for this visit's own read.
     val fallbackInUse = remember(paneId) { FallbackInUse() }
-    val questionStateNow = vm.questionState(paneId, status == Status.NEEDS_YOU, prompt, promptLike)
-    val rawAnswerWanted = fallbackInUse.view(QuestionView(questionStateNow, prompt,
-        pane != null && !usageBlocksInput && !backgroundDrawer && (rawPreview == null || rawArmed) &&
-        ChatFallback.offered(questionStateNow, rawArmed))).fallback
+    val questionView = vm.questionState(paneId, status == Status.NEEDS_YOU, readPrompt, promptLike).let { state ->
+        fallbackInUse.view(QuestionView(state, com.billmongan.herdrdroid.herdr.cardFor(state, readPrompt,
+            pane?.agentName ?: "The agent", screenText),
+            pane != null && !usageBlocksInput && !backgroundDrawer && (rawPreview == null || rawArmed) &&
+            ChatFallback.offered(state, rawArmed)))
+    }
+    val prompt = questionView.prompt
+    val rawAnswerWanted = questionView.fallback
     // The question a parser read; the unread-question card leaves the chat's open questions in place.
     val questionCard: Prompt? = prompt?.takeUnless { it.unreadQuestion || it.readingQuestion }
     androidx.compose.runtime.SideEffect {
         rawAnswerOn = rawAnswerWanted
-        questionPending = questionStateNow == com.billmongan.herdrdroid.herdr.QuestionState.READING || ChatFallback.pending(prompt, promptLike)
+        questionPending = questionView.state == com.billmongan.herdrdroid.herdr.QuestionState.READING || ChatFallback.pending(prompt, promptLike)
     }
     LaunchedEffect(paneId, rawArmed, status, prompt == null, promptLike) {
         if (rawArmed && status != Status.NEEDS_YOU && prompt == null && !promptLike) vm.disarmRawAnswer(paneId)
