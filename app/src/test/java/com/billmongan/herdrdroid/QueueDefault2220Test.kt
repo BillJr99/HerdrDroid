@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -626,10 +627,44 @@ class QueueDefault2220Test {
         becomes(Status.IDLE)
         passes(3)
         assertTrue("$writes", writes.isEmpty())
-        rule.onNodeWithText("Goes after the message above it.").assertExists()
+        rule.onNodeWithText("The message above needs your tap first.").assertExists()
         rule.runOnUiThread { vm.cancelQueued(vm.queued.first()) }
         until("the later one") { prompts().isNotEmpty() }
         assertEquals(listOf("prompt:later"), prompts())
+    }
+
+    /** It is marked, for the eye and for TalkBack, and the row behind it says so whatever its own last note was. */
+    @Test fun aRowThatNeedsATapStandsOut() = screen {
+        listOf("failed", "later").forEach { send(it) }
+        val marked = androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Needs your tap")
+        rule.onAllNodes(marked).assertCountEquals(0)
+        rule.runOnUiThread { state("queued", vm.queued.map {
+            if (it.text == "failed") it.copy(needsTap = true, note = "Not sent: refused. Still queued.") else it.copy(note = "Its own last note.") }) }
+        rule.waitForIdle()
+        rule.onAllNodes(marked).assertCountEquals(1)
+        rule.onNodeWithText("The message above needs your tap first.").assertExists()
+    }
+
+    /** Only a tap can send it, so a model change does not wait for it, nor for the messages that wait behind it. */
+    @Test fun aMenuActionDoesNotWaitForARowThatNeedsATap() = screen {
+        listOf("failed", "later").forEach { send(it) }
+        rule.runOnUiThread { state("queued", vm.queued.map { if (it.text == "failed") it.copy(mayHaveSent = true, note = "Check the agent.") else it }) }
+        becomes(Status.IDLE)
+        model()
+        until("the model change") { prompts().isNotEmpty() }
+        passes(2)
+        assertEquals(listOf("prompt:/model opus"), prompts())
+        assertNull(vm.linkWaitFor("p1"))
+        assertEquals(listOf("failed", "later"), vm.queued.map { it.text })
+    }
+
+    /** Send immediately on a later row: the first one waits for a fresh list after it, as after any other. */
+    @Test fun theFirstRowWaitsWhileALaterOneIsBeingSent() = screen {
+        listOf("first", "second").forEach { send(it) }
+        rule.runOnUiThread { state("queued", vm.queued.map { if (it.text == "second") it.copy(sending = true, leaving = true, sendingSince = System.currentTimeMillis()) else it }) }
+        becomes(Status.IDLE)
+        passes(3)
+        assertTrue("$writes", writes.isEmpty())
     }
 
     @Test fun aRowThatWaitsHoldsNoOtherPane() = screen {

@@ -514,6 +514,29 @@ class BangSend2215VmTest {
         assertEquals(1, writes().size)
     }
 
+    /** A tap that cannot run it yet says why on its row. */
+    @Test fun sendImmediatelyOnACommandWhileTheAgentWorksSaysWhy() = fixture("codex", claudeScreen()) {
+        vm.holdReconnectForTest()
+        offline("! echo busy")
+        agentStatus = "working"
+        link(Link.CONNECTED)
+        vm.sendQueuedNow(vm.queued.single())
+        repeat(6) { if (vm.queued.single().note == null) connected(1) }
+        assertEquals("Codex is working or asking a question. The command runs when it is ready.", vm.queued.single().note)
+        assertTrue(writes().isEmpty() && bangs().isEmpty())
+    }
+
+    @Test fun sendImmediatelyOnACommandSaysWhenTheBoxCannotBeRead() = fixture("claude", claudeScreen()) {
+        vm.holdReconnectForTest()
+        offline("! echo unread")
+        viewport = "no input box here"
+        link(Link.CONNECTED)
+        vm.sendQueuedNow(vm.queued.single())
+        repeat(50) { if (vm.queued.single().note == null) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(20) } }
+        assertEquals("The app couldn't read Claude's input box, so nothing ran. It tries again by itself.", vm.queued.single().note)
+        assertTrue(writes().isEmpty() && bangs().isEmpty())
+    }
+
     @Test fun aQueuedCommandThatMayHaveRunIsNotRunAgain() = fixture("claude", claudeScreen()) {
         vm.holdReconnectForTest()
         offline("! echo once")

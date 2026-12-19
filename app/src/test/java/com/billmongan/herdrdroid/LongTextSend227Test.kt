@@ -253,6 +253,21 @@ class LongTextSend227Test {
         assertTrue(vm.queued.single().note.orEmpty().contains("couldn't be put on the computer whole"))
     }
 
+    /** 2.2.20: a file shared into the app with no text goes after a plain word, as an attached one does: never a message that begins with "/". */
+    @Test fun aSharedFileIsWordedLikeAnAttachedOne() = fixture {
+        val uri = android.net.Uri.parse("content://fixture/photo")
+        fun box(text: String?): String {
+            shadowOf(ApplicationProvider.getApplicationContext<Application>().contentResolver).registerInputStream(uri, "a photo".byteInputStream())
+            vm.prefills.clear()
+            vm.receiveShare(text, uri)
+            vm.sendShareTo(pane())
+            drainUntil { vm.prefills.isNotEmpty() }
+            return vm.prefills.values.single()
+        }
+        assertTrue(box(null), Regex("Attached file: /\\S+ ").matches(box(null)))
+        assertTrue(box("look at this"), Regex("look at this\n\n/\\S+ ").matches(box("look at this")))
+    }
+
     /** Pre-review H1: two long texts in the same second each get their own file, and each message points at its own. */
     @Test fun twoLongTextsAtOnceNeverShareAFile() = fixture {
         val a = paste(30_000).replace("row", "first")

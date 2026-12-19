@@ -44,6 +44,32 @@ class AutoRecoverVm2215Test {
         assertNull(vm.sendNoticeFor("p1"))
     }
 
+    /** 2.2.20: the path message of Send a secret ends in a "/" word, which Send draft refuses; its lost Enter is pressed all the same. */
+    @Test fun aLostEnterOnASecretPathIsPressedOnce() = fixture("claude", empty) {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        val message = "Secret file: /home/u/.herdrdroid/secrets/20260101-000000-0a1b2c3d.txt"
+        afterSend = left(message)
+        afterKeys = { keys -> if (keys == "enter") empty else null }
+        vm.sendMessage(checkNotNull(vm.pane("p1")), message)
+        drainUntil { sent.isNotEmpty() }
+        drainWithTime { !vm.lostEnterWatching("p1") }
+        assertEquals(listOf("prompt:$message", "enter"), sent)
+    }
+
+    /** Any other message that ends in a "/" word may have a list open: it is left to the user, as before. */
+    @Test fun aLostEnterOnAnotherPathIsNotPressed() = fixture("claude", empty) {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        afterSend = left("look in /tmp/notes.txt")
+        vm.sendMessage(checkNotNull(vm.pane("p1")), "look in /tmp/notes.txt")
+        drainUntil { sent.isNotEmpty() }
+        drainWithTime { !vm.lostEnterWatching("p1") }
+        assertEquals(listOf("prompt:look in /tmp/notes.txt"), sent)
+    }
+
     @Test fun aMessageThatWentInIsLeftAlone() = fixture("claude", empty) {
         acceptAgentPrompt = true
         status(Status.IDLE)
