@@ -139,6 +139,16 @@ class PaneScreens2220Test {
         }
     }
 
+    @Test fun aLogThatPrintsTheSameLinesAgainAndAgainGrowsByWhatScrolled() {
+        for (block in listOf(6, 12, 25)) {
+            val s = PaneScreens()
+            fun line(n: Int) = "step ${'a' + n % block}"
+            fun frame(i: Int) = listOf("${29 + i}k / 256k") + (1..19).map { line(i + it) }
+            for (i in 0..60) s.take("srv", whole(frame(i), "d$i"), i.toLong())
+            assertEquals("the same $block lines", (1..60).map(::line) + frame(60), s.get("srv", "p")!!.rows)
+        }
+    }
+
     @Test fun rowsThatRepeatOrBlanksInOtherPlacesJoinNothing() {
         val old = listOf("a", "", "b", "c", "d", "e", "end")
         assertNull("the blank is elsewhere", resumesAt(old, listOf("a", "b", "", "c", "d", "e", "end")))
