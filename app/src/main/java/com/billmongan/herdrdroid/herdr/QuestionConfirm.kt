@@ -47,8 +47,8 @@ internal fun readingAlertText(agent: String): String = "$agent is asking a quest
 /**
  * 2.2.20: the one decision on when Junie's or Freehand's "open the terminal" card ([dialogForTerminal]) may show: after two
  * equal reads, in the card and before its alert, since one read can catch the dialog half drawn. Until then the app says it
- * is reading the question. To whoever merges the app's shared three-state question reader (reading, read, failed): let its
- * "failed" state decide here, and drop this function.
+ * is reading the question. The app's shared question states (reading, read,
+ * failed) have to ask this too: while reading, such a card is the "reading it" card. Alerts come only through here.
  */
 internal fun unreadDialogMayBeHalfDrawn(p: Prompt): Boolean = p.terminalReview && p.choices.isEmpty() && (p.junieDialog || p.freehandPicker)
 
