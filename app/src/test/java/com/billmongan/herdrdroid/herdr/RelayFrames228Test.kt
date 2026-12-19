@@ -43,6 +43,36 @@ class RelayFrames228Test {
         }
     }
 
+    private val code2 = "B4X7RM"
+    private fun mixedReply() = TextItem("r",
+        "Here are both:\n\n| to | what |\n|---|---|\n| Hermes | hello |\n| labbox | status |\n\n```\n${fixtureMessageFrame(code, "hello", "Hermes on server1")}\n```\n\n```\n${fixtureMessageFrame(code2, "status", "pi on labbox")}\n```")
+    private val mixedUser = UserItem("u", "send one to Hermes and one to labbox")
+
+    /** Brief item 2: two frames in one mixed reply each get a card. */
+    @Test fun twoFramesInAMixedReplyBothQualify() {
+        val reply = mixedReply()
+        val screen = "⏺ Here are both:\n" + reply.text.prependIndent("  ")
+        val got = crossServerProposalFrames(screen, "claude", listOf(mixedUser, reply))
+        assertEquals(setOf(code, code2), got.map { it.code }.toSet())
+    }
+
+    /** Brief item 2: a later user message within the lifetime must not kill the cards. */
+    @Test fun aLaterUserMessageDoesNotKillTheCards() {
+        val reply = mixedReply()
+        val screen = "⏺ Here are both:\n" + reply.text.prependIndent("  ")
+        val items = listOf(mixedUser, reply, UserItem("u", "thanks"))
+        val got = crossServerProposalFrames(screen, "claude", items)
+        assertEquals(setOf(code, code2), got.map { it.code }.toSet())
+    }
+
+    /** Brief item 2: frames scrolled out of the screen read still qualify from the transcript. */
+    @Test fun framesScrolledOutOfTheScreenStillQualifyFromTheTranscript() {
+        val reply = mixedReply()
+        val screen = "⏺ Done with something else.\n❯ "
+        val got = crossServerProposalFrames(screen, "claude", listOf(mixedUser, reply))
+        assertEquals(setOf(code, code2), got.map { it.code }.toSet())
+    }
+
     @Test fun aCodeCannotChangeDestinationOrMessageEvenAfterReload() {
         var stored = ""
         fun ledger() = CrossServerCodeLedger({ stored }, { stored = it })
