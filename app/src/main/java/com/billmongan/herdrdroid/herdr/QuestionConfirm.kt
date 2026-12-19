@@ -312,6 +312,17 @@ internal class QuestionConfirm {
     /** True when [read]'s card may show: confirmed now, or a card that needs no confirming. */
     fun offer(key: String, read: QuestionRead?): Boolean = decide(key, read).shows == CardShows.CARD
 
+    /**
+     * A background preview of [key]: primes [seen] and answers what a first read would, without
+     * counting towards confirmation (2.2.20: the preview is not one of the two reads that confirm).
+     */
+    fun preview(key: String, read: QuestionRead?): Verdict {
+        seen += key
+        if (read == null) { forget(key); return Verdict(CardShows.NONE) }
+        if (!needsConfirmation(read.prompt)) { forget(key); return Verdict(CardShows.CARD) }
+        return Verdict(CardShows.READING)
+    }
+
     fun forget(key: String) { states.remove(key) }
 }
 

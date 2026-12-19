@@ -942,11 +942,11 @@ internal fun AppViewModel.offerQuestionRead(serverId: String?, paneId: String, t
             com.billmongan.herdrdroid.ui.ChatFallback.effectiveBlocked(pane?.let(::cardStatus) == Status.NEEDS_YOU, parseText, pane?.agent),
             framed = pane != null && requiresLivePiQuestion(pane))
     }
-    val verdict = questionConfirm.decide(key, read)
+    // 2.2.20: a preview from the background is no read of this visit: it confirms nothing and counts nothing.
+    val verdict = if (countRead) questionConfirm.decide(key, read) else questionConfirm.preview(key, read)
     if (verdict.gaveUp) com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "$paneId: the dialog kept changing; showing the newest complete read")
     val d = com.billmongan.herdrdroid.herdr.CardDecision(parsed, verdict)
     if (cardDecisions[key] != d) cardDecisions[key] = d
-    // 2.2.20: a preview from the background is no read of this visit: it confirms nothing and counts nothing.
     if (countRead) noteQuestionState(serverId, paneId, parseText, parsed, verdict.shows == com.billmongan.herdrdroid.herdr.CardShows.CARD)
     return parsed to verdict.shows
 }

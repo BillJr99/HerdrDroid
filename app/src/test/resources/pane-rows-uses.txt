@@ -3,7 +3,7 @@ AppViewModel.kt: if (!ensurePaneReader(prefetchConnection)) schedulePanePrefetch
 AppViewModel.kt: if (openingPanePreview === preview) openingPanePreview = null
 AppViewModel.kt: if (openingPanePreview?.matches(now) == false) openingPanePreview = null
 AppViewModel.kt: if (openingPanePreview?.pane?.id == paneId && terminalFrame(paneId) != null) openingPanePreview = null
-AppViewModel.kt: if (read != null) prefetchedPaneText(paneId)?.let { t -> offerQuestionRead(current?.id, paneId, t) }
+AppViewModel.kt: if (read != null) prefetchedPaneText(paneId)?.let { t -> offerQuestionRead(current?.id, paneId, t, countRead = false) }
 AppViewModel.kt: internal fun prefetchedPaneText(paneId: String): String? = openingPanePreview?.takeIf {
 AppViewModel.kt: internal fun wholeQuestionFor(serverId: String?, paneId: String, screen: String?): com.billmongan.herdrdroid.herdr.LoggedQuestion? {
 AppViewModel.kt: internal val paneReader = PaneReader()

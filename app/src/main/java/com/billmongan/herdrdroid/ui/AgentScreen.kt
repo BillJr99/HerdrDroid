@@ -498,14 +498,19 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val logItems = if (vm.transcriptPane == paneId) vm.transcriptItems else emptyList()
     val promptLike = promptOnScreen || remember(logItems, status) { TextQuestion.dialogOpenInLog(logItems, status) }
     val rawArmed = vm.rawAnswerNote(paneId) != null
-    val rawAnswerWanted = pane != null && !usageBlocksInput && !backgroundDrawer &&
-        // Kept rows say nothing about a question that can't be read: the panel waits for this visit's own read.
-        (rawPreview == null || rawArmed) && ChatFallback.shows(status == Status.NEEDS_YOU, prompt, promptLike, rawArmed)
+    // 2.2.20 (Bill: the fallback "comes up when not needed just the card hasn't finished rendering yet"): only once
+    // the question is proven unreadable; until then the card's place says that it is being read ([QuestionState]).
+    // Kept rows say nothing about a question that can't be read: the panel waits for this visit's own read.
+    val fallbackInUse = remember(paneId) { FallbackInUse() }
+    val questionStateNow = vm.questionState(paneId, status == Status.NEEDS_YOU, prompt, promptLike)
+    val rawAnswerWanted = fallbackInUse.view(QuestionView(questionStateNow, prompt,
+        pane != null && !usageBlocksInput && !backgroundDrawer && (rawPreview == null || rawArmed) &&
+        ChatFallback.offered(questionStateNow, rawArmed))).fallback
     // The question a parser read; the unread-question card leaves the chat's open questions in place.
     val questionCard: Prompt? = prompt?.takeUnless { it.unreadQuestion || it.readingQuestion }
     androidx.compose.runtime.SideEffect {
         rawAnswerOn = rawAnswerWanted
-        questionPending = ChatFallback.pending(prompt, promptLike)
+        questionPending = questionStateNow == com.billmongan.herdrdroid.herdr.QuestionState.READING || ChatFallback.pending(prompt, promptLike)
     }
     LaunchedEffect(paneId, rawArmed, status, prompt == null, promptLike) {
         if (rawArmed && status != Status.NEEDS_YOU && prompt == null && !promptLike) vm.disarmRawAnswer(paneId)
@@ -804,7 +809,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             !backgroundDrawer && vm.paneReadProblem == null && openingPreview == null && !waitingForHermes)
             PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText) { readScreen(paneId) }
         if (rawAnswerWanted && !fullTerminal)
-            ChatRawAnswer(vm, paneId, prompt, remember(paneId) { FallbackInUse() }) { hermesLive = false; fullTerminal = true; termFollow = true }
+            ChatRawAnswer(vm, paneId, prompt, fallbackInUse) { hermesLive = false; fullTerminal = true; termFollow = true }
         // 2.2.20: below the card and the keys, so nothing to tap moves when it comes.
         if (!fullTerminal && !live && vm.paneReadProblem == null) PaneWholeQuestion(vm, paneId, screenText)
         // 2.2.13: a harness's sign-in or connect flow (its own composable, so this function stays within the dex limit).
