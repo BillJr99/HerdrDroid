@@ -5505,9 +5505,7 @@ class AppViewModel internal constructor(
                     return@act
                 }
                 val now = pane(pane.id) ?: pane
-                clearBashMode = now.agent.equals("claude", true) && !screenNow.isNullOrBlank() &&
-                    com.billmongan.herdrdroid.herdr.claudeBashModeComposer(screenNow) &&
-                    com.billmongan.herdrdroid.herdr.claudeBashModeDraft(screenNow) == null
+                clearBashMode = com.billmongan.herdrdroid.herdr.claudeEmptyBashMode(now.agent, screenNow)
                 val claudeHelper = if (now.agent.equals("claude", true) && !screenNow.isNullOrBlank()) {
                     com.billmongan.herdrdroid.herdr.claudeSubagentView(screenNow)
                 } else null
@@ -5524,6 +5522,8 @@ class AppViewModel internal constructor(
                     checkedSendBlocked(now, screenNow, openCodeRead) -> "a question is open in it; answer it first"
                     verifyHermes && now.status != Status.WORKING &&
                         com.billmongan.herdrdroid.herdr.inputLineOf(screenNow, "hermes") == null -> "Hermes's composer isn't visible yet"
+                    // 2.2.20: typed behind a "!" command, the message would run with it: not even Force send does that.
+                    now.agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.claudeBashModeDraft(screenNow) != null -> DRAFT_HOLD
                     force && !opensUsage -> null
                     else -> holdReason(pane.id, screenNow)
                 }
@@ -5822,6 +5822,7 @@ class AppViewModel internal constructor(
         var missing = 0
         var busy = p.held == com.billmongan.herdrdroid.herdr.BUSY_HOLD
         var openCodeRead: OpenCodeSendRead? = null
+        var clearBashMode = false
         // 2.2.15: each window after the first checks more slowly, and the send waits on instead of giving up.
         val round = (heldRounds[p.id] ?: 0) + 1
         heldRounds[p.id] = round
@@ -5866,6 +5867,7 @@ class AppViewModel internal constructor(
                         // question or a usage check that began meanwhile is never typed into. Nothing
                         // suspends from here to the send, so neither can begin in between.
                         val after = pane(p.paneId)
+                        clearBashMode = com.billmongan.herdrdroid.herdr.claudeEmptyBashMode(after?.agent, screen)
                         when {
                             // Its tab may have been closed during the read.
                             closing() -> "its tab is being closed"
@@ -5889,7 +5891,7 @@ class AppViewModel internal constructor(
             },
             send = {
                 busy = true
-                deliverHeld(p)
+                deliverHeld(p, clearBashMode)
                 log("delivered to herdr (${herdr?.lastSendRoute})")
             },
             log = log,
@@ -6007,16 +6009,17 @@ class AppViewModel internal constructor(
     }
 
     /** Writes held message [p], its row claimed for the whole write; a copy herdr took counts at once, before a draft goes back. */
-    internal suspend fun deliverHeld(p: PendingSend) {
+    internal suspend fun deliverHeld(p: PendingSend, clearBashMode: Boolean = false) {
         if (!pane(p.paneId)?.agent.equals("claude", true)) return writeHeld(p)
         try {
             writing = writing + p.id
-            writeHeld(p)
+            writeHeld(p, clearBashMode)
             tookCopy(p.id)
         } finally { writing = writing - p.id }
     }
 
-    private suspend fun writeHeld(p: PendingSend) {
+    /** [clearBashMode]: the read just before showed Claude's box in an empty "!" mode, which is left first. */
+    private suspend fun writeHeld(p: PendingSend, clearBashMode: Boolean = false) {
         if (hermesUnconfirmed(p.paneId)) throw HermesSessionUnconfirmed()
         val h = herdr ?: throw IllegalStateException("not connected")
         val pn = pane(p.paneId) ?: throw IllegalStateException("the pane closed")
@@ -6031,12 +6034,12 @@ class AppViewModel internal constructor(
             throw BoundOccupantChanged()
         val writeConnection = p.bound?.connection ?: checked?.connection
         if (p.bound != null && h.backend == Backend.TUI) {
-            if (!sendBound(h, p.bound, target, p.text, writeConnection)) throw BoundOccupantChanged()
+            if (!sendBound(h, p.bound, target, p.text, writeConnection, clearBashMode)) throw BoundOccupantChanged()
         } else if (p.bound != null && !p.bound.restoreDraft) {
             throw BoundOccupantChanged()
         } else try {
             withContext(com.billmongan.herdrdroid.ssh.ChannelNow.MARK) {
-                h.sendMessage(target, p.text, expectedConnection = writeConnection, admission = p.bound?.admission)
+                h.sendMessage(target, p.text, expectedConnection = writeConnection, clearBashMode = clearBashMode, admission = p.bound?.admission)
             }
         } catch (_: com.billmongan.herdrdroid.herdr.WriteRevoked) {
             throw BoundOccupantChanged()
@@ -6108,6 +6111,8 @@ class AppViewModel internal constructor(
             !boundMoved(p.bound, p.paneId)
         val screen = quietly { it.readStyledViewport(p.paneId, connection) } ?: return null
         if (!currentTarget() || !stashAllowed(p, server, screen)) return null
+        // 2.2.20: a "!" command put aside leaves the box in "!" mode, where the message would run as a command.
+        if (agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.claudeBashModeComposer(screen)) return null
         val draft = paneDraftOf(screen, agent)
         val stableMs = observation.observe(draft?.text, connection)
         val port = HerdrDraftStashPort(h, p.paneId, agent, connection, { fresh, viewport ->

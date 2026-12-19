@@ -942,6 +942,8 @@ class Herdr internal constructor(
                 lastSendRoute = "agent prompt refused; submitted with pane run"
             }
         }
+        // 2.2.20: the refused prompt may not have left Claude's "!" mode; in a box out of it the key does nothing.
+        if (clearBashMode) write(cmd("pane", "send-keys", pane.id, "backspace"))
         if (occupant != null) { write(terminalSubmitCommand(pane.id, text)); return }
         typeAndEnter(pane.id, text, expectedConnection, admission = admission)
     }
