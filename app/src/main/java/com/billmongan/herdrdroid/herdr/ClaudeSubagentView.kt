@@ -121,8 +121,8 @@ internal fun claudeBashModeDraft(screen: String): ComposerDraft? {
  * "Waiting for 1 background agent to finish" has no "…". At the left edge: the text of a message is indented.
  */
 private val CLAUDE_SPINNER_ROW = Regex("""^[*·✢✳✶✻✽]\s+\S.*…(?:\s+\(.*|\s*)$""")
-/** Where a message, a tool call or your own line starts: nothing above the newest one is the spinner. */
-private val CLAUDE_ENTRY_ROW = Regex("""^[●⏺❯>]\s""")
+/** Where a message or a tool call starts: nothing above the newest one is the spinner. Your own rows do not count, for queued ones stand under it. */
+private val CLAUDE_ENTRY_ROW = Regex("""^[●⏺]\s""")
 
 /** 2.2.20: Claude Code is running a turn (its footer offers to interrupt, or its spinner shows), whatever herdr's status says. */
 internal fun claudeBusy(screen: String): Boolean {

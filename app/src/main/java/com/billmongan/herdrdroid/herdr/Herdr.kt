@@ -1362,10 +1362,17 @@ class Herdr internal constructor(
             sameAgent + bangScreenCheck(after, screen, idle) + " && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", *keys), connection, WritePermit(allowed))
         if (!inShellMode) {
             onBang(true)
-            val bang = try { write(viewport, true, "send-text", pane.id, "!") } catch (_: WriteRevoked) { onBang(false); return BangSend.NOT_CHECKED }
+            val bang = try { write(viewport, true, "send-text", pane.id, "!") } catch (_: WriteRevoked) {
+                onBang(false)
+                return BangSend.NOT_CHECKED
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                return BangSend.BANG_LEFT // only the "!" was on its way, never the command
+            }
             if (checkRefused(bang)) { onBang(false); return null }
             if (bang.exit != 0) {
-                if (bang.exit == -2 || bang.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK }) return BangSend.BANG_LEFT
+                if (bang.exit < 0 && bang.exit != NO_CHANNEL || bang.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK }) return BangSend.BANG_LEFT
                 onBang(false)
                 return BangSend.NOT_CHECKED
             }
@@ -1384,7 +1391,7 @@ class Herdr internal constructor(
             val result = try { write(mode, false, "run", pane.id, command) } catch (_: WriteRevoked) { return BangSend.BANG_LEFT }
             if (checkRefused(result)) return@repeat
             if (result.exit != 0) {
-                if (result.exit == -2 || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK })
+                if (result.exit < 0 && result.exit != NO_CHANNEL || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK })
                     throw DeliveryUncertain("The command may have gone through.")
                 return BangSend.BANG_LEFT
             }

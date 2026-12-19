@@ -589,6 +589,50 @@ class BangSend2215VmTest {
         assertTrue(vm.queued.isEmpty())
     }
 
+    /** The same when the link breaks in the middle of that write: the command was never on its way, so nothing says it may have run. */
+    @Test fun aLinkLostWhileTheBangIsWrittenGoesOnByItself() = fixture("claude", claudeScreen()) {
+        vm.holdReconnectForTest()
+        bangBreaks = true
+        assertFalse(runTyped("! make test"))
+        assertEquals("", rowNote())
+        assertFalse(vm.queued.single().needsTap || vm.queued.single().mayHaveSent)
+        bangBreaks = false
+        connected(6)
+        assertEquals("one ! only", 1, bangs().size)
+        assertTrue(writes().toString(), writes().single().contains("'make test'"))
+        assertTrue(vm.queued.isEmpty())
+    }
+
+    /** No exit status at all is no proof that nothing ran: it waits for a tap. Only a refused channel (-3) tries again. */
+    @Test fun aCommandWithNoExitStatusIsNeverRepeatedByItself() = fixture("claude", claudeScreen()) {
+        vm.holdReconnectForTest()
+        runExit = -1
+        assertFalse(runTyped("! make test"))
+        assertTrue(vm.queued.single().toString(), vm.queued.single().mayHaveSent && vm.queued.single().needsTap)
+        runExit = 0
+        connected(6)
+        assertEquals(1, writes().size)
+    }
+
+    private fun captured(name: String) = checkNotNull(javaClass.getResource("/screens/codex/run-as-command-2219/$name.ansi")).readText()
+
+    /** A message sent meanwhile waits for the "!" to go, and the command that it belongs to does not wait for the message. */
+    @Test fun aCommandWithItsOwnBangInTheBoxGoesBeforeAWaitingMessage() = fixture("codex", captured("idle")) {
+        vm.holdReconnectForTest()
+        bangScreen = captured("bang")
+        afterScreen = captured("after")
+        bangExit = -2
+        assertFalse(runTyped("! echo hi-2step-codex"))
+        vm.sendMessage(pane, "now read the output")
+        connected(1)
+        assertTrue(prompted().toString(), prompted().isEmpty())
+        assertTrue(vm.pendingSends.single().waiting)
+        bangExit = 0
+        connected(9)
+        assertTrue(writes().toString(), writes().single().contains("'echo hi-2step-codex'"))
+        assertTrue("then the message", commands.indexOf(writes().single()) < commands.indexOf(prompted().single()))
+    }
+
     /** The command comes back, for a draft or for a running turn: the message written after it keeps waiting. */
     @Test fun aMessageNeverPassesACommandThatCameBack() {
         for (busy in listOf(claudeScreen("half a message"), claudeScreen() + " · esc to interrupt")) fixture("claude", busy) {
@@ -671,6 +715,8 @@ class BangSend2215VmTest {
         var runExit = 0
         /** The same for the write of the "!" alone. */
         var bangExit = 0
+        /** The link breaks while the "!" is written. */
+        var bangBreaks = false
         var paneAgent: String? = agent
         val commands = mutableListOf<String>()
 
@@ -774,6 +820,7 @@ class BangSend2215VmTest {
                 "'agent' 'prompt'" in command -> ""
                 "'pane' 'run'" in command || "'pane' 'send-keys'" in command || "'pane' 'send-text'" in command -> {
                     sim.write(command)
+                    if (bangBreaks && "'pane' 'send-text'" in command) throw java.io.IOException("broken pipe")
                     ""
                 }
                 else -> error("Unexpected command: $command")

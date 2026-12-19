@@ -12370,7 +12370,8 @@ class AppViewModel internal constructor(
             }
             if (q.agentAway) updateQueued(q.id) { it.copy(agentAway = false) }
             if (settling(p.id) || menuAhead(p.id, q.id) ||
-                pendingSends.any { it.isFor(server, p.id) && (it.waiting || it.awaitingLink) }) continue
+                // A command whose own "!" stands in the box goes on first: messages wait for that "!" to go.
+                !q.ownBang && pendingSends.any { it.isFor(server, p.id) && (it.waiting || it.awaitingLink) }) continue
             // 2.2.0: an OpenCode pane herdr keeps blocked with no dialog on screen counts as ready; the send still checks.
             // 2.2.15: a Claude pane whose only activity is a background task takes it now.
             val ready = queueStatus(p).let { it == Status.IDLE || it == Status.DONE } ||
