@@ -45,12 +45,19 @@ internal fun readingQuestionCard(agent: String): Prompt = Prompt(
 internal fun readingAlertText(agent: String): String = "$agent is asking a question. Open HerdrDroid to see it."
 
 /**
+ * 2.2.20: the one decision on when Junie's or Freehand's "open the terminal" card ([dialogForTerminal]) may show: after two
+ * equal reads, in the card and before its alert, since one read can catch the dialog half drawn. Until then the app says it
+ * is reading the question. The app's shared question states (reading, read,
+ * failed) have to ask this too: while reading, such a card is the "reading it" card. Alerts come only through here.
+ */
+internal fun unreadDialogMayBeHalfDrawn(p: Prompt): Boolean = p.terminalReview && p.choices.isEmpty() && (p.junieDialog || p.freehandPicker)
+
+/**
  * Whether [p]'s content must be confirmed before it shows: a card with options, or the fallback card
  * that shows part of the screen with keys. Cards that only lead to the terminal (and say so in the
  * app's own words, or show a command for review only) and Claude's sessions-list card are not.
  */
-internal fun needsConfirmation(p: Prompt): Boolean =
-    !p.unreadQuestion && !p.readingQuestion && !p.claudeBackground && !p.historyReviewOnly &&
+internal fun needsConfirmation(p: Prompt): Boolean = unreadDialogMayBeHalfDrawn(p) || !p.unreadQuestion && !p.readingQuestion && !p.claudeBackground && !p.historyReviewOnly &&
         (p.choices.isNotEmpty() || (!p.terminalReview && p.region.orEmpty().any { it.isNotBlank() } && p.region != listOf(UNREAD_SCREEN)))
 
 /**
@@ -64,9 +71,12 @@ internal fun selfFramed(p: Prompt): Boolean =
     // heading, the "enter continue · esc skip" footer as the screen's last row and a single highlight; Vibe's: its
     // exact box). Its heading is no top edge [dialogRead] knows, so before this the chat card never left "reading".
     // 2.2.15: a queued Codex question is proven by its parser (the queue title, count row and hint row, exactly).
+    // 2.2.20: Junie's dialogs are proven by their parsers (exact rows, nothing under them). Junie indents its rules past
+    // the two columns [topEdge] allows, so before this its cards said the app could not read the question.
+    // 2.2.20: the same for Freehand's picker, whose heading has a blank row under it.
     // 2.2.17: Codex's resume-directory picker after an update is proven by its own heading, four options and footer.
     p.updateAvailable || p.codexQueued || p.compactAsk != null || p.codexResumePicker || p.limitNotice ||
-    p.ompAsk != null || p.ompForm != null || p.guardedShortcutApproval || p.hermesClarify || p.openCodeQuestionFrame != null || p.openCodePermission || p.numberKeys || p.museQuota || p.museTrust || p == GROK_PRIVACY_PROMPT
+    p.ompAsk != null || p.ompForm != null || p.guardedShortcutApproval || p.hermesClarify || p.openCodeQuestionFrame != null || p.openCodePermission || p.numberKeys || p.museQuota || p.museTrust || p.junieDialog || p.freehandPicker || p == GROK_PRIVACY_PROMPT
 
 /**
  * One read's card: [topped] when its top is proven (an edge from which the same card reads, with no

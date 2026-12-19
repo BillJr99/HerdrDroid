@@ -34,6 +34,7 @@ import com.billmongan.herdrdroid.herdr.sameKeyOccupant
 import com.billmongan.herdrdroid.herdr.claudeChatAnswerFits
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.herdr.maskClaudeWriteIn
+import com.billmongan.herdrdroid.herdr.movesThenConfirms
 import com.billmongan.herdrdroid.herdr.TypedFallback
 import com.billmongan.herdrdroid.herdr.PromptRelay
 import com.billmongan.herdrdroid.herdr.tmpEntries
@@ -8314,6 +8315,22 @@ class AppViewModel internal constructor(
     @Volatile internal var answerRereads = 3
     @Volatile internal var answerRereadMs = 250L
 
+    /**
+     * 2.2.20: sends [moves] and reads the screen until it shows [shown]'s dialog with the focus on [choice]. Returns the
+     * guard of that read for the Enter, or null when no read showed it: then nothing more is sent.
+     */
+    private suspend fun CardTarget.moveToChoice(h: Herdr, shown: Prompt, choice: com.billmongan.herdrdroid.herdr.Choice,
+        moves: List<String>, guard: CardGuard, onViewport: (String) -> Unit): CardGuard? {
+        sendCheckedCardInput(h, server, pane.id, shown, CardInput.Keys(moves), guard, connection, remembered = false)
+        repeat(3) {
+            withContext(Dispatchers.Default) { delay(answerRereadMs) }
+            if (locked || !isCurrent(h)) return null
+            freshAnswerGuarded(h, shown, onViewport = onViewport,
+                fits = { old, live -> com.billmongan.herdrdroid.herdr.chosenRowFocused(old, live, choice) })?.second?.let { return it }
+        }
+        return null
+    }
+
     private suspend fun CardTarget.freshAnswerRetried(h: Herdr, shown: Prompt,
         onGone: () -> Unit = {},
         onViewport: (String) -> Unit = {},
@@ -9297,7 +9314,7 @@ class AppViewModel internal constructor(
         // voice never answers one. One the app can't show whole or reach is never sent.
         val ask = com.billmongan.herdrdroid.herdr.approveAllAsk(prompt, choice)
         if (ask != null && (!confirmed || voiceAllowed != null)) {
-            if (voiceAllowed != null) { report(ask.reason ?: "Not sent by voice: it approves from now on. Use the card."); return }
+            if (voiceAllowed != null) { report(ask.reason ?: if (choice.changes) "Not sent by voice: it changes or deletes something. Use the card." else "Not sent by voice: it approves from now on. Use the card."); return }
             approveAllPending = ApproveAllPending(paneId, target?.server ?: current?.id, prompt, choice, target, ask, feedback)
             return
         }
@@ -9401,6 +9418,10 @@ class AppViewModel internal constructor(
                 reread("The highlighted option was not visible. Try the current card.")
                 return@answerOnce
             }
+            if (fresh.movesThenConfirms && (guard == null || keys == null && voiceAllowed == null)) {
+                reread(FREE_TEXT_NO_CHECK)
+                return@answerOnce
+            }
             if (fresh.openCodePermission && (keys == null || guard == null)) {
                 reread("The selected permission button was not visible. Try the current card.")
                 return@answerOnce
@@ -9477,9 +9498,17 @@ class AppViewModel internal constructor(
                     writeGate.finish(key, permit)
                 }
             } else {
+                // 2.2.20: the arrows first, then Enter under the check of a read that shows the chosen row focused.
+                val focused = if (!fresh.movesThenConfirms || keys == null || keys.size < 2) null
+                    else target.moveToChoice(h, fresh, choice, keys.dropLast(1), checkNotNull(guard)) { priorViewport = it } ?: run {
+                        reread(ROW_NOT_FOCUSED_NOTE)
+                        return@answerOnce
+                    }
                 if (!expandOnly) rememberCardAnswer(target.server, paneId, fresh)
                 try {
-                    sendCheckedCardInput(h, target.server, paneId, fresh,
+                    if (focused != null) sendCheckedCardInput(h, target.server, paneId, fresh,
+                        CardInput.Keys(checkNotNull(keys).takeLast(1)), focused, connection)
+                    else sendCheckedCardInput(h, target.server, paneId, fresh,
                         if (keys != null) CardInput.Keys(keys)
                         else if (fresh.hermesTelegram && choice.pressEnter) CardInput.Submit(choice.keys)
                         else CardInput.Text(choice.keys, choice.pressEnter), guard, connection)
@@ -9501,6 +9530,7 @@ class AppViewModel internal constructor(
                     // The redrawn card passes the same refusals as the first read, and is answered by the same final key.
                     if (redrawn.clipped || com.billmongan.herdrdroid.herdr.blockedChoiceReason(row) != null ||
                         !nativeChat && redrawnKeys.lastOrNull() != keys?.lastOrNull() ||
+                        fresh.movesThenConfirms && redrawnKeys.size > 1 ||
                         fresh.guardedShortcutApproval && redrawnKeys != keys) throw e
                     rememberCardAnswer(target.server, paneId, redrawn)
                     sendCheckedCardInput(h, target.server, paneId, redrawn,
@@ -9768,7 +9798,8 @@ class AppViewModel internal constructor(
             var live = fresh
             // PR #31 review 3: Oh My Pi's Other takes moves, text and an Enter that submits; each one only under a
             // screen check. Herdr Core gives none (no occupant digest), so nothing is sent there, as on Copilot and Grok.
-            val ompOther = prompt.ompAsk != null || fresh.ompAsk != null
+            // 2.2.20: Junie's reason and answer rows the same: the text goes in only on a checked read with that row focused.
+            val ompOther = prompt.ompAsk != null || fresh.ompAsk != null || fresh.movesThenConfirms
             if (ompOther && guard == null) { note = FREE_TEXT_NO_CHECK; return@answerCardInput false }
             // 2.2.8: Oh My Pi's "type to deny and steer": the text goes straight into its approval box.
             if (choice?.keys == com.billmongan.herdrdroid.herdr.OMP_STEER && choice !in fresh.choices) return@answerCardInput false
@@ -11630,7 +11661,22 @@ class AppViewModel internal constructor(
                     choice != null -> com.billmongan.herdrdroid.herdr.menuKeys(now, choice)
                     else -> null
                 }
-                if (keys != null) {
+                if (keys != null && keys.size > 1 && choice != null && now.movesThenConfirms) {
+                    // 2.2.20: as in the chat card: the arrows alone, then Enter on a read that shows the choice focused.
+                    sendAlertInput(a, origin, initial, now, CardInput.Keys(keys.dropLast(1)))
+                    var focused: Pair<AlertViewport, Prompt>? = null
+                    for (look in 1..3) {
+                        delay(300)
+                        val reread = readAlertViewport(a, origin)?.takeIf { it.occupant == initial.occupant } ?: continue
+                        val live = reread.prompt()?.takeIf { com.billmongan.herdrdroid.herdr.chosenRowFocused(now, it, choice) } ?: continue
+                        focused = reread to live
+                        break
+                    }
+                    if (focused == null) { refuse("The screen did not show your choice highlighted, so Enter was not pressed."); return }
+                    destination = focused.first
+                    destinationPrompt = focused.second
+                    input = CardInput.Keys(keys.takeLast(1))
+                } else if (keys != null) {
                     input = CardInput.Keys(keys)
                 } else if (now.hermesTelegram && choice != null && choice.pressEnter) {
                     // Final review round 2 (agy 2): one guarded submit (text and Enter in one request), Telegram pane only.

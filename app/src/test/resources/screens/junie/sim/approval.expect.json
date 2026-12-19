@@ -16,9 +16,7 @@
       "do": "deny",
       "option": 3,
       "keys": [
-        "down",
-        "down",
-        "enter"
+        "esc"
       ]
     },
     {
@@ -32,7 +30,7 @@
   ],
   "options": [
     "Allow once",
-    "Always allow",
+    "Always allow (\"printf *\", \"herdr tab list *\", \"herdr agent list *\")",
     "Deny",
     "Or reject with a reason"
   ],
