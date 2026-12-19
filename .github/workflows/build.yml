@@ -514,6 +514,14 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           df -h / | tail -1
 
+      # The container starts with the libraries the other jobs keep, so that four builds do not ask the library server
+      # for all of them at once: it answers such a burst with "too many requests".
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Give the container the kept libraries
+        run: |
+          mkdir -p ~/.gradle
+          docker run --rm -v ~/.gradle:/from:ro -v herdrdroid-emulator-gradle:/to eclipse-temurin:17-jdk cp -a /from/. /to/
+
       - name: Acceptance rows
         env:
           EMULATOR_ACCEPTANCE_PART: ${{ matrix.part }}
