@@ -24,10 +24,17 @@ class RunCardUrl2220Test {
             "ssh admin@192.0.2.10 uptime", "ping -c 1 192.0.2.10", "curl http://192.0.2.10:8080/health",
             "ssh -o PasswordAuthentication=no admin@192.0.2.10",
             "curl -H \"Authorization: Bearer \$API_TOKEN\" https://api.example.com/v1/me",
+            "git show $HEX40", "cd app && git diff $HEX40..${HEX40.reversed()} -- README.md", "git push --force-with-lease=main:$HEX40 origin main",
+            "git checkout $HEX40", "curl -O https://example.com/archive/$HEX32/app.tar.gz", "pip install git+https://example.com/a/b@$HEX40",
+            "cat app/src/main/java/com/example/application/settings/Main.kt", "kubectl get secret example",
             "docker run --rm -u 1000:1000 registry.example.com/team/app:1.2 date",
         ).filter { val c = card(it); c.masked || !c.runnable || c.preview != "! $it" }
         assertEquals(emptyList<String>(), wrong)
     }
+
+    /** Made here, so that the repository holds nothing that looks like a key. */
+    private val HEX40 get() = "0a1b2c3d4e5f67890".repeat(3).take(40)
+    private val HEX32 get() = HEX40.take(32)
 
     /** Built in pieces, so that the repository holds nothing that looks like a key. */
     private val word = "hunt" + "er2"
@@ -56,7 +63,13 @@ class RunCardUrl2220Test {
             "curl -H 'Authorization: Bearer $long' https://example.com/me" to long,
             "PGPASSWORD=$word psql -h 192.0.2.10" to word,
             "echo $long" to long,
-        )
+        ) + listOf(HEX40, HEX32).flatMap { hex ->
+            listOf("git clone https://$hex@example.com/a/b.git", "git clone https://example.com/a/b.git $hex@example.com", "curl -H 'X-Auth: $hex' https://example.com/me",
+                "curl 'https://example.com/a?access=$hex'", "curl 'https://example.com/a?access=x/$hex'", "wandb login $hex", "example login $hex",
+                "git config example.value $hex", "git -c http.extraheader='X-Auth: $hex' fetch", "git status; example login $hex").map { it to hex }
+        } + listOf("wJalr" + "XUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY").flatMap { key ->
+            listOf("aws configure set aws_secret_access_key $key", "example login $key", "curl -H 'X-Auth: $key' https://example.com").map { it to key }
+        } + ("aws configure set aws_secret_access_key $word" to word)
         val wrong = commands.filter { (c, secret) -> card(c).let { !it.masked || secret in it.preview } }
         assertEquals(emptySet<String>(), wrong.keys)
         // The rest of the command stays readable.
