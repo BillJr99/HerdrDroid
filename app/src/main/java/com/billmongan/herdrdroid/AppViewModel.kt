@@ -5400,7 +5400,7 @@ class AppViewModel internal constructor(
         val agent = pane(paneId)?.agent
         // A draft of several lines can hide the one-row input line (2.1.0): it is still typing.
         val now = com.billmongan.herdrdroid.herdr.inputLineOf(screen, agent, menuWrite)
-            ?: return com.billmongan.herdrdroid.herdr.composerDraftOf(screen, agent)?.let { DRAFT_HOLD }
+            ?: return (com.billmongan.herdrdroid.herdr.composerDraftOf(screen, agent) ?: com.billmongan.herdrdroid.herdr.shellModeDraft(screen, agent))?.let { DRAFT_HOLD }
         // The row taken for the input line is the highlighted option of a menu (Kiro's unnumbered
         // approval card, "❯ Yes, single permission"): a question, not text typed at the computer.
         // Still not typed into, but said as it is (1.4.1, from a code review).
@@ -5675,7 +5675,8 @@ class AppViewModel internal constructor(
                     verifyHermes && now.status != Status.WORKING &&
                         com.billmongan.herdrdroid.herdr.inputLineOf(screenNow, "hermes") == null -> "Hermes's composer isn't visible yet"
                     // 2.2.20: typed behind a "!" command, the message would run with it: not even Force send does that.
-                    now.agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.claudeBashModeDraft(screenNow) != null -> DRAFT_HOLD
+                    now.agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.claudeBashModeDraft(screenNow) != null ||
+                        com.billmongan.herdrdroid.herdr.shellModeDraft(screenNow, now.agent) != null -> DRAFT_HOLD
                     force && !opensUsage -> null
                     else -> holdReason(pane.id, screenNow)
                 }
@@ -6305,7 +6306,8 @@ class AppViewModel internal constructor(
         val agent = pane(p.paneId)?.agent ?: return false
         // 2.2.20: a "!" command put aside leaves the box in "!" mode, where the message would run as a command.
         return detectPrompt(screen, false, agent) == null && !usageDialogShown(agent, screen) &&
-            !(agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.claudeBashModeComposer(screen))
+            !(agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.claudeBashModeComposer(screen)) &&
+            com.billmongan.herdrdroid.herdr.shellModeDraft(screen, agent) == null
     }
 
     /** Recheck the target after each read, including the reads before clearing and restoring. */

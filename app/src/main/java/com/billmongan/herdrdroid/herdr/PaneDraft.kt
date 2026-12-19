@@ -51,11 +51,11 @@ internal fun paneDraftOf(screen: String, agent: String?): ComposerDraft? = when 
     AgentComposers.handles(agent) -> AgentComposers.line(screen, agent, display = true)
         ?.takeIf { it.isNotBlank() && it != AgentComposers.UNSURE_BLANK }
         ?.let { ComposerDraft(it, bounded = true, menu = false) } ?: piPartDraft(screen, agent)
-    isOpenCode(agent) -> openCodeComposerDraft(screen)?.let { ComposerDraft(it, bounded = true, menu = false) }
+    isOpenCode(agent) -> openCodeComposerDraft(screen)?.let { ComposerDraft(it, bounded = true, menu = false) } ?: shellModeDraft(screen, agent)
     agent.equals("vibe", true) -> vibePaneDraftOf(screen)
     else -> composerDraftOf(screen, agent)?.let { d ->
         if (museLiteralLabel(screen, agent, d)) d.copy(literalLabel = true) else d
-    }
+    } ?: shellModeDraft(screen, agent)
 }
 
 /**

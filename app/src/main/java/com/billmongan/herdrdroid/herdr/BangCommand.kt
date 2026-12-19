@@ -414,13 +414,22 @@ private val BOX_EDGE = Regex("""^[\s\u00A0]*[╭╰├└┌]?[─━═]{4,}"""
  * hint or a "!" row elsewhere on the screen.
  */
 internal fun shellModeText(screen: String, agent: String?): String? {
-    if (isOpenCode(agent)) return openCodeShellBoxEmpty(screen)?.let { if (it) "" else "text" }
+    if (isOpenCode(agent)) return openCodeShellText(screen)
     val rows = withoutClaudeAgentList(stripAnsi(screen).lines().map { it.replace("\r", "") })
     val close = rows.indexOfLast { BOX_EDGE.containsMatchIn(it) }
     val open = (close - 1 downTo 0).firstOrNull { BOX_EDGE.containsMatchIn(rows[it]) } ?: return null
     val typed = rows.subList(open + 1, close).map { it.trim().trim('\u2502', '\u2503').trim() }.filter { it.isNotEmpty() }.joinToString("\n")
     return if (typed.startsWith("!")) typed.drop(1).trim() else null
 }
+
+/**
+ * 2.2.20: the "!" in [agent]'s input box, with what is typed behind it, as a draft: a message typed there would run in the
+ * shell, so it waits as for any other draft, and the chat's Draft card can clear it. Null for Claude Code, whose empty "!"
+ * mode the app leaves by itself, and when the box is in its ordinary mode.
+ */
+internal fun shellModeDraft(screen: String, agent: String?): ComposerDraft? =
+    if (!BangCommands.runsInComposer(agent) || agent.equals("claude", true) || inputLineOf(screen, agent) != null) null
+    else shellModeText(screen, agent)?.let { ComposerDraft("! $it".trim(), bounded = true) }
 
 /** 2.2.19: true when [screen] shows [command] and the agent's input line no longer holds it (it was submitted). */
 internal fun bangCommandShown(screen: String, command: String, agent: String?): Boolean {

@@ -5004,13 +5004,17 @@ internal fun openCodeSessionComposerEmpty(screen: String): Boolean {
 
 private val OPENCODE_SHELL_MODE = Regex("""^\s*[┃│]\s+Shell(?:\s{2,}.*|\s*)$""")
 
-/** 2.2.20: whether OpenCode's box is empty while it is in its shell mode ("┃  Shell" under it, "esc exit shell mode" in the footer); null in another mode. */
-internal fun openCodeShellBoxEmpty(screen: String): Boolean? {
+/** 2.2.20: what OpenCode's box holds while it is in its shell mode ("┃  Shell" under it, "esc exit shell mode" in the footer), "" when it is empty; null in another mode. */
+internal fun openCodeShellText(screen: String): String? {
     val rawRows = screen.lines().map { it.replace("\r", "") }.takeLast(40)
     val rows = rawRows.map { it.replace(ANSI_SEQ, "") }
     val mode = rows.indexOfLast { OPENCODE_SHELL_MODE.matches(it) }
     if (mode < 0 || rows.drop(mode + 1).none { "exit shell mode" in it }) return null
-    return openCodeBoxEmpty(rawRows, rows, mode)
+    if (openCodeBoxEmpty(rawRows, rows, mode)) return ""
+    val bar = rows[mode].indexOfFirst { it == '┃' || it == '│' }
+    val width = rows.drop(mode + 1).firstOrNull { it.trimStart().startsWith("╹") }?.let { it.lastIndexOf('▀') + 1 } ?: rows[mode].length
+    return rows.take(mode).takeLastWhile { it.getOrNull(bar) == rows[mode][bar] && it.take(bar).isBlank() }
+        .joinToString("\n") { it.take(width).drop(bar + 1).trim() }.trim().ifEmpty { "\u2026" }
 }
 
 /** The box over the row [mode], as [openCodeSessionComposerEmpty] describes it. */

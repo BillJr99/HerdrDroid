@@ -29,7 +29,7 @@ Open the pane menu and choose **Run a command** beside **Send a secret**. Type o
 
 ## Where the command runs
 
-Claude Code, OpenCode, Codex, Grok, Antigravity and Muse run a single line in their own `!` shell mode. The app types it when the agent's input box is empty and no question is open. It types `!` first, waits until the box shows the shell mode with nothing else in it, and then types the command. If you type in the box meanwhile, or a `!` of your own stands there, the command waits and your text stays as it is. Until then the command waits as a row in the app's queue. There is no notice, and it runs once, by itself. Long-press the row to send it immediately or to remove it. Look in the same pane for the result.
+Claude Code, OpenCode, Codex, Grok, Antigravity and Muse run a single line in their own `!` shell mode. The app types it when the agent's input box is empty and no question is open. It types `!` first, waits until the box shows the shell mode with nothing else in it, and then types the command. If you type in the box meanwhile, or a `!` of your own stands there, the command waits and your text stays as it is. A message never goes behind a `!` either: it waits, and the chat's **Draft in the pane** card shows the `!` with **Clear draft**. Until then the command waits as a row in the app's queue. There is no notice, and it runs once, by itself. Long-press the row to send it immediately or to remove it. Look in the same pane for the result.
 
 Claude Code can take a command while its background agents or shells run, so there it goes at once. During a turn it waits; **Send immediately** types it anyway, and Claude Code runs it after its current step.
 
