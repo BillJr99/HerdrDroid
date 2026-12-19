@@ -97,8 +97,6 @@ internal const val ANSWER_WAITED_TOO_LONG = "Not sent. This answer waited 10 min
 
 internal const val ANSWER_ASK_IS_NEW = "Not sent. The question may be new since you answered. Tap again to answer this one."
 internal const val ANSWER_NEEDS_LINK = "Not sent. This question needs the connection. Answer again once it is back."
-/** A second tap while the first answer is still sending: it is kept, and this says so. */
-internal const val ANSWER_ALREADY_SENDING = "Sending. Wait for it."
 
 /** Reasons that can pass by themselves. Any other reason, known or not, ends the answer. */
 private val PASSING = setOf(ANSWER_NO_LINK, ANSWER_LANE_BUSY, ANSWER_LINK_CHANGED, ANSWER_UNCONFIRMED, LOCKED_ANSWER_NOTE)

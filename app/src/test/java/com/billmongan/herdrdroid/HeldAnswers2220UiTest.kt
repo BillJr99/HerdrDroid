@@ -193,7 +193,7 @@ class HeldAnswers2220UiTest {
             vm.giveAnswer(first)
             vm.giveAnswer(second)
         }
-        assertEquals(listOf("Sending. Wait for it."), said)
+        assertEquals(listOf("Already sending this answer."), said)
     }
 
     /** L2: answeredElsewhere spends a held answer, but never one with a live answer try. */
