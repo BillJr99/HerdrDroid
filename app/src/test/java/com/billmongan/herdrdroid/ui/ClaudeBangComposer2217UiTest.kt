@@ -209,10 +209,10 @@ class ClaudeBangComposer2217UiTest {
         assertTrue("backspace must precede prompt: $write", write.indexOf("backspace") < write.indexOf("'agent' 'prompt' 'p1' 'hello'"))
     }
 
-    @Test fun forcedSendOverTypedBashDraftDoesNotWriteBackspace() {
+    /** 2.2.20: typed behind the command, the message would run with it, so a forced send waits too. */
+    @Test fun forcedSendOverTypedBashDraftTypesNothing() {
         val mainScreen = checkNotNull(javaClass.getResource("/screens/claude/subagent-view-2.1.341/main-view.txt")) { "fixture" }.readText()
-        val typedBashScreen = mainScreen.replace("❯ ", "! ls")
-        val seam = Seam(typedBashScreen)
+        val seam = Seam(mainScreen.replace("\u276f ", "! ls"))
         val v = openAgent(seam)
         rule.runOnUiThread {
             state(v, "link", Link.CONNECTED)
@@ -220,14 +220,13 @@ class ClaudeBangComposer2217UiTest {
         }
 
         val deadline = System.currentTimeMillis() + 10_000
-        while (System.currentTimeMillis() < deadline && seam.writes.none { it.contains("'agent' 'prompt' 'p1' 'hello'") }) {
+        while (System.currentTimeMillis() < deadline && v.pendingSends.none { it.held != null }) {
             shadowOf(Looper.getMainLooper()).idle()
             rule.waitForIdle()
             Thread.sleep(20)
         }
-        val write = seam.writes.firstOrNull { it.contains("'agent' 'prompt' 'p1' 'hello'") }
-        assertNotNull("expected forced prompt write, got ${seam.writes} notice=${v.notice}", write)
-        assertTrue("forced send over typed bash draft must not send backspace: $write", !write!!.contains("backspace"))
+        assertTrue("held: ${v.pendingSends}", v.pendingSends.single().waiting)
+        assertTrue("nothing typed: ${seam.writes}", seam.writes.isEmpty())
     }
 
     @Test fun terminalLaneClearAcceptsMatchingExpectedDraftAndRejectsMismatch() {

@@ -6094,7 +6094,9 @@ class AppViewModel internal constructor(
     internal fun stashAllowed(p: PendingSend, server: String, screen: String): Boolean {
         if (current?.id != server || boundMoved(p.bound, p.paneId)) return false
         val agent = pane(p.paneId)?.agent ?: return false
-        return detectPrompt(screen, false, agent) == null && !usageDialogShown(agent, screen)
+        // 2.2.20: a "!" command put aside leaves the box in "!" mode, where the message would run as a command.
+        return detectPrompt(screen, false, agent) == null && !usageDialogShown(agent, screen) &&
+            !(agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.claudeBashModeComposer(screen))
     }
 
     /** Recheck the target after each read, including the reads before clearing and restoring. */
@@ -6111,8 +6113,6 @@ class AppViewModel internal constructor(
             !boundMoved(p.bound, p.paneId)
         val screen = quietly { it.readStyledViewport(p.paneId, connection) } ?: return null
         if (!currentTarget() || !stashAllowed(p, server, screen)) return null
-        // 2.2.20: a "!" command put aside leaves the box in "!" mode, where the message would run as a command.
-        if (agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.claudeBashModeComposer(screen)) return null
         val draft = paneDraftOf(screen, agent)
         val stableMs = observation.observe(draft?.text, connection)
         val port = HerdrDraftStashPort(h, p.paneId, agent, connection, { fresh, viewport ->
