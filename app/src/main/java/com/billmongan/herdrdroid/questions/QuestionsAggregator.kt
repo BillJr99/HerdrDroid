@@ -210,7 +210,9 @@ class QuestionsAggregator internal constructor(
                     QuestionEntry(src, EntryState.READING, since = old.since, generation = old.generation)
                 }
                 // A target bound to a dead connection sends nothing: forget it with the link, a fresh read binds again.
-                else -> old.copy(source = src, target = if (src.connection == null) null else old.target)
+                // Only on a genuine death (it had one): without a link on either side the target stays, so an
+                // unchanged refresh still publishes nothing.
+                else -> old.copy(source = src, target = if (old.source.connection != null && src.connection == null) null else old.target)
             }
         }
         val gone = byKey.keys.filter { it !in listed && it !in held }
