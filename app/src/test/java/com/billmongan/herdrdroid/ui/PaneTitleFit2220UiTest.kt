@@ -65,7 +65,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * 2.2.20 (Bill, 2026-12-18: "The agent name and quota don't fit in the title bar with the other things let's make the
+ * 2.2.20 (asked for: "The agent name and quota don't fit in the title bar with the other things let's make the
  * agent name smaller and not bother with the quota in the title bar to make it fit. The C in the box can be removed
  * from the title bar too"). The real chat screen with everything its title bar can hold, on three phone widths and two
  * font sizes: the agent's name is never cut, the letter tile is gone, the quota shows only whole, and every control can be tapped.

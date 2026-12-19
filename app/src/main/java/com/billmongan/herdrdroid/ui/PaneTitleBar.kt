@@ -59,7 +59,7 @@ import com.billmongan.herdrdroid.herdr.sameOccupant
  * [nameAnchor] draws over the name (the Hermes menu hangs from it). [statusLine] replaces the
  * server's status part, for a link that is down.
  *
- * 2.2.20 (Bill, 2026-12-18): the name has a line of its own between the menu and More buttons, so nothing pushes it
+ * 2.2.20: the name has a line of its own between the menu and More buttons, so nothing pushes it
  * into an ellipsis. [chips] sit under it at the right; [chipFit] tells them how many words they have room for. [quota]
  * shares the name's line only when both fit whole, so it never adds a line. With [chips] the height is always the same
  * for a font size, whatever is shown, so nothing on the screen shifts under a finger.

@@ -874,7 +874,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // The drawer holds every agent on every server (or swipe in from the left edge).
-            // 2.2.20 (Bill, 2026-12-18): no letter tile here, so the name has the room; and the loading ring is drawn
+            // 2.2.20: no letter tile here, so the name has the room; and the loading ring is drawn
             // round the menu button, so nothing moves when the pane is known.
             Box(contentAlignment = Alignment.Center) {
                 IconButton(onClick = { vm.drawerOpen = true }) {

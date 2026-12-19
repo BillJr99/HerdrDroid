@@ -42,7 +42,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.20 (Bill, 2026-12-18: "Quota reporting in title and agent view is still not right"). The saved quota report and
+ * 2.2.20 (asked for: "Quota reporting in title and agent view is still not right"). The saved quota report and
  * the screens of 2026-12-18 (sanitized) go through the app's own round, on a phone that still has the readings an
  * old version saved a month ago and with a pane quota command that reports each pane's context use. Every place must
  * then show the account's true figure, or nothing.
