@@ -79,6 +79,7 @@ class BangOwn2220Test {
             assertTrue(row, claudeBusy(screen("● Working on it.", "", row)))
         val tasks = (1..14).map { "  ◻ task $it" }.toTypedArray()
         assertTrue("a task list under it", claudeBusy(screen("● Working on it.", "", "✻ Crafting… (thinking)", *tasks)))
+        assertTrue("a message queued under it", claudeBusy(screen("● Working on it.", "", "✻ Crafting… (thinking)", "", "❯ and then run the tests")))
         assertTrue("a turn that ended", !claudeBusy(screen("● Done.", "  * Loading… (see the log)", "", "✻ Crafted for 11s")))
         assertTrue("an older turn's row", !claudeBusy(screen("✻ Crafting… (thinking)", "● Done.", "")))
     }

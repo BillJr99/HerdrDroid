@@ -39,6 +39,13 @@ class RunRequests2220Test {
             "Please execute `example publish` in your terminal." to "example publish",
             "You will have to run `example publish` yourself." to "example publish",
             "You can run: `example publish`" to "example publish",
+            "Run this: make example" to "make example",
+            block("example login", "sh", "Please run this in your terminal:") to "example login",
+            block("example login", "sh", "In your terminal:") to "example login",
+            block("example login", "sh", "Do this from your laptop:") to "example login",
+            block("example login", "sh", "Sign in, and then run:") to "example login",
+            "I'll wait here. Two steps:\n1. Run `example login`.\n2. Tell me when it is done." to "example login",
+            "My plan is ready. What you need to do:\n\n1. Run `example login`." to "example login",
         )
         val wrong = asks.filter { (text, command) -> BangCommands.find(text).map { it.command } != listOf(command) }
             .map { (text, _) -> text + "\n=> " + BangCommands.find(text).map { it.command } }
@@ -73,6 +80,15 @@ class RunRequests2220Test {
             "The `--force` flag skips the check.",
             block("+ ! make install", "diff", "The change:"),
             block("make install", "sh", "Should I run this?"),
+            "You can run into trouble there",
+            "Please run faster",
+            "Please run the linter first",
+            "My plan:\n1. Run `npm test`.\n2. Fix what fails.",
+            "Next steps for me:\n\n- Run `make lint`\n- Run `make docs`",
+            "I'll do this next:\n1. Run this:\n\n   ```sh\n   make lint\n   ```",
+            block("make install", "sh", "Want me to run this in your terminal?"),
+            block("make install", "sh", "Users then run:"),
+            block("make install", "sh", "This is how it would look in your terminal:"),
         )
         val wrong = others.filter { BangCommands.find(it).isNotEmpty() }.map { it + "\n=> " + BangCommands.find(it).map { r -> r.command } }
         assertTrue(wrong.joinToString("\n-----\n"), wrong.isEmpty())

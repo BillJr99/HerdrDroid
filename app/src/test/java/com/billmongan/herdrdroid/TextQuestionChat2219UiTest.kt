@@ -2,13 +2,19 @@ package com.billmongan.herdrdroid
 
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.TextItem
@@ -130,6 +136,29 @@ class TextQuestionChat2219UiTest {
             gone("raw-key-Enter")
             gone("text-question")
         }
+
+    /** 2.2.20: a command card that comes while you look at the Reply buttons does not move them, at the end of the chat or scrolled up. */
+    private fun aCardMovesNoReplyButton(scrolledUp: Boolean) =
+        chat("● $ask\n\n$box", Status.IDLE, (1..80).map { TextItem("m$it", "message $it") } + TextItem("t", ask)) { f ->
+            fun top() = rule.onNodeWithTag("text-question-choice-0").fetchSemanticsNode().positionInRoot.y
+            if (scrolledUp) rule.onRoot().performTouchInput { swipeDown(startY = centerY, endY = centerY + 300f) }
+            repeat(20) { rule.mainClock.advanceTimeBy(50) }
+            rule.waitForIdle()
+            rule.onNodeWithTag("text-question-choice-0").assertIsDisplayed()
+            assertEquals(scrolledUp, !f.vm.viewPlaces.of(checkNotNull(f.vm.current).id, "p1", f.vm.pane("p1")).chatFollow.stick.value)
+            val before = top()
+            rule.runOnUiThread {
+                f.vm.bangCards.seen(checkNotNull(f.vm.current).id, checkNotNull(f.vm.pane("p1")), BangCommands.find("Please run `make example`"), 1)
+            }
+            repeat(20) { rule.mainClock.advanceTimeBy(50) }
+            rule.waitForIdle()
+            rule.onAllNodesWithText("make example", substring = true).onFirst().assertExists()
+            assertEquals(before, top(), 1f)
+        }
+
+    @Test fun aCommandCardMovesNoReplyButtonAtTheEndOfTheChat() = aCardMovesNoReplyButton(scrolledUp = false)
+
+    @Test fun aCommandCardMovesNoReplyButtonInAChatScrolledUp() = aCardMovesNoReplyButton(scrolledUp = true)
 
     /** An agent with no log: the question is read from the screen, and read again before the reply goes. */
     private fun screenReply(test: (SuccessiveCardAnswerTest.Fixture) -> Unit) =

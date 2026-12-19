@@ -71,7 +71,7 @@ class BangCommand2215Test {
         for (ask in listOf("Run this:", "Please run", "You can run", "Ask them to run", "Run:")) {
             assertEquals("git status", BangCommands.find("$ask `git status`").single().command)
         }
-        assertEquals("git status", BangCommands.find("Please run git status").single().command)
+        assertEquals("git status", BangCommands.find("Please run: git status").single().command)
         val script = "printf 'abc' && pwd; echo $(pwd) | cat\nprintf `date`"
         assertEquals(script, BangCommands.find("Run:\n\n```sh\n$script\n```").single().command)
     }
