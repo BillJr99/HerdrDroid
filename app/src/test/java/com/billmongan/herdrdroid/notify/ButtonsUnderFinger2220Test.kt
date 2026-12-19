@@ -87,6 +87,32 @@ class ButtonsUnderFinger2220Test {
         assertOnlyOpens("after the plain notice", "b3")
     }
 
+    /** The notice may stand there for long before its question is read. */
+    @Test fun theNoticeInBetweenMayLastAsLongAsItLikes() {
+        ask("b8", "Use one?")
+        Notify.unread(app, "srv", "Fixture", "b8", "pi")
+        later(60_000)
+        ask("b8", "Use two?", quiet = true)
+        assertOnlyOpens("a minute after the plain notice", "b8")
+        Notify.sending(app, "srv", "b8", "Answered", "Yes")
+        later(60_000)
+        ask("b8", "Use three?", quiet = true)
+        assertOnlyOpens("after the result of the second one", "b8")
+        Notify.clear(app, "srv", "b8")
+        later(10_500)
+        ask("b8", "Use four?")
+        assertEquals("a new alert", listOf("Yes", "No"), buttons("b8").take(2))
+    }
+
+    @Test fun aQuestionWhoseAlertBeganAsAPlainNoticeCanBeAnswered() {
+        Notify.unread(app, "srv", "Fixture", "b9", "pi")
+        assertEquals(emptyList<String>(), buttons("b9"))
+        ask("b9", "Use one?", quiet = true)
+        assertEquals(listOf("Yes", "No"), buttons("b9").take(2))
+        ask("b9", "Use two?", quiet = true)
+        assertOnlyOpens("the one after it", "b9")
+    }
+
     @Test fun aQuestionLongAfterTheLastOneCanBeAnswered() {
         ask("b4", "Use one?")
         Notify.clear(app, "srv", "b4")

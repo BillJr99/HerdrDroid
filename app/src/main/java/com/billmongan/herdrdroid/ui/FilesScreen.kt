@@ -56,6 +56,7 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.DirEntry
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.sameOccupant
 import com.billmongan.herdrdroid.transcript.ImageItem
 import com.billmongan.herdrdroid.transcript.mimeFor
 import org.json.JSONArray
@@ -286,7 +287,7 @@ fun ForwardPicker(vm: AppViewModel, exclude: String?, onPick: (Pane) -> Unit, on
                 val server = vm.current?.id
                 val opened = remember { server }
                 val live = if (server == opened) vm.panes.filter { it.agent != null && it.id != exclude } else emptyList()
-                rememberSteadyRows(live, id = { it.id }) { a, b -> a.agent == b.agent }.forEach { (p, here) -> androidx.compose.runtime.key(p.id) {
+                rememberSteadyRows(live, id = { it.id }, same = ::sameOccupant).forEach { (p, here) -> androidx.compose.runtime.key(p.id) {
                     Surface(
                         shape = RoundedCornerShape(12.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line),
                         modifier = Modifier.fillMaxWidth().clickable(enabled = here) { onPick(p) },

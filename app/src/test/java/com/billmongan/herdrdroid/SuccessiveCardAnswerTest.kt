@@ -4305,8 +4305,9 @@ class SuccessiveCardAnswerTest {
                 assertEquals(choice.label, nextLabel)
                 assertEquals(first.question, nextPrompt.question)
                 assertNotEquals(old.identity, com.billmongan.herdrdroid.notify.alertIdentity(nextPrompt))
-                drainWithTime { active().actions?.any { it.title.toString() == nextLabel } == true }
-                val next = active().actions.single { it.title.toString() == nextLabel }
+                // 2.2.20: it follows another question, so its alert only opens the app.
+                fun titles() = active().actions.orEmpty().map { it.title.toString() }
+                drainWithTime { titles() == listOf("Open") }
                 com.billmongan.herdrdroid.notify.ActionReceiver().onReceive(app, android.content.Intent()
                     .putExtra(notify.EXTRA_SERVER, server.id)
                     .putExtra(notify.EXTRA_PANE, "p1")
@@ -4314,8 +4315,8 @@ class SuccessiveCardAnswerTest {
                     .putExtra("keys", old.keys))
                 shadowOf(Looper.getMainLooper()).idle()
                 assertEquals(listOf("enter"), sent)
-                assertTrue(active().actions.any { it.title.toString() == nextLabel })
-                next.actionIntent.send()
+                assertEquals(listOf("Open"), titles())
+                answer(nextPrompt)
                 drainUntil { sent.size == 2 && !vm.answerInFlight("p1") }
                 assertEquals(listOf("enter", "enter"), sent)
             } finally {

@@ -491,12 +491,12 @@ private fun ProcessDialog(vm: AppViewModel, paneId: String, p: ProcInfo, canStop
                         enabled = result == null && paneId !in vm.backgroundingPanes,
                     ) { Text("Background it (Ctrl+B)") }
                 }
-                // 2.2.20: room for the longest of these from the start, so the buttons below do not move as it changes.
-                if (canStop) Text(
-                    result ?: if (confirm) "Stop ${p.name} and everything it started? They get a stop signal (TERM) and can clean up; anything unsaved in them may be lost."
-                        else "Stop… asks first. Force stop is there if it does not end.",
-                    color = if (result != null) Palette.Blue else if (confirm) Palette.OrangeInk else Palette.Muted, fontSize = 13.sp, minLines = 5,
-                )
+                if (canStop) {
+                    val asks = "Stop ${p.name} and everything it started? They get a stop signal (TERM) and can clean up; anything unsaved in them may be lost."
+                    val first = "Stop… asks first. Force stop is there if it does not end."
+                    SteadyText(result ?: if (confirm) asks else first, among = listOf(asks, first, stopSent(999)),
+                        color = if (result != null) Palette.Blue else if (confirm) Palette.OrangeInk else Palette.Muted, fontSize = 13.sp)
+                }
             }
         },
         confirmButton = {
@@ -510,7 +510,7 @@ private fun ProcessDialog(vm: AppViewModel, paneId: String, p: ProcInfo, canStop
                         result = "Stopping…"
                         vm.stopProcess(paneId, p.pid, force = false) { r ->
                             stopped = r.isSuccess
-                            result = r.fold({ "Stop sent to $it process(es). If it is still listed in a few seconds, use Force stop." }, { it.message ?: "Couldn't stop it." })
+                            result = r.fold(::stopSent, { it.message ?: "Couldn't stop it." })
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Palette.Orange, contentColor = Palette.OnBlue),
@@ -525,6 +525,8 @@ private fun ProcessDialog(vm: AppViewModel, paneId: String, p: ProcInfo, canStop
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }
+
+private fun stopSent(count: Int) = "Stop sent to $count process(es). If it is still listed in a few seconds, use Force stop."
 
 /** A Claude subagent's conversation, read from its own log, live while it runs. */
 @Composable
