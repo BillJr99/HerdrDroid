@@ -302,13 +302,6 @@ object QuestionLog {
         return log.toMutableList().also { it[i] = upd }
     }
 
-    /** 2.2.20: [note] on the newest record of [p], whatever became of it: what the agent said about the answer. */
-    fun noted(log: List<QuestionItem>, p: Prompt, note: String): List<QuestionItem> {
-        val i = log.indexOfLast { sameCard(it.sig, signature(p)) }
-        val part = log.getOrNull(i)?.parts?.lastOrNull() ?: return log
-        return log.toMutableList().also { it[i] = log[i].copy(parts = log[i].parts.dropLast(1) + part.copy(answer = listOfNotNull(part.answer, note).joinToString(". "))) }
-    }
-
     /**
      * 2.2.19: a checkbox row the app toggled adds its label to the part's answer, or takes it out when it was there
      * ("A, B" then B gives "A"), in Claude's own form; before, each toggle replaced the answer, so only the last

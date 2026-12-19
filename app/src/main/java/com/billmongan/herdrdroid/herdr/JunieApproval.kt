@@ -278,33 +278,6 @@ internal fun detectJunieQuestion(plain: String): Prompt? {
         parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, question)) + details.map { QBlock(QKind.TEXT, it) }))
 }
 
-private val JUNIE_DID = Regex("""^ {5}(Ran|Edited|Created|Read|Viewed|Asked question) (\S.*?)(?: \+\d+)?(?: -\d+)?(?: ▸)?$""")
-private val JUNIE_PROMPT = Regex("""^ {3}> \S""")
-private val JUNIE_SAYS_REJECTED = Regex("""\b(?:command|execution|tool|edit|edits|creation|changes?|request|approval)\b.*\b(?:was|were|been) (?:rejected|declined|denied)\b|\btool rejected\b""")
-
-/**
- * What Junie itself says when an answer to [card] did not count, or null. Seen live on 26.12.2: for about the first 25
- * seconds of a turn a key can deny the request or cancel the question, whichever option had the focus, and Junie's row
- * for the request ("Ran ls docs") reads the same either way. Only what it writes under that row tells: its reply, or
- * "✕ Task was interrupted" right there.
- */
-internal fun junieRejection(card: Prompt, screen: String): String? {
-    val target = packed(card.parts?.command?.removePrefix("Editing ")?.removePrefix("Reading ")?.replace(Regex("""( [+−-]\d+)+$"""), "") ?: card.question)
-    val rows = stripAnsi(screen).lines().map { it.trimEnd().removeSuffix(" \u2014").trimEnd() }
-    val at = rows.indexOfLast { row ->
-        val (verb, rest) = JUNIE_DID.matchEntire(row)?.destructured ?: return@indexOfLast false
-        val done = packed(if (verb == "Asked question") rest.trim('"') else rest)
-        if (done.endsWith("…")) done.length > 8 && target.startsWith(done.dropLast(1)) else done == target || target.endsWith("/$done")
-    }
-    if (at < 0) return null
-    val under = rows.drop(at + 1).takeWhile { !JUNIE_PROMPT.containsMatchIn(it) }
-    if (under.firstOrNull { it.isNotBlank() }?.trim() == "✕ Task was interrupted") return "Task was interrupted"
-    if (card.parts?.command == null) return null
-    // A sentence counts once it is whole; its rows wrap with the pane.
-    return under.joinToString("\n") { it.trim() }.split(Regex("""\n\s*\n|\n(?=• )|(?<=\.)\s""")).map { it.replace('\n', ' ').trim() }
-        .firstOrNull { it.endsWith(".") && JUNIE_SAYS_REJECTED.containsMatchIn(it) }
-}
-
 /**
  * Junie's herdr status can stick at working after a cancelled or chat-type turn. Two consecutive
  * reads with no "esc to stop" row show it idle; a working row or a permission dialog resets the

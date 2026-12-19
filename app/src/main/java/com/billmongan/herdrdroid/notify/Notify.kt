@@ -152,7 +152,7 @@ internal fun alertBody(p: com.billmongan.herdrdroid.herdr.Prompt): String {
         }
         // 2.2.20: Junie's and Freehand's question with the text over it, the nearest part when it is long: a button answers it.
         command == null && heading != null && (p.junieDialog || p.freehandPicker) && parts.details.isNotEmpty() -> {
-            val context = redactCommandText(parts.details.joinToString("\n"))
+            val context = redactCommandText(parts.details.joinToString("\n", transform = ::maskBrokenTokens))
             listOf(heading) + (if (context.length <= ALERT_CONTEXT_CHARS) context else "…" + context.takeLast(ALERT_CONTEXT_CHARS).trimStart()).lines()
         }
         else -> listOf(alertText(p))
@@ -161,6 +161,12 @@ internal fun alertBody(p: com.billmongan.herdrdroid.herdr.Prompt): String {
     val code = command?.lines().orEmpty() + listOfNotNull(commandPreview)
     return lines.map { com.billmongan.herdrdroid.ui.QuestionText.alert(it, code) }.filter { it.isNotEmpty() }.joinToString("\n")
 }
+
+/** A pane breaks a long token over two rows, which read as two words: each pair that is a secret once joined is masked whole. */
+private fun maskBrokenTokens(text: String): String = text.split(' ').fold(listOf<String>()) { out, word ->
+    val joined = out.lastOrNull()?.let { redactCommandText(it + word) }.orEmpty()
+    if (word.length >= 8 && '•' in joined && '•' !in redactCommandText(word)) out.dropLast(1) + joined else out + word
+}.joinToString(" ")
 
 /** How much context an approval's alert carries under its command (2.2.2). */
 internal const val ALERT_CONTEXT_CHARS = 600
@@ -213,9 +219,9 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
     // 2.1.4: "Type something." and "Chat about this" are one "Type your answer" reply button.
     val merged = com.billmongan.herdrdroid.herdr.typedChatPair(prompt.choices, prompt.copilotAsk)?.first
     // 2.2.8: an option the card shows disabled (never sent) is never an alert button.
-    // 2.2.20: Junie's options that last past this one request name a path or a pattern too long for a button, and need a
-    // second tap in the app: the alert's text names them instead.
-    val standing = if (prompt.junieDialog) prompt.choices.filter { com.billmongan.herdrdroid.herdr.grantsStandingPermission(it.label) } else emptyList()
+    // 2.2.20: Junie's and Freehand's options that last past this one request, or that change files, need a second tap in
+    // the app, and their paths are too long for a button: the alert's text names them instead.
+    val standing = if (prompt.junieDialog || prompt.freehandPicker) prompt.choices.filter { com.billmongan.herdrdroid.herdr.approvesFromNowOn(it) } else emptyList()
     val answers = com.billmongan.herdrdroid.herdr.shownChoices(prompt.choices, prompt.copilotAsk).filter {
         it !in standing &&
         com.billmongan.herdrdroid.herdr.blockedChoiceReason(it) == null &&

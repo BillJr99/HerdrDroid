@@ -12,6 +12,11 @@ private val FREEHAND_COUNT = Regex("""^( {1}| {3})(\d+) of (\d+)$""")
 private val FREEHAND_MARK = Regex("""^ ❯ """)
 /** The pickers that act on files, folders or a conversation: their card has to name what they act on. */
 private val FREEHAND_ACTS = Regex("""^(?:Do you trust|Undo these|Overwrite those|Put back|Rewind to|Delete )""")
+/** How those start, to know a title that the pane cut earlier ("Overwrite tho…"). */
+private val FREEHAND_ACT_TITLES = listOf("Do you trust", "Undo these", "Overwrite those", "Put back", "Rewind to", "Delete ")
+/** Two pickers that remove or replace saved settings: a sign-in, and the provider for new sessions. */
+private val FREEHAND_SETTINGS = Regex("""^(?:Remove |Use .+(?: for new sessions\?|…)$)""")
+private val FREEHAND_KEEPS = Regex("""^(?:No\b|Never mind$)""")
 private const val FREEHAND_TRUST_NOTE = "Either way, commands run with your permissions"
 
 /**
@@ -39,6 +44,10 @@ internal fun detectFreehandPicker(text: String): Prompt? {
     if (lines.subList(top, end).singleOrNull()?.trim() == "nothing matches") return null
     fun forTerminal() = dialogForTerminal(title.ifEmpty { "Freehand asks a question." }, lines.subList(if (about.isEmpty()) top else titleAt, footer + 1), "freehand")
     if (about.isEmpty() || title.first() in "│├╰╭") return forTerminal()
+
+    if (title.endsWith("…") && !FREEHAND_ACTS.containsMatchIn(title) && FREEHAND_ACT_TITLES.any { it.startsWith(title.dropLast(1)) })
+        return dialogForTerminal("$title\nFile names do not fit, see the terminal.", lines.subList(titleAt, footer + 1), "freehand")
+    val changes = FREEHAND_ACTS.containsMatchIn(title) && !title.startsWith("Do you trust") || FREEHAND_SETTINGS.containsMatchIn(title)
 
     // The pane's width, or less when the screen does not show it: the keys row is cut one short of it, the band is as wide.
     val width = raw.subList(titleAt, footer + 1).maxOf(::cells).let { if (lines[footer].endsWith("…")) maxOf(it, cells(lines[footer]) + 1) else it }
@@ -71,7 +80,8 @@ internal fun detectFreehandPicker(text: String): Prompt? {
     val first = (counted?.first?.groupValues?.get(2)?.toInt() ?: (marked + 1)) - marked
     if (first < 1) return forTerminal()
     val choices = split.mapIndexed { n, (label, beside) ->
-        Choice(label, (first + n).toString(), pressEnter = true, description = beside.ifEmpty { under[n]?.joinToString(" ").orEmpty() }.ifEmpty { null })
+        Choice(label, (first + n).toString(), pressEnter = true, description = beside.ifEmpty { under[n]?.joinToString(" ").orEmpty() }.ifEmpty { null },
+            changes = changes && !FREEHAND_KEEPS.containsMatchIn(label))
     }
     val subject = if (!FREEHAND_ACTS.containsMatchIn(title)) null else {
         if (choices.any { it.label.endsWith("…") }) return forTerminal()

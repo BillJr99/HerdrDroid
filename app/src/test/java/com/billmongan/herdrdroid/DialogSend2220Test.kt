@@ -62,7 +62,7 @@ class DialogSend2220Test {
         }
         fixture("freehand", freehand(1)) {
             afterKeys = { if (it == "down") freehand(2) else "\n  Undone: 1 file restored.\n" }
-            tap(card(), 1)
+            tap(card(), 1, confirmed = true)
             assertEquals(listOf("down", "enter"), sent)
         }
     }
@@ -75,7 +75,7 @@ class DialogSend2220Test {
         }
         fixture("freehand", freehand(1)) {
             afterKeys = { freehand(1) }
-            tap(card(), 1)
+            tap(card(), 1, confirmed = true)
             assertEquals(listOf("down"), sent)
         }
     }
@@ -88,7 +88,7 @@ class DialogSend2220Test {
         }
         fixture("freehand", freehand(1)) {
             afterKeys = { freehand(2, "main.py") }
-            tap(card(), 1)
+            tap(card(), 1, confirmed = true)
             assertEquals(listOf("down"), sent)
         }
     }

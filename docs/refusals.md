@@ -16,6 +16,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not cleared: a command or suggestion list shows in {}'s input box. Nothing was typed. Close it at the computer first.` | A-guard | Guard 3: Backspace with a command or suggestion list open acts on the list, not the draft. The draft card keeps Show terminal. |
 | `Not sent by voice: approve the update on its card.` | A-guard | Guard 4: an update quits and restarts the agent; Bill's rule is that it is approved on its card, never by voice. The card is the way forward. |
 | `Not sent by voice: it approves from now on. Use the card.` | A-guard | Guard 3: an approve-from-now-on answer changes the agent's permissions; voice cannot show the row, so the card answers it. |
+| `Not sent by voice: it changes or deletes something. Use the card.` | A-guard | Guard 3: an answer that changes files, drops a conversation or removes a sign-in cannot be read back by voice, so the card answers it with a second tap (2.2.20). |
 | `Not sent from here` | A-guard | Title of the dialog for guard 3 answers (approve-everything rows the app cannot verify); the dialog offers the terminal. |
 | `Not sent to the agent: {}. The capture stays on this phone in Pane reads.` | A-guard | A-error: the upload of a pane capture failed; the capture is kept on the phone, nothing is lost. |
 | `Not sent to {}: {} before its input line was clear.` | B-soft | Auto-recover waited for a clear input line; the row keeps Resend, which sends it anyway. |

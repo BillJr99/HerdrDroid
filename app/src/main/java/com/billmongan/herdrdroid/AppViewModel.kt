@@ -234,8 +234,6 @@ internal const val ARROW_FAILED_READ_REFUSAL = "Couldn't send the key: the last 
 private const val NOTICE_TICK_MS = 30_000L
 /** 2.2.15: how long after a card's keys its receipt reads the screen, and the gap before the read that confirms it settled. */
 private const val SUBMIT_RECEIPT_MS = 700L
-private const val JUNIE_FOLLOW_MS = 4_000L
-private const val JUNIE_FOLLOW_READS = 30
 private const val SUBMIT_STABLE_MS = 400L
 
 class AppViewModel internal constructor(
@@ -8782,36 +8780,6 @@ class AppViewModel internal constructor(
      * of that read ([sendCheckedCardInput]); never twice, never another option. Anything else, or anything
      * uncertain, sends nothing more. Returns what to tell the user when the dialog is still waiting.
      */
-    private val junieFollows = HashMap<Pair<String, String>, Job>()
-
-    /**
-     * 2.2.20: Junie can take the Enter of an Allow as a denial when it comes early in a turn, and its screen shows that only
-     * in what it writes next ([com.billmongan.herdrdroid.herdr.junieRejection]). So after an answer that was not Esc the
-     * app looks at the pane for up to two minutes ([read]: null when the pane or the connection is another one), says what
-     * Junie said and puts it on the question's record. It never sends anything.
-     */
-    private fun followJunieAnswer(server: String, paneId: String, shown: Prompt, keys: List<String>, read: suspend () -> String?) {
-        if (!shown.junieDialog || keys == listOf("esc")) return
-        val key = server to paneId
-        junieFollows.remove(key)?.cancel()
-        junieFollows[key] = viewModelScope.launch {
-            repeat(JUNIE_FOLLOW_READS) {
-                delay(JUNIE_FOLLOW_MS)
-                val screen = try { read() } catch (c: CancellationException) { throw c } catch (_: Exception) { "" } ?: return@launch
-                val said = com.billmongan.herdrdroid.herdr.junieRejection(shown, screen) ?: return@repeat
-                val note = "Junie's own reply says your answer did not count: \"$said\""
-                flash(note)
-                loadedQuestions(server, paneId)?.let { log ->
-                    val next = com.billmongan.herdrdroid.transcript.QuestionLog.noted(log, shown, note)
-                    if (next != log) putQuestions(server, paneId, next)
-                }
-                val app = getApplication<Application>()
-                if (!foreground) Notify.sending(app, server, paneId, "Junie did not take your answer", "Open HerdrDroid to read what it said.")
-                return@launch
-            }
-        }
-    }
-
     /** 2.2.15: the receipt's waits, on a background clock (the main thread's clock stands still in tests). */
     @Volatile internal var submitReceiptPause: suspend (Long) -> Unit = { ms -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(ms) } }
 
@@ -9017,7 +8985,7 @@ class AppViewModel internal constructor(
         // voice never answers one. One the app can't show whole or reach is never sent.
         val ask = com.billmongan.herdrdroid.herdr.approveAllAsk(prompt, choice)
         if (ask != null && (!confirmed || voiceAllowed != null)) {
-            if (voiceAllowed != null) { report(ask.reason ?: "Not sent by voice: it approves from now on. Use the card."); return }
+            if (voiceAllowed != null) { report(ask.reason ?: if (choice.changes) "Not sent by voice: it changes or deletes something. Use the card." else "Not sent by voice: it approves from now on. Use the card."); return }
             approveAllPending = ApproveAllPending(paneId, target?.server ?: current?.id, prompt, choice, target, ask, feedback)
             return
         }
@@ -9265,9 +9233,6 @@ class AppViewModel internal constructor(
             // the keys; a lost Enter on the very same dialog is pressed once more, under the same checks.
             if (voiceAllowed == null && !readClaudeStep && dispatchedKeys != null) {
                 target.submitReceiptAfter(h, fresh, choice, dispatchedKeys, priorViewport, agentName)?.let { report(it) }
-            }
-            if (voiceAllowed == null && dispatchedKeys != null) followJunieAnswer(target.server, paneId, fresh, dispatchedKeys) {
-                h.cardPane(paneId, connection)?.takeIf { target.pane.sameCardOccupant(it) }?.let { h.readStyledViewport(paneId, connection) }
             }
             readAfter(target?.server, paneId)
             viewModelScope.launch { refreshPanes() }
@@ -11078,7 +11043,6 @@ class AppViewModel internal constructor(
             Notify.sending(app, a.serverId, a.paneId, "Answered", label.take(40))
             watchAnsweredAlert(app, a, origin, now)
             runCatching { noteAnswer(a.paneId, now, label, a.serverId) }
-            if (input is CardInput.Keys) followJunieAnswer(a.serverId, a.paneId, now, input.keys) { readAlertViewport(a, origin)?.raw }
         } catch (c: CancellationException) {
             refuse("The answer could not be confirmed.")
             throw c

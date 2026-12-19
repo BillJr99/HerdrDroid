@@ -2074,6 +2074,8 @@ data class Choice(
     val pressEnter: Boolean,
     val ambiguous: Boolean = false,
     val description: String? = null,
+    /** 2.2.20: picking it changes files, drops a conversation or removes a sign-in: a second tap first, and no alert button. */
+    val changes: Boolean = false,
 )
 /**
  * A question on screen. [selected] is the number of the highlighted menu option (the ❯ line),
@@ -6195,10 +6197,10 @@ fun blockedChoiceReason(c: Choice): String? = when {
  * Bill (2026-11-25): an option that approves from now on, on any agent (Grok's "Yes, and don't ask
  * again for anything", Claude's and Codex's "don't ask again", "always", Oh My Pi's "for this session",
  * OpenCode's "Always allow", Hermes's allowlist), and any option the app won't send: a tap opens
- * "Approve everything from now on?" with its full label first.
+ * "Approve everything from now on?" with its full label first. 2.2.20: an option that [Choice.changes] something counts too.
  */
 fun approvesFromNowOn(c: Choice): Boolean =
-    c.ambiguous || c.keys == GROK_ALWAYS_APPROVE || grantsStandingPermission(c.label) || blockedChoiceReason(c) != null
+    c.changes || c.ambiguous || c.keys == GROK_ALWAYS_APPROVE || grantsStandingPermission(c.label) || blockedChoiceReason(c) != null
 
 /** The confirmation for [c] on [p]: its full label, the keys Confirm sends, or why it can't be sent. */
 data class ApproveAllAsk(val label: String, val keys: List<String>?, val reason: String?)
