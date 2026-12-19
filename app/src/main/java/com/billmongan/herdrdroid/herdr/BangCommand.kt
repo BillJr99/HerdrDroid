@@ -510,7 +510,7 @@ internal fun bangCommandShown(screen: String, command: String, agent: String?): 
         .joinToString(" ") { it.replace(Regex("""^\s*!\s*"""), "") }
         .replace(Regex("\\s+"), " ")
         .trim()
-    // Exactly the command, only the breaks and the runs of spaces differ: a wrapped "! python3 ..." over three rows is
-    // the same text. Anything shorter or longer is not it.
-    return drawn == wanted
+    // The entry *starts with* the command: the agent's reply ("⎿ hi-2step-claude") and the box follow it, so the whole
+    // entry is longer. Only the breaks and the runs of spaces may differ, so a wrapped command over rows still matches.
+    return drawn.startsWith(wanted)
 }
