@@ -524,7 +524,8 @@ $rows
         val p = answerable("token", shallI("Use $head\n     qrstuvwxyz0123456789 for the push?"), "junie")
         val body = alertBody(p)
         assertFalse(body, body.contains("qrstuvwxyz") || body.contains("abcdefgh"))
-        assertTrue(body, body.contains("for the push?"))
+        // Both rows are equally long, so the token could go on: the one word after it is hidden too.
+        assertTrue(body, body.contains("the push?"))
     }
 
     /** A long token in a narrow pane takes three rows or more, and its last row can be short. The tokens are made up. */
