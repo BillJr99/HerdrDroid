@@ -499,6 +499,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val rawAnswerWanted = pane != null && !usageBlocksInput && !backgroundDrawer &&
         // Kept rows say nothing about a question that can't be read: the panel waits for this visit's own read.
         (openingPreview == null || rawArmed) && ChatFallback.shows(status == Status.NEEDS_YOU, prompt, promptLike, rawArmed)
+    // The question a parser read; the unread-question card leaves the chat's open questions in place.
+    val questionCard: Prompt? = prompt?.takeUnless { it.unreadQuestion || it.readingQuestion }
     androidx.compose.runtime.SideEffect {
         rawAnswerOn = rawAnswerWanted
         questionPending = ChatFallback.pending(prompt, promptLike)
