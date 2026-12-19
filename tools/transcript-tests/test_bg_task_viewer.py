@@ -8,10 +8,12 @@ import fcntl
 import json
 import os
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -766,9 +768,9 @@ class FollowEndsWithItsChannel(unittest.TestCase):
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                      env={**os.environ, "HOME": home, "TMPDIR": tmp})
                 end = time.monotonic() + 10
-                while time.monotonic() < end and os.listdir(tmp) == before:
+                while time.monotonic() < end and not (copies := set(os.listdir(tmp)) - set(before)):
                     time.sleep(0.001)
-                ended_mid_read += os.listdir(tmp) != before
+                ended_mid_read += any(n.startswith("hd-agy-") for n in copies)
                 p.stdout.close()
                 try:
                     p.wait(6)
@@ -777,6 +779,33 @@ class FollowEndsWithItsChannel(unittest.TestCase):
                     p.wait()
             self.assertGreater(ended_mid_read, 6)
             self.assertEqual([], os.listdir(tmp))
+
+    def test_no_copy_is_left_when_the_visit_ends_as_its_folder_is_made_or_removed(self):
+        # The visits above hit these moments only now and then, so here the interrupt comes exactly there.
+        make, remove = tempfile.mkdtemp, shutil.rmtree
+
+        def interrupt():
+            signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+
+        def made(*args, **kwargs):
+            folder = make(*args, **kwargs)
+            interrupt()
+            return folder
+
+        def removed(*args, **kwargs):
+            interrupt()
+            return remove(*args, **kwargs)
+
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, lambda *_: sys.exit(0)))
+        for name, change in (("made", patch.object(tempfile, "mkdtemp", made)), ("removed", patch.object(shutil, "rmtree", removed))):
+            with self.subTest(name), tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as tmp:
+                cid = json.loads(self.agy_home(home))["pin_sid"]
+                with patch.dict(os.environ), patch.object(tempfile, "tempdir", tmp):
+                    reader = load(home)
+                    with change, self.assertRaises(SystemExit):
+                        with reader.AgyDb("conversations/%s.db" % cid) as c:
+                            self.assertIsNotNone(c)
+                    self.assertEqual([], os.listdir(tmp))
 
     def test_copies_a_killed_read_left_are_removed_later_but_never_one_in_use(self):
         # A read stopped at its time limit (SIGKILL) cannot clean up after itself.

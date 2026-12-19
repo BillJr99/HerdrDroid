@@ -1451,14 +1451,19 @@ class AgyDb:
     def __enter__(self):
         import fcntl
         from tempfile import TemporaryDirectory
-        if not AgyDb.swept:
-            AgyDb.swept = True
-            agy_sweep()
         parent, leaf = agy_parent(self.name)
         if parent is None:
             return None
         try:
-            self.snapshot = TemporaryDirectory(prefix="hd-agy-")
+            # [end_with_the_channel]'s interrupt waits while the folder is made or removed: in the middle, it would be left.
+            signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
+            try:
+                if not AgyDb.swept:
+                    AgyDb.swept = True
+                    agy_sweep()
+                self.snapshot = TemporaryDirectory(prefix="hd-agy-")
+            finally:
+                signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT})
             self.lock = os.open(self.snapshot.name, os.O_RDONLY)
             fcntl.flock(self.lock, fcntl.LOCK_EX)  # in use: see agy_sweep
             copy = os.path.join(self.snapshot.name, "c.db")
@@ -1477,6 +1482,7 @@ class AgyDb:
 
     def __exit__(self, *exc):
         try:
+            signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
             if self.conn is not None:
                 self.conn.close()
                 self.conn = None
@@ -1487,6 +1493,7 @@ class AgyDb:
             if self.lock is not None:
                 os.close(self.lock)
                 self.lock = None
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT})
 
 
 def agy_conversation(cwd):
