@@ -162,11 +162,33 @@ internal fun alertBody(p: com.billmongan.herdrdroid.herdr.Prompt): String {
     return lines.map { com.billmongan.herdrdroid.ui.QuestionText.alert(it, code) }.filter { it.isNotEmpty() }.joinToString("\n")
 }
 
-/** A pane breaks a long token over two rows, which read as two words: each pair that is a secret once joined is masked whole. */
-private fun maskBrokenTokens(text: String): String = text.split(' ').fold(listOf<String>()) { out, word ->
-    val joined = out.lastOrNull()?.let { redactCommandText(it + word) }.orEmpty()
-    if (word.length >= 8 && '•' in joined && '•' !in redactCommandText(word)) out.dropLast(1) + joined else out + word
-}.joinToString(" ")
+/**
+ * A pane breaks a long token over rows, which read as words. All rows but the last are equally long, and only the first can
+ * be shorter, so a run of words goes on until one is shorter than the word before it. As much of the run as is a secret
+ * once joined is masked: at worst that hides one ordinary word after the token, and the card shows it. The words before
+ * the run are looked at too, for "Bearer" and flags.
+ */
+private fun maskBrokenTokens(text: String): String {
+    val words = text.split(' ')
+    val out = mutableListOf<String>()
+    /** The words from [from] until [to] as one, masked, or null when they are no secret. */
+    fun masked(from: Int, to: Int): String? {
+        val before = out.takeLast(3).joinToString("") { "$it " }
+        return redactCommandText(before + words.subList(from, to).joinToString(""))
+            .takeIf { it.startsWith(before) }?.removePrefix(before)?.takeIf { '•' in it }
+    }
+    var i = 0
+    while (i < words.size) {
+        var end = i + 1
+        while (end < words.size && (end == i + 1 || words[end - 1].length >= words[end - 2].length)) end++
+        // A secret that starts at a later word is left to that word's turn.
+        val found = (i + 1..end).any { n -> masked(i, n) != null && (n == i + 1 || masked(i + 1, n) == null) }
+        val to = if (found) (end downTo i + 1).first { masked(i, it) != null } else i + 1
+        out += masked(i, to)?.takeIf { found } ?: words[i]
+        i = to
+    }
+    return out.joinToString(" ")
+}
 
 /** How much context an approval's alert carries under its command (2.2.2). */
 internal const val ALERT_CONTEXT_CHARS = 600

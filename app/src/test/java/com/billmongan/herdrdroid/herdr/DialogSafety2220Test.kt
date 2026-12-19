@@ -537,6 +537,11 @@ $rows
             for (piece in pieces) assertFalse("$piece in $body", body.contains(piece.takeLast(4)))
             assertTrue(body, body.contains("Use ") && body.contains("this push to main?"))
         }
+        val bearer = alertBody(answerable("bearer", shallI("Send Bearer\n     " + rows.joinToString("\n     ") + "\n     to the server?"), "junie"))
+        for (piece in rows) assertFalse("$piece in $bearer", bearer.contains(piece.takeLast(4)))
+        // A token of a fixed length stays masked beside an ordinary word.
+        val fixed = alertBody(answerable("fixed", shallI("Use ${"AK" + "IA"}0123456789ABCDEF for this push?"), "junie"))
+        assertFalse(fixed, fixed.contains("ABCDEF"))
         val plain = "Please review every remaining paragraph before anything else happens here"
         assertTrue(alertBody(answerable("no token", shallI(plain), "junie")).contains(plain))
     }

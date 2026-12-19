@@ -14,9 +14,12 @@ private val FREEHAND_MARK = Regex("""^ ❯ """)
 private val FREEHAND_ACTS = Regex("""^(?:Do you trust|Undo these|Overwrite those|Put back|Rewind to|Delete )""")
 /** How those start, to know a title that the pane cut earlier ("Overwrite tho…"). */
 private val FREEHAND_ACT_TITLES = listOf("Do you trust", "Undo these", "Overwrite those", "Put back", "Rewind to", "Delete ")
-/** Two pickers that remove or replace saved settings: a sign-in, and the provider for new sessions. */
-private val FREEHAND_SETTINGS = Regex("""^(?:Remove |Use .+(?: for new sessions\?|…)$)""")
-private val FREEHAND_KEEPS = Regex("""^(?:No\b|Never mind$)""")
+/**
+ * The pickers that change which provider or sign-in Freehand uses: remove a saved one, keep one in a plain file, or take
+ * another provider for new sessions. The model and effort pickers are easy to change back and stay one tap.
+ */
+private val FREEHAND_SETTINGS = Regex("""^(?:Remove |Keep the |Use .+(?: for new sessions\?|…)$)""")
+private val FREEHAND_KEEPS = Regex("""^(?:No\b|Never mind$|Cancel$)""")
 private const val FREEHAND_TRUST_NOTE = "Either way, commands run with your permissions"
 
 /**
