@@ -315,6 +315,23 @@ internal fun terminalQuestionShown(p: Prompt?): Boolean =
     p != null && !terminalPermissionShown(p) && !p.readingQuestion && !p.unreadQuestion && !p.terminalReview && !p.clipped && p.choices.isNotEmpty()
 
 /**
+ * 2.2.20: the room a terminal card may take: the screen minus the keyboard, the keys, the message
+ * box, a few terminal rows and headroom for a permission block. The card used to take a share of the
+ * whole screen, squeezing the message box to nothing under a big keyboard.
+ */
+internal const val TERMINAL_KEYS_DP = 96
+internal const val TERMINAL_BOX_DP = 64
+internal const val TERMINAL_ROWS_DP = 64
+internal const val TERMINAL_PERMISSION_DP = 150
+/** One answer with its question needs this much; less room shows the one-line fallback instead. */
+internal const val TERMINAL_CARD_MIN_DP = 96
+internal fun terminalCardMaxDp(screenHdp: Int, keyboardUp: Boolean): Int {
+    val keyboard = if (keyboardUp) 250 else 0
+    val reserved = TERMINAL_KEYS_DP + TERMINAL_BOX_DP + TERMINAL_ROWS_DP + TERMINAL_PERMISSION_DP
+    return (screenHdp - keyboard - reserved).coerceAtLeast(0)
+}
+
+/**
  * 2.2.20: the card of a question, under the terminal, in a box of its own that scrolls. The terminal gets shorter and
  * keeps its last rows in view above it.
  */
@@ -322,9 +339,16 @@ internal fun terminalQuestionShown(p: Prompt?): Boolean =
 internal fun TerminalQuestion(keyboardUp: Boolean, card: @Composable () -> Unit) {
     val scroll = rememberScrollState()
     val place = rememberCardPlace(scroll)
+    val screenHdp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
     val share = if (keyboardUp) 0.25f else 0.42f
-    Column(Modifier.fillMaxWidth().heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * share).dp)
-        .cardView(place).testTag("terminal-question").verticalScroll(scroll)) { HeldInPlace(place, card) }
+    val max = minOf((screenHdp * share).toInt(), terminalCardMaxDp(screenHdp, keyboardUp))
+    if (max < TERMINAL_CARD_MIN_DP) {
+        // Too little room for one answer: a single line instead of the card.
+        Text("Question: open in Chat", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth())
+    } else {
+        Column(Modifier.fillMaxWidth().heightIn(max = max.dp)
+            .cardView(place).testTag("terminal-question").verticalScroll(scroll)) { HeldInPlace(place, card) }
+    }
 }
 
 /** The question over its answers; under the terminal, which shows it too, it takes only a little room and scrolls. */

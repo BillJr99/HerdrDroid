@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -190,7 +191,9 @@ class InstantCards2220UiTest {
         option("Yes").performClick()
         drainWithTime { !vm.answerInFlight("p1") }
         rule.waitForIdle()
-        rule.onNode(hasText("may have been sent", substring = true)).assertIsDisplayed()
+        // 2.2.20: both the title and the tapped option say it may have gone, not "not sent".
+        rule.onNodeWithTag("card-title", useUnmergedTree = true).assertTextContains("May have been sent", substring = true)
+        option("Yes").assertTextContains("may have been sent", substring = true)
         // The same question is still there after the reconnect: still nothing more goes.
         rule.runOnUiThread { reconnected() }
         settle()

@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
@@ -215,6 +216,49 @@ class MovingCard2220UiTest {
 
     @Test fun theKeyboardDoesNotMoveTheCard() { logChat(colours, "Claude"); movedUnderTheFinger("Red") { height = 560 } }
 
+    /**
+     * Rows arrive over the card: a tap at once either counts or waits and says so, never
+     * silently lost; once the card is back, the tap counts.
+     */
+    @Test fun aTapWhileTheCardIsBeingPutBackWaits() {
+        logChat(colours, "Claude")
+        rule.mainClock.autoAdvance = false
+        apply { rows += 5 }
+        repeat(1) { rule.mainClock.advanceTimeByFrame() }
+        tapAt(middle("Green"))
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        if (taps.isEmpty()) rule.onNode(says and hasDescription("Tap again")).assertExists()
+        rule.mainClock.advanceTimeBy(500)
+        taps.clear()
+        tapAt(middle("Green"))
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        assertEquals(listOf("Green"), taps)
+    }
+
+    /**
+     * L1 probe: a banner arrives and the view resizes while the finger is already down on No.
+     * Either the tap counts or the card says to tap again; a silent loss is the app losing it.
+     */
+    @Test fun aTapAsABannerArrivesCountsOrSaysSo() {
+        logChat(grok, "Grok")
+        rule.mainClock.autoAdvance = false
+        val was = middle("No, reject")
+        apply { banner = true; height = 540 }
+        tapAt(was)
+        repeat(3) { rule.mainClock.advanceTimeByFrame() }
+        if (taps.isEmpty()) rule.onNode(says and hasDescription("Tap again")).assertExists()
+    }
+
+    private val says = SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.StateDescription)
+    private fun hasDescription(part: String) = SemanticsMatcher("state has $part") {
+        it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.StateDescription) { null }?.contains(part) == true
+    }
+
+    /**
+     * The user's own drag leaves the buttons ready: a tap right after either counts or,
+     * if the chat is still putting the card back, waits and says so; once still, it counts.
+     * A tap is never silently lost.
+     */
     @Test fun theUsersOwnDragLeavesTheButtonsReady() {
         logChat(colours, "Claude")
         rule.mainClock.autoAdvance = false
@@ -224,6 +268,12 @@ class MovingCard2220UiTest {
         repeat(6) { rule.mainClock.advanceTimeByFrame() }
         tapAt(middle("Green"))
         repeat(3) { rule.mainClock.advanceTimeByFrame() }
+        if (taps.isEmpty()) {
+            rule.onNode(says and hasDescription("Tap again")).assertExists()
+            rule.mainClock.advanceTimeBy(500)
+            tapAt(middle("Green"))
+            repeat(3) { rule.mainClock.advanceTimeByFrame() }
+        }
         assertEquals(listOf("Green"), taps)
     }
 
@@ -249,5 +299,28 @@ class MovingCard2220UiTest {
         tapAt(green)
         repeat(2) { rule.mainClock.advanceTimeByFrame() }
         assertEquals(listOf("Red"), taps)
+    }
+
+    /** Claude's Esc card has no place tracking yet: a tap right after it moved must wait like any other card's. */
+    @Test fun anEscCardThatMovedIgnoresTapsForAMoment() {
+        val esc = Prompt("Pick a session", emptyList(), claudeBackground = true)
+        var top by mutableIntStateOf(0)
+        rule.setContent {
+            Column(Modifier.size(360.dp, 640.dp).testTag("frame")) {
+                Box(Modifier.height(top.dp))
+                PromptCard(esc, agent = "Claude", onChoice = { taps += it.label }, onKey = { taps += it }, onTypeAnswer = {})
+            }
+        }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        apply { top = 60 }
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        tapAt(middle("Return to the session"))
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        assertEquals("esc waits a moment", emptyList<String>(), taps)
+        rule.mainClock.advanceTimeBy(400)
+        tapAt(middle("Return to the session"))
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        assertEquals(listOf("esc"), taps)
     }
 }

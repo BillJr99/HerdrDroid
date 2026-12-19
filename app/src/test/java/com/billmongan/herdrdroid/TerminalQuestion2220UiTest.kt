@@ -16,6 +16,9 @@ import kotlinx.coroutines.runBlocking
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.ui.AgentScreen
+import com.billmongan.herdrdroid.ui.TerminalQuestion
+import com.billmongan.herdrdroid.ui.terminalCardMaxDp
+import androidx.compose.material3.Text
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -110,6 +113,22 @@ class TerminalQuestion2220UiTest {
 
     @Test fun claudesPermissionToo() = answersUnderTheTerminal(res("reverify-2219/perm-before.visible.ansi"), "claude", "Yes")
     @Test fun aMultiSelectToo() = answersUnderTheTerminal(multi, "claude", "Option A")
+
+    /** The card cap is the screen minus the keyboard, the keys, the message box, terminal rows and permission headroom. */
+    @Test fun terminalCardMaxLeavesRoomForKeysBoxAndTerminal() {
+        assertEquals(900 - (96 + 64 + 64 + 150), terminalCardMaxDp(900, false))
+        assertEquals(900 - 250 - (96 + 64 + 64 + 150), terminalCardMaxDp(900, true))
+        assertEquals(0, terminalCardMaxDp(320, true))
+        assertEquals(640 - 250 - (96 + 64 + 64 + 150), terminalCardMaxDp(640, true))
+    }
+
+    /** Too little room for one answer on a small phone with a big keyboard: the one-line fallback instead of the card. */
+    @Test
+    @Config(qualifiers = "w320dp-h640dp")
+    fun tinyRoomShowsTheFallbackLine() {
+        rule.setContent { TerminalQuestion(keyboardUp = true) { Text("answers") } }
+        rule.onNodeWithText("Question: open in Chat").assertIsDisplayed()
+    }
     @Test fun ohMyPisFormToo() = answersUnderTheTerminal(res("screens/omp/live-2026-11-24-ask/ask-open-other.ansi"), "omp", "Submit")
 
     private fun answersUnderTheTerminal(frame: String, agent: String, label: String) = run(frame, agent) {

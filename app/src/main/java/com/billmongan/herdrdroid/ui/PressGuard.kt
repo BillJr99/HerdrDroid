@@ -131,7 +131,11 @@ private fun steadyRow(row: String) = row.replace(TICK, "").replace(MEASURE, "#")
 
 /** What a raw screen asks: its option rows and question rows, without the highlight, the ticks and what counts by itself. */
 internal fun menuRows(screen: List<String>): List<String> =
-    CardFormat.regionView(screen).rows.filter { MENU_ROW.containsMatchIn(it) }.map(::steadyRow)
+    CardFormat.regionView(screen).rows.let { rows ->
+        // No numbered, ticked or questioned row: every menu without numbers looked the same, so a
+        // replaced menu counted at once. Fall back to all rows, still without timers and ticks.
+        (if (rows.none { MENU_ROW.containsMatchIn(it) }) rows else rows.filter { MENU_ROW.containsMatchIn(it) }).map(::steadyRow)
+    }
 
 /** Where a chat keeps its question card. */
 internal abstract class CardPlace {
@@ -178,12 +182,28 @@ internal abstract class CardPlace {
     var fills by mutableStateOf(false)
         private set
 
-    /** The answers and keys of the card here are from [top] to [bottom]; null when it is gone. */
-    fun answersAt(top: Float?, bottom: Float) {
-        val v = inView
-        val at = top != null && v != null && bottom > v.start && top < v.endInclusive
-        atBottom = at && bottom > v!!.endInclusive - under
-        fills = atBottom && top!! < v!!.start + under
+    /**
+     * What each card on this view reports: whether its answers reach the band at the view's end, and the one
+     * at its top too. Several guards share one view (the question and its answers, every entry of a list), and
+     * each writes its own values on every layout: last-writer-wins flipped between them for ever, so the view
+     * never went idle. The aggregate only changes when some card's own values do, so it comes to rest.
+     */
+    private val bands = HashMap<Any, Pair<Boolean, Boolean>>()
+
+    /** The answers and keys of the card [key] are from [top] to [bottom]; null when it is gone. */
+    fun answersAt(key: Any, top: Float?, bottom: Float) {
+        if (top == null) bands.remove(key)
+        else {
+            val v = inView
+            val at = v != null && bottom > v.start && top < v.endInclusive
+            val end = at && bottom > v!!.endInclusive - under
+            bands[key] = end to (end && top < v!!.start + under)
+        }
+        var end = false
+        var full = false
+        for ((e, f) in bands.values) { end = end || e; full = full || f }
+        if (end != atBottom) atBottom = end
+        if (full != fills) fills = full
     }
 
     /** Any part of a card from [y] to [bottom] is in view. */
@@ -483,7 +503,9 @@ internal class PressGuard(private val slop: Float) {
         val s = spots.getOrPut(key) { Spot() }
         s.node = node; s.at = at
         val y = s.top ?: return
-        if (place?.moving == true && !s.rest.isNaN()) s.restAt(y)
+        // The finger is synchronous ground truth that the user is in control; the drag and fling
+        // signals lag it by a frame or more, and a layout in between must not count as a move.
+        if ((place?.moving == true || place?.pressed == true) && !s.rest.isNaN()) s.restAt(y)
         if (!(abs(y - s.rest) < 1f)) moved()
     }
 
@@ -503,7 +525,7 @@ internal class PressGuard(private val slop: Float) {
         val now = coords.positionInRoot().y
         val bottom = now + coords.size.height
         val place = place
-        place?.answersAt(now, maxOf(bottom, frame?.takeIf { it.isAttached }?.let { it.positionInRoot().y + it.size.height } ?: bottom))
+        place?.answersAt(this, now, maxOf(bottom, frame?.takeIf { it.isAttached }?.let { it.positionInRoot().y + it.size.height } ?: bottom))
         scrolls(place?.moving == true)
         claim()
         y = now
@@ -521,7 +543,7 @@ internal class PressGuard(private val slop: Float) {
         val rest = restY
         when {
             rest == null -> restY = now
-            place?.moving == true -> restY = now
+            place?.moving == true || place?.pressed == true -> restY = now
             abs(now - rest) > slop -> stir()
             !fresh -> still = true // a chat that follows its end has put the card back
         }
@@ -555,7 +577,7 @@ internal class PressGuard(private val slop: Float) {
     }
 
     /** The guard is gone with its card. */
-    fun end() { place?.answersAt(null, 0f); leave(); if (presses.isNotEmpty()) place?.pressed = false }
+    fun end() { place?.answersAt(this, null, 0f); leave(); if (presses.isNotEmpty()) place?.pressed = false }
 
     private fun claim(): Boolean {
         val place = place ?: return false

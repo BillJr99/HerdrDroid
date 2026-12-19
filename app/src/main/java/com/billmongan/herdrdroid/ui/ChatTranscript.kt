@@ -39,6 +39,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -270,6 +274,14 @@ fun TranscriptChat(
         if (fresh && !first && (!place.stands || waited && !place.whole)) {
             stick = true
             state.animateScrollToItem(total - 1)
+            // The new card can be taller than the view: its end (the answers) must come into view too.
+            androidx.compose.runtime.withFrameNanos { }
+            val info = state.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()
+            if (last != null && last.index == total - 1) {
+                val over = last.offset + last.size - info.viewportEndOffset + info.afterContentPadding
+                if (over > 0) state.dispatchRawDelta(over.toFloat())
+            }
             unseen = 0
         }
     }
@@ -279,7 +291,15 @@ fun TranscriptChat(
         androidx.compose.runtime.snapshotFlow { atBottom }.collect { if (it) unseen = 0 }
     }
 
-    Box(modifier) {
+    val hand = remember(place) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (consumed.y != 0f) place.scrolledByHand()
+                return Offset.Zero
+            }
+        }
+    }
+    Box(modifier.nestedScroll(hand)) {
         LazyColumn(
             state = state,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),

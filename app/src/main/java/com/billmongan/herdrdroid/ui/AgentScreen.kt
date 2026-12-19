@@ -664,7 +664,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val showChatDraft = !fullTerminal && !live
     val questionScope = androidx.compose.runtime.rememberCoroutineScope()
     // The question and its answers, the same in Chat and under the terminal.
-    val questionCardBody: @Composable (Prompt) -> Unit = { p ->
+    val questionCardBody: @Composable (Prompt, Boolean) -> Unit = { p, hold ->
+
             // The transcript already shows prose and attachments. The parsed question has no
             // transcript tool-call ID, so a running tool's plan or diff may belong to another turn.
             // The screen the card was read from, for its layout only (2.1.1); never while a read failed.
@@ -699,6 +700,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 sending = vm.answerInFlight(paneId),
                 held = vm.heldCard(vm.current?.id, paneId),
                 checking = instant != null,
+                hold = hold,
                 scanningTallAsk = vm.isScanningTallAsk(vm.current?.id, paneId),
                 scanNote = vm.questionRescanNote(vm.current?.id, paneId),
                 autoReads = if (autoReadWanted && openingPreview == null) autoReads else null,
@@ -747,7 +749,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         }
         prompt?.let { p ->
           // In the terminal view the card is under the terminal (2.2.20), so it covers none of its rows.
-          CardInChat(showingTerminal = fullTerminal) { QuestionPlace(reading = p.readingQuestion) { questionCardBody(p) } }
+          CardInChat(showingTerminal = fullTerminal) { QuestionPlace(reading = p.readingQuestion) { questionCardBody(p, true) } }
         } ?: vm.heldCard(vm.current?.id, paneId)?.takeIf { !fullTerminal }?.let { HeldAnswerRow(it) } ?: if (backgroundDrawer && !fullTerminal) {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
                 Text("OpenCode's background drawer is open. Close it in Terminal to resume chat.", color = Palette.Muted)
@@ -1467,7 +1469,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // An answer that waits, or was dropped, shows here whatever the terminal shows.
             if (fullTerminal && !terminalQuestionShown(prompt)) vm.heldCard(vm.current?.id, paneId)?.let { HeldAnswerRow(it) }
             // 2.2.20: every other question the app can answer, with the card it has in Chat.
-            if (fullTerminal) prompt?.takeIf(::terminalQuestionShown)?.let { p -> TerminalQuestion(keyboardUp) { questionCardBody(p) } }
+            if (fullTerminal) prompt?.takeIf(::terminalQuestionShown)?.let { p -> TerminalQuestion(keyboardUp) { questionCardBody(p, false) } }
             if (fullTerminal) prompt?.takeIf(::terminalPermissionShown)?.let { p ->
                 TerminalPermission(p, sending = vm.answerInFlight(paneId)) { c ->
                     vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Pick(c), c.label)
@@ -2425,6 +2427,8 @@ internal fun PromptCard(
     held: HeldCard? = null,
     /** 2.2.20: drawn from memory while the live question is being read. */
     checking: Boolean = false,
+    /** 2.2.20: the terminal card is never held in place ([PressGuard]); only the wait after a move applies. */
+    hold: Boolean = true,
 ) {
     @Suppress("NAME_SHADOWING") val p = p.forCard()
     val identity = pressIdentity(p)
@@ -2532,22 +2536,24 @@ internal fun PromptCard(
             // Claude's session behind its sessions list (2.1.1): its own hint says Esc returns to it,
             // and then its question dialog shows and becomes the usual card. Nothing is sent until tapped.
             if (p.claudeBackground) {
-                Text("Its terminal shows Claude's sessions list instead of the session, so its question isn't on screen. " +
-                    "Esc returns to the session.", color = Palette.Muted, fontSize = 12.5.sp)
-                Button(
-                    enabled = !sending,
-                    onClick = { onKey("esc") },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                ) { Text("Return to the session (Esc)", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
-                onShowTerminal?.let { show ->
-                    TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") }
+                Column(Modifier.fillMaxWidth().optionsPlace(guard)) {
+                    Text("Its terminal shows Claude's sessions list instead of the session, so its question isn't on screen. " +
+                        "Esc returns to the session.", color = Palette.Muted, fontSize = 12.5.sp)
+                    Button(
+                        enabled = !sending,
+                        onClick = { onKey("esc") },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).pressSpot(guard, "Esc"),
+                    ) { Text("Return to the session (Esc)", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+                    onShowTerminal?.let { show ->
+                        TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") }
+                    }
                 }
                 return@Column
             }
             val awaitingOpenCodeAnswers = p.openCodeForm && p.choices.isEmpty()
-            Column(Modifier.fillMaxWidth().optionsPlace(guard), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().optionsPlace(guard, hold), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (awaitingOpenCodeAnswers) Text(
                     "Answer the remaining questions before submitting. Tap a question tab to go back to it.",
                     color = Palette.Muted, fontSize = 12.5.sp,

@@ -81,7 +81,9 @@ class AnswersDelta2220UiTest {
         assertTrue("the card follows the terminal", vm.paneText.contains("rm -r old"))
     }
     @Test fun aTapOnTheStaleCardTypesNothing() = run(approval) {
-        terminal(); frame = other; live(3_000)
+        // No clock runs between the new frame and the tap, so the card still shows the old question
+        // while the check reads the new one: a stale tap within seconds must be refused, not answered.
+        terminal(); frame = other
         yes().performScrollTo().performClick(); settle()
         assertEquals(emptyList<String>(), sent)
     }

@@ -9084,8 +9084,12 @@ class AppViewModel internal constructor(
             var unavailable = false
             var priorViewport = ""
             // 2.2.18: a first read that doesn't fit is read once more before the tap is refused.
+            // A tap on an old card must not answer a new question with the same words: when the final read
+            // still doesn't fit the tapped card, the tapped answer is carried instead, never sent.
+            val fitsRule: (Prompt, Prompt) -> Boolean =
+                { shown, candidate -> if (nativeChat) claudeChatAnswerFits(shown, candidate) else cardAnswerStillFits(shown, candidate) }
             val checked = target?.freshAnswerRetried(h, prompt, onGone = { gone = true }, onViewport = { priorViewport = it },
-                fits = { shown, candidate -> if (nativeChat) claudeChatAnswerFits(shown, candidate) else cardAnswerStillFits(shown, candidate) },
+                fits = fitsRule,
                 onOccupant = { otherOccupant = true }, onUnavailable = { unavailable = true })
             val fresh = checked?.first
             val guard = checked?.second
@@ -9100,7 +9104,7 @@ class AppViewModel internal constructor(
             if (fresh == null && gone && prompt.ompApproval) {
                 report(OMP_ANSWERED_NOTE); readAfter(target?.server, paneId); return@answerOnce
             }
-            if (fresh == null || liveChoice == null || liveChoice !in fresh.answerRows() ||
+            if (fresh == null || !fitsRule(prompt, fresh) || liveChoice == null || liveChoice !in fresh.answerRows() ||
                 fresh.clipped || com.billmongan.herdrdroid.herdr.blockedChoiceReason(liveChoice) != null) {
                 // 2.2.8: the dialog on screen isn't the one the card shows: the card shows it now instead.
                 // 2.2.13: with the tapped answer carried over, one tap on it sends it to this question.
