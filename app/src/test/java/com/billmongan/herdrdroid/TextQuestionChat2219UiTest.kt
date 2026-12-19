@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid
 
 import androidx.compose.runtime.MutableState
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -12,7 +13,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Status
@@ -141,7 +141,10 @@ class TextQuestionChat2219UiTest {
     private fun aCardMovesNoReplyButton(scrolledUp: Boolean) =
         chat("● $ask\n\n$box", Status.IDLE, (1..80).map { TextItem("m$it", "message $it") } + TextItem("t", ask)) { f ->
             fun top() = rule.onNodeWithTag("text-question-choice-0").fetchSemanticsNode().positionInRoot.y
-            if (scrolledUp) rule.onRoot().performTouchInput { swipeDown(startY = centerY, endY = centerY + 300f) }
+            if (scrolledUp) rule.onRoot().performTouchInput {
+                // A short drag that ends at rest: the Reply buttons stay on screen.
+                down(center); repeat(4) { moveBy(Offset(0f, 15f)) }; advanceEventTime(500); up()
+            }
             repeat(20) { rule.mainClock.advanceTimeBy(50) }
             rule.waitForIdle()
             rule.onNodeWithTag("text-question-choice-0").assertIsDisplayed()
