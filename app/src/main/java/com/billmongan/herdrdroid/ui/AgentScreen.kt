@@ -802,7 +802,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             !backgroundDrawer && vm.paneReadProblem == null && openingPreview == null && !waitingForHermes)
             PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText) { readScreen(paneId) }
         if (rawAnswerWanted && !fullTerminal)
-            ChatRawAnswer(vm, paneId, prompt) { hermesLive = false; fullTerminal = true; termFollow = true }
+            ChatRawAnswer(vm, paneId, prompt, remember(paneId) { FallbackInUse() }) { hermesLive = false; fullTerminal = true; termFollow = true }
         // 2.2.20: below the card and the keys, so nothing to tap moves when it comes.
         if (!fullTerminal && !live && vm.paneReadProblem == null) PaneWholeQuestion(vm, paneId, screenText)
         // 2.2.13: a harness's sign-in or connect flow (its own composable, so this function stays within the dex limit).
