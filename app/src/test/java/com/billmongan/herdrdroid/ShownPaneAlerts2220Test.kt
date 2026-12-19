@@ -1027,7 +1027,7 @@ class ShownPaneAlerts2220Test {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             val result = answer(command)
             // As HerdrSsh: a command whose link went is sent again over a new one, unless it named the old one.
-            if (connection == null) if (expectedConnection == null) connection = Any() else return ExecResult(1, "", "link down")
+            if (connection == null) if (expectedConnection == null) connection = Any() else throw com.billmongan.herdrdroid.ssh.LinkDown(java.io.IOException("closed"))
             return result
         }
         private fun answer(command: String): ExecResult {
