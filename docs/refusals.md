@@ -14,7 +14,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not answered` | B-soft | Not a refusal: Claude Code's own label for a step left unanswered on its review screen (2.2.19). The app reads it there and shows it in the chat history under that step; nothing is held or dropped, and Submit answers still goes. |
 | `Not answered.` | B-open | Hermes gateway answer that did not land. Owned by hd2215-hermes-approval (approve button did nothing). |
 | `Not cleared: a command or suggestion list shows in {}'s input box. Nothing was typed. Close it at the computer first.` | A-guard | Guard 3: Backspace with a command or suggestion list open acts on the list, not the draft. The draft card keeps Show terminal. |
-| `Not sent` | B-soft | Title of a queued row whose send was refused (2.2.20). The row keeps the message, shows the reason, and offers Send immediately, Edit and Remove. |
+| `Not sent` | A-guard | Title of a queued row whose tap cannot send yet, and of a question card whose waiting answer was dropped. The row keeps the message, says why, and offers Send immediately, Edit and Remove; the card shows the full reason under its options with OK. A new tap answers the current question. |
 | `Not sent by voice: approve the update on its card.` | A-guard | Guard 4: an update quits and restarts the agent; Bill's rule is that it is approved on its card, never by voice. The card is the way forward. |
 | `Not sent by voice: it approves from now on. Use the card.` | A-guard | Guard 3: an approve-from-now-on answer changes the agent's permissions; voice cannot show the row, so the card answers it. |
 | `Not sent from here` | A-guard | Title of the dialog for guard 3 answers (approve-everything rows the app cannot verify); the dialog offers the terminal. |
@@ -149,6 +149,5 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent: that isn't a model name.` | A-guard | A-input: the OpenCode model choice failed ModelSwitch.guidedQuery validation; pick a listed model or use Terminal. |
 | `Not sent: OpenCode's screen could not be read, so the model list's state is unknown. Nothing was selected.` | A-guard | Guard 3: OpenCode's terminal frame could not be read before typing, so typing could land outside the model list; check the pane in Terminal. |
 | `Not sent: OpenCode's model list is not open any more.` | A-guard | Guard 3: OpenCode's model list closed before the search was typed, so typing would go to the prompt instead; reopen /models or use Terminal. |
-| `Not sent` | A-guard | Title of a question card whose waiting answer was dropped; the full reason is under its options, with OK. |
 | `Not sent: needs the connection` | A-guard | The same title, for an answer that can't wait for the connection because nothing above the question would tell it from a later one. |
 | `Not sent: the question may be new` | A-guard | The same title, when the app can't prove that the question is the one the answer was given to. A new tap answers it. |
