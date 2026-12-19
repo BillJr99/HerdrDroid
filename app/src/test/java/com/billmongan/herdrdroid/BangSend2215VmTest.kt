@@ -241,7 +241,7 @@ class BangSend2215VmTest {
     @Test fun maskedProposalsCannotRunInEitherDestination() {
         for (agent in listOf("claude", "pi")) {
             fixture(agent, if (agent == "claude") claudeScreen() else "idle") {
-                val c = card("Please run `echo https://example.invalid/;pwd`")
+                val c = card("Please run `echo https://someone:sample@example.invalid/;pwd`")
                 assertEquals(BangState.READY, run(c))
                 assertTrue(writes().isEmpty())
                 assertTrue(inputs.isEmpty())
