@@ -222,9 +222,12 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
                 if (external == null) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         chat.asks.forEach { a ->
-                            when (a) {
-                                is Ask.Approval -> ApprovalCard(a, onChoice = { chat.approve(a, it) })
-                                is Ask.Clarify -> ClarifyCard(a, onSubmit = { chat.answer(a, it) }, onCancel = { chat.cancelAsk(a) })
+                            // 2.2.20: its own slot, so a press held while it goes never answers the next question.
+                            key(a.id) {
+                                when (a) {
+                                    is Ask.Approval -> ApprovalCard(a, onChoice = { chat.approve(a, it) })
+                                    is Ask.Clarify -> ClarifyCard(a, onSubmit = { chat.answer(a, it) }, onCancel = { chat.cancelAsk(a) })
+                                }
                             }
                         }
                     }

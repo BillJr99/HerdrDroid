@@ -363,7 +363,8 @@ internal fun TerminalDialogFollowEffect(fullTerminal: Boolean, dialogIdentity: S
     var lastIdentity by remember(follow) { mutableStateOf<String?>(null) }
     LaunchedEffect(fullTerminal, follow) {
         if (fullTerminal) {
-            follow.reopen()
+            // 2.2.20: a terminal left scrolled up opens where it was left; a dialog still brings it down.
+            if (follow.following || dialogIdentity != null) follow.reopen()
             lastIdentity = dialogIdentity
         } else {
             lastIdentity = null

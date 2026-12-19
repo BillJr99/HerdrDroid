@@ -11,7 +11,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
+
+/** The computer had no free channel (sshd takes 10 sessions on one connection): nothing ran, and the link is fine. */
+internal const val NO_CHANNEL = -3
 
 enum class Status { NEEDS_YOU, WORKING, DONE, IDLE, UNKNOWN }
 
@@ -274,6 +278,19 @@ class Herdr internal constructor(
         if (seam != null) seam.follow(command, scriptBytes, deliver) else ssh.execStream(command, scriptBytes, deliver)
     }
 
+    /**
+     * 2.2.20: runs `pane_stream.py` ([script]) for up to [seconds] on its own channel: one line per changed pane to
+     * [onLine], leaving out the rows whose digests are in [known]. It ends an earlier one of the same [phone]. Returns its exit status, or [NO_CHANNEL].
+     */
+    suspend fun streamPanes(seconds: Int, slow: Int, known: Map<String, String>, phone: String, script: ByteArray, onLine: suspend (String) -> Unit): Int {
+        val command = "$PYZ __panes__ $seconds $slow ${shq(JSONObject(known).toString())} ${shq(phone)}"
+        return commands?.follow(command, z(script), onLine) ?: try {
+            ssh.execStream(command, z(script), onLine)
+        } catch (_: net.schmizz.sshj.connection.channel.OpenFailException) {
+            NO_CHANNEL
+        }
+    }
+
     private suspend fun run(command: String): String {
         val r = commands?.bulk(command) ?: ssh.exec(command)
         if (r.exit != 0) {
@@ -389,7 +406,7 @@ class Herdr internal constructor(
             (0 until tabs.length()).associate { tabs.getJSONObject(it).let { t -> t.optString("tab_id") to t.optString("label") } }
         }.getOrDefault(emptyMap())
         val start = paneText.indexOf('{')
-        if (start < 0) throw HerdrError("herdr pane list printed no JSON", -3)
+        if (start < 0) throw HerdrError("herdr pane list printed no JSON", -4)
         val arr = JSONObject(paneText.substring(start)).getJSONObject("result").getJSONArray("panes")
         val panes = (0 until arr.length()).mapNotNull { i ->
             runCatching {
@@ -559,6 +576,7 @@ class Herdr internal constructor(
         // line with its exit means the question changed; anything else, the check failed.
         val why = (r.err.ifBlank { r.out }).trim().lines().lastOrNull { it.isNotBlank() && it.trim() != CARD_PASSED_MARK } ?: "exit ${r.exit}"
         when {
+            r.exit == NO_CHANNEL -> throw CardCheckFailed("Not sent. ${r.err}", busy = true)
             r.exit == -2 || CARD_PASSED_MARK in lines -> throw DeliveryUncertain(why)
             r.exit == CARD_CHANGED_EXIT && CARD_REFUSED_MARK in lines -> throw CardChanged()
             else -> throw CardCheckFailed()
@@ -698,7 +716,7 @@ class Herdr internal constructor(
         else try {
             runNow(recentSnapshot(paneId, lines), timeoutSeconds = 5)
         } catch (e: HerdrError) {
-            if (e.exit == -2) throw e
+            if (e.exit == -2 || e.exit == NO_CHANNEL) throw e
             runNow(visibleSnapshot(paneId, ansi = true, lines = lines), timeoutSeconds = 5)
         }
 
@@ -711,7 +729,7 @@ class Herdr internal constructor(
             else mergeHistoryReads(styled, runNow(cmd("pane", "read", paneId, "--source", "recent", "--lines", lines.toString(),
                 "--format", "text"), timeoutSeconds = 5, expectedConnection = connection))
         } catch (e: HerdrError) {
-            if (e.exit == -2) throw e
+            if (e.exit == -2 || e.exit == NO_CHANNEL) throw e
             null
         }
 
@@ -722,7 +740,7 @@ class Herdr internal constructor(
             val command = cmd("pane", "read", paneId, "--source", "recent-unwrapped", "--lines", lines.toString(), "--format", "ansi")
             stripAnsi(runNow(command, timeoutSeconds = 5, expectedConnection = connection)).takeIf { it.isNotBlank() }
         } catch (e: HerdrError) {
-            if (e.exit == -2 || e.isMissingPane(paneId)) throw e
+            if (e.exit == -2 || e.exit == NO_CHANNEL || e.isMissingPane(paneId)) throw e
             null // An older Herdr may not support this source.
         }
     }
@@ -739,7 +757,7 @@ class Herdr internal constructor(
             parseHistoryPage(runNow("$PY -I -B -c ${shq(TERMINAL_HISTORY_READ)} ${shq(paneId)} $args", timeoutSeconds = 10,
                 expectedConnection = connection))
         } catch (e: HerdrError) {
-            if (e.exit == -2) throw e
+            if (e.exit == -2 || e.exit == NO_CHANNEL) throw e
             null
         }
     }
@@ -749,7 +767,7 @@ class Herdr internal constructor(
         else try {
             screenText(runNow(recentSnapshot(paneId, lines), timeoutSeconds = 5, expectedConnection = expectedConnection), preserveGlyphs)
         } catch (e: HerdrError) {
-            if (e.exit == -2 || e.isMissingPane(paneId)) throw e
+            if (e.exit == -2 || e.exit == NO_CHANNEL || e.isMissingPane(paneId)) throw e
             screenText(runNow(visibleSnapshot(paneId, ansi = preserveGlyphs, lines = lines), timeoutSeconds = 5, expectedConnection = expectedConnection), preserveGlyphs)
         }
 
@@ -908,6 +926,7 @@ class Herdr internal constructor(
             val lines = r.out.lines().map { it.trim() }
             val why = (r.err.ifBlank { r.out }).trim().lines().lastOrNull { it.isNotBlank() && it.trim() != OCCUPANT_PASSED_MARK } ?: "exit ${r.exit}"
             when {
+                r.exit == NO_CHANNEL -> throw HerdrError(why, r.exit)
                 r.exit == -2 || OCCUPANT_PASSED_MARK in lines -> throw DeliveryUncertain(why)
                 r.exit == OCCUPANT_CHANGED_EXIT && OCCUPANT_REFUSED_MARK in lines -> throw OccupantChanged()
                 else -> throw CardCheckFailed()
@@ -949,11 +968,15 @@ class Herdr internal constructor(
                 write((clear?.let { cmd("pane", "send-keys", pane.id, it) + " && " } ?: "") + prompt)
                 return
             } catch (e: HerdrError) {
-                if (!allowTerminalFallback) throw e
+                if (!allowTerminalFallback || e.exit == NO_CHANNEL) throw e
+                // No answer from the computer: the prompt may be in, so it is never typed a second time.
+                if (e.exit < 0) throw DeliveryUncertain(e.message.orEmpty())
                 // Fall through to typing it in, which works in any pane.
                 lastSendRoute = "agent prompt refused; submitted with pane run"
             }
         }
+        // 2.2.20: the refused prompt may not have left Claude's "!" mode; in a box out of it the key does nothing.
+        if (clearBashMode) write(cmd("pane", "send-keys", pane.id, "backspace"))
         if (occupant != null) { write(terminalSubmitCommand(pane.id, text)); return }
         typeAndEnter(pane.id, text, expectedConnection, admission = admission)
     }
@@ -992,7 +1015,7 @@ class Herdr internal constructor(
             val result = runWriteResult(terminalSubmitCommand(paneId, text), expectedConnection, permit)
             if (result.exit == 0) return
             val problem = HerdrError(result.terminalFailureMessage(), result.exit)
-            if (problem.isMissingPane(paneId)) throw problem
+            if (problem.isMissingPane(paneId) || problem.exit == NO_CHANNEL) throw problem
             throw DeliveryUncertain("The terminal submission could not be confirmed.")
         }
         // The Grok picker needs its slash command to settle before Enter. This explicit legacy
@@ -1120,6 +1143,7 @@ class Herdr internal constructor(
                 throw DeliveryUncertain(why)
             }
             if (result.exit == -2) throw DeliveryUncertain(why)
+            if (result.exit == NO_CHANNEL) throw problem
             throw HerdrError("the terminal could not be verified. Reopen it from the pane list.", result.exit)
         }
         val original = try { boundOccupant(pane.id, connection) } catch (e: HerdrError) {
@@ -1622,8 +1646,11 @@ class Herdr internal constructor(
     internal fun endSecretSend() = ssh.endSend()
 
     /** Automatic usage collection must never write to a pane. No inline-command fallback. */
-    internal suspend fun readQuota(paneIds: List<String>, profile: QuotaProfile): QuotaReading? {
-        if (profile.cliCommand != null) return cliQuota(profile)
+    internal suspend fun readQuota(paneIds: List<String>, profile: QuotaProfile): QuotaReading? =
+        (if (profile.cliCommand != null) cliQuota(profile) else screenQuota(paneIds, profile))
+            ?: profile.reportProvider?.let { provider -> savedReport()?.let { com.billmongan.herdrdroid.quota.savedReportReading(it, provider) } }
+
+    private suspend fun screenQuota(paneIds: List<String>, profile: QuotaProfile): QuotaReading? {
         val parse = profile.screenUsage ?: return null
         if (core) return null
         return paneIds.firstNotNullOfOrNull { pane ->
@@ -1633,6 +1660,18 @@ class Herdr internal constructor(
                 null
             }
         }
+    }
+
+    private val reportLock = kotlinx.coroutines.sync.Mutex()
+    private var lastReport: Pair<Long, String?>? = null
+
+    /** The server's saved quota report, read at most once a minute for every agent and the drawer together; null without one. */
+    internal suspend fun savedReport(): String? = reportLock.withLock {
+        lastReport?.takeIf { System.nanoTime() - it.first < 60_000_000_000L }?.let { return@withLock it.second }
+        val r = pollExec(SAVED_QUOTA_REPORT_COMMAND, timeoutSeconds = 30)
+        val json = r.out.takeIf { r.exit == 0 && it.length <= 256 * 1024 }
+        if (r.exit != NO_CHANNEL) lastReport = System.nanoTime() to json
+        json
     }
 
     /** 2.2.12: each agent session's context use by tab label; empty when the report is missing or fails. */
@@ -1648,8 +1687,7 @@ class Herdr internal constructor(
         val r = pollExec("PATH=\"\$HOME/.local/bin:\$PATH\" $cmd", timeoutSeconds = 60)
         if (r.exit != 0) return null
         val items = runCatching { parse(r.out) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
-        val at = if (profile.cliReadAt == null) System.currentTimeMillis() else profile.cliReadAt.invoke(r.out) ?: return null
-        return QuotaReading(at, items)
+        return QuotaReading(System.currentTimeMillis(), items)
     }
 
     /**
@@ -1774,6 +1812,7 @@ class Herdr internal constructor(
         check(!core)
         val command = "HERDR_BIN_PATH=$herdr $PY -I -B -c ${shq(script)} probe"
         val result = commands?.input(command, ByteArray(0), connection) ?: ssh.execInputNow(command, ByteArray(0), 30, connection)
+        if (result.exit == NO_CHANNEL) throw HerdrError(result.err, result.exit)
         if (result.exit != 0) throw HerdrError("The Board state could not be read. Check Python 3.12 on the server.", result.exit)
         return JSONObject(result.out)
     }
@@ -1785,6 +1824,7 @@ class Herdr internal constructor(
         check(!core)
         val command = "HERDR_BIN_PATH=$herdr $PY -I -B -c ${shq(script)}" + (mode.wire?.let { " $it" } ?: "")
         val result = commands?.input(command, bundle, connection) ?: ssh.execInputNow(command, bundle, 75, connection)
+        if (result.exit == NO_CHANNEL) throw HerdrError(result.err, result.exit)
         if (result.exit != 0) throw HerdrError("The Board installer could not run. Check Python 3.12 on the server.", result.exit)
         return JSONObject(result.out)
     }
@@ -1873,11 +1913,24 @@ class Herdr internal constructor(
             else ssh.execInput(command, input, timeoutSeconds = timeoutSeconds)
     }
 
-    /** The same for a background read without stdin (context use, a CLI usage report). */
-    private suspend fun pollExec(command: String, timeoutSeconds: Long): com.billmongan.herdrdroid.ssh.ExecResult {
+    private val pollLock = kotlinx.coroutines.sync.Mutex()
+
+    /** Counts the background reads that got no answer (no connection, no free channel, out of time), as opposed to an answer without a figure. */
+    @Volatile internal var pollsWithoutAnswer = 0
+        private set
+
+    /**
+     * The same for a background read without stdin (context use, a CLI usage report). 2.2.20: on a channel of its own,
+     * one at a time, so a slow report never holds up the chat, the pane list or another read.
+     */
+    private suspend fun pollExec(command: String, timeoutSeconds: Long): com.billmongan.herdrdroid.ssh.ExecResult = pollLock.withLock {
         val seam = commands
-        return if (seam != null) seam.immediate(command, timeoutSeconds, seam.connection)
-            else ssh.exec(command, timeoutSeconds = timeoutSeconds)
+        val connection = ssh.connectionIdentity
+        val r = if (seam != null) seam.immediate(command, timeoutSeconds, seam.connection)
+            else if (connection == null) com.billmongan.herdrdroid.ssh.ExecResult(-1, "", "not connected")
+            else ssh.execInputNow(command, null, timeoutSeconds, connection, optional = true)
+        if (r.exit < 0) pollsWithoutAnswer++
+        r
     }
 
     /**
@@ -3133,6 +3186,8 @@ internal data class ComposerDraft(
     val text: String, val bounded: Boolean, val menu: Boolean = false,
     /** 2.2.19: the box holds more rows than the screen shows, so no key is ever offered for it. */
     val partial: Boolean = false,
+    /** 2.2.20: a Muse draft that is the words of a paste label typed as text, not a real fold (see [museLiteralLabel]). */
+    val literalLabel: Boolean = false,
 )
 
 /** A pi draft taller than its box ([AgentComposers.piPart]): shown, and holding every send, but never sent or cleared. */
@@ -3449,7 +3504,7 @@ internal fun composerBoxStart(screen: String, agent: String?): Int? {
 }
 
 /** One character of a styled row and how it is drawn (1.4.6). */
-internal data class Styled(val ch: Char, val faint: Boolean, val italic: Boolean, val grey: Boolean, val background: List<Int>, val colored: Boolean = false, val reverse: Boolean = false, val rgb: Int = -1, val idx: Int = -1)
+internal data class Styled(val ch: Char, val faint: Boolean, val italic: Boolean, val grey: Boolean, val background: List<Int>, val colored: Boolean = false, val reverse: Boolean = false, val rgb: Int = -1, val idx: Int = -1, val bold: Boolean = false)
 
 /** A colour that reads as grey: the three channels within 28 of each other, of middle brightness. */
 private fun greyRgb(r: Int, g: Int, b: Int): Boolean =
@@ -3467,6 +3522,8 @@ private fun grey256(n: Int): Boolean = when (n) {
 internal fun styledChars(row: String): List<Styled> {
     val out = ArrayList<Styled>(row.length)
     var faint = false; var italic = false; var grey = false
+    // Bold (SGR 1), which Muse draws a real paste label in (2.2.20).
+    var bold = false
     // A foreground colour other than the terminal's default is set (2.1.1).
     var colored = false
     // Reverse video (SGR 7): how Kiro draws its cursor block (2.1.2).
@@ -3486,9 +3543,10 @@ internal fun styledChars(row: String): List<Styled> {
                 var k = 0
                 while (k < ps.size) {
                     when (val c = ps[k]) {
-                        0 -> { faint = false; italic = false; grey = false; colored = false; reverse = false; rgb = -1; idx = -1; background = emptyList() }
+                        0 -> { bold = false; faint = false; italic = false; grey = false; colored = false; reverse = false; rgb = -1; idx = -1; background = emptyList() }
+                        1 -> bold = true
                         2 -> faint = true
-                        22 -> faint = false
+                        22 -> { faint = false; bold = false }
                         3 -> italic = true
                         23 -> italic = false
                         7 -> reverse = true
@@ -3515,10 +3573,38 @@ internal fun styledChars(row: String): List<Styled> {
             i = m.range.last + 1
             continue
         }
-        out += Styled(row[i], faint, italic, grey, background, colored, reverse, rgb, idx)
+        out += Styled(row[i], faint, italic, grey, background, colored, reverse, rgb, idx, bold)
         i++
     }
     return out
+}
+
+/**
+ * 2.2.20 (live check on a throwaway Muse 1.5.0 tab): a real Muse paste label is drawn bold in grey 138,144,152; the
+ * same words typed as text are drawn in the ordinary 204,211,219, not bold. True only for a label-only Muse draft whose
+ * every label, in the composer's own rows (between the last two box rules, never the transcript above), is drawn exactly
+ * in that plain style, read through [styledChars] so combined codes and escape order do not matter. Any other style, a
+ * screen without styles or a box the rows of which can't be told is unknown: false, and the card keeps its cautious words.
+ */
+internal fun museLiteralLabel(screen: String, agent: String?, draft: ComposerDraft): Boolean {
+    if (!agent.equals("muse", true) || !isPasteLabelOnly(draft.text) || '\u001B' !in screen) return false
+    val raw = screen.lines().map { it.replace("\r", "") }.takeLast(48)
+    val rules = raw.indices.filter { DRAFT_BOX_RULE.matches(raw[it].replace(ANSI_SEQ, "")) }
+    if (rules.size < 2) return false
+    // The box's own prompt row is right under its opening rule; a region without it is not read as the composer.
+    if (!INPUT_LEAD.containsMatchIn(raw[rules[rules.size - 2] + 1].replace(ANSI_SEQ, ""))) return false
+    val labels = Regex(PASTE_LABEL_BODY)
+    var found = 0
+    for (row in raw.subList(rules[rules.size - 2] + 1, rules.last())) {
+        val chars = styledChars(row).filterNot { it.ch.isWhitespace() }
+        for (m in labels.findAll(chars.joinToString("") { it.ch.toString() })) {
+            found++
+            val plain = m.range.all { k -> chars[k].let { c -> c.rgb == (204 shl 16 or (211 shl 8) or 219) && !c.bold && !c.faint && !c.italic && !c.reverse } }
+            if (!plain) return false
+        }
+    }
+    // A label wrapped over two rows is found by neither row, so it is counted in the draft and not here: unknown.
+    return found > 0 && found == labels.findAll(draft.text.filterNot(Char::isWhitespace)).count()
 }
 
 /**
@@ -7415,7 +7501,7 @@ internal data class CardGuard(val occupant: String, val screen: String)
 /** Nothing was typed: the card's pane, or its screen, changed after the card's last read. */
 internal class CardChanged : Exception("The question changed; not sent.")
 /** Nothing was typed: the check on the computer couldn't run or couldn't read the pane. */
-internal class CardCheckFailed : Exception("Not sent. The check on the computer failed.")
+internal class CardCheckFailed(message: String = "Not sent. The check on the computer failed.", val busy: Boolean = false) : Exception(message)
 
 internal const val CARD_CHANGED_EXIT = 3
 /** Printed by the card check command when python3 was missing and the shell check ran instead. */

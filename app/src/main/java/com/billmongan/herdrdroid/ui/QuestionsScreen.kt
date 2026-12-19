@@ -173,6 +173,7 @@ fun QuestionsScreen(vm: AppViewModel) {
             canWait = { e, p -> vm.canWaitForLink(e.source.serverId, e.source.pane.id, p) },
             serverProblems = vm.serverProblems(), onReconnect = { vm.reconnectServer(it) },
             carriedAnswer = { vm.carriedAnswerFor(it) },
+            whole = { e -> vm.wholeQuestionFor(e.source.serverId, e.source.pane.id, null) },
             scanningTallAsk = { vm.isScanningTallAsk(it.source.serverId, it.source.pane.id) },
             onScanTallAsk = { vm.scanTallClaudeAskForQuestion(it) },
             onOpen = { e -> vm.drawerOpen = false; vm.switchTo(e.source.serverId, e.source.pane.id) },
@@ -356,6 +357,7 @@ internal fun QuestionsList(
     hermesActivity: List<HermesPromptActivity> = emptyList(),
     hermesCard: @Composable (HermesPromptCard) -> Unit = {},
     carriedAnswer: (QuestionEntry) -> String? = { null },
+    whole: (QuestionEntry) -> com.billmongan.herdrdroid.herdr.LoggedQuestion? = { null },
     /** 2.2.15: servers the app can't answer on now, each with its reason and a Reconnect action. */
     serverProblems: List<AppViewModel.ServerProblem> = emptyList(),
     onReconnect: (String) -> Unit = {},
@@ -428,7 +430,7 @@ internal fun QuestionsList(
                 }
             }
             item(key = e.key) { Column { KeepGuard {
-                QuestionEntryCard(e, now, sending(e), policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
+                QuestionEntryCard(e, now, sending(e), whole = remember(e.prompt, e.state, e.readAt, now) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
                     carried = carriedAnswer(e),
                     onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
                     onReconnect = if (needsReconnect(e)) ({ onReconnect(e.source.serverId) }) else null,
@@ -566,6 +568,7 @@ private fun QuestionEntryCard(
     carried: String?,
     policyProposer: (String) -> PolicyProposer? = { null },
     policyCard: (String, String) -> String = { _, _ -> "" },
+    whole: com.billmongan.herdrdroid.herdr.LoggedQuestion? = null,
     scanningTallAsk: Boolean = false,
     onScanTallAsk: (() -> Unit)? = null,
     onReconnect: (() -> Unit)? = null,
@@ -607,11 +610,11 @@ private fun QuestionEntryCard(
                 },
             )
             SwipeToDismissBox(state = state, modifier = guard?.watchSwipe ?: Modifier, backgroundContent = { Box(Modifier.fillMaxSize().background(Palette.Ground)) }) {
-                QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting, held, canWait)
+                QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, whole, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting, held, canWait)
             }
         }
     } else {
-        QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting, held, canWait)
+        QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, whole, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting, held, canWait)
     }
 }
 
@@ -621,6 +624,7 @@ private fun QuestionEntryCardContent(
     carried: String?,
     policyProposer: (String) -> PolicyProposer? = { null },
     policyCard: (String, String) -> String = { _, _ -> "" },
+    whole: com.billmongan.herdrdroid.herdr.LoggedQuestion? = null,
     scanningTallAsk: Boolean = false,
     onScanTallAsk: (() -> Unit)? = null,
     onReconnect: (() -> Unit)? = null,
@@ -718,6 +722,8 @@ private fun QuestionEntryCardContent(
                     AlwaysAllowButton(policyProposer(e.source.serverId), p, pane, card = policyCard(e.source.serverId, policyPaneLabel(pane)))
                 }
             }
+            // 2.2.20: last, so nothing to tap moves when it comes.
+            if (whole != null && e.state != EntryState.ANSWERED && e.state != EntryState.READING) WholeQuestion(whole)
         }
     }
 }

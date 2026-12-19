@@ -433,12 +433,12 @@ internal const val BACKGROUND_REFUSED_EXIT = 6
  * not, why (2.2.8). Null: it can.
  */
 internal fun backgroundSupport(agent: String?, agentName: String, manual: Boolean = false): String? = when (ruleAgent(agent)) {
-    // 2.2.13: Send now and Send immediately never press Ctrl+B for Claude; only the Background button does, once per tap.
-    "claude" -> if (manual) null else "$agentName's Background button moves a running task. Send now doesn't press a key for it."
+    // 2.2.13: Send immediately never presses Ctrl+B for Claude; only the Background button does, once per tap.
+    "claude" -> if (manual) null else "$agentName's Background button moves a running task. Send immediately doesn't press a key for it."
     "grok", "agy" -> null
     "opencode" -> "The app can’t verify a shortcut that moves a running $agentName task to the background. Use Terminal."
     "muse" -> if (manual) null else "Use the Background button for $agentName. Send immediately stays queued."
-    else -> "$agentName has no key that moves a running task to the background, so this waits until it is idle."
+    else -> "$agentName has no key that moves a running task to the background, so this waits until it is ready."
 }
 
 /**
