@@ -45,12 +45,22 @@ class AutoRecoverVm2215Test {
     }
 
     /** 2.2.20: the path message of Send a secret ends in a "/" word, which Send draft refuses; its lost Enter is pressed all the same. */
-    @Test fun aLostEnterOnASecretPathIsPressedOnce() = fixture("claude", empty) {
+    @Test fun aLostEnterOnASecretPathIsPressedOnce() = lostEnterOnAPath("Secret file: /home/u/.herdrdroid/secrets/20260101-000000-0a1b2c3d.txt") { it }
+
+    @Test fun aLostEnterOnASecretPathWrappedAfterTheColonIsPressedOnce() =
+        lostEnterOnAPath("Secret file: /home/u/.herdrdroid/secrets/20260101-000000-0a1b2c3d-a-label-for-it.txt") { it.replace(": ", ":\n  ") }
+
+    @Test fun aLostEnterOnASecretPathWrappedInsideThePathIsPressedOnce() =
+        lostEnterOnAPath("Secret file: /home/u/.herdrdroid/secrets/20260101-000000-0a1b2c3d-a-label-for-it.txt") { it.replace(": ", ":\n  ").replace("secrets/", "sec\n  rets/") }
+
+    @Test fun aLostEnterOnAnAttachedFileIsPressedOnce() =
+        lostEnterOnAPath("Attached file: /home/u/.herdrdroid/inbox/20260101-000000-0a1b2c3d.png") { it.replace("inbox/", "in\n  box/") }
+
+    private fun lostEnterOnAPath(message: String, box: (String) -> String) = fixture("claude", empty) {
         acceptAgentPrompt = true
         status(Status.IDLE)
         readSelectedPane()
-        val message = "Secret file: /home/u/.herdrdroid/secrets/20260101-000000-0a1b2c3d.txt"
-        afterSend = left(message)
+        afterSend = left(box(message))
         afterKeys = { keys -> if (keys == "enter") empty else null }
         vm.sendMessage(checkNotNull(vm.pane("p1")), message)
         drainUntil { sent.isNotEmpty() }

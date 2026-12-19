@@ -519,6 +519,28 @@ class QueueDefault2220Test {
         assertEquals("held\noffline\nunconfirmed\nqueued", afterARestart { it.contains("held") })
     }
 
+    /** The path of a secret is never saved, so after a restart the app says, once, that it was not sent. */
+    @Test fun aSecretsPathHeldWhenAndroidEndedTheAppIsReportedOnce() = screen {
+        val path = "Secret file: /home/u/.herdrdroid/secrets/20260101-000000-0a1b2c3d.txt"
+        val held = AppViewModel.PendingSend(5, "p1", path, System.currentTimeMillis(), 0, serverId = "fixture", recipient = vm.pane("p1"), waiting = true,
+            bound = AppViewModel.BoundSend(checkNotNull(vm.pane("p1")), path, restoreDraft = false))
+        rule.runOnUiThread { state("pendingSends", listOf(held)) }
+        rule.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+        val said = "The app closed before it could send the path of your secret, so it was not sent. The file is in ~/.herdrdroid/secrets on the computer."
+        fun notices(): List<String> {
+            var found = emptyList<String>()
+            rule.runOnUiThread {
+                val next = AppViewModel(ApplicationProvider.getApplicationContext<android.app.Application>())
+                found = next.sendNotices.filter { it.serverId == "fixture" && it.paneId == "p1" }.map { it.text }
+                next.clearForTest()
+            }
+            return found
+        }
+        until("saved, then said") { notices() == listOf(said) }
+        assertEquals("said once", emptyList<String>(), notices())
+    }
+
     /** The message box of a new app, once the last save (a moment after the change, on a background thread) is there. */
     private fun SendNowVm227Test.Fixture.afterARestart(done: (String) -> Boolean = { it.isNotEmpty() }): String {
         val store = ApplicationProvider.getApplicationContext<android.app.Application>()
