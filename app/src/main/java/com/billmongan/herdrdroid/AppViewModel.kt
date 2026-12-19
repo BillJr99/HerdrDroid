@@ -12260,7 +12260,7 @@ class AppViewModel internal constructor(
      * Types a queued "! command" through the guarded write that Execute uses, from the chat that is open (it waits while
      * none is). A busy agent or a draft keeps it waiting; a write that may have gone in is never repeated by itself.
      */
-    private fun runQueuedCommand(q: QueuedPrompt, p: Pane) {
+    private fun runQueuedCommand(q: QueuedPrompt, p: Pane, tapped: Boolean = false) {
         val origin = (screen as? Screen.Agent)?.paneId?.let(::cardTarget) ?: return
         if (!foreground || occupantChanged(q, p)) return
         updateQueued(q.id) {
@@ -12283,7 +12283,8 @@ class AppViewModel internal constructor(
                     back("The command may have gone to ${p.agentName}. Check the chat before running it again.", tap = true, maybe = true)
                 why == Herdr.BangSend.DRAFT -> back("Waits until ${p.agentName}'s input box is empty.", tap = false)
                 why == Herdr.BangSend.NOT_IDLE -> back("${p.agentName} is working or asking a question. The command runs when it is ready.", tap = false)
-                why == null || why == Herdr.BangSend.NOT_CHECKED -> back(null, tap = false)
+                why == null || why == Herdr.BangSend.NOT_CHECKED ->
+                    back(if (tapped) "The app couldn't read ${p.agentName}'s input box, so nothing ran. It tries again by itself." else null, tap = false)
                 else -> back(com.billmongan.herdrdroid.questions.bangRefusal(result, why, p.agentName), tap = true)
             }
         }, expectedDraft = composerDraft(p.id), commandOrigin = origin, queuedId = q.id) { t, allowed ->
@@ -12296,7 +12297,7 @@ class AppViewModel internal constructor(
     private fun routeQueuedNow(item: QueuedPrompt, target: Pane, screen: String) {
         if (item.command) {
             updateQueued(item.id) { it.copy(askedAt = android.os.SystemClock.elapsedRealtime(), tries = 0) }
-            return runQueuedCommand(item, target)
+            return runQueuedCommand(item, target, tapped = true)
         }
         val route = com.billmongan.herdrdroid.herdr.sendNowRoute(target.agent, queueStatus(target), screen,
             codexSteeringProven = codexSteeringIsCurrent(target))
