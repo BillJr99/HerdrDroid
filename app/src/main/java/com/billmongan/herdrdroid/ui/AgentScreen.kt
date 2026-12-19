@@ -25,7 +25,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -1411,9 +1410,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                                     else -> queuedTitle(vm.linkDown)
                                 },
                                 text = q.text,
-                                needsTap = q.stuck,
-                                note = if (!q.stuck && !q.inFlight() && idleQueue.take(i).any { it.stuck }) QUEUED_BEHIND
-                                    else if (q.note == null) QUEUED_FOR_QUESTION.takeIf { questionCard != null && !q.inFlight() }
+                                note = if (q.note == null) QUEUED_BEHIND.takeIf { idleQueue.take(i).any { it.stuck } }
+                                    ?: QUEUED_FOR_QUESTION.takeIf { questionCard != null && !q.inFlight() }
                                     else q.note.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
                                 onEdit = if (q.inFlight() || q.mayHaveSent || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(q.text)) null
                                     else ({ vm.editQueued(q)?.let(::backToBox) }),
@@ -2012,8 +2010,6 @@ internal fun PendingMessageRow(
     onMenuSend: (() -> Unit)? = onSend,
     /** 2.2.20: takes the message back into the message box; null when it may have gone already. */
     onEdit: (() -> Unit)? = null,
-    /** 2.2.20: only a tap can send it, and later messages wait for it: the row stands out. */
-    needsTap: Boolean = false,
 ) {
     var menu by remember { mutableStateOf(false) }
     // 2.2.20: the open menu keeps the items it opened with, so none moves under a finger; one that no longer applies is grey.
@@ -2022,8 +2018,7 @@ internal fun PendingMessageRow(
     val clipboard = LocalClipboardManager.current
     val context = androidx.compose.ui.platform.LocalContext.current
     Column(
-        Modifier.fillMaxWidth().background(if (needsTap) Palette.OrangeSoft else Palette.BlueSoft, RoundedCornerShape(12.dp))
-            .then(if (needsTap) Modifier.border(1.dp, Palette.OrangeEdge, RoundedCornerShape(12.dp)).semantics { stateDescription = "Needs your tap" } else Modifier)
+        Modifier.fillMaxWidth().background(Palette.BlueSoft, RoundedCornerShape(12.dp))
             .padding(start = 12.dp, end = 4.dp),
     ) {
         val content = if (forceSendMenu) Modifier.combinedClickable(
@@ -2033,7 +2028,7 @@ internal fun PendingMessageRow(
         ) else Modifier
         Box(Modifier.fillMaxWidth()) {
             Column(content.fillMaxWidth().heightIn(min = 48.dp).padding(top = 6.dp)) {
-                Text(title, color = if (needsTap) Palette.OrangeInk else Palette.Blue, fontSize = 12.sp)
+                Text(title, color = Palette.Blue, fontSize = 12.sp)
                 Text(text, color = Palette.Ink, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 note?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
             }
@@ -3127,7 +3122,7 @@ const val WAITING_TO_CONNECT = "Queued, waiting to connect"
 internal fun queuedTitle(linkDown: Boolean): String = if (linkDown) WAITING_TO_CONNECT else "Queued: sends when ready"
 
 /** The note on a queued row behind one that waits for a tap (2.2.20). */
-const val QUEUED_BEHIND = "The message above needs your tap first."
+const val QUEUED_BEHIND = "Goes after the message above it."
 
 /** The note on a queued row while a question is open (2.2.20: on the row, not a passing note); it is never typed into the dialog. */
 const val QUEUED_FOR_QUESTION = "Goes once the open question is answered or gone."

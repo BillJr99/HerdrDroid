@@ -4469,11 +4469,8 @@ class AppViewModel internal constructor(
     var pendingSends by mutableStateOf<List<PendingSend>>(emptyList())
         private set
 
-    /**
-     * Letters and digits only, lower case, first 60: so spacing or punctuation can't hide a match. A secret's path is
-     * kept whole (2.2.20): under a long home folder two of them differ only after that.
-     */
-    private fun norm(t: String) = t.filter { it.isLetterOrDigit() }.lowercase().let { if (com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(t)) it else it.take(60) }
+    /** Letters and digits only, lower case, first 60: so spacing or punctuation can't hide a match. */
+    private fun norm(t: String) = t.filter { it.isLetterOrDigit() }.lowercase().take(60)
 
     /** How many of your messages in the open conversation match [text]. */
     private fun sameTextCount(text: String): Int {
@@ -6423,7 +6420,7 @@ class AppViewModel internal constructor(
         fun canPress() = allowed() && !confirmed() && pendingSends.any { it.id == pendingId }
         val port = lostEnterPort(server, shown, h, connection, ::canPress)
         val outcome = try {
-            paneDraftAction.send(server, shown, boxText, ::canPress, port, ownPath = true)
+            paneDraftAction.send(server, shown, boxText, ::canPress, port)
         } finally {
             draftActions = draftActions - lane
             draftReadFor = null
@@ -10586,7 +10583,7 @@ class AppViewModel internal constructor(
             return
         }
         attach(s.uri) { path ->
-            prefills[prefillKey(serverId, pane.id)] = if (text.isNotBlank()) "$text\n\n$path " else com.billmongan.herdrdroid.herdr.withAttachment("", path)
+            prefills[prefillKey(serverId, pane.id)] = (if (text.isNotBlank()) "$text\n\n" else "") + path + " "
             openPane(pane.id)
         }
     }
@@ -12072,7 +12069,7 @@ class AppViewModel internal constructor(
             val q = queuedById(row.id) ?: continue
             if (q.serverId != server || !looked.add(q.paneId)) continue
             // 2.2.7: never behind a Send now in flight, after one that may have gone in, or one that failed.
-            if (q.stuck || queued.any { it.serverId == server && it.paneId == q.paneId && it.inFlight() }) continue
+            if (q.inFlight() || q.stuck) continue
             val p = pane(q.paneId) ?: continue
             // A row that went back to the message box holds nothing: the pane's next one is looked at now.
             if (occupantChanged(q, p)) { looked.remove(q.paneId); continue }
@@ -12260,7 +12257,7 @@ class AppViewModel internal constructor(
      * Types a queued "! command" through the guarded write that Execute uses, from the chat that is open (it waits while
      * none is). A busy agent or a draft keeps it waiting; a write that may have gone in is never repeated by itself.
      */
-    private fun runQueuedCommand(q: QueuedPrompt, p: Pane, tapped: Boolean = false) {
+    private fun runQueuedCommand(q: QueuedPrompt, p: Pane) {
         val origin = (screen as? Screen.Agent)?.paneId?.let(::cardTarget) ?: return
         if (!foreground || occupantChanged(q, p)) return
         updateQueued(q.id) {
@@ -12282,9 +12279,7 @@ class AppViewModel internal constructor(
                 result == LoginResult.MAYBE_SENT || started && why == null ->
                     back("The command may have gone to ${p.agentName}. Check the chat before running it again.", tap = true, maybe = true)
                 why == Herdr.BangSend.DRAFT -> back("Waits until ${p.agentName}'s input box is empty.", tap = false)
-                why == Herdr.BangSend.NOT_IDLE -> back("${p.agentName} is working or asking a question. The command runs when it is ready.", tap = false)
-                why == null || why == Herdr.BangSend.NOT_CHECKED ->
-                    back(if (tapped) "The app couldn't read ${p.agentName}'s input box, so nothing ran. It tries again by itself." else null, tap = false)
+                why == null || why == Herdr.BangSend.NOT_IDLE || why == Herdr.BangSend.NOT_CHECKED -> back(null, tap = false)
                 else -> back(com.billmongan.herdrdroid.questions.bangRefusal(result, why, p.agentName), tap = true)
             }
         }, expectedDraft = composerDraft(p.id), commandOrigin = origin, queuedId = q.id) { t, allowed ->
@@ -12297,7 +12292,7 @@ class AppViewModel internal constructor(
     private fun routeQueuedNow(item: QueuedPrompt, target: Pane, screen: String) {
         if (item.command) {
             updateQueued(item.id) { it.copy(askedAt = android.os.SystemClock.elapsedRealtime(), tries = 0) }
-            return runQueuedCommand(item, target, tapped = true)
+            return runQueuedCommand(item, target)
         }
         val route = com.billmongan.herdrdroid.herdr.sendNowRoute(target.agent, queueStatus(target), screen,
             codexSteeringProven = codexSteeringIsCurrent(target))
@@ -13703,13 +13698,9 @@ class AppViewModel internal constructor(
     private fun menuAhead(paneId: String, id: Long = Long.MAX_VALUE): Boolean =
         paneControlBusy[ck(paneId)] != null || (menuPlace[ck(paneId)] ?: Long.MAX_VALUE) < id
 
-    /**
-     * Queued rows that go before [paneId]'s menu action: the older ones, or all of them for one tapped just now. A row
-     * that needs a tap, and those that wait behind it, don't count: they may never go.
-     */
+    /** Queued rows that go before [paneId]'s menu action: the older ones, or all of them for one tapped just now. */
     private fun rowsAhead(paneId: String): Boolean = settling(paneId) ||
-        queued.asSequence().filter { it.serverId == current?.id && it.paneId == paneId }.takeWhile { !it.stuck }
-            .any { it.id < (menuPlace[ck(paneId)] ?: Long.MAX_VALUE) }
+        queued.any { it.serverId == current?.id && it.paneId == paneId && it.id < (menuPlace[ck(paneId)] ?: Long.MAX_VALUE) }
 
     /** 2.2.15: the action waiting for [paneId] on the open server, if any (for tests and the chat's note). */
     internal fun menuActionWaiting(paneId: String): Boolean = menuWaits[ck(paneId)]?.isActive == true
