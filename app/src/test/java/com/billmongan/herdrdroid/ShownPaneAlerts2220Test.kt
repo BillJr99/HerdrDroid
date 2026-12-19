@@ -37,7 +37,7 @@ import org.robolectric.Shadows.shadowOf
 import java.time.Duration
 
 /**
- * 2.2.20 (Bill, 2026-12-18: "In herdrdroid don't say xxx is waiting for your question when I'm in that agents
+ * 2.2.20 (asked for: "In herdrdroid don't say xxx is waiting for your question when I'm in that agents
  * terminal view"): the phone's alert for the agent on screen goes away, and comes once when its pane leaves
  * the screen with the question still open.
  */

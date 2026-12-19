@@ -7,7 +7,7 @@ import androidx.compose.runtime.remember
 internal data class SteadyRow<T>(val item: T, val here: Boolean)
 
 /**
- * 2.2.20 (Bill, 2026-12-18: "Sometimes the UI shifts as I'm clicking too so a yes turns into a no"): the rows of a
+ * 2.2.20 (asked for: "Sometimes the UI shifts as I'm clicking too so a yes turns into a no"): the rows of a
  * menu or dialog that is open, in the order they had when it opened, so none moves under a finger. Call it inside
  * the open menu's or dialog's content: opening it again starts from the live list.
  *
