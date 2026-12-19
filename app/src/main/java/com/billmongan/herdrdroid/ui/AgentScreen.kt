@@ -8,6 +8,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import com.billmongan.herdrdroid.cachedPaneRows
+import com.billmongan.herdrdroid.heldRowsAreOld
+import com.billmongan.herdrdroid.heldRowsMark
+import com.billmongan.herdrdroid.sendKeyOnceLive
+import com.billmongan.herdrdroid.rowsSeenAbove
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.herdr.screenLinks
@@ -30,7 +35,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -104,9 +108,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
-import androidx.compose.foundation.lazy.rememberLazyListState
 import com.billmongan.herdrdroid.TranscriptMode
 import com.billmongan.herdrdroid.transcript.rowsOf
 import com.billmongan.herdrdroid.Link
@@ -263,7 +267,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val live = isHermes && hermesLive
     val liveNow by rememberUpdatedState(live)
     val structured = vm.transcriptState == TranscriptMode.ON && !fullTerminal
-    val listState = androidx.compose.runtime.key(paneId) { rememberLazyListState() }
+    // 2.2.20: the chat and the terminal of each pane stay where they were left, across panes and views.
+    val place = vm.viewPlaces.of(vm.current?.id, paneId, pane)
+    val listState = place.chat
 
     // The agent's own session log, every 1.5 seconds, where there is one to read. When there
     // isn't, the screen view below is used and the log is looked for again every 15 seconds.
@@ -354,7 +360,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         onDispose { vm.clearTerminalFrame() }
     }
     val terminalFrame = vm.terminalFrame(paneId)
-    val follow = androidx.compose.runtime.key(paneId) { remember { TerminalFollow() } }
+    val follow = place.terminalFollow
+    // 2.2.20: until the first live frame, the rows the app already holds. To look at only.
+    val heldRows = if (terminalFrame == null && screenView) remember(paneId, vm.heldRowsMark(paneId)) { vm.cachedPaneRows(paneId) } else null
+    LaunchedEffect(paneId, fullTerminal, terminalFrame == null) { if (fullTerminal && terminalFrame != null) vm.endOpeningPreview(paneId) }
 
     /** Sends one key with whatever modifiers are on, then lets go of the one-shot ones. */
     fun press(key: String) {
@@ -364,6 +373,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         if (terminalFrame != null) {
             clearArrowRefusal()
             vm.sendTerminalKeys(paneId, terminalFrame, chorded)
+        } else if (heldRows != null) {
+            // What is drawn may be old: the key waits for the live screen and goes only if that is the same one.
+            vm.sendKeyOnceLive(paneId, heldRows, chorded)
         } else {
             // 2.2.18: a tall-Ask scan clears the painted frame while a dialog shows, so the key bar
             // must not die with it. With no card open, the frame-less send verifies a fresh read of
@@ -468,7 +480,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val promptLike = promptOnScreen || remember(logItems, status) { TextQuestion.dialogOpenInLog(logItems, status) }
     val rawArmed = vm.rawAnswerNote(paneId) != null
     val rawAnswerWanted = pane != null && !usageBlocksInput && !backgroundDrawer &&
-        ChatFallback.shows(status == Status.NEEDS_YOU, prompt, promptLike, rawArmed)
+        // Kept rows say nothing about a question that can't be read: the panel waits for this visit's own read.
+        (openingPreview == null || rawArmed) && ChatFallback.shows(status == Status.NEEDS_YOU, prompt, promptLike, rawArmed)
     androidx.compose.runtime.SideEffect {
         rawAnswerOn = rawAnswerWanted
         questionPending = ChatFallback.pending(prompt, promptLike)
@@ -486,6 +499,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // read-back, held for a dialog on its fresh read). Only a usage panel or OpenCode's background
             // drawer, which take raw keys, still get the text pasted as at the keyboard.
             if (usageBlocksInput || backgroundDrawer) {
+                if (heldRows != null) { vm.current?.id?.let { vm.noteInputRefusal(it, paneId, com.billmongan.herdrdroid.HELD_KEY_REFUSAL) }; return }
                 pastingTerminal = true
                 vm.pasteTerminalText(paneId, terminalFrame, text, finished = { pastingTerminal = false }) {
                     if (terminalDraft == text) terminalDraft = ""
@@ -561,7 +575,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // The terminal (and screen) view follows new output only while you are at the bottom; once you
     // scroll up it stays where you put it, through updates and view switches (1.2.7; before, every
     // update jumped to the bottom). "Latest" below brings it back.
-    val scroll = androidx.compose.runtime.key(paneId) { rememberScrollState() }
+    val scroll = place.terminal
     val termScope = androidx.compose.runtime.rememberCoroutineScope() // outlives the Latest chip, so its scroll finishes
     var termFollow by follow::following
     // 2.2.15: Show terminal on a Send anyway dialog for this pane.
@@ -571,9 +585,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             fullTerminal = true; termFollow = true
         }
     }
-    val chatFollow = androidx.compose.runtime.key(paneId) { remember { ChatFollow() } }
+    val chatFollow = place.chatFollow
     val scrollingScreenText = if (screenView) {
-        (terminalFrame?.unwrappedChatText.takeIf { terminalChat } ?: terminalFrame?.text).orEmpty()
+        (terminalFrame?.unwrappedChatText.takeIf { terminalChat } ?: terminalFrame?.text ?: heldRows).orEmpty()
     } else screenText
     // 2.2.12: the terminal view always opens at the live bottom, and a new question or approval
     // dialog appearing brings it back there even when it directly replaces another dialog.
@@ -591,19 +605,31 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // 2.2.19 (Bill: "Make sure I can scroll up in terminal view as far as I want"): reaching the top of
     // the Terminal view reads the next older page of herdr's scrollback, and the view keeps its place.
     val terminalHistory = if (fullTerminal) vm.terminalHistory(paneId) else null
+    val readingText = place.terminalText((terminalFrame?.text ?: heldRows).orEmpty(), dialogState.identity)
+    val seenAbove = if (fullTerminal) remember(paneId, readingText) { vm.rowsSeenAbove(paneId, readingText) } else emptyList()
+    var placedSeq by remember(place) { androidx.compose.runtime.mutableIntStateOf(terminalHistory?.seq ?: 0) }
+    var rowsAdded: () -> Unit = {}
     if (fullTerminal) {
-        LaunchedEffect(vm, paneId) {
-            androidx.compose.runtime.snapshotFlow { scroll.value == 0 && scroll.maxValue > 0 && !follow.following }
-                .collect { atTop -> if (atTop) vm.loadTerminalHistory(paneId, older = true) }
+        // 2.2.20: the next page is read a screen before the top, so scrolling does not stop there.
+        LaunchedEffect(vm, paneId, scroll) {
+            androidx.compose.runtime.snapshotFlow {
+                val h = vm.terminalHistory(paneId)
+                // Page numbers that moved at the computer start it over: only a new scroll to the top reads again then.
+                val startedOver = h != null && h.seq > 0 && !h.scrollback.loaded
+                (scroll.maxValue > 0 && scroll.value < scroll.viewportSize && !follow.following && !startedOver) to (h?.seq ?: 0)
+            }.collect { (nearTop, _) -> if (nearTop) vm.loadTerminalHistory(paneId, older = true) }
         }
         val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { (liveSize * 0.88f * 1.35f).sp.toPx() }
         val historySeq = terminalHistory?.seq ?: 0
-        LaunchedEffect(paneId, historySeq) {
-            val h = terminalHistory ?: return@LaunchedEffect
-            val added = if (h.prepended < 0) h.scrollback.display(terminalFrame?.text.orEmpty()).rows.size else h.prepended
-            if (added <= 0 || follow.following) return@LaunchedEffect
-            androidx.compose.runtime.withFrameNanos { } // the taller text is laid out first
-            scroll.scrollBy(added * rowPx)
+        // Once the taller text is placed and before it is drawn, so the rows being read never move, finger down or not.
+        rowsAdded = {
+            if (historySeq != placedSeq) {
+                placedSeq = historySeq
+                val h = terminalHistory
+                val added = if (h == null) 0 else if (h.prepended >= 0) h.prepended
+                    else h.scrollback.display(readingText).rows.size.let { if (it == 0 && h.scrollback.noScrollback) seenAbove.size else it }
+                if (added > 0 && !follow.following) scroll.dispatchRawDelta(added * rowPx)
+            }
         }
     }
     val onZoom by rememberUpdatedState<(Float) -> Unit> { z -> pinch = (pinch * z) }
@@ -743,6 +769,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText) { readScreen(paneId) }
         if (rawAnswerWanted && !fullTerminal)
             ChatRawAnswer(vm, paneId, prompt) { hermesLive = false; fullTerminal = true; termFollow = true }
+        // 2.2.20: below the card and the keys, so nothing to tap moves when it comes.
+        if (!fullTerminal && !live && vm.paneReadProblem == null) PaneWholeQuestion(vm, paneId, screenText)
         // 2.2.13: a harness's sign-in or connect flow (its own composable, so this function stays within the dex limit).
         PaneLoginCard(vm, paneId, pane?.agent, pane?.agentName ?: "the agent", liveScreenText, status)
         // 2.2.15: an approved agent update, followed to the end and the agent's restart on its session.
@@ -1156,10 +1184,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         // 2.2.0: herdr's session record is behind the terminal; the chat follows the terminal anyway.
         if (!live && vm.herdrOutOfDate(paneId)) HerdrOutOfDate()
         vm.paneControlBusy(paneId)?.let { Text(it, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) }
-        if (openingPreview != null) {
-            Text("Checking the live pane…", color = Palette.Muted, fontSize = 12.5.sp,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        }
         if (!live && (usageBlocksInput || shownPanel != null)) {
             UsageOverlayBanner(dismissingUsage, btw = usageOverlay?.overlay?.visible?.let { com.billmongan.herdrdroid.herdr.claudeBtwOverlay(it) } != null,
                 panel = usageOverlay?.let { com.billmongan.herdrdroid.herdr.infoPanelOn(it.agent, it.overlay.visible) } ?: shownPanel,
@@ -1226,7 +1250,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         val chatTimes = remember(vm.transcriptLogTimes, vm.transcriptShown) { vm.chatTimes }
         val chatAgentName = canonicalAgent(pane?.agent.orEmpty())
         LaunchedEffect(screenText, vm.transcriptItems, structured) {
-            if (structured && chatAgentName == "grok" && screenText.isNotBlank()) vm.noteScreenClocks(paneId, screenText)
+            if (structured && chatAgentName == "grok" && openingPreview == null && screenText.isNotBlank()) vm.noteScreenClocks(paneId, screenText)
         }
 
         // ---- The conversation ---------------------------------------------------------------
@@ -1273,6 +1297,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 follow = chatFollow,
             ) } }
                 if (vm.paneUpdating(paneId)) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
+                else if (openingPreview != null) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp), CHECKING_PANE)
             }
         } else Box(Modifier.weight(1f).fillMaxWidth()) {
             Column(
@@ -1280,16 +1305,18 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     .fillMaxSize()
                     .then(pinchToZoom)
                     .verticalScroll(scroll)
+                    .onGloballyPositioned { rowsAdded() }
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Screen chat and the keypad use the same verified frame. Never show an unbound
-                // recent read in its place, even while waiting for the first checked frame.
-                val text = terminalFrame?.text.orEmpty()
+                // Screen chat and the keypad use the same verified frame. While waiting for the first one, the rows
+                // kept for this same program show (2.2.20); nothing can be sent on them.
+                val text = (terminalFrame?.text ?: heldRows).orEmpty()
                 if (fullTerminal) {
                     // The terminal view (1.4.8: before, a pane with no good read yet showed the same note as
                     // the card, so Show terminal looked like it did nothing).
-                    TerminalView(terminalFrame?.text.orEmpty(), vm.terminalReadProblem, liveSize, history = terminalHistory,
+                    TerminalView(readingText, vm.terminalReadProblem, liveSize, history = terminalHistory,
+                        seenAbove = seenAbove,
                         onOlder = { vm.loadTerminalHistory(paneId, older = true) },
                         onNewer = { vm.loadTerminalHistory(paneId, older = false) })
                 } else if (identity.loading && vm.paneReadProblem == null) {
@@ -1300,6 +1327,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     // 2.2.0: an agent with a chat log shows that log; the terminal parsed into a chat showed
                     // here for a moment first, then jumped to the chat. The card below still shows at once.
                     Text("Loading the chat…", color = Palette.Muted, fontSize = 15.sp)
+                    // 2.2.20: what the agent shows now is readable meanwhile, as the terminal it is.
+                    if (text.isNotBlank()) { TerminalView(text, null, liveSize); CarryPlaceIntoChat(scroll, chatFollow) }
                 } else if (text.isBlank()) {
                     // Say why the screen isn't there, rather than "Loading…" for ever (1.4.2).
                     Text(vm.terminalReadProblem?.let { "The app couldn't read this pane's screen yet ($it). It keeps trying." } ?: "Loading…",
@@ -1340,12 +1369,15 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     } ?: visibleTail
                     ChatView(displayTail, pending, liveSize, vm.readingFont, pendingAt = vm.lastSentAt,
                         antigravity = antigravity, grok = grok, agent = chatAgent, hermesTelegramPane = telegram,
-                        times = vm.screenTimesFor(paneId), onSeen = { vm.noteScreenSeen(paneId, it) },
+                        times = vm.screenTimesFor(paneId), onSeen = { if (terminalFrame != null) vm.noteScreenSeen(paneId, it) },
                         hostOffsetMs = vm.hostOffsetMs(), hostTz = vm.hostTzMinutes())
                 }
                 promptCard()
             }
-            if (vm.paneUpdating(paneId) && !fullTerminal) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
+            // Over the view, so nothing moves when the live screen lands.
+            if (heldRows != null) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp),
+                if (vm.heldRowsAreOld(paneId)) OLD_ROWS else CHECKING_PANE)
+            else if (vm.paneUpdating(paneId) && !fullTerminal) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
             if (!termFollow && scrollingScreenText.isNotBlank()) {
                 TerminalJumpToBottom(scroll, follow, termScope, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
                     target = terminalFollowTarget(scroll, scrollingScreenText, terminalFocusedLine))
@@ -1689,7 +1721,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 title = { Text("Send Ctrl+C?") },
                 text = { Text("This interrupts whatever ${pane?.agentName ?: "the tab"} is doing right now.") },
                 confirmButton = {
-                    Button(onClick = { confirmCtrlC = false; vm.sendTerminalKeys(paneId, terminalFrame, "ctrl+c"); if (fullTerminal) follow.reopen() }) { Text("Interrupt") }
+                    Button(onClick = { confirmCtrlC = false; if (heldRows != null) vm.sendKeyOnceLive(paneId, heldRows, "ctrl+c") else vm.sendTerminalKeys(paneId, terminalFrame, "ctrl+c"); if (fullTerminal) follow.reopen() }) { Text("Interrupt") }
                 },
                 dismissButton = { TextButton(onClick = { confirmCtrlC = false }) { Text("Cancel") } },
             )
@@ -2195,6 +2227,8 @@ internal fun TerminalView(
     readProblem: String?,
     size: Float,
     history: AppViewModel.TerminalHistory? = null,
+    /** 2.2.20: rows the app itself saw scroll off, for a program whose terminal keeps none. */
+    seenAbove: List<String> = emptyList(),
     onOlder: (() -> Unit)? = null,
     onNewer: (() -> Unit)? = null,
 ) {
@@ -2207,7 +2241,7 @@ internal fun TerminalView(
         }
         val sb = history?.scrollback
         val shown = remember(sb, text) { sb?.display(text) }
-        if (onOlder != null) TerminalHistoryTop(sb, history?.loading == true, history?.problem, onOlder)
+        if (onOlder != null) TerminalHistoryTop(sb, history?.loading == true, history?.problem, onOlder, seen = seenAbove.isNotEmpty())
         // The last screen that was read, saying so when the latest read failed (1.4.2, from review).
         readProblem?.let { Text("The latest read failed ($it); this is the last screen the app read.", color = Palette.OrangeInk, fontSize = 12.5.sp) }
         val horizontal = rememberScrollState()
@@ -2227,7 +2261,7 @@ internal fun TerminalView(
                     .padding(12.dp),
             )
         }
-        val above = shown?.rows.orEmpty()
+        val above = shown?.rows.orEmpty().ifEmpty { if (sb?.noScrollback == true) seenAbove else emptyList() }
         when {
             above.isEmpty() -> TerminalText(text)
             shown?.gap == true -> {
@@ -2244,8 +2278,10 @@ internal fun TerminalView(
 
 /** 2.2.19: the line above the Terminal view's text: load earlier lines, the start of what herdr holds, or why there is none. */
 @Composable
-private fun TerminalHistoryTop(sb: com.billmongan.herdrdroid.herdr.TerminalScrollback?, loading: Boolean, problem: String?, onOlder: () -> Unit) {
+private fun TerminalHistoryTop(sb: com.billmongan.herdrdroid.herdr.TerminalScrollback?, loading: Boolean, problem: String?, onOlder: () -> Unit, seen: Boolean = false) {
     val note = when {
+        sb?.noScrollback == true && seen ->
+            "This program's terminal keeps no earlier rows. These are the ones the app has seen; all of its earlier output is in the chat view."
         sb?.noScrollback == true ->
             "This program draws on the terminal's alternate screen, where the terminal keeps no scrollback. Its earlier output is in the chat view."
         sb != null && !sb.olderAvailable -> "Start of this pane's history (herdr keeps ${sb.total} lines)"
@@ -2715,17 +2751,20 @@ private fun markColor(mark: String): Color = when (mark) {
 
 private fun norm(s: String) = s.filterNot { it.isWhitespace() }.take(40)
 
+internal const val CHECKING_PANE = "Checking the live pane…"
+internal const val OLD_ROWS = "Seen earlier. Reading the pane…"
+
 /**
  * A quiet "Updating" chip over the chat (2.2.0) while a pane just opened shows its last good view and
  * its fresh one is still settling.
  */
 @Composable
-internal fun UpdatingChip(modifier: Modifier = Modifier) {
+internal fun UpdatingChip(modifier: Modifier = Modifier, text: String = "Updating") {
     Surface(shape = RoundedCornerShape(12.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line),
         modifier = modifier.testTag("pane-updating")) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.material3.CircularProgressIndicator(strokeWidth = 1.5.dp, color = Palette.Muted, modifier = Modifier.size(10.dp))
-            Text("Updating", color = Palette.Muted, fontSize = 11.5.sp, modifier = Modifier.padding(start = 6.dp))
+            Text(text, color = Palette.Muted, fontSize = 11.5.sp, modifier = Modifier.padding(start = 6.dp))
         }
     }
 }
