@@ -20,20 +20,21 @@ set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 app=com.billmongan.herdrdroid
-# Which part of the rows to run, so that CI can run the parts side by side: rows (1 to 7), cards (8 to 10),
-# small (8 to 10 on a small screen) or all.
+# Which part of the rows to run, so that CI can run the parts side by side: rows (1 to 7), cards (8 and 9),
+# small (8 and 9 on a small screen), keyboard (10, and the new pane's sheet) or all.
 part=${EMULATOR_ACCEPTANCE_PART:-all}
 case $part in
   rows) judged="1 2 3 4 5 6 7" ;;
-  cards|small) judged="8 9 10" ;;
+  cards|small) judged="8 9" ;;
+  keyboard) judged="10" ;;
   all) judged="1 2 3 4 5 6 7 8 9 10" ;;
-  *) echo "EMULATOR_ACCEPTANCE_PART is rows, cards, small or all, not $part" >&2; exit 2 ;;
+  *) echo "EMULATOR_ACCEPTANCE_PART is rows, cards, small, keyboard or all, not $part" >&2; exit 2 ;;
 esac
 rows_1_to_7=$app.acceptance.ChatSendAcceptanceTest,$app.acceptance.ApprovalAcceptanceTest,$app.acceptance.ViewsAcceptanceTest
 title_bar=$app.acceptance.ViewsAcceptanceTest#row9TitleBarStaysStill
 secret_window=$app.acceptance.ViewsAcceptanceTest#row10SecretWindowScrollsAndSavesWithTheKeyboardUp
 new_pane_sheet=$app.acceptance.ViewsAcceptanceTest#theNewPaneSheetComesToRest,$app.acceptance.ViewsAcceptanceTest#theNewPaneSheetForADraftComesToRest
-rows_8_to_10=$app.acceptance.MovingCardAcceptanceTest,$title_bar,$secret_window
+rows_8_and_9=$app.acceptance.MovingCardAcceptanceTest,$title_bar
 sdk_volume=herdrdroid-emulator-sdk
 gradle_volume=herdrdroid-emulator-gradle
 image=eclipse-temurin:17-jdk
@@ -115,20 +116,25 @@ run_tests() {
     instrument "$out/instrumentation-composables.log" "$app.ui.ReleaseAcceptanceTest" -e releaseAcceptance true || status=1
   fi
   if [ "$part" = all ] || [ "$part" = cards ]; then
-    instrument "$out/instrumentation-cards.log" "$rows_8_to_10" || status=1
+    instrument "$out/instrumentation-cards.log" "$rows_8_and_9" || status=1
     # The title bar once more with the phone's text set larger.
     adb shell settings put system font_scale 1.3
     instrument "$out/instrumentation-large-text.log" "$title_bar" || status=1
     adb shell settings put system font_scale 1.0
-    # A phone of the usual width, about 411 dp: the new pane's sheet never settles there in the unit tests.
-    adb shell wm density 420
-    instrument "$out/instrumentation-411dp.log" "$new_pane_sheet" || status=1
-    adb shell wm density reset
   fi
   if [ "$part" = all ] || [ "$part" = small ]; then
     # A small phone, where a card's options are closer together and fewer fit.
     adb shell wm size 320x640; adb shell wm density 160
-    instrument "$out/instrumentation-small.log" "$rows_8_to_10" || status=1
+    instrument "$out/instrumentation-small.log" "$rows_8_and_9" || status=1
+    adb shell wm size reset; adb shell wm density reset
+  fi
+  if [ "$part" = all ] || [ "$part" = keyboard ]; then
+    adb shell settings put secure show_ime_with_hard_keyboard 1
+    # A phone of the usual width, about 411 dp: the new pane's sheet never settles there in the unit tests.
+    adb shell wm density 420
+    instrument "$out/instrumentation-411dp.log" "$secret_window,$new_pane_sheet" || status=1
+    adb shell wm size 320x640; adb shell wm density 160
+    instrument "$out/instrumentation-keyboard-small.log" "$secret_window,$new_pane_sheet" || status=1
     adb shell wm size reset; adb shell wm density reset
   fi
   adb logcat -d > "$out/logcat.txt" || true
@@ -167,8 +173,10 @@ container() {
     mv /tmp/tools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
   fi
   yes 2>/dev/null | sdkmanager --licenses > /out/sdk.log 2>&1 || true
-  # The same API level as the CI emulator job; the automated-test image has no Play Store.
-  local packages=("platform-tools" "emulator" "platforms;android-34" "build-tools;34.0.0" "system-images;android-30;aosp_atd;x86_64")
+  # The same API level as the CI emulator job. That automated-test image is small and quick, but has no keyboard.
+  local system="system-images;android-30;aosp_atd;x86_64"
+  if [ "$part" = keyboard ]; then system="system-images;android-34;default;x86_64"; fi
+  local packages=("platform-tools" "emulator" "platforms;android-34" "build-tools;34.0.0" "$system")
   # A download that breaks off is tried once more; a second failure shows why.
   sdkmanager "${packages[@]}" >> /out/sdk.log 2>&1 || sdkmanager "${packages[@]}" >> /out/sdk.log 2>&1 ||
     { tail -20 /out/sdk.log; return 1; }
@@ -177,7 +185,7 @@ container() {
   # The build ends before the emulator starts, so the two never share the container's memory.
   if build 2>&1 | tee /out/build.log; then
     mkdir -p "$ANDROID_AVD_HOME"
-    echo no | avdmanager create avd -n "$AVD_NAME" -k "system-images;android-30;aosp_atd;x86_64" -d pixel_5 > /out/avd.log 2>&1
+    echo no | avdmanager create avd -n "$AVD_NAME" -k "$system" -d pixel_5 > /out/avd.log 2>&1
     local options="-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot -no-metrics -memory 2048 -cores 2 -partition-size 2048"
     # shellcheck disable=SC2086
     emulator -avd "$AVD_NAME" $options > /out/emulator.log 2>&1 &
@@ -209,6 +217,11 @@ on_docker_host() {
 
 in_docker() {
   local out=$1 status=0
+  if [ "$part" = all ]; then
+    # The parts need different system images: one container after the other, each with its own results folder.
+    for part in rows cards small keyboard; do mkdir -p "$out/$part"; in_docker "$out/$part" || status=1; done
+    return "$status"
+  fi
   source_tar | on_docker_host "docker run -i --rm --name \${DOCKRUN_NAME:-herdrdroid-emulator-\$\$} --device /dev/kvm --memory 5g --shm-size 1g \
 -e EMULATOR_ACCEPTANCE_MIN_FREE_GB=${EMULATOR_ACCEPTANCE_MIN_FREE_GB:-18} -e EMULATOR_ACCEPTANCE_PART=$part -v $sdk_volume:/sdk -v $gradle_volume:/root/.gradle \
 $image bash -c 'mkdir -p /src && cat > /src/src.tar && tar -xf /src/src.tar -C /tmp tools/ci/emulator_acceptance.sh && bash /tmp/tools/ci/emulator_acceptance.sh container < /src/src.tar'" \

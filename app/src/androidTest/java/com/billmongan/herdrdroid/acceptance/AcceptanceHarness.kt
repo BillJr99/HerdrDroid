@@ -226,7 +226,12 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
             if (abs(by) < view.height / 8) return
             println("SCROLL button ${by.toInt()} from its place, list ${view.top} to ${view.bottom}")
             if (abs(by) < nearest - 1) { nearest = abs(by); stuck = 0 } else { if (++stuck == 4) return; settle(2_000) }
-            dragBy(list) { -by.coerceIn(-it * 0.35f, it * 0.35f) }
+            rule.onNode(SemanticsMatcher("the list") { it.id == list.id }).performTouchInput {
+                down(center)
+                repeat(10) { moveBy(Offset(0f, -by.coerceIn(-height * 0.35f, height * 0.35f) / 10)) }
+                moveBy(Offset.Zero, delayMillis = 200) // no fling
+                up()
+            }
             still(find)
         }
     }

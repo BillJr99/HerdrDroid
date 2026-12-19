@@ -72,7 +72,7 @@ class EmulatorAcceptanceTest(unittest.TestCase):
         self.assertIn("row 8: NOT passed", self.judge({8: 1}).stdout, "the run stopped inside the last test")
 
     def test_a_part_is_judged_on_its_own_rows_only(self) -> None:
-        for part, rows in (("rows", range(1, 8)), ("cards", (8, 9, 10)), ("small", (8, 9, 10))):
+        for part, rows in (("rows", range(1, 8)), ("cards", (8, 9)), ("small", (8, 9)), ("keyboard", (10,))):
             with self.subTest(part=part):
                 lines = [f"row {n} PASS SomeTest t" for n in rows]
                 whole = self.script("verdict", "\n".join(lines) + "\n", part)
