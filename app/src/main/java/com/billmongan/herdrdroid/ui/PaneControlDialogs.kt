@@ -149,8 +149,11 @@ fun SessionsDialog(
                     sessions == null -> Text("Loading sessions…", color = Palette.Muted, fontSize = 13.sp)
                     sessions.isEmpty() -> Text("No sessions in this folder yet.", color = Palette.Muted, fontSize = 13.sp)
                 }
-                // 2.2.20: the list is read again while it is open; a session that arrives then goes at the end.
-                rememberSteadyRows(sessions.orEmpty().take(30), id = { it.ref to it.db }, late = true).forEach { (s, here) ->
+                // 2.2.20: the list is read again while it is open. A session that arrives then would move Close, so it
+                // waits for the next opening, unless nothing that was listed is left to choose.
+                val listed = rememberSteadyRows(sessions.orEmpty(), id = { it.ref to it.db }).take(30)
+                val rows = if (listed.any { it.here }) listed else listed + sessions.orEmpty().take(30).map { SteadyRow(it, true) }
+                rows.forEach { (s, here) ->
                     androidx.compose.runtime.key(s.ref, s.db) {
                         val when_ = if (s.whenSec > 0) ageText((System.currentTimeMillis() / 1000 - s.whenSec).coerceAtLeast(0)) + " ago" else null
                         ControlRow((s.title ?: "(no title)") + if (here) "" else " (no longer there)", when_, isCurrent(s), here && idle && canSwitch) {

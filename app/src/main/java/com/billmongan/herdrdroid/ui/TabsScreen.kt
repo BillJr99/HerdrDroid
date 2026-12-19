@@ -331,7 +331,7 @@ fun TabsScreen(vm: AppViewModel) {
                     // One line each, whatever happens to the agent, so the buttons stay where they are.
                     Column {
                         listed.forEach { p ->
-                            Text(if (still.any { it.id == p.id }) "• ${p.agentName} · ${p.folder}" else "Not stopped: ${p.agentName} · ${p.folder}",
+                            Text(if (still.any { it.id == p.id }) "• ${p.agentName} · ${p.folder}" else "Left out: ${p.agentName} · ${p.folder}",
                                 color = if (still.any { it.id == p.id }) Palette.Ink else Palette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
