@@ -219,7 +219,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var choosingMode by remember { mutableStateOf<String?>(null) }
     var choosingThinking by remember { mutableStateOf(false) }
     var choosingSession by remember { mutableStateOf(false) }
-    var claudeViewMenuOwner by remember(vm.current?.id, paneId) { mutableStateOf<com.billmongan.herdrdroid.herdr.Pane?>(null) }
     /** Find in chat: what to look for, and which match is showing. */
     var finding by rememberSaveable(paneId) { mutableStateOf(false) }
     var findText by rememberSaveable(paneId) { mutableStateOf("") }
@@ -242,7 +241,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             identityWaitedOut = true
         }
     }
-    val identity = paneIdentity(pane, paneId, identityWaitedOut, if (paneUnknown) vm.paneLabelGuess(paneId) else null)
+    val identity = paneIdentity(pane, paneId, identityWaitedOut, if (paneUnknown) vm.paneLabelGuess(paneId) else null, ::paneTitleName)
     var hermesLive by rememberSaveable(paneId) { mutableStateOf(false) }
     val hermesChat = if (isHermes && (hermesLive || hermesMenu)) vm.hermesChat() else null
     fun returnToHermesPane() {
@@ -334,6 +333,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // What runs under this agent (subagents, background tasks, processes), every 5 seconds.
     LaunchedEffect(paneId) {
         if (vm.link == Link.CONNECTED) vm.refreshContextIfNeeded()
+        if (vm.link == Link.CONNECTED) vm.refreshQuotasOnReturn(paneId)
         while (true) {
             if (vm.inFront) {
                 vm.refreshWork(paneId)
@@ -870,17 +870,18 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         // Tap the agent's name to switch to another agent on this server (no swipe: a sideways
         // drag on the header switched agents by accident).
         Row(
-            Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = if (keyboardUp) 0.dp else 6.dp, bottom = if (keyboardUp) 0.dp else 6.dp),
+            Modifier.fillMaxWidth().testTag("pane-title-bar").padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // The drawer holds every agent on every server (or swipe in from the left edge).
-            IconButton(onClick = { vm.drawerOpen = true }) {
-                Icon(Icons.Filled.Menu, contentDescription = "All agents", tint = Palette.Ink)
-            }
-            if (identity.known) AgentTile(identity.initial.orEmpty(), status, size = 34)
-            else Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+            // 2.2.20 (Bill, 2026-12-18): no letter tile here, so the name has the room; and the loading ring is drawn
+            // round the menu button, so nothing moves when the pane is known.
+            Box(contentAlignment = Alignment.Center) {
+                IconButton(onClick = { vm.drawerOpen = true }) {
+                    Icon(Icons.Filled.Menu, contentDescription = "All agents", tint = Palette.Ink)
+                }
                 if (identity.loading) androidx.compose.material3.CircularProgressIndicator(
-                    Modifier.size(20.dp).semantics { contentDescription = "Loading the pane" },
+                    Modifier.size(38.dp).semantics { contentDescription = "Loading the pane" },
                     color = Palette.Muted, strokeWidth = 2.dp)
             }
             // 2.1.4: three lines (Bill, 2026-11-21): the pane's name, the server in a smaller style,
@@ -891,22 +892,24 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 screen = if (vm.paneTextPane == paneId) vm.paneText else "",
                 terminalTitle = pane?.title.orEmpty(),
             )
-            pane?.let { vm.warningFor(it) }?.let {
-                PaneWarningBadge(it, Modifier.padding(start = 6.dp), onClick = { vm.openPaneWarnings(paneId) })
-            }
-            if ("${vm.current?.id}|$paneId" in vm.stalePanes) StaleBadge(Modifier.padding(start = 6.dp).testTag("pane-title-stale"))
+            // Derive the view chip's labels and owner from a single verified read so labels from one
+            // session can never be paired with another session's occupant (refuses unowned previews).
+            val chips = paneTitleChips(vm, paneId, pane, terminalFrame, when {
+                terminalFrame != null -> terminalFrame.text to terminalFrame.live
+                openingPreview == null && shownTarget != null -> liveScreenText to shownTarget.pane
+                else -> null
+            })
             PaneTitleLines(
                 name = if (isHermes) (if (live) hermesChat?.title?.takeIf { hermesChat?.externalSourceLabel != null } ?: "Hermes · live chat"
                     else "Hermes · this pane") + "  ▾"
                 else identity.title,
                 server = vm.current?.name,
                 model = if (!live && identity.known) headerModelText else null,
-                modifier = Modifier.weight(1f).padding(start = 10.dp),
+                modifier = Modifier.weight(1f).padding(start = 6.dp),
                 // 2.2.19: no "Needs you" over the terminal that shows the question.
                 status = if (vm.link == Link.CONNECTED && identity.known &&
                     !(fullTerminal && status == Status.NEEDS_YOU && pane?.updatePrompt != true)) look(status, pane?.backgroundBusy == true, pane?.updatePrompt == true).label else null,
                 statusInk = look(status).ink,
-                compact = keyboardUp,
                 quota = pane?.let { com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(it), it) }?.takeIf { vm.link == Link.CONNECTED },
                 onName = { if (isHermes) { hermesMenu = true; vm.hermesChat()?.refreshSessions() } else vm.drawerOpen = true },
                 onModel = if (!live && pane?.agent != null) ({ choosingModel = true }) else null,
@@ -946,79 +949,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     }
                 },
                 statusLine = if (vm.link == Link.CONNECTED) null else ({ LinkLabel(vm, "") }),
+                chipTexts = chips.texts,
+                stale = chips.stale,
+                chips = { fit -> PaneTitleChips(vm, paneId, pane, terminalFrame, chips, fit) },
             )
-            // 2.2.17: which Claude Code view input goes to (main or a named helper), and a menu to switch.
-            if (pane?.agent == "claude") {
-                // Derive the chip's labels and owner from a single verified read so labels from one
-                // session can never be paired with another session's occupant (refuses unowned previews).
-                val viewSource: Pair<String, com.billmongan.herdrdroid.herdr.Pane>? = when {
-                    terminalFrame != null -> terminalFrame.text to terminalFrame.live
-                    openingPreview == null && shownTarget != null -> liveScreenText to shownTarget.pane
-                    else -> null
-                }
-                val viewText = viewSource?.first.orEmpty()
-                val viewOwner = viewSource?.second
-                val views = remember(viewText) { com.billmongan.herdrdroid.herdr.claudeViews(viewText) }
-                val active = remember(viewText) { com.billmongan.herdrdroid.herdr.claudeActiveView(viewText) }
-                val menuOwner = claudeViewMenuOwner
-                val menuValid = menuOwner != null &&
-                    com.billmongan.herdrdroid.herdr.sameOccupant(menuOwner, pane) &&
-                    viewOwner != null &&
-                    com.billmongan.herdrdroid.herdr.sameOccupant(menuOwner, viewOwner)
-                LaunchedEffect(menuValid) {
-                    if (!menuValid && claudeViewMenuOwner != null) claudeViewMenuOwner = null
-                }
-                if (views.isNotEmpty() && active != null && viewOwner != null) {
-                    Box {
-                        TextButton(
-                            onClick = {
-                                if (viewOwner != null && com.billmongan.herdrdroid.herdr.sameOccupant(viewOwner, pane)) {
-                                    claudeViewMenuOwner = viewOwner
-                                }
-                            },
-                            modifier = Modifier.testTag("claude-view-chip"),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        ) {
-                            Text(
-                                "Input: $active",
-                                color = if (active == "main") Palette.Ink else Palette.OrangeInk,
-                                fontSize = 12.sp,
-                            )
-                        }
-                        DropdownMenu(expanded = menuValid, onDismissRequest = { claudeViewMenuOwner = null }) {
-                            views.sortedBy { it.row }.forEach { view ->
-                                DropdownMenuItem(
-                                    text = { Text((if (view.selected) "✓ " else "") + view.label) },
-                                    onClick = {
-                                        val pinned = claudeViewMenuOwner
-                                        claudeViewMenuOwner = null
-                                        // Through the fresh-read switch route: occupant pinned to the shown
-                                        // read owner at menu open, keys recomputed by label, draft or vanished list refuses.
-                                        if (pinned != null && com.billmongan.herdrdroid.herdr.sameOccupant(pinned, pane)) {
-                                            vm.sendClaudeViewSwitch(paneId, terminalFrame, view.label, occupant = pinned)
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
             // 2.2.7: the agent is still unknown after the wait: the terminal is the honest view.
             if (identity.kind == PaneIdentity.Kind.FALLBACK && !fullTerminal)
                 TextButton(onClick = { hermesLive = false; fullTerminal = true; termFollow = true }) { Text("Show terminal") }
-            // Shells and subagents still running under the agent, as one small pill in the header
-            // (a row of its own appeared and vanished as they started and finished, moving the chat).
-            // 2.1.5: the pill is the only way into the view; the "Running underneath" menu entry is gone
-            // (Bill, 2026-11-22). With nothing running it stays as a muted "N done" while the session has
-            // finished work to read, and is hidden when there is nothing at all.
-            vm.work[paneId]?.takeUnless { pane?.isProbe == true }?.let { w ->
-                runningPill(w, pane?.agent, vm.endedProcs[paneId].orEmpty().size)?.let { RunningPillChip(vm, paneId, it) }
-            }
-            // 2.2.12/2.2.13: compact context pie (tap for "context NN%" tooltip), hidden while unknown.
-            vm.contextFor(pane, terminalFrame)?.let {
-                ContextPie(it.percent, Modifier.padding(horizontal = 2.dp), it.window, resetKey = paneId)
-            }
             // Everything else lives in one menu, so the header stays readable on a phone. 2.2.15 (Bill, 2026-12-04):
             // short and grouped (ChatOverflowMenu.kt); the debug tools are in Settings, Diagnostics, Background and
             // Ctrl+Enter in the running pill's view, and Close session on the session's long-press menu in the drawer.
@@ -3065,20 +3002,18 @@ internal fun keysLabel(nav: List<String>?, c: com.billmongan.herdrdroid.herdr.Ch
 
 /** The header pill; a tap opens what runs under the pane. */
 @Composable
-internal fun RunningPillChip(vm: AppViewModel, paneId: String, pill: RunningPill) {
-    Text(
-        pill.label,
-        color = if (pill.active) Palette.Blue else Palette.Muted,
-        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(if (pill.active) Palette.BlueSoft else Palette.Line)
-            .clickable(onClickLabel = "Show what's running", role = androidx.compose.ui.semantics.Role.Button) { vm.screen = Screen.Work(paneId) }
-            .semantics { contentDescription = pill.description }
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-    )
+internal fun RunningPillChip(vm: AppViewModel, paneId: String, pill: RunningPill, short: Boolean = false) {
+    TitleChip(
+        if (short) pill.short else pill.label, pill.description, if (pill.active) Palette.Blue else Palette.Muted,
+        Modifier, if (pill.active) Palette.BlueSoft else Palette.Line, "Show what's running",
+    ) { vm.screen = Screen.Work(paneId) }
 }
 
 /** The header pill for what runs under an agent: its text, its spoken description, and whether anything is active. */
-internal data class RunningPill(val label: String, val description: String, val active: Boolean)
+internal data class RunningPill(val label: String, val description: String, val active: Boolean) {
+    /** The counts alone, for a title bar with no room for the words: "2+1", or "3" when nothing runs. */
+    val short: String get() = Regex("\\d+").findAll(label).joinToString("+") { it.value }
+}
 
 /**
  * Shells (processes the agent started, or its running background tasks when those are more) and

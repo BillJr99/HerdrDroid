@@ -252,7 +252,6 @@
     {"file": "AgentScreen.kt", "loop": "found.urls.forEach", "reason": "TODO 2.2.20: the chips of the open pane's screen can change under a finger; waits for the chat screen part of this work"},
     {"file": "AgentScreen.kt", "loop": "found.codes.forEach", "reason": "TODO 2.2.20: as the links beside it"},
     {"file": "AgentScreen.kt", "loop": "list.forEach { sess", "reason": "TODO 2.2.20: the open list of Hermes conversations can be read again; waits for the chat screen part of this work"},
-    {"file": "AgentScreen.kt", "loop": "views.sortedBy { it.row }", "reason": "TODO 2.2.20: the tap is checked against the screen the menu was opened on; waits for the chat screen part of this work"},
     {"file": "AgentScreen.kt", "loop": "menuNow.choices.forEach", "reason": "TODO 2.2.20: the terminal's own menu, read again as it changes; waits for the chat screen part of this work"},
     {"file": "AgentScreen.kt", "loop": "efforts.forEach", "reason": "a fixed list: no row ever goes or moves"},
     {"file": "AgentScreen.kt", "loop": "shown.forEach { m", "reason": "changes only when the user types in the search box above it"},
