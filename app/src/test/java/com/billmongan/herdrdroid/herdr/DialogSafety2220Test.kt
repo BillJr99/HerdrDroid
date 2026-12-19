@@ -464,4 +464,64 @@ $rows
         assertTrue(alertBody(p), alertBody(p).contains("1 to 2 of 15"))
         assertFalse(alertBody(answerable("whole", " Effort\n ❯ low\n   high\n 1 of 2\n ↑↓ move · enter select · es…", "freehand")).contains(" of 2"))
     }
+
+    // ---- Third review.
+
+    private fun picker(title: String, vararg options: String, over: String = "") = over + " $title\n\n" +
+        options.withIndex().joinToString("\n") { (i, o) -> (if (i == 0) " ❯ " else "   ") + o } + "\n\n$keys"
+
+    /** L4: an option that changes files, the conversation or a sign-in has no alert button and needs a second tap. */
+    @Test fun freehandsChangesNeedASecondTap() {
+        val changed = "  note.txt changed after the agent edited it.\n\n"
+        val cases = listOf(
+            undo("    restore           main.py") to listOf("Yes, restore these files"),
+            picker("Overwrite those changes too?", "No, keep my changes", "Yes, overwrite them", over = changed) to listOf("Yes, overwrite them"),
+            picker("Put back your changes to a.txt that the rewind replaced?", "No, undo the last turn instead", "Yes, put them back") to listOf("Yes, put them back"),
+            picker("Delete “old chat”?", "No, keep it", "Yes, delete it") to listOf("Yes, delete it"),
+            picker("Rewind to before “fix the build”", "Restore code and conversation", "Restore conversation", "Restore code", "Never mind") to
+                listOf("Restore code and conversation", "Restore conversation", "Restore code"),
+            picker("Remove which credential?", "OpenAI API key", "All of them") to listOf("OpenAI API key", "All of them"),
+            picker("Use Anthropic for new sessions?", "Yes", "No") to listOf("Yes"),
+        )
+        for ((text, changes) in cases) {
+            val p = answerable(changes[0], text, "freehand")
+            assertEquals(changes, p.choices.filter { approveAllAsk(p, it) != null }.map { it.label })
+            val plan = alertPlan(p, "freehand")
+            assertTrue("${plan.buttons}", plan.buttons.none { it.choice?.label in changes })
+            assertTrue("${plan.inApp}", plan.inApp.containsAll(changes))
+        }
+        val model = answerable("model", models(keys.trim()), "freehand")
+        assertTrue(model.choices.none { approvesFromNowOn(it) })
+    }
+
+    /** L3: at 16 columns the question itself is cut, so the card can't name the files. */
+    @Test fun aCutQuestionAboutFilesSaysTheNamesDoNotFit() {
+        val text = """  note.txt
+  changed after
+  the agent
+  edited it.
+
+ Overwrite tho…
+
+ ❯ No, keep my 
+   changes
+   Yes,
+   overwrite
+   them
+
+ ↑↓ move · ent…"""
+        onlyInTerminal("overwrite at 16 columns", text, "freehand")
+        assertTrue(requireNotNull(read(text, "freehand")).question.contains("File names do not fit, see the terminal"))
+        val short = " Overwrite tho…\n ❯ No, keep m…\n   Yes, overw…\n 1 of 2\n ↑↓ move · ent…"
+        onlyInTerminal("overwrite in a short pane", short, "freehand")
+    }
+
+    /** L2: a token that the pane broke over two rows is masked whole in the alert. */
+    @Test fun aTokenOverTwoRowsIsMaskedInTheAlert() {
+        val head = "gh" + "p_abcdefghijklmnop"
+        val p = answerable("token", shallI("Use $head\n     qrstuvwxyz0123456789 for the push?"), "junie")
+        val body = alertBody(p)
+        assertFalse(body, body.contains("qrstuvwxyz") || body.contains("abcdefgh"))
+        assertTrue(body, body.contains("for the push?"))
+    }
 }

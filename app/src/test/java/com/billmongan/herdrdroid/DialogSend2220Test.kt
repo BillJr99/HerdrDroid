@@ -157,25 +157,27 @@ $rest
      The requested command could not be run because execution was
      rejected.""")
 
-    /** Second review L1 (seen live): keys that come while Junie still starts its dialog can count as a denial. */
-    @Test fun anAllowThatJunieRejectsIsReported() = fixture("junie", junie(1)) {
-        afterKeys = { "\n     Ran ls docs\n\n   ⠇ Thinking... esc to stop\n" }
+    /** The app sends the answer and does not guess afterwards what Junie's reply means: the reply stands in the chat. */
+    @Test fun nothingIsReadIntoJuniesReply() = fixture("junie", junie(1)) {
+        afterKeys = { rejected }
         tap(card(), 0)
+        var told = false
+        repeat(200) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)); Thread.sleep(1); told = told || vm.notice.orEmpty().contains("did not count") }
+        assertFalse(told)
         assertEquals(listOf("enter"), sent)
-        frame = rejected
-        drainWithTime { vm.notice?.contains("execution was rejected") == true }
-        assertTrue(vm.notice, vm.notice!!.startsWith("Junie's own reply"))
     }
 
-    @Test fun anAllowThatRanIsNotReported() {
-        for (after in listOf(replied("     The folder has three files."), replied("     The command failed: permission denied."),
-            rejected.replace("Ran ls docs", "Ran ls src"), rejected.substringBefore("      >   Type") + replied("     The folder has three files."))) fixture("junie", junie(1)) {
-            afterKeys = { after }
-            tap(card(), 0)
-            var told = false
-            repeat(400) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)); Thread.sleep(1); told = told || vm.notice.orEmpty().contains("Junie's own reply") }
-            assertFalse(after, told)
-        }
+    /** An answer that changes files waits for the second tap, and then goes as usual. */
+    @Test fun restoringFilesNeedsASecondTap() = fixture("freehand", freehand(2)) {
+        afterKeys = { "\n  Undone: 1 file restored.\n" }
+        val card = card()
+        vm.answerChoice("p1", card, card.choices[1], target = vm.paneTextTarget ?: vm.cardTarget("p1"))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(emptyList<String>(), sent)
+        assertEquals("Yes, restore these files", vm.approveAllPending?.ask?.label)
+        vm.cancelApproveAll()
+        tap(card, 1, confirmed = true)
+        assertEquals(listOf("enter"), sent)
     }
 
     /** M1: the options left for the app are named in the alert, and a cut one ends with "…". */
