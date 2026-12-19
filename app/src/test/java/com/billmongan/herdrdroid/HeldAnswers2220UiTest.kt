@@ -191,6 +191,8 @@ class HeldAnswers2220UiTest {
         val second = HeldAnswer("fixture", pane, card, AnswerAct.Key("enter"), "Enter", feedback = { said += it })
         rule.runOnUiThread {
             vm.giveAnswer(first)
+            // carry() runs inline to its first suspension, so pin the sending window the tap must hit.
+            vm.heldAnswer("fixture", "p1")?.phase = AnswerPhase.SENDING
             vm.giveAnswer(second)
         }
         assertEquals(listOf("Already sending this answer."), said)
