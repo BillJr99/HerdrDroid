@@ -40,6 +40,11 @@ class LintGateTests(unittest.TestCase):
     def test_baseline_file_is_zero(self):
         self.assertEqual(self.baseline(), 0)
 
+    def test_baseline_file_names_no_error_ids(self):
+        # The stale accepted-id list was dropped with the 29 baseline. A named id would let a
+        # real error pass as already accepted, so the checked-in file must name none.
+        self.assertEqual(lint_gate.read_baseline_ids(), set())
+
     def test_at_baseline_passes(self):
         result = run_gate("Lint found 0 errors, 25 warnings\n")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
