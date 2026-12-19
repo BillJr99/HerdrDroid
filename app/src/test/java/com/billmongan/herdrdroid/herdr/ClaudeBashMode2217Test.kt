@@ -38,6 +38,18 @@ class ClaudeBashMode2217Test {
         assertEquals(null, composerDraftOf(box("!"), "claude"))
     }
 
+    /** 2.2.20: the box grows with the command, and a message typed behind it would run with it. */
+    @Test fun aCommandOfManyRowsIsStillADraft() {
+        val rule = "\u2500".repeat(24)
+        for (n in listOf(2, 11, 12, 30)) {
+            val s = "reply\n\n$rule\n! echo 1\n" + (2..n).joinToString("") { "  echo $it\n" } + "$rule\n  ! for shell mode"
+            assertTrue("$n rows", claudeBashModeComposer(s))
+            assertTrue("$n rows", composerDraftOf(s, "claude")?.text.orEmpty().startsWith("! echo 1"))
+            assertFalse("$n rows", claudeEmptyBashMode("claude", s))
+        }
+        assertFalse("a long message is no command", claudeBashModeComposer("$rule\n\u276f one\n" + "  more\n".repeat(14) + "$rule\n"))
+    }
+
     @Test fun theHelperViewRefusesACommand() {
         val screen = checkNotNull(javaClass.getResource("/screens/claude/subagent-view-2.1.341/subagent-view.txt")) { "fixture" }.readText()
         assertNotNull(claudeSubagentView(screen))
