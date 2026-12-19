@@ -527,7 +527,7 @@ class QueueDefault2220Test {
         rule.runOnUiThread { state("pendingSends", listOf(held)) }
         rule.waitForIdle()
         shadowOf(Looper.getMainLooper()).idle()
-        val said = "The app closed before it could send the path of your secret, so it was not sent. The file is in ~/.herdrdroid/secrets on the computer."
+        val said = "The app closed while the path of your secret waited to be sent, so it may not have been sent. Check the chat. The file is in ~/.herdrdroid/secrets on the computer."
         fun notices(): List<String> {
             var found = emptyList<String>()
             rule.runOnUiThread {
@@ -686,6 +686,48 @@ class QueueDefault2220Test {
         rule.runOnUiThread { state("queued", vm.queued.map { if (it.text == "second") it.copy(sending = true, leaving = true, sendingSince = System.currentTimeMillis()) else it }) }
         becomes(Status.IDLE)
         passes(3)
+        assertTrue("$writes", writes.isEmpty())
+    }
+
+    /** Two quick Sends to an idle agent: the second waits for a list that can show what the first one started. */
+    @Test fun aSecondQuickSendToAnIdleAgentWaitsForTheFirst() = screen(status = Status.IDLE, frame = idle) {
+        send("first")
+        send("second")
+        assertEquals(listOf("second"), vm.queued.map { it.text })
+        until("first") { prompts().isNotEmpty() }
+        becomes(Status.WORKING, busy)
+        passes(3)
+        assertEquals(listOf("prompt:first"), prompts())
+        becomes(Status.IDLE)
+        until("second") { prompts().size == 2 }
+        assertEquals(listOf("prompt:first", "prompt:second"), prompts())
+    }
+
+    /** A held message that failed needs a tap like a failed row, and holds the ones after it the same way. */
+    @Test fun aHeldMessageThatFailedHoldsTheLaterRows() = screen {
+        send("later")
+        val failed = AppViewModel.PendingSend(5, "p1", "held", System.currentTimeMillis(), 0, undelivered = true, held = "the input box was in use",
+            serverId = "fixture", recipient = vm.pane("p1"))
+        rule.runOnUiThread { state("pendingSends", listOf(failed)) }
+        becomes(Status.IDLE)
+        passes(3)
+        assertTrue("$writes", prompts().isEmpty())
+        rule.onNodeWithText("The message above needs your tap first.").assertExists()
+        rule.runOnUiThread { vm.dismissPending(5) }
+        until("the later one") { prompts().isNotEmpty() }
+        assertEquals(listOf("prompt:later"), prompts())
+    }
+
+    /** The row of a closed pane shows nowhere: after a minute the app says so and lets it go. */
+    @Test fun aRowForAClosedPaneDoesNotStayForever() = screen {
+        rule.runOnUiThread { assertTrue(vm.enqueue("p2", "for a closed pane")) }
+        passes(3)
+        assertEquals(listOf("p2"), vm.queued.map { it.paneId })
+        val notices = mutableSetOf<String>()
+        repeat(25) { passes(1); vm.notice?.let { notices += it } }
+        assertTrue("${vm.queued}", vm.queued.isEmpty())
+        assertEquals("for a closed pane", vm.composerDraft("p2"))
+        assertTrue("$notices", notices.any { "for a closed pane" in it })
         assertTrue("$writes", writes.isEmpty())
     }
 

@@ -501,6 +501,19 @@ class BangSend2215VmTest {
         assertTrue(writes().isEmpty() && bangs().isEmpty())
     }
 
+    /** The link goes while the app still reads the pane: nothing was typed, so the command goes by itself later. */
+    @Test fun aQueuedCommandWhoseLinkDropsBeforeTypingNeedsNoTap() = fixture("claude", claudeScreen()) {
+        vm.holdReconnectForTest()
+        offline("! echo once")
+        readsFail = true
+        repeat(6) { if (vm.queued.single().tries == 0 || vm.queued.single().sending) connected(1) }
+        assertTrue(vm.queued.single().toString(), vm.queued.single().let { it.tries > 0 && !it.sending && !it.mayHaveSent && !it.needsTap })
+        assertTrue(writes().isEmpty() && bangs().isEmpty())
+        readsFail = false
+        repeat(10) { if (writes().isEmpty()) connected(1) }
+        assertEquals(1, writes().size)
+    }
+
     @Test fun aQueuedCommandThatMayHaveRunIsNotRunAgain() = fixture("claude", claudeScreen()) {
         vm.holdReconnectForTest()
         offline("! echo once")
@@ -533,6 +546,7 @@ class BangSend2215VmTest {
         var bangScreen: String? by sim::bang
         var afterScreen: String? by sim::after
         var agentStatus = "idle"
+        var readsFail = false
         /** The exit of the pane write that runs the command (-2: the answer never came back). */
         var runExit = 0
         var paneAgent: String? = agent
@@ -624,7 +638,7 @@ class BangSend2215VmTest {
                     "tab_id":"tab","agent":"$paneAgent","agent_status":"$agentStatus",
                     "agent_session":{"kind":"id","agent":"$paneAgent","value":"${pane.sessionId}"},"cwd":"/fixture","terminal_id":"${pane.terminalId}",
                     "scroll":{"offset_from_bottom":0}}}}"""
-                "'pane' 'read'" in command -> viewport
+                "'pane' 'read'" in command -> if (readsFail) throw com.billmongan.herdrdroid.ssh.LinkDown(java.io.IOException("gone")) else viewport
                 "'agent' 'prompt'" in command -> ""
                 "'pane' 'run'" in command || "'pane' 'send-keys'" in command || "'pane' 'send-text'" in command -> {
                     sim.write(command)
