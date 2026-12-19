@@ -546,4 +546,80 @@ $rows
         val plain = "Please review every remaining paragraph before anything else happens here"
         assertTrue(alertBody(answerable("no token", shallI(plain), "junie")).contains(plain))
     }
+
+    // ---- Fifth review.
+
+    private val bullet = "\u2022"
+    /** [first] over "Shall I continue?", as the alert shows it. */
+    private fun alertOver(first: String) = alertBody(answerable(first, shallI(first), "junie"))
+    /** No four characters in a row of [token] after its first four show in [body]. */
+    private fun assertHidden(token: String, body: String) {
+        for (i in 4..token.length - 4) assertFalse("${token.substring(i, i + 4)} in $body", body.contains(token.substring(i, i + 4)))
+    }
+    private val madeUp = "gh" + "p_" + "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"
+
+    /** M-1: a bullet that the text already has is not a mask, so it hides nothing and glues nothing. */
+    @Test fun aBulletBeforeATokenNeverShowsIt() {
+        for (end in listOf(" for this push?", " and that one for everything afterwards?")) {
+            val whole = alertOver("$bullet Use $madeUp$end")
+            assertHidden(madeUp, whole)
+            assertTrue(whole, whole.contains("Use "))
+            val broken = alertOver("$bullet Use ${madeUp.take(18)}\n     ${madeUp.substring(18, 36)}\n     ${madeUp.drop(36)} for this push?")
+            assertHidden(madeUp, broken)
+            assertTrue(broken, broken.contains("Use ") && broken.contains("this push?"))
+        }
+        val plain = "$bullet Update the notes $bullet Don't change the \"old\" list"
+        assertTrue(alertOver(plain), alertOver(plain).contains("Update the notes $bullet Don't change the \"old\" list"))
+    }
+
+    /** L-1: a quote or an apostrophe just before a token over rows does not stop the masking. */
+    @Test fun aQuoteBeforeABrokenTokenDoesNotShowIt() {
+        val rows = "${madeUp.take(18)}\n     ${madeUp.substring(18, 36)}\n     ${madeUp.drop(36)}"
+        for (before in listOf("Don't use", "Use the \"deploy\" token", "It's Bill's", "Send 'this' Bearer", "Use \"")) {
+            assertHidden(madeUp, alertOver("$before $rows for this push?"))
+        }
+        val plainValue = madeUp.drop(4)
+        assertHidden(plainValue, alertOver("Don't send \"this\" Bearer ${plainValue.take(16)}\n     ${plainValue.drop(16)} today"))
+    }
+
+    /** What plain masking hides stays hidden when the word that names it sits right behind another token. */
+    @Test fun aSecondSecretBehindATokenStaysHidden() {
+        val value = "hunter" + "2"
+        for (named in listOf("--token $value", "password: $value", "--password \"${"long"}password is $value\"")) {
+            val body = alertOver("Use $madeUp $named now")
+            assertHidden(madeUp, body)
+            assertFalse(body, body.contains(value))
+        }
+    }
+
+    /** The question itself is masked too, whole or over rows. */
+    @Test fun aTokenInTheQuestionItselfIsMaskedInTheAlert() {
+        for (token in listOf(madeUp, "${madeUp.take(18)}\n     ${madeUp.substring(18, 36)}\n     ${madeUp.drop(36)}")) {
+            for (over in listOf("Tidy up first.", "$bullet Don't wait.")) {
+                val text = shallI(over).replace("Shall I continue?", "Use $token for this push?")
+                val body = alertBody(answerable("question", text, "junie"))
+                assertHidden(madeUp, body)
+                assertTrue(body, body.contains("this push?"))
+            }
+        }
+    }
+
+    /** Tokens of made-up letters, broken anywhere over rows of any width, behind bullets and quotes. */
+    @Test fun noBrokenTokenEverShows() {
+        val random = java.util.Random(2220)
+        val letters = ('A'..'Z') + ('a'..'z') + ('0'..'9')
+        fun pick(from: List<String>) = from[random.nextInt(from.size)]
+        repeat(400) {
+            val token = pick(listOf("gh" + "p_", "gh" + "o_", "github" + "_pat_", "sk" + "-proj-")) +
+                (1..36 + random.nextInt(50)).map { letters[random.nextInt(letters.size)] }.joinToString("")
+            val before = (0..random.nextInt(4)).joinToString(" ") { pick(listOf(bullet, "Use", "Don't", "the", "\"deploy\"", "'old", "it's", "token:", "$bullet$bullet$bullet", "to")) }
+            val width = 8 + random.nextInt(50)
+            val head = random.nextInt(width + 1)
+            val rows = listOf(token.take(head)).filter { it.isNotEmpty() } + token.drop(head).chunked(width)
+            val quote = pick(listOf("", "", "\"", "'"))
+            for (shown in listOf(token, rows.joinToString("\n     "))) {
+                assertHidden(token, alertOver("$before $quote$shown$quote for this push?"))
+            }
+        }
+    }
 }
