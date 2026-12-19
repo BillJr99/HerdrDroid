@@ -97,6 +97,8 @@ internal const val ANSWER_WAITED_TOO_LONG = "Not sent. This answer waited 10 min
 
 internal const val ANSWER_ASK_IS_NEW = "Not sent. The question may be new since you answered. Tap again to answer this one."
 internal const val ANSWER_NEEDS_LINK = "Not sent. This question needs the connection. Answer again once it is back."
+/** A second tap while the first answer is still sending: it is kept, and this says so. */
+internal const val ANSWER_ALREADY_SENDING = "Sending. Wait for it."
 
 /** Reasons that can pass by themselves. Any other reason, known or not, ends the answer. */
 private val PASSING = setOf(ANSWER_NO_LINK, ANSWER_LANE_BUSY, ANSWER_LINK_CHANGED, ANSWER_UNCONFIRMED, LOCKED_ANSWER_NOTE)
@@ -172,7 +174,12 @@ private fun AppViewModel.noteInstance(a: HeldAnswer) {
     a.call = runningCall(a.server, a.pane.id)
 }
 
-/** Another way answered the pane's question (an alert, the terminal's keys): an answer that still waits is spent. */
+/**
+ * Another way answered the pane's question (an alert, the terminal's keys): an answer that still waits is spent.
+ * The [answerAttempt] guard below only works because the answer calls in [attempt] run synchronously on this thread
+ * up to their launch: a suspension between [answerAttempt.set] and the launch would lose the thread-local and let this
+ * cancel a try that is in flight. Keep those calls non-suspending; the try itself runs in the launched job.
+ */
 internal fun AppViewModel.answeredElsewhere(server: String, paneId: String) {
     if (answerAttempt.get() != null) return
     heldAnswer(server, paneId)?.takeIf { it.phase == AnswerPhase.HELD }?.let { it.job?.cancel(); forget(it) }
@@ -182,7 +189,9 @@ internal fun AppViewModel.answeredElsewhere(server: String, paneId: String) {
 internal fun AppViewModel.giveAnswer(a: HeldAnswer, confirmed: Boolean = false) {
     val key = a.server to a.pane.id
     val old = heldAnswers[key]
-    if (old?.phase == AnswerPhase.SENDING) return
+    if (old?.phase == AnswerPhase.SENDING) {
+        flash(ANSWER_ALREADY_SENDING); a.feedback(ANSWER_ALREADY_SENDING); return
+    }
     noteInstance(a)
     (a.act as? AnswerAct.Pick)?.choice?.let { c ->
         // A choice the app never sends says why at once, connected or not.
