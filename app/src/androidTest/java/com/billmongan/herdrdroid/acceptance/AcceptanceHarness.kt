@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.graphics.Rect
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -78,6 +79,9 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
                     Thread.sleep(500)
                 }
                 case.interrupt()
+                Thread.sleep(20_000)
+                // Some waits ignore that: end the run, which then counts as not finished.
+                Process.killProcess(Process.myPid())
             } catch (_: InterruptedException) { } // the case is over
         }.also { watching = it }
     }

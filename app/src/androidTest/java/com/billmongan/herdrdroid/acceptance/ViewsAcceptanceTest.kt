@@ -372,8 +372,8 @@ class ViewsAcceptanceTest {
                 if (layouts > 0 || draws > 40 || before != after) wrong += "$name: $layouts layouts, $draws draws, button from ${before.toShortString()} to ${after.toShortString()}"
             }
             rests("keyboard down")
-            rule.onNode(card).performScrollTo()
-            app.settle(500)
+            // By finger: Compose's own performScrollTo never ends when the box can't be brought wholly into a small view.
+            scrollByFinger(app, card, Int.MAX_VALUE)
             app.fingerTap(app.onScreen(card).center())
             app.until("the keyboard") { app.keyboard() != null }
             rests("keyboard up")
@@ -383,17 +383,23 @@ class ViewsAcceptanceTest {
             if (top == null) wrong += "the keyboard went away"
             else {
                 val last = hasTestTag("tmp-status")
-                repeat(12) {
-                    if (app.wholeAbove(last, top)) return@repeat
-                    val area = app.onScreen(hasScrollAction() and hasAnyDescendant(last))
-                    val end = minOf(area.bottom, top)
-                    app.fingerDrag(area.centerX(), end - (end - area.top) / 4, -(end - area.top) / 2)
-                }
+                scrollByFinger(app, last, top)
                 println("SHEET $button, scrolled: last row at ${app.onScreen(last).toShortString()}, button at ${app.onScreen(create).toShortString()}, keyboard from $top")
                 if (!app.wholeAbove(last, top)) wrong += "the last row can't be reached over the keyboard"
                 if (!app.wholeAbove(create, top)) wrong += "the button is not in sight over the keyboard"
             }
             assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+        }
+    }
+
+    /** Drags the list that holds [what] up until all of it shows, over the line [bottom], or it comes no further. */
+    private fun scrollByFinger(app: OpenApp, what: SemanticsMatcher, bottom: Int) {
+        repeat(12) {
+            if (app.wholeAbove(what, bottom)) return
+            val area = app.onScreen(hasScrollAction() and hasAnyDescendant(what))
+            val end = minOf(area.bottom, bottom)
+            println("SHEET scrolls: wanted at ${app.onScreen(what).toShortString()}, rows ${area.toShortString()}")
+            app.fingerDrag(area.centerX(), end - (end - area.top) / 4, -(end - area.top) / 2)
         }
     }
 
