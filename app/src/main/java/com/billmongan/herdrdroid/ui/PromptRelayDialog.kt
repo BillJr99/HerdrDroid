@@ -1,11 +1,8 @@
 package com.billmongan.herdrdroid.ui
 
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -35,11 +32,11 @@ internal fun PromptRelayDialog(
     var result by remember(destination) { mutableStateOf<RelayResult?>(null) }
     val scope = rememberCoroutineScope()
     val enabled = available && !sending && result != RelayResult.UNCERTAIN && draft.isNotBlank()
-    AlertDialog(
+    FieldDialog(
         onDismissRequest = { if (!sending) onDismiss() },
         title = { Text("Send prompt to $destination") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(draft, { draft = it }, enabled = !sending, label = { Text("Prompt") },
                     modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 5)
                 val feedback = when {

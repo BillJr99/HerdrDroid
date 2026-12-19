@@ -438,7 +438,7 @@ private fun BoardCardDetail(
     val original = noteFor
     if (original != null && !replaced) {
         var text by remember(original) { mutableStateOf("") }
-        AlertDialog(
+        FieldDialog(
             onDismissRequest = { noteFor = null }, title = { Text("Add note") },
             text = { OutlinedTextField(text, { text = it }, label = { Text("Note") }, modifier = Modifier.fillMaxWidth()) },
             confirmButton = { TextButton(onClick = { onNote(original, text); noteFor = null }, enabled = text.isNotBlank()) { Text("Save") } },
@@ -497,11 +497,11 @@ private fun BoardCardEditor(card: BoardCard?, onDismiss: () -> Unit, onSave: (JS
     val values = remember(card) { mutableStateMapOf<String, String>().apply { putAll(initial) } }
     var status by remember(card) { mutableStateOf(card?.status ?: "backlog") }
     var selecting by remember { mutableStateOf(false) }
-    AlertDialog(
+    FieldDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (card == null) "New card" else "Edit card") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { selecting = true }) { Text(statusLabel(status)) }
                 DropdownMenu(expanded = selecting, onDismissRequest = { selecting = false }) {
                     boardStatuses.forEach { state ->

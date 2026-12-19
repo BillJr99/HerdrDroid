@@ -46,11 +46,11 @@ fun SnippetsDialog(vm: AppViewModel, onInsert: (String) -> Unit, onDismiss: () -
     val f = filling
     if (f != null) {
         val values = remember(f) { mutableStateMapOf<String, String>() }
-        AlertDialog(
+        FieldDialog(
             onDismissRequest = { filling = null },
             title = { Text(f.name) },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     f.blanks.forEach { b -> OutlinedTextField(values[b] ?: "", { values[b] = it }, label = { Text(b) }, modifier = Modifier.fillMaxWidth()) }
                 }
             },
@@ -62,11 +62,11 @@ fun SnippetsDialog(vm: AppViewModel, onInsert: (String) -> Unit, onDismiss: () -
     if (adding) {
         var name by remember { mutableStateOf("") }
         var text by remember { mutableStateOf("") }
-        AlertDialog(
+        FieldDialog(
             onDismissRequest = { adding = false },
             title = { Text("New snippet") },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(text, { text = it }, label = { Text("Prompt") }, minLines = 3, modifier = Modifier.fillMaxWidth())
                     Text("Write {{file}} or any {{word}} for a blank you fill in each time.", color = Palette.Muted, fontSize = 12.5.sp)

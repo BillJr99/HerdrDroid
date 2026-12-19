@@ -162,6 +162,9 @@ fun SessionsDialog(
                         }
                     }
                 }
+                // Always there: a line that came with the late session would move Close itself.
+                if (!sessions.isNullOrEmpty()) Text("A session that starts while this is open shows the next time you open it.",
+                    color = Palette.Muted, fontSize = 12.5.sp)
                 switchNote?.let { Text(it, color = Palette.Muted, fontSize = 12.5.sp) }
                 onPicker?.let { open -> TextButton(onClick = { onDismiss(); open() }, enabled = idle) { Text("Open $agentName's own session picker") } }
                 onGateway?.let { open -> TextButton(onClick = open) { Text("Gateway conversations…") } }

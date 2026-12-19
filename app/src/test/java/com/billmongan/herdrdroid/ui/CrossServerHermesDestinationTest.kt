@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -266,6 +267,26 @@ class CrossServerHermesDestinationTest {
         rule.onNodeWithText("Proposal $code, expires", substring = true).assertExists()
         rule.onNodeWithText("1 more proposal is waiting on its card.").assertExists()
         assertEquals("Yes stays where it was", yes, rule.onNodeWithText("Yes, send").fetchSemanticsNode().positionOnScreen)
+    }
+
+    @Test fun aHeldApproveNeverSendsTheNextProposal() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        // As long as the first message, so that the next card's Approve lands right under the finger.
+        runBlocking { frame("Hermes on server1"); secondFrame(exact.replace("cron", "sync")) }
+        // Both questions put aside: the cards themselves are what the finger is on.
+        vm.crossServerCardsFor("p1").forEach(vm::deferCrossServerDialog)
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        val first = vm.crossServerCardsFor("p1").first()
+        val at = rule.onAllNodesWithText("Approve")[0].fetchSemanticsNode().boundsInRoot.center
+        rule.onRoot().performTouchInput { down(at) }
+        rule.runOnUiThread { vm.cancelCrossServerCard(first); vm.closeCrossServerCard(first) }
+        rule.waitForIdle()
+        assertEquals("the next Approve is under the finger", at, rule.onNodeWithText("Approve").fetchSemanticsNode().boundsInRoot.center)
+        rule.onRoot().performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(AppViewModel.CrossServerState.PENDING, vm.crossServerCardsFor("p1").single().state)
+        assertTrue(server1.writes.isEmpty())
     }
 
     private fun unnameServer1() {

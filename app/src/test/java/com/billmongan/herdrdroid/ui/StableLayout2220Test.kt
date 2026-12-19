@@ -463,6 +463,7 @@ class StableLayout2220Test {
         }
         staysPut(inDialog) { sessions = listOf(session("new"), session("b"), session("c")) }
         rule.onNodeWithText("Session new").assertDoesNotExist()
+        rule.onNodeWithText("shows the next time you open it", substring = true).assertExists()
         rule.onNodeWithText("Session b").performClick()
         rule.runOnIdle { assertEquals(listOf("b"), fired) }
     }

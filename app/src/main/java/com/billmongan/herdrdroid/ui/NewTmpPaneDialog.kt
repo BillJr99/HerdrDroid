@@ -8,10 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -112,11 +109,11 @@ internal fun NewTmpPaneDialog(
             onDismiss()
         }
     }
-    AlertDialog(
+    FieldDialog(
         onDismissRequest = onDismiss,
         title = { Text("New temporary pane") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("On $serverLabel", color = Palette.Muted, fontSize = 12.sp)
                 (probe as? TmpProbeResult.Supported)?.probe?.warning?.let { Text(it, color = Palette.OrangeInk, fontSize = 12.sp) }
                 if (sendMode) {

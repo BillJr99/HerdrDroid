@@ -191,7 +191,7 @@ fun FilesScreen(vm: AppViewModel, path: String, back: Screen) {
             val renaming = a as? FileAsk.Rename
             var name by remember(a) { mutableStateOf(renaming?.e?.name ?: "") }
             val ok = safeName(name) != null && name.trim() != renaming?.e?.name
-            AlertDialog(
+            FieldDialog(
                 onDismissRequest = { ask = null },
                 title = { Text(if (renaming != null) "Rename" else "New folder in ${resolved.substringAfterLast('/').ifBlank { "/" }}") },
                 text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Name") }) },

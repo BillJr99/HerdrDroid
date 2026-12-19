@@ -1,7 +1,5 @@
 package com.billmongan.herdrdroid.ui
 
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -439,7 +437,7 @@ internal fun CloseSessionDialog(s: AppViewModel.Session, temporary: Boolean = fa
 @Composable
 private fun RenameDialog(s: AppViewModel.Session, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var name by remember { mutableStateOf(s.pane.tabLabel) }
-    AlertDialog(
+    FieldDialog(
         onDismissRequest = onDismiss,
         title = { Text("Rename session") },
         text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }) },
@@ -468,11 +466,11 @@ internal fun NewSessionDialog(vm: AppViewModel, onDismiss: () -> Unit) {
         server?.let { s -> agents = vm.installedAgents(s.id).also { kind = it.firstOrNull() } }
     }
     val recent = vm.sessions().filter { it.server.id == server?.id }.map { it.pane.cwd }.filter { it.isNotBlank() }.distinct().take(5)
-    AlertDialog(
+    FieldDialog(
         onDismissRequest = onDismiss,
         title = { Text("New session") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, placeholder = { Text("course-tutorial") })
                 Box {
                     OutlinedTextField(server?.label ?: "No server reachable", {}, readOnly = true, label = { Text("Server") },
