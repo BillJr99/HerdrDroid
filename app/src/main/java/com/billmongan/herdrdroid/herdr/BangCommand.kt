@@ -209,8 +209,9 @@ internal object BangCommands {
         var out = command
         for ((re, with) in COMMAND_SECRETS) out = re.replace(out, with)
         // A setting such as PasswordAuthentication=no names a password and holds none.
-        if (redactSecrets(SWITCH.replace(out, "=")) != SWITCH.replace(out, "=")) out = redactSecrets(out)
-        out = LONG_RUN.replace(Redact.secrets(out)) { m ->
+        val rest = SWITCH.replace(out, "")
+        if (Redact.secrets(redactSecrets(rest)) != rest) out = Redact.secrets(redactSecrets(out))
+        out = LONG_RUN.replace(out) { m ->
             if ('/' in m.value && m.value.split('/').none { it.length >= 40 && !COMMIT.matches(it) } || COMMIT.matches(m.value)) m.value
             else "[long value redacted]"
         }
@@ -227,7 +228,7 @@ internal object BangCommands {
         Regex("""(?i)\b(?!mailto:)([a-z0-9._%+-]+:)[^\s/@"']+@(?=[\w-]+(?:\.[\w-]+)+)""") to "$1[redacted]@",
         Regex("""(?i)(?<!\S)(--(?:[\w-]+-)?(?:password|passwd|passphrase|token|secret|api-?key)\s+)(?![-$\s]|"\$)\S+""") to "$1[redacted]",
     )
-    private val SWITCH = Regex("""(?i)=(?:yes|no|true|false)\b""")
+    private val SWITCH = Regex("""(?i)(?<!\S)[\w.-]+=(?:yes|no|true|false)(?!\S)""")
     private val LONG_RUN = Regex("""\b[A-Za-z0-9+/]{40,}={0,2}""")
     private val COMMIT = Regex("""[0-9a-f]{40}""")
 
