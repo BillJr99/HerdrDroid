@@ -38,8 +38,8 @@
       "paths": [
         "app/src/main/java/com/*/herdrdroid/AppViewModel.kt"
       ],
-      "kb": 870,
-      "reason": "the app's largest source file (about 734 KB after the model picker and notification work and the release-base split); this ceiling stops it growing unnoticed while it is split up"
+      "kb": 895,
+      "reason": "the app's largest source file (about 888 KB with the 2.2.20 queue, shell mode and pane work); this ceiling stops it growing unnoticed while it is split up"
     },
     {
       "paths": [
@@ -268,7 +268,6 @@
     {"file": "BoardScreen.kt", "loop": "boardStatuses.forEach { state", "reason": "a fixed list: no row ever goes or moves"},
     {"file": "BoardScreen.kt", "loop": "card.waitingOn.forEach", "reason": "TODO 2.2.20: as the links on the card's own page"},
     {"file": "BoardScreen.kt", "loop": "graph.nodes.forEach", "reason": "TODO 2.2.20: the chart's nodes, which only open a card; waits for the board part of this work"},
-    {"file": "BoxCopy.kt", "loop": "executes.forEach", "reason": "read from one finished message: the list does not change while it is shown"},
     {"file": "BoxCopy.kt", "loop": "boxes.forEach", "reason": "read from one finished message: the list does not change while it is shown"},
     {"file": "ChatRawAnswer.kt", "loop": "p.choices.forEach", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
     {"file": "ChatTranscript.kt", "loop": "pending.forEach", "reason": "TODO 2.2.20: the queue's rows; they change in the queue's own work of this release"},
