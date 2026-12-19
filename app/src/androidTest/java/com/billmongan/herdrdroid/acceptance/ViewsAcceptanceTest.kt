@@ -290,8 +290,7 @@ class ViewsAcceptanceTest {
         val host = RecordingHost("claude", asset("claude/sim/idle.ansi"), "idle")
         OpenApp(rule, host).use { app ->
             // The menu beside the message box.
-            app.untilShown("the menu") { rule.onNodeWithText("⋯").assertExists() }
-            rule.onNodeWithText("⋯").performClick()
+            app.tap("⋯")
             app.untilShown("the menu item") { rule.onNodeWithText(SEND_SECRET_ITEM).assertExists() }
             rule.onNodeWithText(SEND_SECRET_ITEM).performScrollTo()
             app.settle(500)
