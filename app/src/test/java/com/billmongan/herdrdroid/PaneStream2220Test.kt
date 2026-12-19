@@ -132,6 +132,24 @@ class PaneStream2220Test {
         assertEquals(3, got.size)
     }
 
+    /** The stream's screen of a pane nobody opened yet gives its question card, which confirms nothing. */
+    @Test fun aQuestionTheStreamSawIsDrawnAsItsPaneOpens() {
+        val rows = checkNotNull(javaClass.getResource("/reverify-2219/perm-before.visible.txt")).readText().trimEnd().lines()
+        lines = listOf(org.json.JSONObject(mapOf("p" to "b", "t" to "t2", "a" to "", "s" to "blocked", "d" to "q", "f" to 0, "k" to 0,
+            "r" to org.json.JSONArray(rows), "h" to rows.size)).toString(), """{"ready":1}""")
+        withFixture { f ->
+            f.statusB = "blocked"; f.agentB = "claude"
+            f.refresh()
+            f.vm.openPane("b")
+            assertEquals("Yes", f.vm.instantCard("b")?.prompt?.choices?.first()?.label)
+            assertNull("nothing to answer before the live read", f.vm.paneTextTarget)
+            assertFalse(f.vm.questionConfirm.seen("fixture|b"))
+            f.statusB = "working"
+            f.refresh()
+            assertNull("answered at the computer", f.vm.instantCard("b")?.takeIf { it.pane.status == com.billmongan.herdrdroid.herdr.Status.NEEDS_YOU })
+        }
+    }
+
     @Test fun oneFailedStartIsTriedAgain() = withFixture { f ->
         f.exit = 3
         f.refresh()
@@ -254,6 +272,7 @@ class PaneStream2220Test {
         var exit: Int? = null
         var terminalB = "t2"
         var statusB = "idle"
+        var agentB = "codex"
 
         fun install() {
             val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
@@ -276,10 +295,10 @@ class PaneStream2220Test {
 
         override suspend fun bulk(command: String): ExecResult {
             calls += command
-            fun pane(id: String, status: String, t: String) =
-                """{"pane_id":"$id","workspace_id":"w1","tab_id":"tab","agent":"codex","agent_status":"$status","cwd":"/fixture","terminal_id":"$t","scroll":{"offset_from_bottom":0}}"""
+            fun pane(id: String, status: String, t: String, agent: String = "codex") =
+                """{"pane_id":"$id","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"$status","cwd":"/fixture","terminal_id":"$t","scroll":{"offset_from_bottom":0}}"""
             return if ("'pane' 'list'" !in command) ExecResult(1, "", "fixture") else ExecResult(0,
-                """{"result":{"panes":[${pane("a", "working", "t1")},${pane("b", statusB, terminalB)}]}}
+                """{"result":{"panes":[${pane("a", "working", "t1")},${pane("b", statusB, terminalB, agentB)}]}}
                 |@@herdrdroid-tabs@@
                 |{"result":{"tabs":[]}}""".trimMargin(), "")
         }

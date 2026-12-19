@@ -158,7 +158,7 @@ class SuccessiveCardAnswerTest {
         answer(card, checkNotNull(vm.paneTextTarget), index = 1)
         assertTrue(sent.isEmpty())
         assertNull("the refusal was used", noChannelFor)
-        assertEquals("Not sent. The computer is busy.", vm.notice)
+        assertEquals(ANSWER_BUSY, vm.notice)
         assertEquals("the card stays", card.choices, displayed().choices)
         answer(displayed(), checkNotNull(vm.paneTextTarget), index = 1)
         assertEquals(listOf("down enter"), sent)
@@ -4446,7 +4446,7 @@ class SuccessiveCardAnswerTest {
             if (expectedConnection != null) assertSame(connection, expectedConnection)
             if (noChannelFor?.let { it in command } == true) {
                 noChannelFor = null
-                return ExecResult(com.billmongan.herdrdroid.herdr.NO_CHANNEL, "", "The computer is busy.")
+                return ExecResult(com.billmongan.herdrdroid.herdr.NO_CHANNEL, "", com.billmongan.herdrdroid.herdr.COMPUTER_BUSY)
             }
             if (command == "'/fixture/herdr' 'plugin' 'list' '--json'")
                 return ExecResult(0, """{"result":{"plugins":[]}}""", "")
@@ -4529,6 +4529,7 @@ class SuccessiveCardAnswerTest {
                     }
                     onPaneGet?.invoke(); ok("""{"result":{"pane":$pane}}""")
                 }
+                command.contains("'pane' 'read' 'p1' '--source' 'recent-unwrapped'") -> ok(ansiFrame())
                 command.contains("'pane' 'read' 'p1' '--source' 'recent'") -> {
                     recentReads++
                     suspendNextRecentRead?.let { gate -> suspendNextRecentRead = null; gate.await() }

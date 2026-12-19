@@ -92,7 +92,7 @@ class CommandTimeout(seconds: Long) : Exception("$PREFIX $seconds s") {
 /** A command that printed more than the app takes; its channel was closed (1.3.0). */
 class OutputTooLarge(max: Int) : Exception("the command printed more than ${max / (1024 * 1024)} MB")
 /** The computer refused one more channel on a working connection (sshd's MaxSessions): the command was never sent. */
-private class ChannelRefused : Exception("The computer is running as many commands as it takes at once. Try again in a moment.")
+private class ChannelRefused : Exception(com.billmongan.herdrdroid.herdr.COMPUTER_BUSY)
 
 /** In the context of a message's write: refused a channel, it fails at once, so the caller reads the pane again before it types. */
 internal class ChannelNow private constructor() : kotlin.coroutines.AbstractCoroutineContextElement(Key) {

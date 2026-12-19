@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.billmongan.herdrdroid.heldAnswer
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.Choice
@@ -70,6 +71,13 @@ internal object ChatFallback {
      */
     fun shows(blocked: Boolean, prompt: Prompt?, promptLike: Boolean, armed: Boolean): Boolean =
         armed || ((blocked || promptLike || prompt != null) && !confident(prompt))
+
+    /**
+     * 2.2.20: [shows], but never while the question is still being read ([com.billmongan.herdrdroid.herdr.QuestionState]):
+     * only for one proven unreadable, or after a refused send.
+     */
+    fun offered(state: com.billmongan.herdrdroid.herdr.QuestionState, armed: Boolean): Boolean =
+        state == com.billmongan.herdrdroid.herdr.QuestionState.FAILED || armed && state != com.billmongan.herdrdroid.herdr.QuestionState.READING
 
     /** A question is on screen but not confirmed as a card yet: the screen is read fast until it is. */
     fun pending(prompt: Prompt?, promptLike: Boolean): Boolean =
@@ -125,10 +133,11 @@ internal object ChatFallback {
     val FIXED_KEYS = listOf("↑" to "up", "↓" to "down", "←" to "left", "→" to "right",
         "Enter" to "enter", "Esc" to "esc", "Tab" to "tab", "Space" to "space", "y" to "y", "n" to "n")
 
+    const val HOW = "Answer it here with the keys or text below; they go to the terminal as typed there."
+
     /** The panel's first line: why it shows. */
     fun reason(prompt: Prompt?, armedNote: String?): String = when {
-        armedNote != null -> "$armedNote Answer it here with the keys or text below; they go to the terminal as typed there."
-        prompt?.readingQuestion == true -> "Answer it now with the keys or text below, as in Terminal. The card shows once the question is read."
+        armedNote != null -> "$armedNote $HOW"
         else -> "The app couldn't make a card from this question. Answer it with the keys or text below, as in Terminal."
     }
 
@@ -200,18 +209,21 @@ internal fun AppViewModel.disarmRawAnswer(paneId: String) {
 
 /** The panel, bound to the view model: Terminal's painted frame and Terminal's send path. */
 @Composable
-internal fun ChatRawAnswer(vm: AppViewModel, paneId: String, prompt: Prompt?, onShowTerminal: () -> Unit) {
+internal fun ChatRawAnswer(vm: AppViewModel, paneId: String, prompt: Prompt?, inUse: FallbackInUse, onShowTerminal: () -> Unit) {
     val frame = vm.terminalFrame(paneId)
     val note = vm.rawAnswerNote(paneId)
     RawAnswerPanel(
         screen = frame?.text,
-        reason = ChatFallback.reason(prompt, note),
+        // 2.2.20: a reason the card already gives is not said twice.
+        reason = if (note != null && note == vm.heldAnswer(vm.current?.id, paneId)?.note) ChatFallback.HOW else ChatFallback.reason(prompt, note),
         onKey = { k -> vm.sendTerminalKeys(paneId, frame, k) },
         onText = { text ->
             vm.pasteTerminalText(paneId, frame, text, delivered = { vm.sendTerminalKeys(paneId, frame, "enter") })
         },
         onShowTerminal = onShowTerminal,
         onHide = if (note != null) ({ vm.disarmRawAnswer(paneId) }) else null,
+        modifier = inUse.watchFinger,
+        onTyping = { inUse.typing = it },
     )
 }
 
@@ -225,15 +237,19 @@ internal fun RawAnswerPanel(
     onText: (String) -> Unit,
     onShowTerminal: (() -> Unit)?,
     onHide: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    onTyping: (Boolean) -> Unit = {},
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     val rows = remember(screen) { screen?.let { ChatFallback.snapshot(it) } }
     val ready = rows != null
+    // 2.2.20: a menu that changed or keys that moved ignore taps for a moment; a running timer above them does not count.
+    val guard = rememberPressGuard(rows?.let(::menuRows).orEmpty())
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = Palette.Card,
         border = BorderStroke(1.dp, Palette.KeyEdge),
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp).testTag("raw-answer"),
+        modifier = modifier.then(guard.watchFinger).fillMaxWidth().padding(top = 10.dp).testTag("raw-answer"),
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Answer from the terminal", color = Palette.Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -250,18 +266,18 @@ internal fun RawAnswerPanel(
                         .padding(10.dp).testTag("raw-answer-screen"),
                 )
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(Modifier.optionsPlace(guard, held = false), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 (rows?.let(ChatFallback::numberKeys).orEmpty().map { it to it } + ChatFallback.FIXED_KEYS).forEach { (label, key) ->
                     RawKey(label, enabled = ready) { onKey(key) }
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = text, onValueChange = { text = it }, singleLine = true, enabled = ready,
+                    value = text, onValueChange = { text = it; onTyping(it.isNotEmpty()) }, singleLine = true, enabled = ready,
                     placeholder = { Text("Type an answer") },
                     modifier = Modifier.weight(1f).testTag("raw-answer-text"),
                 )
-                Button(enabled = ready && text.isNotEmpty(), onClick = { val t = text; text = ""; onText(t) },
+                Button(enabled = ready && text.isNotEmpty(), onClick = { val t = text; text = ""; onTyping(false); onText(t) },
                     modifier = Modifier.testTag("raw-answer-send")) { Text("Send") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -294,13 +310,38 @@ private fun RawKey(label: String, enabled: Boolean, onClick: () -> Unit) {
 internal fun terminalPermissionShown(p: Prompt?): Boolean =
     p != null && ChatFallback.confident(p) && !p.claudeAsk && (p.rebuiltTallDialog || p.topOffScreen)
 
+/** Whether Terminal view shows the card of [p] under the terminal: any question with answers the app can give. */
+internal fun terminalQuestionShown(p: Prompt?): Boolean =
+    p != null && !terminalPermissionShown(p) && !p.readingQuestion && !p.unreadQuestion && !p.terminalReview && !p.clipped && p.choices.isNotEmpty()
+
+/**
+ * 2.2.20: the card of a question, under the terminal, in a box of its own that scrolls. The terminal gets shorter and
+ * keeps its last rows in view above it.
+ */
+@Composable
+internal fun TerminalQuestion(keyboardUp: Boolean, card: @Composable () -> Unit) {
+    val scroll = rememberScrollState()
+    val place = rememberCardPlace(scroll)
+    val share = if (keyboardUp) 0.25f else 0.42f
+    Column(Modifier.fillMaxWidth().heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * share).dp)
+        .cardView(place).testTag("terminal-question").verticalScroll(scroll)) { HeldInPlace(place, card) }
+}
+
+/** The question over its answers; under the terminal, which shows it too, it takes only a little room and scrolls. */
+@Composable
+internal fun TerminalQuestionText(inTerminal: Boolean, text: @Composable () -> Unit) {
+    if (inTerminal) Column(Modifier.fillMaxWidth().heightIn(max = 96.dp).verticalScroll(rememberScrollState())) { text() } else text()
+}
+
 /** The whole permission, in a box that scrolls, over its answers; pinned under the terminal, so the answers always show. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TerminalPermission(p: Prompt, sending: Boolean, onChoice: (Choice) -> Unit) {
     val parts = p.shownParts()
+    val identity = pressIdentity(p)
+    val guard = rememberPressGuard(identity)
     Surface(shape = RoundedCornerShape(14.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.KeyEdge),
-        modifier = Modifier.fillMaxWidth().testTag("terminal-permission")) {
+        modifier = guard.watchFinger.fillMaxWidth().testTag("terminal-permission")) { androidx.compose.runtime.key(identity) {
         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 (listOfNotNull(parts.command) + parts.details + listOfNotNull(parts.heading)).joinToString("\n\n"),
@@ -309,12 +350,12 @@ internal fun TerminalPermission(p: Prompt, sending: Boolean, onChoice: (Choice) 
                     .background(Palette.Terminal, RoundedCornerShape(10.dp))
                     .verticalScroll(rememberScrollState()).padding(8.dp).testTag("terminal-permission-text"),
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FlowRow(Modifier.optionsPlace(guard), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 p.choices.forEach { c ->
-                    Button(enabled = !sending, onClick = { onChoice(c) },
+                    Button(enabled = !sending, onClick = { if (guard.allows()) onChoice(c) },
                         modifier = Modifier.testTag("terminal-permission-${c.keys}")) { Text(c.label) }
                 }
             }
         }
-    }
+    } }
 }

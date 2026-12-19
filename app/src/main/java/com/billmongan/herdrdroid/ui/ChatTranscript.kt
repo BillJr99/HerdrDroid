@@ -214,6 +214,8 @@ fun TranscriptChat(
     // below grows (the fresh read after the cached chat, images, a long reply), until the user drags
     // it up. Dragging back down to the bottom sticks it again. The app's own jumps never count.
     var stick by follow.stick
+    // 2.2.20: while a question card stands in the chat, nothing scrolls it but the user ([CardPlace.stands]).
+    val place = rememberCardPlace(state)
     LaunchedEffect(state) {
         state.interactionSource.interactions.collect {
             when (it) {
@@ -227,7 +229,7 @@ fun TranscriptChat(
         }
     }
     LaunchedEffect(state) {
-        androidx.compose.runtime.snapshotFlow { Triple(state.layoutInfo.totalItemsCount, state.canScrollForward, stick) }
+        androidx.compose.runtime.snapshotFlow { Triple(state.layoutInfo.totalItemsCount, state.canScrollForward, stick && !place.stands) }
             .collect { (count, more, s) ->
                 if (s && count > 0 && more && !state.isScrollInProgress) {
                     state.scrollToItem(count - 1)
@@ -240,7 +242,7 @@ fun TranscriptChat(
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     androidx.compose.runtime.DisposableEffect(lifecycle, state) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
-            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && stick) {
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && stick && !place.stands) {
                 scope.launch { val n = state.layoutInfo.totalItemsCount; if (n > 0) state.scrollToItem(n - 1) }
             }
         }
@@ -259,7 +261,7 @@ fun TranscriptChat(
             state.scrollToItem(total - 1)
             if (follow.above > 0) state.scrollBy(-follow.above.toFloat())
             follow.above = 0
-        } else if (!state.isScrollInProgress && (stick || atBottom || pendingGrew)) {
+        } else if (!state.isScrollInProgress && !place.stands && (stick || atBottom || pendingGrew)) {
             if (pendingGrew) stick = true
             state.animateScrollToItem(total - 1)
             unseen = 0
@@ -275,7 +277,8 @@ fun TranscriptChat(
     LaunchedEffect(follow, footerKey) {
         val fresh = footerKey != null && follow.footerKey !== ChatFollow.UNSEEN && footerKey != follow.footerKey
         follow.footerKey = footerKey
-        if (fresh && !first) {
+        if (fresh) androidx.compose.runtime.withFrameNanos { } // the new card is drawn, or this is more text of the same one
+        if (fresh && !first && !place.stands) {
             stick = true
             state.animateScrollToItem(total - 1)
             unseen = 0
@@ -292,7 +295,7 @@ fun TranscriptChat(
             state = state,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().cardView(place),
         ) {
             item(key = "_head") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -382,13 +385,14 @@ fun TranscriptChat(
                     AnimatedVisibility(working, enter = fadeIn(), exit = fadeOut()) {
                         WorkingLine(workingLabel, agentName)
                     }
-                    footer?.invoke()
+                    footer?.let { HeldInPlace(place, it) }
+                    if (place.room > 0) CardRoom(place)
                 }
             }
             if (grokQueue) item(key = "_pending") { pendingMessages() }
         }
         AnimatedVisibility(
-            !atBottom && rows.isNotEmpty(),
+            !atBottom && rows.isNotEmpty() && !(stick && place.owner != null && place.whole),
             enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
         ) {
