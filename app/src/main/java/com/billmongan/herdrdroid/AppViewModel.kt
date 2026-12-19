@@ -2320,7 +2320,7 @@ class AppViewModel internal constructor(
                 }
             }
             logListCounts(client, readServer, fresh0.size, System.currentTimeMillis() - readAt)
-            current?.let { s -> noticeChanges(s.id, s.label, fresh, complete = complete) { herdr } }
+            current?.let { s -> noticeChanges(s.id, s.label, fresh, complete = complete) { clientFor(s.id) } }
             readServer?.let { discoverBoard(it) }
             if (!ensurePaneReader(prefetchConnection)) schedulePanePrefetch(prefetchConnection)
             // Footers (each agent's model) every 30 seconds wherever you are in the app; before
@@ -10555,7 +10555,7 @@ class AppViewModel internal constructor(
                 noteLastActivity(st.server.id, st.panes, emptyMap(), complete = st.complete)
                 trackDone(st.server.id, st.panes)
                 discoverBoard(st.server.id)
-                noticeChanges(st.server.id, st.server.label, st.panes, complete = st.complete) { fleet?.herdr(st.server.id) }
+                noticeChanges(st.server.id, st.server.label, st.panes, complete = st.complete) { clientFor(st.server.id) }
             },
             // 1.2.8: watched servers get the same work sweep as the open one, so an agent with a
             // running shell there shows as working in the drawer, cards and notifications.
@@ -10661,6 +10661,13 @@ class AppViewModel internal constructor(
     private val lookAgain = HashMap<Pair<String, String>, Long>()
     private val SECOND_LOOK_MS = 5_000L
     private val LOOK_AGAIN_MS = 30_000L
+    /** The pauses before each further read of a dialog the app can't read: quick ones until it stands still, then slow ones in case it can be read after all. */
+    private val UNREAD_LOOKS_MS = longArrayOf(700L, 700L, 1_500L, 3_000L, 10_000L, LOOK_AGAIN_MS)
+    /** After [UNREAD_SLOW_AFTER_MS] such a dialog is read only this often: it may stay open all night. */
+    private val UNREAD_SLOW_LOOK_MS = 60_000L
+    private val UNREAD_SLOW_AFTER_MS = 5 * 60_000L
+    /** The pause after a read that no longer showed the dialog, before a second one settles that it went. */
+    private val GONE_LOOK_MS = 1_500L
 
     /** "server|pane" keys whose current wait was seen to be an error, or to ask nothing. */
     private val notAsking = HashSet<Pair<String, String>>()
@@ -10724,7 +10731,7 @@ class AppViewModel internal constructor(
         val waiting = pane.status == Status.NEEDS_YOU
         val asks = text.isNotBlank() && (detectPrompt(text, blocked = waiting, agent = pane.agent) != null ||
             waiting && (com.billmongan.herdrdroid.herdr.showsQuestionDialog(text) ||
-                com.billmongan.herdrdroid.herdr.copilotAskShapeUnread(com.billmongan.herdrdroid.herdr.stripAnsi(text))))
+                com.billmongan.herdrdroid.herdr.unreadDialog(text, pane.agent)))
         if (asks) askedAt[key] = android.os.SystemClock.elapsedRealtime() - (System.currentTimeMillis() - readAt) else askedAt -= key
         if (waiting) {
             // Only what shows that nothing is asked counts: a dialog the app can't read is no prompt either.
@@ -10884,7 +10891,41 @@ class AppViewModel internal constructor(
                         Notify.unread(app, serverId, serverLabel, p.id, p.agentName, quiet = left && (key in notAsking || settled))
                         return@launch
                     }
-                    val prompt = HermesTelegramPrompt.forPane(detectPrompt(text, blocked = true, agent = p.agent), p)?.let { if (it.historyReviewOnly) it.forCard() else it }
+                    fun cardOn(screen: String) = HermesTelegramPrompt.forPane(detectPrompt(screen, blocked = true, agent = p.agent), p)?.let { if (it.historyReviewOnly) it.forCard() else it }
+                    var prompt = cardOn(text)
+                    /** The wait this job began for goes on, and nobody is looking at it. */
+                    fun waitsUnseen() = watching && !probePane(serverId, p.id) && lastStatus[key] == Status.NEEDS_YOU && !paneOnScreen(serverId, p.id)
+                    // The link the last screen came over: a reconnect replaces it, and the alert's answers belong to it.
+                    var source = alertClient
+                    var sourceConnection = alertConnection
+                    /** The screen again over the link open now; blank when there is none (a read would open one) or it can't be read. */
+                    suspend fun nextRead(): String {
+                        val h = client() ?: return ""
+                        val connection = h.connectionIdentity ?: return ""
+                        val screen = if (codexWaiting) readCodexAlertViewport(h, p, connection).orEmpty()
+                            else runCatching { h.read(p.id, NOTIFY_READ_LINES, preserveGlyphs = true) }.getOrNull().orEmpty()
+                        if (screen.isBlank() || h !== client() || h.connectionIdentity !== connection) return ""
+                        source = h
+                        sourceConnection = connection
+                        return screen
+                    }
+                    // 2.2.20: nothing asks on this read, but herdr says the agent waits. The dialog may be half drawn, so it is
+                    // read once more. A pane that was left has its own second look below.
+                    if (prompt == null && !left && !com.billmongan.herdrdroid.herdr.unreadDialog(text, p.agent) &&
+                        com.billmongan.herdrdroid.herdr.agentErrorNotice(text, p.agent, p.agentName) == null) {
+                        delay(SECOND_LOOK_MS)
+                        if (!waitsUnseen()) return@launch
+                        val next = nextRead()
+                        if (!isActive || !waitsUnseen()) return@launch
+                        if (codexWaiting && codexAlertIsQueued(next)) {
+                            Notify.clear(app, serverId, p.id)
+                            return@launch
+                        }
+                        if (next.isNotBlank()) {
+                            text = next
+                            prompt = cardOn(next)
+                        } else lookAgain[key] = android.os.SystemClock.elapsedRealtime() + LOOK_AGAIN_MS
+                    }
                     // An agent's error, not a question (1.4.2): its own alert, once per change of state.
                     // 2.2.0: OpenCode's failed turn too, read whole; one already acknowledged raises nothing.
                     val notice = if (prompt == null) com.billmongan.herdrdroid.herdr.agentErrorNotice(text, p.agent, p.agentName) else null
@@ -10894,16 +10935,54 @@ class AppViewModel internal constructor(
                         if (!left && !errorAcknowledged(serverId, p, notice)) Notify.agentError(app, serverId, serverLabel, p.id, p.agentName, notice.summary)
                         return@launch
                     }
+                    // 2.2.20: a dialog in a shape the app can't read as a card is still a question. One alert says so once
+                    // two reads agree; a later read that does give a card replaces it without a sound.
+                    var unreadShown = false
+                    if (prompt == null && com.billmongan.herdrdroid.herdr.unreadDialog(text, p.agent)) {
+                        val reads = com.billmongan.herdrdroid.herdr.UnreadReads().also { it.onRead(text, p.agent, null) }
+                        val pauses = ArrayDeque(UNREAD_LOOKS_MS.toList())
+                        val slowAt = android.os.SystemClock.elapsedRealtime() + UNREAD_SLOW_AFTER_MS
+                        var gone = 0
+                        fun tell() {
+                            notAsking -= key
+                            Notify.unread(app, serverId, serverLabel, p.id, p.agentName, dialog = true)
+                            unreadShown = true
+                        }
+                        while (true) {
+                            if (pauses.isEmpty() && !unreadShown) {
+                                // No two reads agreed (the link dropped, or a row over the dialog keeps moving), but the
+                                // last one that came back has it open: a question missed is worse than one half read.
+                                if (gone > 0) break
+                                tell()
+                            }
+                            delay(pauses.removeFirstOrNull()
+                                ?: if (android.os.SystemClock.elapsedRealtime() < slowAt) LOOK_AGAIN_MS else UNREAD_SLOW_LOOK_MS)
+                            if (!waitsUnseen() || unreadShown && !Notify.isShowing(app, serverId, p.id)) return@launch
+                            val next = nextRead()
+                            if (!isActive || !waitsUnseen() || unreadShown && !Notify.isShowing(app, serverId, p.id)) return@launch
+                            if (next.isBlank()) continue
+                            text = next
+                            prompt = cardOn(next)
+                            val failed = reads.onRead(next, p.agent, prompt)
+                            if (prompt != null) break
+                            if (!com.billmongan.herdrdroid.herdr.unreadDialog(next, p.agent)) {
+                                // One read without it can be a redraw; the next one, soon, says whether it went.
+                                if (++gone < 2) { pauses.addFirst(GONE_LOOK_MS); continue }
+                                if (unreadShown) Notify.clear(app, serverId, p.id)
+                                unreadShown = false
+                                break
+                            }
+                            gone = 0
+                            if (failed && !unreadShown) tell()
+                        }
+                        if (prompt == null) {
+                            lookAgain[key] = android.os.SystemClock.elapsedRealtime() + LOOK_AGAIN_MS
+                            return@launch
+                        }
+                    }
                     // "Blocked" with nothing on screen that asks is a stale status, not a question (1.4.2):
                     // no alert. A screen that couldn't be read still alerts, saying so.
                     if (prompt == null && text.isNotBlank()) {
-                        // Copilot's dialog in a shape the app can't read as a card is still a question (2.2.20).
-                        if (p.agent?.let { com.billmongan.herdrdroid.herdr.canonicalAgent(it) } == "copilot" &&
-                            com.billmongan.herdrdroid.herdr.copilotAskShapeUnread(com.billmongan.herdrdroid.herdr.stripAnsi(text))) {
-                            notAsking -= key
-                            Notify.unread(app, serverId, serverLabel, p.id, p.agentName, quiet = false)
-                            return@launch
-                        }
                         if (!left || firstLook) com.billmongan.herdrdroid.diag.DiagLog.log("watch", "${p.id}: herdr says blocked, but nothing on screen asks; no alert")
                         if (left) {
                             lookAgain[key] = android.os.SystemClock.elapsedRealtime() + if (firstLook) SECOND_LOOK_MS else LOOK_AGAIN_MS
@@ -10928,7 +11007,7 @@ class AppViewModel internal constructor(
                     if (prompt != null && neutralFirst) {
                         val neutral = checkNotNull(com.billmongan.herdrdroid.herdr.alertCard(prompt, confirmed = false, agent = p.agentName))
                         Notify.needsYou(app, serverId, serverLabel, p.id, p.agentName, neutral.question, emptyList(), p.agent,
-                            terminalReview = true, reply = false, prompt = neutral)
+                            terminalReview = true, reply = false, prompt = neutral, quietUpdate = unreadShown)
                         // Still the alert to update: watched, waiting, not open on screen, and the neutral alert not tapped or dismissed.
                         fun stillWanted() = watching && !probePane(serverId, p.id) && lastStatus[key] == Status.NEEDS_YOU && Notify.isShowing(app, serverId, p.id) &&
                             !paneOnScreen(serverId, p.id)
@@ -10936,14 +11015,9 @@ class AppViewModel internal constructor(
                             delay(com.billmongan.herdrdroid.herdr.ALERT_CONFIRM_PAUSE_MS)
                             if (!stillWanted()) null
                             // A failed read is skipped, not the end: the next one may confirm.
-                            else if (codexWaiting && alertClient != null && alertConnection != null) {
-                                val next = readCodexAlertViewport(alertClient, p, alertConnection)
-                                if (next != null && stillWanted() && alertClient === client() &&
-                                    alertClient.connectionIdentity === alertConnection && codexAlertIsQueued(next)) {
-                                    Notify.clear(app, serverId, p.id)
-                                }
-                                next.orEmpty()
-                            } else runCatching { alertClient?.read(p.id, NOTIFY_READ_LINES, preserveGlyphs = true) }.getOrNull().orEmpty()
+                            else nextRead().also {
+                                if (codexWaiting && stillWanted() && codexAlertIsQueued(it)) Notify.clear(app, serverId, p.id)
+                            }
                         }
                         if (got == null || !stillWanted()) {
                             com.billmongan.herdrdroid.diag.DiagLog.log("watch", "${p.id}: question not confirmed, or the alert was opened or dismissed; the alert stays as it is")
@@ -10958,11 +11032,11 @@ class AppViewModel internal constructor(
                     if (!isActive || probePane(serverId, p.id)) return@launch
                     // 2.1.2: the alert offers the card's own options (Hermes's clarify and OpenCode's
                     // question included), answered through the same checks when tapped.
-                    val origin = alertClient?.let { registerAlertOrigin(serverId, p, it, alertConnection) }
+                    val origin = source?.let { registerAlertOrigin(serverId, p, it, sourceConnection) }
                     Notify.needsYou(app, serverId, serverLabel, p.id, p.agentName, asked?.question ?: "Waiting for you.", asked?.choices.orEmpty(), p.agent,
                         terminalReview = asked?.terminalReview == true || origin == null,
                         reply = com.billmongan.herdrdroid.notify.notificationOffersReply(asked), prompt = asked,
-                        quietUpdate = neutralFirst, origin = origin.orEmpty())
+                        quietUpdate = neutralFirst || unreadShown, origin = origin.orEmpty())
                 })
                 // Only agents that need you notify (Bill, 2026-11-13); finishing doesn't.
                 before == Status.NEEDS_YOU -> {
