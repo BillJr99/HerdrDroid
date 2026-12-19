@@ -623,14 +623,16 @@ class BangSend2215VmTest {
         afterScreen = captured("after")
         bangExit = -2
         assertFalse(runTyped("! echo hi-2step-codex"))
+        fun messages() = commands.filter { "now read the output" in it }
         vm.sendMessage(pane, "now read the output")
         connected(1)
-        assertTrue(prompted().toString(), prompted().isEmpty())
+        assertTrue(messages().toString(), messages().isEmpty())
         assertTrue(vm.pendingSends.single().waiting)
         bangExit = 0
-        connected(9)
+        repeat(10) { if (messages().isEmpty()) connected(3) }
         assertTrue(writes().toString(), writes().single().contains("'echo hi-2step-codex'"))
-        assertTrue("then the message", commands.indexOf(writes().single()) < commands.indexOf(prompted().single()))
+        assertEquals("${vm.pendingSends} ${vm.queued}\n${commands.takeLast(6)}", 1, messages().size)
+        assertTrue("then the message", commands.indexOf(writes().single()) < commands.indexOf(messages().single()))
     }
 
     /** The command comes back, for a draft or for a running turn: the message written after it keeps waiting. */
