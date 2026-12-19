@@ -181,6 +181,41 @@ class HeldAnswers2220UiTest {
         rule.onNode(hasText("waited 10 minutes", substring = true)).assertIsDisplayed()
     }
 
+    /** L1: a second tap while the first answer is still sending says so instead of going quiet. */
+    @Test fun aSecondTapWhileSendingSaysToWait() = run {
+        show(); offline()
+        val card = shown()
+        val pane = checkNotNull(vm.pane("p1"))
+        val said = mutableListOf<String>()
+        val first = HeldAnswer("fixture", pane, card, AnswerAct.Key("enter"), "Enter", feedback = { said += it })
+        val second = HeldAnswer("fixture", pane, card, AnswerAct.Key("enter"), "Enter", feedback = { said += it })
+        rule.runOnUiThread {
+            vm.giveAnswer(first)
+            vm.giveAnswer(second)
+        }
+        assertEquals(listOf("Sending. Wait for it."), said)
+    }
+
+    /** L2: answeredElsewhere spends a held answer, but never one with a live answer try. */
+    @Test fun answeredElsewhereKeepsAnAnswerWithALiveTry() = run {
+        show(); offline()
+        val card = shown()
+        val pane = checkNotNull(vm.pane("p1"))
+        rule.runOnUiThread {
+            vm.giveAnswer(HeldAnswer("fixture", pane, card, AnswerAct.Key("enter"), "Enter"))
+            vm.heldAnswer("fixture", "p1")?.phase = AnswerPhase.HELD
+            answerAttempt.set(AnswerAttempt())
+            try {
+                vm.answeredElsewhere("fixture", "p1")
+                assertNotNull("an answer with a live try is kept", vm.heldAnswer("fixture", "p1"))
+            } finally {
+                answerAttempt.remove()
+            }
+            vm.answeredElsewhere("fixture", "p1")
+            assertNull("with no live try the held answer is spent", vm.heldAnswer("fixture", "p1"))
+        }
+    }
+
     /** Oh My Pi's Submit sits on the card with the options and has no step that shows the answers first. */
     @Test fun aChangedOptionThenSubmitWithNoLinkSendNothing() = run(res("screens/omp/live-2026-11-24-ask/ask-open-other.ansi"), "omp") {
         val card = shown()
