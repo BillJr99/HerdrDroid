@@ -715,19 +715,19 @@ internal suspend fun Herdr.runInCommandTab(
     server: String, source: Pane, command: String, connection: Any, script: ByteArray, allowed: () -> Boolean,
 ): CommandTab? {
     if (!allowed() || !BangCommands.valid(command) || !source.cwd.startsWith("/") ||
-        !hasStableOccupant(source) || source.status !in setOf(Status.IDLE, Status.DONE)) return null
-    val (live, digest) = cardPaneGuarded(source.id, connection) ?: return null
-    if (digest == null || !sameOccupant(source, live) || live.status != source.status) return null
-    val view = readStyledViewport(source.id, connection, timeoutSeconds = 2)
-    if (view.isBlank() || composerFooterSaysWorking(view, live.agent) ||
-        detectPrompt(view, blocked = false, agent = live.agent) != null) return null
-    val (after, pin) = cardPaneGuarded(source.id, connection) ?: return null
-    if (pin != digest || !sameOccupant(source, after) || after.status != source.status || !allowed()) return null
-    val guard = occupantCheckCommand(source.id, digest) + " && " +
-        exactViewportCheck(source.id, view, requireBottom = true, requireIdle = true)
-    val launch = "$guard && HERDR_BIN_PATH=$herdr $PY -I -B -c " + shq(script.decodeToString()) + " command"
+        !hasStableOccupant(source)) return null
+    // 2.2.20: nothing is typed into the source pane, so it may be working or asking; only its session and folder must hold.
+    val (live, digest) = try {
+        boundOccupant(source.id, connection)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    } ?: return null
+    if (!sameOccupant(source, live) || !allowed()) return null
+    val launch = "${occupantCheckCommand(source.id, digest)} && HERDR_BIN_PATH=$herdr $PY -I -B -c " + shq(script.decodeToString()) + " command"
     val input = JSONObject().put("source", source.id).put("terminal", source.terminalId)
-        .put("tab", source.tabId).put("status", source.status.name.lowercase())
+        .put("tab", source.tabId)
         .put("workspace", source.workspaceId).put("cwd", source.cwd).put("command", command)
         .toString().toByteArray()
     val permit = WritePermit(allowed)
@@ -746,6 +746,8 @@ internal suspend fun Herdr.runInCommandTab(
     }
     if (result.exit == NO_CHANNEL) return null
     val reply = runCatching { JSONObject(result.out) }.getOrNull()
+    // The checks before the script refused: no command was started.
+    if (reply == null && result.exit == OCCUPANT_CHANGED_EXIT || reply?.optString("phase") == "refused") return null
     val tab = reply?.optString("tab").orEmpty()
     val pane = reply?.optString("pane").orEmpty()
     if (result.exit != 0 || reply?.opt("ok") != true || tab.isBlank() || pane.isBlank() ||

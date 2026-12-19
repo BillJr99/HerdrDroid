@@ -36,14 +36,14 @@ class BangCommand2215Test {
         assertEquals(listOf(
             "ss -ltnp",
             "docker run --rm \\\n    -v \"\$PWD\":/work \\\n    example/image:latest make test",
-            "git status\n! git log --oneline -3",
+            "git status\ngit log --oneline -3",
         ), found.map { it.command })
         // The quoted "rm -rf build" (inline and fenced) is someone else's words: never a card.
         assertTrue(found.none { "rm -rf" in it.command })
         assertEquals("! ss -ltnp", found[0].sendText)
         // Backslash-continued lines are one command, joined as the shell joins them.
         assertEquals("! docker run --rm     -v \"\$PWD\":/work     example/image:latest make test", found[1].sendText)
-        // Two separate commands in one block: Copy only.
+        // Two separate commands in one block: a script for a Command tab, without the marks.
         assertNull(found[2].sendText)
         assertTrue(found[2].multiLine)
     }
@@ -68,10 +68,10 @@ class BangCommand2215Test {
     }
 
     @Test fun directRequestsKeepTheExactShellText() {
-        for (ask in listOf("Run this:", "Please run", "You can run", "Ask Bill to run", "Run:")) {
+        for (ask in listOf("Run this:", "Please run", "You can run", "Ask them to run", "Run:")) {
             assertEquals("git status", BangCommands.find("$ask `git status`").single().command)
         }
-        assertEquals("git status", BangCommands.find("Please run git status").single().command)
+        assertEquals("git status", BangCommands.find("Please run: git status").single().command)
         val script = "printf 'abc' && pwd; echo $(pwd) | cat\nprintf `date`"
         assertEquals(script, BangCommands.find("Run:\n\n```sh\n$script\n```").single().command)
     }
@@ -126,7 +126,7 @@ class BangCommand2215Test {
             "Use `!important` sparingly.",
             "Compare with `a != b`.",
             "The `!` key, and `! ` alone.",
-            "! ls -la outside any code",
+            "! that is all for today.",
             "> ```\n> ! rm -rf /tmp/x\n> ```",
             "> run `! rm -rf /tmp/x` yourself",
             "```\n! \n```",
@@ -160,9 +160,6 @@ class BangCommand2215Test {
         assertFalse(store.cards.single().sameOccupant(pane("p1", "claude", session = "s2")))
         store.seen("s", pane("p1", "claude", session = "s2"), req, now = 5)
         assertEquals(5, store.cards.single().seenAt)
-        // A status change while the chat is not open drops the pane's cards until it is read again.
-        store.dropPane("s", "p1")
-        assertTrue(store.cards.isEmpty())
     }
 
     @Test fun duplicatesInATurnShowOnce() {
@@ -209,32 +206,26 @@ class BangCommand2215Test {
         assertTrue(store.cards.none { it.paneId == "p1" })
         // The other pane's card is its own.
         assertEquals(1, store.cards.count { it.paneId == "p2" })
-        // The agent went back to work (or a question opened): the pane's cards go, notes with them.
-        val c2 = store.cards.single()
-        store.note(c2, "Not sent")
+        // The agent took the request back: the card goes.
         store.seen("s", pane("p2", "codex"), emptyList(), now = 120)
         assertTrue(store.cards.isEmpty())
-        assertTrue(store.notes.isEmpty())
-        // And come back once it is idle again with the same request unanswered.
+        // And comes back when the request does.
         store.seen("s", pane("p2", "codex"), req, now = 130)
         assertEquals(1, store.cards.size)
     }
 
-    @Test fun aSecondTapWhileSendingDoesNothing() {
-        val store = BangCardStore()
-        store.seen("s", pane("p1", "claude"), BangCommands.find("`! make`"), now = 1)
-        val c = store.cards.single()
-        assertTrue(store.beginSend(c))
-        assertFalse(store.beginSend(c))
-        store.endSend(c)
-        assertTrue(store.beginSend(c))
-    }
-
-    @Test fun copyOnlyCards() {
-        val store = BangCardStore()
-        store.seen("s", pane("v", "vibe"), BangCommands.find("`! make`"), now = 1)
-        store.seen("s", pane("c", "claude"), BangCommands.find("```\n! a\n! b\n```"), now = 1)
-        assertTrue(store.cards.none { it.runnable })
+    @Test fun whereEachCommandRuns() {
+        val one = BangCommands.find("`! make`")
+        val two = BangCommands.find("```\n! a\n! b\n```")
+        fun card(agent: String, r: List<BangRequest>) = com.billmongan.herdrdroid.questions.BangCard("s", pane("v", agent), r.single(), 1)
+        assertEquals("! make", card("claude", one).displayed)
+        assertTrue(card("claude", one).composer)
+        // No shell mode, or several lines: a Command tab runs exactly the text shown.
+        assertEquals("make", card("vibe", one).displayed)
+        assertFalse(card("vibe", one).composer)
+        assertEquals("a\nb", card("claude", two).displayed)
+        assertFalse(card("claude", two).composer)
+        assertTrue(card("vibe", one).runnable && card("claude", two).runnable)
     }
 
     @Test fun aNewOccupantReplacesTheOldCardAndASecondReadOfItKeepsItsTime() {

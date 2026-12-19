@@ -21,7 +21,7 @@ class PasteSubmit228Test {
     @Test fun plainPaneFallbackAlsoUsesOnePinnedDispatch() = runBlocking {
         val host = Host()
         val shell = Pane("p1", "t1", "w1", null, Status.IDLE, "", "/fixture")
-        host.herdr.sendMessage(shell, "/exit", expectedConnection = host.connection)
+        host.herdr.sendMessage(shell, "/exit", expectedConnection = host.connection, clearBashMode = false)
         assertEquals(1, host.writes.size)
         assertSame(host.connection, host.writes.single().second)
         assertNativeSubmit(host.writes.single().first, "/exit")
@@ -50,7 +50,7 @@ class PasteSubmit228Test {
     @Test fun aBoundTerminalSubmissionKeepsTheOccupantGuard() = runBlocking {
         val host = Host()
         val shell = Pane("p1", "t1", "w1", null, Status.IDLE, "", "/fixture", terminalId = "fixture-terminal")
-        host.herdr.sendMessage(shell, "/exit", expectedConnection = host.connection, occupant = "fixture-occupant")
+        host.herdr.sendMessage(shell, "/exit", expectedConnection = host.connection, occupant = "fixture-occupant", clearBashMode = false)
         val command = host.writes.single().first
         assertTrue(command, "'fixture-occupant' '-'" in command)
         assertTrue(command, " && echo $OCCUPANT_PASSED_MARK && " in command)

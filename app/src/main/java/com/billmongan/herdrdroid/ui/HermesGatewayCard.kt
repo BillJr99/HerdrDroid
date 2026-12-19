@@ -71,7 +71,7 @@ internal fun HermesGatewayCard(p: GatewayPrompt, sending: Boolean, onAnswer: (ch
             Text("A ${p.sourceLabel} conversation of Hermes is waiting for this, not the Hermes pane.", color = Palette.Muted, fontSize = 13.sp)
             if (p.isApproval) {
                 if (p.description.isNotBlank()) Text(p.description, color = Palette.Ink, fontSize = 15.sp)
-                if (p.command.isNotBlank()) CodeBlock(p.command, "sh", 13f)
+                if (p.command.isNotBlank()) CodeBlock(p.command, "sh", 13f, offersRun = false)
             } else {
                 Text(p.question, color = Palette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }

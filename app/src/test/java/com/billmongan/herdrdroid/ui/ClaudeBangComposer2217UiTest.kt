@@ -20,7 +20,6 @@ import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.holdReconnectForTest
-import com.billmongan.herdrdroid.terminalLaneClear
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
@@ -175,15 +174,17 @@ class ClaudeBangComposer2217UiTest {
         rule.onNodeWithText("Execute").assertIsDisplayed().performClick()
 
         val deadline = System.currentTimeMillis() + 10_000
-        while (System.currentTimeMillis() < deadline && rule.runOnIdle { v.notice == null }) {
+        while (System.currentTimeMillis() < deadline && rule.runOnIdle { v.queued.none { it.note != null } }) {
             shadowOf(Looper.getMainLooper()).idle()
             rule.waitForIdle()
             Thread.sleep(20)
         }
         assertTrue("helper view must not write: ${seam.writes}", seam.writes.isEmpty())
         rule.runOnIdle {
-            assertTrue("expected helper-view notice, got ${v.notice}", v.notice.orEmpty().contains("helper's view"))
-            assertEquals("draft preserved when refused", "! ls", v.composerDraft("p1"))
+            // 2.2.20: the reason is on the queued row, not in a toast.
+            assertNull(v.notice)
+            assertEquals("! ls", v.queued.single().text)
+            assertTrue(v.queued.toString(), v.queued.single().note.orEmpty().contains("helper's view"))
         }
     }
 
@@ -227,17 +228,5 @@ class ClaudeBangComposer2217UiTest {
         }
         assertTrue("held: ${v.pendingSends}", v.pendingSends.single().waiting)
         assertTrue("nothing typed: ${seam.writes}", seam.writes.isEmpty())
-    }
-
-    @Test fun terminalLaneClearAcceptsMatchingExpectedDraftAndRejectsMismatch() {
-        val mainScreen = checkNotNull(javaClass.getResource("/screens/claude/subagent-view-2.1.341/main-view.txt")) { "fixture" }.readText()
-        val v = openAgent(Seam(mainScreen))
-        val sid = checkNotNull(v.current).id
-        rule.runOnUiThread {
-            v.setComposerDraft("p1", "! ls")
-            assertTrue(v.terminalLaneClear(sid, "p1", expectedDraft = "! ls"))
-            assertTrue(!v.terminalLaneClear(sid, "p1", expectedDraft = "! pwd"))
-            assertTrue(!v.terminalLaneClear(sid, "p1"))
-        }
     }
 }

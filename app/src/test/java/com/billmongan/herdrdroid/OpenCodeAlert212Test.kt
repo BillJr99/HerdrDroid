@@ -131,7 +131,7 @@ class OpenCodeAlert212Test {
         val fake = Fake(frame, status = "done")
         val shown = fake.client.panes().single()
         assertEquals(Status.NEEDS_YOU, shown.status)
-        fake.client.sendMessage(shown, "HD212E_TEXT")
+        fake.client.sendMessage(shown, "HD212E_TEXT", clearBashMode = false)
         assertEquals("herdr agent prompt", fake.client.lastSendRoute)
         val writes = fake.writes()
         assertEquals(1, writes.size)
@@ -139,14 +139,14 @@ class OpenCodeAlert212Test {
         assertTrue(writes.none { "send-text" in it || "--force" in it })
         // A pane herdr itself reports blocked keeps its own (typed) route.
         val herdrBlocked = shown.copy(screenNeedsYouFrom = null)
-        fake.client.sendMessage(herdrBlocked, "HD212E_BLOCKED")
+        fake.client.sendMessage(herdrBlocked, "HD212E_BLOCKED", clearBashMode = false)
         assertEquals("herdr pane run", fake.client.lastSendRoute)
     }
 
     @Test fun herdrCoreKeepsItsUnforcedSend() = runBlocking {
         val fake = Fake(frame, status = "done", core = true)
         val shown = pane("opencode", Status.DONE).let { it.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = it.status) }
-        fake.client.sendMessage(shown, "HD212E_CORE")
+        fake.client.sendMessage(shown, "HD212E_CORE", clearBashMode = false)
         assertEquals("hc send", fake.client.lastSendRoute)
         assertTrue(fake.writes().toString(), fake.writes().single().let { "'send'" in it && "--force" !in it })
     }
