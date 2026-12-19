@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -30,7 +31,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Release acceptance rows 2, 3, 5, 6, 7, 9 and 10, each on the app's real screens with a recording agent behind them. */
+/** Release acceptance rows 2, 3, 5, 6, 7, 9 and 10, and a sheet that must come to rest, each on the app's real screens with a recording agent behind them. */
 @RunWith(AndroidJUnit4::class)
 class ViewsAcceptanceTest {
     @get:Rule val rule = createEmptyComposeRule()
@@ -330,6 +331,69 @@ class ViewsAcceptanceTest {
             assertTrue(what, wrong.isEmpty())
             app.fingerTap(app.onScreen(save).center())
             app.untilShown("the window to close after Save") { rule.onNode(field).assertDoesNotExist() }
+        }
+    }
+
+    /** The New temporary pane sheet as the drawer opens it. */
+    @Test fun theNewPaneSheetComesToRest() = newPaneSheet("tmp-create") { app ->
+        app.tap("All agents")
+        app.tap("＋ New temporary pane")
+    }
+
+    /** The same sheet as a draft opens it, to send that draft to a new pane. */
+    @Test fun theNewPaneSheetForADraftComesToRest() = newPaneSheet("tmp-send-button") { app ->
+        app.draft("dummy message")
+        app.tap("⋯")
+        app.untilShown("the menu item") { rule.onNodeWithText("Send to new pane...").performScrollTo() }
+        app.settle(500)
+        rule.onNodeWithText("Send to new pane...").performClick()
+    }
+
+    /**
+     * With the keyboard down, up, and up with text, the sheet is still after two seconds. With the keyboard up a finger
+     * scrolls it to its last row, and its button stays in sight.
+     */
+    private fun newPaneSheet(button: String, open: (OpenApp) -> Unit) {
+        val host = RecordingHost("claude", asset("claude/sim/idle.ansi"), "idle")
+        host.agents = """{"name":"pi","model_flag":true,"default_model":"m1"},{"name":"omp","model_flag":true,"default_model":null}"""
+        OpenApp(rule, host).use { app ->
+            open(app)
+            val card = hasTestTag("tmp-card")
+            val create = hasTestTag(button)
+            app.untilShown("the sheet") { rule.onNode(card).assertExists() }
+            val wrong = mutableListOf<String>()
+            fun rests(name: String) {
+                app.settle(2_000)
+                val before = app.onScreen(create)
+                val (layouts, draws) = app.layoutsAndDraws(create, 2_000)
+                val after = app.onScreen(create)
+                println("SHEET $button, $name: $layouts layouts and $draws draws in 2 s, button at ${after.toShortString()}")
+                // A window that never rests is drawn in every frame, about 120 times in 2 s.
+                if (layouts > 0 || draws > 40 || before != after) wrong += "$name: $layouts layouts, $draws draws, button from ${before.toShortString()} to ${after.toShortString()}"
+            }
+            rests("keyboard down")
+            rule.onNode(card).performScrollTo()
+            app.settle(500)
+            app.fingerTap(app.onScreen(card).center())
+            app.until("the keyboard") { app.keyboard() != null }
+            rests("keyboard up")
+            rule.onNode(card).performTextInput("dummy")
+            rests("keyboard up, text typed")
+            val top = app.keyboard()?.top
+            if (top == null) wrong += "the keyboard went away"
+            else {
+                val last = hasTestTag("tmp-status")
+                repeat(12) {
+                    if (app.wholeAbove(last, top)) return@repeat
+                    val area = app.onScreen(hasScrollAction() and hasAnyDescendant(last))
+                    val end = minOf(area.bottom, top)
+                    app.fingerDrag(area.centerX(), end - (end - area.top) / 4, -(end - area.top) / 2)
+                }
+                println("SHEET $button, scrolled: last row at ${app.onScreen(last).toShortString()}, button at ${app.onScreen(create).toShortString()}, keyboard from $top")
+                if (!app.wholeAbove(last, top)) wrong += "the last row can't be reached over the keyboard"
+                if (!app.wholeAbove(create, top)) wrong += "the button is not in sight over the keyboard"
+            }
+            assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
         }
     }
 

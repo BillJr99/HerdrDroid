@@ -7,6 +7,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.ViewTreeObserver
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.geometry.Offset
@@ -45,6 +46,7 @@ import com.billmongan.herdrdroid.holdReconnectForTest
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -314,6 +316,22 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
     fun wholeAbove(what: SemanticsMatcher, bottom: Int): Boolean =
         onScreen(what).bottom <= bottom && rule.onNode(what).fetchSemanticsNode().let { it.boundsInRoot.height >= it.size.height - 1 }
 
+    /**
+     * How often the window that holds [what] was laid out and drawn during [ms], while nobody touched it. A window at
+     * rest is not laid out; a blinking cursor still draws it a few times.
+     */
+    fun layoutsAndDraws(what: SemanticsMatcher, ms: Long): Pair<Int, Int> {
+        val window = (rule.onNode(what).fetchSemanticsNode().root as ViewRootForTest).view.rootView
+        val layouts = AtomicInteger()
+        val draws = AtomicInteger()
+        val onLayout = ViewTreeObserver.OnGlobalLayoutListener { layouts.incrementAndGet() }
+        val onDraw = ViewTreeObserver.OnPreDrawListener { draws.incrementAndGet(); true }
+        rule.runOnUiThread { window.viewTreeObserver.run { addOnGlobalLayoutListener(onLayout); addOnPreDrawListener(onDraw) } }
+        settle(ms)
+        rule.runOnUiThread { window.viewTreeObserver.run { removeOnGlobalLayoutListener(onLayout); removeOnPreDrawListener(onDraw) } }
+        return layouts.get() to draws.get()
+    }
+
     private var downAt = 0L
     private fun glass(action: Int, x: Int, y: Int) {
         val now = SystemClock.uptimeMillis()
@@ -369,10 +387,14 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         return boxes[at.index]
     }
 
-    /** Types [text] in the message box and presses Send, as a person does. */
-    fun send(text: String) {
+    fun draft(text: String) {
         untilShown("the message box") { messageBox().assertExists() }
         messageBox().performTextInput(text)
+    }
+
+    /** Types [text] in the message box and presses Send, as a person does. */
+    fun send(text: String) {
+        draft(text)
         untilShown("the Send button") { rule.onNode(SEND).assertIsEnabled() }
         press { rule.onNode(SEND) } // the keyboard moves the button
     }
