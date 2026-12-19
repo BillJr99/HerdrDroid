@@ -71,6 +71,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
@@ -329,17 +330,36 @@ class StableLayout2220Test {
         mapOf("p1" to WorkInfo(procs.toList(), emptyList(), emptyList(), agentOwnedOnly = true))
             .also { w -> rule.runOnUiThread { state<Map<String, WorkInfo>>(v, "work").value = w } }
 
-    @Test fun theStepsOfStoppingAProcessHaveTheirOwnPlaces() {
+    private fun theStepsOfStoppingAProcessKeepTheirPlaces() {
         val v = model(pane("p1", "codex"))
         rule.runOnUiThread { v.openPane("p1") }
         work(v, ProcInfo(10, 1, 1, "sleeper", "sleeper 100", 5, 0.0, 1024))
         rule.setContent { WorkScreen(v, Screen.Work("p1")) }
         rule.onNodeWithText("sleeper").performClick()
-        val ask = rule.onNodeWithText("Stop…").middle()
+        rule.waitForIdle()
+        fun places() = listOf("Stop…", "Stop it", "Force stop", "Close").map { it to rule.onNodeWithText(it).fetchSemanticsNode().box() }
+        val before = places()
         rule.onNodeWithText("Stop…").performClick()
         rule.waitForIdle()
-        assertEquals("a second tap stops it at once", emptySet<String>(), under(ask, inDialog) - "Stop…")
-        rule.onNodeWithText("Stop it").assertIsDisplayed()
+        rule.onNodeWithText("Stop sleeper and everything it started?", substring = true).assertExists()
+        assertEquals("while it asks", before, places())
+        rule.onNodeWithText("Stop it").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Not connected.").assertExists()
+        assertEquals("with the result", before, places())
+    }
+
+    @Test fun theStepsOfStoppingAProcessHaveTheirOwnPlaces() = theStepsOfStoppingAProcessKeepTheirPlaces()
+
+    @Test fun theyKeepThemWithLargeText() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        theStepsOfStoppingAProcessKeepTheirPlaces()
+    }
+
+    @Config(qualifiers = "w320dp-h480dp")
+    @Test fun theyKeepThemWithTheLargestTextOnAShortScreen() {
+        RuntimeEnvironment.setFontScale(2f)
+        theStepsOfStoppingAProcessKeepTheirPlaces()
     }
 
     private fun screen(path: String) = checkNotNull(javaClass.getResource("/screens/claude/$path")).readText().replace("\r", "")

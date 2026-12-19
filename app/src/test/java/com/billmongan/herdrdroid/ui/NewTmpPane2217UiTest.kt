@@ -174,7 +174,7 @@ class NewTmpPane2217UiTest {
         waitCondition { v.tmpProbeFor(server.id) is TmpProbeResult.Supported }
         rule.onNodeWithText("＋ New temporary pane").performClick()
         rule.waitForIdle()
-        fun places() = listOf(rule.onNodeWithText("Cancel"), rule.onNodeWithTag("tmp-create")).map { it.fetchSemanticsNode().positionOnScreen.y }
+        fun places() = listOf(rule.onNodeWithText("Cancel"), rule.onNodeWithTag("tmp-create")).map { it.fetchSemanticsNode().positionOnScreen }
         val before = places()
         rule.onNodeWithTag("tmp-create").performClick()
         waitCondition { v.tmpOpenStateFor(server.id) is TmpOpenState.Ready }
