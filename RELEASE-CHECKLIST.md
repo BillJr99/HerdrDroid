@@ -11,3 +11,16 @@ Use the candidate APK whose SHA-256 is recorded by the release acceptance job. U
 - Confirm the exact candidate digest, successful emulator receipt, and these phone results before announcing.
 
 The build workflow's manual release acceptance input runs on main after the candidate APK is committed. It uses the existing signing route to build the separate test harness and verifies the installed app bytes before and after running it. The publisher requires a successful receipt for the exact commit and candidate digest. Rows marked REPLAY in release-acceptance-cases.txt count as covered after the exact-APK suite passes. Rows marked PENDING keep the receipt from being produced.
+
+## Emulator proof and signed-file proof
+
+Each row in release-acceptance-cases.txt starts with one state:
+
+| State | What is proven | Counts for a release receipt |
+| --- | --- | --- |
+| PENDING | Nothing yet, on any device | No |
+| EMULATOR | The row passed on an emulator with a normal debug build and a recording host in place of SSH | No |
+| REPLAY | The exact-APK suite checks the row, so it counts once that suite passes on the signed file | Yes, after the suite passes |
+| COVERED | The row passed on the exact signed file | Yes |
+
+`tools/ci/emulator_acceptance.sh` runs the EMULATOR rows (see the README's "Release acceptance rows on an emulator"). An EMULATOR row still stops `tools/release-acceptance.sh` from writing a receipt. These need the signed file or a real phone, and an emulator pass says nothing about them: the release signature, installing over the signed app with its saved data, a real SSH connection, a real agent's own response, and how a phone maker's Android handles notifications and background work.
