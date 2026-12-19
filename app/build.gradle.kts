@@ -57,6 +57,7 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.systemProperty("robolectric.logging", "stdout")
+                it.testLogging { events("started") }
                 // Use Maven Central's canonical host for Robolectric's runtime SDK fetches, or the
                 // repository named by -Probolectric.repo.url (tools/docker-test passes a mirror).
                 val robolectricRepo = (findProperty("robolectric.repo.url") as String?)?.takeIf { it.isNotBlank() }

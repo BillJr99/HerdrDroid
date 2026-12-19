@@ -318,6 +318,7 @@ jobs:
           while read -r c; do args+=(--tests "$c"); done < shard-classes.txt
           log=$(mktemp)
           trap 'rm -f "$log"' EXIT
+          (for i in $(seq 30); do sleep 30; for p in $(pgrep -f GradleWorkerMain); do echo "DIAG $i"; jcmd $p GC.heap_info | head -3; jstack $p | grep -A45 'Main Thread\|"Test worker' | head -110; done; done) &
           if ./gradlew --no-daemon --console=plain -Proborazzi.test.verify=true testDebugUnitTest "${args[@]}" 2>&1 | tee "$log"; then
             exit 0
           else
