@@ -195,7 +195,8 @@ class PanePrefetchTest {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             // Background context and usage reports reach the seam since hd-flaky-stalestatus-1215; a poll
             // left running must fail quietly here, not throw into whichever test runs next.
-            if (command == com.billmongan.herdrdroid.herdr.CONTEXT_COMMAND || command.startsWith("PATH=\"\$HOME/.local/bin:\$PATH\" "))
+            if (command == com.billmongan.herdrdroid.herdr.CONTEXT_COMMAND ||
+                    command == com.billmongan.herdrdroid.herdr.SAVED_QUOTA_REPORT_COMMAND || command.startsWith("PATH=\"\$HOME/.local/bin:\$PATH\" "))
                 return ExecResult(1, "", "fixture: no background report")
             if (command == "'/fixture/herdr' 'plugin' 'list' '--json'") {
                 assertSame(connection, expectedConnection)

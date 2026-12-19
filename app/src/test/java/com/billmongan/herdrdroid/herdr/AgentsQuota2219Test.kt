@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.quota.savedReportReading
 import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -74,12 +75,11 @@ class AgentsQuota2219Test {
     }
 
     @Test fun claudeReadsTheAccountFigureFromTheReportAndNothingElse() {
-        val parse = QuotaProfiles.forAgent("claude")!!.parseCli!!
-        val items = parse(report)
-        assertEquals(1, items.size)
-        assertEquals(2.0, planPercentExact(QuotaReading(0L, items))!!, 0.0)
-        assertEquals(emptyList<QuotaItem>(), parse("""{"providers": {}}"""))
-        assertEquals(emptyList<QuotaItem>(), parse("not json"))
+        val r = savedReportReading(report, QuotaProfiles.forAgent("claude")!!.reportProvider!!)!!
+        assertEquals(1, r.items.size)
+        assertEquals(2.0, r.plan!!.usedPercent, 0.0)
+        assertNull(savedReportReading("""{"providers": {}}""", "claude"))
+        assertNull(savedReportReading("not json", "claude"))
     }
 
     // Bill, 2026-12-17: "Remember you have usage info already via the usage window, you can refer to that for the

@@ -154,6 +154,21 @@ class HeldAnswers2220UiTest {
         }
     }
 
+    /** No free channel on the computer: nothing was typed, so the same tap waits and goes once. */
+    @Test fun aBusyComputerHoldsTheAnswerAndSendsItOnce() = run {
+        show()
+        noChannelFor = "'send-keys' 'p1' 'enter'"
+        option("Yes").performClick()
+        drainWithTime { vm.heldAnswer("fixture", "p1")?.phase == AnswerPhase.HELD }
+        assertEquals("refused before the keys", emptyList<String>(), sent)
+        assertNull("the refusal was used", noChannelFor)
+        assertNull("no notice for a wait the card shows", vm.notice)
+        afterSend = "● Done.\n\n❯ "
+        drainWithTime { sent.isNotEmpty() }
+        settle()
+        assertEquals(listOf("enter"), sent)
+    }
+
     @Test fun anAnswerFromTheAlertDropsTheHeldOne() = run {
         show(); offline()
         option("Yes").performClick()

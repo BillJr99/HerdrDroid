@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.herdr.COMPUTER_BUSY
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
@@ -86,13 +87,15 @@ internal const val ANSWER_LANE_BUSY = "Another input is already being sent to th
 internal const val ANSWER_LINK_CHANGED = "Not sent. Refresh the question before trying again."
 internal const val ANSWER_PANE_UNCHECKED = "The pane could not be checked. Refreshing the question in Chat."
 internal const val ANSWER_UNCONFIRMED = "Could not confirm delivery. Refresh the question before trying again."
+/** No free channel on the computer (2.2.20): nothing was typed, so the answer waits and goes again. */
+internal const val ANSWER_BUSY = "Not sent. $COMPUTER_BUSY"
 internal const val ANSWER_WAITED_TOO_LONG = "Not sent. This answer waited 10 minutes and could not go. Answer again if the question is still open."
 
 internal const val ANSWER_ASK_IS_NEW = "Not sent. The question may be new since you answered. Tap again to answer this one."
 internal const val ANSWER_NEEDS_LINK = "Not sent. This question needs the connection. Answer again once it is back."
 
 /** Reasons that can pass by themselves. Any other reason, known or not, ends the answer. */
-private val PASSING = setOf(ANSWER_NO_LINK, ANSWER_LANE_BUSY, ANSWER_LINK_CHANGED, ANSWER_UNCONFIRMED, LOCKED_ANSWER_NOTE)
+private val PASSING = setOf(ANSWER_NO_LINK, ANSWER_BUSY, ANSWER_LANE_BUSY, ANSWER_LINK_CHANGED, ANSWER_UNCONFIRMED, LOCKED_ANSWER_NOTE)
 /** Reasons that can pass, but not for ever: the screen could not be read in full. */
 private val UNREADABLE = setOf(QUESTION_UNVERIFIED_NOTE, ANSWER_PANE_UNCHECKED)
 /** Reasons that mean the question is over for this answer. */

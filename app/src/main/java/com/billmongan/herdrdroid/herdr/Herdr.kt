@@ -11,7 +11,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
+
+/** The computer had no free channel (sshd takes 10 sessions on one connection): nothing ran, and the link is fine. */
+internal const val NO_CHANNEL = -3
+internal const val COMPUTER_BUSY = "The computer is running as many commands as it takes at once. Try again in a moment."
 
 enum class Status { NEEDS_YOU, WORKING, DONE, IDLE, UNKNOWN }
 
@@ -274,6 +279,19 @@ class Herdr internal constructor(
         if (seam != null) seam.follow(command, scriptBytes, deliver) else ssh.execStream(command, scriptBytes, deliver)
     }
 
+    /**
+     * 2.2.20: runs `pane_stream.py` ([script]) for up to [seconds] on its own channel: one line per changed pane to
+     * [onLine], leaving out the rows whose digests are in [known]. It ends an earlier one of the same [phone]. Returns its exit status, or [NO_CHANNEL].
+     */
+    suspend fun streamPanes(seconds: Int, slow: Int, known: Map<String, String>, phone: String, script: ByteArray, onLine: suspend (String) -> Unit): Int {
+        val command = "$PYZ __panes__ $seconds $slow ${shq(JSONObject(known).toString())} ${shq(phone)}"
+        return commands?.follow(command, z(script), onLine) ?: try {
+            ssh.execStream(command, z(script), onLine)
+        } catch (_: net.schmizz.sshj.connection.channel.OpenFailException) {
+            NO_CHANNEL
+        }
+    }
+
     private suspend fun run(command: String): String {
         val r = commands?.bulk(command) ?: ssh.exec(command)
         if (r.exit != 0) {
@@ -389,7 +407,7 @@ class Herdr internal constructor(
             (0 until tabs.length()).associate { tabs.getJSONObject(it).let { t -> t.optString("tab_id") to t.optString("label") } }
         }.getOrDefault(emptyMap())
         val start = paneText.indexOf('{')
-        if (start < 0) throw HerdrError("herdr pane list printed no JSON", -3)
+        if (start < 0) throw HerdrError("herdr pane list printed no JSON", -4)
         val arr = JSONObject(paneText.substring(start)).getJSONObject("result").getJSONArray("panes")
         val panes = (0 until arr.length()).mapNotNull { i ->
             runCatching {
@@ -559,6 +577,7 @@ class Herdr internal constructor(
         // line with its exit means the question changed; anything else, the check failed.
         val why = (r.err.ifBlank { r.out }).trim().lines().lastOrNull { it.isNotBlank() && it.trim() != CARD_PASSED_MARK } ?: "exit ${r.exit}"
         when {
+            r.exit == NO_CHANNEL -> throw CardCheckFailed("Not sent. ${r.err}", busy = true)
             r.exit == -2 || CARD_PASSED_MARK in lines -> throw DeliveryUncertain(why)
             r.exit == CARD_CHANGED_EXIT && CARD_REFUSED_MARK in lines -> throw CardChanged()
             else -> throw CardCheckFailed()
@@ -698,7 +717,7 @@ class Herdr internal constructor(
         else try {
             runNow(recentSnapshot(paneId, lines), timeoutSeconds = 5)
         } catch (e: HerdrError) {
-            if (e.exit == -2) throw e
+            if (e.exit == -2 || e.exit == NO_CHANNEL) throw e
             runNow(visibleSnapshot(paneId, ansi = true, lines = lines), timeoutSeconds = 5)
         }
 
@@ -711,7 +730,7 @@ class Herdr internal constructor(
             else mergeHistoryReads(styled, runNow(cmd("pane", "read", paneId, "--source", "recent", "--lines", lines.toString(),
                 "--format", "text"), timeoutSeconds = 5, expectedConnection = connection))
         } catch (e: HerdrError) {
-            if (e.exit == -2) throw e
+            if (e.exit == -2 || e.exit == NO_CHANNEL) throw e
             null
         }
 
@@ -722,7 +741,7 @@ class Herdr internal constructor(
             val command = cmd("pane", "read", paneId, "--source", "recent-unwrapped", "--lines", lines.toString(), "--format", "ansi")
             stripAnsi(runNow(command, timeoutSeconds = 5, expectedConnection = connection)).takeIf { it.isNotBlank() }
         } catch (e: HerdrError) {
-            if (e.exit == -2 || e.isMissingPane(paneId)) throw e
+            if (e.exit == -2 || e.exit == NO_CHANNEL || e.isMissingPane(paneId)) throw e
             null // An older Herdr may not support this source.
         }
     }
@@ -739,7 +758,7 @@ class Herdr internal constructor(
             parseHistoryPage(runNow("$PY -I -B -c ${shq(TERMINAL_HISTORY_READ)} ${shq(paneId)} $args", timeoutSeconds = 10,
                 expectedConnection = connection))
         } catch (e: HerdrError) {
-            if (e.exit == -2) throw e
+            if (e.exit == -2 || e.exit == NO_CHANNEL) throw e
             null
         }
     }
@@ -749,7 +768,7 @@ class Herdr internal constructor(
         else try {
             screenText(runNow(recentSnapshot(paneId, lines), timeoutSeconds = 5, expectedConnection = expectedConnection), preserveGlyphs)
         } catch (e: HerdrError) {
-            if (e.exit == -2 || e.isMissingPane(paneId)) throw e
+            if (e.exit == -2 || e.exit == NO_CHANNEL || e.isMissingPane(paneId)) throw e
             screenText(runNow(visibleSnapshot(paneId, ansi = preserveGlyphs, lines = lines), timeoutSeconds = 5, expectedConnection = expectedConnection), preserveGlyphs)
         }
 
@@ -908,6 +927,7 @@ class Herdr internal constructor(
             val lines = r.out.lines().map { it.trim() }
             val why = (r.err.ifBlank { r.out }).trim().lines().lastOrNull { it.isNotBlank() && it.trim() != OCCUPANT_PASSED_MARK } ?: "exit ${r.exit}"
             when {
+                r.exit == NO_CHANNEL -> throw HerdrError(why, r.exit)
                 r.exit == -2 || OCCUPANT_PASSED_MARK in lines -> throw DeliveryUncertain(why)
                 r.exit == OCCUPANT_CHANGED_EXIT && OCCUPANT_REFUSED_MARK in lines -> throw OccupantChanged()
                 else -> throw CardCheckFailed()
@@ -949,11 +969,15 @@ class Herdr internal constructor(
                 write((clear?.let { cmd("pane", "send-keys", pane.id, it) + " && " } ?: "") + prompt)
                 return
             } catch (e: HerdrError) {
-                if (!allowTerminalFallback) throw e
+                if (!allowTerminalFallback || e.exit == NO_CHANNEL) throw e
+                // No answer from the computer: the prompt may be in, so it is never typed a second time.
+                if (e.exit < 0) throw DeliveryUncertain(e.message.orEmpty())
                 // Fall through to typing it in, which works in any pane.
                 lastSendRoute = "agent prompt refused; submitted with pane run"
             }
         }
+        // 2.2.20: the refused prompt may not have left Claude's "!" mode; in a box out of it the key does nothing.
+        if (clearBashMode) write(cmd("pane", "send-keys", pane.id, "backspace"))
         if (occupant != null) { write(terminalSubmitCommand(pane.id, text)); return }
         typeAndEnter(pane.id, text, expectedConnection, admission = admission)
     }
@@ -992,7 +1016,7 @@ class Herdr internal constructor(
             val result = runWriteResult(terminalSubmitCommand(paneId, text), expectedConnection, permit)
             if (result.exit == 0) return
             val problem = HerdrError(result.terminalFailureMessage(), result.exit)
-            if (problem.isMissingPane(paneId)) throw problem
+            if (problem.isMissingPane(paneId) || problem.exit == NO_CHANNEL) throw problem
             throw DeliveryUncertain("The terminal submission could not be confirmed.")
         }
         // The Grok picker needs its slash command to settle before Enter. This explicit legacy
@@ -1120,6 +1144,7 @@ class Herdr internal constructor(
                 throw DeliveryUncertain(why)
             }
             if (result.exit == -2) throw DeliveryUncertain(why)
+            if (result.exit == NO_CHANNEL) throw problem
             throw HerdrError("the terminal could not be verified. Reopen it from the pane list.", result.exit)
         }
         val original = try { boundOccupant(pane.id, connection) } catch (e: HerdrError) {
@@ -1622,8 +1647,11 @@ class Herdr internal constructor(
     internal fun endSecretSend() = ssh.endSend()
 
     /** Automatic usage collection must never write to a pane. No inline-command fallback. */
-    internal suspend fun readQuota(paneIds: List<String>, profile: QuotaProfile): QuotaReading? {
-        if (profile.cliCommand != null) return cliQuota(profile)
+    internal suspend fun readQuota(paneIds: List<String>, profile: QuotaProfile): QuotaReading? =
+        (if (profile.cliCommand != null) cliQuota(profile) else screenQuota(paneIds, profile))
+            ?: profile.reportProvider?.let { provider -> savedReport()?.let { com.billmongan.herdrdroid.quota.savedReportReading(it, provider) } }
+
+    private suspend fun screenQuota(paneIds: List<String>, profile: QuotaProfile): QuotaReading? {
         val parse = profile.screenUsage ?: return null
         if (core) return null
         return paneIds.firstNotNullOfOrNull { pane ->
@@ -1633,6 +1661,18 @@ class Herdr internal constructor(
                 null
             }
         }
+    }
+
+    private val reportLock = kotlinx.coroutines.sync.Mutex()
+    private var lastReport: Pair<Long, String?>? = null
+
+    /** The server's saved quota report, read at most once a minute for every agent and the drawer together; null without one. */
+    internal suspend fun savedReport(): String? = reportLock.withLock {
+        lastReport?.takeIf { System.nanoTime() - it.first < 60_000_000_000L }?.let { return@withLock it.second }
+        val r = pollExec(SAVED_QUOTA_REPORT_COMMAND, timeoutSeconds = 30)
+        val json = r.out.takeIf { r.exit == 0 && it.length <= 256 * 1024 }
+        if (r.exit != NO_CHANNEL) lastReport = System.nanoTime() to json
+        json
     }
 
     /** 2.2.12: each agent session's context use by tab label; empty when the report is missing or fails. */
@@ -1648,8 +1688,7 @@ class Herdr internal constructor(
         val r = pollExec("PATH=\"\$HOME/.local/bin:\$PATH\" $cmd", timeoutSeconds = 60)
         if (r.exit != 0) return null
         val items = runCatching { parse(r.out) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
-        val at = if (profile.cliReadAt == null) System.currentTimeMillis() else profile.cliReadAt.invoke(r.out) ?: return null
-        return QuotaReading(at, items)
+        return QuotaReading(System.currentTimeMillis(), items)
     }
 
     /**
@@ -1774,6 +1813,7 @@ class Herdr internal constructor(
         check(!core)
         val command = "HERDR_BIN_PATH=$herdr $PY -I -B -c ${shq(script)} probe"
         val result = commands?.input(command, ByteArray(0), connection) ?: ssh.execInputNow(command, ByteArray(0), 30, connection)
+        if (result.exit == NO_CHANNEL) throw HerdrError(result.err, result.exit)
         if (result.exit != 0) throw HerdrError("The Board state could not be read. Check Python 3.12 on the server.", result.exit)
         return JSONObject(result.out)
     }
@@ -1785,6 +1825,7 @@ class Herdr internal constructor(
         check(!core)
         val command = "HERDR_BIN_PATH=$herdr $PY -I -B -c ${shq(script)}" + (mode.wire?.let { " $it" } ?: "")
         val result = commands?.input(command, bundle, connection) ?: ssh.execInputNow(command, bundle, 75, connection)
+        if (result.exit == NO_CHANNEL) throw HerdrError(result.err, result.exit)
         if (result.exit != 0) throw HerdrError("The Board installer could not run. Check Python 3.12 on the server.", result.exit)
         return JSONObject(result.out)
     }
@@ -1873,11 +1914,24 @@ class Herdr internal constructor(
             else ssh.execInput(command, input, timeoutSeconds = timeoutSeconds)
     }
 
-    /** The same for a background read without stdin (context use, a CLI usage report). */
-    private suspend fun pollExec(command: String, timeoutSeconds: Long): com.billmongan.herdrdroid.ssh.ExecResult {
+    private val pollLock = kotlinx.coroutines.sync.Mutex()
+
+    /** Counts the background reads that got no answer (no connection, no free channel, out of time), as opposed to an answer without a figure. */
+    @Volatile internal var pollsWithoutAnswer = 0
+        private set
+
+    /**
+     * The same for a background read without stdin (context use, a CLI usage report). 2.2.20: on a channel of its own,
+     * one at a time, so a slow report never holds up the chat, the pane list or another read.
+     */
+    private suspend fun pollExec(command: String, timeoutSeconds: Long): com.billmongan.herdrdroid.ssh.ExecResult = pollLock.withLock {
         val seam = commands
-        return if (seam != null) seam.immediate(command, timeoutSeconds, seam.connection)
-            else ssh.exec(command, timeoutSeconds = timeoutSeconds)
+        val connection = ssh.connectionIdentity
+        val r = if (seam != null) seam.immediate(command, timeoutSeconds, seam.connection)
+            else if (connection == null) com.billmongan.herdrdroid.ssh.ExecResult(-1, "", "not connected")
+            else ssh.execInputNow(command, null, timeoutSeconds, connection, optional = true)
+        if (r.exit < 0) pollsWithoutAnswer++
+        r
     }
 
     /**
@@ -7448,7 +7502,7 @@ internal data class CardGuard(val occupant: String, val screen: String)
 /** Nothing was typed: the card's pane, or its screen, changed after the card's last read. */
 internal class CardChanged : Exception("The question changed; not sent.")
 /** Nothing was typed: the check on the computer couldn't run or couldn't read the pane. */
-internal class CardCheckFailed : Exception("Not sent. The check on the computer failed.")
+internal class CardCheckFailed(message: String = "Not sent. The check on the computer failed.", val busy: Boolean = false) : Exception(message)
 
 internal const val CARD_CHANGED_EXIT = 3
 /** Printed by the card check command when python3 was missing and the shell check ran instead. */

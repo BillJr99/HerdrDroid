@@ -709,8 +709,8 @@ object Notify {
         runCatching { post(ctx, id(serverId, paneId), n) }
     }
 
-    /** An agent waits, but its screen couldn't be read (1.4.2): a plain notice, no question and no buttons. [quiet]: no sound. */
-    fun unread(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String, quiet: Boolean = false) {
+    /** An agent waits, but its screen couldn't be read (1.4.2): a plain notice, no question and no buttons. [quiet]: no sound. [dialog]: the screen was read, but not its question (2.2.20). */
+    fun unread(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String, quiet: Boolean = false, dialog: Boolean = false) {
         if (!allowed(ctx)) return
         val n = NotificationCompat.Builder(ctx, ATTENTION)
             .setSmallIcon(R.drawable.ic_notify)
@@ -718,7 +718,8 @@ object Notify {
             .setContentTitle("$agent may need you · $serverLabel")
             .addExtras(cardKind(CARD_WAITING))
             .setSilent(quiet)
-            .setContentText("The app couldn't read its screen. Open HerdrDroid to see it.")
+            .setContentText(if (dialog) "It asks something the app can't show as a card. Open HerdrDroid to see its terminal."
+                else "The app couldn't read its screen. Open HerdrDroid to see it.")
             .setContentIntent(openIntent(ctx, serverId, paneId))
             .setAutoCancel(true)
             .build()

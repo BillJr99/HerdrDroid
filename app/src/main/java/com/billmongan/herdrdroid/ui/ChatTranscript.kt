@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.border
 
 import androidx.compose.material3.TextButton
@@ -149,6 +150,19 @@ class ChatActions(
 class ChatFollow {
     val stick = androidx.compose.runtime.mutableStateOf(true)
     val first = androidx.compose.runtime.mutableStateOf(true)
+    /** The question card last shown here, so one that came while you were on another pane still counts as new (2.2.20). */
+    internal var footerKey: Any? = UNSEEN
+    internal var draggedWhileLoading = false
+    internal var above = 0
+    /** Opens the chat [px] above its end (2.2.20). */
+    internal fun openAbove(px: Int) {
+        draggedWhileLoading = false
+        if (px <= TERMINAL_BOTTOM_SLOP) return
+        above = px
+        first.value = true
+        stick.value = false
+    }
+    internal companion object { val UNSEEN = Any() }
 }
 
 @Composable
@@ -245,6 +259,8 @@ fun TranscriptChat(
         if (first) {
             first = false
             state.scrollToItem(total - 1)
+            if (follow.above > 0) state.scrollBy(-follow.above.toFloat())
+            follow.above = 0
         } else if (!state.isScrollInProgress && !place.stands && (stick || atBottom || pendingGrew)) {
             if (pendingGrew) stick = true
             state.animateScrollToItem(total - 1)
@@ -258,10 +274,9 @@ fun TranscriptChat(
     // 2.2.19: the question card is drawn in the
     // last item, so in a long chat you have scrolled up it sat below the fold with nothing to say it was there. A new
     // card brings the chat down to it once; the same card redrawn (a highlight moving) leaves the chat where it is.
-    var lastFooterKey by remember(state) { mutableStateOf(footerKey) }
-    LaunchedEffect(footerKey) {
-        val fresh = footerKey != null && footerKey != lastFooterKey
-        lastFooterKey = footerKey
+    LaunchedEffect(follow, footerKey) {
+        val fresh = footerKey != null && follow.footerKey !== ChatFollow.UNSEEN && footerKey != follow.footerKey
+        follow.footerKey = footerKey
         if (fresh) androidx.compose.runtime.withFrameNanos { } // the new card is drawn, or this is more text of the same one
         if (fresh && !first && !place.stands) {
             stick = true

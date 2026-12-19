@@ -9,6 +9,8 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.fleet.Fleet
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
@@ -37,7 +39,7 @@ import org.robolectric.Shadows.shadowOf
 import java.time.Duration
 
 /**
- * 2.2.20 (Bill, 2026-12-18: "In herdrdroid don't say xxx is waiting for your question when I'm in that agents
+ * 2.2.20 (asked for: "In herdrdroid don't say xxx is waiting for your question when I'm in that agents
  * terminal view"): the phone's alert for the agent on screen goes away, and comes once when its pane leaves
  * the screen with the question still open.
  */
@@ -503,6 +505,304 @@ class ShownPaneAlerts2220Test {
         assertFalse("announced once", shows(copilot))
     }
 
+    /** Claude's exit dialog with a kind of task the app does not know: one alert, only once a second read agrees. */
+    @Test fun aClaudeDialogTheAppCannotReadIsAnnouncedOnce() {
+        val fake = Fake(unreadExitDialog())
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { fake.reads().isNotEmpty() }
+        assertFalse("one read may have caught it half drawn", shows(here))
+        waitFor { shows(here) }
+        assertEquals("Claude may need you · FixtureA", title(here))
+        assertFalse(silent(here))
+        swipe()
+        repeat(10) { settle(); poll(here) { fake.client } } // 40 s, past any later look
+        assertFalse("announced once", shows(here))
+    }
+
+    /** A later read that gives a card takes the notice's place without a sound; a dialog that goes takes it away. */
+    @Test fun aLaterGoodReadReplacesTheUnreadNotice() {
+        val fake = Fake(unreadExitDialog())
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { shows(here) }
+        fake.screen = question
+        waitFor { title(here) == "Claude needs you · FixtureA" }
+        assertTrue("no second sound", silent(here))
+        poll(here.copy(status = Status.WORKING)) { fake.client }
+        fake.screen = unreadExitDialog()
+        asks(here) { fake.client }
+        waitFor { shows(here) }
+        fake.screen = DONE
+        waitFor { !shows(here) }
+    }
+
+    /** Drawn in two steps: its card's alert comes, never the notice that it can't be read. */
+    @Test fun aDialogStillBeingDrawnIsNotCalledUnreadable() {
+        val fake = Fake(unreadExitDialog())
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { fake.reads().isNotEmpty() }
+        fake.screen = question
+        waitFor { shows(here) }
+        assertEquals("Claude needs you · FixtureA", title(here))
+    }
+
+    /** The same dialog answered and scrolled up, or quoted in a reply: the agent's input box is under it. */
+    @Test fun anOldOrQuotedDialogRaisesNothing() {
+        for (screen in listOf(unreadExitDialog() + "\n" + DONE, unreadExitDialog() + "\n" + WORKING)) {
+            val fake = Fake(screen)
+            vm.herdr = fake.client
+            asks(here) { fake.client }
+            repeat(4) { settle(); poll(here) { fake.client } }
+            assertFalse(shows(here))
+        }
+    }
+
+    /** The link drops after the first read: the question was seen, so it is announced rather than lost. */
+    @Test fun anUnreadDialogIsAnnouncedThoughTheLinkDrops() {
+        val fake = Fake(unreadExitDialog())
+        fake.onRead = { n -> if (n == 0) null else "" }
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { shows(here) }
+        assertEquals("Claude may need you · FixtureA", title(here))
+        assertFalse(silent(here))
+    }
+
+    /** A row over the dialog that differs on every read: no two reads agree, and the dialog is open on all of them. */
+    @Test fun anUnreadDialogUnderMovingRowsIsAnnounced() {
+        val fake = Fake("")
+        fake.onRead = { n -> "  Reading file ${'a' + n % 26}${'a' + n / 26}\n" + unreadExitDialog() }
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { shows(here) }
+        assertFalse(silent(here))
+    }
+
+    /** The first read caught the dialog before its key hints: nothing asks yet, so it is looked at once more. */
+    @Test fun aDialogHalfDrawnOnTheFirstReadIsAnnounced() {
+        for ((whole, alert) in listOf(unreadExitDialog() to "Claude may need you · FixtureA", question to "Claude needs you · FixtureA")) {
+            val half = unreadExitDialog().trimEnd().lines().dropLast(1).joinToString("\n")
+            assertTrue(detectPrompt(half, blocked = true, agent = "claude") == null)
+            val fake = Fake(whole)
+            fake.onRead = { n -> if (n == 0) half else null }
+            vm.herdr = fake.client
+            asks(here) { fake.client }
+            waitFor { title(here) == alert }
+            poll(here.copy(status = Status.WORKING)) { fake.client }
+        }
+    }
+
+    /** One odd read, as in a resize, neither clears the alert nor lets the same dialog sound again. */
+    @Test fun oneOddReadDoesNotSoundTheSameDialogAgain() {
+        val fake = Fake(unreadExitDialog())
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { shows(here) }
+        val odd = fake.reads().size
+        fake.onRead = { n -> if (n == odd) DONE else null }
+        waitFor { fake.reads().size > odd + 1 }
+        repeat(10) {
+            repeat(20) { step(); assertTrue("the alert stays", shows(here)) }
+            poll { fake.client }
+        }
+    }
+
+    /** The dialog goes long after its alert, and the pane still says it waits. */
+    @Test fun anUnreadNoticeGoesWithItsDialogHoweverLate() {
+        val fake = Fake(unreadExitDialog())
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { shows(here) }
+        repeat(20) { settle() } // 80 s
+        assertTrue(shows(here))
+        fake.screen = DONE
+        waitFor { !shows(here) }
+    }
+
+    /** Swiped away while the screen is being read: the card that read gives is not announced. */
+    @Test fun aNoticeSwipedDuringAReadStaysGone() {
+        val fake = Fake(unreadExitDialog())
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { shows(here) }
+        val before = fake.reads().size
+        fake.onRead = { n -> if (n == before) swipe(); question } // once: a later swipe would hide an alert posted again
+        waitFor { fake.reads().size > before }
+        settle()
+        assertFalse(shows(here))
+    }
+
+    /** The link was replaced under the alert: the new one is read, and its question can be answered from the alert. */
+    @Test fun anUnreadNoticeBecomesItsQuestionAfterAReconnect() {
+        val pane = here.copy(terminalId = "term-1", sessionId = "session-1")
+        val before = Fake(unreadExitDialog())
+        vm.herdr = before.client
+        asks(pane) { vm.herdr }
+        waitFor { shows(pane) }
+        vm.herdr = null
+        repeat(3) { settle() }
+        assertTrue("no link: the notice stays", shows(pane))
+        val after = Fake(question)
+        vm.herdr = after.client
+        waitFor { title(pane) == "Claude needs you · FixtureA" }
+        assertTrue("no second sound", silent(pane))
+        waitFor { answers(pane) > 0 }
+    }
+
+    /** The link is replaced while a question is being read a second time: the alert still gets its answers. */
+    @Test fun aQuestionIsConfirmedOverTheNewLinkAfterAReconnect() {
+        val pane = here.copy(terminalId = "term-1", sessionId = "session-1")
+        val before = Fake(question)
+        val after = Fake(question)
+        before.onRead = { n -> if (n == 0) null else "" }
+        vm.herdr = before.client
+        asks(pane) { vm.herdr }
+        waitFor { shows(pane) }
+        vm.herdr = after.client
+        waitFor { answers(pane) > 0 }
+    }
+
+    /** The link is closed during a read, as a WebSocket server's is in the background: the read does not open it again. */
+    @Test fun aReadInFlightDoesNotOpenAClosedLink() {
+        val fake = Fake(unreadExitDialog())
+        fake.onRead = { n -> if (n == 1) fake.connection = null; null }
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { fake.reads().size > 1 }
+        repeat(3) { settle() }
+        assertEquals(null, fake.connection)
+        assertEquals(2, fake.reads().size)
+    }
+
+    /** The pane is left and then its server: the alert's question comes over the link that watches that server. */
+    @Test fun anUnreadNoticeIsReadOverTheWatchersLinkAfterASwitch() {
+        val watcher = leaveThenSwitch(server)
+        waitFor { title(here) == "Claude needs you · FixtureA" }
+        assertTrue(watcher.reads().isNotEmpty())
+    }
+
+    /** A WebSocket server is not read in the background, over that link either. */
+    @Test fun aWebSocketServerIsNotReadOverTheWatchersLinkInTheBackground() {
+        val watcher = leaveThenSwitch(server.copy(wsUrl = "ws://127.0.0.1:1/")) { vm.onBackground() }
+        repeat(10) { settle() } // 40 s, past a later look
+        assertEquals(emptyList<String>(), watcher.reads())
+        assertEquals("Claude may need you · FixtureA", title(here))
+    }
+
+    /** Leaves the pane with an unread dialog, then opens another server; gives the watcher's client for the first one. */
+    @Suppress("UNCHECKED_CAST")
+    private fun leaveThenSwitch(from: Server, then: () -> Unit = {}): Fake {
+        open(from)
+        val fake = Fake(unreadExitDialog())
+        vm.herdr = fake.client
+        vm.openPane(here.id)
+        asks(here) { fake.client }
+        vm.screen = Screen.Tabs
+        waitFor { shows(here) }
+        val watcher = Fake(question)
+        val fleet = Fleet(vm.viewModelScope, { Credentials(null, null) }, { null }, {})
+        (Fleet::class.java.getDeclaredField("clients").apply { isAccessible = true }.get(fleet) as MutableMap<String, Pair<HerdrSsh, Herdr>>)[from.id] =
+            HerdrSsh("127.0.0.1", 2, "fake", Credentials(null, null), null, { null }) to watcher.client
+        state("current", server.copy(id = "fixture-b"))
+        vm.herdr = null
+        then()
+        vm.fleet = fleet
+        return watcher
+    }
+
+    /** Another server is open now: its pane with the same id is not read for this alert. */
+    @Test fun anUnreadNoticeIsNotReadFromTheNextServer() {
+        vm.herdr = Fake(unreadExitDialog()).client
+        asks(here) { vm.clientFor(server.id) }
+        waitFor { shows(here) }
+        val next = Fake(question)
+        state("current", server.copy(id = "fixture-b"))
+        vm.herdr = next.client
+        repeat(10) { settle() } // 40 s, past a later look
+        assertEquals(emptyList<String>(), next.reads())
+        assertEquals("Claude may need you · FixtureA", title(here))
+    }
+
+    /** Left open for hours, the dialog is read once a minute, not twice, and its card still comes. */
+    @Test fun anUnreadNoticeIsReadLessOftenAfterFiveMinutes() {
+        val fake = Fake(unreadExitDialog())
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { shows(here) }
+        seconds(330)
+        val reads = fake.reads().size
+        seconds(600)
+        val later = fake.reads().size - reads
+        assertTrue("$later reads in ten minutes", later in 5..10)
+        fake.screen = question
+        seconds(70)
+        waitFor { title(here) == "Claude needs you · FixtureA" }
+    }
+
+    /** The first read is half drawn and the second one fails: the pane is looked at again. */
+    @Test fun aDialogHalfDrawnBeforeALostReadIsAnnounced() {
+        val half = unreadExitDialog().trimEnd().lines().dropLast(1).joinToString("\n")
+        val fake = Fake(unreadExitDialog())
+        fake.onRead = { n -> when (n) { 0 -> half; 1 -> ""; else -> null } }
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { fake.reads().size > 1 }
+        repeat(10) { settle(); poll { fake.client } } // 40 s, past the later look
+        waitFor { shows(here) }
+        assertEquals("Claude may need you · FixtureA", title(here))
+    }
+
+    /** Alerts turned off while the screen is being read: what that read shows is not announced. */
+    @Test fun turningAlertsOffDuringAReadRaisesNothing() {
+        val fake = Fake(unreadExitDialog())
+        fake.onRead = { n -> if (n == 1) state("watching", false); null }
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { fake.reads().size > 1 }
+        repeat(3) { settle() }
+        assertFalse(shows(here))
+    }
+
+    /** Copilot's dialog, and one whose only key hint is Esc, take two equal reads too, not a count the alert never reaches. */
+    @Test fun twoEqualReadsAreEnoughForEveryUnreadDialog() {
+        val oneHint = unreadExitDialog().replace("Enter to confirm · Esc to cancel", "Esc to go back")
+        for ((agent, dialog) in listOf("copilot" to unreadCopilotDialog(), "claude" to oneHint)) {
+            assertTrue(detectPrompt(dialog, blocked = true, agent = agent) == null)
+            val fake = Fake(dialog)
+            val pane = here.copy(agent = agent)
+            vm.herdr = fake.client
+            asks(pane) { fake.client }
+            waitFor { shows(pane) }
+            assertTrue("${fake.reads().size} reads", fake.reads().size <= 4)
+            assertFalse(silent(pane))
+            poll(pane.copy(status = Status.WORKING)) { fake.client }
+            assertFalse(shows(pane))
+        }
+    }
+
+    /** Grok's row that says it waits for answers looks like Grok at work, so an ask in an unknown shape was silent. */
+    @Test fun aGrokQuestionTheAppCannotReadIsAnnounced() {
+        val known = res("/captures/hd2217-grok-ask/grok-1.0.106-ask2-q1.txt")
+        val ask = known.replace("(○)", "<○>").replace("Enter:select", "Space:mark")
+        assertTrue(ask != known && detectPrompt(ask, blocked = true, agent = "grok") == null)
+        val fake = Fake(ask)
+        val grok = here.copy(agent = "grok")
+        vm.herdr = fake.client
+        asks(grok) { fake.client }
+        waitFor { shows(grok) }
+        assertFalse(silent(grok))
+    }
+
+    private fun unreadExitDialog(): String {
+        val known = res("/screens/claude/captured-exit-dialog/screen.txt")
+        val dialog = known.replace("  shell · Watch the sample build", "  monitor · Watch the sample build")
+        assertTrue(dialog != known && detectPrompt(known, blocked = true, agent = "claude") != null &&
+            detectPrompt(dialog, blocked = true, agent = "claude") == null)
+        return dialog
+    }
+
     private fun unreadCopilotDialog(): String {
         val narrow = res("/captures/hd2215-keys/copilot/30-narrow-question.ansi").trimEnd()
         val dialog = narrow.replace(" ↑/↓ select · enter accept · ctrl+d decline · esc", " ↑/↓ select · enter accept · ctrl+d")
@@ -671,6 +971,10 @@ class ShownPaneAlerts2220Test {
     private fun silent(p: Pane) =
         active().single { it.tag == null && it.id == "${server.id}|${p.id}".hashCode() }.notification.group == NotificationCompat.GROUP_KEY_SILENT
 
+    /** How many buttons the alert has. */
+    private fun answers(p: Pane) =
+        active().singleOrNull { it.tag == null && it.id == "${server.id}|${p.id}".hashCode() }?.notification?.actions?.size ?: 0
+
     /** The user swipes the alert away (a tap removes it the same way): the app is not told. */
     private fun swipe() = app.getSystemService(NotificationManager::class.java).cancelAll()
 
@@ -697,6 +1001,13 @@ class ShownPaneAlerts2220Test {
         Thread.sleep(10)
     }
 
+    /** A long wait, a second at a time. */
+    private fun seconds(n: Int) = repeat(n) {
+        Snapshot.sendApplyNotifications()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        Thread.sleep(5)
+    }
+
     private fun waitFor(done: () -> Boolean) {
         repeat(300) { if (done()) return; step() }
         assertTrue("timed out; the alert showing: ${active().map { it.notification.extras.getCharSequence("android.title") }}", done())
@@ -705,16 +1016,24 @@ class ShownPaneAlerts2220Test {
     private fun res(path: String) = checkNotNull(javaClass.getResource(path)).readText()
 
     private class Fake(@Volatile var screen: String) : Herdr.Commands {
+        /** Runs as a pane is read, with the number of reads before it; what it gives is drawn instead of [screen]. */
+        @Volatile var onRead: ((Int) -> String?)? = null
         private val commands = java.util.Collections.synchronizedList(mutableListOf<String>())
         val client = Herdr(HerdrSsh("127.0.0.1", 2, "fake", Credentials(null, null), null, { null }), "/fixture/herdr", Backend.TUI, null, this)
         override var connection: Any? = Any()
         fun sent(verb: String) = synchronized(commands) { commands.any { "'$verb'" in it } }
         fun reads() = synchronized(commands) { commands.filter { "'--source'" in it } }
         override suspend fun bulk(command: String) = answer(command)
-        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = answer(command)
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            val result = answer(command)
+            // As HerdrSsh: a command whose link went is sent again over a new one, unless it named the old one.
+            if (connection == null) if (expectedConnection == null) connection = Any() else throw com.billmongan.herdrdroid.ssh.LinkDown(java.io.IOException("closed"))
+            return result
+        }
         private fun answer(command: String): ExecResult {
+            val drawn = if ("'--source'" in command) onRead?.invoke(reads().size) ?: screen else ""
             commands += command
-            return if ("'--source'" in command) ExecResult(0, screen, "") else if ("'send-keys'" in command) ExecResult(0, "", "") else ExecResult(1, "", "not in the fake")
+            return if ("'--source'" in command) ExecResult(0, drawn, "") else if ("'send-keys'" in command) ExecResult(0, "", "") else ExecResult(1, "", "not in the fake")
         }
     }
 

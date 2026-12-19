@@ -71,7 +71,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
-import com.billmongan.herdrdroid.herdr.planPercent
 import com.billmongan.herdrdroid.herdr.quotaHeldLabel
 import com.billmongan.herdrdroid.store.PasswordVault
 import com.billmongan.herdrdroid.store.Server
@@ -244,13 +243,15 @@ fun ServersScreen(vm: AppViewModel) {
                                         modifier = Modifier.testTag("server-stuck-draft-${s.id}"),
                                     )
                                 }
-                                // Its agents, each with the percent of its highest real usage window.
+                                // Its agents, each with the same figure as its card, drawer row and title.
                                 vm.serverPanes[s.id]?.filter { it.agent != null }?.takeIf { it.isNotEmpty() }?.let { list ->
                                     Text(
                                         list.joinToString(" · ") { p ->
                                             val r = vm.quotaFor(s.id, p, s.id == vm.current?.id)
                                             val held = quotaHeldLabel(r, quotasNow)
-                                            p.agentName + (planPercent(r)?.let { " $it%" } ?: "") +
+                                            val figure = com.billmongan.herdrdroid.herdr.shownPaneQuota(r, p)
+                                            p.agentName + (figure?.let { f -> " ${quotaFigure(f)}" +
+                                                quotaAge(f, java.time.Instant.now())?.let { " ($it)" }.orEmpty() } ?: "") +
                                                 (held?.let { " · $it" } ?: "")
                                         },
                                         // The whole list; a very long one ends with "…" after eight lines.
