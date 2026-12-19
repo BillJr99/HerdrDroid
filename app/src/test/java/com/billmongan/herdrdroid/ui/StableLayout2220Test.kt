@@ -46,6 +46,7 @@ import com.billmongan.herdrdroid.cogload.CogloadAction
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.PastSession
 import com.billmongan.herdrdroid.herdr.ProcInfo
 import com.billmongan.herdrdroid.herdr.SecretTarget
 import com.billmongan.herdrdroid.herdr.Status
@@ -71,6 +72,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
@@ -273,20 +275,30 @@ class StableLayout2220Test {
         step()
         rule.onNodeWithText("Stop everything…").performClick()
         step()
-        rule.onNodeWithText("Stop 1").assertExists()
-        val stop = rule.onNodeWithText("Stop 1").middle()
+        val stop = rule.onNodeWithText("Stop").middle()
         rule.runOnUiThread { v.panes = listOf(pane("p1", "claude", Status.WORKING), pane("p2", "codex", Status.WORKING)) }
         step()
-        rule.onNodeWithText("Stop 1").assertExists()
-        assertEquals("the button stays where it was", stop, rule.onNodeWithText("Stop 1").middle())
+        rule.onNodeWithText("1 of 1 will be stopped.").assertExists()
+        assertEquals("the button stays where it was", stop, rule.onNodeWithText("Stop").middle())
         rule.onAllNodesWithText("/fixture/p2", substring = true).fetchSemanticsNodes().let { shown ->
             assertTrue("the new agent is not in the question", shown.none { it.config.getOrNull(SemanticsProperties.Text).orEmpty().any { t -> "•" in t.text } })
         }
+        // Finished, and at work again: that turn began after the question.
+        rule.runOnUiThread { v.panes = listOf(pane("p1", "claude"), pane("p2", "codex", Status.WORKING)) }
+        step()
+        rule.onNodeWithText("0 of 1 will be stopped.").assertExists()
+        rule.runOnUiThread { v.panes = listOf(pane("p1", "claude", Status.WORKING), pane("p2", "codex", Status.WORKING)) }
+        step()
+        rule.onNodeWithText("0 of 1 will be stopped.").assertExists()
+        rule.onNodeWithText("Stop").assertIsNotEnabled()
+        assertEquals("the button stays where it was", stop, rule.onNodeWithText("Stop").middle())
     }
 
     @Test fun stopEverythingLeavesOutWhatFinishedWhatCameLaterAndWhatWasReplaced() {
-        val listed = listOf(pane("p1", "claude", Status.WORKING), pane("p2", "codex", Status.WORKING), pane("p3", "pi", Status.WORKING))
-        val now = listOf(pane("p1", "claude", Status.WORKING), pane("p2", "codex"), pane("p3", "grok", Status.WORKING), pane("p4", "omp", Status.WORKING))
+        val listed = listOf(pane("p1", "claude", Status.WORKING), pane("p2", "codex", Status.WORKING), pane("p3", "pi", Status.WORKING),
+            pane("p5", "claude", Status.WORKING))
+        val now = listOf(pane("p1", "claude", Status.WORKING), pane("p2", "codex"), pane("p3", "grok", Status.WORKING), pane("p4", "omp", Status.WORKING),
+            pane("p5", "claude", Status.WORKING).copy(terminalId = "another")) // the same agent, started again in the same pane
         assertEquals(listOf("p1"), stillToStop(listed, now).map { it.id })
     }
 
@@ -336,17 +348,36 @@ class StableLayout2220Test {
         mapOf("p1" to WorkInfo(procs.toList(), emptyList(), emptyList(), agentOwnedOnly = true))
             .also { w -> rule.runOnUiThread { state<Map<String, WorkInfo>>(v, "work").value = w } }
 
-    @Test fun theStepsOfStoppingAProcessHaveTheirOwnPlaces() {
+    private fun theStepsOfStoppingAProcessKeepTheirPlaces() {
         val v = model(pane("p1", "codex"))
         rule.runOnUiThread { v.openPane("p1") }
         work(v, ProcInfo(10, 1, 1, "sleeper", "sleeper 100", 5, 0.0, 1024))
         rule.setContent { WorkScreen(v, Screen.Work("p1")) }
         rule.onNodeWithText("sleeper").performClick()
-        val ask = rule.onNodeWithText("Stop…").middle()
+        rule.waitForIdle()
+        fun places() = listOf("Stop…", "Stop it", "Force stop", "Close").map { it to rule.onNodeWithText(it).fetchSemanticsNode().box() }
+        val before = places()
         rule.onNodeWithText("Stop…").performClick()
         rule.waitForIdle()
-        assertEquals("a second tap stops it at once", emptySet<String>(), under(ask, inDialog) - "Stop…")
-        rule.onNodeWithText("Stop it").assertIsDisplayed()
+        rule.onNodeWithText("Stop sleeper and everything it started?", substring = true).assertExists()
+        assertEquals("while it asks", before, places())
+        rule.onNodeWithText("Stop it").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Not connected.").assertExists()
+        assertEquals("with the result", before, places())
+    }
+
+    @Test fun theStepsOfStoppingAProcessHaveTheirOwnPlaces() = theStepsOfStoppingAProcessKeepTheirPlaces()
+
+    @Test fun theyKeepThemWithLargeText() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        theStepsOfStoppingAProcessKeepTheirPlaces()
+    }
+
+    @Config(qualifiers = "w320dp-h480dp")
+    @Test fun theyKeepThemWithTheLargestTextOnAShortScreen() {
+        RuntimeEnvironment.setFontScale(2f)
+        theStepsOfStoppingAProcessKeepTheirPlaces()
     }
 
     private fun screen(path: String) = checkNotNull(javaClass.getResource("/screens/claude/$path")).readText().replace("\r", "")
@@ -418,6 +449,26 @@ class StableLayout2220Test {
         rule.onNodeWithText("Agent: Claude", substring = true).performClick()
         rule.onNodeWithText("Session: Claude on Mini", substring = true).performClick()
         staysPut(inDialog) { targets = targets.filter { it.paneId != "p4" } }
+    }
+
+    @Test fun theOpenListOfSessionsKeepsItsRows() {
+        fun session(id: String) = PastSession(id, null, 0, "Session $id", 1)
+        var sessions by mutableStateOf(listOf(session("a"), session("b"), session("c")))
+        rule.setContent {
+            SessionsDialog("Claude", sessions, null, isCurrent = { false }, canSwitch = true, switchNote = null, herdrOutOfDate = false,
+                idle = true, onNew = {}, onPick = { fired += it.ref }, onPicker = null, dismissOnPick = false, onDismiss = {})
+        }
+        staysPut(inDialog) { sessions = listOf(session("new"), session("b"), session("c")) }
+        rule.onNodeWithText("Session b").performClick()
+        rule.runOnIdle { assertEquals(listOf("b"), fired) }
+    }
+
+    @Test fun aRestartedAgentInTheSamePaneIsNotTheOneInTheList() {
+        val v = model(pane("p1", "claude"), pane("p2", "codex"))
+        rule.setContent { ForwardPicker(v, exclude = null, onPick = { fired += it.id }, onDismiss = {}) }
+        rule.runOnIdle { v.panes = listOf(pane("p1", "claude"), pane("p2", "codex").copy(terminalId = "another")) }
+        rule.onNodeWithText("No longer open", substring = true).performClick()
+        rule.runOnIdle { assertEquals(emptyList<String>(), fired) }
     }
 
     private fun probe(v: AppViewModel, vararg agents: String) {
