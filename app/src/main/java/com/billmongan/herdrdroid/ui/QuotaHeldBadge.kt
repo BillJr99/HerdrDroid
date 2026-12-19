@@ -7,6 +7,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.herdr.QuotaReading
+import com.billmongan.herdrdroid.herdr.quotaGroupNote
 import com.billmongan.herdrdroid.herdr.quotaHeldLabel
 import java.time.ZonedDateTime
 import kotlinx.coroutines.delay
@@ -29,4 +30,5 @@ internal fun QuotaHeldBadge(reading: QuotaReading?) {
     quotaHeldLabel(reading, now)?.let {
         Text(it, color = Palette.OrangeInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
+    quotaGroupNote(reading)?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
 }

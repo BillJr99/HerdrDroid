@@ -119,7 +119,7 @@ private fun reading(root: JSONObject, provider: String, nowMs: Long): QuotaReadi
         // A label may be relative to the reading ("in 2h 23m"), so it is turned into a time here.
         val resets = w.optDouble("reset_at", 0.0).takeIf { it > 0 }?.let { Instant.ofEpochSecond(it.toLong()).toString() }
             ?: (w.opt("reset_label") as? String)?.let { label -> resetTime(label, seen)?.toInstant()?.toString() ?: label }
-        QuotaItem(windowLabel(provider, w), used.coerceAtMost(100.0), resets)
+        QuotaItem(windowLabel(provider, w), used.coerceAtMost(100.0), resets, w.optString("scope").takeIf { it.endsWith("-shared") })
     }
     return items.takeIf { it.isNotEmpty() }?.let { QuotaReading(at, it) }
 }
@@ -149,13 +149,13 @@ private fun quotaHolds(root: JSONObject): List<QuotaHold> {
         val pane = PROVIDER_PANES[key] ?: continue
         val provider = providers.optJSONObject(key) ?: continue
         val windows = provider.optJSONArray("windows") ?: continue
-        var used: Double? = null
-        for (i in 0 until windows.length()) {
-            val window = windows.optJSONObject(i) ?: continue
+        val seen = (0 until windows.length()).mapNotNull { i ->
+            val window = windows.optJSONObject(i) ?: return@mapNotNull null
             val percent = window.optDouble("used_percent", Double.NaN)
-            if (!percent.isFinite() || percent < 0.0) continue
-            if (used == null || percent > used) used = percent
+            if (!percent.isFinite() || percent < 0.0) null else (window.optString("scope").takeIf { it.endsWith("-shared") }) to percent
         }
+        // As the plan figure: the group with the most room stands for a provider that has several.
+        val used = pickPlan(seen, { it.first }, { it.second })?.second
         val value = used ?: continue
         out += QuotaHold(pane, value, value >= QUOTA_HOLD_PERCENT, observedAt(provider))
     }
