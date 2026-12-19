@@ -5394,7 +5394,7 @@ class AppViewModel internal constructor(
      * the occupant check on the computer ([com.billmongan.herdrdroid.herdr.Herdr.occupantCheckCommand]).
      * False when another occupant is there (read here, or found by the computer): nothing was typed.
      */
-    private suspend fun sendBound(h: Herdr, bound: BoundSend, pane: Pane, text: String, connection: Any?, clearBashMode: Boolean = false): Boolean {
+    private suspend fun sendBound(h: Herdr, bound: BoundSend, pane: Pane, text: String, connection: Any?, clearBashMode: Boolean): Boolean {
         val conn = connection ?: h.connectionIdentity ?: throw LinkDown(IllegalStateException("not connected"))
         val (fresh, digest) = h.boundOccupant(pane.id, conn) ?: return false
         if (!bound.occupant.sameCardOccupant(fresh) || !bound.admit()) return false
@@ -6044,9 +6044,12 @@ class AppViewModel internal constructor(
         }
     }
 
-    /** Writes held message [p], its row claimed for the whole write; a copy herdr took counts at once, before a draft goes back. */
-    internal suspend fun deliverHeld(p: PendingSend, clearBashMode: Boolean = false) {
-        if (!pane(p.paneId)?.agent.equals("claude", true)) return writeHeld(p)
+    /**
+     * Writes held message [p], its row claimed for the whole write; a copy herdr took counts at once, before a draft goes back.
+     * [clearBashMode] has no default here or below: a caller that forgets it could run a message as a shell command.
+     */
+    internal suspend fun deliverHeld(p: PendingSend, clearBashMode: Boolean) {
+        if (!pane(p.paneId)?.agent.equals("claude", true)) return writeHeld(p, clearBashMode)
         try {
             writing = writing + p.id
             writeHeld(p, clearBashMode)
@@ -6055,7 +6058,7 @@ class AppViewModel internal constructor(
     }
 
     /** [clearBashMode]: the read just before showed Claude's box in an empty "!" mode, which is left first. */
-    private suspend fun writeHeld(p: PendingSend, clearBashMode: Boolean = false) {
+    private suspend fun writeHeld(p: PendingSend, clearBashMode: Boolean) {
         if (hermesUnconfirmed(p.paneId)) throw HermesSessionUnconfirmed()
         val h = herdr ?: throw IllegalStateException("not connected")
         val pn = pane(p.paneId) ?: throw IllegalStateException("the pane closed")
@@ -6156,7 +6159,7 @@ class AppViewModel internal constructor(
         }) { text -> savePaneDraft(server, p.paneId, text) }
         return DraftStash.stashAround(agent, draft, stableMs, port, onRestored = ::removeSavedDraft) {
             if (!currentTarget() || pendingSends.none { it.id == p.id && it.waiting }) throw BoundOccupantChanged()
-            deliverHeld(p)
+            deliverHeld(p, clearBashMode = false) // [stashAllowed] refused a box in "!" mode
         }
     }
 
