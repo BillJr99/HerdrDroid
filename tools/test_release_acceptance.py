@@ -121,6 +121,13 @@ bash "$SCRIPT" "$APK" signed-test.apk
         self.assertNotEqual(0, result.returncode, result.stdout)
         self.assertFalse((self.workspace / "out/release-acceptance/accepted.sha256").exists())
 
+    def test_emulator_proof_is_not_proof_of_the_signed_file(self):
+        result = self.run_replay("EMULATOR", "OK (6 tests)")
+        self.assertNotEqual(0, result.returncode, result.stdout)
+        receipt = self.workspace / "out/release-acceptance"
+        self.assertFalse((receipt / "accepted.sha256").exists())
+        self.assertEqual("EMULATOR Recorded directory picker\n", (receipt / "cases.txt").read_text())
+
     def test_any_positive_test_count_is_accepted_and_zero_is_rejected(self):
         ok = self.run_replay("REPLAY", "OK (5 tests)")
         self.assertEqual(0, ok.returncode, ok.stdout)
