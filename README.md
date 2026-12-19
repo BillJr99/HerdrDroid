@@ -882,6 +882,22 @@ A run that Gradle passed must also leave what its mode promises: the test XML fo
 
 **Other settings.** `HD_DOCKER` changes the docker command (for example `sudo -n docker`), `HD_DOCKER_ARGS` adds `docker run` options, and `HD_TEST_IMAGE` changes the image. `HD_DOCKER` and `HD_DOCKER_ARGS` are split on spaces, and quotes inside them are not honoured.
 
+### Release acceptance rows on an emulator
+
+`tools/ci/emulator_acceptance.sh` runs the ten rows of `release-acceptance-cases.txt` on an Android emulator with a normal debug build. It opens the app's real activity and puts a recording host where the SSH connection would be. The host shows recorded agent screens, applies the app's own checks before each write, and records what reaches the agent. No signing key, real computer or real agent is involved. The tests are in `app/src/androidTest/java/com/billmongan/herdrdroid/acceptance`.
+
+```
+bash tools/ci/emulator_acceptance.sh docker     # build and run in a throwaway container
+bash tools/ci/emulator_acceptance.sh run        # build and run on an emulator that is already up
+bash tools/ci/emulator_acceptance.sh clean      # remove the two volumes that docker mode keeps
+```
+
+Docker mode needs `/dev/kvm`, which it passes to the container as a single device; the container is not privileged and mounts no folder of yours. It caps the container at 5 GB of memory and stops when less than 18 GB of disk is free (`EMULATOR_ACCEPTANCE_MIN_FREE_GB`). Two volumes, `herdrdroid-emulator-sdk` and `herdrdroid-emulator-gradle`, hold about 6 GB between runs. To use another Docker host, set `EMULATOR_ACCEPTANCE_RUNNER` to a command that runs one shell command string there.
+
+Results go to `out/emulator-acceptance`, or the folder you name after the mode: `summary.txt` has one line for each row, `results.txt` one line for each test, and the instrumentation and device logs are beside them. Docker mode runs the rows in four parts, each with its own folder of results. Row 8 (a card that is drawn, redrawn, moved or replaced while you answer it), row 9 (the title bar) and row 10 (the Send a secret window with the keyboard up) run twice: at the size of a common phone and at 320x640. Row 10 uses a standard Android 14 image, because the smaller image of the other rows has no keyboard. Row 9 also runs with the text set to 1.3 times its size. One more check opens the New temporary pane sheet, from the drawer and from a draft, at the same two sizes, the first 411 dp wide. It fails when the sheet is still being laid out after two seconds, or when its last row or its button cannot be seen over the keyboard. `moving-cards.txt` says where the finger was, what moved and what the agent received. The script fails when a row has a failed, skipped or missing test. It refuses a connected device that is not an emulator. The **acceptance-rows** CI jobs run the same rows on every push, with the four parts side by side; `EMULATOR_ACCEPTANCE_PART` (`rows`, `cards`, `small` or `keyboard`) runs one part by itself.
+
+A pass here is emulator proof only. `RELEASE-CHECKLIST.md` lists what still needs the signed file or a real phone.
+
 ### Test-order hazard
 
 Gradle runs every unit-test class in one JVM, in name order. In 2.1.4, the full suite took about 45 minutes instead of 2 to 4, because every Compose test after a certain point failed after 60 seconds with `AppNotIdleException` ("Compose did not get idle"). It happened only when a Compose test class ran before `HandsFreeAppLockTest`.

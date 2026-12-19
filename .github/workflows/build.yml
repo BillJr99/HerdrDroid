@@ -69,6 +69,9 @@ jobs:
       - name: lint gate unit tests
         run: python3 -I tools/ci/test_lint_gate.py
 
+      - name: emulator acceptance script tests
+        run: python3 -I tools/ci/test_emulator_acceptance.py
+
       - name: refusal registry
         run: python3 -I tools/refusal-registry/check_refusals.py
 
@@ -483,7 +486,7 @@ jobs:
           disable-animations: true
           disk-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash tools/ci/emulator_boot.sh ./gradlew --no-daemon --console=plain connectedDebugAndroidTest
+          script: bash tools/ci/emulator_boot.sh ./gradlew --no-daemon --console=plain connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notPackage=com.billmongan.herdrdroid.acceptance
 
       - name: Emulator test reports
         if: always()
@@ -491,5 +494,44 @@ jobs:
         with:
           name: emulator-test-reports
           path: app/build/reports/androidTests/
+          if-no-files-found: ignore
+          overwrite: true
+
+  # The release acceptance rows on an emulator in a container, with a normal debug build (emulator proof only).
+  # Not one of the jobs a release waits for.
+  acceptance-rows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [rows, cards, small, keyboard]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h / | tail -1
+
+      # The container starts with the libraries the other jobs keep, so that four builds do not ask the library server
+      # for all of them at once: it answers such a burst with "too many requests".
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Give the container the kept libraries
+        run: |
+          mkdir -p ~/.gradle
+          docker run --rm -v ~/.gradle:/from:ro -v herdrdroid-emulator-gradle:/to eclipse-temurin:17-jdk cp -a /from/. /to/
+
+      - name: Acceptance rows
+        env:
+          EMULATOR_ACCEPTANCE_PART: ${{ matrix.part }}
+        run: bash tools/ci/emulator_acceptance.sh docker
+
+      - name: Acceptance row results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-rows-${{ matrix.part }}
+          path: out/emulator-acceptance/
           if-no-files-found: ignore
           overwrite: true
