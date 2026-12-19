@@ -54,7 +54,7 @@ internal data class BangCard(
     val displayed: String get() = if (composer) checkNotNull(request.sendText) else request.command
 
     // The manual sheet shows the original input. Proposal cards show only this preview.
-    val preview = Redact.text(displayed)
+    val preview = BangCommands.shown(displayed)
     val masked get() = preview != displayed
     /** A command with a hidden part never runs from a card: what you see would not be what runs. */
     val runnable: Boolean get() = valid

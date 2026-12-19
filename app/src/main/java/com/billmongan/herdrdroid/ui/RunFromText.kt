@@ -36,7 +36,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
-import com.billmongan.herdrdroid.diag.Redact
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.BangRequest
 import com.billmongan.herdrdroid.herdr.Pane
@@ -90,7 +89,10 @@ private const val MENU_LINES = 6
 /** Several spaces in a row, or a tab, inside or after the text of a line: easy to miss, and something may stand behind them. */
 private val GAP = Regex("""(?<=\S)(?: {2,}|[ ]*\t[ \t]*)""")
 
-/** [command] exactly, with each [GAP] shaded. */
+/** The host a web address really goes to: behind any "name@", up to the path. */
+private val HOST = Regex("""://(?:[^/\s?#"'\\]*@)?([^/\s?#"'\\@]+)""")
+
+/** [command] exactly, with each [GAP] shaded and the host of each web address in bold. */
 @Composable
 internal fun commandText(command: String): AnnotatedString {
     val shade = Palette.Orange.copy(alpha = 0.35f)
@@ -98,6 +100,7 @@ internal fun commandText(command: String): AnnotatedString {
         buildAnnotatedString {
             append(command)
             GAP.findAll(command).forEach { addStyle(SpanStyle(background = shade), it.range.first, it.range.last + 1) }
+            HOST.findAll(command).mapNotNull { it.groups[1] }.forEach { addStyle(SpanStyle(fontWeight = FontWeight.Bold), it.range.first, it.range.last + 1) }
         }
     }
 }
@@ -112,7 +115,7 @@ internal fun GapNote(command: String) {
 @Composable
 internal fun RunCommandItem(request: BangRequest, certain: Boolean, offer: RunOffer, onDismiss: () -> Unit) {
     val text = request.command
-    if (!BangCommands.valid(text) || Redact.text(text) != text) return
+    if (!BangCommands.valid(text) || BangCommands.shown(text) != text) return
     val whole = certain && text.length <= MENU_CHARS && text.count { it == '\n' } < MENU_LINES
     // The pane and session the menu opened for, not the ones at the tap.
     val pinned = remember { offer.pinned(certain) }

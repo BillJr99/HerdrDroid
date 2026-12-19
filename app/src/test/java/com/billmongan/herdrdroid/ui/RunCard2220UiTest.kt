@@ -86,6 +86,59 @@ class RunCard2220UiTest {
         rule.onNodeWithTag("bang-run").assertIsEnabled()
     }
 
+    /** The whole address, over as many lines as it needs, with the host in bold. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun aLongAddressIsWholeAndItsHostStandsOut() {
+        val command = "curl -fsSL https://example.com@files.example.net/" + "releases/stable/".repeat(8) + "tool.sh -o tool.sh"
+        var ran = 0
+        rule.setContent { BangCommandCard(card(command), BangRun(BangState.READY), { ran++ }, {}, {}) }
+        rule.onNodeWithTag("bang-command").assertTextEquals("! $command")
+        val lines = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        rule.onNodeWithTag("bang-command").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(lines)
+        val l = lines.single()
+        assertTrue("${l.lineCount}", l.lineCount > 2 && !l.hasVisualOverflow && (0 until l.lineCount).none { l.isLineEllipsized(it) })
+        assertEquals(listOf("files.example.net"), l.layoutInput.text.let { t ->
+            t.spanStyles.filter { it.item.fontWeight == androidx.compose.ui.text.font.FontWeight.Bold }.map { t.text.substring(it.start, it.end) }
+        })
+        rule.onNodeWithTag("bang-run").performClick()
+        rule.runOnIdle { assertEquals(1, ran) }
+    }
+
+    @Test fun aLongPressOffersACommandWithAnAddressAndNotOneWithASecret() {
+        val ran = mutableListOf<String>()
+        val secret = "git clone https://someone:" + "hunt" + "er2@example.com/app.git"
+        rule.setContent {
+            CompositionLocalProvider(LocalRunOffer provides RunOffer({ ran += it.command }, { error("not from the chat") })) {
+                Column { for (c in listOf("git clone https://example.com/app.git", secret)) MarkdownText("```sh\n$c\n```", 14f, androidx.compose.ui.text.font.FontFamily.Default) }
+            }
+        }
+        rule.onNodeWithText("git clone https://example.com/app.git").performTouchInput { longClick() }
+        rule.onNodeWithTag("run-item").performClick()
+        rule.runOnIdle { assertEquals(listOf("git clone https://example.com/app.git"), ran) }
+        rule.onNodeWithText(secret).performTouchInput { longClick() }
+        assertEquals(0, rule.onAllNodesWithTag("run-item").fetchSemanticsNodes().size)
+    }
+
+    /** The editor a long press opens: an address is whole and runs, a command with a secret can only be copied. */
+    @Test fun theLongPressEditorRunsAnAddressAndOnlyCopiesASecret() {
+        val vm = com.billmongan.herdrdroid.AppViewModel(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>())
+        val pane = Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/work", sessionId = "one", terminalId = "t")
+        val plain = "curl -fsS https://example.com/health"
+        var text by mutableStateOf(plain)
+        rule.setContent {
+            androidx.compose.runtime.key(text) {
+                CommandForm(vm, "p1", androidx.compose.runtime.remember { mutableStateOf(false) }, initial = text, at = pane) {}
+            }
+        }
+        rule.onNodeWithTag("command-preview").assertTextEquals(plain)
+        rule.onNodeWithTag("command-run").assertIsEnabled()
+        rule.runOnIdle { text = "curl 'https://example.com/health?sig=" + "hunt" + "er2'" }
+        rule.onNodeWithTag("command-preview").assertTextEquals("curl 'https://example.com/health?sig=[redacted]'")
+        assertEquals(0, rule.onAllNodesWithTag("command-run").fetchSemanticsNodes().size)
+        rule.onNodeWithText("Copy").assertExists()
+        rule.runOnUiThread { vm.clearForTest() }
+    }
+
     @Test fun aTallCommandRunsOnlyOnceItWasOpened() {
         val script = (1..30).joinToString("\n") { "echo step $it" }
         var ran = 0

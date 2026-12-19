@@ -55,11 +55,13 @@ import kotlin.math.abs
 
 internal const val REDACTION_NOTICE = "Redacted for display. Running or copying uses the original text."
 
+internal const val HIDDEN_PART = "Part of this is hidden here (a key, token or password), so it can't run from here. Copy includes the original text. Review it before running."
+
 /** Why a card offers Copy and not Run, or null when it can run. */
 internal fun bangCopyOnlyWhy(card: BangCard): String? = when {
-    card.masked -> "Part of this is hidden here, so it can't run from the card. Copy includes the original text. Review it before running."
+    card.masked -> HIDDEN_PART
     card.runnable -> null
-    else -> "The app will not run this command: it is too long, or it has characters that can't be seen. Copy it and check it first."
+    else -> "The app will not run this command: it is too long, or it has characters that can't be seen or that look like other ones. Copy it and check it first."
 }
 
 /** The card's one line about how its run stands. */

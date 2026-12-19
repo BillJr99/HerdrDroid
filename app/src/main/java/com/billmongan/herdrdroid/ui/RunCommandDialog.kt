@@ -44,8 +44,10 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
     var expanded by remember { mutableStateOf(false) }
     var command by remember { mutableStateOf(initial) }
     val card = selected?.let { BangCard(vm.current?.id.orEmpty(), it, BangCommands.plain(command), 0) }
-    val preview = Redact.text(command)
+    val preview = BangCommands.shown(command)
     val masked = preview != command
+    // What a long press put here runs only as it is shown; what you type yourself you know.
+    val copyOnly = card?.runnable == false || masked && initial.isNotEmpty()
     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Run a command", style = MaterialTheme.typography.titleLarge)
         val scroll = rememberScrollState()
@@ -73,11 +75,11 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii))
             if (command.isNotEmpty()) {
                 if (initial.isNotEmpty()) Text("Taken off the screen. Check that the command is whole before you run it.")
-                Text(card?.let { if (it.runnable) "Runs in ${it.where}" else it.where } ?: "Choose a pane")
+                Text(card?.let { if (copyOnly) "Copy only" else "Runs in ${it.where}" } ?: "Choose a pane")
                 BangCommands.warning(command)?.let { Text(it, color = Palette.OrangeInk) }
                 Text(commandText(preview), fontFamily = Fonts.Mono, modifier = Modifier.testTag("command-preview"))
                 GapNote(preview)
-                if (masked) Text(REDACTION_NOTICE)
+                if (masked) Text(if (copyOnly) HIDDEN_PART else REDACTION_NOTICE)
                 if (!BangCommands.valid(command)) Text(BangCommands.HIDDEN)
             }
         }
@@ -87,7 +89,7 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = close, enabled = !submitted.value) { Text("Cancel") }
-            if (card != null && command.isNotEmpty() && !card.runnable) {
+            if (card != null && command.isNotEmpty() && copyOnly) {
                 TextButton(onClick = { copyBangCommand(context, card) }) { Text("Copy") }
             } else {
                 Button(enabled = !submitted.value && card?.runnable == true && readAll,

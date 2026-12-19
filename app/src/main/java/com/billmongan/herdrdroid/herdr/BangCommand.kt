@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.diag.Redact
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.TextItem
 import com.billmongan.herdrdroid.transcript.UserItem
@@ -191,10 +192,61 @@ internal object BangCommands {
         return BangRequest(command, text, fenced, explicitBang = false)
     }
 
-    fun valid(command: String) = command.isNotBlank() && command.length <= MAX_SEND_CHARS && !hidden(command)
+    fun valid(command: String) = command.isNotBlank() && command.length <= MAX_SEND_CHARS && !hidden(command) && !lookAlike(command)
+
+    /**
+     * 2.2.20: [command] as the card, the long-press menu and the Run editor show it. Web addresses, e-mail addresses and
+     * IPs are whole, for you must see where a command goes; only keys, tokens and passwords are hidden, also those inside
+     * an address. It is equal to [command] when there is none. Everywhere else [Redact.text] hides addresses too.
+     */
+    fun shown(command: String): String {
+        var out = command
+        for ((re, with) in COMMAND_SECRETS) out = re.replace(out, with)
+        // A setting such as PasswordAuthentication=no names a password and holds none.
+        if (redactSecrets(SWITCH.replace(out, "=")) != SWITCH.replace(out, "=")) out = redactSecrets(out)
+        out = LONG_RUN.replace(Redact.secrets(out)) { m ->
+            if ('/' in m.value && m.value.split('/').none { it.length >= 40 && !COMMIT.matches(it) } || COMMIT.matches(m.value)) m.value
+            else "[long value redacted]"
+        }
+        return RelaySecretScan.withoutRandom(out)
+    }
+
+    private const val SECRET_NAME = """(?:key|token|sig|signature|secret|passw(?:or)?d|passphrase|pass|pwd|auth|credentials?|session|jwt)"""
+    private val COMMAND_SECRETS = listOf(
+        // Up to the last "@" before the path: a password may hold one itself.
+        Regex("""://[^/\s"']*:[^/\s"']*@""") to "://[redacted]@",
+        Regex("""(?i)(?<=[?&#])([\w.%\[\]-]*$SECRET_NAME=)[^&\s"'#]+""") to "$1[redacted]",
+        // curl -u name:password, and name:password@host without a scheme.
+        Regex("""(\bcurl\b[^\n|;]*?\s(?:-[A-Za-z]*[uU]\s*|--(?:proxy-)?user[\s=]+)["']?[^\s"':]+:)(?!\$)[^\s"']+""") to "$1[redacted]",
+        Regex("""(?i)\b(?!mailto:)([a-z0-9._%+-]+:)[^\s/@"']+@(?=[\w-]+(?:\.[\w-]+)+)""") to "$1[redacted]@",
+        Regex("""(?i)(?<!\S)(--(?:[\w-]+-)?(?:password|passwd|passphrase|token|secret|api-?key)\s+)(?![-$\s]|"\$)\S+""") to "$1[redacted]",
+    )
+    private val SWITCH = Regex("""(?i)=(?:yes|no|true|false)\b""")
+    private val LONG_RUN = Regex("""\b[A-Za-z0-9+/]{40,}={0,2}""")
+    private val COMMIT = Regex("""[0-9a-f]{40}""")
+
+    /**
+     * 2.2.20: [text] reads as another command or address than it is: a word that mixes Latin letters with Cyrillic, Greek
+     * or the like, styled letters, or a host with any character that is not plain ASCII.
+     */
+    private fun lookAlike(text: String): Boolean {
+        if (text.all { it.code < 0x80 }) return false
+        fun odd(s: String) = s.any { it.code >= 0x80 }
+        return STYLED.containsMatchIn(text) ||
+            WORD.findAll(text).any { w -> w.value.codePoints().toArray().map { Character.UnicodeScript.of(it) }.let { s -> Character.UnicodeScript.LATIN in s && s.any { it !in PLAIN_SCRIPTS } } } ||
+            HOST.findAll(text).any { odd(it.value) } ||
+            NET_TOOL.containsMatchIn(text) && text.split(Regex("""[\s"'/=]+""")).any { '.' in it && odd(it) }
+    }
+    private val WORD = Regex("""[\p{L}\p{M}]+""")
+    /** Full-width Latin letters and the mathematical alphabets. */
+    private val STYLED = Regex("""[\x{FF21}-\x{FF3A}\x{FF41}-\x{FF5A}\x{1D400}-\x{1D7FF}]""")
+    private val HOST = Regex("""://[^/\s"'?#\\]+|[^\s"'@]+@[^\s"'/:]+""")
+    private val NET_TOOL = Regex("""\b(?:curl|wget|ssh|scp|sftp|rsync|nc|ncat|telnet|ping|fetch)\b""")
+    private val PLAIN_SCRIPTS = setOf(Character.UnicodeScript.LATIN, Character.UnicodeScript.COMMON, Character.UnicodeScript.INHERITED,
+        Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA, Character.UnicodeScript.HANGUL)
 
     /** What a refused command says. */
-    const val HIDDEN = "Not run: the command is too long, or it has characters that can't be seen. Copy it and check it first."
+    const val HIDDEN = "Not run: the command is too long, or it has characters that can't be seen or that look like other ones. Copy it and check it first."
 
     /**
      * 2.2.20: [text] has a character that does not show, or that shows as something else than the shell reads: a control
