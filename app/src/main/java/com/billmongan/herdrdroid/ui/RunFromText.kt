@@ -41,6 +41,7 @@ import com.billmongan.herdrdroid.herdr.BangRequest
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.questions.QuestionsAggregator
+import com.billmongan.herdrdroid.questions.mayHaveRun
 import com.billmongan.herdrdroid.questions.runChosen
 
 /*
@@ -54,6 +55,8 @@ internal class RunOffer(
     val run: (BangRequest) -> Unit, val check: (String) -> Unit,
     /** Why it can't run any more: the pane or its session is not the one this offer was made for. */
     val gone: () -> String? = { null },
+    /** The warning of a command that may already have run, as its card says it. */
+    val ran: (BangRequest) -> String? = { null },
     /** This offer for the pane as it is now, for a menu that opens now; true for text out of the chat's log. */
     private val pin: ((Boolean) -> RunOffer)? = null,
 ) {
@@ -74,7 +77,7 @@ internal fun WithRunOffer(vm: AppViewModel, paneId: String, content: @Composable
             return RunOffer({ r -> at?.let { vm.runChosen(it, r) } }, { editing = it to at }, gone = {
                 if (at != null && vm.current?.id == server && vm.pane(paneId)?.let { QuestionsAggregator.sameOccupant(at, it) } == true) null
                 else "Not run: this pane has another session now. Close this and look at the chat again."
-            })
+            }, ran = { r -> at?.let { vm.mayHaveRun(it, r) } })
         }
         RunOffer({ pinned(true).run(it) }, { pinned(false).check(it) }, pin = ::pinned)
     }
@@ -89,18 +92,15 @@ private const val MENU_LINES = 6
 /** Several spaces in a row, or a tab, inside or after the text of a line: easy to miss, and something may stand behind them. */
 private val GAP = Regex("""(?<=\S)(?: {2,}|[ ]*\t[ \t]*)""")
 
-/** The host a web address really goes to: behind any "name@", up to the path. */
-private val HOST = Regex("""://(?:[^/\s?#"'\\]*@)?([^/\s?#"'\\@]+)""")
-
-/** [command] exactly, with each [GAP] shaded and the host of each web address in bold. */
+/** [command] exactly, or the first [chars] of it, with each [GAP] shaded and in bold each host that it surely reaches. */
 @Composable
-internal fun commandText(command: String): AnnotatedString {
+internal fun commandText(command: String, chars: Int = command.length): AnnotatedString {
     val shade = Palette.Orange.copy(alpha = 0.35f)
-    return remember(command, shade) {
+    return remember(command, chars, shade) {
         buildAnnotatedString {
-            append(command)
-            GAP.findAll(command).forEach { addStyle(SpanStyle(background = shade), it.range.first, it.range.last + 1) }
-            HOST.findAll(command).mapNotNull { it.groups[1] }.forEach { addStyle(SpanStyle(fontWeight = FontWeight.Bold), it.range.first, it.range.last + 1) }
+            append(command.take(chars))
+            GAP.findAll(command.take(chars)).forEach { addStyle(SpanStyle(background = shade), it.range.first, it.range.last + 1) }
+            BangCommands.hosts(command).filter { it.last < chars }.forEach { addStyle(SpanStyle(fontWeight = FontWeight.Bold), it.first, it.last + 1) }
         }
     }
 }
@@ -130,10 +130,11 @@ internal fun RunCommandItem(request: BangRequest, certain: Boolean, offer: RunOf
             Column {
                 Text(if (whole) "Run command" else "Check and run command…", fontWeight = FontWeight.SemiBold)
                 val part = if (whole) text else text.lines().take(MENU_LINES).joinToString("\n").take(MENU_CHARS)
-                Text(commandText(part), fontFamily = Fonts.Mono, fontSize = 12.5.sp, modifier = Modifier.testTag("run-text"))
+                Text(commandText(text, part.length), fontFamily = Fonts.Mono, fontSize = 12.5.sp, modifier = Modifier.testTag("run-text"))
                 if (part != text) Text("${text.length - part.length} more characters, in the editor.", color = Palette.Muted, fontSize = 12.5.sp)
                 GapNote(part)
                 BangCommands.warning(text)?.let { Text(it, color = Palette.OrangeInk, fontSize = 12.5.sp) }
+                remember { pinned.ran(request) }?.let { Text(it, color = Palette.OrangeInk, fontSize = 12.5.sp, modifier = Modifier.testTag("run-again-note")) }
                 gone?.let { Text(it, color = Palette.Red, fontSize = 12.5.sp, modifier = Modifier.testTag("run-gone")) }
             }
         },

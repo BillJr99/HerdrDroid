@@ -20,6 +20,7 @@ import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.questions.BangCard
+import com.billmongan.herdrdroid.questions.mayHaveRun
 import com.billmongan.herdrdroid.questions.runChosen
 
 private fun Pane.destination() = Redact.text("$id · ${tabLabel.ifBlank { agentName }} · $cwd")
@@ -77,6 +78,7 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
                 if (initial.isNotEmpty()) Text("Taken off the screen. Check that the command is whole before you run it.")
                 Text(card?.let { if (copyOnly) "Copy only" else "Runs in ${it.where}" } ?: "Choose a pane")
                 BangCommands.warning(command)?.let { Text(it, color = Palette.OrangeInk) }
+                card?.let { vm.mayHaveRun(it.pane, it.request) }?.let { Text(it, color = Palette.OrangeInk, modifier = Modifier.testTag("run-again-note")) }
                 Text(commandText(preview), fontFamily = Fonts.Mono, modifier = Modifier.testTag("command-preview"))
                 GapNote(preview)
                 if (masked) Text(if (copyOnly) HIDDEN_PART else REDACTION_NOTICE)

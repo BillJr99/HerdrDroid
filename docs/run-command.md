@@ -11,7 +11,7 @@ A clear request gets a card, in Chat and Terminal view above the message box and
 
 Examples, quoted text, reports of what already ran, command output and the contents of files get no card.
 
-The card shows the command, which pane asked, the folder, and where it will run. Long lines wrap. A tall command shows its first lines and **Show more lines**, and **Run** works once you have opened the rest. Several spaces in a row, or a tab, are shaded, so that text behind a gap does not go unnoticed. Web addresses, e-mail addresses and IP addresses are shown in full, with the host of a web address in bold. **Run** runs it with one tap. **Copy** puts it on the clipboard. **Dismiss** removes the card without running anything. A command that deletes data, runs as root, or runs a script it downloads has one warning line.
+The card shows the command, which pane asked, the folder, and where it will run. Long lines wrap. A tall command shows its first lines and **Show more lines**, and **Run** works once you have opened the rest. Several spaces in a row, or a tab, are shaded, so that text behind a gap does not go unnoticed. Web addresses, e-mail addresses and IP addresses are shown in full, with the host of a web address in bold. Nothing is bold when the app can't be sure which host the command reaches, such as after a backslash or a quote inside the address. **Run** runs it with one tap. **Copy** puts it on the clipboard. **Dismiss** removes the card without running anything. A command that deletes data, runs as root, or runs a script it downloads has one warning line.
 
 The card stays until you run or dismiss it, or until the agent takes the request back or replaces it. It stays while the agent works and while a question is open. Messages that arrive by themselves, such as a line from another agent or the end of a background task, leave it alone. If a question is open when a new request arrives, the card waits for the question in Chat, so that nothing moves under your finger; the Questions view shows it at once.
 
@@ -44,14 +44,14 @@ For other agents, and for scripts that need line breaks, **Run** opens a new **C
 | Ran | The agent's shell took it. The card shows the first line of the output when the agent's log has it. |
 | Running in Command tab | Tap **View output**. |
 | Not sent, or Not run | Nothing ran. The card gives the reason, and **Run** tries again. |
-| May have run | The connection or the app stopped before the answer came. Check the chat or the new tab. Only another tap on **Run again** runs it again, with no second question. |
+| May have run | The connection or the app stopped before the answer came. Check the chat or the new tab. Only another tap on **Run again** runs it again, with no second question. The long-press menu and the Run editor show the same warning. |
 
 ## Limits
 
 - The command that runs is the text you saw when your finger went down. If the card moves or the command changes before you lift it, the tap does nothing.
 - A card belongs to one server, one pane and one agent session. It never runs in another.
 - A command longer than 4,000 characters is copy only. The same applies to characters you can't see or that look like something else: control characters, zero-width characters, characters that change the reading direction, and spaces other than the plain one. The app does not send such a command from the message box either. Letters that imitate others also make a command copy only, such as a Cyrillic "а" inside a Latin word, and so does a host name with any letter outside plain ASCII.
-- The app hides only keys, tokens and passwords in a command, also inside a web address: `name:password@`, `token=`, `key=` and signature parameters. Such a command is copy only: the card offers **Copy** and **Dismiss**, a long press in Chat does not offer it, and the editor a long press opens has **Copy** in place of **Run**. Copy includes the hidden text. A command you type in the editor yourself still runs. Alerts, the lock screen and the diagnostic log never show the command. Commands can remain in shell history.
+- The app hides only keys, tokens and passwords in a command, also inside a web address: `name:password@`, `token=`, `key=` and signature parameters. A long run of hex digits is hidden too, because many keys look like that; it shows only as a part of a path, behind `@`, or as a commit in a `git` command. Such a command is copy only: the card offers **Copy** and **Dismiss**, a long press in Chat does not offer it, and the editor a long press opens has **Copy** in place of **Run**. Copy includes the hidden text. A command you type in the editor yourself still runs. Alerts, the lock screen and the diagnostic log never show the command. Commands can remain in shell history.
 - Messages, commands and menu actions for one agent go strictly in the order you asked for them. A command that waits holds the later ones of its agent.
 - A command that has waited for an hour needs a tap on **Send immediately**.
 - A queued command goes only while the app is open and unlocked. If the app closes first, the command comes back in the message box and does not run by itself.

@@ -211,26 +211,72 @@ internal object BangCommands {
         // A setting such as PasswordAuthentication=no names a password and holds none.
         val rest = SWITCH.replace(out, "")
         if (Redact.secrets(redactSecrets(rest)) != rest) out = Redact.secrets(redactSecrets(out))
-        out = LONG_RUN.replace(out) { m ->
-            if ('/' in m.value && m.value.split('/').none { it.length >= 40 && !COMMIT.matches(it) } || COMMIT.matches(m.value)) m.value
-            else "[long value redacted]"
-        }
+        val masked = out
+        out = LONG_RUN.replace(masked) { m -> if (readable(masked, m.range)) m.value else "[long value redacted]" }
         return RelaySecretScan.withoutRandom(out)
     }
+
+    /**
+     * The long run of [text] at [at] is a path or a commit, not a key. Hex digits are a commit or a checksum only as a part of
+     * a path, behind "@", or as a word of a git command, and never in front of "@": many services give out keys in hex.
+     */
+    private fun readable(text: String, at: IntRange): Boolean {
+        val before = text.substring(0, at.first)
+        val word = before.takeLastWhile { !it.isWhitespace() }
+        val query = word.any { it == '?' || it == '#' }
+        val parts = text.substring(at).split('/')
+        return parts.withIndex().all { (i, part) ->
+            when {
+                HEX_ID.matches(part) -> !(i == parts.lastIndex && text.getOrNull(at.last + 1) == '@') &&
+                    (!query && (i > 0 || word.endsWith('/')) || word.endsWith('@') || i == 0 && gitWord(before.dropLast(word.length), word))
+                part.length >= 40 || HEX.matches(part) -> false
+                "://" in word && !query -> true
+                else -> part.length < 8 || WORD_PIECE.findAll(part).map { it.value.length }.toList().let { it.sum() >= 3 * it.size }
+            }
+        }
+    }
+
+    /** A commit after [word] would be named by the git command that [before] ends in; a setting's value would not. */
+    private fun gitWord(before: String, word: String) =
+        GIT.containsMatchIn(before) && !GIT_SETTING.containsMatchIn(before) && COMMIT_PREFIX.matches(word)
+
+    /** The hosts in [command]'s web addresses that it surely reaches as they read: none where the shell or curl may read another one. */
+    fun hosts(command: String): List<IntRange> = ADDRESS.findAll(command).mapNotNull { m ->
+        val before = command.substring(0, m.range.first)
+        val word = before.takeLastWhile { !it.isWhitespace() }
+        val quote = ADDRESS_PREFIX.matchEntire(word)?.groupValues?.get(1) ?: return@mapNotNull null
+        if (before.dropLast(word.length).let { it.endsWith("\\ ") || it.endsWith("\\\t") }) return@mapNotNull null
+        val rest = command.substring(m.range.last + 1)
+        val ends = rest.firstOrNull().let { it != null && it in "/?#" } ||
+            if (quote.isEmpty()) rest.isEmpty() || rest[0].isWhitespace()
+            else rest.startsWith(quote) && rest.getOrNull(1).let { it == null || it.isWhitespace() || it in ";|&)" }
+        m.groups[1]!!.range.takeIf { ends }
+    }.toList()
+    private val ADDRESS = Regex("""(?i)(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*://(?:(?:[a-z0-9_.%~+:=-]|\[redacted\])*@)?([a-z0-9.-]+(?::[0-9]+)?)(?![a-z0-9.:-])""")
+    private val ADDRESS_PREFIX = Regex("""\(*(?:--?[\w-]+=|\w+=)?(["']?)""")
 
     private const val SECRET_NAME = """(?:key|token|sig|signature|secret|passw(?:or)?d|passphrase|pass|pwd|auth|credentials?|session|jwt)"""
     private val COMMAND_SECRETS = listOf(
         // Up to the last "@" before the path: a password may hold one itself.
         Regex("""://[^/\s"']*:[^/\s"']*@""") to "://[redacted]@",
         Regex("""(?i)(?<=[?&#])([\w.%\[\]-]*$SECRET_NAME=)[^&\s"'#]+""") to "$1[redacted]",
+        // A key as the name in an address: long, with digits. A short name can't be told from a login.
+        Regex("""://(?=[^/\s"'@]*?(?:[0-9a-fA-F]{16}|\b(?=[A-Za-z_]*\d)\w{20}))[^/\s"']*@""") to "://[redacted]@",
+        // The word after a setting's name, as in "aws configure set aws_secret_access_key VALUE".
+        Regex("""(?i)(?<![^\s"'])([\w.]*\w[._](?:secret|token|password|passwd|passphrase|(?:api|access|private|secret)_?key)\s+["']?)(?![-$\s\[|&;<>"'])[^\s"']+""") to "$1[redacted]",
         // curl -u name:password, and name:password@host without a scheme.
         Regex("""(\bcurl\b[^\n|;]*?\s(?:-[A-Za-z]*[uU]\s*|--(?:proxy-)?user[\s=]+)["']?[^\s"':]+:)(?!\$)[^\s"']+""") to "$1[redacted]",
         Regex("""(?i)\b(?!mailto:)([a-z0-9._%+-]+:)[^\s/@"']+@(?=[\w-]+(?:\.[\w-]+)+)""") to "$1[redacted]@",
         Regex("""(?i)(?<!\S)(--(?:[\w-]+-)?(?:password|passwd|passphrase|token|secret|api-?key)\s+)(?![-$\s]|"\$)\S+""") to "$1[redacted]",
     )
     private val SWITCH = Regex("""(?i)(?<!\S)[\w.-]+=(?:yes|no|true|false)(?!\S)""")
-    private val LONG_RUN = Regex("""\b[A-Za-z0-9+/]{40,}={0,2}""")
-    private val COMMIT = Regex("""[0-9a-f]{40}""")
+    private val LONG_RUN = Regex("""\b(?:[A-Za-z0-9+/]{40,}={0,2}|[0-9a-fA-F]{32,39}(?![A-Za-z0-9]))""")
+    private val HEX = Regex("""[0-9a-fA-F]{32,}""")
+    private val HEX_ID = Regex("""[0-9a-f]{32,40}""")
+    private val WORD_PIECE = Regex("""[A-Z]?[a-z]+|[A-Z]+|[0-9]+""")
+    private val GIT = Regex("""(?:^!?|[\n;&|(])\s*(?:\w+=\S*\s+)*(?:sudo\s+)?git\s[^\n;&|]*$""")
+    private val GIT_SETTING = Regex("""\s(?:-c\s*\S*=|--config|config\s|credential)""")
+    private val COMMIT_PREFIX = Regex("""["']?(?:--[\w-]+=(?:[\w./-]+:)?)?(?:[^\s:/=?"'@]*\.{2,3}|[\^+])?""")
 
     /**
      * 2.2.20: [text] reads as another command or address than it is: a word that mixes Latin letters with Cyrillic, Greek
