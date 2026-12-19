@@ -347,7 +347,7 @@ object Notify {
     private const val CARD_WAITING = "waiting"
     /** The identity ([alertIdentity]) of the question an alert's buttons belong to. */
     private const val EXTRA_BUTTONS_FOR = "herdrdroid.buttonsFor"
-    /** The alert has one button, Open, in place of its answers ([openOnly]). */
+    /** Every question this alert still comes to show has one button, Open, in place of its answers ([openOnly]). */
     private const val EXTRA_OPEN_ONLY = "herdrdroid.openOnly"
     private const val OTHER_BUTTONS_MS = 10_000L
     private fun cardKind(kind: String) = android.os.Bundle().apply { putString(EXTRA_CARD_KIND, kind) }
@@ -444,20 +444,24 @@ object Notify {
     private fun buttonsFor(n: android.app.Notification?): String? =
         n?.takeIf { !it.actions.isNullOrEmpty() }?.extras?.getString(EXTRA_BUTTONS_FOR)
 
-    /** The alert [id] is about to be removed, or replaced by [next]. */
+    /** The alert [id] is about to be removed, or replaced by [next], which takes over that it only opens the app. */
     private fun buttonsLeave(ctx: Context, id: Int, next: android.app.Notification? = null) {
-        val old = buttonsFor(shown(ctx, id)) ?: return
-        if (old != buttonsFor(next)) buttonsLeft[id] = android.os.SystemClock.elapsedRealtime()
+        val old = shown(ctx, id) ?: return
+        val had = buttonsFor(old)?.takeIf { it != buttonsFor(next) } != null
+        if (had) buttonsLeft[id] = android.os.SystemClock.elapsedRealtime()
+        if (had || old.extras.getBoolean(EXTRA_OPEN_ONLY)) next?.extras?.putBoolean(EXTRA_OPEN_ONLY, true)
     }
 
     /**
      * 2.2.20 (Bill, 2026-12-18: "a yes turns into a no"): another question's buttons are at this alert's place, or
-     * were a moment ago, so a finger may still be on its way to them. The question [identity] then gets no answer
-     * button for as long as its alert shows: buttons that come late would only move the same slip to a later moment.
+     * were a moment ago, so a finger may still be on its way to them. No later question in the same alert then gets an
+     * answer button, whatever the alert shows in between, until the alert has gone: buttons that come late would only
+     * move the same slip to a later moment.
      */
     private fun openOnly(ctx: Context, id: Int, identity: String): Boolean {
         val now = shown(ctx, id)
-        buttonsFor(now)?.let { return it != identity || now?.extras?.getBoolean(EXTRA_OPEN_ONLY) == true }
+        if (now?.extras?.getBoolean(EXTRA_OPEN_ONLY) == true) return true
+        buttonsFor(now)?.let { return it != identity }
         return buttonsLeft[id]?.let { android.os.SystemClock.elapsedRealtime() - it in 0 until OTHER_BUTTONS_MS } == true
     }
 
