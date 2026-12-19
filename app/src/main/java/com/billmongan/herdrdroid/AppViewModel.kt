@@ -10880,7 +10880,12 @@ class AppViewModel internal constructor(
             // Hermes's own alert went with the connection.
             Notify.unread(getApplication(), server.id, server.label, pane.id, pane.agentName)
         }
-        noticeChanges(server.id, server.label, listOf(pane)) { live() }
+        // Once another server is open, the link that watches this one, if it is up, reads on.
+        noticeChanges(server.id, server.label, listOf(pane)) {
+            live() ?: clientFor(server.id)?.takeIf {
+                current?.id != server.id && it.connectionIdentity != null && (foreground || !server.overWebSocket)
+            }
+        }
     }
 
     /** Each pane's running alert confirmation (2.2.2), "server|pane" to job: one at a time per pane. */
@@ -11036,7 +11041,7 @@ class AppViewModel internal constructor(
                         val h = client() ?: return ""
                         val connection = h.connectionIdentity ?: return ""
                         val screen = if (codexWaiting) readCodexAlertViewport(h, p, connection).orEmpty()
-                            else runCatching { h.read(p.id, NOTIFY_READ_LINES, preserveGlyphs = true) }.getOrNull().orEmpty()
+                            else runCatching { h.read(p.id, NOTIFY_READ_LINES, preserveGlyphs = true, expectedConnection = connection) }.getOrNull().orEmpty()
                         if (screen.isBlank() || h !== client() || h.connectionIdentity !== connection) return ""
                         source = h
                         sourceConnection = connection
