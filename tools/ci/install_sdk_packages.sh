@@ -28,14 +28,21 @@ else
   PACKAGES=("platform-tools" "emulator" "system-images;android-30;default;x86_64")
 fi
 
+# Accept the licenses before the first try; a hang on the license prompt looks the
+# same as a download fault from outside, and its exit code is not a download result.
 IMAGE_GLOB="$SDK/system-images/android-30/*/*/system.img"
 MAX_TRIES=3
 LOG="$(mktemp -t sdkmanager.XXXXXX.log)"
 trap 'rm -f "$LOG"' EXIT
 
+# Accept the licenses before the first try; a hang on the license prompt looks the
+# same as a download fault from outside, and its exit code is not a download result.
+yes | "$SDKMANAGER" --licenses >"$LOG" 2>&1 || true
+
 for ((try = 1; try <= MAX_TRIES; try++)); do
   echo "SDK package install, try $try of $MAX_TRIES"
-  if "$SDKMANAGER" "${PACKAGES[@]}" >"$LOG" 2>&1 && compgen -G "$IMAGE_GLOB" > /dev/null; then
+  if "$SDKMANAGER" "${PACKAGES[@]}" </dev/null >"$LOG" 2>&1 \
+    && compgen -G "$IMAGE_GLOB" > /dev/null; then
     echo "SDK packages installed: ${PACKAGES[*]}"
     exit 0
   fi

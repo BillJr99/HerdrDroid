@@ -37,12 +37,19 @@ class InstallSdkPackagesTest(unittest.TestCase):
 
             if fake_leaks_no_image:
                 # sdkmanager exits 0 but leaves no unpacked image, like a torn download.
+                # The --licenses call the script makes first is answered without counting.
                 sdkmanager = """#!/usr/bin/env bash
+if [ "$1" = "--licenses" ]; then
+  exit 0
+fi
 echo "$*" >> "$STATE"
 exit 0
 """
             else:
                 sdkmanager = """#!/usr/bin/env bash
+if [ "$1" = "--licenses" ]; then
+  exit 0
+fi
 echo "$*" >> "$STATE"
 n=$(wc -l < "$STATE")
 if [ "$n" -le "$FAILS" ]; then
