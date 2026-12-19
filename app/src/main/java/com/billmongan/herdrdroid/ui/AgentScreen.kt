@@ -483,7 +483,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val stuckDraftOnScreen = vm.paneReadProblem == null && !com.billmongan.herdrdroid.herdr.hasRealDialogSignal(screenText, pane?.agent) &&
         ((visibleDraft != null && !visibleDraft.heldByQuestion) ||
             com.billmongan.herdrdroid.herdr.isStuckComposerDraft(screenText, pane?.agent))
-    val readPrompt: Prompt? = com.billmongan.herdrdroid.herdr.withNeedsYouCard(status, parsedPrompt,
+    val prompt: Prompt? = com.billmongan.herdrdroid.herdr.withNeedsYouCard(status, parsedPrompt,
         suppressed = usageBlocksInput || backgroundDrawer || agentError != null || stuckDraftOnScreen,
         agent = pane?.agentName ?: "The agent", codexActivityViewport = vm.codexActivityViewport(paneId),
         visibleScreen = screenText.takeIf { vm.paneReadProblem == null }, agentId = pane?.agent)
