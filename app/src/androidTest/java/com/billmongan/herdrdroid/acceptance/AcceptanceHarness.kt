@@ -250,10 +250,18 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         root.performTouchInput { moveBy(Offset.Zero); up() }
     }
 
-    /** The first of [labels] whose whole button is on the screen: its centre, as a place to touch. */
+    /** The first of [labels] whose whole button is on the screen with nothing over its centre: that centre, as a place to touch. */
     fun placeOf(labels: List<String>): Offset = labels.firstNotNullOfOrNull { label ->
-        runCatching { button(label).fetchSemanticsNode() }.getOrNull()?.takeIf { it.boundsInRoot.height >= it.size.height - 1 }?.boundsInRoot?.center
+        runCatching { button(label).fetchSemanticsNode() }.getOrNull()?.takeIf { it.boundsInRoot.height >= it.size.height - 1 && !covered(it) }?.boundsInRoot?.center
     } ?: throw AssertionError("none of $labels is wholly on the screen\n" + report())
+
+    /** Another button, such as the floating "Latest", lies over the centre of [button]: a finger there would press that one. */
+    private fun covered(button: SemanticsNode): Boolean {
+        val around = generateSequence(button.parent) { it.parent }.map { it.id }.toSet() + button.id
+        val over = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes(false).firstOrNull { it.id !in around && it.boundsInRoot.contains(button.boundsInRoot.center) } ?: return false
+        println("SCROLL button is under ${over.config.getOrElse(SemanticsProperties.Text) { emptyList() }.joinToString { it.text }} ${over.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() }}")
+        return true
+    }
 
     /** The name of the button a finger at [at] is on, or null. */
     fun under(at: Offset): String? = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes(false)

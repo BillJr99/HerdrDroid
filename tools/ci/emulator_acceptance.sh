@@ -45,11 +45,11 @@ end=@@emulator-acceptance-end@@
 build() {
   local log try
   log=$(mktemp)
-  for try in 1 2 3; do
+  for try in 1 2 3 4 5; do
     ./gradlew --no-daemon --console=plain -Pkotlin.compiler.execution.strategy=in-process assembleDebug assembleDebugAndroidTest 2>&1 | tee "$log"
     [ "${PIPESTATUS[0]}" = 0 ] && return 0
     grep -q "Received status code 429" "$log" || return 1
-    echo "download refused (429), try $try of 3"
+    echo "download refused (429), try $try of 5"
     sleep 90
   done
   return 1
