@@ -7077,8 +7077,9 @@ class AppViewModel internal constructor(
      * The proposal to ask about in a dialog in this pane's chat: the newest pending one with a
      * destination that the user has not put aside, only while its pane is open, the app is in front
      * and unlocked, and within its ten minutes. Older ones wait on their cards and come up in turn.
+     * 2.2.20: the one that is open already ([keep]) stays while it can still be asked about.
      */
-    internal fun crossServerDialogFor(paneId: String): CrossServerCard? = crossServerDialogForImpl(paneId)
+    internal fun crossServerDialogFor(paneId: String, keep: String? = null): CrossServerCard? = crossServerDialogForImpl(paneId, keep)
 
     /** Back on the dialog: the proposal stays on its card, pending, and its dialog does not come back by itself. */
     internal fun deferCrossServerDialog(card: CrossServerCard) = deferCrossServerDialogImpl(card)
