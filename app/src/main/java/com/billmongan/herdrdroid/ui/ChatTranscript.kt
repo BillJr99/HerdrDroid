@@ -102,8 +102,6 @@ import kotlinx.coroutines.launch
 /** What the chat needs from its screen. */
 class ChatActions(
     val onQuote: (String) -> Unit,
-    /** 2.2.19: sends one "! <command>" line an agent wrote to its pane (the long-press menu's Execute); null when it cannot. */
-    val onExecute: ((String) -> Unit)? = null,
     /** Sends a reply on to another agent (opens it with the reply in its message box). */
     val onForward: ((String) -> Unit)? = null,
     /** Reads the part of the log before what is shown, and adds it at the top. */
@@ -114,6 +112,8 @@ class ChatActions(
     /** hd2217-chat-queued: a held (never typed) send reads "Not sent yet: ...". It renders above the
      * pending section on its own; when typed pendings are also showing, [queuedNote] renders too. */
     val heldNote: String? = null,
+    /** 2.2.20: what the last tap on a greyed message could not do, shown under it. */
+    val pendingNote: ((String, Long) -> String?)? = null,
     /** Opens a message full screen, to read, copy, quote or share. */
     val onOpen: ((String) -> Unit)? = null,
     /** The row "Find in chat" is on: drawn with an outline. */
@@ -372,6 +372,9 @@ fun TranscriptChat(
                                         sendNowOff = actions.sendPendingNowBusy?.invoke(text, at) ?: actions.sendPendingNowOff, sendNowNote = actions.sendPendingNowNote,
                                         onRemove = actions.onRemovePending?.let { f -> { f(text, at) } },
                                         removeOff = actions.removePendingOff)
+                                    actions.pendingNote?.invoke(text, at)?.let { note ->
+                                        Text(note, color = Palette.Muted, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth())
+                                    }
                                     ChatTimestamp(at, end = true)
                                 }
                             }
@@ -430,14 +433,12 @@ private fun ItemView(item: Item, rows: List<ChatRow>, size: Float, family: FontF
                 var selecting by remember(item.key) { mutableStateOf(false) }
                 var menu by remember(item.key) { mutableStateOf(false) }
                 val boxes = remember(item.text) { BoxCopy.markdownBoxes(item.text) }
-                val bangs = remember(item.text, actions.onExecute != null) {
-                    if (actions.onExecute == null) emptyList() else com.billmongan.herdrdroid.herdr.BangCommands.executable(item.text)
-                }
+                val commands = remember(item.text, menu) { if (menu) com.billmongan.herdrdroid.herdr.BangCommands.offered(item.text) else emptyList() }
                 Box {
                     if (selecting) SelectionContainer { MarkdownText(item.text, size * 1.12f, family) }
                     else MarkdownText(item.text, size * 1.12f, family, Modifier.onLongPress("Copy options") { menu = true })
                     CopyMenu(menu, item.text, boxes, onDismiss = { menu = false }, onSelect = { selecting = true },
-                        executes = bangs.mapNotNull { it.sendText }, onExecute = actions.onExecute)
+                        commands = commands)
                 }
                 if (selecting) Pill("Done selecting") { selecting = false }
                 MentionedFiles(files)
@@ -587,7 +588,7 @@ fun UserBubble(
                     .alpha(if (sending) 0.55f else 1f)
                     .clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
                     .background(Palette.Bubble)
-                    .combinedClickable(onClick = { expanded = !expanded }, onLongClick = {
+                    .combinedClickable(onClick = { expanded = !expanded }, onLongClickLabel = "Message options", onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true
                     })
                     .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -609,7 +610,7 @@ fun UserBubble(
                     .alpha(if (sending) 0.55f else 1f)
                     .clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
                     .background(Palette.Bubble)
-                    .combinedClickable(onClick = {}, onLongClick = {
+                    .combinedClickable(onClick = {}, onLongClickLabel = "Message options", onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true
                     })
                     .padding(horizontal = 14.dp, vertical = 10.dp),

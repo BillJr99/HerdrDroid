@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -105,6 +106,7 @@ import androidx.compose.ui.Alignment
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.isImeVisible
@@ -421,6 +423,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         if (shift == Hold.ONCE) shift = Hold.OFF
     }
     val modifiersOn = ctrl != Hold.OFF || alt != Hold.OFF || shift != Hold.OFF
+    /** 2.2.20: Edit on a waiting message: its text goes back under what is in the message box, never into an answer. */
+    fun backToBox(text: String) {
+        fun under(box: String) = if (box.isBlank()) text else box.trimEnd() + "\n" + text
+        if (fullTerminal) terminalDraft = under(terminalDraft) else normalMessage = under(normalMessage)
+    }
     val quote: (String) -> Unit = { q -> editMessage(q.lines().joinToString("\n") { "> $it" } + "\n\n") }
 
     // As the list shows it: Done becomes Idle once you have opened it here.
@@ -507,7 +514,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     LaunchedEffect(paneId, rawArmed, status, prompt == null, promptLike) {
         if (rawArmed && status != Status.NEEDS_YOU && prompt == null && !promptLike) vm.disarmRawAnswer(paneId)
     }
-    fun send() {
+    fun send(steer: Boolean = false) {
         if (fullTerminal) {
             val text = terminalDraft
             if (text.isBlank() || pane == null || pastingTerminal) return
@@ -529,13 +536,19 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // Terminal view's draft is cleared only once that answer went, so a refused answer keeps the text.
             val route = vm.sendComposerText(pane, text, questionCard, shownTarget, terminalView = true,
                 holdForAgent = waitingForHermes, displayedServer = draftServer, terminal = terminalFrame,
-                preview = openingPreview != null, terminalAnswered = { if (terminalDraft == text) terminalDraft = "" })
+                preview = openingPreview != null, steer = steer, terminalAnswered = { if (terminalDraft == text) terminalDraft = "" })
             if (route != AppViewModel.ComposerRoute.NONE && route != AppViewModel.ComposerRoute.ANSWERING &&
                 terminalDraft == text) terminalDraft = ""
             follow.reopen()
             return
         }
-        if (usageBlocksInput || backgroundDrawer) return
+        if (usageBlocksInput || backgroundDrawer) {
+            // 2.2.20: a panel over the agent's input box: the message waits here until the panel is closed.
+            // Not a "! command", which only Execute may type.
+            if (answerDraft == null && pane != null && !com.billmongan.herdrdroid.herdr.isTypedBangCommand(pane.agent, normalMessage.trim())) vm.queueComposerWhenIdle(pane, normalMessage, questionCard,
+                preview = openingPreview != null, displayedServer = draftServer)
+            return
+        }
         val draft = answerDraft
         if (draft != null) {
             if (!vm.giveTypedAnswer(draftServer, pane, questionCard, draft)) vm.sendChatAnswerDraft(shownTarget ?: vm.cardTarget(paneId), questionCard, draft) {
@@ -558,7 +571,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 }
                 return
             }
-            if (pane.agent == "claude" && questionCard == null && (openingPreview != null || vm.hasPendingQuestion(pane))) {
+            if (pane.agent == "claude" && questionCard == null && (steer || !vm.sendWaits(pane)) && (openingPreview != null || vm.hasPendingQuestion(pane))) {
                 val snapshot = normalMessage
                 vm.sendToFreshClaudeComposer(vm.cardTarget(paneId), text) {
                     if (draftServer == vm.current?.id && vm.composerDraft(paneId) == snapshot) vm.clearComposerDraft(paneId)
@@ -574,6 +587,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // confirmed, and the ordinary send reads the pane first and holds only for a live dialog.
             if (!fullTerminal && questionCard == null && com.billmongan.herdrdroid.herdr.isTypedBangCommand(pane.agent, text)) {
                 val snapshot = normalMessage
+                if (vm.composerDraft(paneId) != snapshot) return // A second tap: the first one took it.
                 com.billmongan.herdrdroid.questions.runTypedBangCommand(vm, pane, text) {
                     if (draftServer == vm.current?.id && vm.composerDraft(paneId) == snapshot) vm.clearComposerDraft(paneId)
                 }
@@ -581,7 +595,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
             val route = vm.sendComposerText(pane, text, questionCard, shownTarget, terminalView = fullTerminal,
                 holdForAgent = waitingForHermes, displayedServer = draftServer, terminal = terminalFrame,
-                preview = openingPreview != null)
+                preview = openingPreview != null, steer = steer)
             if (route != AppViewModel.ComposerRoute.SENT) return
             // A slash command answers on the screen (a menu, a sign-in code), not in the agent's log,
             // so show the screen and the keys to move through it.
@@ -688,6 +702,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val queuedForDraft = idleQueue.any { vm.isPaneDraftHold(it.note) }
     val showChatDraft = !fullTerminal && !live
     val questionScope = androidx.compose.runtime.rememberCoroutineScope()
+    val bangScrolledUp by rememberUpdatedState { if (structured) !chatFollow.stick.value else !termFollow }
+    val bangPlaces = remember(paneId) { BangPlaces { bangScrolledUp() } }
     // The question and its answers, the same in Chat and under the terminal.
     val questionCardBody: @Composable (Prompt) -> Unit = { p ->
             // The transcript already shows prose and attachments. The parsed question has no
@@ -789,6 +805,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onShowTerminal = if (!fullTerminal) ({ hermesLive = false; fullTerminal = true; termFollow = true }) else null,
             )
         } }
+        // 2.2.15: commands the agent asked you to run, each a card with Run (BangCommandCard);
+        // above the cards below, so that a new one does not move their buttons (2.2.20).
+        CommandOutput(vm)
+        PaneBangCards(vm, paneId, pane, questionOpen = prompt != null, bangPlaces)
         // 2.2.19: a question asked in the agent's message, with no dialog on the pane (its own composable, as below).
         if (!fullTerminal && !live && TextQuestion.allowed(questionCard, promptLike, rawAnswerWanted) && !usageBlocksInput &&
             !backgroundDrawer && vm.paneReadProblem == null && openingPreview == null && !waitingForHermes)
@@ -802,9 +822,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         // 2.2.15: an approved agent update, followed to the end and the agent's restart on its session.
         PaneUpdateCard(vm, paneId, pane?.agent, pane?.agentName ?: "the agent", liveScreenText, status,
             onOpenTerminal = { hermesLive = false; fullTerminal = true; termFollow = true })
-        // 2.2.15: "!" commands the agent asked you to run, each a card with Approve (BangCommandCard).
-        CommandOutput(vm)
-        PaneBangCards(vm, paneId, pane, status, questionOpen = prompt != null)
         val questionCoversDraft = prompt != null || (status == Status.NEEDS_YOU && !stuckDraftOnScreen) || visibleDraft?.heldByQuestion == true
         val blockedDraft = when {
             questionCoversDraft -> "Answer the open question before sending or clearing the draft."
@@ -841,6 +858,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 literalLabel = checked?.literalLabel == true,
             )
         }
+        PaneBangCards(vm, paneId, pane, questionOpen = prompt != null, bangPlaces, below = true)
     }
 
     // 2.2.7: Send now on a queued message to a working Claude Code with no background hint: the
@@ -1210,7 +1228,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         OverChat(
             // A held send's problem shows only in its own pane's chat, on its own server (2.1.2).
             sendNotice?.takeUnless { pane?.isProbe == true || (showChatDraft && vm.isPaneDraftHold(it)) },
-            onDismiss = { vm.dismissSendNotice(paneId) },
+            onDismiss = { vm.closeSendNotice(paneId) },
             notes = listOfNotNull(
                 // 2.2.15: what the app is recovering by itself (a lost Enter, a held message waiting on): one quiet line.
                 if (pane?.isProbe != true) vm.recoveryNoteFor(paneId) else null,
@@ -1236,12 +1254,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 family = family,
                 actions = ChatActions(
                     onQuote = quote,
-                    // 2.2.19: long-press an agent's "! command" for Execute, through the Execute button's own send.
-                    onExecute = if (pane != null && !fullTerminal && com.billmongan.herdrdroid.herdr.BangCommands.runsInComposer(pane.agent))
-                        ({ line -> com.billmongan.herdrdroid.questions.runTypedBangCommand(vm, pane, line) }) else null,
                     onLoadEarlier = if (vm.canLoadEarlier) ({ vm.loadEarlier(paneId) }) else null, loadingEarlier = vm.loadingEarlier,
                     queuedNote = "Queued in ${pane?.agentName ?: "the agent"} · it reads these when its current step ends",
                     heldNote = vm.heldNoteFor(paneId),
+                    pendingNote = { t, at -> vm.greyedNote(paneId, t, at) },
                     onOpen = { t -> opened = t },
                     focusKey = matches.getOrNull(findAt)?.second,
                     // 2.2.8: long-press a greyed message for Send immediately (Ctrl+B until it goes).
@@ -1366,15 +1382,17 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
-            if (idleQueue.isNotEmpty() || unsent.isNotEmpty()) {
+            val linkWait = vm.linkWaitFor(paneId)
+            if (idleQueue.isNotEmpty() || unsent.isNotEmpty() || linkWait != null) {
+                val rows = rememberScrollState()
                 Column(
-                    Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()),
+                    Modifier.heightIn(max = 160.dp).scrollMark(rows).verticalScroll(rows),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    idleQueue.forEach { q ->
+                    idleQueue.forEachIndexed { i, q ->
                         androidx.compose.runtime.key(q.id) {
-                            // 2.2.19 (Bill): the row's button is always Send now and always enabled. A tap that
-                            // cannot send says why (a flash) and keeps the message queued; it is never grey.
+                            // 2.2.19: the row's button is always enabled. A tap that cannot send says why
+                            // on the row and keeps the message queued. 2.2.20: it has the menu's name, Send immediately.
                             val blockedWhy = when {
                                 q.inFlight() -> "Already sending this message."
                                 usageBlocksInput -> "Close the usage panel before sending."
@@ -1383,19 +1401,28 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                                 else -> null
                             }
                             PendingMessageRow(
-                                title = if (q.inFlight()) "Sending now" else "Queued until idle",
+                                title = when {
+                                    q.showsSending -> "Sending now"
+                                    q.mayHaveSent -> "Delivery not confirmed"
+                                    q.needsTap -> "Not sent"
+                                    else -> queuedTitle(vm.linkDown)
+                                },
                                 text = q.text,
-                                note = q.note?.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
+                                needsTap = q.stuck,
+                                note = if (!q.stuck && !q.inFlight() && idleQueue.take(i).any { it.stuck }) QUEUED_BEHIND
+                                    else if (q.note == null) QUEUED_FOR_QUESTION.takeIf { questionCard != null && !q.inFlight() }
+                                    else q.note.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
+                                onEdit = if (q.inFlight() || q.mayHaveSent || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(q.text)) null
+                                    else ({ vm.editQueued(q)?.let(::backToBox) }),
                                 onRemove = { vm.cancelQueued(q) },
-                                sendLabel = "Send now",
-                                onSend = { blockedWhy?.let { vm.flashNote(it) } ?: vm.sendQueuedNow(q) },
+                                sendLabel = "Send immediately",
+                                onSend = { blockedWhy?.let { vm.sayOnRow(q.id, it) } ?: vm.sendQueuedNow(q) },
                                 sendEnabled = true,
-                                // 2.2.7: long-press for Send now (Ctrl+B first where Claude shows its background hint).
-                                // 2.2.8: named Send immediately there, with Share, for agents that background tasks.
+                                // 2.2.7: long-press for the same send, with Edit, Copy, Share and Remove.
                                 forceSendMenu = true,
-                                menuSendLabel = if (backgroundSupport(pane?.agent, pane?.agentName ?: "") == null) "Send immediately (background running tasks)" else "Send now",
+                                menuSendLabel = if (backgroundSupport(pane?.agent, pane?.agentName ?: "") == null) "Send immediately (background running tasks)" else "Send immediately",
                                 onMenuSend = if (vm.queuedSendAvailable(pane, status, liveScreenText))
-                                    ({ vm.sendQueuedNow(q) }) else null,
+                                    ({ blockedWhy?.let { vm.sayOnRow(q.id, it) } ?: vm.sendQueuedNow(q) }) else null,
                             )
                         }
                     }
@@ -1411,26 +1438,37 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                             }
                             PendingMessageRow(
                                 title = when {
-                                    p.awaitingLink -> "Waiting to reconnect"
+                                    p.awaitingLink || p.waiting && vm.linkDown -> WAITING_TO_CONNECT
                                     p.waiting -> "Waiting for the input line"
                                     else -> "Delivery not confirmed"
                                 },
                                 text = p.text,
-                                note = p.held?.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
-                                onRemove = { vm.dismissPending(p.id) },
+                                note = p.said ?: p.held?.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
+                                onRemove = { vm.removeHeld(p.id) },
+                                onEdit = if (p.canResend || p.bound?.restoreDraft == false || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(p.text)) null
+                                    else ({ vm.editHeld(p.id)?.let(::backToBox) }),
                                 sendLabel = when {
                                     p.canResend -> "Resend"
+                                    p.awaitingLink -> "Send immediately"
                                     p.waiting -> "Force send immediately"
                                     else -> null
                                 },
                                 onSend = when {
                                     p.canResend -> ({ forceWhy?.let { vm.flashNote(it) } ?: vm.askPendingResend(p.id) })
-                                    else -> ({ forceWhy?.let { vm.flashNote(it) } ?: vm.forceSendPending(p.id) })
+                                    else -> ({ forceWhy?.let { vm.sayOnRow(p.id, it) } ?: vm.forceSendPending(p.id) })
                                 },
-                                menuSendLabel = if (p.canResend) "Resend" else "Force send immediately",
+                                menuSendLabel = if (p.canResend) "Resend" else if (p.awaitingLink) "Send immediately" else "Force send immediately",
                                 sendEnabled = true,
                                 forceSendMenu = true,
                             )
+                        }
+                    }
+                    // 2.2.20: a menu action (a model change, a new session) that waits for its pane.
+                    linkWait?.let {
+                        androidx.compose.runtime.key(it) {
+                            PendingMessageRow(title = queuedTitle(vm.linkDown), text = it, note = vm.menuWaitWhy(paneId),
+                                onRemove = { if (vm.linkWaitFor(paneId) == it) vm.cancelLinkWait(paneId) },
+                                sendLabel = null, onSend = null, forceSendMenu = true)
                         }
                     }
                 }
@@ -1497,7 +1535,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     canSend = answerDraft.text.isNotBlank() && pane != null && !usageBlocksInput &&
                         !backgroundDrawer && !vm.answerInFlight(paneId),
                     onTextChange = { editMessage(it) },
-                    onSend = ::send,
+                    onSend = { send() },
                     onCancel = { setAnswerDraft(null) },
                 )
             } else ChatComposer(
@@ -1514,31 +1552,28 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 else if (fullTerminal && (usageBlocksInput || backgroundDrawer)) "Paste into Terminal. Use Enter to submit."
                 else if (fullTerminal) "Message ${pane?.agentName ?: "this tab"}"
                 else if (typingAnswer) if (vm.answerInFlight(paneId)) "Checking answer…" else "Type your answer"
-                else if (backgroundDrawer) "Close the background drawer to send"
+                else if (backgroundDrawer || usageBlocksInput) "Send when the panel is closed"
                 else if (waitingForHermes) "Send when Hermes is ready"
                 else if (questionCard?.claudeAsk == true && questionCard.choices.any { questionCard.isClaudeWriteInChoice(it) }) "Type your answer"
                 else if (questionCard != null) "Send after answer"
+                else if (pane != null && vm.sendWaits(pane)) "Send when ${pane.agentName} is ready"
                 else "Message ${pane?.agentName ?: "this tab"}",
                 // 2.2.8 (Bill: "I can't send a message while a question card is open ... let me send it
                 // from the app at least"): Send stays on while a question is open; the message waits in
                 // the app's queue (see [send]) and goes once the question is answered or gone.
                 canSend = if (fullTerminal) message.isNotBlank() && pane != null && !pastingTerminal
-                else message.isNotBlank() && pane != null && !usageBlocksInput && !backgroundDrawer &&
-                    !(typingAnswer && vm.answerInFlight(paneId)),
-                onSend = ::send,
+                else message.isNotBlank() && pane != null && !(typingAnswer && vm.answerInFlight(paneId)) &&
+                    !((usageBlocksInput || backgroundDrawer) && (typingAnswer || com.billmongan.herdrdroid.herdr.isTypedBangCommand(pane.agent, normalMessage.trim()))),
+                onSend = { send() },
                 working = status == Status.WORKING,
                 onStop = pane?.let { p -> { vm.stopPane(p) } },
-                // herdr's agent prompt reaches a working agent, so a message sent now steers it.
-                steerLabel = if (!fullTerminal && pane?.agent != null && !typingAnswer && prompt == null) "Steer" else null,
-                onQueueWhenIdle = if (!fullTerminal && !typingAnswer && !usageBlocksInput && pane != null) ({
-                    // 2.2.15: behind a question only when Send would hold too (a confirmed live question card).
-                    vm.queueComposerWhenIdle(pane, normalMessage, questionCard, preview = openingPreview != null,
-                        displayedServer = draftServer)
-                }) else null,
+                // 2.2.20: Send waits in the app while the agent works; Steer, in the arrow's menu, reaches it
+                // now (herdr's agent prompt reaches a working agent).
+                onSteer = if (pane?.agent != null && !vm.linkDown && vm.sendWaits(pane) && !typingAnswer && prompt == null && !usageBlocksInput && !backgroundDrawer) ({ send(steer = true) }) else null,
                 onAttach = { uri -> vm.attach(uri, paneId) },
                 attachBusy = vm.uploading,
                 commands = SlashCommands.forAgent(pane?.agent),
-                // One row: Keys, Snippets and When idle live in the "⋯" menu with attach and dictate.
+                // One row: Keys and Snippets live in the "⋯" menu with attach and dictate.
                 compact = true,
                 sendLabel = composerBangSendLabel(fullTerminal, typingAnswer, questionCard, pane?.agent, normalMessage),
                 menuItems = buildList {
@@ -1953,12 +1988,23 @@ internal fun PanelBanner(
     }
 }
 
+/** A bar at the right edge while there is more than fits (2.2.20): waiting rows are taller than their area with large text. */
+private fun Modifier.scrollMark(state: androidx.compose.foundation.ScrollState): Modifier = drawWithContent {
+    drawContent()
+    if (state.maxValue <= 0) return@drawWithContent
+    val bar = size.height * size.height / (size.height + state.maxValue)
+    drawRoundRect(
+        Palette.Muted, androidx.compose.ui.geometry.Offset(size.width - 3.dp.toPx(), (size.height - bar) * state.value / state.maxValue),
+        androidx.compose.ui.geometry.Size(3.dp.toPx(), bar), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
+    )
+}
+
 /**
  * Two rows that always fit the screen: Ctrl, Alt, Shift and the four arrows together on top, then
  * Esc, Tab, Backspace, Enter and Ctrl+C. Shift is a full modifier here: tap it for the next key
  * only (one shifted arrow selects text), long-press to hold it for every key until tapped again.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun PendingMessageRow(
     title: String,
@@ -1969,35 +2015,46 @@ internal fun PendingMessageRow(
     note: String? = null,
     sendEnabled: Boolean = true,
     forceSendMenu: Boolean = false,
-    /** 2.2.7: the long-press menu's send entry and its action (a queued message's Send now). */
+    /** 2.2.7: the long-press menu's send entry and its action (a queued message's Send immediately). */
     menuSendLabel: String = "Force send immediately",
     onMenuSend: (() -> Unit)? = onSend,
+    /** 2.2.20: takes the message back into the message box; null when it may have gone already. */
+    onEdit: (() -> Unit)? = null,
+    /** 2.2.20: only a tap can send it, and later messages wait for it: the row stands out. */
+    needsTap: Boolean = false,
 ) {
     var menu by remember { mutableStateOf(false) }
+    // 2.2.20: the open menu keeps the items it opened with, so none moves under a finger; one that no longer applies is grey.
+    var menuSend by remember { mutableStateOf<String?>(null) }
+    var menuEdit by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val context = androidx.compose.ui.platform.LocalContext.current
     Column(
-        Modifier.fillMaxWidth().background(Palette.BlueSoft, RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().background(if (needsTap) Palette.OrangeSoft else Palette.BlueSoft, RoundedCornerShape(12.dp))
+            .then(if (needsTap) Modifier.border(1.dp, Palette.OrangeEdge, RoundedCornerShape(12.dp)).semantics { stateDescription = "Needs your tap" } else Modifier)
             .padding(start = 12.dp, end = 4.dp),
     ) {
         val content = if (forceSendMenu) Modifier.combinedClickable(
             onClick = {},
             onLongClickLabel = "Message options",
-            onLongClick = { menu = true },
+            onLongClick = { menuSend = menuSendLabel.takeIf { onMenuSend != null }; menuEdit = onEdit != null; menu = true },
         ) else Modifier
         Box(Modifier.fillMaxWidth()) {
-            Column(content.fillMaxWidth().padding(top = 6.dp)) {
-                Text(title, color = Palette.Blue, fontSize = 12.sp)
+            Column(content.fillMaxWidth().heightIn(min = 48.dp).padding(top = 6.dp)) {
+                Text(title, color = if (needsTap) Palette.OrangeInk else Palette.Blue, fontSize = 12.sp)
                 Text(text, color = Palette.Ink, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                note?.let { Text(it, color = Palette.Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                note?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
             }
             if (forceSendMenu) {
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    if (onMenuSend != null) DropdownMenuItem(
-                        text = { Text(menuSendLabel) },
-                        enabled = sendEnabled,
-                        onClick = { menu = false; onMenuSend() },
-                    )
+                    menuSend?.let { label ->
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            enabled = sendEnabled && onMenuSend != null && label == menuSendLabel,
+                            onClick = { menu = false; onMenuSend?.invoke() },
+                        )
+                    }
+                    if (menuEdit) DropdownMenuItem(text = { Text("Edit") }, enabled = onEdit != null, onClick = { menu = false; onEdit?.invoke() })
                     DropdownMenuItem(text = { Text("Copy") }, onClick = { menu = false; clipboard.setText(androidx.compose.ui.text.AnnotatedString(text)) })
                     // 2.2.8: Share through the Android share sheet.
                     DropdownMenuItem(text = { Text("Share") }, onClick = {
@@ -2009,11 +2066,10 @@ internal fun PendingMessageRow(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        // 2.2.20: on a narrow phone with large text, Remove goes to a second line and no label is cut.
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             if (sendLabel != null && onSend != null) {
-                TextButton(onClick = onSend, enabled = sendEnabled) {
-                    Text(sendLabel, fontSize = 12.sp, softWrap = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                TextButton(onClick = onSend, enabled = sendEnabled) { Text(sendLabel, fontSize = 12.sp) }
             }
             TextButton(onClick = onRemove) { Text("Remove", fontSize = 12.sp, softWrap = false, maxLines = 1) }
         }
@@ -2220,7 +2276,7 @@ internal fun TerminalView(
         readProblem?.let { Text("The latest read failed ($it); this is the last screen the app read.", color = Palette.OrangeInk, fontSize = 12.5.sp) }
         val horizontal = rememberScrollState()
         @Composable
-        fun TerminalText(body: String) = SelectionContainer {
+        fun TerminalText(body: String) = TerminalSelection(body) { press, onLayout ->
             Text(
                 body,
                 color = Palette.TerminalInk,
@@ -2228,11 +2284,13 @@ internal fun TerminalView(
                 fontSize = (size * 0.88f).sp,
                 lineHeight = (size * 0.88f * 1.35f).sp,
                 softWrap = false,
+                onTextLayout = onLayout,
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Palette.Terminal, RoundedCornerShape(12.dp))
                     .horizontalScroll(horizontal)
-                    .padding(12.dp),
+                    .padding(12.dp)
+                    .then(press),
             )
         }
         val above = shown?.rows.orEmpty().ifEmpty { if (sb?.noScrollback == true) seenAbove else emptyList() }
@@ -2810,13 +2868,14 @@ internal fun ChatView(
     var menuAt by remember(text) { mutableStateOf<Int?>(null) }
     val copy = rememberCopier()
     val copies = remember(segs, msgs) { ScreenCopy(segs, msgs) }
+    val runOffer = LocalRunOffer.current
     val content: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (selecting) Text("Done selecting", color = Palette.Blue, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable { selecting = false }.padding(horizontal = 8.dp, vertical = 6.dp))
             segs.forEachIndexed { i, s ->
                 val press = if (selecting || copies.whole(i) == null) Modifier
-                    else if (s is Seg.Code) Modifier.onLongPress("Copy this box") { copy(BoxCopy.clean(s.lines), "Copied box") }
+                    else if (s is Seg.Code && runOffer == null) Modifier.onLongPress("Copy this box") { copy(BoxCopy.clean(s.lines), "Copied box") }
                     else Modifier.onLongPress("Copy options") { menuAt = i }
                 Box(press) {
                 when (s) {
@@ -2883,7 +2942,8 @@ internal fun ChatView(
                     }
                 }
                 if (menuAt == i) copies.whole(i)?.let { whole ->
-                    CopyMenu(true, whole, copies.boxes(i), onDismiss = { menuAt = null }, onSelect = { selecting = true })
+                    CopyMenu(true, if (s is Seg.Code) BoxCopy.clean(s.lines) else whole, if (s is Seg.Code) emptyList() else copies.boxes(i),
+                        onDismiss = { menuAt = null }, onSelect = { selecting = true }, commands = copies.commands(i), certain = false)
                 }
                 }
                 timeAfter[i]?.let { (at, mine) -> ChatTimestamp(at, end = mine) }
@@ -2904,6 +2964,13 @@ internal fun ChatView(
  */
 internal class ScreenCopy(private val segs: List<Seg>, msgs: List<com.billmongan.herdrdroid.herdr.ScreenTimes.Msg>) {
     private val owner: List<IntRange?> = segs.indices.map { i -> msgs.firstOrNull { i in it.first..it.last }?.let { it.first..it.last } }
+
+    /** The commands a long press on the piece [i] may run, as the screen shows them (2.2.20). */
+    fun commands(i: Int): List<com.billmongan.herdrdroid.herdr.BangRequest> = when (val s = segs[i]) {
+        is Seg.Code -> listOfNotNull(com.billmongan.herdrdroid.herdr.BangCommands.fromCode(BoxCopy.clean(s.lines)))
+        is Seg.Para -> com.billmongan.herdrdroid.herdr.BangCommands.offered(textOf(s).orEmpty())
+        else -> emptyList()
+    }
 
     private fun textOf(s: Seg): String? = when (s) {
         is Seg.You -> s.text
@@ -3101,8 +3168,17 @@ internal class ComposerDraftBox(private val vm: AppViewModel, private val paneId
     operator fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: String) = vm.setComposerDraft(paneId, value)
 }
 
-/** 2.2.8: the note when a message waits for an open question (never typed into the dialog). */
-const val QUEUED_FOR_QUESTION = "The agent is waiting on a question. Your message is queued here and goes once the question is answered or gone."
+/** 2.2.20: the title of every row that waits for the connection. */
+const val WAITING_TO_CONNECT = "Queued, waiting to connect"
+
+/** A queued row's title, for messages and for anything else that waits the same way. */
+internal fun queuedTitle(linkDown: Boolean): String = if (linkDown) WAITING_TO_CONNECT else "Queued: sends when ready"
+
+/** The note on a queued row behind one that waits for a tap (2.2.20). */
+const val QUEUED_BEHIND = "The message above needs your tap first."
+
+/** The note on a queued row while a question is open (2.2.20: on the row, not a passing note); it is never typed into the dialog. */
+const val QUEUED_FOR_QUESTION = "Goes once the open question is answered or gone."
 
 /** 2.2.15: Terminal view's Send while a question with a typed-answer row is open: typed into it, not submitted. */
 const val TYPED_INTO_QUESTION = "A question is open, so your text was typed into its answer box but not submitted. Check it, then press Enter to answer."
@@ -3116,11 +3192,13 @@ internal fun ApproveAllDialog(vm: AppViewModel, pending: AppViewModel.ApproveAll
     val title = when {
         skipKiroReminder -> "Stay on V2 and stop Kiro's startup reminder?"
         hooks -> "Trust all Codex hooks?"
+        pending.choice.changes -> "Do this now?"
         else -> "Approve everything from now on?"
     }
     val explanation = when {
         skipKiroReminder -> "Kiro will stay on V2 and stop showing this reminder at startup."
         hooks -> "New hooks will run when their events occur and can run outside the sandbox. Trust them only if you have reviewed them."
+        pending.choice.changes -> "It changes or removes files, a conversation or settings. Nothing is sent until you confirm."
         else -> "${agentName ?: "The agent"} will do this again without asking you. Nothing is sent until you confirm."
     }
     androidx.compose.material3.AlertDialog(

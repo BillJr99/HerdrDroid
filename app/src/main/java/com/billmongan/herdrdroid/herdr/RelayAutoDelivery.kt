@@ -55,6 +55,10 @@ internal object RelaySecretScan {
     private val COMMIT = Regex("""(?<![A-Za-z0-9])[0-9a-f]{7,40}(?![A-Za-z0-9])""")
     private val WORD = Regex("""[A-Z]?[a-z]+|[A-Z]+|[0-9]+""")
 
+    /** [text] without its long random runs: keys with no label, as in the path of a web address. */
+    fun withoutRandom(text: String): String = RUN.replace(text) { if (!HEX.matches(it.value) && random(it.value)) "[long value redacted]" else it.value }
+    private val HEX = Regex("[0-9a-fA-F]+")
+
     fun found(text: String): Boolean = Redact.holdsSecret(text) || bare(text) || split(text)
 
     /** [text] for the screen, with what looks like a secret taken out; nothing of it when the secret is in pieces. */

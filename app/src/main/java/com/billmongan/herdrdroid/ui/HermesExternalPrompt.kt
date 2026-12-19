@@ -59,7 +59,7 @@ internal fun ExternalHermesApproval(
                 color = Palette.OrangeInk,
             )
         } else {
-            CodeBlock(completeCommand, "sh", 13f)
+            CodeBlock(completeCommand, "sh", 13f, offersRun = false)
         }
         if (!actionsAvailable) {
             Text("Approvals need the herdr-bridge plugin. Install or update it, or answer in the original conversation.", color = Palette.Muted)

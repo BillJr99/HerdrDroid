@@ -4275,7 +4275,7 @@ class SuccessiveCardAnswerTest {
             drainUntil { !vm.answerInFlight("p1") }
         }
 
-        fun alert(prompt: Prompt, originOverride: String? = null) {
+        fun alert(prompt: Prompt, originOverride: String? = null, moves: Boolean = false) {
             val choice = prompt.choices.first()
             val reads = guardedVisibleReads
             val h = field("herdr").get(vm) as Herdr
@@ -4284,7 +4284,9 @@ class SuccessiveCardAnswerTest {
                 options = com.billmongan.herdrdroid.notify.alertOptionsSig(prompt.choices),
                 identity = com.billmongan.herdrdroid.notify.alertIdentity(prompt)), h)
             assertTrue(AppBus.emit(if (originOverride == null) bound else bound.copy(origin = originOverride)))
-            drainUntil { guardedVisibleReads > reads && !vm.answerInFlight("p1") }
+            // An answer that moves first waits between its keys, so the looper's clock has to run.
+            if (moves) drainWithTime { guardedVisibleReads > reads && !vm.answerInFlight("p1") }
+            else drainUntil { guardedVisibleReads > reads && !vm.answerInFlight("p1") }
         }
 
         fun watchAnsweredSuccessor(nextFrame: String) {

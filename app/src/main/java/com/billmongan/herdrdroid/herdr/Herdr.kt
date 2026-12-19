@@ -451,6 +451,8 @@ class Herdr internal constructor(
                 p.optJSONObject("tokens")?.optString("bill_session")?.takeIf { it.isNotBlank() }
             },
             focused = p.optBoolean("focused", false),
+            // 2.2.20: herdr says working for Claude's background agents too; its title shows "✳" then, a spinner in a turn.
+            backgroundBusy = agent == "claude" && p.optString("agent_status") == "working" && p.optString("terminal_title").startsWith("✳ "),
             scrollOffset = p.optJSONObject("scroll")?.takeIf { it.has("offset_from_bottom") }?.optInt("offset_from_bottom"),
             terminalId = p.opt("terminal_id")?.takeUnless { it == JSONObject.NULL }?.toString()?.takeIf { it.isNotBlank() },
         )
@@ -479,16 +481,16 @@ class Herdr internal constructor(
             return !counts.optBoolean("ok") || counts.optJSONObject("busy")?.opt(pane.id) != 0
         }
         override suspend fun send(pane: Pane, text: String, connection: Any) =
-            sendMessage(pane, text, allowTerminalFallback = false, expectedConnection = connection)
+            sendMessage(pane, text, allowTerminalFallback = false, expectedConnection = connection, clearBashMode = false)
         // The permit is checked by the SSH transport after it has the connection (2.0.1 finding 4).
         override suspend fun send(pane: Pane, text: String, connection: Any, permit: WritePermit) =
             sendPermitted(pane, text, connection, permit)
         // 2.2.2: Force Send's prompt to a working agent, still herdr's agent prompt (it reaches a working agent), never --force.
         override suspend fun sendForced(pane: Pane, text: String, connection: Any, permit: WritePermit) =
-            sendMessage(pane, text, allowTerminalFallback = false, expectedConnection = connection, permit = permit, busyOk = true)
+            sendMessage(pane, text, allowTerminalFallback = false, expectedConnection = connection, permit = permit, busyOk = true, clearBashMode = false)
         override suspend fun sendRelayed(pane: Pane, text: String, connection: Any, permit: WritePermit, force: Boolean) =
             sendMessage(pane, text, allowTerminalFallback = false, expectedConnection = connection, permit = permit, busyOk = force,
-                occupant = occupants[pane.id])
+                occupant = occupants[pane.id], clearBashMode = false)
         // 2.2.7: a message too long to type, as a checked file in this computer's inbox.
         override suspend fun upload(name: String, bytes: ByteArray, connection: Any) = uploadVerified(name, bytes, connection)
     }
@@ -893,23 +895,24 @@ class Herdr internal constructor(
      * when it holds the connection: no forced answer, no typed fallback, no replay (2.0.1 finding 4).
      */
     internal suspend fun sendPermitted(pane: Pane, text: String, connection: Any, permit: WritePermit, typedFallback: Boolean = false) =
-        sendMessage(pane, text, allowTerminalFallback = false, expectedConnection = connection, permit = permit, typedFallback = typedFallback)
+        sendMessage(pane, text, allowTerminalFallback = false, expectedConnection = connection, permit = permit, typedFallback = typedFallback, clearBashMode = false)
 
     /**
      * [occupant] (2.2.8): the pane's occupant digest the message is bound to. Each write then goes in one
      * command behind [occupantCheckCommand], so the computer types it only into that occupant;
      * [OccupantChanged] when another one is there, [CardCheckFailed] when the check couldn't run.
      * [shellOnly]: this computer has no python3. [admission] (2.2.19) is asked right before each write starts.
+     * [clearBashMode]: Claude's box shows an empty "!" mode, which is left first. No default: a caller that forgets it could run a message in the shell.
      */
     suspend fun sendMessage(pane: Pane, text: String, allowTerminalFallback: Boolean = true, expectedConnection: Any? = null,
-                            occupant: String? = null, shellOnly: Boolean = false, clearBashMode: Boolean = false,
+                            occupant: String? = null, shellOnly: Boolean = false, clearBashMode: Boolean,
                             admission: (() -> Boolean)? = null) =
         sendMessage(pane, text, allowTerminalFallback, expectedConnection, permit = null, occupant = occupant, shellOnly = shellOnly, clearBashMode = clearBashMode, admission = admission)
 
     private suspend fun sendMessage(
         pane: Pane, text: String, allowTerminalFallback: Boolean, expectedConnection: Any?, permit: WritePermit?,
         busyOk: Boolean = false, occupant: String? = null, shellOnly: Boolean = false, typedFallback: Boolean = false,
-        clearBashMode: Boolean = false, admission: (() -> Boolean)? = null,
+        clearBashMode: Boolean, admission: (() -> Boolean)? = null,
     ) {
         // A permit is for one write, so each step asks [admission] with its own.
         fun next() = permit ?: admission?.let(::WritePermit)
@@ -1279,7 +1282,11 @@ class Herdr internal constructor(
     }
 
     /** 2.2.15: why a "!" command card typed nothing, or that it went ([submitBangCommand]). */
-    internal enum class BangSend { SENT, DRAFT, NOT_IDLE, NOT_CHECKED, HELPER_VIEW, NO_SHELL_MODE, UNCONFIRMED }
+    internal enum class BangSend {
+        SENT, DRAFT, NOT_IDLE, NOT_CHECKED, HELPER_VIEW, NO_SHELL_MODE, UNCONFIRMED,
+        /** 2.2.20: the "!" is (or may be) in the box, but the link or the screen went before the command could follow. */
+        BANG_LEFT,
+    }
 
     /** 2.2.19: reads after "!" (for the shell mode) and after Enter (for the command), [bangReadPauseMs] apart. */
     @Volatile internal var bangReads = 6
@@ -1302,52 +1309,116 @@ class Herdr internal constructor(
     }
 
     /**
-     * 2.2.15: a "!" command an agent asked you to run ([BangCommands]): [text] ("! " and one line) typed into [pane]
-     * only when a fresh read shows an agent whose composer runs "!" in the shell, idle, with its input box
-     * positively empty and no question open, and the occupant and screen are byte for byte what that read saw (the
-     * checks of an update's quit command). 2.2.19: "!" goes first and alone; the command, with Enter, only once a
-     * fresh read shows the agent's shell mode ([NO_SHELL_MODE][BangSend.NO_SHELL_MODE] otherwise); [SENT][BangSend.SENT]
-     * only once a read shows it ran ([UNCONFIRMED][BangSend.UNCONFIRMED] otherwise). [DeliveryUncertain] when the
-     * command may have gone.
+     * 2.2.15: a "!" command ([BangCommands]): [text] ("! " and one line) typed into [pane] only when a fresh read shows
+     * an agent whose composer runs "!" in the shell, free, with its input box positively empty and no question open,
+     * and the occupant and the box are still what that read saw. 2.2.19: "!" goes first and alone; the command, with
+     * Enter, only once a fresh read shows the agent's shell mode ([NO_SHELL_MODE][BangSend.NO_SHELL_MODE] otherwise);
+     * [SENT][BangSend.SENT] only once a read shows it ran ([UNCONFIRMED][BangSend.UNCONFIRMED] otherwise).
+     * [DeliveryUncertain] when the command may have gone.
+     *
+     * 2.2.20: Claude Code is judged by its screen, not by herdr's status: herdr calls it working while background agents
+     * run, with the turn over and the box free. With [force], the command is typed while a turn runs too: Claude Code
+     * keeps it in its own queue and runs it in the shell after the current step (seen in 2.1.352).
+     *
+     * A "!" already in the box is someone's typing, unless [ownBang] says that an earlier try of this same command typed
+     * it; [onBang] reports when that becomes true or stops being true. Text behind the "!" always stops the command.
      */
-    internal suspend fun submitBangCommand(pane: Pane, text: String, connection: Any, allowed: () -> Boolean): BangSend {
+    internal suspend fun submitBangCommand(pane: Pane, text: String, connection: Any, force: Boolean = false,
+                                           ownBang: Boolean = false, onBang: (Boolean) -> Unit = {}, allowed: () -> Boolean): BangSend {
         if (core || !allowed() || !BangCommands.sendable(text)) return BangSend.NOT_CHECKED
-        val (live, occupant) = cardPaneGuarded(pane.id, connection) ?: return BangSend.NOT_CHECKED
-        if (occupant == null || !sameOccupant(pane, live) || !allowed()) return BangSend.NOT_CHECKED
-        val viewport = readStyledViewport(pane.id, connection, timeoutSeconds = 2)
-        val (after, afterOccupant) = cardPaneGuarded(pane.id, connection) ?: return BangSend.NOT_CHECKED
-        if (occupant != afterOccupant || !sameOccupant(live, after) || !allowed()) return BangSend.NOT_CHECKED
+        // A refused check typed nothing: the screen moved after the read (a timer, a new row), so it is read again.
+        repeat(BANG_TRIES) { tryBangCommand(pane, text, connection, force, ownBang, onBang, allowed)?.let { return it } }
+        return BangSend.NOT_CHECKED
+    }
+
+    /** The check that runs on the computer right before a write: Claude's input box alone (timers tick around it), else the whole screen. */
+    private fun bangScreenCheck(pane: Pane, viewport: String, screenIdle: Boolean): String {
+        val box = if (judgedByScreen(pane)) claudeBoxRegion(viewport) else null
+        return if (box == null) exactViewportCheck(pane.id, viewport, requireBottom = true, screenIdle = screenIdle && !judgedByScreen(pane))
+        else "$PY -c ${shq(DRAFT_REGION_CHECK)} $herdr ${shq(pane.id)} " + draftRegionArgs(viewport, box).joinToString(" ") { shq(it) }
+    }
+
+    /** A blocked status herdr left behind is not judged here: that pane keeps the whole-screen check. */
+    private fun judgedByScreen(pane: Pane) = takesInputDuringBackgroundWork(pane.agent) && pane.status != Status.NEEDS_YOU
+
+    private fun checkRefused(r: com.billmongan.herdrdroid.ssh.ExecResult) =
+        r.exit == CARD_CHANGED_EXIT && r.out.lineSequence().none { it.trim() == OCCUPANT_PASSED_MARK }
+
+    /** One attempt of [submitBangCommand]; null when nothing was typed because the screen moved between the read and the check. */
+    private suspend fun tryBangCommand(pane: Pane, text: String, connection: Any, force: Boolean, ownBang: Boolean, onBang: (Boolean) -> Unit, allowed: () -> Boolean): BangSend? {
+        val viewport: String
+        val after: Pane
+        val occupant: String?
+        try {
+            val (live, digest) = cardPaneGuarded(pane.id, connection) ?: return BangSend.NOT_CHECKED
+            if (digest == null || !sameOccupant(pane, live) || !allowed()) return BangSend.NOT_CHECKED
+            viewport = readStyledViewport(pane.id, connection, timeoutSeconds = 2)
+            val (now, nowDigest) = cardPaneGuarded(pane.id, connection) ?: return BangSend.NOT_CHECKED
+            if (digest != nowDigest || !sameOccupant(live, now) || !allowed()) return BangSend.NOT_CHECKED
+            // 2.2.19: the status of this read, never the one the chat row held at the tap (it can be a turn behind).
+            if (!takesInputDuringBackgroundWork(now.agent) && live.status == Status.WORKING) return BangSend.NOT_IDLE
+            after = now
+            occupant = digest
+        } catch (_: HerdrError) {
+            return BangSend.NOT_CHECKED
+        }
         val agent = after.agent ?: return BangSend.NOT_CHECKED
         if (!BangCommands.runsInComposer(agent)) return BangSend.NOT_CHECKED
-        // 2.2.19 (Bill: "It says that the pane is busy or asking a question even though it is not"): like Terminal
-        // view's send, the fresh read decides. Not the status the chat row held at the tap (it can be a turn
-        // behind), and not herdr's blocked left over after a dialog was dismissed. Refused: herdr says working, the
-        // footer says working, or a dialog is on the screen now.
-        if (live.status == Status.WORKING || after.status == Status.WORKING || composerFooterSaysWorking(viewport, agent) ||
-            detectPrompt(viewport, blocked = after.status == Status.NEEDS_YOU, agent = agent) != null) return BangSend.NOT_IDLE
+        if (detectPrompt(viewport, blocked = after.status == Status.NEEDS_YOU, agent = agent) != null) return BangSend.NOT_IDLE
+        val working = if (takesInputDuringBackgroundWork(agent)) claudeBusy(viewport) && !force
+            else after.status == Status.WORKING || composerFooterSaysWorking(viewport, agent)
+        if (working) return BangSend.NOT_IDLE
         if (claudeSubagentView(viewport) != null) return BangSend.HELPER_VIEW
-        val line = inputLineOf(viewport, agent) ?: return BangSend.NOT_CHECKED
-        if (line != "" || composerDraftOf(viewport, agent) != null) return BangSend.DRAFT
+        // Already in its shell mode: taken over only when this command's own earlier try left the "!" there, alone.
+        val inShellMode = shellModeText(viewport, agent)?.also { if (!ownBang || it.isNotEmpty()) return BangSend.DRAFT } != null
+        if (!inShellMode) onBang(false)
+        if (!inShellMode && inputLineOf(viewport, agent) == null) return BangSend.NOT_CHECKED
+        if (!inShellMode && inputLineOf(viewport, agent) != "" || composerDraftOf(viewport, agent) != null) return BangSend.DRAFT
         // 2.2.19 (Bill: "Run as command doesn't work"): typed in one write, "! cmd" reached OpenCode and Antigravity
         // as a message to their model, because their shell mode starts only when "!" is typed into an empty box. So
         // "!" goes alone, a fresh read must show the shell mode, and only then the command goes, with Enter. A last
         // read confirms the command left the input box and shows on the screen.
-        val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true, screenIdle = true)
-        val bang = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", "send-text", pane.id, "!"), connection, WritePermit(allowed))
-        if (bang.exit != 0) {
-            return if (bang.exit == -2 || bang.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK }) BangSend.NO_SHELL_MODE
-            else BangSend.NOT_CHECKED
+        val sameAgent = occupantCheckCommand(pane.id, checkNotNull(occupant)) + " && "
+        suspend fun write(screen: String, idle: Boolean, vararg keys: String) = runWriteResult(
+            sameAgent + bangScreenCheck(after, screen, idle) + " && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", *keys), connection, WritePermit(allowed))
+        if (!inShellMode) {
+            onBang(true)
+            val bang = try { write(viewport, true, "send-text", pane.id, "!") } catch (_: WriteRevoked) {
+                onBang(false)
+                return BangSend.NOT_CHECKED
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                return BangSend.BANG_LEFT // only the "!" was on its way, never the command
+            }
+            if (checkRefused(bang)) { onBang(false); return null }
+            if (bang.exit != 0) {
+                if (bang.exit < 0 && bang.exit != NO_CHANNEL || bang.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK }) return BangSend.BANG_LEFT
+                onBang(false)
+                return BangSend.NOT_CHECKED
+            }
         }
-        val mode = readUntil(pane.id, connection) { bangModeShown(viewport, it) } ?: return BangSend.NO_SHELL_MODE
         val command = text.removePrefix("!").trim()
-        val modeCheck = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, mode, requireBottom = true)
-        val result = runWriteResult("$modeCheck && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", "run", pane.id, command), connection, WritePermit(allowed))
-        if (result.exit != 0) {
-            if (result.exit == -2 || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK })
-                throw DeliveryUncertain("The command may have gone through.")
-            return BangSend.NO_SHELL_MODE
+        repeat(BANG_TRIES) {
+            // Every read of the shell mode must show its box empty: what was typed there meanwhile is not ours to send.
+            var read = false
+            var typed: String? = null
+            val mode = (if (inShellMode && it == 0) viewport else readUntil(pane.id, connection) { s ->
+                read = true
+                typed = shellModeText(s, agent)
+                typed != null
+            }) ?: return if (read) BangSend.NO_SHELL_MODE else BangSend.BANG_LEFT
+            if (!typed.isNullOrEmpty()) return BangSend.DRAFT
+            val result = try { write(mode, false, "run", pane.id, command) } catch (_: WriteRevoked) { return BangSend.BANG_LEFT }
+            if (checkRefused(result)) return@repeat
+            if (result.exit != 0) {
+                if (result.exit < 0 && result.exit != NO_CHANNEL || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK })
+                    throw DeliveryUncertain("The command may have gone through.")
+                return BangSend.BANG_LEFT
+            }
+            return if (readUntil(pane.id, connection) { bangCommandShown(it, command, agent) } != null) BangSend.SENT else BangSend.UNCONFIRMED
         }
-        return if (readUntil(pane.id, connection) { bangCommandShown(it, command, agent) } != null) BangSend.SENT else BangSend.UNCONFIRMED
+        return BangSend.BANG_LEFT
     }
 
     /** How a resume launch after an update ended. */
@@ -2148,6 +2219,8 @@ data class Choice(
     val pressEnter: Boolean,
     val ambiguous: Boolean = false,
     val description: String? = null,
+    /** 2.2.20: picking it changes files, drops a conversation or removes a sign-in: a second tap first, and no alert button. */
+    val changes: Boolean = false,
 )
 /**
  * A question on screen. [selected] is the number of the highlighted menu option (the ❯ line),
@@ -2220,6 +2293,10 @@ data class Prompt(
     internal val museQuota: Boolean = false,
     /** 2.2.12: Muse's "Do you trust this workspace?" dialog, matched by its exact two options (no frame to prove). */
     internal val museTrust: Boolean = false,
+    /** 2.2.20: Junie's permission, trust or question dialog, read whole and live at the bottom by its own parser (JunieApproval.kt). */
+    internal val junieDialog: Boolean = false,
+    /** 2.2.20: Freehand's picker, read whole from its own footer up and live at the bottom ([detectFreehandPicker]). */
+    internal val freehandPicker: Boolean = false,
     /** Claude's session moved to the background behind its sessions list (2.1.1): Esc returns to it. */
     internal val claudeBackground: Boolean = false,
     /**
@@ -3682,7 +3759,7 @@ private fun cursorBeforeHint(chars: List<Styled>, leadEnd: Int, start: Int, type
 /** A choice that grants standing permission ("always allow", "don't ask again"); the card adds a caution (1.4.0). */
 // 1.4.9 (the card audit): "in the future", "permanent allowlist", "allow rule ... future", "for the rest of",
 // "approve all tools", "disable the sandbox", "for this repo" grant standing permission too.
-private val ALWAYS_LABEL = Regex("""\balways\b|don'?t ask again|\btrust\b|remainder of this session|always-approve|for this (session|conversation)|don'?t ask me again|(never|don'?t) show again|in the future|permanent|allowlist|allow rule|for the rest of|approve all|disable the sandbox|future similar|during this session|(from|for|in) this (project|repo)|auto-accept""", RegexOption.IGNORE_CASE)
+private val ALWAYS_LABEL = Regex("""\balways\b|don'?t ask again|\btrust\b|remainder of this session|always-approve|for (this )?session\b|for this conversation|don'?t ask me again|(never|don'?t) show again|in the future|permanent|allowlist|allow rule|for the rest of|approve all|disable the sandbox|future similar|during this session|(from|for|in) this (project|repo)|auto-accept""", RegexOption.IGNORE_CASE)
 // 1.4.1 (from a code review): a refusal ("No, don't trust this", "Never allow") grants nothing.
 private val REFUSAL_LABEL = Regex("""^\W*(no|deny|reject|cancel|never|quit|don'?t (trust|allow))\b|\b(don'?t|do not|not|never) (trust|always)\b|\bdeny rule\b|^\W*block\b""", RegexOption.IGNORE_CASE)
 // A curly apostrophe ("don’t ask again", Claude's MCP and skill rows) reads as a straight one (1.4.9).
@@ -3952,6 +4029,17 @@ fun moveKeys(prompt: Prompt, choice: Choice): List<String>? =
     else menuKeys(prompt, choice)?.dropLast(1)?.let { keys ->
         if (prompt.codexQuestion) keys + "tab" else keys
     }
+
+/**
+ * 2.2.20: Junie's and Freehand's rows have no keys of their own, only arrows and Enter. The arrows go alone, and Enter only
+ * once a new read shows the chosen row focused ([chosenRowFocused]): a lost or doubled arrow must never pick another row.
+ */
+internal val Prompt.movesThenConfirms: Boolean get() = junieDialog || freehandPicker
+
+/** Whether [live] is the dialog [shown] with the focus on [choice]. A long Freehand list scrolls as the focus moves. */
+internal fun chosenRowFocused(shown: Prompt, live: Prompt, choice: Choice): Boolean =
+    live.selected == choice.keys && choice in live.choices &&
+        (cardAnswerStillFits(shown, live) || shown.freehandPicker && cardAnswerStillFits(shown.copy(choices = live.choices), live))
 
 /**
  * Looks at the bottom of a pane for a question the agent is waiting on:
@@ -4956,7 +5044,26 @@ internal fun openCodeEmptyComposer(screen: String): Boolean {
 internal fun openCodeSessionComposerEmpty(screen: String): Boolean {
     val rawRows = screen.lines().map { it.replace("\r", "") }.takeLast(40)
     val rows = rawRows.map { it.replace(ANSI_SEQ, "") }
-    val mode = openCodeComposerMode(rows)
+    return openCodeBoxEmpty(rawRows, rows, openCodeComposerMode(rows))
+}
+
+private val OPENCODE_SHELL_MODE = Regex("""^\s*[┃│]\s+Shell(?:\s{2,}.*|\s*)$""")
+
+/** 2.2.20: what OpenCode's box holds while it is in its shell mode ("┃  Shell" under it, "esc exit shell mode" in the footer), "" when it is empty; null in another mode. */
+internal fun openCodeShellText(screen: String): String? {
+    val rawRows = screen.lines().map { it.replace("\r", "") }.takeLast(40)
+    val rows = rawRows.map { it.replace(ANSI_SEQ, "") }
+    val mode = rows.indexOfLast { OPENCODE_SHELL_MODE.matches(it) }
+    if (mode < 0 || rows.drop(mode + 1).none { "exit shell mode" in it }) return null
+    if (openCodeBoxEmpty(rawRows, rows, mode)) return ""
+    val bar = rows[mode].indexOfFirst { it == '┃' || it == '│' }
+    val width = rows.drop(mode + 1).firstOrNull { it.trimStart().startsWith("╹") }?.let { it.lastIndexOf('▀') + 1 } ?: rows[mode].length
+    return rows.take(mode).takeLastWhile { it.getOrNull(bar) == rows[mode][bar] && it.take(bar).isBlank() }
+        .joinToString("\n") { it.take(width).drop(bar + 1).trim() }.trim().ifEmpty { "\u2026" }
+}
+
+/** The box over the row [mode], as [openCodeSessionComposerEmpty] describes it. */
+private fun openCodeBoxEmpty(rawRows: List<String>, rows: List<String>, mode: Int): Boolean {
     if (mode < 3) return false
     val bar = rows[mode].indexOfFirst { it == '┃' || it == '│' }
     val edge = rows.subList(mode + 1, rows.size).firstOrNull { it.trimStart().startsWith("╹") } ?: return false
@@ -6010,9 +6117,7 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     if (agent.equals("grok", true)) (grokAskQuestion(plain) ?: grokAskReview(plain))?.let { return it }
     // Junie 26.12.1's permission dialog ("Allow running this command?") and trust prompt
     // ("Do you trust the contents of this project?"), read whole from their rows.
-    if (agent.equals("junie", true)) detectJuniePermission(plain)?.let { return it }
-    if (agent.equals("junie", true)) detectJunieTrust(plain)?.let { return it }
-    if (agent.equals("junie", true)) detectJunieQuestion(plain)?.let { return it }
+    if (agent.equals("junie", true)) detectJunieDialog(plain)?.let { return it }
     // 2.2.18 (Bill: "Junie had a phantom question card"): an answered picker keeps its footer and
     // its "○ Label" rows in scrollback, and the generic parser below would still read them as a
     // menu. The footer only exists for Junie's ask_user picker, so it is history when the picker is
@@ -6021,7 +6126,13 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     if (agent.equals("grok", true) && grokWorkingBelowAnyQuestion(plain)) return null
     // 2.2.15: Grok's ask dialog, its numbered rows and its "z" write-in row.
     if (agent.equals("grok", true)) (grokAskQuestion(plain) ?: grokAskReview(plain))?.let { return it }
-    if (agent.equals("freehand", true)) detectFreehandPicker(plain)?.let { return it }
+    if (agent.equals("freehand", true)) {
+        detectFreehandPicker(plain)?.let { return it }
+        // 2.2.20: a picker footer above newer rows ends an answered picker; only the rows under it can ask anything.
+        val old = plain.lines().indexOfLast { FREEHAND_PICKER_FOOTER.matches(it) }
+        val under = plain.lines().drop(old + 1)
+        if (old >= 0) return if (under.all { it.isBlank() }) null else detectPrompt(under.joinToString("\n"), blocked, agent, version)
+    }
     val p = detectPlainPrompt(
         if (agent.equals("grok", true)) grokWithoutThinkingPanel(plain) else plain,
         blocked,
@@ -6283,10 +6394,10 @@ fun blockedChoiceReason(c: Choice): String? = when {
  * Bill (2026-11-25): an option that approves from now on, on any agent (Grok's "Yes, and don't ask
  * again for anything", Claude's and Codex's "don't ask again", "always", Oh My Pi's "for this session",
  * OpenCode's "Always allow", Hermes's allowlist), and any option the app won't send: a tap opens
- * "Approve everything from now on?" with its full label first.
+ * "Approve everything from now on?" with its full label first. 2.2.20: an option that [Choice.changes] something counts too.
  */
 fun approvesFromNowOn(c: Choice): Boolean =
-    c.ambiguous || c.keys == GROK_ALWAYS_APPROVE || grantsStandingPermission(c.label) || blockedChoiceReason(c) != null
+    c.changes || c.ambiguous || c.keys == GROK_ALWAYS_APPROVE || grantsStandingPermission(c.label) || blockedChoiceReason(c) != null
 
 /** The confirmation for [c] on [p]: its full label, the keys Confirm sends, or why it can't be sent. */
 data class ApproveAllAsk(val label: String, val keys: List<String>?, val reason: String?)
@@ -7334,52 +7445,13 @@ internal fun screenAgent(screen: String): String? {
     return null
 }
 
-private val FREEHAND_PICKER_FOOTER = Regex("""^\s*↑↓ move · enter select · esc cancel\s*$""")
-
 /**
- * Freehand 0.1.5's picker (tui.py picker_body): a title, then rows " ❯ label  detail" with the chosen
- * one marked, then "↑↓ move · enter select · esc cancel". The label is the first column; the detail
- * after two or more spaces is left off the card.
+ * The keys row of Freehand's picker. A list that filters adds " · type to filter", or what was typed. A narrow pane cuts
+ * the row anywhere from "↑↓ move · ent…" on; only a cut of exactly these words counts, so another program's keys do not.
  */
-internal fun detectFreehandPicker(text: String): Prompt? {
-    val lines = text.lines().map { it.trimEnd() }
-    val footer = lines.indexOfLast { FREEHAND_PICKER_FOOTER.containsMatchIn(it) }
-    if (footer < 0) return null
-    val marked = lines.subList(0, footer).indexOfLast { it.trimStart().startsWith("❯") }
-    if (marked < 0) return null
-    val labelCol = lines[marked].indexOf("❯") + 1
-    fun labelAt(line: String): String? {
-        if (line.length <= labelCol) return null
-        val prefix = line.substring(0, labelCol)
-        if (prefix.any { !it.isWhitespace() && it != '❯' }) return null
-        val rest = line.substring(labelCol).trimStart()
-        if (rest.isEmpty()) return null
-        return Regex("""\s{2,}""").split(rest).first().trim().ifEmpty { null }
-    }
-    val rows = mutableListOf<Pair<Int, String>>()
-    var up = marked
-    while (up >= 0) {
-        val label = labelAt(lines[up]) ?: break
-        rows.add(0, up to label)
-        up--
-    }
-    var down = marked + 1
-    while (down < footer) {
-        val label = labelAt(lines[down]) ?: break
-        rows.add(down to label)
-        down++
-    }
-    if (rows.size !in 2..20) return null
-    val choices = rows.mapIndexed { n, (_, label) -> Choice(label, (n + 1).toString(), pressEnter = true) }
-    // The question is the nearest line above the options that ends in a question mark, so a long
-    // warning line between the question and the list ("Either way, commands run with your
-    // permissions...") does not replace it. Without a question mark the nearest plain line is used.
-    val above = (rows.first().first - 1 downTo 0).map { lines[it].trim() }
-        .filter { it.isNotEmpty() && !it.startsWith("├") && !it.startsWith("│") && !it.startsWith("╰") }
-    val question = above.firstOrNull { it.endsWith("?") } ?: above.firstOrNull() ?: "Choose"
-    val markedIndex = rows.indexOfFirst { it.first == marked }
-    return Prompt(question, choices, selected = if (markedIndex >= 0) (markedIndex + 1).toString() else "1")
-}
+internal val FREEHAND_PICKER_FOOTER_PATTERN = "er select · esc cancel · type to filter".foldRight("") { c, rest -> "(?:$c$rest)?" }
+    .let { cut -> """^\s*↑↓ move · ent(?:er select · esc cancel(?: · type to filter| · f(?:ilter: .*|[ilter:]*…))?|$cut…)\s*$""" }
+internal val FREEHAND_PICKER_FOOTER = Regex(FREEHAND_PICKER_FOOTER_PATTERN)
 
 /** The agents the app knows by name; any other program in a herdr-core terminal is a plain shell. */
 private val KNOWN_AGENTS = setOf("claude", "codex", "pi", "omp", "grok", "agy", "copilot", "hermes", "opencode", "gemini", "cursor", "amp", "kiro", "vibe", "muse", "freehand", "junie")
@@ -7505,6 +7577,9 @@ internal class CardChanged : Exception("The question changed; not sent.")
 internal class CardCheckFailed(message: String = "Not sent. The check on the computer failed.", val busy: Boolean = false) : Exception(message)
 
 internal const val CARD_CHANGED_EXIT = 3
+
+/** 2.2.20: how often a "!" command is read and checked again while the screen keeps moving. */
+internal const val BANG_TRIES = 3
 /** Printed by the card check command when python3 was missing and the shell check ran instead. */
 internal const val SHELL_CHECK_MARK = "@@herdrdroid-shell-check@@"
 
@@ -7873,6 +7948,8 @@ internal fun cardRegion(raw: String, p: Prompt): CardRegion? {
             if (copilotOptionLabel(plain[top + o]) != c.label) return null
             continue
         }
+        // 2.2.20: Junie's rows carry no numbers either; its parser names the rows, and they matched exactly above.
+        if (p.junieDialog) continue
         // 2.2.12: Oh My Pi's approval options carry no numbers: the row is the option's own label.
         if (p.ompApproval) {
             if (ompApprovalOptionLabel(plain[top + o]) != c.label) return null

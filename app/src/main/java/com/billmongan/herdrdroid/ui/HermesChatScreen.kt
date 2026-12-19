@@ -351,7 +351,7 @@ private fun ApprovalCard(a: Ask.Approval, onChoice: (String) -> Unit) {
                 Text("HERMES WANTS TO RUN", color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
             if (a.description.isNotBlank()) Text(a.description, color = Palette.Ink, fontSize = 15.sp)
-            if (a.command.isNotBlank()) CodeBlock(a.command, "sh", 13f)
+            if (a.command.isNotBlank()) CodeBlock(a.command, "sh", 13f, offersRun = false)
             val choices = a.choices.filter { it != "deny" }
             choices.forEachIndexed { i, c ->
                 if (i == 0) {

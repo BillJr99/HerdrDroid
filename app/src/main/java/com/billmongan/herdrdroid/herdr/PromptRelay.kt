@@ -152,6 +152,16 @@ internal fun idleForRelay(p: Pane): Boolean =
 internal fun inputStatus(p: Pane): Status =
     if (p.backgroundBusy && takesInputDuringBackgroundWork(p.agent)) Status.IDLE else p.status
 
+/**
+ * 2.2.20: [inputStatus] by a [screen] read just now. herdr calls Claude Code working while only its background agents run,
+ * and its title can be late or have no mark: its input box and its running turn on the screen decide.
+ */
+internal fun inputStatus(p: Pane, screen: String): Status = when {
+    p.status != Status.WORKING || !takesInputDuringBackgroundWork(p.agent) || claudeBoxRegion(screen) == null -> inputStatus(p)
+    claudeBusy(screen) -> Status.WORKING
+    else -> Status.IDLE
+}
+
 /** 2.2.15: [inputStatus] is idle or done: the pane takes a message, a command or a queued send now. */
 internal fun idleForInput(p: Pane): Boolean = inputStatus(p).let { it == Status.IDLE || it == Status.DONE }
 
@@ -268,6 +278,8 @@ internal class PromptRelay(
                 if (force && (showsQuestionDialog(stripAnsi(viewport)) || claudePermissionFooterAtBottom(viewport))) return RelayRefusal.QUESTION
                 // 2.2.1: the screen says a turn is running ("esc to interrupt" under the box), whatever herdr says.
                 if (!force && composerFooterSaysWorking(viewport, agent)) return RelayRefusal.WORKING
+                // 2.2.20: behind a "!", empty or not, the agent's shell would run the message.
+                if (shellModeText(viewport, agent) != null) return RelayRefusal.DRAFT
                 // 2.2.7: a blank Oh My Pi or Copilot box counts as empty: the prompt clears it first ([Herdr.sendMessage]).
                 val line = inputLineOf(viewport, agent, menuWrite = true)
                 // A draft of several rows whose first row is empty is a draft too.

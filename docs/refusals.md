@@ -14,8 +14,10 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not answered` | B-soft | Not a refusal: Claude Code's own label for a step left unanswered on its review screen (2.2.19). The app reads it there and shows it in the chat history under that step; nothing is held or dropped, and Submit answers still goes. |
 | `Not answered.` | B-open | Hermes gateway answer that did not land. Owned by hd2215-hermes-approval (approve button did nothing). |
 | `Not cleared: a command or suggestion list shows in {}'s input box. Nothing was typed. Close it at the computer first.` | A-guard | Guard 3: Backspace with a command or suggestion list open acts on the list, not the draft. The draft card keeps Show terminal. |
+| `Not sent` | B-soft | Title of a queued row whose send was refused (2.2.20). The row keeps the message, shows the reason, and offers Send immediately, Edit and Remove. Also the title of a question card whose waiting answer was dropped: the full reason is under its options, with OK. |
 | `Not sent by voice: approve the update on its card.` | A-guard | Guard 4: an update quits and restarts the agent; Bill's rule is that it is approved on its card, never by voice. The card is the way forward. |
 | `Not sent by voice: it approves from now on. Use the card.` | A-guard | Guard 3: an approve-from-now-on answer changes the agent's permissions; voice cannot show the row, so the card answers it. |
+| `Not sent by voice: it changes or deletes something. Use the card.` | A-guard | Guard 3: an answer that changes files, drops a conversation or removes a sign-in cannot be read back by voice, so the card answers it with a second tap (2.2.20). |
 | `Not sent from here` | A-guard | Title of the dialog for guard 3 answers (approve-everything rows the app cannot verify); the dialog offers the terminal. |
 | `Not sent to the agent: {}. The capture stays on this phone in Pane reads.` | A-guard | A-error: the upload of a pane capture failed; the capture is kept on the phone, nothing is lost. |
 | `Not sent to {}: {} before its input line was clear.` | B-soft | Auto-recover waited for a clear input line; the row keeps Resend, which sends it anyway. |
@@ -28,7 +30,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent to {}: {}. Tap Resend to try again.` | B-soft | Send failed before any key; the row keeps Resend. |
 | `Not sent to {}.` | B-soft | Coordinator send was refused before anything was typed. The draft stays on screen so it can be sent again. |
 | `Not sent yet: {}` | B-soft | Chat held note explaining why the oldest waiting (never typed) send is queued; the message is retained until delivery can proceed or the user removes it (force send is available only when the send guards allow it). |
-| `Not sent yet: the pasted text couldn't be put on the computer whole ({}). Long-press for Send now to try again.` | B-soft | Paste failed; the message is queued with Send now on a long-press. |
+| `Not sent yet: the pasted text couldn't be put on the computer whole ({}). Tap Send immediately to try again.` | B-soft | Paste failed; the message is queued with Send immediately on its row. |
 | `Not sent.` | B-open | Bare refusal text of PromptRelay/Hermes gateway enums; the Hermes gateway part is owned by hd2215-hermes-approval, relay by hd2215-refusal-audit. |
 | `Not sent. Choose one of the listed answers, or type one line for Other.` | A-guard | Guard 3: a Codex queued question takes only a listed row, Other with one line of text, or Skip; anything else would type into a dialog the card did not show. |
 | `Not sent. Choose an option, or Type something else to type an answer.` | A-guard | A-input: a Claude question with hidden options takes a listed option, Next, or its typed row; text with no row chosen would go to whatever row is highlighted. |
@@ -73,6 +75,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent. The previous answer is unchanged.` | A-guard | A-error: the answer was not changed; nothing was sent. |
 | `Not sent. The previous answer was put back unchanged.` | A-guard | A-error: the previous answer was restored; nothing was sent. |
 | `Not sent. The question belongs to another pane.` | A-guard | Guard 3: the question belongs to another pane than the card. |
+| `Not sent. The screen did not show your choice highlighted after moving to it, so Enter was not pressed. Try again, or answer in the terminal.` | A-guard | Guard 3: Junie's and Freehand's options have no keys of their own, so Enter on another row would give another answer. The card stays, so the answer can be tried again, and the terminal is offered (2.2.20). |
 | `Not sent. This answer needs a screen check the computer can't do here; answer in the terminal.` | A-guard | Guard 3: the computer cannot run the screen check this answer needs; the terminal is offered. |
 | `Not sent. This pane is closing.` | A-guard | A-gone: the pane is closing. |
 | `Not sent. This question is already answered.` | A-guard | Guard 3: the question is already answered; a second answer would go to the next prompt. |
@@ -95,7 +98,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent: the pasted text couldn't be put on the computer whole ({}). It is back in the message box.` | B-soft | The file for a long reply to a question (2.2.19) could not be written, and the queue cannot check the question again. The whole text is back in the message box to send again. |
 | `Not sent: another agent or session is in that pane now. Send it to the new one, or keep your draft.` | B-soft | Guard 2 for a typed answer draft: the draft is kept, and the chat offers Send anyway (one tap, to the agent now in the pane) or Keep draft. |
 | `Not sent: not connected.` | A-guard | A-gone: not connected at the tap; the queued message stays queued. |
-| `Not sent: not connected. The message stays here until the link is back.` | A-guard | Force send immediately on a held message with no connection (2.2.19). Nothing can reach the pane; the held row stays, and goes when the link is back. |
+| `Not sent: not connected. The message stays here until the link is back.` | A-guard | Force send immediately, with no connection, on a message whose delivery was not confirmed (2.2.19). Nothing can reach the pane, and it may already have gone, so it waits for a tap. Since 2.2.20 every other message just shows **Queued, waiting to connect**. |
 | `Not sent: {} takes no input while it works. The message stays here.` | A-guard | Force send immediately on a held message while an agent that reads no input mid-turn works (2.2.19). Typing would be lost; the held row stays and goes when the pane is idle. |
 | `Not sent: the pane has another agent now. The message stays here.` | A-guard | Force send immediately after the pane's occupant changed (2.2.19). The message was meant for another agent; it stays held. |
 | `Not sent: HerdrDroid is locked. The message stays here.` | A-guard | Guard 4: the app locked (the lock setting) while Send immediately or Force send immediately was reading the pane (2.2.19). Nothing is typed behind the lock; the message stays and can be sent after unlocking. |
@@ -117,11 +120,11 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent: the view changed. Try again.` | B-open | Claude Background flow; owned by hd2215-background-occupant. |
 | `Not sent: this pane is closing.` | B-open | Claude Background flow, pane closing; owned by hd2215-background-occupant. |
 | `Not sent: {}` | B-open | Claude Background flow error text; owned by hd2215-background-occupant. |
-| `Not sent: {} Still queued.` | B-soft | Queued message: still queued with its note; Send now stays. |
+| `Not sent: {} Still queued.` | B-soft | Queued message: still queued with its note; Send immediately stays. |
 | `Not sent: {} has a question open. Answer it first.` | B-open | Claude Background / Send now with a question open; owned by hd2215-background-occupant. |
 | `Not sent: {}'s screen couldn't be read.` | B-open | Claude Background screen unreadable; owned by hd2215-background-occupant. |
 | `Not sent: {}.` | B-open | Claude Send now offer refused; owned by hd2215-background-occupant. |
-| `Not sent: {}. Still queued.` | B-soft | Queued message: still queued with its note; Send now stays. |
+| `Not sent: {}. Still queued.` | B-soft | Queued message: still queued with its note; Send immediately stays. |
 | `Not stopped: the app locked or the server changed before it went.` | A-guard | Guard 4 / A-gone: the app locked (Bill's lock setting) or the server changed during the read. |
 | `Not stopped: the connection changed. Tap Stop again.` | B-soft | Stop: a changed connection is now retried once by itself; this text only when the retry also met a new connection. |
 | `Not stopped: {} isn't connected just now.` | A-guard | A-gone: no connection at the tap; Stop is never kept for after a reconnect (2.2.7). |
@@ -134,13 +137,10 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent: {} couldn't be read` | B-soft | Title of the dialog for the unread key case above: Try again and Show terminal. |
 | `Not sent: the pane is scrolled back at the computer. Scroll it to the bottom and try again.` | A-guard | Guard 1: a pane scrolled back at the computer means someone is reading it there, and the key's screen check cannot see the live bottom; read three times first, then the dialog offers Show terminal. No longer said as "couldn't be read" in the Background flow (Outcome.SCROLLED). |
 | `Not sent: {} is scrolled back at the computer` | A-guard | Title of the dialog for the scrolled key case above, with Show terminal. |
-| `Not sent: open {}'s chat to run it there.` | A-guard | A-input: a `!` command card runs only from the open chat or Questions view of its pane, so the guarded write can check the occupant; the card stays. |
-| `Not sent: the app is still sending to this pane. Try again in a moment.` | B-soft | Run a command and the `!` card share this check when another guarded write to the pane is in flight; the card stays with Approve. |
-| `Not sent: the pane could not be checked, or a message to it is still waiting in the app. Nothing was typed.` | B-soft | `!` command card: the fresh read failed or a queued message comes first; the card stays with Approve. |
-| `Not sent: this pane is on another server. Open it there.` | A-guard | A-gone: the `!` card belongs to another server; it never types into a pane on the current one. |
-| `Not sent: {} is working or showing a question. Tap Approve again once it is idle.` | A-guard | Guard 3: a `!` command typed while the agent shows a question could answer it; the card stays with Approve. |
-| `Not sent: {} did not show its shell mode after the ! key, so the command was not typed. Clear any ! left in its input box in Terminal, then try again.` | A-guard | A-error after a write began (2.2.19, hd2219-run-as-command): Execute types `!` alone and types the command only once a fresh read shows the agent's shell mode; otherwise the command could reach the model as a message. The `!` may be left in the box, so the message says where to clear it. |
-| `Not sent: {}'s input box has text in it. Send or clear that first, then tap Approve again.` | A-guard | Guard 1: the agent's input box holds text typed at the computer; the card stays, and the chat offers Send draft / Clear draft. |
+| `Not sent: the app is still sending to this pane. Try again in a moment.` | B-soft | Another guarded write to the pane is in flight. A command waits in the app's queue and goes by itself (2.2.20). |
+| `Not sent: the app could not queue it for this pane.` | B-soft | The run card's command found no queue to wait in (the pane or server went away at the tap). The card stays, says so, and keeps Run. |
+| `Not sent: the pane could not be checked. Nothing was typed.` | B-soft | The read before a `!` command failed. The card or the queued row keeps the command, and Run tries again. |
+| `Not sent: {} did not show its shell mode after the ! key, so the command was not typed. Clear any ! left in its input box in Terminal, then try again.` | A-guard | A-error after a write began (2.2.19, hd2219-run-as-command): Execute types `!` alone and types the command only once a fresh read shows the agent's shell mode; otherwise the command could reach the model as a message. The `!` may be left in the box, so the message says where to clear it. Two other cases are no refusal (2.2.20): when the link goes after the `!`, the row knows that the `!` is its own and goes on by itself; when text or somebody else's `!` is in the box, the row waits until the box is free. |
 | `Not sent: Claude Code is showing a helper's view, not the main session; switch it back to main in Terminal first.` | A-guard | Guard 1: Claude Code is focused on a subagent helper's view, so a `!` command would queue to the helper rather than the main session; switch back to main in Terminal first. |
 | `{}: the draft changed at the computer ({}). Nothing was typed. Check the new text and try again.` | A-guard | Guard 1: other words are in the input box than the draft shown (compared by words, so a rewrap is not a change); the note says what changed and the chat shows the new draft (no re-read: the words really differ; Send draft on the new card sends them). |
 | `{}: the draft is unchanged, but the computer's last check of {}'s input box didn't pass (the screen moved, or it couldn't be checked there). Nothing was typed. Try again; if this repeats, use the terminal view.` | B-soft | Draft reads the same but the computer's input-box check (DRAFT_REGION_CHECK) did not pass; re-read once, then Show terminal; the draft card stays with Send draft. |
@@ -148,6 +148,5 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent: that isn't a model name.` | A-guard | A-input: the OpenCode model choice failed ModelSwitch.guidedQuery validation; pick a listed model or use Terminal. |
 | `Not sent: OpenCode's screen could not be read, so the model list's state is unknown. Nothing was selected.` | A-guard | Guard 3: OpenCode's terminal frame could not be read before typing, so typing could land outside the model list; check the pane in Terminal. |
 | `Not sent: OpenCode's model list is not open any more.` | A-guard | Guard 3: OpenCode's model list closed before the search was typed, so typing would go to the prompt instead; reopen /models or use Terminal. |
-| `Not sent` | A-guard | Title of a question card whose waiting answer was dropped; the full reason is under its options, with OK. |
 | `Not sent: needs the connection` | A-guard | The same title, for an answer that can't wait for the connection because nothing above the question would tell it from a later one. |
 | `Not sent: the question may be new` | A-guard | The same title, when the app can't prove that the question is the one the answer was given to. A new tap answers it. |

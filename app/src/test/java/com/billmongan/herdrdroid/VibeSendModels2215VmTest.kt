@@ -69,7 +69,7 @@ class VibeSendModels2215VmTest {
         // for the box to clear, through every guard again.
         assertEquals(emptyList<String>(), fake.writes())
         assertTrue(vm.menuActionWaiting("w1:p1"))
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("waiting, because"))
+        assertTrue(vm.menuWaitWhy("w1:p1").orEmpty(), vm.menuWaitWhy("w1:p1").orEmpty().startsWith("Waits because"))
     }
 
     @Test fun otherAgentsKeepHerdrsPromptAlone() {
@@ -85,7 +85,7 @@ class VibeSendModels2215VmTest {
 
     @Test fun aBoundSendToVibeUsesTheSameTypedFallbackBehindTheOccupantCheck() = runBlocking {
         val fake = Fake("vibe", live("vibe", "vibe-idle-empty"))
-        fake.client.sendMessage(pane("vibe"), "hello there", expectedConnection = fake.connection, occupant = "digest")
+        fake.client.sendMessage(pane("vibe"), "hello there", expectedConnection = fake.connection, occupant = "digest", clearBashMode = false)
         val w = fake.commands.filter { "'agent' 'prompt'" in it }
         assertEquals(w.toString(), 1, w.size)
         assertTrue(w.single(), "'pane' 'run' 'w1:p1' 'hello there'" in w.single())

@@ -1,4 +1,3 @@
-
 AppViewModel.kt: else screenHeight(serverId ?: return null, paneId)?.let { screen.trimEnd().lines().takeLast(it).joinToString("\n") } ?: screen
 AppViewModel.kt: if (!ensurePaneReader(prefetchConnection)) schedulePanePrefetch(prefetchConnection)
 AppViewModel.kt: if (openingPanePreview === preview) openingPanePreview = null
@@ -50,7 +49,7 @@ ui/AgentScreen.kt: if ((!termFollow || cardPlace.owner != null && !cardPlace.who
 ui/AgentScreen.kt: if (heldRows != null) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp),
 ui/AgentScreen.kt: if (heldRows != null) { vm.current?.id?.let { vm.noteInputRefusal(it, paneId, com.billmongan.herdrdroid.HELD_KEY_REFUSAL) }; return }
 ui/AgentScreen.kt: if (onOlder != null) TerminalHistoryTop(sb, history?.loading == true, history?.problem, onOlder, seen = seenAbove.isNotEmpty())
-ui/AgentScreen.kt: if (pane.agent == "claude" && questionCard == null && (openingPreview != null || vm.hasPendingQuestion(pane))) {
+ui/AgentScreen.kt: if (pane.agent == "claude" && questionCard == null && (steer || !vm.sendWaits(pane)) && (openingPreview != null || vm.hasPendingQuestion(pane))) {
 ui/AgentScreen.kt: if (shownTarget != null && openingPreview == null &&
 ui/AgentScreen.kt: if (structured && chatAgentName == "grok" && openingPreview == null && screenText.isNotBlank()) vm.noteScreenClocks(paneId, screenText)
 ui/AgentScreen.kt: if (text.isNotBlank()) { TerminalView(text, null, liveSize); CarryPlaceIntoChat(scroll, chatFollow) }
@@ -59,9 +58,10 @@ ui/AgentScreen.kt: liveScreenText.takeIf { openingPreview == null && shownTarget
 ui/AgentScreen.kt: onBack = if (shownTarget != null && openingPreview == null &&
 ui/AgentScreen.kt: openingPreview == null && shownTarget != null -> liveScreenText to shownTarget.pane
 ui/AgentScreen.kt: pane?.let { com.billmongan.herdrdroid.herdr.agentErrorNotice(screenText, it.agent, it.agentName) }
-ui/AgentScreen.kt: preview = openingPreview != null)
 ui/AgentScreen.kt: preview = openingPreview != null,
-ui/AgentScreen.kt: preview = openingPreview != null, terminalAnswered = { if (terminalDraft == text) terminalDraft = "" })
+ui/AgentScreen.kt: preview = openingPreview != null, displayedServer = draftServer)
+ui/AgentScreen.kt: preview = openingPreview != null, steer = steer)
+ui/AgentScreen.kt: preview = openingPreview != null, steer = steer, terminalAnswered = { if (terminalDraft == text) terminalDraft = "" })
 ui/AgentScreen.kt: readOnlyPreview = openingPreview != null ||
 ui/AgentScreen.kt: seenAbove = seenAbove,
 ui/AgentScreen.kt: seenAbove: List<String> = emptyList(),
@@ -87,7 +87,6 @@ ui/AgentScreen.kt: val visibleTail = com.billmongan.herdrdroid.transcript.Questi
 ui/AgentScreen.kt: val writeIn = vm.composerClaudeWriteIn(questionCard, preview = openingPreview != null)
 ui/AgentScreen.kt: visibleScreen = screenText.takeIf { vm.paneReadProblem == null }, agentId = pane?.agent)
 ui/AgentScreen.kt: vm.paneReadProblem == null && ChatFallback.promptLike(screenText, pane?.agent)
-ui/AgentScreen.kt: vm.queueComposerWhenIdle(pane, normalMessage, questionCard, preview = openingPreview != null,
 ui/AgentScreen.kt: vm.sendKeyOnceLive(paneId, heldRows, chorded)
 ui/AgentScreen.kt: } ?: visibleTail
 ui/AgentScreen.kt: } else if (heldRows != null) {

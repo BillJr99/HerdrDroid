@@ -346,7 +346,7 @@ internal fun AppViewModel.usageOpenRefusal(pane: Pane, pendingId: Long, h: Herdr
     return when {
         h.backend != Backend.TUI -> "this herdr can't confirm that its usage screen closes again"
         // 2.2.15: a background task alone doesn't stop Claude Code's composer.
-        !com.billmongan.herdrdroid.herdr.idleForInput(now) -> "${now.agentName} isn't idle"
+        queueStatus(now).let { it != Status.IDLE && it != Status.DONE } -> "${now.agentName} isn't idle"
         (now.scrollOffset ?: 0) != 0 -> "its pane is scrolled back"
         pendingSends.any { it.isFor(sid, pane.id) && it.id != pendingId && (it.waiting || it.awaitingLink) } -> "an earlier message to it is still waiting"
         answerInFlight(pane.id) || closingAppUsage(sid, pane.id) || dismissingUsage.contains("$sid/${pane.id}") -> "another HerdrDroid action on it is still running"

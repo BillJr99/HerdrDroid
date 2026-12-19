@@ -43,6 +43,9 @@ object Redact {
     /** Whether [s] holds something [text] would take out as a secret. */
     fun holdsSecret(s: String): Boolean = SECRETS.any { it.first.containsMatchIn(s) }
 
+    /** [s] without its secrets only, for a command you read before you run it ([com.billmongan.herdrdroid.herdr.BangCommands.shown]). */
+    internal fun secrets(s: String): String = SECRETS.fold(s) { out, (re, with) -> re.replace(out, with) }
+
     fun text(s: String): String {
         var out = s
         for ((re, with) in RULES) {

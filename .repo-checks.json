@@ -38,15 +38,15 @@
       "paths": [
         "app/src/main/java/com/*/herdrdroid/AppViewModel.kt"
       ],
-      "kb": 870,
-      "reason": "the app's largest source file (about 734 KB after the model picker and notification work and the release-base split); this ceiling stops it growing unnoticed while it is split up"
+      "kb": 905,
+      "reason": "the app's largest source file (about 898 KB with the 2.2.20 queue, question cards, shell mode and pane work); this ceiling stops it growing unnoticed while it is split up"
     },
     {
       "paths": [
         "app/src/main/java/com/*/herdrdroid/herdr/Herdr.kt"
       ],
-      "kb": 520,
-      "reason": "the SSH transport and screen parser (about 509 KB after the freehand detector, Grok ghost rule, OpenCode sidebar stripping, and blocked-on-prompt work); a ceiling just above the current size catches growth without failing every lane"
+      "kb": 530,
+      "reason": "the SSH transport and screen parser (about 521 KB after the freehand detector, Grok ghost rule, OpenCode sidebar stripping, and blocked-on-prompt work); a ceiling just above the current size catches growth without failing every lane"
     }
   ],
   "allowlist": [
@@ -268,7 +268,6 @@
     {"file": "BoardScreen.kt", "loop": "boardStatuses.forEach { state", "reason": "a fixed list: no row ever goes or moves"},
     {"file": "BoardScreen.kt", "loop": "card.waitingOn.forEach", "reason": "TODO 2.2.20: as the links on the card's own page"},
     {"file": "BoardScreen.kt", "loop": "graph.nodes.forEach", "reason": "TODO 2.2.20: the chart's nodes, which only open a card; waits for the board part of this work"},
-    {"file": "BoxCopy.kt", "loop": "executes.forEach", "reason": "read from one finished message: the list does not change while it is shown"},
     {"file": "BoxCopy.kt", "loop": "boxes.forEach", "reason": "read from one finished message: the list does not change while it is shown"},
     {"file": "ChatRawAnswer.kt", "loop": "p.choices.forEach", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
     {"file": "ChatTranscript.kt", "loop": "pending.forEach", "reason": "TODO 2.2.20: the queue's rows; they change in the queue's own work of this release"},

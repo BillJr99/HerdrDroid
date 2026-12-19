@@ -26,7 +26,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.diag.DiagLog
-import com.billmongan.herdrdroid.diag.Redact
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
@@ -163,7 +162,7 @@ class SendSecret227Test {
             rule.runOnIdle {
                 val sent = pc.writes.filter { ".herdrdroid/secrets" in it }
                 assertEquals("exactly one message: $sent", 1, sent.size)
-                assertTrue(sent[0], sent[0].contains("'agent' 'prompt' 'p1' '/home/u/.herdrdroid/secrets/") && sent[0].contains("-oauth.txt'"))
+                assertTrue(sent[0], sent[0].contains("'agent' 'prompt' 'p1' 'Secret file: /home/u/.herdrdroid/secrets/") && sent[0].contains("-oauth.txt'"))
                 assertFalse(sent[0].contains(secret))
                 assertEquals("the message box keeps only what was typed", "read this:", vm.composerDraft("p1"))
                 assertEquals("", vm.composerDraft("p2"))
@@ -217,7 +216,7 @@ class SendSecret227Test {
             rule.onNodeWithTag("command-input").performTextInput(command)
             // The exact command must be readable before tapping Run, never dots.
             rule.onNodeWithTag("command-input").assert(hasText(command))
-            rule.onNodeWithTag("command-preview").assertTextEquals(Redact.text(command))
+            rule.onNodeWithTag("command-preview").assertTextEquals("curl -H 'Authorization: Bearer sk-•••' https://example.test/x")
         } finally {
             rule.runOnUiThread { vm.clearForTest() }
         }
@@ -240,6 +239,31 @@ class SendSecret227Test {
             rule.onNodeWithText("Not run: that pane is gone or moved. Close this and open its chat again.")
                 .assertIsDisplayed()
             assertTrue("nothing ran", pc.inputs.isEmpty())
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun runWithNoLinkQueuesTheCommandAndClosesTheSheet() {
+        val pc = Computer()
+        val vm = setUp(pc)
+        var closed = false
+        fun down() = rule.runOnUiThread {
+            @Suppress("UNCHECKED_CAST")
+            (AppViewModel::class.java.getDeclaredField("link\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Link>).value = Link.OFFLINE
+        }
+        try {
+            down()
+            rule.setContent { CommandForm(vm, "p1", androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }) { closed = true } }
+            rule.onNodeWithTag("command-input").performTextInput("pwd")
+            down()
+            rule.onNodeWithTag("command-run").performClick()
+            rule.runOnIdle {
+                assertEquals(listOf("! pwd"), vm.queued.map { it.text })
+                assertTrue(closed)
+                assertNull(vm.notice)
+                assertTrue(pc.writes.isEmpty() && pc.inputs.isEmpty())
+            }
         } finally {
             rule.runOnUiThread { vm.clearForTest() }
         }
