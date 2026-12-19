@@ -283,7 +283,7 @@ private fun AppViewModel.runInNewTab(card: BangCard, onDone: (CommandTab?, Boole
         try {
             val tab = client.runInCommandTab(card.serverId, card.pane, card.request.command, connection, tmpScriptBytes(), ::current)
             DiagLog.log("command", "${if (tab != null) "submitted" else "refused"} ${card.paneId} terminal")
-            if (tab != null) onDone(tab, true, null) else onDone(null, false, "Not run: the pane or its folder changed. Look at the card again.")
+            if (tab != null) onDone(tab, true, null) else onDone(null, false, "Not run: the computer was busy, or the pane or its folder changed. Check the card and tap Run again.")
         } catch (c: kotlinx.coroutines.CancellationException) {
             throw c
         } catch (_: Exception) {

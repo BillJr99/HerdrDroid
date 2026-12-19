@@ -43,17 +43,17 @@ class WriteAdmission2219Test {
         for ((pane, backend) in ways) for (allowed in 0..1) {
             val wire = Wire()
             assertEquals("$pane $backend", allowed to (allowed == 0),
-                run(wire, allowed) { herdr(wire, backend).sendMessage(pane, "Yes", admission = it) })
+                run(wire, allowed) { herdr(wire, backend).sendMessage(pane, "Yes", admission = it, clearBashMode = false) })
         }
     }
 
     /** herdr refuses the prompt, the app locks, and the text is not typed with `pane run` instead. */
     @Test fun theTypedFallbackAsksAgain() {
         val wire = Wire(refusePrompt = true)
-        assertEquals(1 to true, run(wire, 1) { herdr(wire).sendMessage(pane(), "Yes", admission = it) })
+        assertEquals(1 to true, run(wire, 1) { herdr(wire).sendMessage(pane(), "Yes", admission = it, clearBashMode = false) })
         assertTrue(wire.ran.single().contains("'agent' 'prompt'"))
         val open = Wire(refusePrompt = true)
-        assertEquals(2 to false, run(open, 2) { herdr(open).sendMessage(pane(), "Yes", admission = it) })
+        assertEquals(2 to false, run(open, 2) { herdr(open).sendMessage(pane(), "Yes", admission = it, clearBashMode = false) })
     }
 
     @Test fun eachTryOfAnUploadAsksFirst() {
@@ -67,7 +67,7 @@ class WriteAdmission2219Test {
 
     @Test fun aSendWithNoCheckGoesAsBefore() = runBlocking {
         val wire = Wire()
-        herdr(wire).sendMessage(pane(), "Yes")
+        herdr(wire).sendMessage(pane(), "Yes", clearBashMode = false)
         assertEquals(1, wire.ran.size)
     }
 }

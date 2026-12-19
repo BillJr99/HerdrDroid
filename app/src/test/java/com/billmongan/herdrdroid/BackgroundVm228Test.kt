@@ -1934,7 +1934,7 @@ class BackgroundVm228Test {
     @Test fun aForceSendBeforeAHeldMessageIsMarkedSentSendsNoSecondCopy() = fixture("claude", idleClaude) {
         status(Status.IDLE)
         val row = heldRow("pick this up")
-        val write = vm.viewModelScope.launch { vm.deliverHeld(row) }
+        val write = vm.viewModelScope.launch { vm.deliverHeld(row, clearBashMode = false) }
         drain()
         assertTrue(write.isCompleted)
         assertEquals(1, copies("pick this up"))

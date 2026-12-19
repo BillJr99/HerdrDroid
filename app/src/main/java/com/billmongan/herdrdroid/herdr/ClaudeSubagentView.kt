@@ -78,33 +78,41 @@ private fun stripBoxFrame(row: String): String {
     return t.trim()
 }
 
-/** Content rows inside the bottom-most Claude composer box (plain or titled top rule). */
-private fun composerBoxRows(plain: List<String>): List<String> {
+/** Content rows inside the bottom-most Claude composer box (plain or titled top rule), whose top is at most [up] rows above its end. */
+private fun composerBoxRows(plain: List<String>, up: Int = 12): List<String> {
     val rows = withoutClaudeAgentList(plain).takeLast(48)
     val close = rows.indexOfLast { isBoxRule(it) }
     if (close < 2) return emptyList()
     val under = rows.drop(close + 1)
     if (under.count { it.isNotBlank() } > 5) return emptyList()
     if (under.any { SUBAGENT_INPUT_LEAD.containsMatchIn(it) }) return emptyList()
-    val open = (close - 1 downTo maxOf(0, close - 12)).firstOrNull { isBoxRule(rows[it]) } ?: return emptyList()
+    val open = (close - 1 downTo maxOf(0, close - up)).firstOrNull { isBoxRule(rows[it]) } ?: return emptyList()
     return (open + 1 until close).map { stripBoxFrame(rows[it]) }.filter { it.isNotEmpty() }
 }
 
 /** The trimmed first content row of a bottom-most Claude composer box if it starts with "!", else null. */
 private fun claudeBashModeLine(screen: String): String? {
     val plain = screen.lines().map { it.replace("\r", "").replace(SUBAGENT_ANSI_SEQ, "") }
-    val first = composerBoxRows(plain).firstOrNull() ?: return null
+    val first = composerBoxRows(plain, up = 48).firstOrNull() ?: return null
     return first.takeIf { BASH_MODE_LINE.matches(it) }
 }
 
 /** 2.2.17: true when a Claude Code composer box is in "!" (bash) mode (empty or with typed text). */
 internal fun claudeBashModeComposer(screen: String): Boolean = claudeBashModeLine(screen) != null
 
+/** True when [screen] shows Claude's box in "!" mode with nothing typed: a message leaves that mode first, or it runs as a command. */
+internal fun claudeEmptyBashMode(agent: String?, screen: String?): Boolean =
+    agent.equals("claude", true) && !screen.isNullOrBlank() && claudeBashModeComposer(screen) && claudeBashModeDraft(screen) == null
+
 /** 2.2.17: non-empty "! <cmd>" draft inside a Claude Code bash-mode composer box; null when empty or placeholder. */
 internal fun claudeBashModeDraft(screen: String): ComposerDraft? {
     val line = claudeBashModeLine(screen) ?: return null
     if (SUBAGENT_PLACEHOLDER.matches(line)) return null
-    if (line.removePrefix("!").trim().isEmpty()) return null
+    if (line.removePrefix("!").trim().isEmpty()) {
+        // 2.2.20: a command whose first row is empty is still typed text.
+        val rows = composerBoxRows(screen.lines().map { it.replace("\r", "").replace(SUBAGENT_ANSI_SEQ, "") }, up = 48)
+        return if (rows.size > 1) ComposerDraft(rows.joinToString("\n"), bounded = true, menu = false) else null
+    }
     return ComposerDraft(line, bounded = true, menu = false)
 }
 
