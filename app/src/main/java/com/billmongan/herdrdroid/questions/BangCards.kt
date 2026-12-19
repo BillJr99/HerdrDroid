@@ -255,9 +255,12 @@ internal fun AppViewModel.dismissBangCard(card: BangCard) {
 private fun AppViewModel.openCard(pane: Pane, card: BangCard) = bangCards.cards.firstOrNull { it.key == card.key && it.sameOccupant(pane) }
 
 /** What the open card for [request] says when the command may already have run, for the long-press menu and the Run editor. */
-internal fun AppViewModel.mayHaveRun(pane: Pane, request: BangRequest): String? =
-    openCard(pane, BangCard(current?.id ?: return null, pane, request, 0))?.let { bangRun(it) }
-        ?.takeIf { it.state == BangState.MAYBE || it.note == MAY_HAVE_RUN }?.let { it.note ?: MAY_HAVE_RUN }
+internal fun AppViewModel.mayHaveRun(pane: Pane, request: BangRequest): String? {
+    val id = current?.id ?: return null
+    val open = openCard(pane, BangCard(id, pane, request, 0)) ?: return null
+    val run = bangRun(open)
+    return if (run.state == BangState.MAYBE || run.note == MAY_HAVE_RUN) run.note ?: MAY_HAVE_RUN else null
+}
 
 /** A command chosen by a long press, or typed in the Run editor: the open card for it when there is one, else the same two routes. */
 internal fun AppViewModel.runChosen(pane: Pane, request: BangRequest, onRefused: (String) -> Unit = ::flashNote, onStarted: () -> Unit = {}) {
