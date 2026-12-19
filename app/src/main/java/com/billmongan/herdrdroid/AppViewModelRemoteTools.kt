@@ -120,13 +120,18 @@ internal fun AppViewModel.noteVoiceComposerDraftImpl(server: String, pane: Strin
     if (hasDraft) voiceComposerDrafts.add(server to pane) else voiceComposerDrafts.remove(server to pane)
 }
 
-internal fun AppViewModel.promptLaneClear(serverId: String, paneId: String, allowComposerDraft: Boolean = false): Boolean =
+/** 2.2.20: a queued row holds the pane only while it is being typed, and never for its own write ([queuedId]). */
+internal fun AppViewModel.promptLaneClear(serverId: String, paneId: String, allowComposerDraft: Boolean = false, queuedId: Long? = null): Boolean =
     (serverId to paneId) !in answeringCards &&
-        queued.none { it.serverId == serverId && it.paneId == paneId } &&
+        queued.none { it.serverId == serverId && it.paneId == paneId && it.id != queuedId && it.inFlight() } &&
         (allowComposerDraft || (serverId to paneId) !in voiceComposerDrafts) &&
         // Pending sends belong to the foreground server; pane IDs alone are not global.
         pendingSends.none { it.isFor(serverId, paneId) && (it.waiting || it.awaitingLink) } &&
         prefills[prefillKey(serverId, paneId)].isNullOrBlank()
+
+/** [promptLaneClear] for a message or notice of the app's own (2.2.20): it never passes a row that waits there. */
+internal fun AppViewModel.promptTurnClear(serverId: String, paneId: String): Boolean =
+    promptLaneClear(serverId, paneId) && queued.none { it.serverId == serverId && it.paneId == paneId }
 
 internal fun AppViewModel.relayPort(serverId: String): com.billmongan.herdrdroid.herdr.PromptRelayPort? {
     if (locked || serverId == current?.id) return null
@@ -276,8 +281,8 @@ internal fun AppViewModel.readyBoardEndpointImpl(server: String): BoardEndpoint?
     }
 }
 
-internal fun AppViewModel.terminalLaneClear(server: String, pane: String, expectedDraft: String = ""): Boolean =
-    promptLaneClear(server, pane, allowComposerDraft = expectedDraft.isNotEmpty()) &&
+internal fun AppViewModel.terminalLaneClear(server: String, pane: String, expectedDraft: String = "", queuedId: Long? = null): Boolean =
+    promptLaneClear(server, pane, allowComposerDraft = expectedDraft.isNotEmpty(), queuedId = queuedId) &&
         composerDrafts[draftKey(server, pane)].orEmpty() == expectedDraft &&
         draftsInFlight[draftKey(server, pane)].isNullOrEmpty()
 
@@ -870,7 +875,7 @@ internal suspend fun AppViewModel.deliverPaneRead(
     source: CardTarget, capture: com.billmongan.herdrdroid.herdr.PaneCapture, message: String, allowed: () -> Boolean,
 ): String? {
     val h = source.client
-    fun ok() = allowed() && h.connectionIdentity === source.connection && promptLaneClear(source.server, source.pane.id)
+    fun ok() = allowed() && h.connectionIdentity === source.connection && promptTurnClear(source.server, source.pane.id)
     if (source.server == current?.id && hermesUnconfirmed(source.pane.id)) return hermesUnconfirmedNote
     if (!ok()) return "this chat changed before the attachment went"
     // The message box's own attachment path: the file goes to ~/.herdrdroid/inbox there, its path in the message,
@@ -986,7 +991,7 @@ internal fun AppViewModel.noticeCandidatesImpl(): List<Pair<Session, com.billmon
         val text = com.billmongan.herdrdroid.herdr.CrossServerNotice.text(others, askBeforeAgentMessages) ?: return@mapNotNull null
         val raw = if (s.current) pane(s.pane.id) ?: s.pane else s.pane
         val hold = !idleForRelay(raw) ||
-            !promptLaneClear(s.server.id, s.pane.id) ||
+            !promptTurnClear(s.server.id, s.pane.id) ||
             com.billmongan.herdrdroid.herdr.CrossServerNotice.quotaSkips(noticeQuota(s), crossServerNoticeQuota)
         s to com.billmongan.herdrdroid.herdr.CrossServerNotifier.Candidate(s.server.id, s.pane, text, hold)
     }
@@ -1119,7 +1124,7 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String): NoticeDel
     if (hermesUnconfirmed(s.pane.id)) return held
     val server = s.server.id
     fun allowed() = noticeActive() && current?.id == server && herdr === h && h.connectionIdentity === connection &&
-        link == Link.CONNECTED && promptLaneClear(server, s.pane.id)
+        link == Link.CONNECTED && promptTurnClear(server, s.pane.id)
     var limitedNow: String? = null
     var waitingNow = false
     val port = object : LocalPromptSend.Port {
@@ -1165,7 +1170,7 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String): NoticeDel
 
 internal suspend fun AppViewModel.sendVoiceMessageImpl(target: VoiceTarget, text: String, allowed: () -> Boolean): String {
     if (hermesUnconfirmed(target.pane)) return hermesUnconfirmedNote
-    fun allowedHere() = allowed() && voiceTarget() == target && promptLaneClear(target.server, target.pane)
+    fun allowedHere() = allowed() && voiceTarget() == target && promptTurnClear(target.server, target.pane)
     val h = target.client
     var draftSeen = false
     val port = object : LocalPromptSend.Port {
