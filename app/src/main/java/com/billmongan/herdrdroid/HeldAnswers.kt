@@ -242,7 +242,7 @@ private suspend fun AppViewModel.carry(a: HeldAnswer) {
         else if (waited() - seen > MISSING_MS) return drop(a, QUESTION_GONE_NOTE)
         a.waited = true
         // Nothing to prove it by later, or steps before it: say so now instead of promising to send it.
-        if (isForm(a.prompt) || a.strict && a.above == null) return drop(a, refused?.takeIf { serverLive(a.server) } ?: ANSWER_NEEDS_LINK)
+        if (isForm(a.prompt) || a.strict && !com.billmongan.herdrdroid.herdr.tellsApart(a.above)) return drop(a, refused?.takeIf { serverLive(a.server) } ?: ANSWER_NEEDS_LINK)
         a.phase = AnswerPhase.HELD
         heldAnswerPause(pause)
     }

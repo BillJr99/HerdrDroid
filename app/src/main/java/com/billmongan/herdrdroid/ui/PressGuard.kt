@@ -89,6 +89,12 @@ internal const val CARD_STILL_MS = 300L
 /** How many frames a chat has to put its card back. */
 private const val PUT_BACK_FRAMES = 6
 
+/**
+ * How often a chat may put its card back before the next frame. A scroll is laid out at once, with no frame between, so
+ * two that answer each other would keep the phone busy for ever.
+ */
+private const val PUT_BACKS_A_FRAME = 4
+
 /** A control that was off its place for longer than this may have been seen, and aimed at, where it was. */
 private const val GLIMPSE_MS = 100L
 
@@ -195,9 +201,14 @@ internal abstract class CardPlace {
 
     private fun schedule() {
         if (due) return
+        if (++putBacks > PUT_BACKS_A_FRAME) { target = at; return }
         due = true
         soon { due = false; putBack(at - target) }
     }
+
+    private var putBacks = 0
+    /** Another frame has come ([PressGuard.Settle] runs while a card is off its place). */
+    fun nextFrame() { putBacks = 0 }
 
     /** The card is off its place and about to be put back. */
     val off: Boolean get() = due || owed > 0f || abs(at - target) >= 1f
@@ -224,7 +235,9 @@ internal abstract class CardPlace {
     /** Scrolls by [by]. With nowhere to scroll to, the room for it comes with the next frame. */
     private fun putBack(by: Float) {
         scrolling = true
+        stale = true
         val done = scroll(by)
+        if (done == 0f) stale = false
         scrolling = false
         if (by - done >= 1f) makeRoom(by - done)
         after?.let { after = null; it() }
@@ -235,13 +248,15 @@ internal abstract class CardPlace {
     /** True inside [scroll]. A lazy list can lay itself out there, before the scroll is over. */
     var scrolling = false
         private set
+    /** This has scrolled, and the card is not laid out again yet: it still says its old place. */
+    var stale = false
     /** What to do once that scroll is over. */
     var after: (() -> Unit)? = null
 
     /** The new room is laid out. */
     fun roomMade() { if (owed > 0f) { owed = 0f; schedule() } }
 
-    fun release(card: Any) { if (owner === card) { owner = null; held = null; room = 0f; owed = 0f; whole = true; viewChanged = null } }
+    fun release(card: Any) { if (owner === card) { owner = null; held = null; stale = false; room = 0f; owed = 0f; whole = true; viewChanged = null } }
 
     /** A finger is on a card. */
     var pressed by mutableStateOf(false)
@@ -464,6 +479,7 @@ internal class PressGuard(private val slop: Float) {
         options = coords
         this.place = place
         holds = held
+        if (place?.owner === this) place.stale = false
         look()
     }
 
@@ -501,6 +517,7 @@ internal class PressGuard(private val slop: Float) {
             var out = 0
             while (settling) {
                 val now = withFrameMillis { it }
+                place?.nextFrame()
                 spots.values.removeAll { it.node == null }
                 val calm = spots.values.count { !it.settled(now) } == 0
                 if (cardSettled) { if (calm) settling = false; continue }
@@ -531,7 +548,7 @@ internal class PressGuard(private val slop: Float) {
         val y = at.positionInRoot().y
         if (!place.sees(y, y + at.size.height)) return false
         place.owner = this
-        place.viewChanged = ::look
+        place.viewChanged = { if (!place.stale) look() }
         return true
     }
 
