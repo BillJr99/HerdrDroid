@@ -18,6 +18,10 @@ setup = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(setup)
 
 
+class Killed(BaseException):
+    """The app stopped setup at its time limit: nothing after this point runs, no rollback either."""
+
+
 class BoardInstallerTest(unittest.TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -48,6 +52,8 @@ class BoardInstallerTest(unittest.TestCase):
     def command(self, *args, **options):
         self.commands.append(args)
         verb = args[1:]
+        if self.fail_at == "killed" and verb[:2] in {("plugin", "link"), ("plugin", "enable")}:
+            raise Killed
         if verb == ("--version",):
             return self.version
         if verb == ("plugin", "list", "--json"):
@@ -131,6 +137,30 @@ class BoardInstallerTest(unittest.TestCase):
         original.write_text("original")
         self.assertIn("folder already exists", self.install()["reason"])
         self.assertEqual(original.read_text(), "original")
+
+    def killed_then_tried_again(self):
+        self.fail_at = "killed"
+        with self.assertRaises(Killed):
+            self.install()
+        self.assertTrue((self.target / "board.py").exists())
+        self.fail_at = None
+        self.assertEqual(self.install(), {"ok": True, "root": str(self.target)})
+        self.assertTrue(self.entry["enabled"])
+
+    def test_a_setup_killed_after_its_files_moved_into_place_can_be_tried_again(self):
+        self.killed_then_tried_again()
+
+    def test_a_retry_killed_after_its_files_moved_into_place_can_be_tried_again(self):
+        self.fail_at = "disable"
+        self.install()
+        self.killed_then_tried_again()
+
+    def test_a_setup_folder_with_anything_else_in_it_is_never_moved(self):
+        self.target.mkdir(parents=True)
+        (self.target / setup.SETUP_NONCE_FILE).write_text("0" * 32 + "\n")
+        (self.target / "notes.txt").write_text("mine")
+        self.assertIn("folder already exists", self.install()["reason"])
+        self.assertEqual((self.target / "notes.txt").read_text(), "mine")
 
     def test_refuses_an_old_or_missing_herdr(self):
         self.version = "herdr 0.9.4"
