@@ -12,7 +12,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -266,6 +268,30 @@ class CrossServerHermesDestinationTest {
         rule.onNodeWithText("Proposal $code, expires", substring = true).assertExists()
         rule.onNodeWithText("1 more proposal is waiting on its card.").assertExists()
         assertEquals("Yes stays where it was", yes, rule.onNodeWithText("Yes, send").fetchSemanticsNode().positionOnScreen)
+    }
+
+    /** After "Yes, send" the next proposal's dialog opens in the same place. */
+    @Test fun aDoubleTapOnYesSendsOnlyTheFirstProposal() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        runBlocking { frame("Hermes on server1"); secondFrame() }
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("Yes, send").performClick()
+        rule.mainClock.advanceTimeBy(150)
+        rule.waitForIdle()
+        fun next() = vm.crossServerCardsFor("p1").filter { it.state == AppViewModel.CrossServerState.PENDING && it.refusal == null }
+        val asked = next().single()
+        rule.onNodeWithText("Proposal ${asked.code}, expires", substring = true).assertExists()
+        rule.onNodeWithText("Yes, send").performClick()
+        assertEquals("the second tap", listOf(asked.id), next().map { it.id })
+        rule.onNodeWithText("Yes, send").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals("a screen reader's click", listOf(asked.id), next().map { it.id })
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("Yes, send").performClick()
+        rule.mainClock.autoAdvance = true
+        rule.waitUntil(5_000) { next().isEmpty() }
     }
 
     private fun unnameServer1() {

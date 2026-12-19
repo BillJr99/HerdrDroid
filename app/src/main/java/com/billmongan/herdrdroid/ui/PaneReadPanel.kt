@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -60,7 +61,7 @@ internal fun PaneReadPanel(vm: AppViewModel, paneId: String) {
             // 2.2.20: its own slot, so a press held while a card goes never acts on the next one.
             key(card.id) {
                 val approval = vm.paneReads.approvalOf(card)
-                PaneReadCardView(
+                Box(Modifier.pressGuarded(listOf(card.id, card.state, card.refusal != null, card.note, card.delivery))) { PaneReadCardView(
                     requester = card.sourceName, frame = card.frame, state = card.state,
                     note = card.note, delivery = card.delivery, evidence = card.evidence,
                     retry = card.state == PaneReadState.PENDING && card.refusal != null,
@@ -68,7 +69,7 @@ internal fun PaneReadPanel(vm: AppViewModel, paneId: String) {
                     onCancel = { vm.paneReads.cancel(card) },
                     onClose = { vm.paneReads.close(card) },
                     onOpen = card.saved?.let { name -> { opened = vm.paneReadStore.get(name) } },
-                )
+                ) }
             }
         }
     }
@@ -78,9 +79,10 @@ internal fun PaneReadPanel(vm: AppViewModel, paneId: String) {
         key(card.id) {
             val approval = remember { vm.paneReads.approvalOf(card) }
             if (approval == null) LaunchedEffect(Unit) { asking = null }
-            else PaneReadApprovalDialog(
+            val ready = rememberReady(card.id)
+            if (approval != null) PaneReadApprovalDialog(
                 requester = card.sourceName, frame = card.frame,
-                onYes = { asking = null; vm.paneReads.approve(approval) },
+                onYes = { if (ready()) { asking = null; vm.paneReads.approve(approval) } },
                 onNo = { asking = null; vm.paneReads.cancel(card) },
                 onLater = { asking = null },
             )
@@ -98,7 +100,7 @@ internal fun paneReadLines(f: PaneReadFrame) =
 internal fun PaneReadApprovalDialog(requester: String, frame: PaneReadFrame, onYes: () -> Unit, onNo: () -> Unit, onLater: () -> Unit) {
     AlertDialog(
         onDismissRequest = onLater,
-        modifier = Modifier.semantics { contentDescription = "Approve pane read" },
+        modifier = Modifier.pressGuarded(frame.code).semantics { contentDescription = "Approve pane read" },
         title = { Text("Read a pane on another server?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

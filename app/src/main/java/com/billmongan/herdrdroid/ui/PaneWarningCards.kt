@@ -74,7 +74,8 @@ internal fun PaneWarningCards(
             review.warnings.forEach { warning ->
                 // 2.2.20: its own slot, so a press held while a warning goes never acts on the next one.
                 key(warning.text) {
-                    Surface(shape = RoundedCornerShape(12.dp), color = Palette.Card,
+                    val ready = rememberReady(warning.text)
+                    Surface(shape = RoundedCornerShape(12.dp), color = Palette.Card, modifier = Modifier.pressGuarded(warning.text),
                         border = BorderStroke(1.dp, Palette.OrangeEdge)) {
                         Column(Modifier.fillMaxWidth().padding(10.dp)) {
                             Text(warning.text, fontSize = 14.sp, color = Palette.Ink)
@@ -82,11 +83,12 @@ internal fun PaneWarningCards(
                                 TextButton(onClick = onTerminal) { Text("Show in terminal") }
                             Row {
                                 TextButton(onClick = { onCopy(warning.text) }) { Text("Copy text") }
-                                TextButton(onClick = { onDismiss(warning.text) },
+                                TextButton(onClick = { if (ready()) onDismiss(warning.text) },
                                     enabled = !review.dispatchingAction && review.queuedAction == null) { Text("Dismiss") }
                             }
                             if (warning.actionLabel != null && warning.actionGuidance != null) {
                                 TextButton(enabled = !review.dispatchingAction && review.queuedAction == null, onClick = {
+                                    if (!ready()) return@TextButton
                                     if (warning.canSubmitAction) onAction(warning.text) else onGuidance(warning.actionGuidance)
                                 }) { Text(warning.actionLabel) }
                             }

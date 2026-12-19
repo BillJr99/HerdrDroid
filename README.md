@@ -324,7 +324,7 @@ If the question disappeared or changed, another agent took the pane, or the app 
 
 Agents finish, lists refresh and questions get answered elsewhere while your finger is on its way. Since 2.2.20 these parts of the app stay still:
 
-- **A pressed button acts for its own card or does nothing.** This covers Hermes approvals, messages between agents, pane reads, warnings and the coordinator's queue. If the card goes before you lift your finger, nothing is sent.
+- **A pressed button acts for its own card or does nothing.** This covers Hermes approvals, messages between agents, pane reads, warnings and the coordinator's queue. If the card goes before you lift your finger, nothing is sent. When the next card or question takes its place, taps on it do nothing for 0.3 seconds, so a double tap answers only the first one.
 - **An open question stays.** When an agent proposes a second message while you read the first, the first question stays open and the dialog says that another one is waiting.
 - **An open menu or list keeps its rows.** An agent, server or menu item that has gone stays in its row, in grey, and can't be tapped. New ones appear the next time you open the list. In the **More** menu of a chat, one that arrives late goes at the end.
 - **Stop everything** stops only the agents it listed when you opened it, and leaves out those that have finished since, even when they have begun another turn. It says how many it will stop. An agent that starts working later is not stopped.
@@ -946,7 +946,7 @@ To keep a new test class safe:
 
 ### 2.2.20
 
-- **Buttons and lists stay put while you tap.** If a card goes away while you press a button on it, the press does nothing instead of acting on the next card. Open menus and lists of agents keep their rows where they were, and grey out an agent that has gone. **Stop everything** stops only the agents it listed when you opened it, if they are still working. See [What stays in place](#what-stays-in-place).
+- **Buttons and lists stay put while you tap.** If a card goes away while you press a button on it, the press does nothing instead of acting on the next card, and a double tap acts once. Open menus and lists of agents keep their rows where they were, and grey out an agent that has gone. **Stop everything** stops only the agents it listed when you opened it, if they are still working. See [What stays in place](#what-stays-in-place).
 - **Dialogs scroll while the keyboard is open.** **Send a secret** and every other dialog you type in now fit above the keyboard. You can scroll to all of their fields, and their buttons stay in view.
 - **A tap on an alert can't answer the next question.** When one question's alert takes the place of another's, its only button is **Open**. **Yes** to a risky question, such as a delete or a push, opens the app too. See [Alerts and Watching](#alerts-and-watching).
 - **No phone alert for the agent on screen.** The alert that an agent needs you goes away while you look at that agent in Chat or Terminal view. If you leave with the question still open, you get the alert then, once. See [Alerts and Watching](#alerts-and-watching).

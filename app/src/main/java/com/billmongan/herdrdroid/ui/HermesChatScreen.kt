@@ -224,9 +224,12 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
                         chat.asks.forEach { a ->
                             // 2.2.20: its own slot, so a press held while it goes never answers the next question.
                             key(a.id) {
-                                when (a) {
-                                    is Ask.Approval -> ApprovalCard(a, onChoice = { chat.approve(a, it) })
-                                    is Ask.Clarify -> ClarifyCard(a, onSubmit = { chat.answer(a, it) }, onCancel = { chat.cancelAsk(a) })
+                                val ready = rememberReady(a.id)
+                                Box(Modifier.pressGuarded(a.id)) {
+                                    when (a) {
+                                        is Ask.Approval -> ApprovalCard(a, onChoice = { if (ready()) chat.approve(a, it) })
+                                        is Ask.Clarify -> ClarifyCard(a, onSubmit = { if (ready()) chat.answer(a, it) }, onCancel = { if (ready()) chat.cancelAsk(a) })
+                                    }
                                 }
                             }
                         }
@@ -237,16 +240,17 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
                             key(prompt.target) {
                                 val status = chat.nativePromptStatus(prompt.target)
                                 val enabled = status == null || status == HermesNativePromptStatus.REFUSED
-                                when (prompt.kind) {
+                                val ready = rememberReady(prompt.target)
+                                Box(Modifier.pressGuarded(prompt.target)) { when (prompt.kind) {
                                     HermesNativePromptKind.APPROVAL -> ExternalHermesApproval(
                                         prompt.title, prompt.command, prompt.description, prompt.choices, enabled, status?.displayText(),
                                         actionsAvailable = chat.nativePromptActionsAvailable,
-                                    ) { choice, confirmed -> chat.nativePromptAnswer(prompt.target, choice, confirmed) }
+                                    ) { choice, confirmed -> if (ready()) chat.nativePromptAnswer(prompt.target, choice, confirmed) }
                                     HermesNativePromptKind.CLARIFY -> ExternalHermesClarify(
                                         prompt.title, prompt.description, prompt.choices, prompt.multiSelect, enabled, status?.displayText(),
                                         actionsAvailable = chat.nativePromptActionsAvailable,
-                                    ) { response -> chat.nativePromptAnswer(prompt.target, response) }
-                                }
+                                    ) { response -> if (ready()) chat.nativePromptAnswer(prompt.target, response) }
+                                } }
                             }
                         }
                         if (chat.externalPrompts.isEmpty()) {

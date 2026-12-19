@@ -509,8 +509,9 @@ internal fun CogloadBody(
                     if (section == "Queue" && actions.isNotEmpty()) {
                         actions.forEach { action ->
                             key(action.kind, action.id, action.tab) {
-                                OutlinedButton(onClick = {
-                                    if (action.kind == "cancel") onCancel(action.id) else onMerge(action.tab)
+                                val ready = rememberReady(action)
+                                OutlinedButton(modifier = Modifier.pressGuarded(action), onClick = {
+                                    if (ready()) { if (action.kind == "cancel") onCancel(action.id) else onMerge(action.tab) }
                                 }) { Text(action.label) }
                             }
                         }

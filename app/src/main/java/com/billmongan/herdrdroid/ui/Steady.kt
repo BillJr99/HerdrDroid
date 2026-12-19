@@ -6,7 +6,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
@@ -51,4 +53,19 @@ internal fun SteadyText(text: String, among: List<String>, color: Color, fontSiz
         among.forEach { Text(it, fontSize = fontSize, modifier = Modifier.alpha(0f).clearAndSetSemantics { }) }
         Box(Modifier.matchParentSize().verticalScroll(rememberScrollState())) { Text(text, color = color, fontSize = fontSize) }
     }
+}
+
+/**
+ * False until the card or dialog [id] has been on screen for [CARD_STILL_MS]. [PressGuard] lets every click through that
+ * has no finger (a screen reader, a switch, a key held down), so what sends or drops something for good asks this too.
+ */
+@Composable
+internal fun rememberReady(id: Any): () -> Boolean {
+    val ready = remember(id) { booleanArrayOf(false) }
+    LaunchedEffect(ready) {
+        val from = withFrameMillis { it }
+        while (withFrameMillis { it } - from < CARD_STILL_MS) Unit
+        ready[0] = true
+    }
+    return { ready[0] }
 }

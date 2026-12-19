@@ -39,9 +39,11 @@ internal fun HermesQuestionCard(
     onOpen: () -> Unit,
     answer: (String, Boolean) -> Unit,
 ) {
+    val id = card.native?.target ?: card.summary
+    val ready = rememberReady(id)
     Surface(
         shape = RoundedCornerShape(16.dp), color = Palette.Card,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("hermes-question-entry"),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).pressGuarded(id).testTag("hermes-question-entry"),
     ) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -64,11 +66,11 @@ internal fun HermesQuestionCard(
                     HermesNativePromptKind.APPROVAL -> ExternalHermesApproval(
                         p.title, p.command, p.description, p.choices, enabled, status?.displayText(),
                         actionsAvailable = actionsAvailable,
-                    ) { choice, confirmed -> answer(choice, confirmed) }
+                    ) { choice, confirmed -> if (ready()) answer(choice, confirmed) }
                     HermesNativePromptKind.CLARIFY -> ExternalHermesClarify(
                         p.title, p.description, p.choices, p.multiSelect, enabled, status?.displayText(),
                         actionsAvailable = actionsAvailable,
-                    ) { response -> answer(response, false) }
+                    ) { response -> if (ready()) answer(response, false) }
                 }
                 TextButton(onClick = onOpen) { Text("Open conversation") }
             }

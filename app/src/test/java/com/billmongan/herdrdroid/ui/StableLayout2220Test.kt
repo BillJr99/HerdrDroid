@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -31,6 +32,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
@@ -141,6 +143,37 @@ class StableLayout2220Test {
         rule.waitForIdle()
     }
 
+    /**
+     * Two taps on one spot, where the first makes the next card take the place of the one tapped: only the first counts.
+     * A click without a finger (a screen reader) is held to the same, and a calm tap on the next card always works.
+     */
+    private fun onlyTheFirstTapCounts(control: String, done: () -> Int, twoCards: () -> Unit) {
+        rule.mainClock.autoAdvance = false
+        fun settle() { rule.mainClock.advanceTimeBy(1_000); rule.waitForIdle() }
+        fun first() = rule.onAllNodesWithText(control, substring = true).onFirst()
+        for (gap in listOf(50L, 150L, 300L)) {
+            rule.runOnUiThread { twoCards() }
+            settle()
+            val at = first().fetchSemanticsNode().boundsInRoot.center
+            val before = done()
+            fun tap() { rule.onRoot().performTouchInput { down(at); up() }; rule.waitForIdle() }
+            tap()
+            assertEquals("a calm tap", before + 1, done())
+            rule.mainClock.advanceTimeBy(gap)
+            rule.waitForIdle()
+            assertTrue("the next card is under the finger", first().fetchSemanticsNode().boundsInRoot.contains(at))
+            tap()
+            assertEquals("a second tap after $gap ms", before + 1, done())
+            if (gap < 300) {
+                first().performSemanticsAction(SemanticsActions.OnClick)
+                assertEquals("a screen reader's click after $gap ms", before + 1, done())
+            }
+            settle()
+            tap()
+            assertEquals("a calm tap on the next card", before + 2, done())
+        }
+    }
+
     private val inDialog = hasAnyAncestor(isDialog())
     private val inMenu = hasAnyAncestor(isPopup())
 
@@ -201,6 +234,14 @@ class StableLayout2220Test {
         assertEquals(emptyList<String>(), gateway.answers)
     }
 
+    @Test fun aDoubleTapAnswersOneHermesQuestion() {
+        val gateway = Gateway()
+        val chat = hermes(gateway)
+        rule.setContent { HermesLiveChat(checkNotNull(vm), onReturnToPane = {}) }
+        var n = 0
+        onlyTheFirstTapCounts("Deny", { gateway.answers.size }) { state<List<Ask>>(chat, "asks").value = listOf(ask("q${n++}"), ask("q${n++}")) }
+    }
+
     @Test fun aHermesQuestionIsAnsweredOnce() {
         val gateway = Gateway()
         val one = ask("one")
@@ -240,13 +281,19 @@ class StableLayout2220Test {
         CogloadBody(coordinator = "claude", quiet = false, section = section, summary = "", lines = emptyList(), actions = actions,
             draft = "", notice = null, pluginNote = null, sendEnabled = false, candidates = candidates, onSection = {}, onQuiet = {},
             onCoordinator = { fired += "coordinator:$it" }, onDraft = {}, onSend = {}, onDictate = {}, onRefresh = {}, onMark = {},
-            onCancel = { fired += "cancel:$it" }, onMerge = {}, onMenu = {}, onBack = {})
+            onCancel = { fired += "cancel:$it"; actions = actions.filter { a -> a.id != it } }, onMerge = {}, onMenu = {}, onBack = {})
     }
 
     @Test fun aHeldCancelInTheCoordinatorQueueNeverDropsTheNextMessage() {
         coordinator("Queue")
         held(rule.onNodeWithText("Cancel one")) { actions = actions.drop(1) }
         assertEquals(emptyList<String>(), fired)
+    }
+
+    @Test fun aDoubleTapCancelsOneQueuedMessage() {
+        coordinator("Queue")
+        var n = 0
+        onlyTheFirstTapCounts("Cancel one", { fired.size }) { actions = List(2) { CogloadAction("${n++}", "codex", "cancel", "Cancel one") } }
     }
 
     @Test fun theOpenCoordinatorMenuKeepsItsRows() {
@@ -419,6 +466,16 @@ class StableLayout2220Test {
         }
         held(rule.onAllNodesWithText("Dismiss").onFirst()) { warnings = warnings.drop(1) }
         assertEquals(emptyList<String>(), fired)
+    }
+
+    @Test fun aDoubleTapDismissesOneWarning() {
+        var warnings by mutableStateOf(emptyList<AppViewModel.PaneWarningDetail>())
+        rule.setContent {
+            PaneWarningCards(AppViewModel.PaneWarningReview("p1", warnings = warnings), onClose = {}, onTerminal = {}, onCopy = {},
+                onDismiss = { fired += it; warnings = warnings.filter { w -> w.text != it } }, onDiagnose = {}, onRestart = {})
+        }
+        var n = 0
+        onlyTheFirstTapCounts("Dismiss", { fired.size }) { warnings = List(2) { AppViewModel.PaneWarningDetail("warning ${n++}", canDiagnose = false) } }
     }
 
     // ---- Pickers -------------------------------------------------------------------------------

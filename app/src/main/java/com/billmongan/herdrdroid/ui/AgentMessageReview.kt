@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -53,19 +54,22 @@ internal fun CrossServerPanel(vm: AppViewModel, paneId: String) {
             androidx.compose.runtime.key(card.id) {
                 val choices = destinationLabels(vm.crossServerChoices(card))
                 val approval = vm.crossServerApprovalOf(card)
-                CrossServerCardView(
+                // What its buttons mean, and where they are.
+                val face = listOf(card.id, card.state, card.refusal != null, card.held, card.note)
+                val ready = rememberReady(face)
+                Box(Modifier.pressGuarded(face)) { CrossServerCardView(
                     source = crossServerSource(vm, card), requested = card.requested, destination = crossServerDestination(card),
                     text = card.shown, code = card.code, state = card.state, note = card.note,
                     choices = if (card.state == CrossServerState.PENDING) choices.keys.toList() else emptyList(),
                     onChoose = { label -> choices[label]?.let { vm.chooseCrossServerDestination(card, it) } },
-                    onApprove = approval?.let { a -> { vm.approveCrossServer(a); Unit } },
+                    onApprove = approval?.let { a -> { if (ready()) vm.approveCrossServer(a) } },
                     onCancel = { vm.cancelCrossServerCard(card) },
                     onClose = { vm.closeCrossServerCard(card) },
                     retry = card.state == CrossServerState.PENDING && card.refusal != null, held = card.held,
                     onForce = approval?.takeIf { vm.crossServerForceOffered(card) }?.let { a ->
                         card.choice?.let { to -> { forcing = a to to } }
                     },
-                )
+                ) }
             }
         }
     }
@@ -87,11 +91,12 @@ internal fun CrossServerPanel(vm: AppViewModel, paneId: String) {
             val approval = androidx.compose.runtime.remember { vm.crossServerApprovalOf(card) }
             val destination = androidx.compose.runtime.remember { crossServerDestination(card) ?: card.requested }
             if (approval != null) {
+                val ready = rememberReady(card.id)
                 val waiting = cards.count { it.id != card.id && it.state == CrossServerState.PENDING }
                 CrossServerApprovalDialog(
                     source = crossServerSource(vm, card), destination = destination,
                     text = card.shown, code = card.code, waiting = waiting,
-                    onYes = { vm.approveCrossServer(approval) },
+                    onYes = { if (ready()) vm.approveCrossServer(approval) },
                     onNo = { vm.cancelCrossServerCard(card) },
                     onLater = { vm.deferCrossServerDialog(card) },
                 )
@@ -139,7 +144,7 @@ internal fun CrossServerApprovalDialog(
 ) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onLater,
-        modifier = Modifier.semantics { contentDescription = "Approve cross-server message" },
+        modifier = Modifier.pressGuarded(code).semantics { contentDescription = "Approve cross-server message" },
         title = { Text("Send this message to another server?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -182,7 +187,7 @@ internal fun forceDialogText(agent: String, server: String) =
 internal fun CrossServerForceDialog(agent: String, server: String, onSend: () -> Unit, onCancel: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onCancel,
-        modifier = Modifier.semantics { contentDescription = "Force send cross-server message" },
+        modifier = Modifier.pressGuarded(agent to server).semantics { contentDescription = "Force send cross-server message" },
         title = { Text("Force send?") },
         text = { Text(forceDialogText(agent, server), color = Palette.Ink) },
         confirmButton = { TextButton(onClick = onSend) { Text("Send anyway") } },
