@@ -8246,6 +8246,9 @@ class AppViewModel internal constructor(
         return false
     }
 
+    /** Panes whose answer under way has its text in the box and no Enter yet (2.2.20): a refused Enter says so. */
+    private val typedNoEnter = java.util.Collections.synchronizedSet(mutableSetOf<Pair<String, String>>())
+
     /**
      * 2.2.7 (Bill, "check right before send"): a card's answer through [Herdr.sendCardInput]. When
      * the check on the computer typed nothing, the card is no longer held as answered (a new tap on
@@ -8263,6 +8266,7 @@ class AppViewModel internal constructor(
         try {
             h.sendCardInput(paneId, input, guard, connection, permit, shellOnly = server in noPython3,
                 onShellFallback = { shellCheckFallback(server) })
+            (server to paneId).let { if (input is CardInput.Text && !input.enter) typedNoEnter.add(it) else typedNoEnter.remove(it) }
         } catch (e: Exception) {
             if (remembered && (e is com.billmongan.herdrdroid.herdr.CardChanged || e is CardCheckFailed) &&
                 answeredCards[server to paneId]?.first == fresh) answeredCards.remove(server to paneId)
@@ -8757,7 +8761,7 @@ class AppViewModel internal constructor(
                 if (same()) readAfter(server, paneId)
             } catch (e: CardCheckFailed) {
                 com.billmongan.herdrdroid.diag.DiagLog.log("answer", "$paneId: the check before the keys failed; not sent")
-                say(if (e.busy) e.message.orEmpty() else "The pane could not be checked. Refreshing the question in Chat.")
+                say(if (key in typedNoEnter) CARD_TYPED_NO_ENTER else if (e.busy) e.message.orEmpty() else "The pane could not be checked. Refreshing the question in Chat.")
                 if (same()) readAfter(server, paneId)
             } catch (e: Exception) {
                 if (e is LinkDown && herdr === client && server == current?.id) linkLost(e)
@@ -8765,6 +8769,7 @@ class AppViewModel internal constructor(
                     else "Could not confirm delivery. Refresh the question before trying again.")
                 if (same()) readAfter(server, paneId)
             } finally {
+                typedNoEnter.remove(key)
                 answeringCards = answeringCards - key
                 release()
             }
