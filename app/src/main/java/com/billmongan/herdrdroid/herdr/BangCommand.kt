@@ -488,29 +488,41 @@ internal fun shellModeDraft(screen: String, agent: String?): ComposerDraft? =
     if (!BangCommands.runsInComposer(agent) || agent.equals("claude", true) || inputLineOf(screen, agent) != null) null
     else shellModeText(screen, agent)?.let { ComposerDraft("! $it".trim(), bounded = true) }
 
-/** A row a "!" command is drawn on ("! ls"), the newest one in [screen]: the entry the card was tapped for, never an older one. */
-private val BANG_COMMAND_ROW = Regex("""^\s*!\s*(\S.*)$""")
-
 /**
  * 2.2.19: true when [screen] shows [command] and the agent's input line no longer holds it (it was submitted).
- * 2.2.20: compared without line breaks and extra spaces, over the rows of the newest "!" entry, because a narrow pane
- * wraps a long command across rows, and the command is only the newest entry's: an older "!" in the same chat is not
- * this run.
+ * 2.2.20: a narrow pane wraps a long command across rows, so the rows are read without the breaks and the runs of
+ * spaces, and the run that counts is the newest one: a command from earlier in the chat is not it. Each agent draws
+ * its own prefix on the command row ("! ls", "$ ls", "You ran ls"), so the command's own words are what is looked for.
  */
 internal fun bangCommandShown(screen: String, command: String, agent: String?): Boolean {
-    val rows = withoutClaudeAgentList(stripAnsi(screen).lines().map { it.replace("\r", "") })
     val input = inputLineOf(screen, agent) ?: return false
     val wanted = command.replace(Regex("\\s+"), " ").trim()
+    if (wanted.isEmpty()) return false
+    // Still in the box means it was not submitted: that row is the input line, not a run that happened.
     if (wanted.replace(" ", "") in input.replace(Regex("\\s+"), " ").replace(" ", "")) return false
-    val last = rows.indexOfLast { BANG_COMMAND_ROW.containsMatchIn(it) }
+    val rows = withoutClaudeAgentList(stripAnsi(screen).lines().map { it.replace("\r", "") })
+    val flat = rows.map { it.replace(" ", "") }
+    // The command's first word, as drawn: "python3" from "python3 -I ...", so a wrap that splits the path still finds
+    // the row the command starts on. The newest such row is this run; an older one is an earlier command.
+    val first = Regex("[A-Za-z0-9_./-]+").find(wanted) ?: return false
+    val last = flat.indexOfLast { it.contains(first.value) }
     if (last < 0) return false
-    // The entry's own rows: the "!" row, then the rows under it that are not another entry, the box, or a blank.
-    val entry = rows.subList(last, rows.size).takeWhile { it.isNotBlank() && !BANG_COMMAND_ROW.containsMatchIn(it) }
-    val drawn = (listOf(rows[last]) + entry.drop(1))
-        .joinToString(" ") { it.replace(Regex("""^\s*!\s*"""), "") }
-        .replace(Regex("\\s+"), " ")
-        .trim()
-    // The entry *starts with* the command: the agent's reply ("⎿ hi-2step-claude") and the box follow it, so the whole
-    // entry is longer. Only the breaks and the runs of spaces may differ, so a wrapped command over rows still matches.
-    return drawn.startsWith(wanted)
+    // The command must be the newest entry: another command drawn after it means this one is from earlier in the chat.
+    if (rows.drop(last + 1).any { it.startsWith("!") || it.startsWith("$") }) return false
+    // The entry runs to the agent's reply ("⎿ ...") or the box, read without the breaks, so a wrapped command is the
+    // same text as one on a single row.
+    val entry = flat.subList(last, flat.size)
+        .takeWhileIndexed { i -> !rows[last + i].contains("\u23be") }
+    return entry.joinToString("").contains(wanted.replace(" ", ""))
 }
+
+/** [List.takeWhile] with the index, so the row the entry stops at can be read from the original rows. */
+private inline fun <T> List<T>.takeWhileIndexed(predicate: (Int) -> Boolean): List<T> {
+    val out = ArrayList<T>()
+    for (i in indices) if (predicate(i)) out.add(this[i]) else break
+    return out
+}
+
+
+
+
