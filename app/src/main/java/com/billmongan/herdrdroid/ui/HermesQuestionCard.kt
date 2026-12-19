@@ -45,7 +45,7 @@ internal fun HermesQuestionCard(
     val ready = rememberReady(id, place)
     Surface(
         shape = RoundedCornerShape(16.dp), color = Palette.Card,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).pressGuarded(id).testTag("hermes-question-entry"),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).pressGuarded(id, ready = ready).testTag("hermes-question-entry"),
     ) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

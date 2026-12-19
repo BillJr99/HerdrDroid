@@ -67,6 +67,21 @@ import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import kotlinx.coroutines.flow.MutableSharedFlow
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasStateDescription
+import com.billmongan.herdrdroid.herdr.PaneReadFrame
+import com.billmongan.herdrdroid.herdr.PaneReadRequests
+import com.billmongan.herdrdroid.herdr.PaneReadState
+import com.billmongan.herdrdroid.hermes.GatewayPrompt
+import com.billmongan.herdrdroid.hermes.HermesNativePrompt
+import com.billmongan.herdrdroid.hermes.HermesNativePromptKind
+import com.billmongan.herdrdroid.hermes.HermesNativePromptTarget
+import com.billmongan.herdrdroid.hermes.HermesSession
+import com.billmongan.herdrdroid.hermes.gatewayPromptsFromSnapshot
+import com.billmongan.herdrdroid.questions.GatewayPromptKey
+import com.billmongan.herdrdroid.questions.HermesPromptCard
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -162,12 +177,14 @@ class StableLayout2220Test {
             rule.mainClock.advanceTimeBy(gap)
             rule.waitForIdle()
             assertTrue("the next card is under the finger", first().fetchSemanticsNode().boundsInRoot.contains(at))
-            tap()
-            assertEquals("a second tap after $gap ms", before + 1, done())
             if (gap < 300) {
                 first().performSemanticsAction(SemanticsActions.OnClick)
+                rule.waitForIdle()
                 assertEquals("a screen reader's click after $gap ms", before + 1, done())
+                rule.onAllNodes(hasStateDescription("It just moved. Tap again."), useUnmergedTree = true).assertCountEquals(1)
             }
+            tap()
+            assertEquals("a second tap after $gap ms", before + 1, done())
             settle()
             tap()
             assertEquals("a calm tap on the next card", before + 2, done())
@@ -238,8 +255,52 @@ class StableLayout2220Test {
         val gateway = Gateway()
         val chat = hermes(gateway)
         rule.setContent { HermesLiveChat(checkNotNull(vm), onReturnToPane = {}) }
-        var n = 0
         onlyTheFirstTapCounts("Deny", { gateway.answers.size }) { state<List<Ask>>(chat, "asks").value = listOf(ask("q${n++}"), ask("q${n++}")) }
+    }
+
+    private fun questions(gateway: () -> List<GatewayPrompt> = { emptyList() }, onGateway: (GatewayPrompt) -> Unit = {},
+        cards: () -> List<HermesPromptCard> = { emptyList() }, onCard: (HermesPromptCard) -> Unit = {}) = rule.setContent {
+        QuestionsList(emptyList(), 0L, sending = { false }, onOpen = {}, onPress = { _, _ -> }, onChoice = { _, _, _ -> },
+            onKey = { _, _, _ -> }, onType = { _, _, _ -> }, gateway = gateway(), onGateway = { p, _, _, _ -> onGateway(p) }, hermes = cards(),
+            hermesCard = { c ->
+                HermesQuestionCard(c, 0L, null, actionsAvailable = true, onShow = {}, onOpen = {}, place = cards().indexOf(c)) { _, _ -> onCard(c) }
+            })
+    }
+
+    private var n = 0
+
+    @Test fun aDoubleTapAnswersOneGatewayPrompt() {
+        var prompts by mutableStateOf(emptyList<GatewayPrompt>())
+        questions(gateway = { prompts }, onGateway = { fired += it.promptId; prompts = prompts - it })
+        fun prompt(id: String) = gatewayPromptsFromSnapshot(JSONObject().put("session_id", "demo-chat").put("subscription_id", "sub")
+            .put("prompts", JSONArray(listOf(JSONObject().put("kind", "approval").put("prompt_id", id).put("execution_generation", 3)
+                .put("command", "echo demo").put("description", "Demo reason.").put("choices", JSONArray(listOf("once", "deny")))))),
+            "demo-chat", "telegram")!!.single()
+        onlyTheFirstTapCounts("Deny", { fired.size }) { prompts = List(2) { prompt("p${n++}") } }
+    }
+
+    @Test fun aDoubleTapAnswersOneHermesCardInQuestions() {
+        var cards by mutableStateOf(emptyList<HermesPromptCard>())
+        questions(cards = { cards }, onCard = { fired += it.id; cards = cards - it })
+        val session = HermesSession("tg-one", "Telegram conversation", "", 0.0, "telegram", true, null)
+        fun card(id: String) = HermesPromptCard("server", GatewayPromptKey("tg-one", id, 3), session, approval = true, since = 0L,
+            native = HermesNativePrompt(HermesNativePromptTarget("tg-one", id, 3, 0, Any(), Any()), HermesNativePromptKind.APPROVAL,
+                "Permission required", "printf sample", null, listOf("once", "deny"), false))
+        onlyTheFirstTapCounts("Deny", { fired.size }) { cards = List(2) { card("p${n++}") } }
+    }
+
+    @Test fun aDoubleTapClosesOnePaneRead() {
+        val v = model(pane("p1", "claude"))
+        rule.setContent { PaneReadPanel(v, "p1") }
+        val reads = state<List<PaneReadRequests.Card<Any>>>(v.paneReads, "cards")
+        fun read(id: String) = PaneReadRequests.Card<Any>(id, Unit, "a", "p1", "claude", PaneReadFrame("K7P3QX", "server", "codex", null, "check"),
+            deadline = 0L, state = PaneReadState.CANCELLED, note = "Cancelled. Nothing was read.")
+        var closed = 0
+        var left = 0
+        onlyTheFirstTapCounts("Close", { closed += left - reads.value.size; left = reads.value.size; closed }) {
+            reads.value = List(2) { read("r${n++}") }
+            left = 2
+        }
     }
 
     @Test fun aHermesQuestionIsAnsweredOnce() {
@@ -292,7 +353,6 @@ class StableLayout2220Test {
 
     @Test fun aDoubleTapCancelsOneQueuedMessage() {
         coordinator("Queue")
-        var n = 0
         onlyTheFirstTapCounts("Cancel one", { fired.size }) { actions = List(2) { CogloadAction("${n++}", "codex", "cancel", "Cancel one") } }
     }
 
@@ -477,8 +537,30 @@ class StableLayout2220Test {
             PaneWarningCards(AppViewModel.PaneWarningReview("p1", warnings = warnings), onClose = {}, onTerminal = {}, onCopy = {},
                 onDismiss = { fired += it; warnings = warnings.filter { w -> w.text != it } }, onDiagnose = {}, onRestart = {})
         }
-        var n = 0
         onlyTheFirstTapCounts("Dismiss", { fired.size }) { warnings = List(2) { AppViewModel.PaneWarningDetail("warning ${n++}", canDiagnose = false) } }
+    }
+
+    /** The user's own scroll is not a card that moved: the next tap counts at once. */
+    @Test fun aTapRightAfterAScrollCounts() {
+        rule.setContent {
+            PaneWarningCards(AppViewModel.PaneWarningReview("p1", warnings = List(12) { AppViewModel.PaneWarningDetail("warning $it", canDiagnose = false) }),
+                onClose = {}, onTerminal = {}, onCopy = {}, onDismiss = { fired += it }, onDiagnose = {}, onRestart = {})
+        }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        val panel = rule.onNode(hasScrollAction())
+        val view = panel.fetchSemanticsNode().boundsInRoot
+        val before = rule.onNodeWithText("warning 2").fetchSemanticsNode().positionInRoot.y
+        panel.performTouchInput { down(center); repeat(6) { moveBy(Offset(0f, -24f)) }; advanceEventTime(400); up() }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(80)
+        rule.waitForIdle()
+        assertTrue("it scrolled", rule.onNodeWithText("warning 2").fetchSemanticsNode().positionInRoot.y < before - 20)
+        val at = rule.onAllNodesWithText("Dismiss").fetchSemanticsNodes().map { it.boundsInRoot }
+            .first { it.height > 20 && it.top > view.top + 10 && it.bottom < view.bottom - 10 }.center
+        rule.onRoot().performTouchInput { down(at); up() }
+        rule.waitForIdle()
+        assertEquals(1, fired.size)
     }
 
     // ---- Pickers -------------------------------------------------------------------------------

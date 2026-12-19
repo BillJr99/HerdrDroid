@@ -48,7 +48,7 @@ internal fun CrossServerPanel(vm: AppViewModel, paneId: String) {
     }
     androidx.compose.runtime.LaunchedEffect(forcing, forcingLive) { if (forcing != null && forcingLive == null) forcing = null }
     if (cards.isEmpty()) return
-    Column(Modifier.fillMaxWidth().heightIn(max = crossServerPanelMax()).verticalScroll(rememberScrollState())) {
+    GuardedPanel(Modifier.fillMaxWidth().heightIn(max = crossServerPanelMax())) {
         cards.forEachIndexed { i, card ->
             // 2.2.20: its own slot, so a press held while a card goes never acts on the next one.
             androidx.compose.runtime.key(card.id) {
@@ -57,26 +57,27 @@ internal fun CrossServerPanel(vm: AppViewModel, paneId: String) {
                 // What its buttons mean, and where they are.
                 val face = listOf(card.id, card.state, card.refusal != null, card.held, card.note)
                 val ready = rememberReady(face, i)
-                Box(Modifier.pressGuarded(face)) { CrossServerCardView(
+                Box(Modifier.pressGuarded(face, ready = ready)) { CrossServerCardView(
                     source = crossServerSource(vm, card), requested = card.requested, destination = crossServerDestination(card),
                     text = card.shown, code = card.code, state = card.state, note = card.note,
                     choices = if (card.state == CrossServerState.PENDING) choices.keys.toList() else emptyList(),
-                    onChoose = { label -> choices[label]?.let { vm.chooseCrossServerDestination(card, it) } },
+                    onChoose = { label -> if (ready()) choices[label]?.let { vm.chooseCrossServerDestination(card, it) } },
                     onApprove = approval?.let { a -> { if (ready()) vm.approveCrossServer(a) } },
-                    onCancel = { vm.cancelCrossServerCard(card) },
-                    onClose = { vm.closeCrossServerCard(card) },
+                    onCancel = { if (ready()) vm.cancelCrossServerCard(card) },
+                    onClose = { if (ready()) vm.closeCrossServerCard(card) },
                     retry = card.state == CrossServerState.PENDING && card.refusal != null, held = card.held,
                     onForce = approval?.takeIf { vm.crossServerForceOffered(card) }?.let { a ->
-                        card.choice?.let { to -> { forcing = a to to } }
+                        card.choice?.let { to -> { if (ready()) forcing = a to to } }
                     },
                 ) }
             }
         }
     }
     forcingLive?.let { (approval, to) ->
+        val ready = rememberReady(approval)
         CrossServerForceDialog(
-            agent = sessionName(to.pane), server = to.server.label,
-            onSend = { forcing = null; vm.forceCrossServer(approval) },
+            agent = sessionName(to.pane), server = to.server.label, ready = ready,
+            onSend = { if (ready()) { forcing = null; vm.forceCrossServer(approval) } },
             onCancel = { forcing = null },
         )
     }
@@ -95,9 +96,9 @@ internal fun CrossServerPanel(vm: AppViewModel, paneId: String) {
                 val waiting = cards.count { it.id != card.id && it.state == CrossServerState.PENDING }
                 CrossServerApprovalDialog(
                     source = crossServerSource(vm, card), destination = destination,
-                    text = card.shown, code = card.code, waiting = waiting,
+                    text = card.shown, code = card.code, waiting = waiting, ready = ready,
                     onYes = { if (ready()) vm.approveCrossServer(approval) },
-                    onNo = { vm.cancelCrossServerCard(card) },
+                    onNo = { if (ready()) vm.cancelCrossServerCard(card) },
                     onLater = { vm.deferCrossServerDialog(card) },
                 )
             }
@@ -141,10 +142,11 @@ internal fun CrossServerApprovalDialog(
     onYes: () -> Unit,
     onNo: () -> Unit,
     onLater: () -> Unit,
+    ready: Ready? = null,
 ) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onLater,
-        modifier = Modifier.pressGuarded(code).semantics { contentDescription = "Approve cross-server message" },
+        modifier = Modifier.pressGuarded(code, ready = ready).semantics { contentDescription = "Approve cross-server message" },
         title = { Text("Send this message to another server?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -184,10 +186,10 @@ internal fun forceDialogText(agent: String, server: String) =
  * Back or a tap outside leaves the proposal pending on its card with Retry, Force Send and Cancel.
  */
 @Composable
-internal fun CrossServerForceDialog(agent: String, server: String, onSend: () -> Unit, onCancel: () -> Unit) {
+internal fun CrossServerForceDialog(agent: String, server: String, onSend: () -> Unit, onCancel: () -> Unit, ready: Ready? = null) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onCancel,
-        modifier = Modifier.pressGuarded(agent to server).semantics { contentDescription = "Force send cross-server message" },
+        modifier = Modifier.pressGuarded(agent to server, ready = ready).semantics { contentDescription = "Force send cross-server message" },
         title = { Text("Force send?") },
         text = { Text(forceDialogText(agent, server), color = Palette.Ink) },
         confirmButton = { TextButton(onClick = onSend) { Text("Send anyway") } },

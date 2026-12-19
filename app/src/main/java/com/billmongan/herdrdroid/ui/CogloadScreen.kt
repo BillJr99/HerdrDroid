@@ -435,10 +435,7 @@ internal fun CogloadBody(
                 }
             }
         }
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        GuardedPanel(Modifier.fillMaxSize(), Arrangement.spacedBy(12.dp), inside = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().testTag("cogload-quiet")) {
                 Text("Hold automatic messages for 15 minutes", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
                 Switch(checked = quiet, onCheckedChange = onQuiet, modifier = Modifier.testTag("cogload-quiet-switch"))
@@ -510,7 +507,7 @@ internal fun CogloadBody(
                         actions.forEachIndexed { i, action ->
                             key(action.kind, action.id, action.tab) {
                                 val ready = rememberReady(action, i)
-                                OutlinedButton(modifier = Modifier.pressGuarded(action), onClick = {
+                                OutlinedButton(modifier = Modifier.pressGuarded(action, ready = ready), onClick = {
                                     if (ready()) { if (action.kind == "cancel") onCancel(action.id) else onMerge(action.tab) }
                                 }) { Text(action.label) }
                             }

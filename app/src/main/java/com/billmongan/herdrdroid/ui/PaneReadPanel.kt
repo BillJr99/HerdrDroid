@@ -56,18 +56,20 @@ internal fun PaneReadPanel(vm: AppViewModel, paneId: String) {
         }
     }
     if (cards.isEmpty()) return
-    Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
-        cards.forEach { card ->
+    GuardedPanel(Modifier.fillMaxWidth().heightIn(max = 260.dp)) {
+        cards.forEachIndexed { i, card ->
             // 2.2.20: its own slot, so a press held while a card goes never acts on the next one.
             key(card.id) {
                 val approval = vm.paneReads.approvalOf(card)
-                Box(Modifier.pressGuarded(listOf(card.id, card.state, card.refusal != null, card.note, card.delivery))) { PaneReadCardView(
+                val face = listOf(card.id, card.state, card.refusal != null, card.note, card.delivery)
+                val ready = rememberReady(face, i)
+                Box(Modifier.pressGuarded(face, ready = ready)) { PaneReadCardView(
                     requester = card.sourceName, frame = card.frame, state = card.state,
                     note = card.note, delivery = card.delivery, evidence = card.evidence,
                     retry = card.state == PaneReadState.PENDING && card.refusal != null,
-                    onRead = approval?.let { { asking = card.id } },
-                    onCancel = { vm.paneReads.cancel(card) },
-                    onClose = { vm.paneReads.close(card) },
+                    onRead = approval?.let { { if (ready()) asking = card.id } },
+                    onCancel = { if (ready()) vm.paneReads.cancel(card) },
+                    onClose = { if (ready()) vm.paneReads.close(card) },
                     onOpen = card.saved?.let { name -> { opened = vm.paneReadStore.get(name) } },
                 ) }
             }
@@ -81,9 +83,9 @@ internal fun PaneReadPanel(vm: AppViewModel, paneId: String) {
             if (approval == null) LaunchedEffect(Unit) { asking = null }
             val ready = rememberReady(card.id)
             if (approval != null) PaneReadApprovalDialog(
-                requester = card.sourceName, frame = card.frame,
+                requester = card.sourceName, frame = card.frame, ready = ready,
                 onYes = { if (ready()) { asking = null; vm.paneReads.approve(approval) } },
-                onNo = { asking = null; vm.paneReads.cancel(card) },
+                onNo = { if (ready()) { asking = null; vm.paneReads.cancel(card) } },
                 onLater = { asking = null },
             )
         }
@@ -97,10 +99,10 @@ internal fun paneReadLines(f: PaneReadFrame) =
 
 /** Yes reads once; No cancels; Back or a tap outside leaves the request pending on its card. */
 @Composable
-internal fun PaneReadApprovalDialog(requester: String, frame: PaneReadFrame, onYes: () -> Unit, onNo: () -> Unit, onLater: () -> Unit) {
+internal fun PaneReadApprovalDialog(requester: String, frame: PaneReadFrame, onYes: () -> Unit, onNo: () -> Unit, onLater: () -> Unit, ready: Ready? = null) {
     AlertDialog(
         onDismissRequest = onLater,
-        modifier = Modifier.pressGuarded(frame.code).semantics { contentDescription = "Approve pane read" },
+        modifier = Modifier.pressGuarded(frame.code, ready = ready).semantics { contentDescription = "Approve pane read" },
         title = { Text("Read a pane on another server?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -57,12 +57,19 @@ internal fun gatewayPromptNote(p: GatewayPrompt): String? = when {
  * typed. [onAnswer] gets the choice, the typed answer (a question) and the typed phrase.
  */
 @Composable
-internal fun HermesGatewayCard(p: GatewayPrompt, sending: Boolean, onAnswer: (choice: String, answer: String?, confirmed: String?) -> Unit) {
+internal fun HermesGatewayCard(
+    p: GatewayPrompt,
+    sending: Boolean,
+    /** Its number in the list, for [rememberReady]. */
+    place: Int = 0,
+    onAnswer: (choice: String, answer: String?, confirmed: String?) -> Unit,
+) {
+    val ready = rememberReady(p.promptId, place)
     var confirming by remember(p.promptId) { mutableStateOf<String?>(null) }
     var typedAnswer by remember(p.promptId) { mutableStateOf("") }
     var picked by remember(p.promptId) { mutableStateOf(emptySet<String>()) }
     val canAnswer = p.generation > 0 && !sending
-    Surface(Modifier.pressGuarded(p.promptId, held = true), shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(2.dp, Palette.Orange)) {
+    Surface(Modifier.pressGuarded(p.promptId, held = true, ready = ready), shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(2.dp, Palette.Orange)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Filled.Warning, contentDescription = null, tint = Palette.OrangeInk, modifier = Modifier.size(18.dp))
@@ -78,7 +85,7 @@ internal fun HermesGatewayCard(p: GatewayPrompt, sending: Boolean, onAnswer: (ch
             gatewayPromptNote(p)?.let { Text(it, color = Palette.Muted, fontSize = 13.sp) }
             if (p.isApproval) {
                 p.allowedChoices.forEachIndexed { i, c ->
-                    val tap: () -> Unit = { if (confirmPhraseFor(c) != null) { confirming = c } else { onAnswer(c, null, null) } }
+                    val tap: () -> Unit = { if (ready()) { if (confirmPhraseFor(c) != null) confirming = c else onAnswer(c, null, null) } }
                     if (i == 0 && c != "deny") {
                         Button(onClick = tap, enabled = canAnswer, shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
@@ -104,17 +111,17 @@ internal fun HermesGatewayCard(p: GatewayPrompt, sending: Boolean, onAnswer: (ch
                         }
                     }
                     val answer = gatewayClarifyAnswer(p, offered.filter { it in picked })
-                    Button(onClick = { answer?.let { onAnswer("answer", it, null) } }, enabled = canAnswer && answer != null) { Text("Answer") }
+                    Button(onClick = { if (ready()) answer?.let { onAnswer("answer", it, null) } }, enabled = canAnswer && answer != null) { Text("Answer") }
                 } else {
                     offered.forEach { c ->
-                        OutlinedButton(onClick = { onAnswer("answer", c, null) }, enabled = canAnswer, shape = RoundedCornerShape(14.dp),
+                        OutlinedButton(onClick = { if (ready()) onAnswer("answer", c, null) }, enabled = canAnswer, shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(c, color = Palette.Ink, textAlign = TextAlign.Center) }
                     }
                 }
                 OutlinedTextField(value = typedAnswer, onValueChange = { typedAnswer = it },
                     placeholder = { Text("Type an answer") }, modifier = Modifier.fillMaxWidth().testTag("gateway-typed-answer"))
                 val typed = gatewayTypedAnswer(p, typedAnswer)
-                TextButton(onClick = { typed?.let { onAnswer("answer", it, null) } }, enabled = canAnswer && typed != null) { Text("Send typed answer") }
+                TextButton(onClick = { if (ready()) typed?.let { onAnswer("answer", it, null) } }, enabled = canAnswer && typed != null) { Text("Send typed answer") }
             }
             // The confirmation for a standing approval sits in the card itself (no dialog window), and
             // sends only once its phrase is typed.
@@ -132,8 +139,7 @@ internal fun HermesGatewayCard(p: GatewayPrompt, sending: Boolean, onAnswer: (ch
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TextButton(onClick = { confirming = null }) { Text("Cancel") }
                                 Button(enabled = typed.trim().lowercase() == phrase && canAnswer, onClick = {
-                                    confirming = null
-                                    onAnswer(c, null, typed)
+                                    if (ready()) { confirming = null; onAnswer(c, null, typed) }
                                 }) { Text("Confirm") }
                             }
                         }

@@ -1,6 +1,11 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.DragInteraction
@@ -12,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,6 +53,8 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextMeasurer
@@ -76,8 +84,9 @@ import kotlin.math.abs
  *
  * The rule for one tap: it counts when the question is not new and the control now under the finger is the one that
  * stood there before, so a card that is put back within [GLIMPSE_MS] costs no tap. A tap that does not count says so
- * on that control. A click that names a control and no place (a screen reader, a switch, a keyboard) always counts:
- * a new question has new controls, so such a click can't reach one it was not meant for.
+ * on that control. A click that names a control and no place (a screen reader, a switch, a keyboard) passes the guard:
+ * on a single question card a new question has new controls. In a list the next card may take the place and the focus of
+ * the one just answered, so there what sends or drops something asks [rememberReady] too, which says so in the same way.
  */
 
 /**
@@ -436,6 +445,9 @@ internal class PressGuard(private val slop: Float) {
         stir()
     }
 
+    /** A click without a finger came before the card was ready for it ([Ready]). */
+    fun early() { sign = Sign(null) }
+
     fun comes() { present = true; comings++ }
     fun goes() { present = false; comings++ }
     /** Gone, and no card took its place in the same frame. */
@@ -578,7 +590,7 @@ internal class PressGuard(private val slop: Float) {
      */
     val watchFinger: Modifier = Modifier
         .onGloballyPositioned { frame = it }
-        .semantics { if (sign != null) stateDescription = MOVED_SIGN }
+        .semantics { if (sign != null) { stateDescription = MOVED_SIGN; liveRegion = LiveRegionMode.Polite } }
         .drawWithContent { drawContent(); sign?.let { drawSign(it) } }
         .pointerInput(this) {
             awaitPointerEventScope {
@@ -651,6 +663,14 @@ private class SpotNode(var guard: PressGuard, var key: Any) : Modifier.Node(), G
 internal fun HeldInPlace(place: CardPlace, content: @Composable () -> Unit) =
     CompositionLocalProvider(LocalCardPlace provides place, content = content)
 
+/** A panel of guarded cards that scrolls by itself: the user's own scrolling does not count as a card that moved. */
+@Composable
+internal fun GuardedPanel(modifier: Modifier, arrangement: Arrangement.Vertical = Arrangement.Top, inside: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val scroll = rememberScrollState()
+    val place = rememberCardPlace(scroll)
+    HeldInPlace(place) { Column(modifier.cardView(place).verticalScroll(scroll).then(inside), verticalArrangement = arrangement, content = content) }
+}
+
 /** On what the chat of [place] scrolls in: a card out of this view is not held in its place, and his scrolling is never undone. */
 internal fun Modifier.cardView(place: CardPlace): Modifier = onGloballyPositioned { place.view = it; place.viewChanged?.invoke() }
     .nestedScroll(object : NestedScrollConnection {
@@ -706,9 +726,10 @@ internal fun Modifier.optionHeight(guard: PressGuard, key: Any): Modifier = pres
     layout(it.width, guard.height(key, it.height, limits.maxWidth)) { it.place(0, 0) }
 }
 
-/** The same guard for the other cards that send to the pane. [held]: the chat keeps this one in its place too. */
+/** The same guard for the other cards that send to the pane. [held]: the chat keeps this one in its place too. A click that comes before [ready] says so here. */
 @Composable
-internal fun Modifier.pressGuarded(identity: Any, held: Boolean = false): Modifier {
+internal fun Modifier.pressGuarded(identity: Any, held: Boolean = false, ready: Ready? = null): Modifier {
     val guard = rememberPressGuard(identity)
+    SideEffect { ready?.early = guard::early }
     return then(guard.watchFinger).optionsPlace(guard, held)
 }

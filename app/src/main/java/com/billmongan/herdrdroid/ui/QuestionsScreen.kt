@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -394,9 +395,9 @@ internal fun QuestionsList(
                 Text("HERMES CONVERSATIONS", color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 16.dp, top = 8.dp))
             }
-            items(gateway, key = { "g:${it.sessionId}:${it.promptId}" }) { g ->
+            itemsIndexed(gateway, key = { _, it -> "g:${it.sessionId}:${it.promptId}" }) { i, g ->
                 Box(Modifier.padding(horizontal = 12.dp)) {
-                    HermesGatewayCard(g, sending = gatewaySending) { choice, answer, confirmed -> onGateway(g, choice, answer, confirmed) }
+                    HermesGatewayCard(g, sending = gatewaySending, place = i) { choice, answer, confirmed -> onGateway(g, choice, answer, confirmed) }
                 }
             }
         }

@@ -7,9 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,8 +49,7 @@ internal fun PaneWarningCards(
             Text("Warnings", Modifier.weight(1f), color = Palette.Ink, fontWeight = FontWeight.SemiBold)
             TextButton(onClick = onClose, enabled = !review.dispatchingAction) { Text("Close warnings") }
         }
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        GuardedPanel(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
             // 2.2.13: what the footer says shows at once, even while the full text waits for the pane to be idle.
             review.summary?.takeIf { review.loading }?.let { Text(it, fontSize = 14.sp, color = Palette.Ink, modifier = Modifier.testTag("warning-summary")) }
             if (review.loading) Text(if (review.waitingForIdle) "The pane is working. The warning details open when it is idle."
@@ -75,7 +72,7 @@ internal fun PaneWarningCards(
                 // 2.2.20: its own slot, so a press held while a warning goes never acts on the next one.
                 key(warning.text) {
                     val ready = rememberReady(warning.text, i)
-                    Surface(shape = RoundedCornerShape(12.dp), color = Palette.Card, modifier = Modifier.pressGuarded(warning.text),
+                    Surface(shape = RoundedCornerShape(12.dp), color = Palette.Card, modifier = Modifier.pressGuarded(warning.text, ready = ready),
                         border = BorderStroke(1.dp, Palette.OrangeEdge)) {
                         Column(Modifier.fillMaxWidth().padding(10.dp)) {
                             Text(warning.text, fontSize = 14.sp, color = Palette.Ink)
@@ -94,7 +91,7 @@ internal fun PaneWarningCards(
                             }
                             if (warning.canDiagnose) {
                                 TextButton(onClick = onDiagnose) { Text("Run codex doctor") }
-                                TextButton(onClick = { onRestart(warning.text) }) { Text("Restart pane") }
+                                TextButton(onClick = { if (ready()) onRestart(warning.text) }) { Text("Restart pane") }
                             }
                         }
                     }

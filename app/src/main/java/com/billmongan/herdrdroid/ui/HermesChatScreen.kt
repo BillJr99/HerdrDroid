@@ -225,7 +225,7 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
                             // 2.2.20: its own slot, so a press held while it goes never answers the next question.
                             key(a.id) {
                                 val ready = rememberReady(a.id, i)
-                                Box(Modifier.pressGuarded(a.id)) {
+                                Box(Modifier.pressGuarded(a.id, ready = ready)) {
                                     when (a) {
                                         is Ask.Approval -> ApprovalCard(a, onChoice = { if (ready()) chat.approve(a, it) })
                                         is Ask.Clarify -> ClarifyCard(a, onSubmit = { if (ready()) chat.answer(a, it) }, onCancel = { if (ready()) chat.cancelAsk(a) })
@@ -241,7 +241,7 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
                                 val status = chat.nativePromptStatus(prompt.target)
                                 val enabled = status == null || status == HermesNativePromptStatus.REFUSED
                                 val ready = rememberReady(prompt.target, i)
-                                Box(Modifier.pressGuarded(prompt.target)) { when (prompt.kind) {
+                                Box(Modifier.pressGuarded(prompt.target, ready = ready)) { when (prompt.kind) {
                                     HermesNativePromptKind.APPROVAL -> ExternalHermesApproval(
                                         prompt.title, prompt.command, prompt.description, prompt.choices, enabled, status?.displayText(),
                                         actionsAvailable = chat.nativePromptActionsAvailable,

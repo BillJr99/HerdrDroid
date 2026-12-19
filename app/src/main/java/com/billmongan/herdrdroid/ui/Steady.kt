@@ -55,18 +55,26 @@ internal fun SteadyText(text: String, among: List<String>, color: Color, fontSiz
     }
 }
 
+/** Whether a card may be answered yet; [early] says so on the card when it may not. */
+internal class Ready {
+    internal var on = false
+    internal var early: () -> Unit = {}
+    operator fun invoke(): Boolean = on.also { if (!it) early() }
+}
+
 /**
  * False until the card or dialog [id] has been on screen for [CARD_STILL_MS]. [PressGuard] lets every click through that
  * has no finger (a screen reader, a switch, a key held down), so what sends or drops something for good asks this too.
  * In a list, [place] is its number there: one that moves up into the place of a card just answered starts again.
+ * Give it to [pressGuarded], which shows a click that came too early.
  */
 @Composable
-internal fun rememberReady(id: Any, place: Int = 0): () -> Boolean {
-    val ready = remember(id, place) { booleanArrayOf(false) }
+internal fun rememberReady(id: Any, place: Int = 0): Ready {
+    val ready = remember(id, place) { Ready() }
     LaunchedEffect(ready) {
         val from = withFrameMillis { it }
         while (withFrameMillis { it } - from < CARD_STILL_MS) Unit
-        ready[0] = true
+        ready.on = true
     }
-    return { ready[0] }
+    return ready
 }

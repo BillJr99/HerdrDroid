@@ -736,9 +736,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val promptCard: @Composable () -> Unit = {
         // 2.2.12: a prompt one of Hermes's messaging conversations (Telegram and the like) waits on is on no
         // pane's screen, so the Hermes pane shows it as its own card, in the chat and the terminal view alike.
-        if (isHermes) vm.hermesGatewayPrompts.forEach { g ->
+        if (isHermes) vm.hermesGatewayPrompts.forEachIndexed { i, g ->
             androidx.compose.runtime.key(g.sessionId, g.promptId) {
-                HermesGatewayCard(g, sending = vm.hermesGatewayAnswering != null) { choice, answer, confirmed ->
+                HermesGatewayCard(g, sending = vm.hermesGatewayAnswering != null, place = i) { choice, answer, confirmed ->
                     vm.answerHermesGatewayPrompt(g, choice, answer, confirmed)
                 }
             }
