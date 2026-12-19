@@ -218,21 +218,28 @@ internal fun BangCommandCardFor(vm: AppViewModel, card: BangCard, modifier: Modi
 }
 
 /**
+ * Where each command card of a chat stands: over the cards with buttons of their own (Reply, sign-in, update), or with
+ * true under them. Decided once, when it comes: in a chat that follows its end the room grows upwards, in one you have
+ * scrolled up it grows downwards, and neither way do those buttons move (2.2.20).
+ */
+internal class BangPlaces(val scrolledUp: () -> Boolean) { val below = HashMap<String, Boolean>() }
+
+/**
  * The open chat's cards (2.2.15), under the chat and over the message box. They stay while the agent works or asks a
  * question (2.2.20); a card that is new while a question is open waits for it, so that the question does not move.
  */
 @Composable
-internal fun PaneBangCards(vm: AppViewModel, paneId: String, pane: Pane?, questionOpen: Boolean) {
+internal fun PaneBangCards(vm: AppViewModel, paneId: String, pane: Pane?, questionOpen: Boolean, places: BangPlaces, below: Boolean = false) {
     val server = vm.current?.id ?: return
     if (pane == null) return
     val items = vm.transcriptItems
-    if (vm.transcriptPaneId == paneId) LaunchedEffect(server, paneId, items, pane.sessionId, pane.terminalId, pane.cwd, pane.agent) {
+    if (!below && vm.transcriptPaneId == paneId) LaunchedEffect(server, paneId, items, pane.sessionId, pane.terminalId, pane.cwd, pane.agent) {
         vm.readBangCards(server, pane, items)
     }
     val cards = vm.bangCards.cards.filter { it.serverId == server && it.paneId == paneId && it.sameOccupant(pane) }
-    val drawn = remember(paneId) { HashSet<String>() }
-    val shown = cards.filter { !questionOpen || it.key in drawn }
-    LaunchedEffect(shown) { drawn.clear(); drawn += shown.map { it.key } }
+    val shown = cards.filter { !questionOpen || it.key in places.below }
+        .filter { places.below.getOrPut(it.key) { places.scrolledUp() } == below }
+    if (!below) LaunchedEffect(cards) { places.below.keys.retainAll(cards.map { it.key }.toSet()) }
     if (shown.isEmpty()) return
     Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState(), reverseScrolling = true)) {
         shown.forEach { card -> androidx.compose.runtime.key(card.key) { BangCommandCardFor(vm, card, Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) } }

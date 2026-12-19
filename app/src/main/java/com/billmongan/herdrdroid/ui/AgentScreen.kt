@@ -682,6 +682,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val queuedForDraft = idleQueue.any { vm.isPaneDraftHold(it.note) }
     val showChatDraft = !fullTerminal && !live
     val questionScope = androidx.compose.runtime.rememberCoroutineScope()
+    val bangScrolledUp by rememberUpdatedState { if (structured) !chatFollow.stick.value else !termFollow }
+    val bangPlaces = remember(paneId) { BangPlaces { bangScrolledUp() } }
     val promptCard: @Composable () -> Unit = {
         // 2.2.12: a prompt one of Hermes's messaging conversations (Telegram and the like) waits on is on no
         // pane's screen, so the Hermes pane shows it as its own card, in the chat and the terminal view alike.
@@ -780,7 +782,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         // 2.2.15: commands the agent asked you to run, each a card with Run (BangCommandCard);
         // above the cards below, so that a new one does not move their buttons (2.2.20).
         CommandOutput(vm)
-        PaneBangCards(vm, paneId, pane, questionOpen = prompt != null)
+        PaneBangCards(vm, paneId, pane, questionOpen = prompt != null, bangPlaces)
         // 2.2.19: a question asked in the agent's message, with no dialog on the pane (its own composable, as below).
         if (!fullTerminal && !live && TextQuestion.allowed(questionCard, promptLike, rawAnswerWanted) && !usageBlocksInput &&
             !backgroundDrawer && vm.paneReadProblem == null && openingPreview == null && !waitingForHermes)
@@ -830,6 +832,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 literalLabel = checked?.literalLabel == true,
             )
         }
+        PaneBangCards(vm, paneId, pane, questionOpen = prompt != null, bangPlaces, below = true)
     }
 
     // 2.2.7: Send now on a queued message to a working Claude Code with no background hint: the
