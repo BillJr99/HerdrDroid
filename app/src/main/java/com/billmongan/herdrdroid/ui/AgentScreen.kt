@@ -439,7 +439,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val liveScreenText = if (vm.paneTextPane == paneId) vm.paneText else ""
     // 2.2.20: the question kept in memory, drawn until this visit's read has settled; an answer reads the live one first.
     val instant = vm.instantCard(paneId)
-    val openingPreview = if (instant != null) null else vm.prefetchedPaneText(paneId)
+    // 2.2.20: the raw prefetch gates the raw-key panel even when the instant card hides the preview below.
+    val rawPreview = vm.prefetchedPaneText(paneId)
+    val openingPreview = if (instant != null) null else rawPreview
     val screenText = openingPreview ?: liveScreenText
     val backgroundDrawer = vm.paneReadProblem == null && openCodeBackgroundDrawer(pane?.agent, screenText)
     val shownTarget = vm.paneTextTarget?.takeIf { vm.paneTextPane == paneId && vm.paneReadProblem == null }
@@ -498,7 +500,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val rawArmed = vm.rawAnswerNote(paneId) != null
     val rawAnswerWanted = pane != null && !usageBlocksInput && !backgroundDrawer &&
         // Kept rows say nothing about a question that can't be read: the panel waits for this visit's own read.
-        (openingPreview == null || rawArmed) && ChatFallback.shows(status == Status.NEEDS_YOU, prompt, promptLike, rawArmed)
+        (rawPreview == null || rawArmed) && ChatFallback.shows(status == Status.NEEDS_YOU, prompt, promptLike, rawArmed)
     // The question a parser read; the unread-question card leaves the chat's open questions in place.
     val questionCard: Prompt? = prompt?.takeUnless { it.unreadQuestion || it.readingQuestion }
     androidx.compose.runtime.SideEffect {

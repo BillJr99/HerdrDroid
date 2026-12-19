@@ -75,7 +75,8 @@ ui/AgentScreen.kt: val canRescan = pane != null && openingPreview == null
 ui/AgentScreen.kt: val cardScreen = if (instant != null) instant.screen else screenText.takeIf { vm.paneReadProblem == null && !p.readingQuestion }
 ui/AgentScreen.kt: val errorNotice = remember(screenText, pane?.agent) {
 ui/AgentScreen.kt: val heldRows = if (terminalFrame == null && screenView) remember(paneId, vm.heldRowsMark(paneId)) { vm.cachedPaneRows(paneId) } else null
-ui/AgentScreen.kt: val openingPreview = if (instant != null) null else vm.prefetchedPaneText(paneId)
+ui/AgentScreen.kt: val rawPreview = vm.prefetchedPaneText(paneId)
+ui/AgentScreen.kt: val openingPreview = if (instant != null) null else rawPreview
 ui/AgentScreen.kt: val promptOnScreen = remember(screenText, pane?.agent) {
 ui/AgentScreen.kt: val readingText = place.terminalText((terminalFrame?.text ?: heldRows).orEmpty(), dialogState.identity)
 ui/AgentScreen.kt: val screenText = openingPreview ?: liveScreenText

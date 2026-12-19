@@ -932,7 +932,7 @@ internal fun AppViewModel.questionCardForImpl(paneId: String, parsed: Prompt?, a
 }
 
 /** One read of [paneId]'s screen offered to the question confirmation: the card [cardParse] gives for it. */
-internal fun AppViewModel.offerQuestionRead(serverId: String?, paneId: String, text: String): Pair<Prompt?, com.billmongan.herdrdroid.herdr.CardShows> {
+internal fun AppViewModel.offerQuestionRead(serverId: String?, paneId: String, text: String, countRead: Boolean = true): Pair<Prompt?, com.billmongan.herdrdroid.herdr.CardShows> {
     val key = "$serverId|$paneId"
     val pane = pane(paneId)
     val parseText = styledCardText(paneId, text) ?: text
@@ -946,7 +946,8 @@ internal fun AppViewModel.offerQuestionRead(serverId: String?, paneId: String, t
     if (verdict.gaveUp) com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "$paneId: the dialog kept changing; showing the newest complete read")
     val d = com.billmongan.herdrdroid.herdr.CardDecision(parsed, verdict)
     if (cardDecisions[key] != d) cardDecisions[key] = d
-    noteQuestionState(serverId, paneId, parseText, parsed, verdict.shows == com.billmongan.herdrdroid.herdr.CardShows.CARD)
+    // 2.2.20: a preview from the background is no read of this visit: it confirms nothing and counts nothing.
+    if (countRead) noteQuestionState(serverId, paneId, parseText, parsed, verdict.shows == com.billmongan.herdrdroid.herdr.CardShows.CARD)
     return parsed to verdict.shows
 }
 

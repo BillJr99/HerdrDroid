@@ -2476,7 +2476,7 @@ class AppViewModel internal constructor(
         // 2.2.2: the preview is the visit's first read for the question card too (shown read-only meanwhile).
         // 2.2.20: rows the stream keeps are there at every opening, so they are never a read of it: they confirm nothing,
         // and they never count towards a question that could not be read.
-        if (read != null) prefetchedPaneText(paneId)?.let { t -> offerQuestionRead(current?.id, paneId, t) }
+        if (read != null) prefetchedPaneText(paneId)?.let { t -> offerQuestionRead(current?.id, paneId, t, countRead = false) }
         viewModelScope.launch {
             delay(PANE_PREVIEW_TTL_MS - (now - preview.capturedAt))
             if (openingPanePreview === preview) openingPanePreview = null
