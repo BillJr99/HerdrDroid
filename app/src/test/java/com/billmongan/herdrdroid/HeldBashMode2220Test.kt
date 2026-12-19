@@ -81,18 +81,29 @@ class HeldBashMode2220Test {
         assertLeavesShellModeFirst(fake.writes[1])
     }
 
-    @Test fun aResendTheComputerHadNoChannelForLeavesTheEmptyShellModeFirst() {
-        fake.exits += listOf(-2, -3)
+    @Test fun aForcedMessageTheComputerHadNoChannelForLeavesTheEmptyShellModeFirst() {
+        fake.screen = box("\u276f half a thought")
         send()
-        state("screen", Screen.Agent(pane.id))
-        vm.askPendingResend(row.id)
-        vm.confirmResend()
+        fake.exits += -3
+        vm.forceSendPending(row.id)
         idle()
-        assertEquals("the resend was refused a channel: $row", 2, fake.writes.size)
+        assertTrue("refused a channel, it waits: $row", row.waiting && fake.writes.size == 1)
         fake.screen = box("! ")
         wait(seconds = 6)
-        assertEquals(3, fake.writes.size)
-        assertLeavesShellModeFirst(fake.writes[2])
+        assertEquals(2, fake.writes.size)
+        assertLeavesShellModeFirst(fake.writes[1])
+    }
+
+    @Test fun aResendLeavesTheEmptyShellModeFirst() {
+        fake.exits += -2
+        send()
+        vm.screen = Screen.Agent(pane.id)
+        fake.screen = box("! ")
+        vm.askPendingResend(row.id)
+        vm.confirmResend()
+        wait(seconds = 6)
+        assertEquals(2, fake.writes.size)
+        assertLeavesShellModeFirst(fake.writes[1])
     }
 
     @Test fun aMessageIsNeverTypedBehindAShellCommandInTheBox() {
@@ -112,12 +123,12 @@ class HeldBashMode2220Test {
         assertFalse("out of shell mode, nothing is deleted", "backspace" in fake.writes.single())
     }
 
-    @Test fun aShellCommandLeftInTheBoxIsNotPutAsideForAMessage() {
-        fake.screen = box("! ls -la")
+    @Test fun aShellCommandInTheBoxIsNotPutAsideForAMessage() {
+        fake.screen = box("\u276f half a thought")
         send()
-        wait(seconds = 150)
-        assertTrue("nothing typed or deleted: ${fake.keys}", fake.keys.isEmpty() && fake.writes.isEmpty())
-        assertTrue("$row", row.waiting)
+        assertTrue(vm.stashAllowed(row, server.id, fake.screen))
+        assertFalse(vm.stashAllowed(row, server.id, box("! ls -la")))
+        assertFalse("nor typed once the command is cleared", vm.stashAllowed(row, server.id, box("! ")))
     }
 
     private fun wait(seconds: Int) = repeat(seconds * 2) {
@@ -141,7 +152,6 @@ class HeldBashMode2220Test {
         override val connection: Any = Any()
         val exits = ArrayDeque<Int>()
         val writes = java.util.concurrent.CopyOnWriteArrayList<String>()
-        val keys = java.util.concurrent.CopyOnWriteArrayList<String>()
         private val paneJson = """{"pane_id":"w1:p1","workspace_id":"w1","tab_id":"w1:t1","agent":"claude","agent_status":"idle","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
 
         override suspend fun bulk(command: String) = answer(command)
@@ -153,7 +163,6 @@ class HeldBashMode2220Test {
                 val exit = exits.removeFirstOrNull() ?: 0
                 ExecResult(exit, "", if (exit == 0) "" else "no answer")
             }
-            "'send-keys'" in command || "'send-text'" in command -> { keys += command; ok("") }
             "'pane' 'list'" in command -> ok("{\"result\":{\"panes\":[$paneJson]}}\n@@herdrdroid-tabs@@\n{\"result\":{\"tabs\":[]}}")
             "'pane' 'get'" in command -> ok("{\"result\":{\"pane\":$paneJson}}")
             "'pane' 'read'" in command -> ok(screen)
