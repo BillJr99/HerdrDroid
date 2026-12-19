@@ -89,7 +89,8 @@ class QuotaGroups2220Test {
     }
 
     @Test fun theSavedReportCarriesTheGroupsToTheFigureAndTheHold() {
-        val json = """{"observed_at":4102444800,"providers":{"gemini":{"observed_at":4102444800,"windows":[
+        val at = System.currentTimeMillis() / 1000
+        val json = """{"observed_at":$at,"providers":{"gemini":{"observed_at":$at,"windows":[
             {"duration_seconds":604800.0,"scope":"gemini-shared","used_percent":99.0},
             {"duration_seconds":18000.0,"scope":"gemini-shared","used_percent":4.0},
             {"duration_seconds":604800.0,"scope":"claude-gpt-shared","used_percent":0.0},

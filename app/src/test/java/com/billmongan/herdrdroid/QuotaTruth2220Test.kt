@@ -280,7 +280,7 @@ class QuotaTruth2220Test {
         val r = checkNotNull(com.billmongan.herdrdroid.quota.savedReportReading(json, "gemini"))
         assertEquals(listOf("Gemini weekly", "Gemini 5-hour", "Claude and GPT weekly", "Claude and GPT 5-hour"), r.items.map { it.label })
         val agy = panes.first { it.agent == "agy" }
-        assertEquals("Quota Gemini week 59.8%", paneQuotaLabel(shownPaneQuota(r, agy)!!, Instant.ofEpochMilli(r.at)))
+        assertEquals("Quota Gemini week 59.8%", paneQuotaLabel(shownPaneQuota(r, agy, "Gemini 4 Neon · high")!!, Instant.ofEpochMilli(r.at)))
         assertEquals(Instant.ofEpochMilli(r.at).plusSeconds(2 * 3600 + 23 * 60), Instant.parse(r.items[1].resets))
     }
 
