@@ -37,26 +37,26 @@ class LintGateTests(unittest.TestCase):
         with open(BASELINE, encoding="utf-8") as handle:
             return int(handle.readline().strip())
 
-    def test_baseline_file_is_29(self):
-        self.assertEqual(self.baseline(), 29)
+    def test_baseline_file_is_zero(self):
+        self.assertEqual(self.baseline(), 0)
 
     def test_at_baseline_passes(self):
-        result = run_gate("Lint found 29 errors, 3 warnings\n")
+        result = run_gate("Lint found 0 errors, 25 warnings\n")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(
-            result.stdout.strip(), "lint errors: 29 (baseline 29)"
+            result.stdout.strip(), "lint errors: 0 (baseline 0)"
         )
 
     def test_above_baseline_fails(self):
-        result = run_gate("Lint found 31 errors, 3 warnings\n")
+        result = run_gate("Lint found 1 errors, 3 warnings\n")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertEqual(
-            result.stdout.strip(), "lint errors: 31 (baseline 29)"
+            result.stdout.strip(), "lint errors: 1 (baseline 0)"
         )
 
     def test_above_baseline_lists_new_error_ids(self):
         report = (
-            "Lint found 31 errors, 3 warnings\n"
+            "Lint found 1 errors, 3 warnings\n"
             "app/src/main/.../x.kt:1: Error: unused [UnusedResources]\n"
             "app/src/main/.../y.kt:2: Error: deprecated [StartActivityAndCollapseDeprecated]\n"
         )
@@ -80,8 +80,8 @@ class LintGateTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
 
     def test_parse_report_reads_error_count(self):
-        count, _ = lint_gate.parse_report(report_path("Lint found 29 errors, 3 warnings\n"))
-        self.assertEqual(count, 29)
+        count, _ = lint_gate.parse_report(report_path("Lint found 0 errors, 25 warnings\n"))
+        self.assertEqual(count, 0)
 
     def test_parse_report_without_count_returns_none(self):
         count, _ = lint_gate.parse_report(report_path("nothing here\n"))
@@ -108,24 +108,24 @@ class LintGateTests(unittest.TestCase):
         )
         result = run_gate(report)
         self.assertEqual(result.returncode, 1)
-        # MissingPermission is one of the 29, so only the deprecation is new here.
+        # The baseline is 0, so every error id is new.
         self.assertIn(
-            "new error ids: StartActivityAndCollapseDeprecated", result.stdout
+            "new error ids: MissingPermission StartActivityAndCollapseDeprecated", result.stdout
         )
 
-    def test_new_error_ids_exclude_the_ones_already_in_the_baseline(self):
-        # The brief asks for the *new* ids, so a count over baseline must list only the ids the
-        # checked-in baseline file does not already name. AutoboxingStateCreation is in the
-        # baseline; StartActivityAndCollapseDeprecated is not.
+    def test_new_error_ids_with_an_empty_baseline_are_all_new(self):
+        # The baseline names no ids, so a count over it lists every id in the report.
         report = (
-            "Lint found 31 errors, 3 warnings\n"
+            "Lint found 2 errors, 3 warnings\n"
             "app/src/main/.../x.kt:1: Error: autoboxing [AutoboxingStateCreation]\n"
             "app/src/main/.../WaitingTile.kt:41: Error: deprecated [StartActivityAndCollapseDeprecated]\n"
         )
         result = run_gate(report)
         self.assertEqual(result.returncode, 1)
-        self.assertIn("new error ids: StartActivityAndCollapseDeprecated", result.stdout)
-        self.assertNotIn("AutoboxingStateCreation", result.stdout)
+        self.assertIn(
+            "new error ids: AutoboxingStateCreation StartActivityAndCollapseDeprecated",
+            result.stdout,
+        )
 
     def test_missing_report_file_reports_cleanly(self):
         result = subprocess.run(
@@ -138,14 +138,14 @@ class LintGateTests(unittest.TestCase):
         self.assertNotIn("Traceback", result.stderr)
 
     def test_both_workflows_call_the_gate_script(self):
-        # The 29 literal lived in the workflow text, so a base above the baseline failed 46 runs.
-        # Both workflows must call tools/ci/lint_gate.py and must not inline a baseline number.
+        # The baseline literal lived in the workflow text, so a base above the baseline failed 46
+        # runs. Both workflows must call tools/ci/lint_gate.py and must not inline a baseline.
         for name in ("build.yml", "lane-gate.yml"):
             with open(os.path.join(TOOLS_CI, "..", "..", ".github", "workflows", name)) as handle:
                 text = handle.read()
             self.assertIn("tools/ci/lint_gate.py", text, name)
-            self.assertNotIn("(baseline 29)", text, name)
-            self.assertNotIn("-le 29", text, name)
+            self.assertNotIn("(baseline 0)", text, name)
+            self.assertNotIn("-le 0", text, name)
 
 
 if __name__ == "__main__":
