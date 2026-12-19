@@ -46,17 +46,8 @@ internal object LostEnter {
     /** The sent text and a box's text are the same message once runs of whitespace (wrapping) are set aside. */
     fun same(sent: String, boxText: String): Boolean {
         val a = squash(sent)
-        // 2.2.20: a box cuts a path that is too long for one row, so where it wraps says nothing.
-        return a.isNotEmpty() && (a == squash(boxText) || typedPath(sent) && sent.filterNot(Char::isWhitespace) == boxText.filterNot(Char::isWhitespace))
+        return a.isNotEmpty() && a == squash(boxText)
     }
-
-    private val OWN_FILE = Regex("""\s/\S*/\.herdrdroid/inbox/\S+$""")
-
-    /**
-     * 2.2.20: [sent] ends in the path of a file the app saved (a secret, an attachment, a long text), so its "/" word is
-     * not a command or a suggestion to pick.
-     */
-    fun typedPath(sent: String): Boolean = sent.trim().let { SecretDrop.isSecretPath(it) || eligible(it) && OWN_FILE.containsMatchIn(it) }
 
     private fun squash(t: String) = t.trim().replace(Regex("""\s+"""), " ")
 
@@ -72,7 +63,7 @@ internal object LostEnter {
         if (!draft.bounded || draft.menu) return Verdict.BLOCKED
         if (!same(sent, draft.text)) return Verdict.OTHER_TEXT
         if (status != Status.IDLE && status != Status.DONE) return Verdict.WAIT
-        if (draftSendBlock(draft, status, agent ?: "the agent", sent) != null) return Verdict.BLOCKED
+        if (draftSendBlock(draft, status, agent ?: "the agent", ownPath = true) != null) return Verdict.BLOCKED
         return Verdict.SUBMIT
     }
 

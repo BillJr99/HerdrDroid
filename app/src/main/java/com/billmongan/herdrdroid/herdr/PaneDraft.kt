@@ -190,10 +190,10 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
         return Outcome.CHANGED
     }
 
-    /** Presses Enter once, only if the box still holds [shownText]. [sent]: see [draftSendBlock]. */
-    suspend fun send(server: String, shown: Pane, shownText: String, allowed: () -> Boolean, port: Port, sent: String? = null): Outcome =
+    /** Presses Enter once, only if the box still holds [shownText]. [ownPath]: see [draftSendBlock]. */
+    suspend fun send(server: String, shown: Pane, shownText: String, allowed: () -> Boolean, port: Port, ownPath: Boolean = false): Outcome =
         guarded(server, shown, shownText, allowed, port) { fresh, draft, visibleBefore ->
-            if (draftSendBlock(draft, effectiveStatus(fresh, visibleBefore), fresh.agentName, sent) != null) return@guarded Outcome.NOT_SENDABLE
+            if (draftSendBlock(draft, effectiveStatus(fresh, visibleBefore), fresh.agentName, ownPath) != null) return@guarded Outcome.NOT_SENDABLE
             // The permit re-checks [allowed] at the transport, right before the key goes.
             val permit = gate.open(server to shown.id, WritePermit(allowed)) ?: return@guarded Outcome.REFUSED
             try {
@@ -207,7 +207,7 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                     ?: return@guarded if (emptyBox(current, last)) changed(server to shown.id, shownText, null) else Outcome.REFUSED
                 if (!still.bounded) return@guarded Outcome.REFUSED
                 if (!sameDraftText(still.text, shownText)) return@guarded changed(server to shown.id, shownText, still.text)
-                if (draftSendBlock(still, effectiveStatus(current, last), current.agentName, sent) != null) return@guarded Outcome.NOT_SENDABLE
+                if (draftSendBlock(still, effectiveStatus(current, last), current.agentName, ownPath) != null) return@guarded Outcome.NOT_SENDABLE
                 if (!port.checkedKeys(shown.id, listOf("enter"), last, permit))
                     return@guarded changed(server to shown.id, shownText, readOrNull { port.viewport(shown.id) }?.let { draftOn(current, it)?.text })
             } catch (e: WriteRevoked) {
@@ -419,12 +419,12 @@ internal fun draftOutcomeText(outcome: PaneDraftAction.Outcome, agent: String, c
  * Why Send draft is off for [draft] now, or null (2.1.0). Enter in a box that shows a command or
  * suggestion list, or whose draft starts a command ("/", "!") or ends in a "/" or "@" word, may
  * pick the highlighted entry (a /clear, say) rather than send the text. And only an idle agent
- * gets it, as with a relayed prompt. 2.2.20: the lost-Enter watch gives the text the app [sent]; a box that
- * holds exactly that goes when it ends in a path the app wrote ([LostEnter.typedPath]).
+ * gets it, as with a relayed prompt. 2.2.20: [ownPath] lets a box through that holds exactly a secret's path
+ * message ([SecretDrop.isSecretPath]), for the lost-Enter watch, which knows that the app typed it.
  */
-internal fun draftSendBlock(draft: ComposerDraft, status: Status?, agent: String, sent: String? = null): String? {
+internal fun draftSendBlock(draft: ComposerDraft, status: Status?, agent: String, ownPath: Boolean = false): String? {
     val text = draft.text.trim()
-    val path = sent != null && LostEnter.typedPath(sent) && LostEnter.same(sent, text)
+    val path = ownPath && SecretDrop.isSecretPath(text)
     val last = text.split(Regex("""\s+""")).lastOrNull().orEmpty()
     return when {
         draft.partial -> "Send draft is off: the box holds more rows than the screen shows. Send it or clear it at the computer."

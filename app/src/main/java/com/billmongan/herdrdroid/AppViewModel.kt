@@ -6357,7 +6357,7 @@ class AppViewModel internal constructor(
                         return@launch
                     }
                     is LostEnter.Step.Press -> {
-                        pressLostEnter(server, checkNotNull(fresh), pendingId, text, step.boxText, h, connection, ::allowed, ::confirmed)
+                        pressLostEnter(server, checkNotNull(fresh), pendingId, step.boxText, h, connection, ::allowed, ::confirmed)
                         return@launch
                     }
                 }
@@ -6414,7 +6414,7 @@ class AppViewModel internal constructor(
             override suspend fun pause(ms: Long) = delay(ms)
         }
 
-    private suspend fun pressLostEnter(server: String, shown: Pane, pendingId: Long, text: String, boxText: String, h: Herdr, connection: Any, allowed: () -> Boolean, confirmed: () -> Boolean) {
+    private suspend fun pressLostEnter(server: String, shown: Pane, pendingId: Long, boxText: String, h: Herdr, connection: Any, allowed: () -> Boolean, confirmed: () -> Boolean) {
         val lane = server to shown.id
         if (lane in draftActions) return
         draftActions = draftActions + (lane to "send")
@@ -6423,7 +6423,7 @@ class AppViewModel internal constructor(
         fun canPress() = allowed() && !confirmed() && pendingSends.any { it.id == pendingId }
         val port = lostEnterPort(server, shown, h, connection, ::canPress)
         val outcome = try {
-            paneDraftAction.send(server, shown, boxText, ::canPress, port, sent = text)
+            paneDraftAction.send(server, shown, boxText, ::canPress, port, ownPath = true)
         } finally {
             draftActions = draftActions - lane
             draftReadFor = null
@@ -14861,24 +14861,16 @@ class AppViewModel internal constructor(
             .filterNot { (_, text) -> com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(text) }
             .groupBy({ it.first }, { it.second }).mapValues { (_, texts) -> texts.joinToString("\n") }
             .let { waiting -> composerDrafts + waiting.mapValues { (key, text) -> listOfNotNull(text, composerDrafts[key]).joinToString("\n") } }
-        val paths = heldPaths()
         draftSave = viewModelScope.launch(Dispatchers.IO) {
             delay(300)
             runCatching {
-                if (snapshot.isEmpty() && paths.isEmpty()) { draftStore.edit().remove("sealed").apply(); return@runCatching }
-                storeDrafts(org.json.JSONObject().put("at", System.currentTimeMillis()).put("drafts", org.json.JSONObject(snapshot)).put("paths", org.json.JSONArray(paths)))
+                if (snapshot.isEmpty()) { draftStore.edit().remove("sealed").apply(); return@runCatching }
+                val json = org.json.JSONObject().put("at", System.currentTimeMillis()).put("drafts", org.json.JSONObject(snapshot)).toString()
+                val sealed = DraftSeal.seal(json.toByteArray())
+                draftStore.edit().putString("sealed", android.util.Base64.encodeToString(sealed, android.util.Base64.NO_WRAP)).apply()
             }
         }
     }
-
-    private fun storeDrafts(json: org.json.JSONObject) {
-        val sealed = DraftSeal.seal(json.toString().toByteArray())
-        draftStore.edit().putString("sealed", android.util.Base64.encodeToString(sealed, android.util.Base64.NO_WRAP)).apply()
-    }
-
-    /** 2.2.20: the panes, by draft key, whose secret's path still waits to be sent. Only the pane is kept, never the path. */
-    private fun heldPaths(): List<String> =
-        pendingSends.filter { (it.waiting || it.awaitingLink) && com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(it.text) }.map { draftKey(it.serverId.orEmpty(), it.paneId) }.distinct()
 
     /** The held messages and those not confirmed, by draft key, as they were typed; never a secret's path. */
     private fun unsentTexts(): List<Pair<String, String>> = pendingSends.filter { it.removable && it.bound?.restoreDraft != false }.map { p ->
@@ -14893,21 +14885,15 @@ class AppViewModel internal constructor(
             if (System.currentTimeMillis() - json.optLong("at") > DRAFT_KEEP_MS) { draftStore.edit().remove("sealed").apply(); return }
             val d = json.optJSONObject("drafts") ?: return
             d.keys().forEach { k -> d.optString(k).takeIf { it.isNotEmpty() }?.let { composerDrafts[k] = it } }
-            val paths = json.optJSONArray("paths")?.takeIf { it.length() > 0 } ?: return
-            json.remove("paths")
-            storeDrafts(json)
-            sendNotices = sendNotices + List(paths.length()) { paths.getString(it) }.map { SendNotice(it.substringBefore('|'), it.substringAfter('|'), SECRET_PATH_LOST) }
         }
     }
-
-    private val SECRET_PATH_LOST get() = "The app closed before it could send the path of your secret, so it was not sent. The file is in ~/.herdrdroid/secrets on the computer."
 
     /** How long unsent drafts are kept on the phone after the app last saved them. */
     private val DRAFT_KEEP_MS = 6 * 60 * 60_000L
 
     init {
         loadDrafts()
-        viewModelScope.launch { var first = true; snapshotFlow { unsentTexts() to heldPaths() }.collect { if (first) first = false else saveDrafts() } }
+        viewModelScope.launch { var first = true; snapshotFlow { unsentTexts() }.collect { if (first) first = false else saveDrafts() } }
     }
 
     fun neighbor(paneId: String, step: Int): String? = neighborPaneId(panes, paneId, step)
