@@ -107,4 +107,28 @@ class QuotaGroups2220Test {
         assertEquals(99.0, hold.usedPercent, 0.0)
         assertTrue(hold.held)
     }
+
+    private val agyPane = Pane("p1", "t1", "w1", "agy", Status.IDLE, "", "")
+
+    @Test fun theFigureIsThatOfTheModelInUseAndChangesWithIt() {
+        assertEquals(99.0, shownPaneQuota(agy99and0, agyPane, "Gemini 4 Neon · high")!!.usedPercent, 0.0)
+        assertEquals(0.0, shownPaneQuota(agy99and0, agyPane, "Claude Sonnet 5.5 · medium")!!.usedPercent, 0.0)
+        assertEquals(0.0, shownPaneQuota(agy99and0, agyPane, "GPT-6 · high")!!.usedPercent, 0.0)
+    }
+
+    @Test fun anUnreadableModelShowsNoFigureNotAnotherGroups() {
+        assertNull(shownPaneQuota(agy99and0, agyPane, null))
+        assertNull(shownPaneQuota(agy99and0, agyPane, "mystery-model"))
+    }
+
+    @Test fun aProviderWithOneGroupIgnoresTheModel() {
+        val one = reading(item("Week", 70.0, gemini), item("Hour", 99.0, gemini))
+        assertEquals(99.0, shownPaneQuota(one, agyPane, null)!!.usedPercent, 0.0)
+        assertEquals(99.0, shownPaneQuota(one, agyPane, "Claude Sonnet 5.5")!!.usedPercent, 0.0)
+    }
+
+    @Test fun theUsageScreenListsEveryLine() {
+        // Usage reads the reading's items, which keep all four windows with their percent and reset.
+        assertEquals(listOf("Gemini weekly", "Gemini 5-hour", "Claude and GPT weekly", "Claude and GPT 5-hour"), agy99and0.items.map { it.label })
+    }
 }

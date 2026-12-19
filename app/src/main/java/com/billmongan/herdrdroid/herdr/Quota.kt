@@ -141,6 +141,17 @@ internal fun <T> pickPlan(windows: List<T>, group: (T) -> String?, percent: (T) 
     return windows.filter { group(it) == roomiest || group(it) == null }.maxByOrNull(percent)
 }
 
+/**
+ * The window the title bar and the agent lists show for a pane on [model] (2.2.20): with several model groups, the fullest
+ * window of that model's group (null when the model is unknown); with one group or none, the same as [QuotaReading.plan].
+ */
+internal fun QuotaReading.planForModel(model: String?): QuotaItem? {
+    if (groupPercents.isEmpty()) return plan
+    val group = quotaGroupOfModel(model) ?: return null
+    return items.filterNot { it.isContextGauge() || isSessionLabel(it.label) }
+        .filter { it.group == group || it.group == null }.maxByOrNull { it.usedPercent }
+}
+
 /** "Gemini" for "gemini-shared", "Claude and GPT" for "claude-gpt-shared"; any other group by its own name. */
 internal fun quotaGroupName(group: String): String = when (group) {
     "gemini-shared" -> "Gemini"

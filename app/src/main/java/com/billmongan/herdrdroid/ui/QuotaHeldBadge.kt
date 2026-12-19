@@ -18,7 +18,7 @@ import kotlinx.coroutines.delay
  * below the hold.
  */
 @Composable
-internal fun QuotaHeldBadge(reading: QuotaReading?) {
+internal fun QuotaHeldBadge(reading: QuotaReading?, model: String? = null) {
     // The ticker runs only while the pane is held: below the hold there is no reset time to keep
     // current, so the loop exits and the coroutine ends until the reading changes.
     val now by produceState(ZonedDateTime.now(), reading) {
@@ -30,5 +30,5 @@ internal fun QuotaHeldBadge(reading: QuotaReading?) {
     quotaHeldLabel(reading, now)?.let {
         Text(it, color = Palette.OrangeInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
-    quotaGroupNote(reading)?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
+    quotaGroupNote(reading, model)?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
 }

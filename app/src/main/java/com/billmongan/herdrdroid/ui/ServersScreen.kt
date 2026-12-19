@@ -249,7 +249,7 @@ fun ServersScreen(vm: AppViewModel) {
                                         list.joinToString(" · ") { p ->
                                             val r = vm.quotaFor(s.id, p, s.id == vm.current?.id)
                                             val held = quotaHeldLabel(r, quotasNow)
-                                            val figure = com.billmongan.herdrdroid.herdr.shownPaneQuota(r, p)
+                                            val figure = com.billmongan.herdrdroid.herdr.shownPaneQuota(r, p, vm.modelFor(s.id, p.id))
                                             p.agentName + (figure?.let { f -> " ${quotaFigure(f)}" +
                                                 quotaAge(f, java.time.Instant.now())?.let { " ($it)" }.orEmpty() } ?: "") +
                                                 (held?.let { " · $it" } ?: "")
