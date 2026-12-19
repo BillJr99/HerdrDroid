@@ -1,59 +1,50 @@
 #!/usr/bin/env bash
-# install_sdk_packages.sh
-# Retry up to 3 times to install required SDK packages.
-# Returns 0 on success, non-zero on failure.
+# Install the SDK packages the emulator job needs, trying up to 3 times.
+#
+# The runner image sometimes fails to unpack a system image
+# ("Error on ZipFile unknown archive") and the emulator then cannot open
+# port 5554. A second sdkmanager run usually succeeds, so a failed try
+# removes the partial image and tries again.
+#
+# Usage: install_sdk_packages.sh [package ...]
+# Env: ANDROID_HOME or ANDROID_SDK_ROOT (SDK folder), SDKMANAGER (sdkmanager path).
+set -uo pipefail
 
-set -euo pipefail
-
-# Ensure ANDROID_HOME is set
-if [[ -z "${ANDROID_HOME:-}" ]]; then
-    export ANDROID_HOME="/usr/local/lib/android/sdk"
+SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+if [ -z "$SDK" ]; then
+  echo "install_sdk_packages: ANDROID_HOME or ANDROID_SDK_ROOT is not set" >&2
+  exit 2
 fi
 
-MAX_ATTEMPTS=3
-ATTEMPT=0
+SDKMANAGER="${SDKMANAGER:-$SDK/cmdline-tools/latest/bin/sdkmanager}"
+if [ ! -x "$SDKMANAGER" ]; then
+  echo "install_sdk_packages: sdkmanager not found at $SDKMANAGER" >&2
+  exit 2
+fi
 
-install_packages() {
-    sdkmanager "platform-tools" "platforms;android-30" "system-images;android-30;x86_64" "emulator" > /tmp/sdkmanager.log 2>&1
-    if [ $? -eq 0 ]; then
-        # Check if system image exists
-        if [[ -f "${ANDROID_HOME}/system-images/android-30/x86_64/system.img" ]]; then
-            echo "SDK packages installed successfully."
-            rm -f /tmp/sdkmanager.log
-            return 0
-        else
-            echo "System image missing after sdkmanager run. Will retry."
-            return 1
-        fi
-    else
-        echo "sdkmanager failed with exit code $?."
-        return 1
-    fi
-}
+if [ "$#" -gt 0 ]; then
+  PACKAGES=("$@")
+else
+  PACKAGES=("platform-tools" "emulator" "system-images;android-30;default;x86_64")
+fi
 
-attempt=0
-while (( ATTEMPT < MAX_ATTEMPTS )); do
-    ((ATTEMPT++))
-    echo "Attempt $ATTEMPT of $MAX_ATTEMPTS to install SDK packages..."
-    if install_packages; then
-        echo "Success on attempt $ATTEMPT"
-        exit 0
-    else
-        echo "Attempt $ATTEMPT failed."
-        # Clean up partial image folder
-        rm -rf "${ANDROID_HOME}/system-images/android-30/x86_64"
-        # Remove temp log
-        rm -f /tmp/sdkmanager.log
-        # continue to next attempt
-    fi
+IMAGE_GLOB="$SDK/system-images/android-30/*/*/system.img"
+MAX_TRIES=3
+LOG="$(mktemp -t sdkmanager.XXXXXX.log)"
+trap 'rm -f "$LOG"' EXIT
+
+for ((try = 1; try <= MAX_TRIES; try++)); do
+  echo "SDK package install, try $try of $MAX_TRIES"
+  if "$SDKMANAGER" "${PACKAGES[@]}" >"$LOG" 2>&1 && compgen -G "$IMAGE_GLOB" > /dev/null; then
+    echo "SDK packages installed: ${PACKAGES[*]}"
+    exit 0
+  fi
+  echo "Try $try failed. sdkmanager output:"
+  cat "$LOG" >&2
+  # A half unpacked image stops the next try from succeeding.
+  rm -rf "$SDK/system-images/android-30"
+  rm -rf "$SDK/.temp" "$SDK/.knownPackages"
 done
 
-echo "Failed to install SDK packages after $MAX_ATTEMPT attempts" >&2
+echo "install_sdk_packages: SDK packages not installed after $MAX_TRIES tries: ${PACKAGES[*]}" >&2
 exit 1
-```
-
-<|message|>
-<tool_call>
-<function=bash>
-<parameter=command>
-chmod +x /home/bill/Documents/workspace/agent-wt/hd2220b-ci-image-retry/tools/ci/install_sdk_packages.sh
