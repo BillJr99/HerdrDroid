@@ -514,5 +514,3 @@ internal fun bangCommandShown(screen: String, command: String, agent: String?): 
     // the same text. Anything shorter or longer is not it.
     return drawn == wanted
 }
-
-<longcat_arg_value>
