@@ -488,9 +488,31 @@ internal fun shellModeDraft(screen: String, agent: String?): ComposerDraft? =
     if (!BangCommands.runsInComposer(agent) || agent.equals("claude", true) || inputLineOf(screen, agent) != null) null
     else shellModeText(screen, agent)?.let { ComposerDraft("! $it".trim(), bounded = true) }
 
-/** 2.2.19: true when [screen] shows [command] and the agent's input line no longer holds it (it was submitted). */
+/** A row a "!" command is drawn on ("! ls"), the newest one in [screen]: the entry the card was tapped for, never an older one. */
+private val BANG_COMMAND_ROW = Regex("""^\s*!\s*(\S.*)$""")
+
+/**
+ * 2.2.19: true when [screen] shows [command] and the agent's input line no longer holds it (it was submitted).
+ * 2.2.20: compared without line breaks and extra spaces, over the rows of the newest "!" entry, because a narrow pane
+ * wraps a long command across rows, and the command is only the newest entry's: an older "!" in the same chat is not
+ * this run.
+ */
 internal fun bangCommandShown(screen: String, command: String, agent: String?): Boolean {
-    val probe = command.take(40)
+    val rows = withoutClaudeAgentList(stripAnsi(screen).lines().map { it.replace("\r", "") })
     val input = inputLineOf(screen, agent) ?: return false
-    return probe !in input && stripAnsi(screen).lines().any { probe in it }
+    val wanted = command.replace(Regex("\\s+"), " ").trim()
+    if (wanted.replace(" ", "") in input.replace(Regex("\\s+"), " ").replace(" ", "")) return false
+    val last = rows.indexOfLast { BANG_COMMAND_ROW.containsMatchIn(it) }
+    if (last < 0) return false
+    // The entry's own rows: the "!" row, then the rows under it that are not another entry, the box, or a blank.
+    val entry = rows.subList(last, rows.size).takeWhile { it.isNotBlank() && !BANG_COMMAND_ROW.containsMatchIn(it) }
+    val drawn = (listOf(rows[last]) + entry.drop(1))
+        .joinToString(" ") { it.replace(Regex("""^\s*!\s*"""), "") }
+        .replace(Regex("\\s+"), " ")
+        .trim()
+    // Exactly the command, only the breaks and the runs of spaces differ: a wrapped "! python3 ..." over three rows is
+    // the same text. Anything shorter or longer is not it.
+    return drawn == wanted
 }
+
+<longcat_arg_value>
