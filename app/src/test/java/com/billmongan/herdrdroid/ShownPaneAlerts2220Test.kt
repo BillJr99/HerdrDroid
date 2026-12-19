@@ -9,6 +9,8 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.fleet.Fleet
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
@@ -662,6 +664,54 @@ class ShownPaneAlerts2220Test {
         waitFor { answers(pane) > 0 }
     }
 
+    /** The link is closed during a read, as a WebSocket server's is in the background: the read does not open it again. */
+    @Test fun aReadInFlightDoesNotOpenAClosedLink() {
+        val fake = Fake(unreadExitDialog())
+        fake.onRead = { n -> if (n == 1) fake.connection = null; null }
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { fake.reads().size > 1 }
+        repeat(3) { settle() }
+        assertEquals(null, fake.connection)
+        assertEquals(2, fake.reads().size)
+    }
+
+    /** The pane is left and then its server: the alert's question comes over the link that watches that server. */
+    @Test fun anUnreadNoticeIsReadOverTheWatchersLinkAfterASwitch() {
+        val watcher = leaveThenSwitch(server)
+        waitFor { title(here) == "Claude needs you · FixtureA" }
+        assertTrue(watcher.reads().isNotEmpty())
+    }
+
+    /** A WebSocket server is not read in the background, over that link either. */
+    @Test fun aWebSocketServerIsNotReadOverTheWatchersLinkInTheBackground() {
+        val watcher = leaveThenSwitch(server.copy(wsUrl = "ws://127.0.0.1:1/")) { vm.onBackground() }
+        repeat(10) { settle() } // 40 s, past a later look
+        assertEquals(emptyList<String>(), watcher.reads())
+        assertEquals("Claude may need you · FixtureA", title(here))
+    }
+
+    /** Leaves the pane with an unread dialog, then opens another server; gives the watcher's client for the first one. */
+    @Suppress("UNCHECKED_CAST")
+    private fun leaveThenSwitch(from: Server, then: () -> Unit = {}): Fake {
+        open(from)
+        val fake = Fake(unreadExitDialog())
+        vm.herdr = fake.client
+        vm.openPane(here.id)
+        asks(here) { fake.client }
+        vm.screen = Screen.Tabs
+        waitFor { shows(here) }
+        val watcher = Fake(question)
+        val fleet = Fleet(vm.viewModelScope, { Credentials(null, null) }, { null }, {})
+        (Fleet::class.java.getDeclaredField("clients").apply { isAccessible = true }.get(fleet) as MutableMap<String, Pair<HerdrSsh, Herdr>>)[from.id] =
+            HerdrSsh("127.0.0.1", 2, "fake", Credentials(null, null), null, { null }) to watcher.client
+        state("current", server.copy(id = "fixture-b"))
+        vm.herdr = null
+        then()
+        vm.fleet = fleet
+        return watcher
+    }
+
     /** Another server is open now: its pane with the same id is not read for this alert. */
     @Test fun anUnreadNoticeIsNotReadFromTheNextServer() {
         vm.herdr = Fake(unreadExitDialog()).client
@@ -974,7 +1024,12 @@ class ShownPaneAlerts2220Test {
         fun sent(verb: String) = synchronized(commands) { commands.any { "'$verb'" in it } }
         fun reads() = synchronized(commands) { commands.filter { "'--source'" in it } }
         override suspend fun bulk(command: String) = answer(command)
-        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = answer(command)
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            val result = answer(command)
+            // As HerdrSsh: a command whose link went is sent again over a new one, unless it named the old one.
+            if (connection == null) if (expectedConnection == null) connection = Any() else return ExecResult(1, "", "link down")
+            return result
+        }
         private fun answer(command: String): ExecResult {
             val drawn = if ("'--source'" in command) onRead?.invoke(reads().size) ?: screen else ""
             commands += command
