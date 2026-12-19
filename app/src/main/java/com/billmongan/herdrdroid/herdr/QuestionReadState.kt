@@ -39,19 +39,23 @@ internal class QuestionReads {
     /**
      * One read of the pane [key]: its [screen], the [card] parsed from it and whether that card is [confirmed].
      * [waits]: herdr says that the agent waits. [logged]: the agent's own log has the question open. [whole]: nothing
-     * more of the dialog is to come; a caller that knows this in another way says so.
+     * more of the dialog is to come; a caller that knows this in another way says so. [mayWait]: herdr does
+     * not call the agent working.
      */
     fun onRead(key: String, screen: String, agent: String?, card: Prompt?, confirmed: Boolean,
-        waits: Boolean, logged: Boolean = false, whole: Boolean = wholeDialog(screen, agent)): QuestionState {
+        waits: Boolean, logged: Boolean = false, whole: Boolean = wholeDialog(screen, agent),
+        mayWait: Boolean = false): QuestionState {
         if (confirmed && answersItself(card)) { forget(key); return QuestionState.READ }
         val sign = card != null || ChatFallback.promptLike(screen, agent)
-        if (!waits && !sign && !logged) { forget(key); return QuestionState.NONE }
+        // An agent at work draws "esc to cancel" in its own working row: such a hint alone proves no question, so it
+        // can't have failed either. A dialog's own marks do.
+        if (!waits && !logged && card == null && !(sign && (mayWait || hasRealDialogSignal(screen, agent)))) { forget(key); return QuestionState.NONE }
         val rows = questionRows(screen)
         val seen = panes[key]
         when {
             seen == null -> panes[key] = Seen(rows)
             seen.rows == rows -> seen.same++
-            seen.gaveUp -> seen.rows = rows
+            seen.gaveUp -> if (nearly(dialogRows(seen.rows), dialogRows(rows))) seen.rows = rows else panes[key] = Seen(rows)
             // Keys pressed in the fallback move the highlight or type text: it is still that question, still unread.
             seen.failed -> if (nearly(seen.rows, rows)) seen.rows = rows else panes[key] = Seen(rows)
             else -> panes[key] = Seen(rows, seen.reads)
@@ -97,6 +101,14 @@ internal class QuestionReads {
         internal fun questionRows(screen: String): List<String> =
             stripAnsi(screen).replace("\r", "").lines().filter { it.isNotBlank() }.takeLast(ROWS)
                 .map { volatileFreeRow(it).replace(MOVES, "").replace(Regex("""\d+"""), "#").replace(Regex("""\s+"""), " ").trim() }
+
+        private val EDGE = Regex("""^[─━═╌╭┌┏]""")
+
+        /** The dialog's own rows among [rows]: from the last line over it, or with none its last three. Not the output above. */
+        private fun dialogRows(rows: List<String>): List<String> {
+            val top = (rows.size - 4 downTo 0).firstOrNull { EDGE.containsMatchIn(rows[it]) }
+            return if (top == null) rows.takeLast(3) else rows.drop(top)
+        }
 
         /** At most one row differs. */
         private fun nearly(a: List<String>, b: List<String>): Boolean = a.count { it !in b } <= 1 && b.count { it !in a } <= 1

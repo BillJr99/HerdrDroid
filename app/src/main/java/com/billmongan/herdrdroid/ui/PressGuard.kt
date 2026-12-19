@@ -171,6 +171,21 @@ internal abstract class CardPlace {
     var whole by mutableStateOf(true)
         private set
 
+    /** The answers of the card reach into the band at the view's end where the Latest button stands: it goes to the top. */
+    var atBottom by mutableStateOf(false)
+        private set
+    /** And into the one at its top too: there is no room for the button, and a drag still scrolls. */
+    var fills by mutableStateOf(false)
+        private set
+
+    /** The answers and keys of the card here are from [top] to [bottom]; null when it is gone. */
+    fun answersAt(top: Float?, bottom: Float) {
+        val v = inView
+        val at = top != null && v != null && bottom > v.start && top < v.endInclusive
+        atBottom = at && bottom > v!!.endInclusive - under
+        fills = atBottom && top!! < v!!.start + under
+    }
+
     /** Any part of a card from [y] to [bottom] is in view. */
     fun sees(y: Float, bottom: Float): Boolean = inView?.let { bottom > it.start && y < it.endInclusive } ?: true
 
@@ -488,6 +503,7 @@ internal class PressGuard(private val slop: Float) {
         val now = coords.positionInRoot().y
         val bottom = now + coords.size.height
         val place = place
+        place?.answersAt(now, maxOf(bottom, frame?.takeIf { it.isAttached }?.let { it.positionInRoot().y + it.size.height } ?: bottom))
         scrolls(place?.moving == true)
         claim()
         y = now
@@ -539,7 +555,7 @@ internal class PressGuard(private val slop: Float) {
     }
 
     /** The guard is gone with its card. */
-    fun end() { leave(); if (presses.isNotEmpty()) place?.pressed = false }
+    fun end() { place?.answersAt(null, 0f); leave(); if (presses.isNotEmpty()) place?.pressed = false }
 
     private fun claim(): Boolean {
         val place = place ?: return false

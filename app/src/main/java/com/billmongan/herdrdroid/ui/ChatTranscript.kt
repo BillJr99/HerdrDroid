@@ -95,6 +95,7 @@ import com.billmongan.herdrdroid.transcript.ToolItem
 import com.billmongan.herdrdroid.transcript.ToolState
 import com.billmongan.herdrdroid.transcript.Transcript
 import com.billmongan.herdrdroid.transcript.UserItem
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -263,7 +264,10 @@ fun TranscriptChat(
         val fresh = footerKey != null && footerKey != lastFooterKey
         lastFooterKey = footerKey
         if (fresh) androidx.compose.runtime.withFrameNanos { } // the new card is drawn, or this is more text of the same one
-        if (fresh && !first && !place.stands) {
+        // Not under a finger: once it is up.
+        val waited = fresh && place.pressed
+        if (waited) androidx.compose.runtime.snapshotFlow { place.pressed }.first { !it }
+        if (fresh && !first && (!place.stands || waited && !place.whole)) {
             stick = true
             state.animateScrollToItem(total - 1)
             unseen = 0
@@ -377,9 +381,9 @@ fun TranscriptChat(
             if (grokQueue) item(key = "_pending") { pendingMessages() }
         }
         AnimatedVisibility(
-            !atBottom && rows.isNotEmpty() && !(stick && place.owner != null && place.whole),
+            !place.fills && !atBottom && rows.isNotEmpty() && !(stick && place.owner != null && place.whole),
             enter = fadeIn(), exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+            modifier = Modifier.align(if (place.atBottom) Alignment.TopCenter else Alignment.BottomCenter).padding(vertical = 12.dp),
         ) {
             Surface(
                 shape = RoundedCornerShape(20.dp),

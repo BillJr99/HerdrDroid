@@ -6626,6 +6626,7 @@ class AppViewModel internal constructor(
         sendTerminalInput(paneId, null, expected = card, occupant = occupant,
             navigation = com.billmongan.herdrdroid.ui.ChatFallback.navigationOnly(listOf(key))) { h, live, connection, current ->
             h.sendTerminalKeys(live, listOf(key), connection, current)
+            answeredByKeys(paneId, listOf(key))
         }
 
     /** Paste literal text. Enter is a separate, explicit terminal action. */
@@ -6635,6 +6636,7 @@ class AppViewModel internal constructor(
         if (text.isEmpty()) { finished(); return }
         sendTerminalInput(paneId, frame, delivered, finished, typing = true) { h, live, connection, current ->
             h.pasteTerminalText(live, text, connection, current)
+            answeredByKeys(paneId, listOf(text)) // a digit can be the answer
         }
     }
 
@@ -8015,10 +8017,12 @@ class AppViewModel internal constructor(
             else com.billmongan.herdrdroid.herdr.cardGuardScreen(raw, live, currentPane.agent)) }
         return live?.takeIf { !it.terminalReview && !it.historyReviewOnly && fits(shown, it) }?.let {
             // 2.2.20: an answer that waited goes only to the question it was given to, not to a later one with the same words.
+            // And never to one the agent asks for another tool call.
+            val call = runningCall(server, pane.id)
+            if (answerAttempt.get()?.of?.call.let { was -> was != null && call != null && was != call }) throw AskIsNew()
             answerAttempt.get()?.let { t -> t.toProve?.let { a ->
-                val call = runningCall(server, pane.id)
                 val above = com.billmongan.herdrdroid.herdr.rowsAboveAsk(h.readCardHistory(pane.id, 200, connection) ?: raw, it)
-                if (a.call != null && call != null && a.call != call || !com.billmongan.herdrdroid.herdr.sameAskInstance(a.above, above)) throw AskIsNew()
+                if (!com.billmongan.herdrdroid.herdr.sameAskInstance(a.above, above)) throw AskIsNew()
                 t.toProve = null
             } }
             onViewport(raw)

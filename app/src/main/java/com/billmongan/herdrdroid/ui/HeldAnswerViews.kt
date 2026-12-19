@@ -67,7 +67,7 @@ internal fun HeldAnswerRow(held: HeldCard) {
 internal fun BoxScope.HeldAnswerMark(answer: HeldAnswer?, paneId: String, size: Dp = 15.dp, at: Alignment = Alignment.Center) {
     val (ink, dropped, says) = when (answer?.phase) {
         AnswerPhase.HELD -> Triple(Palette.Blue, false, "Answer waiting")
-        AnswerPhase.DROPPED -> Triple(Palette.Red, true, "Answer not sent")
+        AnswerPhase.DROPPED -> Triple(Palette.Red, true, if (answer.mayHaveGone) "Answer may have been sent" else "Answer not sent")
         else -> return
     }
     Canvas(Modifier.align(at).requiredSize(size).testTag("held-mark-$paneId").semantics { contentDescription = says }) {

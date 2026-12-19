@@ -956,7 +956,8 @@ private fun AppViewModel.noteQuestionState(serverId: String?, paneId: String, sc
     if (was == null || was.server != serverId || was.pane != paneId || was.visit != paneVisit || was.connection !== link) questionReads.clear()
     val status = pane?.let(::cardStatus)
     val logged = transcriptPane == paneId && com.billmongan.herdrdroid.ui.TextQuestion.dialogOpenInLog(transcriptItems, status)
-    val state = questionReads.onRead("$serverId|$paneId", screen, pane?.agent, parsed, confirmed, status == Status.NEEDS_YOU, logged)
+    val state = questionReads.onRead("$serverId|$paneId", screen, pane?.agent, parsed, confirmed, status == Status.NEEDS_YOU, logged,
+        mayWait = status != Status.WORKING)
     if (state == com.billmongan.herdrdroid.herdr.QuestionState.FAILED && (was?.state != state || was.pane != paneId))
         com.billmongan.herdrdroid.diag.ParserGaps.add(com.billmongan.herdrdroid.diag.ParserGap(System.currentTimeMillis(),
             pane?.agent ?: "unknown agent", versionOf(paneId), com.billmongan.herdrdroid.ui.ChatFallback.snapshot(screen, 60)))

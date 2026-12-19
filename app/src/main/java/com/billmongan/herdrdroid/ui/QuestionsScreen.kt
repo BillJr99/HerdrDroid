@@ -62,6 +62,7 @@ import com.billmongan.herdrdroid.AnswerPhase
 import com.billmongan.herdrdroid.HeldAnswer
 import com.billmongan.herdrdroid.HeldCard
 import com.billmongan.herdrdroid.giveAnswer
+import com.billmongan.herdrdroid.canWaitForLink
 import com.billmongan.herdrdroid.heldCard
 import com.billmongan.herdrdroid.isForm
 import com.billmongan.herdrdroid.questions.HermesPromptCard
@@ -169,6 +170,7 @@ fun QuestionsScreen(vm: AppViewModel) {
             policyCard = { sid, paneLabel -> vm.activeCardForPane(sid, paneLabel) },
             sending = { vm.answerInFlight(it.source.serverId, it.source.pane.id) },
             held = { vm.heldCard(it.source.serverId, it.source.pane.id) },
+            canWait = { e, p -> vm.canWaitForLink(e.source.serverId, e.source.pane.id, p) },
             serverProblems = vm.serverProblems(), onReconnect = { vm.reconnectServer(it) },
             carriedAnswer = { vm.carriedAnswerFor(it) },
             scanningTallAsk = { vm.isScanningTallAsk(it.source.serverId, it.source.pane.id) },
@@ -329,6 +331,8 @@ internal fun QuestionsList(
     sending: (QuestionEntry) -> Boolean,
     /** 2.2.20: the entry's answer on its way ([HeldAnswer]). */
     held: (QuestionEntry) -> HeldCard? = { null },
+    /** Whether an answer given now can wait for the entry's computer. */
+    canWait: (QuestionEntry, Prompt) -> Boolean = { _, _ -> true },
     scanningTallAsk: (QuestionEntry) -> Boolean = { false },
     onScanTallAsk: ((QuestionEntry) -> Unit)? = null,
     onOpen: (QuestionEntry) -> Unit,
@@ -434,7 +438,7 @@ internal fun QuestionsList(
                     timedRemainingMs = timedRemainingMs(e),
                     onKeepWaiting = { onKeepWaiting(e) },
                     onStep = onStep?.let { step -> { i, t -> step(e, i, t) } },
-                    onBack = onBack?.let { back -> { back(e) } }, held = held(e))
+                    onBack = onBack?.let { back -> { back(e) } }, held = held(e), canWait = { canWait(e, it) })
             }
                 // In the last entry's own item: an item of its own below the view would never be drawn.
                 if (index == entries.lastIndex && place.room > 0) CardRoom(place)
@@ -573,6 +577,7 @@ private fun QuestionEntryCard(
     onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     held: HeldCard? = null,
+    canWait: (Prompt) -> Boolean = { true },
 ) {
     val prompt = e.prompt
     val choices = prompt?.let { approvalChoices(it) }
@@ -602,11 +607,11 @@ private fun QuestionEntryCard(
                 },
             )
             SwipeToDismissBox(state = state, modifier = guard?.watchSwipe ?: Modifier, backgroundContent = { Box(Modifier.fillMaxSize().background(Palette.Ground)) }) {
-                QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting, held)
+                QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting, held, canWait)
             }
         }
     } else {
-        QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting, held)
+        QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting, held, canWait)
     }
 }
 
@@ -626,6 +631,7 @@ private fun QuestionEntryCardContent(
     timedRemainingMs: Long? = null,
     onKeepWaiting: (() -> Unit)? = null,
     held: HeldCard? = null,
+    canWait: (Prompt) -> Boolean = { true },
 ) {
     val pane = e.source.pane
     Surface(
@@ -688,6 +694,7 @@ private fun QuestionEntryCardContent(
                     val offline = needsReconnect(e) && !p.terminalReview && !p.clipped && !p.readingQuestion
                     if (why != null) {
                         Text(if (!offline) why else if (isForm(p)) "${e.source.serverLabel} isn't connected right now. This question has steps, so answering it needs the connection."
+                            else if (!canWait(p)) "${e.source.serverLabel} isn't connected right now. Answering this question needs the connection."
                             else "${e.source.serverLabel} isn't connected right now. An answer you give waits here and goes when it is.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("question-why"))
                         if (onReconnect != null) OutlinedButton(onClick = onReconnect, modifier = Modifier.testTag("question-reconnect")) { Text("Reconnect") }
                         OutlinedButton(onClick = onOpen) { Text("Open pane") }

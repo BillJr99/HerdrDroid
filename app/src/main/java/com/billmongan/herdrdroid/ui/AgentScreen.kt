@@ -316,14 +316,15 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var questionPending by remember(paneId) { mutableStateOf(false) }
     val cadence = remember(paneId) { ChatCadence() }
     LaunchedEffect(vm, paneId, structured, fullTerminal, screenReadable, pane?.status == Status.NEEDS_YOU) {
-        while (!fullTerminal && screenReadable && canReadScreen()) {
+        // 2.2.20: in Terminal view too, where the card stands under the terminal and must go or change with the question.
+        while (screenReadable && canReadScreen()) {
             // 2.2.19: a status change or a new log entry ends the wait early ([ChatCadence.pause]).
             fun signs() = vm.pane(paneId)?.status to if (vm.transcriptPane == paneId) vm.transcriptItems.lastOrNull() else null
             val seen = signs()
             // 2.2.12 crash fix: a failed read is shown and the loop goes on; it never kills the app.
             vm.guardScreenRead(paneId) { readScreen(paneId) }
             // 2.2.19: fast while a question on screen is not yet a confirmed card ([ChatCadence]).
-            cadence.pause(cadence.gapMs(vm.pane(paneId)?.status, liveNow, vm.paneReadProblem != null, structured, questionPending), seen, ::signs)
+            cadence.pause(cadence.gapMs(vm.pane(paneId)?.status, liveNow || fullTerminal, vm.paneReadProblem != null, structured, questionPending), seen, ::signs)
         }
     }
     // The list every 4 s, every 2 s while the drawer and its badges are out (2.1.4); herdr's own
@@ -1371,8 +1372,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 if (cardPlace.room > 0) CardRoom(cardPlace)
             }
             if (vm.paneUpdating(paneId) && !fullTerminal) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
-            if ((!termFollow || cardPlace.owner != null && !cardPlace.whole) && scrollingScreenText.isNotBlank()) {
-                TerminalJumpToBottom(scroll, follow, termScope, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+            if (!cardPlace.fills && (!termFollow || cardPlace.owner != null && !cardPlace.whole) && scrollingScreenText.isNotBlank()) {
+                TerminalJumpToBottom(scroll, follow, termScope, Modifier.align(if (cardPlace.atBottom) Alignment.TopCenter else Alignment.BottomCenter).padding(vertical = 12.dp),
                     target = terminalFollowTarget(scroll, scrollingScreenText, terminalFocusedLine))
             }
         }
@@ -2619,7 +2620,7 @@ internal fun PromptCard(
                     val typed = !p.hermesClarify && com.billmongan.herdrdroid.herdr.isCardTypedRow(p, c)
                     val what = when {
                         held != null && held.answer.choice?.let { it.keys == c.keys && it.label == c.label } == true ->
-                            if (held.answer.phase == com.billmongan.herdrdroid.AnswerPhase.DROPPED) "not sent" else "your answer"
+                            if (held.answer.phase != com.billmongan.herdrdroid.AnswerPhase.DROPPED) "your answer" else if (held.answer.mayHaveGone) "may have been sent" else "not sent"
                         typed -> "opens an answer field in Chat"
                         p.codexQueued -> if (c.keys == com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.SKIP_KEYS)
                             "opens the picker and skips the question" else "opens the picker and verifies this answer"

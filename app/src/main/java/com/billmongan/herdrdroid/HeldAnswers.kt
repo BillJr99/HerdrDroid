@@ -21,7 +21,8 @@ import kotlinx.coroutines.launch
  * screen it was tapped on. It goes through the same checked answer path as always ([AppViewModel.answerChoice] and the
  * others): the live screen is read and must show that very question right before the keys. Memory only.
  *
- * One that has waited (no link, a lock, the app away, or more than [BRIEF_MS]) also needs proof that the question is the
+ * One that has waited (no link, a lock, the app away, or more than [BRIEF_MS]), or was tapped on a card last read longer
+ * ago than that, also needs proof that the question is the
  * one it was given to and not a later one with the same words ([sameAskInstance]); without it nothing is sent and the
  * card asks for a new tap. A question with steps is never held: one answer is kept per pane, so a later step would go
  * without the earlier ones.
@@ -50,6 +51,10 @@ internal class HeldAnswer(
     /** The screen rows above the question when it was tapped, and the agent's open tool call then, if known. */
     var above: List<String>? = null
     var call: String? = null
+    /** The keys went out, or may have, though nothing confirmed it: "not sent" would be wrong. */
+    var mayHaveGone = false
+    /** When it was dropped. */
+    var endedAt = 0L
     /** It waited long enough for another question to have come up, so [above] must still be there. */
     var strict = false
     var job: Job? = null
@@ -66,6 +71,8 @@ internal class AnswerAttempt {
     var wrote = false
     var said: String? = null
     var delivered = false
+    /** The answer this is a try of. */
+    var of: HeldAnswer? = null
     /** Set when the answer needs proof of its question; cleared by the read that gives it. */
     var toProve: HeldAnswer? = null
 
@@ -101,6 +108,8 @@ private const val UNREADABLE_TRIES = 3
 private const val HOLD_MS = 10 * 60_000L
 /** The same question is still up after so short a wait. */
 private const val BRIEF_MS = 10_000L
+/** After "the question may be new", a tap within this time is for the one on the screen. */
+private const val RETAP_MS = 60_000L
 /** How long a pane may be missing from a connected server's list (it is filled again after a reconnect). */
 private const val MISSING_MS = 10_000L
 
@@ -114,9 +123,10 @@ internal fun AppViewModel.heldTitle(a: HeldAnswer?): String? = when (a?.phase) {
     AnswerPhase.SENDING -> "Sending"
     AnswerPhase.HELD -> if (serverLive(a.server)) QUEUED_SENDS_WHEN_READY else WILL_SEND_WHEN_CONNECTED
     // In the title, which is in view: the whole reason is under the options, and may be below the end of the chat.
-    AnswerPhase.DROPPED -> when (a.note) {
-        ANSWER_ASK_IS_NEW -> "Not sent: the question may be new"
-        ANSWER_NEEDS_LINK -> "Not sent: needs the connection"
+    AnswerPhase.DROPPED -> when {
+        a.mayHaveGone -> "May have been sent"
+        a.note == ANSWER_ASK_IS_NEW -> "Not sent: the question may be new"
+        a.note == ANSWER_NEEDS_LINK -> "Not sent: needs the connection"
         else -> "Not sent"
     }
     else -> null
@@ -139,6 +149,20 @@ private val STEP = Regex("""^Question \d+/\d+""")
 /** A question with steps, ticks or a form behind it: an answer to it makes sense only after the ones before. */
 internal fun isForm(p: Prompt): Boolean = p.multi || p.ompAsk != null || p.ompForm != null || p.compactAsk != null || p.openCodeForm ||
     p.claudeCheckboxAction != null || p.codexQueued || p.shownParts().tabs.size >= 2 || STEP.containsMatchIn(p.question)
+
+/** Whether an answer to [p] given while [server] is away can wait for it: not steps, nor a question nothing could prove later. */
+internal fun AppViewModel.canWaitForLink(server: String, paneId: String, p: Prompt): Boolean =
+    !isForm(p) && com.billmongan.herdrdroid.herdr.tellsApart(cardCache.get(server, paneId, null)?.let { rowsAboveAsk(it.screen, p) })
+
+/**
+ * The card [a] was given on was last read so long ago that another question with its words can have come up since. After
+ * a refusal that said so, the next tap is meant for the question that is there.
+ */
+private fun AppViewModel.givenOnAnOldRead(a: HeldAnswer, before: HeldAnswer?): Boolean {
+    val now = android.os.SystemClock.elapsedRealtime()
+    if (before?.note == ANSWER_ASK_IS_NEW && now - before.endedAt < RETAP_MS) return false
+    return cardCache.seenAt(a.server, a.pane.id)?.let { now - it > BRIEF_MS } == true
+}
 
 /** What tells [a]'s question from a later one with the same words, as the app saw it at the tap. */
 private fun AppViewModel.noteInstance(a: HeldAnswer) {
@@ -169,6 +193,7 @@ internal fun AppViewModel.giveAnswer(a: HeldAnswer, confirmed: Boolean = false) 
         if (!confirmed && askApproveAll(a, c)) return
     }
     old?.job?.cancel()
+    a.strict = givenOnAnOldRead(a, old)
     heldAnswers[key] = a
     a.job = viewModelScope.launch { carry(a) }
 }
@@ -190,6 +215,7 @@ private fun AppViewModel.forget(a: HeldAnswer) {
 
 private fun AppViewModel.drop(a: HeldAnswer, why: String) {
     a.note = why
+    a.endedAt = android.os.SystemClock.elapsedRealtime()
     a.phase = AnswerPhase.DROPPED
     // Words typed in the Questions view are never lost: they go to the pane's answer box.
     (a.act as? AnswerAct.Typed)?.takeIf { a.fromQuestions && a.waited && chatAnswerDraft(a.server, a.pane.id) == null }?.let {
@@ -253,6 +279,7 @@ private const val HELD_RETRY_MS = 2_000L
 
 private suspend fun AppViewModel.attempt(a: HeldAnswer, target: AppViewModel.CardTarget): AnswerAttempt {
     val t = AnswerAttempt()
+    t.of = a
     if (a.strict) t.toProve = a
     answerAttempt.set(t)
     try {
@@ -275,7 +302,10 @@ private fun AppViewModel.sent(a: HeldAnswer, t: AnswerAttempt) {
     if (said == null || said.startsWith("Sent ") || t.delivered) {
         forget(a)
         said?.let(::flash)
-    } else drop(a, if (said == ANSWER_UNCONFIRMED) CARD_MAY_HAVE_SENT else said)
+    } else {
+        a.mayHaveGone = true
+        drop(a, if (said == ANSWER_UNCONFIRMED) CARD_MAY_HAVE_SENT else said)
+    }
 }
 
 /**
