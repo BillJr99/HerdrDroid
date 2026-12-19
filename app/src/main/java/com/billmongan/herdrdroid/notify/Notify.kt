@@ -219,9 +219,9 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
     // 2.1.4: "Type something." and "Chat about this" are one "Type your answer" reply button.
     val merged = com.billmongan.herdrdroid.herdr.typedChatPair(prompt.choices, prompt.copilotAsk)?.first
     // 2.2.8: an option the card shows disabled (never sent) is never an alert button.
-    // 2.2.20: Junie's and Freehand's options that last past this one request, or that change files, need a second tap in
-    // the app, and their paths are too long for a button: the alert's text names them instead.
-    val standing = if (prompt.junieDialog || prompt.freehandPicker) prompt.choices.filter { com.billmongan.herdrdroid.herdr.approvesFromNowOn(it) } else emptyList()
+    // 2.2.20: an option that changes files, and Junie's that last past this one request (their paths are too long for a
+    // button), need a second tap in the app: the alert's text names them instead.
+    val standing = prompt.choices.filter { it.changes || prompt.junieDialog && com.billmongan.herdrdroid.herdr.grantsStandingPermission(it.label) }
     val answers = com.billmongan.herdrdroid.herdr.shownChoices(prompt.choices, prompt.copilotAsk).filter {
         it !in standing &&
         com.billmongan.herdrdroid.herdr.blockedChoiceReason(it) == null &&

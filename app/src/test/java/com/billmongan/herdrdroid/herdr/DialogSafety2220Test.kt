@@ -468,7 +468,7 @@ $rows
     // ---- Third review.
 
     private fun picker(title: String, vararg options: String, over: String = "") = over + " $title\n\n" +
-        options.withIndex().joinToString("\n") { (i, o) -> (if (i == 0) " ❯ " else "   ") + o } + "\n\n$keys"
+        options.withIndex().joinToString("\n") { (i, o) -> if (i == 0) " ❯ $o".padEnd(80) else "   $o" } + "\n\n$keys"
 
     /** L4: an option that changes files, the conversation or a sign-in has no alert button and needs a second tap. */
     @Test fun freehandsChangesNeedASecondTap() {
