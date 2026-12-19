@@ -1,0 +1,334 @@
+package com.billmongan.herdrdroid
+
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.geometry.Offset
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.ui.AgentScreen
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowTrace
+
+/**
+ * 2.2.20 (asked for: "cache the question cards in memory so they can appear immediately when I switch to
+ * them and also cache my response in case you can't send right away and then seamlessly send asynchronously"):
+ * the open agent's card and its answers, drawn and tapped as the user does.
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w420dp-h2000dp")
+class InstantCards2220UiTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    @Before fun plainSeal() {
+        ShadowTrace.setEnabled(false)
+        DraftSeal.seal = { it }
+        DraftSeal.open = { it }
+    }
+
+    private fun res(path: String) = checkNotNull(javaClass.getResource("/$path")) { "missing fixture $path" }.readText()
+    /** What the agent did before it asked: an answer that waited goes only when these rows are still above the question. */
+    private val before = (1..12).joinToString("") { "● Looked at part $it of the folder.\r\n" }
+    private val approval get() = before + res("reverify-2219/perm-before.visible.ansi")
+    private val otherApproval get() = approval.replace("ls -1", "rm -r old")
+    private val answered = "● Done.\n\n❯ "
+    private val multi get() = res("captures/hd2218/claude-ask/multiselect-nav-tab2-checked4-134.ansi")
+
+    private fun <T> AppViewModel.put(name: String, value: T) {
+        @Suppress("UNCHECKED_CAST")
+        (AppViewModel::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }.get(this) as MutableState<T>).value = value
+    }
+
+    private fun run(frame: String = approval, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture("claude", frame)
+        try {
+            f.reconnected()
+            f.foreground(true)
+            rule.runOnUiThread {
+                AppViewModel::class.java.getDeclaredField("readers").apply { isAccessible = true }.set(f.vm, emptySet<String>())
+                f.vm.holdReconnectForTest()
+                f.vm.openPane("p1")
+            }
+            f.readSelectedPane()
+            f.readSelectedPane()
+            f.test()
+        } finally {
+            rule.runOnUiThread { f.vm.clearForTest() }
+        }
+    }
+
+    private fun SuccessiveCardAnswerTest.Fixture.show() {
+        rule.setContent { AgentScreen(vm, "p1", readScreen = {}) }
+        rule.waitForIdle()
+        rule.runOnIdle { reconnected() }
+    }
+
+    private fun SuccessiveCardAnswerTest.Fixture.offline() {
+        rule.runOnUiThread { vm.put("link", Link.RECONNECTING) }
+        rule.waitForIdle()
+    }
+
+    /** Time passes: long enough for several tries of a held answer. */
+    private fun SuccessiveCardAnswerTest.Fixture.settle(ms: Long = 2_500) {
+        val end = System.nanoTime() + ms * 1_000_000
+        drainWithTime { System.nanoTime() > end }
+        rule.waitForIdle()
+    }
+
+    private fun option(label: String) = rule.onNode(hasText(label, substring = true) and hasClickAction())
+    private fun shown(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    @Test fun aKnownQuestionIsOnScreenInTheFirstFrame() = run {
+        rule.runOnUiThread { vm.screen = Screen.Home; vm.openPane("p1") }
+        rule.setContent { AgentScreen(vm, "p1", readScreen = {}) }
+        rule.waitForIdle()
+        val before = recentReads + guardedVisibleReads
+        var passes = 0
+        while (passes < 5 && rule.onAllNodesWithTag("choice-label-focused", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
+            readSelectedPane(); passes++
+            rule.waitForIdle()
+        }
+        assertEquals("screen reads before the card was drawn", 0, recentReads + guardedVisibleReads - before)
+        assertEquals("polls before the card was drawn", 0, passes)
+        option("Yes").assertIsDisplayed().assertIsEnabled()
+        rule.onNodeWithTag("card-checking", useUnmergedTree = true).assertIsDisplayed()
+        // The fresh read confirms it in place.
+        val was = option("Yes").getUnclippedBoundsInRoot()
+        readSelectedPane(); readSelectedPane()
+        rule.waitForIdle()
+        assertEquals(was, option("Yes").getUnclippedBoundsInRoot())
+        assertTrue("the checking mark goes", !shown("card-checking"))
+    }
+
+    /** A card known only from a background read: the tap waits for the live question and goes only to the same one. */
+    private fun tapOnBackgroundCard(live: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture("claude", live)
+        try {
+            f.reconnected(); f.foreground(true)
+            rule.runOnUiThread {
+                AppViewModel::class.java.getDeclaredField("readers").apply { isAccessible = true }.set(f.vm, emptySet<String>())
+                f.vm.holdReconnectForTest()
+                val p = checkNotNull(f.vm.pane("p1"))
+                f.vm.onPaneText("fixture", p, com.billmongan.herdrdroid.herdr.Occupant.of(p), approval, android.os.SystemClock.elapsedRealtime())
+                f.vm.openPane("p1")
+            }
+            f.show()
+            rule.onNodeWithTag("card-checking", useUnmergedTree = true).assertIsDisplayed()
+            f.afterSend = answered
+            option("Yes").performClick()
+            f.settle()
+            f.test()
+        } finally { rule.runOnUiThread { f.vm.clearForTest() } }
+    }
+
+    @Test fun aTapOnABackgroundCardGoesToTheSameLiveQuestion() = tapOnBackgroundCard(approval) { assertEquals(listOf("enter"), sent) }
+
+    @Test fun aTapOnABackgroundCardNeverAnswersAnotherQuestion() = tapOnBackgroundCard(otherApproval) { assertEquals(emptyList<String>(), sent) }
+
+    @Test fun anAnswerTappedOfflineIsSentOnceAfterTheReconnect() = run {
+        show(); offline()
+        option("Yes").performClick()
+        rule.waitForIdle()
+        assertEquals(emptyList<String>(), sent)
+        rule.onNodeWithText("Will send when connected").assertIsDisplayed()
+        assertNull("no notice for a normal wait", vm.notice)
+        afterSend = answered
+        rule.runOnUiThread { swapConnection(); reconnected() }
+        drainWithTime { sent.isNotEmpty() }
+        settle()
+        assertEquals(listOf("enter"), sent)
+    }
+
+    @Test fun aQuestionThatChangedWhileOfflineGetsNothing() = run {
+        show(); offline()
+        option("Yes").performClick()
+        rule.waitForIdle()
+        frame = otherApproval
+        rule.runOnUiThread { reconnected() }
+        // The card says it for a minute, and settle() lets more than that pass.
+        drainWithTime { rule.waitForIdle(); shown("card-carried") || shown("held-answer-note") }
+        assertEquals(emptyList<String>(), sent)
+        rule.onNode(hasText("The question changed before your answer went", substring = true) or
+            hasText("The question on screen is different now", substring = true)).assertIsDisplayed()
+        rule.onNodeWithText("Will send when connected").assertDoesNotExist()
+        option("Yes").assertIsEnabled()
+    }
+
+    @Test fun aQuestionThatIsGoneGetsNothingAndSaysSo() = run {
+        show(); offline()
+        option("Yes").performClick()
+        frame = answered
+        rule.runOnUiThread { reconnected() }
+        settle()
+        assertEquals(emptyList<String>(), sent)
+        rule.onNode(hasText("no longer on the screen", substring = true)).assertIsDisplayed()
+    }
+
+    @Test fun aLinkLostAfterTheKeysIsNeverSentAgain() = run {
+        show()
+        dropLinkOnKeys = "enter"
+        option("Yes").performClick()
+        drainWithTime { !vm.answerInFlight("p1") }
+        rule.waitForIdle()
+        rule.onNode(hasText("may have been sent", substring = true)).assertIsDisplayed()
+        // The same question is still there after the reconnect: still nothing more goes.
+        rule.runOnUiThread { reconnected() }
+        settle()
+        assertEquals(listOf("enter"), sent)
+    }
+
+    @Test fun cancelDropsAHeldAnswer() = run {
+        show(); offline()
+        option("Yes").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("held-answer-cancel").performClick()
+        rule.runOnUiThread { reconnected() }
+        settle()
+        assertEquals(emptyList<String>(), sent)
+        rule.onNodeWithText("Will send when connected").assertDoesNotExist()
+    }
+
+    @Test fun anotherTapWhileHeldChangesTheAnswer() = run {
+        show(); offline()
+        option("Yes").performClick()
+        rule.waitForIdle()
+        option("No").performClick()
+        rule.waitForIdle()
+        afterSend = answered
+        rule.runOnUiThread { reconnected() }
+        drainWithTime { sent.isNotEmpty() }
+        settle()
+        assertEquals(listOf("down enter"), sent)
+    }
+
+    @Test fun leavingTheScreenWhileSendingStillSends() = run {
+        show()
+        slowReads = 1; delayReadsMs = 300
+        afterSend = answered
+        option("Yes").performClick()
+        rule.runOnUiThread { vm.screen = Screen.Home }
+        drainWithTime { sent.isNotEmpty() }
+        settle()
+        assertEquals(listOf("enter"), sent)
+    }
+
+    /** Ticks and steps are never held: one kept per pane would send Next without the ticks before it. */
+    @Test fun ticksThenNextWithNoLinkSendNothing() = run(multi) {
+        show(); offline()
+        for (tap in listOf("Option A", "Option B")) { option(tap).performClick(); rule.waitForIdle() }
+        rule.onNodeWithText("Next").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Not sent: needs the connection").assertIsDisplayed()
+        rule.onNodeWithText("Will send when connected").assertDoesNotExist()
+        rule.runOnUiThread { reconnected() }
+        settle()
+        assertEquals(emptyList<String>(), sent)
+    }
+
+    @Test fun aTypedAnswerToAFormKeepsItsWords() = run(multi) {
+        show(); offline()
+        option("Type something else").performClick()
+        rule.onNodeWithTag("chat-typed-answer-input").performTextInput("Custom tab two")
+        rule.onNodeWithTag("chat-typed-answer-send").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Not sent: needs the connection").assertIsDisplayed()
+        rule.runOnUiThread { reconnected() }
+        settle()
+        assertEquals(emptyList<String>(), sent)
+        assertEquals("Custom tab two", vm.chatAnswerDraft("fixture", "p1")?.text)
+    }
+
+    @Test fun anotherAgentInThePaneNeverGetsTheAnswer() = run {
+        show(); offline()
+        option("Yes").performClick()
+        terminal = "t2"
+        rule.runOnUiThread { status(Status.NEEDS_YOU); reconnected() }
+        settle()
+        assertEquals(emptyList<String>(), sent)
+        rule.onNode(hasText("Another agent or session is in this pane now", substring = true)).assertIsDisplayed()
+    }
+
+    @Test fun anApprovalThatCannotBeReadInFullIsNotSent() = run {
+        show(); offline()
+        option("Yes").performClick()
+        // The pane is short now: the command's rows are off the top.
+        frame = approval.lines().drop(32).joinToString("\n")
+        rule.runOnUiThread { reconnected() }
+        settle(8_000)
+        assertEquals(emptyList<String>(), sent)
+        rule.onNodeWithText("Will send when connected").assertDoesNotExist()
+    }
+
+    @Test fun aQuestionAnsweredElsewhereIsNotShownFromMemory() = run {
+        rule.runOnUiThread {
+            vm.screen = Screen.Home
+            status(Status.WORKING); pollTerminalPaneStatus()
+            status(Status.NEEDS_YOU); pollTerminalPaneStatus()
+            vm.openPane("p1")
+        }
+        rule.setContent { AgentScreen(vm, "p1", readScreen = {}) }
+        rule.waitForIdle()
+        assertTrue("an old card is not drawn", !shown("choice-label-focused"))
+    }
+
+    /** Seen on the emulator: output above pushed the card down and a finger aimed at one option pressed the other. */
+    @Config(qualifiers = "w360dp-h900dp")
+    @Test fun newOutputAboveDoesNotMoveTheCardInTheScreenChat() {
+        fun output(n: Int) = (1..n).joinToString("") { "● Step $it of the build finished.\n\n" } + approval
+        run(output(30)) {
+            show()
+            readTerminal(); rule.waitForIdle()
+            rule.onRoot().performTouchInput {
+                down(Offset(width / 2f, height * 0.4f)); repeat(6) { advanceEventTime(16); moveBy(Offset(0f, 12f)) }
+                advanceEventTime(300); up()
+            }
+            rule.mainClock.advanceTimeBy(1_000)
+            rule.waitForIdle()
+            val was = option("No").getUnclippedBoundsInRoot()
+            frame = output(33)
+            readSelectedPane(); readTerminal()
+            rule.waitForIdle()
+            assertEquals("the option stays under the finger", was.top.value, option("No").getUnclippedBoundsInRoot().top.value, 2f)
+            rule.onRoot().performTouchInput { click(Offset(width / 2f, (was.top.value + was.bottom.value) / 2 * density)) }
+            afterSend = answered
+            settle()
+            assertTrue("aimed at No, sent $sent", sent.isEmpty() || sent == listOf("down enter"))
+        }
+    }
+
+    /** The same while the chat follows its end: redraws, a running timer and new output never move the options. */
+    @Config(qualifiers = "w360dp-h900dp")
+    @Test fun redrawsNeverMoveTheOptionsInTheScreenChat() {
+        fun output(n: Int) = (1..n).joinToString("") { "● Step $it of the build finished.\n\n" } + "✻ Working (${n}s)\n\n" + approval
+        run(output(30)) {
+            show()
+            readTerminal(); settle()
+            val was = option("No").getUnclippedBoundsInRoot().top.value
+            for (n in 31..40) {
+                frame = output(n)
+                readSelectedPane(); readTerminal()
+                rule.waitForIdle()
+                assertEquals("redraw $n", was, option("No").getUnclippedBoundsInRoot().top.value, 2f)
+            }
+        }
+    }
+}

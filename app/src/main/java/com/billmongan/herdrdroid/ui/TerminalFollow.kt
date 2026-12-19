@@ -325,7 +325,10 @@ internal fun TerminalFollowEffects(
     text: String,
     enabled: Boolean = true,
     focusedLine: Int? = null,
+    /** 2.2.20: a question card stands in this view, so only the user scrolls it. */
+    place: CardPlace? = null,
 ) {
+    val stands = place?.stands == true
     val latestText by rememberUpdatedState(text)
     val latestFocusedLine by rememberUpdatedState(focusedLine)
     LaunchedEffect(scroll, follow) {
@@ -347,8 +350,8 @@ internal fun TerminalFollowEffects(
         }
     }
     // maxValue, viewportSize, focusedLine, and isScrollInProgress are keys: relayout or post-fling idle must reach target.
-    LaunchedEffect(text, enabled, focusedLine, follow.following, follow.epoch, scroll.maxValue, scroll.viewportSize, scroll.isScrollInProgress) {
-        if (enabled && follow.following && !scroll.isScrollInProgress) {
+    LaunchedEffect(text, enabled, focusedLine, follow.following, follow.epoch, scroll.maxValue, scroll.viewportSize, scroll.isScrollInProgress, stands) {
+        if (enabled && !stands && follow.following && !scroll.isScrollInProgress) {
             val target = terminalFollowTarget(scroll, text, focusedLine)
             if (scroll.value != target) scroll.scrollTo(target)
         }

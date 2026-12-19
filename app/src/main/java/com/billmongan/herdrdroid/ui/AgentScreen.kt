@@ -8,6 +8,15 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import com.billmongan.herdrdroid.AnswerAct
+import com.billmongan.herdrdroid.AnswerPhase
+import com.billmongan.herdrdroid.HeldAnswer
+import com.billmongan.herdrdroid.HeldCard
+import com.billmongan.herdrdroid.giveCardAnswer
+import com.billmongan.herdrdroid.giveTypedAnswer
+import com.billmongan.herdrdroid.heldCard
+import com.billmongan.herdrdroid.questionState
+import com.billmongan.herdrdroid.instantCard
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.herdr.screenLinks
@@ -409,7 +418,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     } ?: Status.UNKNOWN
     // Only this agent's screen: never one read from the agent you just left.
     val liveScreenText = if (vm.paneTextPane == paneId) vm.paneText else ""
-    val openingPreview = vm.prefetchedPaneText(paneId)
+    // 2.2.20: the question kept in memory, drawn until this visit's read has settled; an answer reads the live one first.
+    val instant = vm.instantCard(paneId)
+    val openingPreview = if (instant != null) null else vm.prefetchedPaneText(paneId)
     val screenText = openingPreview ?: liveScreenText
     val backgroundDrawer = vm.paneReadProblem == null && openCodeBackgroundDrawer(pane?.agent, screenText)
     val shownTarget = vm.paneTextTarget?.takeIf { vm.paneTextPane == paneId && vm.paneReadProblem == null }
@@ -426,6 +437,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     }
     val waitingForHermes = vm.waitingForHermesComposer(paneId)
     val parsedPrompt: Prompt? = if (usageOverlay != null) null
+        else if (instant != null) instant.prompt
         else if (vm.paneReadProblem != null) {
             if (status == Status.NEEDS_YOU)
                 com.billmongan.herdrdroid.herdr.unreadQuestionCard(pane?.agentName ?: "The agent")
@@ -452,12 +464,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val stuckDraftOnScreen = vm.paneReadProblem == null && !com.billmongan.herdrdroid.herdr.hasRealDialogSignal(screenText, pane?.agent) &&
         ((visibleDraft != null && !visibleDraft.heldByQuestion) ||
             com.billmongan.herdrdroid.herdr.isStuckComposerDraft(screenText, pane?.agent))
-    val prompt: Prompt? = com.billmongan.herdrdroid.herdr.withNeedsYouCard(status, parsedPrompt,
+    val readPrompt: Prompt? = com.billmongan.herdrdroid.herdr.withNeedsYouCard(status, parsedPrompt,
         suppressed = usageBlocksInput || backgroundDrawer || agentError != null || stuckDraftOnScreen,
         agent = pane?.agentName ?: "The agent", codexActivityViewport = vm.codexActivityViewport(paneId),
         visibleScreen = screenText.takeIf { vm.paneReadProblem == null }, agentId = pane?.agent)
-    // The question a parser read; the unread-question card leaves the chat's open questions in place.
-    val questionCard: Prompt? = prompt?.takeUnless { it.unreadQuestion || it.readingQuestion }
     // 2.2.19 (Bill: "Terminal view often works when chat view doesn't"): with no confident card, or after a refused
     // send, Chat offers the live terminal's keys and a text field ([ChatRawAnswer]), Terminal's own send path.
     val promptOnScreen = remember(screenText, pane?.agent) {
@@ -467,11 +477,20 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val logItems = if (vm.transcriptPane == paneId) vm.transcriptItems else emptyList()
     val promptLike = promptOnScreen || remember(logItems, status) { TextQuestion.dialogOpenInLog(logItems, status) }
     val rawArmed = vm.rawAnswerNote(paneId) != null
-    val rawAnswerWanted = pane != null && !usageBlocksInput && !backgroundDrawer &&
-        ChatFallback.shows(status == Status.NEEDS_YOU, prompt, promptLike, rawArmed)
+    // 2.2.20 (it "comes up when not needed just the card hasn't finished rendering yet"): only once the question
+    // is proven unreadable; until then the card's place says that it is being read ([QuestionState]).
+    val fallbackInUse = remember(paneId) { FallbackInUse() }
+    val questionView = vm.questionState(paneId, status == Status.NEEDS_YOU, readPrompt, promptLike).let { state ->
+        fallbackInUse.view(QuestionView(state, com.billmongan.herdrdroid.herdr.cardFor(state, readPrompt, pane?.agentName ?: "The agent", screenText),
+            pane != null && !usageBlocksInput && !backgroundDrawer && ChatFallback.offered(state, rawArmed)))
+    }
+    val prompt = questionView.prompt
+    val rawAnswerWanted = questionView.fallback
+    // The question a parser read; the unread-question card leaves the chat's open questions in place.
+    val questionCard: Prompt? = prompt?.takeUnless { it.unreadQuestion || it.readingQuestion }
     androidx.compose.runtime.SideEffect {
         rawAnswerOn = rawAnswerWanted
-        questionPending = ChatFallback.pending(prompt, promptLike)
+        questionPending = questionView.state == com.billmongan.herdrdroid.herdr.QuestionState.READING || ChatFallback.pending(prompt, promptLike)
     }
     LaunchedEffect(paneId, rawArmed, status, prompt == null, promptLike) {
         if (rawArmed && status != Status.NEEDS_YOU && prompt == null && !promptLike) vm.disarmRawAnswer(paneId)
@@ -506,7 +525,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         if (usageBlocksInput || backgroundDrawer) return
         val draft = answerDraft
         if (draft != null) {
-            vm.sendChatAnswerDraft(shownTarget ?: vm.cardTarget(paneId), questionCard, draft) {
+            if (!vm.giveTypedAnswer(draftServer, pane, questionCard, draft)) vm.sendChatAnswerDraft(shownTarget ?: vm.cardTarget(paneId), questionCard, draft) {
                 if (vm.chatAnswerDraft(draftServer, paneId) == draft) setAnswerDraft(null)
             }
             return
@@ -521,7 +540,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 val response = AppViewModel.ChatAnswerDraft(shownTarget, asked, other, normalMessage)
                 setAnswerDraft(response)
                 vm.clearComposerDraft(paneId)
-                vm.answerTyped(shownTarget, asked, other, text) {
+                if (!vm.giveTypedAnswer(draftServer, pane, asked, response)) vm.answerTyped(shownTarget, asked, other, text) {
                     if (vm.chatAnswerDraft(draftServer, paneId) == response) setAnswerDraft(null)
                 }
                 return
@@ -586,7 +605,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val terminalFocusedLine = if (fullTerminal) dialogState.focusedLine else null
     // Following stops the moment your finger starts dragging (not when it lifts, which let new
     // output pull the view down mid-drag) and resumes only if you let go at the bottom (1.2.8).
-    TerminalFollowEffects(scroll, follow, scrollingScreenText, enabled = !structured, focusedLine = terminalFocusedLine)
+    val cardPlace = rememberCardPlace(scroll)
+    TerminalFollowEffects(scroll, follow, scrollingScreenText, enabled = !structured, focusedLine = terminalFocusedLine, place = cardPlace)
     TerminalDialogFollowEffect(fullTerminal, dialogState.identity, follow)
     // 2.2.19 (Bill: "Make sure I can scroll up in terminal view as far as I want"): reaching the top of
     // the Terminal view reads the next older page of herdr's scrollback, and the view keeps its place.
@@ -642,32 +662,20 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val queuedForDraft = idleQueue.any { vm.isPaneDraftHold(it.note) }
     val showChatDraft = !fullTerminal && !live
     val questionScope = androidx.compose.runtime.rememberCoroutineScope()
-    val promptCard: @Composable () -> Unit = {
-        // 2.2.12: a prompt one of Hermes's messaging conversations (Telegram and the like) waits on is on no
-        // pane's screen, so the Hermes pane shows it as its own card, in the chat and the terminal view alike.
-        if (isHermes) vm.hermesGatewayPrompts.forEach { g ->
-            androidx.compose.runtime.key(g.sessionId, g.promptId) {
-                HermesGatewayCard(g, sending = vm.hermesGatewayAnswering != null) { choice, answer, confirmed ->
-                    vm.answerHermesGatewayPrompt(g, choice, answer, confirmed)
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-        }
-        prompt?.let { p ->
-          // In the terminal view the question is on the terminal itself, so nothing is drawn over it (2.2.19).
-          CardInChat(showingTerminal = fullTerminal) {
+    // The question and its answers, the same in Chat and under the terminal.
+    val questionCardBody: @Composable (Prompt) -> Unit = { p ->
             // The transcript already shows prose and attachments. The parsed question has no
             // transcript tool-call ID, so a running tool's plan or diff may belong to another turn.
             // The screen the card was read from, for its layout only (2.1.1); never while a read failed.
             // 2.2.2: none for the card that is still reading its question, so no screen text shows in it.
-            val cardScreen = screenText.takeIf { vm.paneReadProblem == null && !p.readingQuestion }
+            val cardScreen = if (instant != null) instant.screen else screenText.takeIf { vm.paneReadProblem == null && !p.readingQuestion }
             val stepHandler: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? =
                 if (shownTarget != null && openingPreview == null &&
                     com.billmongan.herdrdroid.herdr.QuestionPills.tappable(pane?.agent, p)) { i, t ->
                     if (!vm.answerInFlight(paneId)) vm.moveToQuestion(shownTarget, p, i, t.title)
                 } else null
             // 2.2.0: a question pill moves Claude's dialog to that question (QuestionPills), never answers.
-            PromptQuestion(p, agent = pane?.agentName ?: "The agent", screen = cardScreen, onStep = stepHandler)
+            TerminalQuestionText(fullTerminal) { PromptQuestion(p, agent = pane?.agentName ?: "The agent", screen = cardScreen, onStep = stepHandler) }
             Spacer(Modifier.height(10.dp))
             val canRescan = pane != null && openingPreview == null
             // 2.2.15 (Bill: "No need to prompt me to see the entire question or to refresh a question just do it"):
@@ -680,7 +688,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             val autoReads = rememberQuestionAutoReads(p, paneId, enabled = pane != null && openingPreview == null) {
                 vm.readPane(paneId, forceLive = true)
             }
-            PromptCard(
+            androidx.compose.runtime.key(paneId) { PromptCard(
                 p,
                 agent = pane?.agentName ?: "The agent",
                 agentId = pane?.agent,
@@ -688,6 +696,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 updated = vm.cardUpdatedAt == (vm.current?.id to paneId),
                 carried = vm.carriedAnswerFor(paneId, p),
                 sending = vm.answerInFlight(paneId),
+                held = vm.heldCard(vm.current?.id, paneId),
+                checking = instant != null,
                 scanningTallAsk = vm.isScanningTallAsk(vm.current?.id, paneId),
                 scanNote = vm.questionRescanNote(vm.current?.id, paneId),
                 autoReads = if (autoReadWanted && openingPreview == null) autoReads else null,
@@ -696,20 +706,22 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     else questionScope.launch { vm.readPane(paneId, forceLive = true) }
                 }) else null,
                 readOnlyPreview = openingPreview != null ||
-                    ((com.billmongan.herdrdroid.herdr.isOpenCode(pane?.agent) || p.hermesClarify) && shownTarget == null && !p.terminalReview),
+                    ((com.billmongan.herdrdroid.herdr.isOpenCode(pane?.agent) || p.hermesClarify) && shownTarget == null && instant == null && !p.terminalReview),
                 // Only a verified clipped Grok card asks to auto-expand; other clipped cards would hit refusals.
                 autoExpand = shownTarget != null && openingPreview == null &&
                     pane?.agent.equals("grok", true) && p.clipped,
-                onChoice = { c -> vm.answerChoice(paneId, p, c, target = shownTarget) },
+                onChoice = { c -> vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Pick(c), c.label) },
                 onKey = { k ->
                     val label = "Pressed " + when (k) { "esc" -> "Esc"; "tab" -> "Tab"; "shift+tab" -> "Shift+Tab"; "ctrl+c" -> "Ctrl+C"; else -> k }
                     // 2.2.15: a card shown for reading takes its keys as Terminal does (to the dialog it shows).
                     if (com.billmongan.herdrdroid.herdr.cardKeysGoToTerminal(p, k)) vm.sendCardReviewKey(paneId, p, k, shownTarget?.pane)
-                    else vm.answerCardKey(shownTarget, p, k, label)
+                    else if (k == "ctrl+f" && p.clipped) vm.answerCardKey(shownTarget, p, k, label)
+                    else vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Key(k), label)
                 },
-                onTypeAnswer = { setAnswerDraft(AppViewModel.ChatAnswerDraft(shownTarget, p, null, answerDraft?.text.orEmpty())) },
+                // Words for an answer are written in Chat, whose box goes to the question and not to the terminal.
+                onTypeAnswer = { fullTerminal = false; setAnswerDraft(AppViewModel.ChatAnswerDraft(shownTarget, p, null, answerDraft?.text.orEmpty())) },
                 // 2.2.12: an Oh My Pi form field's draft starts from its current value, to edit it.
-                onTypedChoice = { c -> setAnswerDraft(AppViewModel.ChatAnswerDraft(shownTarget, p, c,
+                onTypedChoice = { c -> fullTerminal = false; setAnswerDraft(AppViewModel.ChatAnswerDraft(shownTarget, p, c,
                     answerDraft?.text ?: if (c.keys == com.billmongan.herdrdroid.herdr.OmpAsk.FORM_EDIT)
                         p.ompForm?.value.orEmpty() else p.claudeWriteIn.orEmpty())) },
                 onStep = stepHandler,
@@ -718,10 +730,24 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     if (!vm.answerInFlight(paneId)) vm.stepBackFromClippedSubmit(shownTarget, p)
                 }) else null,
                 // Terminal navigation is explicit and separate from the answer controls.
-                onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
-            )
-          }
-        } ?: if (backgroundDrawer && !fullTerminal) {
+                onShowTerminal = if (fullTerminal) null else ({ hermesLive = false; fullTerminal = true; termFollow = true }),
+            ) }
+    }
+    val promptCard: @Composable () -> Unit = {
+        // 2.2.12: a prompt one of Hermes's messaging conversations (Telegram and the like) waits on is on no
+        // pane's screen, so the Hermes pane shows it as its own card, in the chat and the terminal view alike.
+        if (isHermes) vm.hermesGatewayPrompts.forEach { g ->
+            androidx.compose.runtime.key(g.sessionId, g.promptId) {
+                HermesGatewayCard(g, sending = vm.hermesGatewayAnswering != null) { choice, answer, confirmed ->
+                    vm.answerHermesGatewayPrompt(g, choice, answer, confirmed)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        prompt?.let { p ->
+          // In the terminal view the card is under the terminal (2.2.20), so it covers none of its rows.
+          CardInChat(showingTerminal = fullTerminal) { QuestionPlace(reading = p.readingQuestion) { questionCardBody(p) } }
+        } ?: vm.heldCard(vm.current?.id, paneId)?.takeIf { !fullTerminal }?.let { HeldAnswerRow(it) } ?: if (backgroundDrawer && !fullTerminal) {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
                 Text("OpenCode's background drawer is open. Close it in Terminal to resume chat.", color = Palette.Muted)
                 TextButton(onClick = { hermesLive = false; fullTerminal = true; termFollow = true }) { Text("Show terminal") }
@@ -742,7 +768,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             !backgroundDrawer && vm.paneReadProblem == null && openingPreview == null && !waitingForHermes)
             PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText) { readScreen(paneId) }
         if (rawAnswerWanted && !fullTerminal)
-            ChatRawAnswer(vm, paneId, prompt) { hermesLive = false; fullTerminal = true; termFollow = true }
+            ChatRawAnswer(vm, paneId, prompt, fallbackInUse) { hermesLive = false; fullTerminal = true; termFollow = true }
         // 2.2.13: a harness's sign-in or connect flow (its own composable, so this function stays within the dex limit).
         PaneLoginCard(vm, paneId, pane?.agent, pane?.agentName ?: "the agent", liveScreenText, status)
         // 2.2.15: an approved agent update, followed to the end and the agent's restart on its session.
@@ -810,7 +836,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // Bill (2026-11-25): an approve-from-now-on option is confirmed here first, with its full label;
     // one the app can't show whole or reach only says why, and has no Confirm.
     vm.approveAllPending?.takeIf {
-        it.paneId == paneId && it.serverId == vm.current?.id && it.target?.questionsVisit?.let { visit -> visit < 0 } != false
+        it.paneId == paneId && it.serverId == vm.current?.id && !it.inQuestions
     }?.let { ApproveAllDialog(vm, it, pane?.agentName) }
 
     // 2.2.7 (pre-review L8): an attachment's path goes into this pane's message box as it is now,
@@ -1126,11 +1152,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         if (fullTerminal) warningGuidance?.let { guidance ->
             Text(guidance, color = Palette.Muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
-        // A held send's problem shows only in its own pane's chat, on its own server (2.1.2).
-        sendNotice?.takeUnless { pane?.isProbe == true || (showChatDraft && vm.isPaneDraftHold(it)) }
-            ?.let { notice ->
-                ErrorBanner(notice) { vm.dismissSendNotice(paneId) }
-            }
         val saved = remember(paneId, vm.current?.id, vm.savedDraftRevision) { vm.savedPaneDraft(paneId) }
         if (saved != null) {
             val clipboard = LocalClipboardManager.current
@@ -1145,21 +1166,12 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 }
             }
         }
-        // 2.2.15: what the app is recovering by itself (a lost Enter, a held message waiting on): one quiet line.
-        if (pane?.isProbe != true) vm.recoveryNoteFor(paneId)?.let {
-            Text(it, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
-        }
         // 2.1.5: cross-server cards from frames the agent rendered in this chat (2.2.0: kept to a
         // share of the window, so the message box below always fits).
         if (!live) CrossServerPanel(vm, paneId)
         if (!live) PaneReadPanel(vm, paneId)
         // 2.2.0: herdr's session record is behind the terminal; the chat follows the terminal anyway.
         if (!live && vm.herdrOutOfDate(paneId)) HerdrOutOfDate()
-        vm.paneControlBusy(paneId)?.let { Text(it, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) }
-        if (openingPreview != null) {
-            Text("Checking the live pane…", color = Palette.Muted, fontSize = 12.5.sp,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        }
         if (!live && (usageBlocksInput || shownPanel != null)) {
             UsageOverlayBanner(dismissingUsage, btw = usageOverlay?.overlay?.visible?.let { com.billmongan.herdrdroid.herdr.claudeBtwOverlay(it) } != null,
                 panel = usageOverlay?.let { com.billmongan.herdrdroid.herdr.infoPanelOn(it.agent, it.overlay.visible) } ?: shownPanel,
@@ -1229,6 +1241,19 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             if (structured && chatAgentName == "grok" && screenText.isNotBlank()) vm.noteScreenClocks(paneId, screenText)
         }
 
+        // 2.2.20: what comes and goes by itself is drawn over the chat, so it never moves a question card.
+        OverChat(
+            // A held send's problem shows only in its own pane's chat, on its own server (2.1.2).
+            sendNotice?.takeUnless { pane?.isProbe == true || (showChatDraft && vm.isPaneDraftHold(it)) },
+            onDismiss = { vm.dismissSendNotice(paneId) },
+            notes = listOfNotNull(
+                // 2.2.15: what the app is recovering by itself (a lost Enter, a held message waiting on): one quiet line.
+                if (pane?.isProbe != true) vm.recoveryNoteFor(paneId) else null,
+                vm.paneControlBusy(paneId),
+                if (openingPreview != null) "Checking the live pane…" else null,
+            ),
+        )
+
         // ---- The conversation ---------------------------------------------------------------
         if (live) {
             HermesLiveChat(vm, Modifier.weight(1f).fillMaxWidth(), onReturnToPane = ::returnToHermesPane)
@@ -1278,6 +1303,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             Column(
                 Modifier
                     .fillMaxSize()
+                    .cardView(cardPlace)
                     .then(pinchToZoom)
                     .verticalScroll(scroll)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -1343,10 +1369,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         times = vm.screenTimesFor(paneId), onSeen = { vm.noteScreenSeen(paneId, it) },
                         hostOffsetMs = vm.hostOffsetMs(), hostTz = vm.hostTzMinutes())
                 }
-                promptCard()
+                HeldInPlace(cardPlace, promptCard)
+                if (cardPlace.room > 0) CardRoom(cardPlace)
             }
             if (vm.paneUpdating(paneId) && !fullTerminal) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
-            if (!termFollow && scrollingScreenText.isNotBlank()) {
+            if ((!termFollow || cardPlace.owner != null && !cardPlace.whole) && scrollingScreenText.isNotBlank()) {
                 TerminalJumpToBottom(scroll, follow, termScope, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
                     target = terminalFollowTarget(scroll, scrollingScreenText, terminalFocusedLine))
             }
@@ -1357,10 +1384,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = if (keyboardUp) 2.dp else 6.dp, bottom = if (keyboardUp) 4.dp else 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // 2.2.19: Claude never draws the cut-off top of a tall permission, so Terminal view shows the whole of it here.
-            if (fullTerminal) prompt?.takeIf(::terminalPermissionShown)?.let { p ->
-                TerminalPermission(p, sending = vm.answerInFlight(paneId)) { c -> vm.answerChoice(paneId, p, c, target = shownTarget) }
-            }
             if (modifiersOn) {
                 val names = listOfNotNull("Ctrl".takeIf { ctrl != Hold.OFF }, "Alt".takeIf { alt != Hold.OFF }, "Shift".takeIf { shift != Hold.OFF }).joinToString("+")
                 val held = ctrl == Hold.LOCKED || alt == Hold.LOCKED || shift == Hold.LOCKED
@@ -1438,6 +1461,17 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                             )
                         }
                     }
+                }
+            }
+            // 2.2.19: Claude never draws the cut-off top of a tall permission, so Terminal view shows the whole of it here.
+            // 2.2.20: under what comes and goes, since this column stands on the bottom of the screen.
+            // An answer that waits, or was dropped, shows here whatever the terminal shows.
+            if (fullTerminal && !terminalQuestionShown(prompt)) vm.heldCard(vm.current?.id, paneId)?.let { HeldAnswerRow(it) }
+            // 2.2.20: every other question the app can answer, with the card it has in Chat.
+            if (fullTerminal) prompt?.takeIf(::terminalQuestionShown)?.let { p -> TerminalQuestion(keyboardUp) { questionCardBody(p) } }
+            if (fullTerminal) prompt?.takeIf(::terminalPermissionShown)?.let { p ->
+                TerminalPermission(p, sending = vm.answerInFlight(paneId)) { c ->
+                    vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Pick(c), c.label)
                 }
             }
             if (fullTerminal) {
@@ -2126,7 +2160,7 @@ internal fun PromptQuestion(p: Prompt, agent: String, screen: String? = null,
     /** 2.2.0: a tap on a question pill, when the agent's dialog can move there ([QuestionPills]); null shows them for display only. */
     onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
 ) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().pressGuarded(pressIdentity(p)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("$agent asks", color = Palette.OrangeInk, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
 
         val parts = p.shownParts()
@@ -2283,7 +2317,7 @@ internal fun regionText(view: CardFormat.RegionView): androidx.compose.ui.text.A
 }
 
 /**
- * The question card, in the chat view only. 2.2.19 (Bill: "don't say xxx is waiting for your question when I'm in
+ * The question card in the chat itself; Terminal view has it under the terminal ([TerminalQuestion]). 2.2.19 (asked for: "don't say xxx is waiting for your question when I'm in
  * that agents terminal view"): the terminal view had a bar here that said so (1.4.8). "Back to chat" leads back.
  */
 @Composable
@@ -2388,25 +2422,44 @@ internal fun PromptCard(
     /** 2.2.16 ADD10: multi-question step navigation and unanswered Submit backtracking. */
     onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
+    /** 2.2.20: the answer given to this pane's question and still on its way, or why it was dropped ([HeldAnswer]). */
+    held: HeldCard? = null,
+    /** 2.2.20: drawn from memory while the live question is being read. */
+    checking: Boolean = false,
 ) {
     @Suppress("NAME_SHADOWING") val p = p.forCard()
+    val identity = pressIdentity(p)
+    val guard = rememberPressGuard(identity, LocalKeptGuard.current)
+    val ownKey = onKey
+    @Suppress("NAME_SHADOWING") val sending = sending || held?.answer?.phase == AnswerPhase.SENDING
+    // 2.2.20: only a tap that began on this very card, standing still, does anything ([PressGuard]).
+    @Suppress("NAME_SHADOWING") val onChoice = { c: Choice -> if (guard.allows()) onChoice(c) }
+    @Suppress("NAME_SHADOWING") val onKey = { k: String -> if (guard.allows()) onKey(k) }
+    @Suppress("NAME_SHADOWING") val onTypedChoice = { c: Choice -> if (guard.allows()) onTypedChoice(c) }
+    @Suppress("NAME_SHADOWING") val onTypeAnswer = { if (guard.allows()) onTypeAnswer() }
     Surface(
+        modifier = guard.watchFinger,
         shape = RoundedCornerShape(18.dp),
         color = Palette.Card,
-        border = BorderStroke(2.dp, Palette.Orange),
-    ) {
+        // 2.2.20: a question still being read is no warning.
+        border = if (p.readingQuestion) BorderStroke(1.dp, Palette.Line) else BorderStroke(2.dp, Palette.Orange),
+    ) { androidx.compose.runtime.key(identity) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Filled.Warning, contentDescription = null, tint = Palette.OrangeInk, modifier = Modifier.size(18.dp))
+                if (!p.readingQuestion) Icon(Icons.Filled.Warning, contentDescription = null, tint = Palette.OrangeInk, modifier = Modifier.size(18.dp))
                 // One line only; the question itself is just above the card, in the chat (1.2.8).
                 // 2.2.13 (Bill: show agents' update prompts as their own card type): an update prompt says so.
-                Text(if (readOnlyPreview) "Preview" else if (sending) "Checking and sending…"
+                Text(if (readOnlyPreview) "Preview" else if (sending) "Sending" else if (held?.title != null) held.title
                     else if (p.updateAvailable) "Update available"
-                    else if (p.choices.isEmpty()) "$agent is waiting for you" else "Your answer", color = Palette.OrangeInk,
+                    else if (p.readingQuestion) "Reading the question"
+                    else if (p.choices.isEmpty()) "$agent is waiting for you" else "Your answer",
+                    color = if (p.readingQuestion) Palette.Muted else Palette.OrangeInk,
                     fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.testTag("card-title"))
                 // 2.2.8: a quiet mark that the card now shows what is on screen, with fresh buttons.
                 if (updated) Text("Updated", color = Palette.Blue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                     modifier = Modifier.testTag("card-updated"))
+                if (checking && !sending && held?.title == null) Text("Checking", color = Palette.Muted, fontSize = 12.sp, maxLines = 1,
+                    modifier = Modifier.testTag("card-checking"))
             }
             if (readOnlyPreview) {
                 onShowTerminal?.let { show ->
@@ -2414,6 +2467,8 @@ internal fun PromptCard(
                 }
                 return@Column
             }
+            // 2.2.20: a card without answers (below) still says what became of the one he gave.
+            if (p.terminalReview || p.clipped || p.claudeBackground) held?.let { HeldAnswerLine(it) }
             // 2.2.13 (Bill: no dead ends): the question changed under a tap; its answer is ready on this card for one tap.
             // 2.2.15: what Update now does, on the agent's own update card.
             if (p.updateAvailable && p.choices.any { it.label.startsWith("Update now") })
@@ -2466,7 +2521,7 @@ internal fun PromptCard(
             }
             if (p.clipped) {
                 LaunchedEffect(p, autoExpand) {
-                    if (autoExpand) onKey("ctrl+f")
+                    if (autoExpand) ownKey("ctrl+f")
                 }
                 Text("The full command must be visible before you can answer.",
                     color = Palette.Muted, fontSize = 12.5.sp)
@@ -2493,7 +2548,7 @@ internal fun PromptCard(
                 return@Column
             }
             val awaitingOpenCodeAnswers = p.openCodeForm && p.choices.isEmpty()
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().optionsPlace(guard), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (awaitingOpenCodeAnswers) Text(
                     "Answer the remaining questions before submitting. Tap a question tab to go back to it.",
                     color = Palette.Muted, fontSize = 12.5.sp,
@@ -2523,11 +2578,11 @@ internal fun PromptCard(
                     }
                     val numbers = region.mapNotNull { Regex("""^[❯›>▶➤\s]*(\d{1,2})[.)]\s""").find(it)?.groupValues?.get(1) }.distinct().take(9)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        numbers.forEach { n -> androidx.compose.runtime.key(n) { KeyButton(n, selected = n == view.focusedKey) { onKey(n) } } }
-                        KeyButton("↑") { onKey("up") }
-                        KeyButton("↓") { onKey("down") }
-                        KeyButton("Space") { onKey("space") }
-                        KeyButton("Enter") { onKey("enter") }
+                        numbers.forEach { n -> androidx.compose.runtime.key(n) { KeyButton(n, Modifier.pressSpot(guard, "key $n"), selected = n == view.focusedKey) { onKey(n) } } }
+                        KeyButton("↑", Modifier.pressSpot(guard, "↑")) { onKey("up") }
+                        KeyButton("↓", Modifier.pressSpot(guard, "↓")) { onKey("down") }
+                        KeyButton("Space", Modifier.pressSpot(guard, "Space")) { onKey("space") }
+                        KeyButton("Enter", Modifier.pressSpot(guard, "Enter")) { onKey("enter") }
                     }
                 }
                 if (p.hermesClarify && !p.hermesTypedClarify) Text("Choose Other to open the answer field.",
@@ -2550,7 +2605,7 @@ internal fun PromptCard(
                             onClick = { onChoice(c) },
                             shape = RoundedCornerShape(14.dp),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("choice-blocked"),
+                            modifier = Modifier.optionHeight(guard, c.keys to c.label).fillMaxWidth().heightIn(min = 52.dp).testTag("choice-blocked"),
                         ) {
                             Column(Modifier.fillMaxWidth()) {
                                 Text(c.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp, color = Palette.Muted)
@@ -2565,6 +2620,7 @@ internal fun PromptCard(
                     // the answer's dispatch uses; a row the model wrote ("None of the above") is tapped.
                     val typed = !p.hermesClarify && com.billmongan.herdrdroid.herdr.isCardTypedRow(p, c)
                     val what = when {
+                        held != null && held.answer.phase != com.billmongan.herdrdroid.AnswerPhase.DROPPED && held.answer.choice?.let { it.keys == c.keys && it.label == c.label } == true -> "your answer"
                         typed -> "opens an answer field in Chat"
                         p.codexQueued -> if (c.keys == com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.SKIP_KEYS)
                             "opens the picker and skips the question" else "opens the picker and verifies this answer"
@@ -2622,7 +2678,7 @@ internal fun PromptCard(
                         }
                     }
                     val pad = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                    val rowModifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).then(
+                    val rowModifier = Modifier.optionHeight(guard, c.keys to c.label).fillMaxWidth().heightIn(min = 52.dp).then(
                         if (selectedBox == null) Modifier
                         else Modifier.semantics { stateDescription = if (selectedBox) "Checked" else "Unchecked" }
                     )
@@ -2662,19 +2718,20 @@ internal fun PromptCard(
                     }
                 }
             }
+            held?.let { HeldAnswerLine(it) }
             QuestionBacktrackRow(p = p, sending = sending, onStep = onStep, onBack = onBack)
             if (!p.guardedShortcutApproval && !p.hermesClarify && !p.openCodePermission && !p.codexQueued && !sending && !(p.choices.isEmpty() && p.region == listOf(com.billmongan.herdrdroid.herdr.UNREAD_SCREEN))) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                KeyButton("Esc") { onKey("esc") }
+                KeyButton("Esc", Modifier.pressSpot(guard, "Esc")) { onKey("esc") }
                 // OpenCode's question dialog takes Esc ("esc dismiss") and its digits, nothing else from here (2.1.2).
                 if (p.openCodeQuestionFrame == null) {
-                    KeyButton("Tab") { onKey("tab") }
-                    KeyButton("Shift+Tab") { onKey("shift+tab") }
-                    KeyButton("Ctrl+C", danger = true) { onKey("ctrl+c") }
+                    if (CardKeys.tab(p)) KeyButton("Tab", Modifier.pressSpot(guard, "Tab")) { onKey("tab") }
+                    if (CardKeys.shiftTab(p)) KeyButton("Shift+Tab", Modifier.pressSpot(guard, "Shift+Tab")) { onKey("shift+tab") }
+                    KeyButton("Ctrl+C", Modifier.pressSpot(guard, "Ctrl+C"), danger = true) { onKey("ctrl+c") }
                 }
             }
             if (p.hermesTypedClarify) {
                 TextButton(onClick = onTypeAnswer, enabled = !sending, modifier = Modifier.fillMaxWidth()) { Text("Type your answer") }
-                if (!sending) KeyButton("Ctrl+C", danger = true) { onKey("ctrl+c") }
+                if (!sending) KeyButton("Ctrl+C", Modifier.pressSpot(guard, "Ctrl+C"), danger = true) { onKey("ctrl+c") }
             } else if (offersUnboundTypedAnswer(p) && p.choices.isEmpty()) {
                 // 2.2.17 safe-answers: the unbound "Type a different answer" field only remains
                 // on a prompt with no options (the ordinary composer path). A choice prompt is
@@ -2695,7 +2752,7 @@ internal fun PromptCard(
                 fontSize = 12.sp,
             )
         }
-    }
+    } }
 }
 
 // ---- The chat view ----------------------------------------------------------------------------

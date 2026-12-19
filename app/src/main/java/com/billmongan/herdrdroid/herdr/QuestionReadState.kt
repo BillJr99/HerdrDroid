@@ -1,0 +1,125 @@
+package com.billmongan.herdrdroid.herdr
+
+import com.billmongan.herdrdroid.ui.ChatFallback
+
+/*
+ * 2.2.20 (asked for: "The answer from the terminal card comes up while the question is rendering. I like the
+ * fallback but it comes up when not needed just the card hasn't finished rendering yet rather than failed").
+ * Up to 2.2.19 a waiting pane with no confirmed card got the fallback at once, so every question showed it for as long
+ * as its dialog took to draw and to be read twice. Now a question is being read until it is read or proven unreadable.
+ */
+
+/** Where the app is with the question on a pane. Only [FAILED] offers "Answer from the terminal". */
+internal enum class QuestionState {
+    /** Nothing asks. */
+    NONE,
+    /** A question is there or may be, and its read or parse is not finished. */
+    READING,
+    /** A card answers it. */
+    READ,
+    /** A whole screen that stands still was parsed and is not understood. */
+    FAILED,
+}
+
+/** A card that answers its question by itself, so no fallback belongs beside it. */
+internal fun answersItself(p: Prompt?): Boolean =
+    p != null && (ChatFallback.confident(p) || p.hermesTypedClarify || p.openCodeForm || p.claudeBackground)
+
+/**
+ * The state of each pane's question, from full reads only (each is the live screen with its scrollback, never an
+ * opening preview). [FAILED][QuestionState.FAILED] needs the same question rows on reads in a row: two when the
+ * dialog's own last row (its key hints) is drawn, since nothing more can come; more when it is not.
+ * Memory only. Any agent's fallback card can use it.
+ */
+internal class QuestionReads {
+    /** [reads]: every read since this question came up, however its rows changed. */
+    private class Seen(var rows: List<String>, var reads: Int = 0) { var same = 1; var failed = false; var gaveUp = false }
+    private val panes = HashMap<String, Seen>()
+
+    /**
+     * One read of the pane [key]: its [screen], the [card] parsed from it and whether that card is [confirmed].
+     * [waits]: herdr says that the agent waits. [logged]: the agent's own log has the question open. [whole]: nothing
+     * more of the dialog is to come; a caller that knows this in another way says so.
+     */
+    fun onRead(key: String, screen: String, agent: String?, card: Prompt?, confirmed: Boolean,
+        waits: Boolean, logged: Boolean = false, whole: Boolean = wholeDialog(screen, agent)): QuestionState {
+        if (confirmed && answersItself(card)) { forget(key); return QuestionState.READ }
+        val sign = card != null || ChatFallback.promptLike(screen, agent)
+        if (!waits && !sign && !logged) { forget(key); return QuestionState.NONE }
+        val rows = questionRows(screen)
+        val seen = panes[key]
+        when {
+            seen == null -> panes[key] = Seen(rows)
+            seen.rows == rows -> seen.same++
+            seen.gaveUp -> seen.rows = rows
+            // Keys pressed in the fallback move the highlight or type text: it is still that question, still unread.
+            seen.failed -> if (nearly(seen.rows, rows)) seen.rows = rows else panes[key] = Seen(rows)
+            else -> panes[key] = Seen(rows, seen.reads)
+        }
+        val s = panes.getValue(key)
+        if (++s.reads >= if (sign || whole) SIGN_CAP else CAP) { s.failed = true; s.gaveUp = true }
+        val need = when {
+            whole -> WHOLE_READS
+            sign -> SIGN_READS
+            !logged && paneBoxEmpty(screen, agent) -> STALE_READS
+            else -> STATUS_READS
+        }
+        if (s.same >= need) s.failed = true
+        return if (s.failed) QuestionState.FAILED else QuestionState.READING
+    }
+
+    fun forget(key: String) { panes.remove(key) }
+
+    /** A reconnect: every pane is read afresh. */
+    fun clear() = panes.clear()
+
+    companion object {
+        /** About a quarter of a second apart on the fast reads, so a whole unreadable dialog has its fallback after one gap. */
+        const val WHOLE_READS = 2
+        /** A dialog that has not drawn its last row: about 2 s without a change. */
+        const val SIGN_READS = 8
+        /** Nothing on the screen looks like a question yet: the status or the log may be ahead of the rows. About 4 s. */
+        const val STATUS_READS = 16
+        /** And the agent's input box stands empty: most likely a status left from the last question. About 20 s. */
+        const val STALE_READS = 40
+        /**
+         * Rows that change on every read (running output over the dialog) never give equal reads. After this many the
+         * question has failed all the same, and stays so until it is answered or gone. Reads, not time: some callers
+         * read every half minute.
+         */
+        const val SIGN_CAP = 16
+        const val CAP = 48
+        private const val ROWS = 14
+        private val MOVES = Regex("""[❯›>▶➤●◉○◯▸☐☒✔✓]|\[[ xX✓✔]]""")
+        private val BOX_END = setOf('╰', '└', '┗', '╚')
+
+        /** The rows at the bottom of [screen], without what moves by itself or with the highlight. */
+        internal fun questionRows(screen: String): List<String> =
+            stripAnsi(screen).replace("\r", "").lines().filter { it.isNotBlank() }.takeLast(ROWS)
+                .map { volatileFreeRow(it).replace(MOVES, "").replace(Regex("""\d+"""), "#").replace(Regex("""\s+"""), " ").trim() }
+
+        /** At most one row differs. */
+        private fun nearly(a: List<String>, b: List<String>): Boolean = a.count { it !in b } <= 1 && b.count { it !in a } <= 1
+
+        /**
+         * Whether the dialog's own key hints are drawn near the bottom: a dialog draws them last. Not Copilot's, which
+         * draws the box for a typed answer under them.
+         */
+        internal fun wholeDialog(screen: String, agent: String?): Boolean = !agent.equals("copilot", true) &&
+            stripAnsi(screen).replace("\r", "").lines().filter { it.isNotBlank() }.takeLast(FOOTER_ROWS)
+                .any { it.trim().first() !in BOX_END && isDialogFooterRow(it, agent) }
+
+        private const val FOOTER_ROWS = 4
+    }
+}
+
+/**
+ * The card to draw for [p] in [state]: until the question is proven unreadable, a card that says it can't be read is
+ * the quiet "reading it" card; once proven, a card still "reading it" says so.
+ */
+internal fun cardFor(state: QuestionState, p: Prompt?, agent: String, screen: String?): Prompt? = when {
+    p == null || answersItself(p) -> p
+    state == QuestionState.READING && (p.unreadQuestion || !p.terminalReview && p.choices.isEmpty()) -> readingQuestionCard(agent)
+    state == QuestionState.FAILED && p.readingQuestion -> terminalReviewFallback(agent, screen)
+    else -> p
+}

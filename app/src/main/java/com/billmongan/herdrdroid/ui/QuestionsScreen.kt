@@ -59,6 +59,13 @@ import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.HermesPromptActivity
+import com.billmongan.herdrdroid.AnswerAct
+import com.billmongan.herdrdroid.AnswerPhase
+import com.billmongan.herdrdroid.HeldAnswer
+import com.billmongan.herdrdroid.HeldCard
+import com.billmongan.herdrdroid.giveAnswer
+import com.billmongan.herdrdroid.heldCard
+import com.billmongan.herdrdroid.isForm
 import com.billmongan.herdrdroid.questions.HermesPromptCard
 import com.billmongan.herdrdroid.questions.QuestionEntry
 import com.billmongan.herdrdroid.questions.Risk
@@ -156,13 +163,14 @@ fun QuestionsScreen(vm: AppViewModel) {
             ) { Text("Take all recommended") }
             IconButton(onClick = { feed.poke() }) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh questions", tint = Palette.Ink) }
         }
-        vm.notice?.let { ErrorBanner(it) { vm.notice = null } }
         CommandOutput(vm)
+        OverChat(vm.notice, onDismiss = { vm.notice = null })
         QuestionsList(
             entries = vm.visibleInboxQuestions(), now = now,
             policyProposer = { sid -> vm.policyProposerFor(sid) },
             policyCard = { sid, paneLabel -> vm.activeCardForPane(sid, paneLabel) },
             sending = { vm.answerInFlight(it.source.serverId, it.source.pane.id) },
+            held = { vm.heldCard(it.source.serverId, it.source.pane.id) },
             serverProblems = vm.serverProblems(), onReconnect = { vm.reconnectServer(it) },
             carriedAnswer = { vm.carriedAnswerFor(it) },
             scanningTallAsk = { vm.isScanningTallAsk(it.source.serverId, it.source.pane.id) },
@@ -173,7 +181,8 @@ fun QuestionsScreen(vm: AppViewModel) {
             onKeepWaiting = { e -> vm.vetoTimedDefault(e.key, e.generation) },
             onChoice = { e, p, c ->
                 val t = e.target as? AppViewModel.CardTarget
-                vm.answerChoice(e.source.pane.id, p, c, target = t, feedback = { feed.note(e.key, vm.questionsRefusal(t, it)) })
+                vm.giveAnswer(HeldAnswer(e.source.serverId, e.source.pane, p, AnswerAct.Pick(c), c.label, fromQuestions = true,
+                    feedback = { feed.note(e.key, vm.questionsRefusal(t, it)) }))
                 feed.poke()
             },
             onSwipeRejected = { e, note -> feed.note(e.key, note) },
@@ -185,7 +194,10 @@ fun QuestionsScreen(vm: AppViewModel) {
                 when (questionsKeyRoute(p, k)) {
                     // A card shown for reading has no verified answer: the reason shows on the entry, never a silent switch.
                     QuestionsKeyRoute.OPEN_PANE -> feed.note(e.key, READ_ONLY_WHY)
-                    QuestionsKeyRoute.ANSWER -> vm.answerCardKey(t, p, k, label, feedback = { feed.note(e.key, vm.questionsRefusal(t, it)) })
+                    QuestionsKeyRoute.ANSWER ->
+                        if (k == "ctrl+f" && p.clipped) vm.answerCardKey(t, p, k, label, feedback = { feed.note(e.key, vm.questionsRefusal(t, it)) })
+                        else vm.giveAnswer(HeldAnswer(e.source.serverId, e.source.pane, p, AnswerAct.Key(k), label, fromQuestions = true,
+                            feedback = { feed.note(e.key, vm.questionsRefusal(t, it)) }))
                 }
                 feed.poke()
             },
@@ -256,8 +268,8 @@ fun QuestionsScreen(vm: AppViewModel) {
         )
     }
     vm.approveAllPending?.takeIf {
-        front && it.serverId == it.target?.server && it.target?.questionsVisit?.let { visit -> visit >= 0 } == true
-    }?.let { ApproveAllDialog(vm, it, it.target?.pane?.agentName) }
+        front && it.inQuestions && it.serverId == (it.answer?.server ?: it.target?.server)
+    }?.let { ApproveAllDialog(vm, it, (it.answer?.pane ?: it.target?.pane)?.agentName) }
     val typingProbe = typing?.entry?.source?.let { vm.probePane(it.serverId, it.pane.id) } == true
     LaunchedEffect(typingProbe) { if (typingProbe) typing = null }
     typing?.takeUnless { typingProbe }?.let { t ->
@@ -267,20 +279,25 @@ fun QuestionsScreen(vm: AppViewModel) {
             onDispose { feed.releaseTyping(t.entry.key) }
         }
         var problem by remember(t) { mutableStateOf<String?>(null) }
+        // 2.2.20: an answer that has to wait shows on the entry; the box is done.
+        var given by remember(t) { mutableStateOf<HeldAnswer?>(null) }
+        val waiting = given?.phase == AnswerPhase.HELD
+        LaunchedEffect(waiting) { if (waiting && typing === t) typing = null }
         TypedAnswerDialog(
             t, sending = vm.answerInFlight(t.entry.source.serverId, t.entry.source.pane.id), problem = problem,
             onDismiss = { typing = null },
             onSend = { text ->
                 problem = null
                 val target = t.entry.target as? AppViewModel.CardTarget
-                vm.answerTyped(target, t.prompt, t.choice, text, feedback = {
-                    // Why it wasn't sent (or that it may have been) shows in the box and on the entry.
-                    val why = vm.questionsRefusal(target, it)
-                    problem = why
-                    feed.note(t.entry.key, why)
-                }) {
-                    if (typing === t) typing = null
-                }
+                val a = HeldAnswer(t.entry.source.serverId, t.entry.source.pane, t.prompt, AnswerAct.Typed(t.choice, text), text,
+                    fromQuestions = true, feedback = {
+                        // Why it wasn't sent (or that it may have been) shows in the box and on the entry.
+                        val why = vm.questionsRefusal(target, it)
+                        problem = why
+                        feed.note(t.entry.key, why)
+                    }, delivered = { if (typing === t) typing = null })
+                given = a
+                vm.giveAnswer(a)
             },
         )
     }
@@ -312,6 +329,8 @@ internal fun QuestionsList(
     entries: List<QuestionEntry>,
     now: Long,
     sending: (QuestionEntry) -> Boolean,
+    /** 2.2.20: the entry's answer on its way ([HeldAnswer]). */
+    held: (QuestionEntry) -> HeldCard? = { null },
     scanningTallAsk: (QuestionEntry) -> Boolean = { false },
     onScanTallAsk: ((QuestionEntry) -> Unit)? = null,
     onOpen: (QuestionEntry) -> Unit,
@@ -357,7 +376,10 @@ internal fun QuestionsList(
         }
         return
     }
-    LazyColumn(Modifier.fillMaxSize().testTag("questions-list"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // Several cards share this list: the first on screen is held in place, and one that moves ignores taps ([PressGuard]).
+    val place = rememberCardPlace(listState)
+    HeldInPlace(place) { LazyColumn(Modifier.fillMaxSize().cardView(place).testTag("questions-list"), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items(serverProblems, key = { "problem:" + it.serverId }) { p ->
             Surface(shape = RoundedCornerShape(16.dp), color = Palette.Card,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("server-problem")) {
@@ -403,7 +425,7 @@ internal fun QuestionsList(
                         modifier = Modifier.padding(start = 16.dp, top = 8.dp))
                 }
             }
-            item(key = e.key) {
+            item(key = e.key) { Column { KeepGuard {
                 QuestionEntryCard(e, now, sending(e), policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
                     carried = carriedAnswer(e),
                     onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
@@ -414,10 +436,13 @@ internal fun QuestionsList(
                     timedRemainingMs = timedRemainingMs(e),
                     onKeepWaiting = { onKeepWaiting(e) },
                     onStep = onStep?.let { step -> { i, t -> step(e, i, t) } },
-                    onBack = onBack?.let { back -> { back(e) } })
+                    onBack = onBack?.let { back -> { back(e) } }, held = held(e))
             }
+                // In the last entry's own item: an item of its own below the view would never be drawn.
+                if (index == entries.lastIndex && place.room > 0) CardRoom(place)
+            } }
         }
-    }
+    } }
 }
 
 /**
@@ -549,6 +574,7 @@ private fun QuestionEntryCard(
     onKeepWaiting: (() -> Unit)? = null,
     onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
+    held: HeldCard? = null,
 ) {
     val prompt = e.prompt
     val choices = prompt?.let { approvalChoices(it) }
@@ -563,23 +589,26 @@ private fun QuestionEntryCard(
         val latestSending by androidx.compose.runtime.rememberUpdatedState(sending)
         val latestOnChoice by androidx.compose.runtime.rememberUpdatedState(onChoice)
         val latestOnSwipeRejected by androidx.compose.runtime.rememberUpdatedState(onSwipeRejected)
+        val guard = LocalKeptGuard.current
         androidx.compose.runtime.key(e.key, prompt, e.target) {
             val pinnedPrompt = prompt
             val pinnedTarget = e.target
             val state = rememberSwipeToDismissBoxState(
                 confirmValueChange = { value ->
-                    confirmSwipeChange(
+                    // 2.2.20: a swipe that began on an entry that had just moved there was meant for another.
+                    if (value != SwipeToDismissBoxValue.Settled && guard?.allowsSwipe() == false) false
+                    else confirmSwipeChange(
                         value, latestEntry, pinnedPrompt, latestSending, latestOnChoice, latestOnSwipeRejected,
                         expectedPrompt = pinnedPrompt, expectedTarget = pinnedTarget,
                     )
                 },
             )
-            SwipeToDismissBox(state = state, backgroundContent = { Box(Modifier.fillMaxSize().background(Palette.Ground)) }) {
-                QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting)
+            SwipeToDismissBox(state = state, modifier = guard?.watchSwipe ?: Modifier, backgroundContent = { Box(Modifier.fillMaxSize().background(Palette.Ground)) }) {
+                QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting, held)
             }
         }
     } else {
-        QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting)
+        QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting, held)
     }
 }
 
@@ -598,6 +627,7 @@ private fun QuestionEntryCardContent(
     onBack: (() -> Unit)? = null,
     timedRemainingMs: Long? = null,
     onKeepWaiting: (() -> Unit)? = null,
+    held: HeldCard? = null,
 ) {
     val pane = e.source.pane
     Surface(
@@ -656,14 +686,19 @@ private fun QuestionEntryCardContent(
                     PromptQuestion(p, pane.agentName, onStep = stepHandler)
                     val why = cannotAnswerWhy(e)
                     val canRescan = onScanTallAsk != null && !p.readingQuestion
+                    // 2.2.20: with no link the answers stay: one tapped now waits and goes by itself.
+                    val offline = needsReconnect(e) && !p.terminalReview && !p.clipped && !p.readingQuestion
                     if (why != null) {
-                        Text(why, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("question-why"))
+                        Text(if (!offline) why else if (isForm(p)) "${e.source.serverLabel} isn't connected right now. This question has steps, so answering it needs the connection."
+                            else "${e.source.serverLabel} isn't connected right now. An answer you give waits here and goes when it is.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("question-why"))
                         if (onReconnect != null) OutlinedButton(onClick = onReconnect, modifier = Modifier.testTag("question-reconnect")) { Text("Reconnect") }
                         OutlinedButton(onClick = onOpen) { Text("Open pane") }
-                    } else PromptCard(
+                    }
+                    if (why == null || offline) PromptCard(
                         p, agent = pane.agentName, agentId = pane.agent, sending = sending,
                         autoExpand = !p.terminalReview && pane.agent.equals("grok", true) && p.clipped,
                         carried = carried,
+                        held = held,
                         scanningTallAsk = scanningTallAsk,
                         onScanTallAsk = if (canRescan) onScanTallAsk else null,
                         onChoice = { c -> onChoice(p, c) },

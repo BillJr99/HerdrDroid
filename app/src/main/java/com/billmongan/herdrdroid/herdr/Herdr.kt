@@ -489,10 +489,30 @@ class Herdr internal constructor(
      */
     internal suspend fun cardPaneGuarded(id: String, connection: Any): Pair<Pane, String?>? {
         if (core) return cardPane(id, connection)?.let { it to null }
-        val p = JSONObject(runNow(cmd("pane", "get", id), 5, connection)).getJSONObject("result").getJSONObject("pane")
+        return guardedPane(id, runNow(cmd("pane", "get", id), 5, connection))
+    }
+
+    private fun guardedPane(id: String, details: String): Pair<Pane, String?>? {
+        val p = JSONObject(details).getJSONObject("result").getJSONObject("pane")
         val pane = tuiPane(p).takeIf { it.id == id && p.optJSONObject("scroll")?.opt("offset_from_bottom") == 0 } ?: return null
         return pane to cardOccupantDigest(p)
     }
+
+    /** [cardPaneGuarded] with the live screen read right after it; [viewport] is null where the two are separate reads. */
+    internal class CardRead(val pane: Pane, val occupant: String?, val viewport: String?)
+
+    /**
+     * 2.2.20 (asked for: "fewer network calls for live user interactions means less latency"): the pane's details and its
+     * live screen in one command, so an answer takes one read and one checked send. The send still compares both on
+     * the computer ([CARD_SEND_CHECK]), so a pane that changed between or after these two reads gets nothing.
+     */
+    internal suspend fun cardRead(id: String, connection: Any): CardRead? {
+        if (core || commands != null) return cardPaneGuarded(id, connection)?.let { (pane, occupant) -> CardRead(pane, occupant, null) }
+        val (details, screen) = splitCardRead(runNow(cardReadCommand(id), 10, connection)) ?: return null
+        return guardedPane(id, details)?.let { (pane, occupant) -> CardRead(pane, occupant, screen) }
+    }
+
+    internal fun cardReadCommand(id: String) = cmd("pane", "get", id) + " && echo $CARD_READ_MARK && { " + visibleSnapshot(id, ansi = true) + "; }"
 
     /**
      * 2.2.7 (Bill, "check right before send"): a card's answer, sent by one command on the computer
@@ -7440,6 +7460,14 @@ internal val CARD_SEND_CHECK_SH: String by lazy {
         .use { it.readBytes().toString(Charsets.UTF_8) }
 }
 internal const val CARD_CHECK_FAILED_EXIT = 4
+/** 2.2.20: between the pane's details and its screen in [Herdr.cardReadCommand]'s output. */
+internal const val CARD_READ_MARK = "@@herdrdroid-card-read@@"
+
+/** The details and the screen, byte for byte, of one [Herdr.cardReadCommand]; null when the mark is missing. */
+internal fun splitCardRead(out: String): Pair<String, String>? {
+    val at = out.indexOf("$CARD_READ_MARK\n").takeIf { it >= 0 } ?: return null
+    return out.substring(0, at) to out.substring(at + CARD_READ_MARK.length + 1)
+}
 /** 2.2.8: the occupant-only check ([occupantCheckCommand]) found another occupant: nothing was typed. */
 internal const val OCCUPANT_CHANGED_EXIT = 5
 
