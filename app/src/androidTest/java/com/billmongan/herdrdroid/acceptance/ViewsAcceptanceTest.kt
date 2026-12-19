@@ -8,7 +8,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -290,8 +289,9 @@ class ViewsAcceptanceTest {
     @Test fun row10SecretWindowScrollsAndSavesWithTheKeyboardUp() {
         val host = RecordingHost("claude", asset("claude/sim/idle.ansi"), "idle")
         OpenApp(rule, host).use { app ->
-            app.untilShown("the menu") { rule.onNodeWithContentDescription("More").assertExists() }
-            rule.onNodeWithContentDescription("More").performClick()
+            // The menu beside the message box.
+            app.untilShown("the menu") { rule.onNodeWithText("⋯").assertExists() }
+            rule.onNodeWithText("⋯").performClick()
             app.untilShown("the menu item") { rule.onNodeWithText(SEND_SECRET_ITEM).assertExists() }
             rule.onNodeWithText(SEND_SECRET_ITEM).performScrollTo()
             app.settle(500)

@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid.acceptance
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.graphics.Rect
+import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -44,11 +45,16 @@ import com.billmongan.herdrdroid.holdReconnectForTest
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
+import kotlin.concurrent.thread
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 
 internal fun asset(name: String): String =
     InstrumentationRegistry.getInstrumentation().context.assets.open(name).bufferedReader().use { it.readText() }
+
+/** Longer than any case takes. */
+private const val HUNG_MS = 150_000L
+private var watching: Thread? = null
 
 /** The app's real activity, open on [host]'s pane in place of an SSH connection. */
 internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHost) : AutoCloseable {
@@ -57,6 +63,22 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         private set
     private val server = Server(id = "acceptance-${System.nanoTime()}", name = "Fixture", host = "127.0.0.1", port = 1,
         user = "fixture", herdrPath = "/fixture/herdr")
+
+    /** An app that never comes to rest would hold its case for the whole run: says what it is doing, then ends the case. */
+    private val watchdog = Thread.currentThread().let { case ->
+        watching?.interrupt() // left over from an app that failed to open
+        thread(isDaemon = true, name = "watchdog") {
+            try {
+                Thread.sleep(HUNG_MS)
+                repeat(5) {
+                    for (t in listOf(Looper.getMainLooper().thread, case))
+                        println("HUNG ${t.name} ${t.state}\n" + t.stackTrace.joinToString("\n") { "HUNG   $it" })
+                    Thread.sleep(500)
+                }
+                case.interrupt()
+            } catch (_: InterruptedException) { } // the case is over
+        }.also { watching = it }
+    }
 
     init {
         // The app reads its pane for as long as it is open. With the test clock left to run by itself, waiting for an
@@ -362,7 +384,7 @@ internal class OpenApp(private val rule: ComposeTestRule, val host: RecordingHos
         press { rule.onNodeWithText("Terminal view") }
     }
 
-    override fun close() { scenario.close() }
+    override fun close() { watchdog.interrupt(); scenario.close() }
 }
 
 /** The round Send button, or the Send half of the split button a working agent's pane shows. */

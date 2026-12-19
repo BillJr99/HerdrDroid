@@ -127,7 +127,7 @@ run_tests() {
     adb shell wm size reset; adb shell wm density reset
   fi
   adb logcat -d > "$out/logcat.txt" || true
-  grep -ohE '(MOVING \[|SCROLL option|TITLE |SECRET ).*' "$out/logcat.txt" > "$out/moving-cards.txt" || true
+  grep -ohE '(MOVING \[|SCROLL option|TITLE |SECRET |HUNG ).*' "$out/logcat.txt" > "$out/moving-cards.txt" || true
   for log in "$out"/instrumentation*.log; do
     case $log in *-small.log) results "$log" | sed 's/$/ (320x640)/' ;; *-large-text.log) results "$log" | sed 's/$/ (text 1.3)/' ;; *) results "$log" ;; esac
   done > "$out/results.txt"
