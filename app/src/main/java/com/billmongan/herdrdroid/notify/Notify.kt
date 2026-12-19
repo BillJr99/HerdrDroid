@@ -152,40 +152,72 @@ internal fun alertBody(p: com.billmongan.herdrdroid.herdr.Prompt): String {
         }
         // 2.2.20: Junie's and Freehand's question with the text over it, the nearest part when it is long: a button answers it.
         command == null && heading != null && (p.junieDialog || p.freehandPicker) && parts.details.isNotEmpty() -> {
-            val context = redactCommandText(parts.details.joinToString("\n", transform = ::maskBrokenTokens))
-            listOf(heading) + (if (context.length <= ALERT_CONTEXT_CHARS) context else "…" + context.takeLast(ALERT_CONTEXT_CHARS).trimStart()).lines()
+            val context = maskDialogText(parts.details.joinToString("\n"))
+            listOf(maskDialogText(heading)) + (if (context.length <= ALERT_CONTEXT_CHARS) context else "…" + context.takeLast(ALERT_CONTEXT_CHARS).trimStart()).lines()
         }
-        else -> listOf(alertText(p))
+        else -> listOf(alertText(p).let { if (p.junieDialog || p.freehandPicker) maskDialogText(it) else it })
     }
     // Each piece cleaned on its own, so a heading and the line under it never run together.
     val code = command?.lines().orEmpty() + listOfNotNull(commandPreview)
     return lines.map { com.billmongan.herdrdroid.ui.QuestionText.alert(it, code) }.filter { it.isNotEmpty() }.joinToString("\n")
 }
 
+/** Stands for a "•" while [maskDialogText] works, so that every "•" it then finds is a new mask. */
+private const val OLD_BULLET = '\uE000'
+
+/** Stands for a "•" of the masks that [maskBrokenTokens] makes. */
+private const val NEW_MASK = '\uE001'
+
+/** How many rows a broken token is followed over: more than a screen shows of one, and few enough to stay quick. */
+private const val MAX_TOKEN_ROWS = 40
+
+private fun withoutQuotes(word: String) = word.filterNot { it == '"' || it == '\'' || it == '\\' }
+
+/**
+ * [text] of a dialog with its secrets masked, those that the pane broke over rows included. It never shows a word that
+ * [redactCommandText] alone would hide.
+ */
+internal fun maskDialogText(text: String): String {
+    val own = text.replace('•', OLD_BULLET)
+    val word = Regex("""\S+""")
+    val shown = word.findAll(redactCommandText(own)).map { withoutQuotes(it.value) }.toSet()
+    return word.replace(redactCommandText(own.lines().joinToString("\n", transform = ::maskBrokenTokens))) { m ->
+        if ('•' in m.value || NEW_MASK in m.value || withoutQuotes(m.value) in shown) m.value else "•••"
+    }.replace(OLD_BULLET, '•').replace(NEW_MASK, '•')
+}
+
 /**
  * A pane breaks a long token over rows, which read as words. All rows but the last are equally long, and only the first can
  * be shorter, so a run of words goes on until one is shorter than the word before it. As much of the run as is a secret
- * once joined is masked: at worst that hides one ordinary word after the token, and the card shows it. The words before
- * the run are looked at too, for "Bearer" and flags.
+ * once joined is masked: at worst that hides ordinary words after the token, and the card shows them. The run is read
+ * alone first, then behind up to three words before it, for "Bearer" and flags. [text] holds no "•" of its own.
  */
 private fun maskBrokenTokens(text: String): String {
     val words = text.split(' ')
-    val out = mutableListOf<String>()
+    val lengths = words.map { withoutQuotes(it).length }
     /** The words from [from] until [to] as one, masked, or null when they are no secret. */
     fun masked(from: Int, to: Int): String? {
-        val before = out.takeLast(3).joinToString("") { "$it " }
-        return redactCommandText(before + words.subList(from, to).joinToString(""))
-            .takeIf { it.startsWith(before) }?.removePrefix(before)?.takeIf { '•' in it }
+        val run = words.subList(from, to).joinToString("")
+        val near = words.subList(maxOf(0, from - 3), from).map(::withoutQuotes)
+        return (0..near.size).firstNotNullOfOrNull { n ->
+            val before = near.takeLast(n).joinToString("") { "$it " }
+            redactCommandText(before + run).takeIf { it.startsWith(before) }?.removePrefix(before)?.takeIf { '•' in it }
+        }
     }
-    var i = 0
-    while (i < words.size) {
+    val out = mutableListOf<String>()
+    var hidden = 0 // The words before this one are masked already; a token can still start among them.
+    for (i in words.indices) {
         var end = i + 1
-        while (end < words.size && (end == i + 1 || words[end - 1].length >= words[end - 2].length)) end++
+        while (end < words.size && end - i < MAX_TOKEN_ROWS && (end == i + 1 || lengths[end - 1] >= lengths[end - 2])) end++
         // A secret that starts at a later word is left to that word's turn.
         val found = (i + 1..end).any { n -> masked(i, n) != null && (n == i + 1 || masked(i + 1, n) == null) }
         val to = if (found) (end downTo i + 1).first { masked(i, it) != null } else i + 1
-        out += masked(i, to)?.takeIf { found } ?: words[i]
-        i = to
+        if (i >= hidden) {
+            val mask = if (found) masked(i, to) else null
+            // Of words that were joined nothing shows behind the mask.
+            out += (if (mask == null || to == i + 1) mask ?: words[i] else mask.substringBefore('•') + "•••").replace('•', NEW_MASK)
+        }
+        if (found) hidden = maxOf(hidden, to)
     }
     return out.joinToString(" ")
 }
@@ -851,7 +883,8 @@ object Notify {
             if (proposesCommand(e.prompt?.question.orEmpty())) return@mapIndexed COMMAND_NOTICE
             val pane = e.source.pane
             // Release audit M1 (2.2.17): masked before it is cut, like every other command view.
-            val cmd = redactCommandText(e.prompt?.parts?.command?.trim() ?: e.prompt?.question ?: "").take(80)
+            val text = e.prompt?.parts?.command?.trim() ?: e.prompt?.question ?: ""
+            val cmd = (if (e.prompt?.junieDialog == true || e.prompt?.freehandPicker == true) maskDialogText(text) else redactCommandText(text)).take(80)
             val number = if (entries.size == 1) "" else "#${index + 1} "
             "$number${pane.agentName ?: "agent"} · ${e.source.serverLabel}: $cmd"
         }.joinToString("\n")
