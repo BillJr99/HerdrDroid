@@ -148,6 +148,22 @@ class SuccessiveCardAnswerTest {
             assertEquals("not held as already answered", listOf("down enter"), sent)
         }
 
+    /** 2.2.20: the computer had no free channel for the answer's keys: nothing was typed, the card stays, and a second tap sends once. */
+    @Test fun anAnswerWithNoFreeChannelKeepsTheCardAndTheSecondTapSendsOnce() = fixture("hermes", hermesClarify) {
+        status(Status.WORKING)
+        recentResult = ExecResult(0, "Preparing a question", "")
+        readSelectedPane()
+        val card = displayed()
+        noChannelFor = "'send-keys' 'p1' 'down' 'enter'"
+        answer(card, checkNotNull(vm.paneTextTarget), index = 1)
+        assertTrue(sent.isEmpty())
+        assertNull("the refusal was used", noChannelFor)
+        assertEquals("Not sent. The computer is busy.", vm.notice)
+        assertEquals("the card stays", card.choices, displayed().choices)
+        answer(displayed(), checkNotNull(vm.paneTextTarget), index = 1)
+        assertEquals(listOf("down enter"), sent)
+    }
+
     /**
      * 2.2.7 (Bill: "silently auto fail over to it with a notification toast"): no python3 on the
      * computer: the answer is checked by the shell version in the same tap, the toast says so
@@ -4423,8 +4439,15 @@ class SuccessiveCardAnswerTest {
         var pythonChecks = 0
         var shellChecks = 0
 
+        /** 2.2.20: the next command with these words finds no free channel on the computer: it never runs. */
+        var noChannelFor: String? = null
+
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             if (expectedConnection != null) assertSame(connection, expectedConnection)
+            if (noChannelFor?.let { it in command } == true) {
+                noChannelFor = null
+                return ExecResult(com.billmongan.herdrdroid.herdr.NO_CHANNEL, "", "The computer is busy.")
+            }
             if (command == "'/fixture/herdr' 'plugin' 'list' '--json'")
                 return ExecResult(0, """{"result":{"plugins":[]}}""", "")
             // 2.2.15 integration: Send draft's input-box check (DRAFT_REGION_CHECK), as the computer would run it: the
