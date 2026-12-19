@@ -32,6 +32,8 @@ internal class RecordingHost(val agent: String, @Volatile var screen: String, @V
     /** What the log reader says is running under the pane, and each subagent's own log by its file. */
     @Volatile var subagents = "[]"
     val subagentLogs = mutableMapOf<String, String>()
+    /** The agents this computer can open in a new temporary pane, as its own list says it; empty: it can't open one. */
+    @Volatile var agents = ""
     /** The agent's own replies so far; null for an agent whose log cannot be read, so the app shows its screen. */
     @Volatile var log: List<String>? = null
     /** How often the app has read this pane's screen. */
@@ -121,7 +123,7 @@ internal class RecordingHost(val agent: String, @Volatile var screen: String, @V
 
     override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult = when {
         command.endsWith("- status") || "- status --label" in command -> ok("""{"ok":true,"tmp":[]}""")
-        command.endsWith("- probe") -> ok("""{"ok":true,"launcher":false,"agents":[],"tmp":[]}""")
+        command.endsWith("- probe") -> ok("""{"ok":true,"launcher":${agents.isNotEmpty()},"workspace":"w1","agents":[$agents],"tmp":[]}""")
         "__workcounts__" in command -> ok("""{"ok":true,"counts":{},"busy":{}}""")
         "__work__" in command ->
             ok("""{"ok":true,"procs":[],"subagents":$subagents,"tasks":[],"subagents_verified":true}""")

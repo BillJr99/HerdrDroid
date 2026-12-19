@@ -32,6 +32,7 @@ esac
 rows_1_to_7=$app.acceptance.ChatSendAcceptanceTest,$app.acceptance.ApprovalAcceptanceTest,$app.acceptance.ViewsAcceptanceTest
 title_bar=$app.acceptance.ViewsAcceptanceTest#row9TitleBarStaysStill
 secret_window=$app.acceptance.ViewsAcceptanceTest#row10SecretWindowScrollsAndSavesWithTheKeyboardUp
+new_pane_sheet=$app.acceptance.ViewsAcceptanceTest#theNewPaneSheetComesToRest
 rows_8_to_10=$app.acceptance.MovingCardAcceptanceTest,$title_bar,$secret_window
 sdk_volume=herdrdroid-emulator-sdk
 gradle_volume=herdrdroid-emulator-gradle
@@ -109,7 +110,7 @@ run_tests() {
   adb logcat -G 16M || true
   adb logcat -c || true
   if [ "$part" = all ] || [ "$part" = rows ]; then
-    instrument "$out/instrumentation.log" "$rows_1_to_7" -e notClass "$title_bar,$secret_window" || status=1
+    instrument "$out/instrumentation.log" "$rows_1_to_7" -e notClass "$title_bar,$secret_window,$new_pane_sheet" || status=1
     # The signed release's own suite of composable and parser checks, here on the debug build.
     instrument "$out/instrumentation-composables.log" "$app.ui.ReleaseAcceptanceTest" -e releaseAcceptance true || status=1
   fi
@@ -119,6 +120,10 @@ run_tests() {
     adb shell settings put system font_scale 1.3
     instrument "$out/instrumentation-large-text.log" "$title_bar" || status=1
     adb shell settings put system font_scale 1.0
+    # A phone of the usual width, about 411 dp: the new pane's sheet never settles there in the unit tests.
+    adb shell wm density 420
+    instrument "$out/instrumentation-411dp.log" "$new_pane_sheet" || status=1
+    adb shell wm density reset
   fi
   if [ "$part" = all ] || [ "$part" = small ]; then
     # A small phone, where a card's options are closer together and fewer fit.
@@ -127,9 +132,9 @@ run_tests() {
     adb shell wm size reset; adb shell wm density reset
   fi
   adb logcat -d > "$out/logcat.txt" || true
-  grep -ohE '(MOVING \[|SCROLL |TITLE |SECRET |HUNG ).*' "$out/logcat.txt" > "$out/moving-cards.txt" || true
+  grep -ohE '(MOVING \[|SCROLL |TITLE |SECRET |SHEET |HUNG ).*' "$out/logcat.txt" > "$out/moving-cards.txt" || true
   for log in "$out"/instrumentation*.log; do
-    case $log in *-small.log) results "$log" | sed 's/$/ (320x640)/' ;; *-large-text.log) results "$log" | sed 's/$/ (text 1.3)/' ;; *) results "$log" ;; esac
+    case $log in *-small.log) results "$log" | sed 's/$/ (320x640)/' ;; *-large-text.log) results "$log" | sed 's/$/ (text 1.3)/' ;; *-411dp.log) results "$log" | sed 's/$/ (411 dp)/' ;; *) results "$log" ;; esac
   done > "$out/results.txt"
   verdict "$out/results.txt" | tee "$out/summary.txt" || status=1
   return "$status"
