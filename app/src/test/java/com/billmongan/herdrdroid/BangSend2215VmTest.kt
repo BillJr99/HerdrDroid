@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.BangSim
+import com.billmongan.herdrdroid.herdr.bangCommandShown
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
@@ -860,4 +861,35 @@ class BangSend2215VmTest {
             (field("${name}\$delegate").get(vm) as MutableState<Any>).value = value
         }
     }
+
+    /**
+     * 2.2.20: on a narrow pane a long command wraps, so the card's check reads it across rows. The command must still count
+     * as shown: the first 40 characters are no longer one row, and the check that looks on one row alone says "may have run".
+     */
+    @Test fun aWrappedCommandStillCountsAsRun() {
+        for (columns in listOf(30, 40, 60)) {
+            for (spaces in listOf(" ", "  ")) {
+                fixture("claude", claudeScreen()) {
+                    val command = "! " + spaces + "python3 -I /path/to/credits.py anthropic=100 && ~/bin/tool --restart"
+                    val card = card(command)
+                    // No output yet: the command sits above the box, wrapped at this pane's width, the way a narrow pane shows it.
+                    viewport = wrap(command, columns) + "\n" + claudeScreen()
+                    assertTrue("at $columns columns with '$spaces': $viewport", bangCommandShown(viewport, command.removePrefix("!").trim(), "claude"))
+                }
+            }
+        }
+    }
+
+    /** An older command, above the newest "!" entry, is not the one that was just run. */
+    @Test fun anOlderCommandDoesNotCountAsRun() = fixture("claude", claudeScreen()) {
+        val older = "! python3 -I /path/to/credits.py anthropic=100"
+        val newer = "! make test"
+        val card = card(newer)
+        viewport = wrap(older, 30) + "\n" + wrap(newer, 30) + "\n" + claudeScreen()
+        assertFalse(bangCommandShown(viewport, older.removePrefix("!").trim(), "claude"))
+    }
+
+    /** [text] as a pane of [columns] shows it: hard wrapped, the way an agent's box draws a long command. */
+    private fun wrap(text: String, columns: Int): String =
+        text.chunked(columns).joinToString("\n")
 }
