@@ -1,7 +1,17 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.TextUnit
 
 /** One row of an open menu or dialog; [here] is false once what it names is gone, and the row is then drawn grey. */
 internal data class SteadyRow<T>(val item: T, val here: Boolean)
@@ -28,5 +38,17 @@ internal fun <T> rememberSteadyRows(
     val now = live.associateBy(id)
     return opened.map { (key, first) ->
         now[key]?.takeIf { same(first, it) }?.let { SteadyRow(it, true) } ?: SteadyRow(first, false)
+    }
+}
+
+/**
+ * A text that changes while the buttons under it stay: as high as the tallest of [among] at this width and font size.
+ * A longer one, such as an error from the computer, scrolls in that room.
+ */
+@Composable
+internal fun SteadyText(text: String, among: List<String>, color: Color, fontSize: TextUnit) {
+    Box(Modifier.fillMaxWidth()) {
+        among.forEach { Text(it, fontSize = fontSize, modifier = Modifier.alpha(0f).clearAndSetSemantics { }) }
+        Box(Modifier.matchParentSize().verticalScroll(rememberScrollState())) { Text(text, color = color, fontSize = fontSize) }
     }
 }

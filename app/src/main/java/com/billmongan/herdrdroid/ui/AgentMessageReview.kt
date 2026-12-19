@@ -147,12 +147,13 @@ internal fun CrossServerApprovalDialog(
                 Text("To: $destination", color = Palette.Ink, fontWeight = FontWeight.SemiBold)
                 Text("Untrusted text from the agent. Read the whole message first. Proposal $code, expires 10 minutes after it appeared.",
                     color = Palette.Muted, fontSize = 12.sp)
-                // 2.2.20: always there and always two lines high, so a proposal that arrives now does not move the buttons.
-                Text(when (waiting) {
+                // 2.2.20: always there and always as high, so a proposal that arrives now does not move the buttons.
+                val many = "$waiting more proposals are waiting on their cards."
+                SteadyText(when (waiting) {
                     0 -> "No other proposal is waiting."
                     1 -> "1 more proposal is waiting on its card."
-                    else -> "$waiting more proposals are waiting on their cards."
-                }, color = Palette.Muted, fontSize = 12.sp, minLines = 2)
+                    else -> many
+                }, among = listOf(many), color = Palette.Muted, fontSize = 12.sp)
                 // 2.2.7: too long to type, it goes as a checked file; this one approval covers it.
                 crossServerFileNote(text)?.let { Text(it, color = Palette.Ink, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold) }
                 Column(

@@ -65,6 +65,7 @@ import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.sameOccupant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -315,18 +316,21 @@ fun TabsScreen(vm: AppViewModel) {
     }
 
     stopAll?.let { listed ->
-        val still = stillToStop(listed, panes)
+        // What has finished once stays left out: its next turn began after this question.
+        val left = remember(listed) { listed.toMutableList() }
+        val still = stillToStop(left, panes).also { s -> left.retainAll { l -> s.any { it.id == l.id } } }
         AlertDialog(
             onDismissRequest = { stopAll = null },
             title = { Text("Stop every working agent?") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Each of these gets its own stop key (Esc, or Ctrl+C for Hermes), which ends its current turn. " +
-                        "An agent that starts working after this opened is not stopped.")
+                        "One that finishes, or that starts after this opened, is not stopped.")
+                    Text("${still.size} of ${listed.size} will be stopped.", color = Palette.Ink)
                     // One line each, whatever happens to the agent, so the buttons stay where they are.
                     Column {
                         listed.forEach { p ->
-                            Text(if (still.any { it.id == p.id }) "• ${p.agentName} · ${p.folder}" else "Finished: ${p.agentName} · ${p.folder}",
+                            Text(if (still.any { it.id == p.id }) "• ${p.agentName} · ${p.folder}" else "Not stopped: ${p.agentName} · ${p.folder}",
                                 color = if (still.any { it.id == p.id }) Palette.Ink else Palette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
@@ -334,7 +338,7 @@ fun TabsScreen(vm: AppViewModel) {
             },
             confirmButton = {
                 TextButton(enabled = still.isNotEmpty(), onClick = { stopAll = null; still.forEach { vm.stopPane(it) } }) {
-                    Text("Stop ${listed.size}", color = if (still.isEmpty()) Palette.Muted else Palette.OrangeInk)
+                    Text("Stop", color = if (still.isEmpty()) Palette.Muted else Palette.OrangeInk)
                 }
             },
             dismissButton = { TextButton(onClick = { stopAll = null }) { Text("Cancel") } },
@@ -344,9 +348,9 @@ fun TabsScreen(vm: AppViewModel) {
 
 private fun stopsWithEverything(p: Pane) = p.status == Status.WORKING && p.agent != null
 
-/** 2.2.20: of the agents "Stop everything" [listed], those [now] shows still at work, with the same agent in the pane. */
+/** 2.2.20: of the agents "Stop everything" [listed], those [now] shows still at work, with the same session in the pane. */
 internal fun stillToStop(listed: List<Pane>, now: List<Pane>): List<Pane> =
-    now.filter { p -> stopsWithEverything(p) && listed.any { it.id == p.id && it.agent == p.agent } }
+    now.filter { p -> stopsWithEverything(p) && listed.any { sameOccupant(it, p) } }
 
 @Composable
 internal fun PaneCard(
