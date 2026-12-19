@@ -2523,7 +2523,7 @@ internal fun PromptCard(
                     }
                     val numbers = region.mapNotNull { Regex("""^[❯›>▶➤\s]*(\d{1,2})[.)]\s""").find(it)?.groupValues?.get(1) }.distinct().take(9)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        numbers.forEach { n -> KeyButton(n, selected = n == view.focusedKey) { onKey(n) } }
+                        numbers.forEach { n -> androidx.compose.runtime.key(n) { KeyButton(n, selected = n == view.focusedKey) { onKey(n) } } }
                         KeyButton("↑") { onKey("up") }
                         KeyButton("↓") { onKey("down") }
                         KeyButton("Space") { onKey("space") }

@@ -387,7 +387,9 @@ def check_test_idle_rule(path, text, out, counts):
 # 2.2.20: a Compose loop whose body can be tapped must give each turn its own key. Without one, the slot of a row
 # that goes is reused for the next row, and a press held meanwhile acts on that next row.
 LOOP_HEAD = re.compile(r"\.forEach(?:Indexed)?\s*\{|\bfor\s*\(|\bitems(?:Indexed)?\s*\(")
-LOOP_TAP = re.compile(r"\bon[A-Z]\w*\s*=(?!=)|\b(?:clickable|combinedClickable|selectable|toggleable|ComposerChip)\b")
+# The last four are the app's own buttons, which take their tap as a trailing lambda with no name to look for.
+LOOP_TAP = re.compile(r"\bon[A-Z]\w*\s*=(?!=)|\b(?:clickable|combinedClickable|selectable|toggleable|"
+                      r"ComposerChip|ControlRow|KeyButton|RawKey)\b")
 LOOP_KEYED = re.compile(r"\bkey\s*\(|\bkey\s*=(?!=)")
 KOTLIN_NOISE = re.compile(r'"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])\'|//[^\n]*|/\*[\s\S]*?\*/')
 
@@ -536,6 +538,7 @@ def run(args):
     idle_counts = {"robolectric": 0, "compose": 0}
     skipped_env = 0
     loops_used = set()
+    version = ""
     findings = []
     for path, size, data in entries:
         if is_env_file(path):
@@ -549,6 +552,8 @@ def run(args):
         if data is None or b"\0" in data[:8000]:
             continue
         text = data.decode("utf-8", "replace")
+        if path == "app/build.gradle.kts":
+            version = (re.search(r'versionName\s*=\s*"([^"]+)"', text) or ["", ""])[1]
         scan_text(path, text, cfg, private, enabled, findings)
         if enabled("readme-path") and doc_file(path):
             check_doc_paths(path, text, exists, findings)
@@ -571,6 +576,10 @@ def run(args):
             if i not in loops_used:
                 findings.append(Finding(CONFIG_NAME, 0, "loop-key", "stale-exception",
                                         "matches no loop, remove it: %s: %s" % (e["file"], e["loop"]), None))
+            # A loop put off to this very version: the version can't go out with it.
+            if version and re.search(r"\bTODO %s\b" % re.escape(version), e["reason"]):
+                findings.append(Finding(CONFIG_NAME, 0, "loop-key", "overdue-exception",
+                                        "due in %s: %s: %s" % (version, e["file"], e["loop"]), None))
 
     kept, used = [], set()
     for f in findings:
