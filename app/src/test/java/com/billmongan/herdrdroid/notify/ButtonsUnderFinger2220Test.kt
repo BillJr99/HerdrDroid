@@ -79,6 +79,29 @@ class ButtonsUnderFinger2220Test {
         assertOnlyOpens("9 seconds later", "b2")
     }
 
+    /** Swiped away (Android sends the delete intent), or taken down because the user tapped it (the app then opens). */
+    @Test fun aQuestionSoonAfterTheUserTookTheLastAlertAwayOnlyOpensTheAppToo() {
+        for ((pane, leave) in listOf<Pair<String, () -> Unit>>(
+            "b10" to { shown("b10")!!.deleteIntent.send() },
+            "b11" to { Notify.alertGone("srv", "b11") },
+        )) {
+            fun goes() { leave(); later(0); app.getSystemService(NotificationManager::class.java).cancel("srv|$pane".hashCode()) }
+            ask(pane, "Use one?")
+            goes()
+            later(9_000)
+            ask(pane, "Use two?")
+            assertOnlyOpens("9 seconds later", pane)
+            goes()
+            later(9_000)
+            ask(pane, "Use three?")
+            assertOnlyOpens("a finger may be on its way to Open", pane)
+            goes()
+            later(10_500)
+            ask(pane, "Use four?")
+            assertEquals("long after", listOf("Yes", "No"), buttons(pane).take(2))
+        }
+    }
+
     /** The plain notice first, then the question in its place (2.2.2). */
     @Test fun aQuestionThatReplacesItsOwnPlainNoticeOnlyOpensTheAppAfterAnotherQuestion() {
         ask("b3", "Use one?")

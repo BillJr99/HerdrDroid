@@ -377,11 +377,11 @@ private fun MonoBox(text: String) {
 private fun PasswordDialog(server: Server, onDismiss: () -> Unit, onConnect: (String, Boolean) -> Unit) {
     var pw by remember { mutableStateOf("") }
     var rememberIt by remember { mutableStateOf(true) }
-    AlertDialog(
+    FieldDialog(
         onDismissRequest = onDismiss,
         title = { Text("Password for ${server.user}") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = pw,
                     onValueChange = { pw = it },
@@ -669,11 +669,11 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
 
     importedPem?.let { pem ->
         var passphrase by remember { mutableStateOf("") }
-        AlertDialog(
+        FieldDialog(
             onDismissRequest = { importedPem = null },
             title = { Text("Import the key") },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("If the key file has a passphrase, enter it. It's stored encrypted with the key.")
                     OutlinedTextField(
                         passphrase, { passphrase = it }, label = { Text("Passphrase (if any)") }, singleLine = true,

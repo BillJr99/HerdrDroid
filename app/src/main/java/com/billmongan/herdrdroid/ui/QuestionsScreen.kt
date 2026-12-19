@@ -1,8 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -309,11 +307,11 @@ internal data class TypedAnswer(val entry: QuestionEntry, val prompt: Prompt, va
 @Composable
 private fun TypedAnswerDialog(t: TypedAnswer, sending: Boolean, problem: String?, onDismiss: () -> Unit, onSend: (String) -> Unit) {
     var text by remember(t) { mutableStateOf(t.prompt.claudeWriteIn.orEmpty()) }
-    AlertDialog(
+    FieldDialog(
         onDismissRequest = onDismiss,
         title = { Text("Answer ${sessionName(t.entry.source.pane)}") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 t.choice?.let { Text("Through “${it.label}”", color = Palette.Muted, fontSize = 13.sp) }
                 OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth().testTag("questions-typed"), minLines = 2)
                 problem?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("questions-typed-problem")) }

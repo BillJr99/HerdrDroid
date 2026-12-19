@@ -350,6 +350,7 @@ object Notify {
     /** Every question this alert still comes to show has one button, Open, in place of its answers ([openOnly]). */
     private const val EXTRA_OPEN_ONLY = "herdrdroid.openOnly"
     private const val OTHER_BUTTONS_MS = 10_000L
+    internal const val ALERT_GONE = "herdrdroid.ALERT_GONE"
     private fun cardKind(kind: String) = android.os.Bundle().apply { putString(EXTRA_CARD_KIND, kind) }
 
     /** A Reply action with a text box: what you type goes to the agent (Android's inline reply). */
@@ -436,6 +437,18 @@ object Notify {
 
     /** When the last question's buttons under each alert id went away. */
     private val buttonsLeft = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+    /** The alerts last posted with a button. */
+    private val withButtons: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** The user swiped this alert away, or Android took it down because it was tapped: no [clear] sees that. */
+    internal fun alertGone(serverId: String, paneId: String) {
+        val id = id(serverId, paneId)
+        if (withButtons.remove(id)) buttonsLeft[id] = android.os.SystemClock.elapsedRealtime()
+    }
+
+    private fun goneIntent(ctx: Context, serverId: String, paneId: String) = PendingIntent.getBroadcast(ctx, id(serverId, paneId),
+        Intent(ctx, ActionReceiver::class.java).setAction(ALERT_GONE).putExtra(EXTRA_SERVER, serverId).putExtra(EXTRA_PANE, paneId),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     private fun shown(ctx: Context, id: Int): android.app.Notification? = runCatching {
         ctx.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull { it.id == id && it.tag == null }?.notification
@@ -571,8 +584,9 @@ object Notify {
             runCatching { post(ctx, id(serverId, paneId), b.build()) }
             return
         }
-        b.addExtras(android.os.Bundle().apply { putString(EXTRA_BUTTONS_FOR, identity) })
+        b.addExtras(android.os.Bundle().apply { putString(EXTRA_BUTTONS_FOR, identity) }).setDeleteIntent(goneIntent(ctx, serverId, paneId))
         val alert = id(serverId, paneId)
+        withButtons += alert
         if (openOnly(ctx, alert, identity)) {
             // One button, so the alert keeps its height and the old Yes spot opens the app instead of sending.
             b.addExtras(android.os.Bundle().apply { putBoolean(EXTRA_OPEN_ONLY, true) })
@@ -985,6 +999,7 @@ class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val server = intent.getStringExtra(Notify.EXTRA_SERVER) ?: return
         val pane = intent.getStringExtra(Notify.EXTRA_PANE) ?: return
+        if (intent.action == Notify.ALERT_GONE) return Notify.alertGone(server, pane)
         // 2.2.17: only mark the prompt answered after the answer is actually accepted.
         val answeredIdentity = intent.getStringExtra("identity").orEmpty()
         val origin = intent.getStringExtra("origin").orEmpty()

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -287,11 +288,32 @@ class CrossServerHermesDestinationTest {
         rule.onNodeWithText("Yes, send").performClick()
         assertEquals("the second tap", listOf(asked.id), next().map { it.id })
         rule.onNodeWithText("Yes, send").performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithText("No").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals("a screen reader's click", listOf(asked.id), next().map { it.id })
         rule.mainClock.advanceTimeBy(1_000)
         rule.onNodeWithText("Yes, send").performClick()
         rule.mainClock.autoAdvance = true
         rule.waitUntil(5_000) { next().isEmpty() }
+    }
+
+    @Test fun aHeldApproveNeverSendsTheNextProposal() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        // As long as the first message, so that the next card's Approve lands right under the finger.
+        runBlocking { frame("Hermes on server1"); secondFrame(exact.replace("cron", "sync")) }
+        // Both questions put aside: the cards themselves are what the finger is on.
+        vm.crossServerCardsFor("p1").forEach(vm::deferCrossServerDialog)
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        val first = vm.crossServerCardsFor("p1").first()
+        val at = rule.onAllNodesWithText("Approve")[0].fetchSemanticsNode().boundsInRoot.center
+        rule.onRoot().performTouchInput { down(at) }
+        rule.runOnUiThread { vm.cancelCrossServerCard(first); vm.closeCrossServerCard(first) }
+        rule.waitForIdle()
+        assertEquals("the next Approve is under the finger", at, rule.onNodeWithText("Approve").fetchSemanticsNode().boundsInRoot.center)
+        rule.onRoot().performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(AppViewModel.CrossServerState.PENDING, vm.crossServerCardsFor("p1").single().state)
+        assertTrue(server1.writes.isEmpty())
     }
 
     private fun unnameServer1() {
