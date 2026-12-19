@@ -1263,9 +1263,9 @@ class Herdr internal constructor(
      * checks of an update's quit command). 2.2.19: "!" goes first and alone; the command, with Enter, only once a
      * fresh read shows the agent's shell mode ([NO_SHELL_MODE][BangSend.NO_SHELL_MODE] otherwise); [SENT][BangSend.SENT]
      * only once a read shows it ran ([UNCONFIRMED][BangSend.UNCONFIRMED] otherwise). [DeliveryUncertain] when the
-     * command may have gone. [typing] is called right before the first key: until then nothing can have gone.
+     * command may have gone.
      */
-    internal suspend fun submitBangCommand(pane: Pane, text: String, connection: Any, allowed: () -> Boolean, typing: () -> Unit = {}): BangSend {
+    internal suspend fun submitBangCommand(pane: Pane, text: String, connection: Any, allowed: () -> Boolean): BangSend {
         if (core || !allowed() || !BangCommands.sendable(text)) return BangSend.NOT_CHECKED
         val (live, occupant) = cardPaneGuarded(pane.id, connection) ?: return BangSend.NOT_CHECKED
         if (occupant == null || !sameOccupant(pane, live) || !allowed()) return BangSend.NOT_CHECKED
@@ -1288,7 +1288,6 @@ class Herdr internal constructor(
         // "!" goes alone, a fresh read must show the shell mode, and only then the command goes, with Enter. A last
         // read confirms the command left the input box and shows on the screen.
         val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true, screenIdle = true)
-        typing()
         val bang = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", "send-text", pane.id, "!"), connection, WritePermit(allowed))
         if (bang.exit != 0) {
             return if (bang.exit == -2 || bang.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK }) BangSend.NO_SHELL_MODE

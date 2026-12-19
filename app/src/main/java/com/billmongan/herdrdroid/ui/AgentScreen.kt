@@ -1412,7 +1412,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                                 },
                                 text = q.text,
                                 needsTap = q.stuck,
-                                note = if (!q.stuck && !q.inFlight() && (idleQueue.take(i).any { it.stuck } || vm.heldNeedsTap(q.paneId))) QUEUED_BEHIND
+                                note = if (!q.stuck && !q.inFlight() && idleQueue.take(i).any { it.stuck }) QUEUED_BEHIND
                                     else if (q.note == null) QUEUED_FOR_QUESTION.takeIf { questionCard != null && !q.inFlight() }
                                     else q.note.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
                                 onEdit = if (q.inFlight() || q.mayHaveSent || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(q.text)) null
