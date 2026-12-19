@@ -482,6 +482,8 @@ $rows
                 listOf("Restore code and conversation", "Restore conversation", "Restore code"),
             picker("Remove which credential?", "OpenAI API key", "All of them") to listOf("OpenAI API key", "All of them"),
             picker("Use Anthropic for new sessions?", "Yes", "No") to listOf("Yes"),
+            picker("Keep the GitHub sign-in in a file?", "Continue", "Cancel") to listOf("Continue"),
+            picker("Keep the Git…", "Continue", "Cancel") to listOf("Continue"),
         )
         for ((text, changes) in cases) {
             val p = answerable(changes[0], text, "freehand")
@@ -523,5 +525,19 @@ $rows
         val body = alertBody(p)
         assertFalse(body, body.contains("qrstuvwxyz") || body.contains("abcdefgh"))
         assertTrue(body, body.contains("for the push?"))
+    }
+
+    /** A long token in a narrow pane takes three rows or more, and its last row can be short. The tokens are made up. */
+    @Test fun aTokenOverManyRowsIsMaskedInTheAlert() {
+        val rows = listOf("AbCdEfGhIjKlMnOpQrStUv", "WxYz0123456789AbCdEfGh", "IjKlMnOpQrStUvWxYz0123", "qx7z")
+        for (head in listOf("gh" + "p_", "github" + "_pat_")) for (used in listOf(rows.take(3), rows, rows.take(2) + rows.last())) {
+            val pieces = listOf(head + used[0].drop(head.length)) + used.drop(1)
+            val p = answerable("$head ${used.size}", shallI("Use\n     " + pieces.joinToString("\n     ") + "\n     for this push to main?"), "junie")
+            val body = alertBody(p)
+            for (piece in pieces) assertFalse("$piece in $body", body.contains(piece.takeLast(4)))
+            assertTrue(body, body.contains("Use ") && body.contains("this push to main?"))
+        }
+        val plain = "Please review every remaining paragraph before anything else happens here"
+        assertTrue(alertBody(answerable("no token", shallI(plain), "junie")).contains(plain))
     }
 }

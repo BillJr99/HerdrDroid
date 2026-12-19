@@ -176,8 +176,22 @@ $rest
         assertEquals(emptyList<String>(), sent)
         assertEquals("Yes, restore these files", vm.approveAllPending?.ask?.label)
         vm.cancelApproveAll()
+        assertNull(vm.approveAllPending)
         tap(card, 1, confirmed = true)
         assertEquals(listOf("enter"), sent)
+    }
+
+    /** "Continue" here agrees to keep a sign-in in a plain file. */
+    @Test fun voiceNeverAgreesToAPlainSignIn() = fixture("freehand", """ Keep the GitHub sign-in in a file?
+
+ ❯ Continue  shows a GitHub device code next
+   Cancel    nothing is saved
+
+ ↑↓ move · enter select · esc cancel""") {
+        val card = card()
+        vm.answerChoice("p1", card, card.choices[0], voiceAllowed = { true }, target = vm.paneTextTarget ?: vm.cardTarget("p1"))
+        repeat(40) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50)); Thread.sleep(1) }
+        assertEquals(emptyList<String>(), sent)
     }
 
     /** M1: the options left for the app are named in the alert, and a cut one ends with "…". */
