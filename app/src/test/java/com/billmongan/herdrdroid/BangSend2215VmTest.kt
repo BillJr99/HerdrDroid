@@ -633,11 +633,51 @@ class BangSend2215VmTest {
             assertNull("$l", vm.notice)
             // The queue retries on its own cadence and backs off 15 s after a refused check, so a fixed number of
             // passes races it: pump until the row has gone rather than counting passes.
+            val clockBefore = android.os.SystemClock.elapsedRealtime()
             connected(passes = 14) { vm.queued.isEmpty() && writes().isNotEmpty() }
-            assertTrue("$l: ${writes()}", writes().single().contains("'bash ~/work/active/example-project/proposals/example-change/install.sh'"))
+            val sent = writes()
+            if (sent.isEmpty()) {
+                // State only, never a command or screen text: the failing sub-case and why nothing went.
+                val row = vm.queued.firstOrNull { it.serverId == vm.current?.id }
+                error(
+                    "no command write for $l: link=${vm.link} foreground=${vm.foreground} canPoll=${vm.canPoll} " +
+                        "pane=${vm.panes.firstOrNull { it.id == pane.id }?.status} queued=${vm.queued.size} " +
+                        "row=${row?.let { "command=${it.command} stuck=${it.stuck} needsTap=${it.needsTap} " +
+                            "mayHaveSent=${it.mayHaveSent} sending=${it.sending} tries=${it.tries} " +
+                            "triedAt=${it.triedAt} askedAt=${it.askedAt}" } " +
+                        "paneTextPane=${vm.paneTextPane} paneTextLen=${vm.paneText.length} " +
+                        "clockAdvanced=${android.os.SystemClock.elapsedRealtime() - clockBefore} writes=${writes().size} " +
+                        "bangs=${bangs().size}"
+                )
+            }
+            assertTrue("$l: ${writes()}", sent.single().contains("'bash ~/work/active/example-project/proposals/example-change/install.sh'"))
             assertTrue("$l: ${vm.queued}", vm.queued.isEmpty())
             assertNull("$l", vm.notice)
         }
+    }
+
+    /** One guarded case: the command is queued with the link down, then the link returns and it must still type
+     * nothing. Each case keeps its row and raises no warning. */
+    private fun queuedGuardCase(name: String, screen: String, blocked: Boolean = false, changeOccupant: Boolean = false) {
+        fixture("claude", screen) {
+            vm.holdReconnectForTest()
+            if (blocked) { agentStatus = "blocked"; setPaneStatus(Status.NEEDS_YOU) }
+            val shown = pane
+            offline("! echo guard")
+            if (changeOccupant) setPane(shown.copy(sessionId = "session-2"))
+            connected(3)
+            assertTrue("$name wrote: ${writes()} ${bangs()}", writes().isEmpty() && bangs().isEmpty())
+            assertEquals("$name dropped its row", 1, vm.queued.size)
+            assertNull("$name warned", vm.notice)
+        }
+    }
+
+    /** The reconnect path attempts a command on a background-input pane now, so pin every guard it must still obey. */
+    @Test fun aQueuedCommandStillRespectsItsGuardsAfterTheLinkReturns() {
+        queuedGuardCase("busy turn", claudeScreen() + " · esc to interrupt")
+        queuedGuardCase("draft", claudeScreen("half a message"))
+        queuedGuardCase("open question", "Do you want to proceed?\n❯ 1. Yes\n  2. No\n" + claudeScreen(), blocked = true)
+        queuedGuardCase("stale occupant", claudeScreen(), changeOccupant = true)
     }
 
     private fun captured(name: String) = checkNotNull(javaClass.getResource("/screens/codex/run-as-command-2219/$name.ansi")).readText()
