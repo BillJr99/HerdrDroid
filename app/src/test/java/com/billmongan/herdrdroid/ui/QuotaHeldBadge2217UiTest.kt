@@ -205,6 +205,14 @@ $holds""").panes.single()
         rule.onNodeWithText("Held").assertDoesNotExist()
     }
 
+    @Test fun oldLowReadingDoesNotClaimThatAHoldIsClear() {
+        val old = Instant.now().minusSeconds(3 * 3600)
+        val reading = quotas(42.0, null).getValue("claude").copy(at = old.toEpochMilli())
+        rule.setContent { AgentQuota(PaneQuotaReading(42.0, old), reading, null, null) }
+        rule.onNodeWithText("Quota 42% · 3h ago").assertIsDisplayed()
+        rule.onNodeWithText("Hold unknown").assertIsDisplayed()
+    }
+
     @Test fun missingQuotaDoesNotImplyAFreeAgent() {
         rule.setContent { PaneCard(claude, "", null, null, false) {} }
         rule.onNodeWithText("Quota unknown · Hold unknown").assertIsDisplayed()
