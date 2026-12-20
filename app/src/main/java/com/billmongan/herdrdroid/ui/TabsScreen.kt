@@ -252,7 +252,10 @@ fun TabsScreen(vm: AppViewModel) {
                                 Text("on ${server.label} · tap to switch", color = Palette.Muted, fontSize = 12.5.sp)
                                 val saved = vm.servers.firstOrNull { it.id == server.id }
                                 if (saved?.paneQuotaCommand == server.paneQuotaCommand && saved != null) {
-                                    com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(server.id, p, false), p, vm.modelFor(server.id, p.id))?.let { PaneQuotaText(it) }
+                                    val usage = vm.quotaFor(server.id, p, false)
+                                    val model = vm.modelFor(server.id, p.id)
+                                    com.billmongan.herdrdroid.herdr.shownPaneQuota(usage, p, model)?.let { PaneQuotaText(it) }
+                                    QuotaHeldBadge(usage, model, vm.holdFor(server.id, p))
                                 }
                             }
                         }
@@ -274,7 +277,8 @@ fun TabsScreen(vm: AppViewModel) {
                 }
                 items(list, key = { it.id }) { p ->
                     PaneCard(
-                        p, vm.previews[p.id].orEmpty(), model = vm.modelLine(p.id), quota = vm.quotaFor(p),
+                        if (vm.link == Link.CONNECTED && vm.showQuotas && !blocked) p else p.copy(quotaHold = null),
+                        vm.previews[p.id].orEmpty(), model = vm.modelLine(p.id), quota = vm.quotaFor(p),
                         paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(p), p, vm.modelLine(p.id))?.takeIf { vm.link == Link.CONNECTED },
                         checking = false, warningCount = vm.warningFor(p),
                         underneath = vm.workCounts[p.id] ?: 0,
@@ -400,6 +404,7 @@ internal fun PaneCard(
                 model?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 quota?.let { QuotaChips(it, Modifier.padding(top = 2.dp)) }
                 paneQuota?.let { PaneQuotaText(it) }
+                QuotaHeldBadge(quota, model, p.quotaHold)
             }
         }
     }

@@ -1,0 +1,54 @@
+package com.billmongan.herdrdroid.herdr
+
+import java.time.Instant
+import org.json.JSONObject
+import org.json.JSONTokener
+
+// A limit belongs to a tab on this server, not to the provider or its cached usage.
+data class PaneQuotaHold(val until: Instant?, val observed: Instant) {
+    fun active(now: Instant) = now >= observed && now < observed.plusSeconds(120) && (until == null || now < until)
+}
+
+internal const val HOLDS_MARK = "@@herdrdroid-holds@@"
+
+// Only the reset and a bounded tab identifier leave the server. Never return the source on error.
+internal const val PANE_HOLD_SCRIPT = """
+import json, os, re, stat, time
+out = {}
+try:
+    path = os.path.expanduser("~/agents/tasks/pane-cooldown.json")
+    if stat.S_ISREG(os.lstat(path).st_mode):
+        with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+            data = f.read(65537)
+        rows = json.loads(data) if len(data) <= 65536 else {}
+        for key, row in rows.items():
+            if not isinstance(row, dict) or row.get("sticky") is not True or "until" not in row:
+                continue
+            tab, until = row.get("tab"), row["until"]
+            if not isinstance(tab, str) or not re.fullmatch("[A-Za-z0-9_.-]{1,64}", tab) or key != "limit/" + tab:
+                continue
+            if until is None or (type(until) is int and time.time() < until <= 9999999999):
+                out[tab] = until
+except Exception:
+    out = {}
+print(json.dumps(out if len(out) <= 128 else {}))
+"""
+
+internal fun paneHolds(text: String, now: Instant): Map<String, PaneQuotaHold> {
+    if (text.isBlank() || text.length > 16384) return emptyMap()
+    val tokens = JSONTokener(text)
+    val rows = runCatching {
+        (tokens.nextValue() as? JSONObject)?.takeIf { tokens.nextClean() == '\u0000' && it.length() <= 128 }
+    }.getOrNull() ?: return emptyMap()
+    return buildMap {
+        for (tab in rows.keys()) {
+            val until = when (val value = rows.opt(tab)) {
+                JSONObject.NULL -> null
+                is Int, is Long -> (value as Number).toLong().takeIf { it in 1..9999999999L }?.let(Instant::ofEpochSecond) ?: continue
+                else -> continue
+            }
+            val hold = PaneQuotaHold(until, now)
+            if (hold.active(now)) put(tab, hold)
+        }
+    }
+}

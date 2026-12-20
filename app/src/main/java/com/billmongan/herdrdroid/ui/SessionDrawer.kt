@@ -367,7 +367,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean,
                 // app has none.
                 val paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(quota, s.pane, model)
                 paneQuota?.let { PaneQuotaText(it) }
-                if (quota != null) QuotaHeldBadge(quota, model)
+                QuotaHeldBadge(quota, model, vm.holdFor(s.server.id, s.pane))
                 if (s.pane.stale) StaleBadge(Modifier.padding(top = 2.dp).testTag("drawer-pane-stale-${s.server.id}-${s.pane.id}"))
                 lastActivity?.let { Text(it, color = Palette.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }

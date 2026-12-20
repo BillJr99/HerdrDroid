@@ -909,7 +909,10 @@ internal fun resetTime(raw: String, now: java.time.ZonedDateTime): java.time.Zon
  * the pane is below the hold. The hold is the coordinator's rule too, so a pane marked "(held)" in
  * the coordinator's pane list shows the badge here.
  */
-fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime): String? {
+fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime, hold: PaneQuotaHold? = null): String? {
+    if (hold != null && hold.active(now.toInstant())) {
+        return hold.until?.let { "Held until ${shortReset(it.toString(), now)}" } ?: "Held"
+    }
     // The same window the list percent shows, so the badge and the number agree (a session or a
     // context gauge never holds a pane), and its reset text belongs to that window.
     val tightest = reading?.plan ?: return null
