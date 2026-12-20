@@ -1,7 +1,9 @@
 package com.billmongan.herdrdroid.herdr
 
 /** One usage limit, normalized to the percent used. */
-data class QuotaItem(val label: String, val usedPercent: Double, val resets: String?)
+data class QuotaItem(val label: String, val usedPercent: Double, val resets: String?,
+    /** The model group whose allowance this window belongs to (Antigravity: "gemini-shared", "claude-gpt-shared"), or null. */
+    val group: String? = null)
 
 /** The model and reasoning effort read from an agent's own screen; either may be unknown. */
 data class PaneInfo(val model: String?, val effort: String?)
@@ -47,7 +49,11 @@ data class QuotaReading(val at: Long, val items: List<QuotaItem>) {
     // Only the exact session-row labels are dropped (Bill, 2026-12-15): "Current session" (Claude's screen) and "This session".
     // A broader match would also drop a real window that merely mentions the word; widen SESSION_LABELS only for a real screen.
     val plan: QuotaItem?
-        get() = items.filterNot { it.isContextGauge() || isSessionLabel(it.label) }.maxByOrNull { it.usedPercent }
+        get() = pickPlan(items.filterNot { it.isContextGauge() || isSessionLabel(it.label) }, { it.group }, { it.usedPercent })
+
+    /** Each model group's fullest window, for a provider with more than one group; empty otherwise (2.2.20). */
+    val groupPercents: Map<String, Double>
+        get() = groupMaxima(items.filterNot { it.isContextGauge() || isSessionLabel(it.label) }, { it.group }, { it.usedPercent })
 
     /**
      * What this reading still says at [nowMs] (2.2.20): a limit whose reset has passed since is unknown again, and
@@ -114,6 +120,67 @@ private val SESSION_LABELS = setOf("current session", "this session")
 private fun isSessionLabel(label: String): Boolean = label.substringAfterLast(" · ").trim().lowercase() in SESSION_LABELS
 
 private fun QuotaItem.isContextGauge() = isContextGaugeLabel(label)
+
+/**
+ * Windows that share an allowance form a group; a provider can have several (Antigravity: Gemini, and Claude with GPT).
+ * Each group is as full as its fullest window, and the provider is as full as the group with the most room, since the
+ * agent can switch to a model there. A window with no group counts in every group. One group, or none: the fullest window.
+ */
+internal fun <T> groupMaxima(windows: List<T>, group: (T) -> String?, percent: (T) -> Double): Map<String, Double> {
+    val names = windows.mapNotNull(group).distinct()
+    if (names.size < 2) return emptyMap()
+    val shared = windows.filter { group(it) == null }
+    return names.associateWith { g -> (windows.filter { group(it) == g } + shared).maxOf(percent) }
+}
+
+/** The window that stands for the provider: the fullest one in its roomiest group, else the fullest of all. */
+internal fun <T> pickPlan(windows: List<T>, group: (T) -> String?, percent: (T) -> Double): T? {
+    val maxima = groupMaxima(windows, group, percent)
+    if (maxima.isEmpty()) return windows.maxByOrNull(percent)
+    val roomiest = maxima.minByOrNull { it.value }!!.key
+    return windows.filter { group(it) == roomiest || group(it) == null }.maxByOrNull(percent)
+}
+
+/**
+ * The window the title bar and the agent lists show for a pane on [model] (2.2.20): with several model groups, the fullest
+ * window of that model's group (null when the model is unknown); with one group or none, the same as [QuotaReading.plan].
+ */
+internal fun QuotaReading.planForModel(model: String?): QuotaItem? {
+    if (groupPercents.isEmpty()) return plan
+    val group = quotaGroupOfModel(model) ?: return null
+    return items.filterNot { it.isContextGauge() || isSessionLabel(it.label) }
+        .filter { it.group == group || it.group == null }.maxByOrNull { it.usedPercent }
+}
+
+/** "Gemini" for "gemini-shared", "Claude and GPT" for "claude-gpt-shared"; any other group by its own name. */
+internal fun quotaGroupName(group: String): String = when (group) {
+    "gemini-shared" -> "Gemini"
+    "claude-gpt-shared" -> "Claude and GPT"
+    else -> group.removeSuffix("-shared").replace('-', ' ').replaceFirstChar { it.uppercase() }
+}
+
+/** The group the model named on an agent's screen belongs to ("Gemini 4 Neon", "Claude Sonnet 5.5", "GPT-6"), or null. */
+internal fun quotaGroupOfModel(model: String?): String? = when (model?.trim()?.lowercase()?.takeWhile { it.isLetter() }) {
+    "gemini", "orchestrator" -> "gemini-shared"
+    "claude", "gpt" -> "claude-gpt-shared"
+    else -> null
+}
+
+/**
+ * When a model group is full while another has room, which one is full and which has room (2.2.20). With [model], only
+ * when that model is in a full group; null when the provider has one group, none is full, or none has room.
+ */
+internal fun quotaGroupNote(reading: QuotaReading?, model: String? = null, threshold: Double = CrossServerNotice.DEFAULT_QUOTA_THRESHOLD.toDouble()): String? {
+    val groups = reading?.groupPercents?.takeIf { it.isNotEmpty() } ?: return null
+    val room = groups.entries.filter { it.value < threshold }.sortedBy { it.value }
+    val full = groups.entries.filter { it.value >= threshold }.sortedByDescending { it.value }
+    if (room.isEmpty() || full.isEmpty()) return null
+    val mine = quotaGroupOfModel(model)
+    if (mine != null && full.none { it.key == mine }) return null
+    val on = full.firstOrNull { it.key == mine } ?: full.first()
+    val has = room.joinToString(", ") { "${quotaGroupName(it.key)} (${it.value.toInt()}% used)" }
+    return "${quotaGroupName(on.key)} is full (${on.value.toInt()}% used); $has has room."
+}
 
 /**
  * The one predicate for "this label is a context gauge", shared by [QuotaReading] and [parseQuota].
@@ -842,7 +909,10 @@ internal fun resetTime(raw: String, now: java.time.ZonedDateTime): java.time.Zon
  * the pane is below the hold. The hold is the coordinator's rule too, so a pane marked "(held)" in
  * the coordinator's pane list shows the badge here.
  */
-fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime): String? {
+fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime, hold: PaneQuotaHold? = null): String? {
+    if (hold != null && hold.active(now.toInstant())) {
+        return hold.until?.let { "Held until ${shortReset(it.toString(), now)}" } ?: "Held"
+    }
     // The same window the list percent shows, so the badge and the number agree (a session or a
     // context gauge never holds a pane), and its reset text belongs to that window.
     val tightest = reading?.plan ?: return null

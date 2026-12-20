@@ -53,7 +53,8 @@ class QuotaReportAge2219UiTest {
     // The report's own check runs every hour, but it reads some providers only once a day.
     @Test fun aProviderReadLongBeforeTheReportShowsItsOwnAge() {
         show(sample, sampleAt + 10 * minute)
-        shows("59.8% · 6h ago")
+        // 2.2.20: Antigravity's hold is its group with room (Claude and GPT, 1.71), not Gemini (59.8).
+        shows("1.7% · 6h ago")
         shows("30% · 20h ago")
         shows("100% · 10h ago")
         // Read with the report, or with no time of their own: no age is made up for them.

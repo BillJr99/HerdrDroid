@@ -2315,7 +2315,7 @@ class AppViewModel internal constructor(
         val quotaCommand = current?.paneQuotaCommand
         quietly(allowBackground, com.billmongan.herdrdroid.diag.LinkDiag.Stage.LIST_READ) { it.paneSnapshot(quotaCommand) }?.let { snapshot ->
             val fresh0 = if (quotaCommand == current?.paneQuotaCommand && client?.connectionIdentity === readConnection)
-                snapshot.panes else snapshot.panes.map { it.copy(quotaReading = null) }
+                snapshot.panes else snapshot.panes.map { it.copy(quotaReading = null, quotaHold = null) }
             // A list read on a connection that has since been replaced (a reconnect, another server)
             // is dropped: it must not land on whichever server is open now.
             if (herdr !== client || current?.id != readServer || sequence < appliedPaneInventorySequence) {
@@ -11947,6 +11947,10 @@ class AppViewModel internal constructor(
                 if (herdr != null) viewModelScope.launch { runCatching { refreshPanes() } }
             }
         }
+
+    internal fun holdFor(serverId: String, pane: Pane) = pane.quotaHold?.takeIf {
+        showQuotas && !paneBadgesBlocked(serverId) && (serverId != current?.id || link == Link.CONNECTED)
+    }
 
     internal fun paneBadgesBlocked(serverId: String): Boolean =
         healthFor(serverId)?.health == Health.DOWN ||

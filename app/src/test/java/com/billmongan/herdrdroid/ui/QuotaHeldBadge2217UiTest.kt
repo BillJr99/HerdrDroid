@@ -11,6 +11,10 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PaneQuotaReading
 import com.billmongan.herdrdroid.herdr.QuotaItem
@@ -52,6 +56,144 @@ class QuotaHeldBadge2217UiTest {
 
     private fun quotas(percent: Double, reset: String?) =
         mapOf("claude" to QuotaReading(at = System.currentTimeMillis(), items = listOf(QuotaItem("Current week", percent, reset))))
+
+    @Test fun defaultInventoryRequestsTheProjectionAndRejectsAmbiguousTabs() {
+        val transport = object : Herdr.Commands {
+            override val connection = Any()
+            var projection = "{}"
+            var extra = ""
+            override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = error("unexpected command")
+            override suspend fun bulk(command: String): com.billmongan.herdrdroid.ssh.ExecResult {
+                check("'pane' 'list'" in command && "'tab' 'list'" in command)
+                check("@@herdrdroid-holds@@" in command && "pane-cooldown.json" in command)
+                return com.billmongan.herdrdroid.ssh.ExecResult(0, """{"result":{"panes":[{"pane_id":"p1","tab_id":"a","agent":"gemini"},{"pane_id":"p2","tab_id":"b","label":"custom","agent":"gemini"},{"pane_id":"p3","tab_id":"c","agent":"custom"}$extra]}}
+@@herdrdroid-tabs@@ 0
+{"result":{"tabs":[{"tab_id":"a","label":"agy"},{"tab_id":"b","label":"agy-tmp1"},{"tab_id":"c","label":"custom"}]}}
+@@herdrdroid-holds@@
+$projection""", "")
+            }
+        }
+        val ssh = HerdrSsh("127.0.0.1", 3, "fake", Credentials(null, null), null, { null })
+        val client = Herdr(ssh, "herdr", Backend.TUI, null, transport)
+        fun read() = kotlinx.coroutines.runBlocking { client.paneSnapshot().panes.filter { it.quotaHold != null }.map { it.id } }
+        transport.projection = """{"agy":${Instant.parse(nextReset).epochSecond},"custom":null}"""
+        org.junit.Assert.assertEquals(listOf("p1", "p3"), read())
+        transport.extra = """,{"pane_id":"p4","tab_id":"a","agent":"gemini"}"""
+        org.junit.Assert.assertEquals(listOf("p3"), read())
+        transport.projection = "{}"
+        org.junit.Assert.assertTrue(read().isEmpty())
+    }
+
+    @get:Rule val home = org.junit.rules.TemporaryFolder()
+
+    @Test fun inventoryProjectsOnlyActiveLimitsAndReplacesTheSnapshot() {
+        org.junit.Assume.assumeTrue(runCatching { ProcessBuilder("python3", "--version").start().waitFor() == 0 }.getOrDefault(false))
+        val root = home.root
+        val stub = home.newFile("fixture-herdr").apply {
+            writeText("""#!/bin/sh
+case "${'$'}1 ${'$'}2" in
+  "pane list") echo '{"result":{"panes":[{"pane_id":"p1","tab_id":"a","agent":"gemini"},{"pane_id":"p2","tab_id":"b","agent":"gemini"},{"pane_id":"p3","tab_id":"c","agent":"custom"}]}}';;
+  "tab list") echo '{"result":{"tabs":[{"tab_id":"a","label":"agy"},{"tab_id":"b","label":"agy-tmp1"},{"tab_id":"c","label":"custom"}]}}';;
+  *) exit 1;;
+esac
+""")
+            check(setExecutable(true))
+        }
+        val until = Instant.parse(nextReset).epochSecond
+        val file = home.newFolder("agents", "tasks").resolve("pane-cooldown.json")
+        file.writeText("""{
+            "limit/agy":{"tab":"agy","sticky":true,"until":$until,"reason":"fixture-only"},
+            "limit/custom":{"tab":"custom","sticky":true,"until":null},
+            "limit/agy-tmp1":{"tab":"agy-tmp1","sticky":true,"until":1},
+            "limit/mismatch":{"tab":"agy-tmp1","sticky":true,"until":$until},
+            "other":{"tab":"other","sticky":true,"until":$until}
+        }""")
+        val transport = object : Herdr.Commands {
+            override val connection = Any()
+            override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = error("unexpected command")
+            override suspend fun bulk(command: String): com.billmongan.herdrdroid.ssh.ExecResult {
+                check("'pane' 'list'" in command && "'tab' 'list'" in command)
+                val proc = ProcessBuilder("sh", "-c", command).apply { environment()["HOME"] = root.path }.start()
+                val out = proc.inputStream.bufferedReader().readText()
+                check("fixture-only" !in out && "mismatch" !in out && "other" !in out)
+                return com.billmongan.herdrdroid.ssh.ExecResult(proc.waitFor(), out, "")
+            }
+        }
+        val ssh = HerdrSsh("127.0.0.1", 3, "fake", Credentials(null, null), null, { null })
+        val client = Herdr(ssh, stub.path, Backend.TUI, null, transport)
+        fun read() = kotlinx.coroutines.runBlocking { client.paneSnapshot().panes }
+        val first = read()
+        org.junit.Assert.assertEquals(listOf("agy", "agy-tmp1", "custom"), first.map { it.tabLabel })
+        file.writeText("{}")
+        val second = read()
+        org.junit.Assert.assertEquals(Instant.ofEpochSecond(until), first[0].quotaHold?.until)
+        org.junit.Assert.assertTrue(second.all { it.quotaHold == null })
+        org.junit.Assert.assertEquals(first[1], second[1])
+        org.junit.Assert.assertNotNull(first[2].quotaHold)
+    }
+
+    private val groups = QuotaReading(System.currentTimeMillis(), listOf(
+        QuotaItem("Gemini weekly", 99.0, null, "gemini-shared"),
+        QuotaItem("Claude and GPT weekly", 0.0, null, "claude-gpt-shared"),
+    ))
+
+    private fun agent(holds: String): Pane {
+        val ssh = HerdrSsh("127.0.0.1", 3, "fake", Credentials(null, null), null, { null })
+        return Herdr(ssh, "herdr", Backend.TUI, null).parseTuiPaneList("""{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","agent":"antigravity","agent_status":"idle"}]}}
+@@herdrdroid-tabs@@ 0
+{"result":{"tabs":[{"tab_id":"w1:t1","label":"agy"}]}}
+@@herdrdroid-holds@@
+$holds""").panes.single()
+    }
+
+    @Test fun explicitHoldExpiresWithoutChangingTheGroupRule() {
+        val observed = Instant.ofEpochSecond(1798298200)
+        val now = observed.atZone(java.time.ZoneOffset.UTC)
+        val holds = com.billmongan.herdrdroid.herdr.paneHolds(
+            """{"agy":1798298280,"custom":null,"old":1798298200,"wrong":"unknown","millis":1798298280000}""", observed,
+        )
+        org.junit.Assert.assertEquals(setOf("agy", "custom"), holds.keys)
+        fun label(seconds: Long, tab: String) = com.billmongan.herdrdroid.herdr.quotaHeldLabel(groups, now.plusSeconds(seconds), holds[tab])
+        org.junit.Assert.assertEquals("Held until " + com.billmongan.herdrdroid.herdr.shortReset(Instant.ofEpochSecond(1798298280).toString(), now), label(0, "agy"))
+        org.junit.Assert.assertNull(label(80, "agy"))
+        org.junit.Assert.assertEquals("Held", label(80, "custom"))
+        org.junit.Assert.assertNull(label(120, "custom"))
+        org.junit.Assert.assertNull(label(0, "agy-tmp1"))
+    }
+
+    @Test fun equalPaneIdsOnOtherServersDoNotShareHolds() {
+        val held = agent("""{"agy":null}""")
+        val other = agent("{}")
+        org.junit.Assert.assertEquals(held.id, other.id)
+        org.junit.Assert.assertNotNull(held.quotaHold)
+        org.junit.Assert.assertNull(other.quotaHold)
+        org.junit.Assert.assertNull(agent("""{"agy-tmp1":null}""").quotaHold)
+        org.junit.Assert.assertNull(agent("""{"agy":null} trailing""").quotaHold)
+    }
+
+    @Test fun agentCardShowsExplicitHoldDespiteSpareGroupAndClearsOnRemoval() {
+        val pane = androidx.compose.runtime.mutableStateOf(agent("""{"agy":${Instant.parse(nextReset).epochSecond}}"""))
+        rule.setContent { PaneCard(pane.value, "", "Gemini", groups, false) {} }
+        rule.onNodeWithText("Held until", substring = true).assertIsDisplayed()
+        rule.runOnIdle { pane.value = agent("{}") }
+        rule.onNodeWithText("Held", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun drawerShowsAnUndatedHoldWithoutAUsageReading() {
+        state("current", server)
+        state("link", com.billmongan.herdrdroid.Link.CONNECTED)
+        state("panes", listOf(agent("""{"agy":null}""")))
+        rule.setContent { SessionDrawer(vm) }
+        rule.onNodeWithText("Held").assertIsDisplayed()
+    }
+
+    @Test fun serverListShowsTheExplicitResetEvenWithRoomInAnotherGroup() {
+        state("servers", listOf(server))
+        state("serverPanes", mapOf(server.id to listOf(agent("""{"agy":${Instant.parse(nextReset).epochSecond}}"""))))
+        state("serverQuotas", mapOf(server.id to mapOf("agy" to groups)))
+        rule.setContent { ServersScreen(vm) }
+        rule.onNodeWithText("Held until", substring = true).assertIsDisplayed()
+    }
 
     @Test fun drawerShowsTheHeldBadgeWithItsReset() {
         state("current", server)

@@ -395,7 +395,7 @@ class AppPrefs(context: Context) {
                     at = r.getLong("at"),
                     items = (0 until items.length()).map { i ->
                         val it = items.getJSONObject(i)
-                        QuotaItem(it.getString("label"), it.getDouble("used"), it.optString("reset").ifBlank { null })
+                        QuotaItem(it.getString("label"), it.getDouble("used"), it.optString("reset").ifBlank { null }, it.optString("group").ifBlank { null })
                     },
                 )
             }
@@ -407,7 +407,7 @@ class AppPrefs(context: Context) {
         readings.forEach { (agent, r) ->
             val items = JSONArray()
             r.items.forEach {
-                items.put(JSONObject().put("label", it.label).put("used", it.usedPercent).put("reset", it.resets ?: ""))
+                items.put(JSONObject().put("label", it.label).put("used", it.usedPercent).put("reset", it.resets ?: "").put("group", it.group ?: ""))
             }
             o.put(agent, JSONObject().put("at", r.at).put("items", items))
         }

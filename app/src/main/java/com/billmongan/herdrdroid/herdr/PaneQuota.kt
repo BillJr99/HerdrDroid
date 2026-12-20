@@ -117,10 +117,12 @@ internal fun accountReadings(own: Map<Pane, PaneQuotaReading?>): Map<String, Pan
  * The one quota figure for [pane]'s agent (2.2.20): the title, the agent list, the drawer, the servers list and, through
  * the same [usage], the Usage screen and the Held badge. [usage] is what is known of the account now
  * ([com.billmongan.herdrdroid.AppViewModel.quotaFor]); its highest plan window shows, and nothing when it has none.
+ * A provider with several model groups (Antigravity) shows the figure of the group the pane's [model] is in, so it
+ * changes when the pane switches model; with no readable model it shows none, never another group's figure.
  * The pane quota command's figure is only for an agent the app has no account data for, and never for one on free routes.
  */
-internal fun shownPaneQuota(usage: QuotaReading?, pane: Pane): PaneQuotaReading? = when {
-    usage != null -> usage.plan?.let { PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(usage.at), quotaWindowName(it.label)) }
+internal fun shownPaneQuota(usage: QuotaReading?, pane: Pane, model: String? = null): PaneQuotaReading? = when {
+    usage != null -> usage.planForModel(model)?.let { PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(usage.at), quotaWindowName(it.label)) }
     ruleAgent(pane.agent?.trim()) in QuotaProfiles.NO_PLAN -> null
     else -> pane.quotaReading
 }
