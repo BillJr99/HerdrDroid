@@ -934,7 +934,7 @@ class CodexQueuedQuestion2215Test {
             val prompt = checkNotNull(detectPrompt(updated, true, "codex"))
             vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, updated)
             drainWithTime { sent.size >= 2 }
-            assertEquals(listOf("shift+left", "shift+left"), sent, "tool noise above the blank hashes")
+            assertEquals("tool noise above the blank hashes", listOf("shift+left", "shift+left"), sent)
         }
     }
 
