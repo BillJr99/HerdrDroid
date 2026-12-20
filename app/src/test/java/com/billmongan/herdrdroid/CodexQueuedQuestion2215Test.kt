@@ -861,6 +861,31 @@ class CodexQueuedQuestion2215Test {
         }
     }
 
+    @Test fun addingToTheQueueDoesNotReopenTheCurrentPicker() {
+        val screen = hidden()
+        autoFixture(screen) {
+            drainWithTime { sent.isNotEmpty() }
+            drainWithTime { !vm.answerInFlight("p1") }
+            frame = screen.replace("? 1 question", "? 2 questions")
+            repeat(3) { readSelectedPane() }
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("shift+left"), sent)
+        }
+    }
+
+    @Test fun aShorterQueueAfterUncertainDeliveryDoesNotRepeatTheKey() {
+        val both = hidden().replace("? 1 question", "? 2 questions")
+        autoFixture(both) {
+            failAfterSend = true
+            drainWithTime { sent.isNotEmpty() }
+            drainWithTime { !vm.answerInFlight("p1") }
+            frame = hidden()
+            repeat(3) { readSelectedPane() }
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("shift+left"), sent)
+        }
+    }
+
     /** 2.2.20: with no readable options, a ticking clock alone is still the same indicator. */
     @Test fun aTickingClockWithNoOptionsNeverRepeatsTheKey() {
         val noOptions = hidden().lines().filterNot { it.startsWith("  • ") }.joinToString("\n")
