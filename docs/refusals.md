@@ -17,6 +17,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent` | A-guard | Title of a queued row whose tap cannot send yet, and of a question card whose waiting answer was dropped. The row keeps the message, says why, and offers Send immediately, Edit and Remove; the card shows the full reason under its options with OK. A new tap answers the current question. |
 | `Not sent by voice: approve the update on its card.` | A-guard | Guard 4: an update quits and restarts the agent; Bill's rule is that it is approved on its card, never by voice. The card is the way forward. |
 | `Not sent by voice: it approves from now on. Use the card.` | A-guard | Guard 3: an approve-from-now-on answer changes the agent's permissions; voice cannot show the row, so the card answers it. |
+| `Not sent by voice: it changes or deletes something. Use the card.` | A-guard | Guard 3: an answer that changes files, drops a conversation or removes a sign-in cannot be read back by voice, so the card answers it with a second tap (2.2.20). |
 | `Not sent from here` | A-guard | Title of the dialog for guard 3 answers (approve-everything rows the app cannot verify); the dialog offers the terminal. |
 | `Not sent to the agent: {}. The capture stays on this phone in Pane reads.` | A-guard | A-error: the upload of a pane capture failed; the capture is kept on the phone, nothing is lost. |
 | `Not sent to {}: {} before its input line was clear.` | B-soft | Auto-recover waited for a clear input line; the row keeps Resend, which sends it anyway. |
@@ -75,6 +76,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent. The previous answer is unchanged.` | A-guard | A-error: the answer was not changed; nothing was sent. |
 | `Not sent. The previous answer was put back unchanged.` | A-guard | A-error: the previous answer was restored; nothing was sent. |
 | `Not sent. The question belongs to another pane.` | A-guard | Guard 3: the question belongs to another pane than the card. |
+| `Not sent. The screen did not show your choice highlighted after moving to it, so Enter was not pressed. Try again, or answer in the terminal.` | A-guard | Guard 3: Junie's and Freehand's options have no keys of their own, so Enter on another row would give another answer. The card stays, so the answer can be tried again, and the terminal is offered (2.2.20). |
 | `Not sent. This answer needs a screen check the computer can't do here; answer in the terminal.` | A-guard | Guard 3: the computer cannot run the screen check this answer needs; the terminal is offered. |
 | `Not sent. This pane is closing.` | A-guard | A-gone: the pane is closing. |
 | `Not sent. This question is already answered.` | A-guard | Guard 3: the question is already answered; a second answer would go to the next prompt. |

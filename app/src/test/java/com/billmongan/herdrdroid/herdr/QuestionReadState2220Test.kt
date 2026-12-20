@@ -115,6 +115,18 @@ class QuestionReadState2220Test {
         assertEquals(QuestionState.NONE, r.read(rows, waits = false))
     }
 
+    @Test fun junieTerminalCardWaitsForTheReadToFinish() {
+        val card = Prompt("Junie", emptyList(), terminalReview = true, junieDialog = true)
+        assertTrue(cardFor(QuestionState.READING, card, "Junie", whole)!!.readingQuestion)
+        assertEquals(card, cardFor(QuestionState.FAILED, card, "Junie", whole))
+    }
+
+    @Test fun freehandTerminalCardWaitsForTheReadToFinish() {
+        val card = Prompt("Freehand", emptyList(), terminalReview = true, freehandPicker = true)
+        assertTrue(cardFor(QuestionState.READING, card, "Freehand", whole)!!.readingQuestion)
+        assertEquals(card, cardFor(QuestionState.FAILED, card, "Freehand", whole))
+    }
+
     @Test fun theCardsWordsFollowTheState() {
         val unread = unreadQuestionCard("Claude")
         assertTrue(cardFor(QuestionState.READING, unread, "Claude", whole)!!.readingQuestion)

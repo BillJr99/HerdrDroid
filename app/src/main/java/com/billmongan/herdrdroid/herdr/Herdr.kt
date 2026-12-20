@@ -2158,6 +2158,8 @@ data class Choice(
     val pressEnter: Boolean,
     val ambiguous: Boolean = false,
     val description: String? = null,
+    /** 2.2.20: picking it changes files, drops a conversation or removes a sign-in: a second tap first, and no alert button. */
+    val changes: Boolean = false,
 )
 /**
  * A question on screen. [selected] is the number of the highlighted menu option (the ❯ line),
@@ -2230,6 +2232,10 @@ data class Prompt(
     internal val museQuota: Boolean = false,
     /** 2.2.12: Muse's "Do you trust this workspace?" dialog, matched by its exact two options (no frame to prove). */
     internal val museTrust: Boolean = false,
+    /** 2.2.20: Junie's permission, trust or question dialog, read whole and live at the bottom by its own parser (JunieApproval.kt). */
+    internal val junieDialog: Boolean = false,
+    /** 2.2.20: Freehand's picker, read whole from its own footer up and live at the bottom ([detectFreehandPicker]). */
+    internal val freehandPicker: Boolean = false,
     /** Claude's session moved to the background behind its sessions list (2.1.1): Esc returns to it. */
     internal val claudeBackground: Boolean = false,
     /**
@@ -3692,7 +3698,7 @@ private fun cursorBeforeHint(chars: List<Styled>, leadEnd: Int, start: Int, type
 /** A choice that grants standing permission ("always allow", "don't ask again"); the card adds a caution (1.4.0). */
 // 1.4.9 (the card audit): "in the future", "permanent allowlist", "allow rule ... future", "for the rest of",
 // "approve all tools", "disable the sandbox", "for this repo" grant standing permission too.
-private val ALWAYS_LABEL = Regex("""\balways\b|don'?t ask again|\btrust\b|remainder of this session|always-approve|for this (session|conversation)|don'?t ask me again|(never|don'?t) show again|in the future|permanent|allowlist|allow rule|for the rest of|approve all|disable the sandbox|future similar|during this session|(from|for|in) this (project|repo)|auto-accept""", RegexOption.IGNORE_CASE)
+private val ALWAYS_LABEL = Regex("""\balways\b|don'?t ask again|\btrust\b|remainder of this session|always-approve|for (this )?session\b|for this conversation|don'?t ask me again|(never|don'?t) show again|in the future|permanent|allowlist|allow rule|for the rest of|approve all|disable the sandbox|future similar|during this session|(from|for|in) this (project|repo)|auto-accept""", RegexOption.IGNORE_CASE)
 // 1.4.1 (from a code review): a refusal ("No, don't trust this", "Never allow") grants nothing.
 private val REFUSAL_LABEL = Regex("""^\W*(no|deny|reject|cancel|never|quit|don'?t (trust|allow))\b|\b(don'?t|do not|not|never) (trust|always)\b|\bdeny rule\b|^\W*block\b""", RegexOption.IGNORE_CASE)
 // A curly apostrophe ("don’t ask again", Claude's MCP and skill rows) reads as a straight one (1.4.9).
@@ -3962,6 +3968,17 @@ fun moveKeys(prompt: Prompt, choice: Choice): List<String>? =
     else menuKeys(prompt, choice)?.dropLast(1)?.let { keys ->
         if (prompt.codexQuestion) keys + "tab" else keys
     }
+
+/**
+ * 2.2.20: Junie's and Freehand's rows have no keys of their own, only arrows and Enter. The arrows go alone, and Enter only
+ * once a new read shows the chosen row focused ([chosenRowFocused]): a lost or doubled arrow must never pick another row.
+ */
+internal val Prompt.movesThenConfirms: Boolean get() = junieDialog || freehandPicker
+
+/** Whether [live] is the dialog [shown] with the focus on [choice]. A long Freehand list scrolls as the focus moves. */
+internal fun chosenRowFocused(shown: Prompt, live: Prompt, choice: Choice): Boolean =
+    live.selected == choice.keys && choice in live.choices &&
+        (cardAnswerStillFits(shown, live) || shown.freehandPicker && cardAnswerStillFits(shown.copy(choices = live.choices), live))
 
 /**
  * Looks at the bottom of a pane for a question the agent is waiting on:
@@ -6044,9 +6061,7 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     if (agent.equals("grok", true)) (grokAskQuestion(plain) ?: grokAskReview(plain))?.let { return it }
     // Junie 26.12.1's permission dialog ("Allow running this command?") and trust prompt
     // ("Do you trust the contents of this project?"), read whole from their rows.
-    if (agent.equals("junie", true)) detectJuniePermission(plain)?.let { return it }
-    if (agent.equals("junie", true)) detectJunieTrust(plain)?.let { return it }
-    if (agent.equals("junie", true)) detectJunieQuestion(plain)?.let { return it }
+    if (agent.equals("junie", true)) detectJunieDialog(plain)?.let { return it }
     // 2.2.18 (Bill: "Junie had a phantom question card"): an answered picker keeps its footer and
     // its "○ Label" rows in scrollback, and the generic parser below would still read them as a
     // menu. The footer only exists for Junie's ask_user picker, so it is history when the picker is
@@ -6055,7 +6070,13 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     if (agent.equals("grok", true) && grokWorkingBelowAnyQuestion(plain)) return null
     // 2.2.15: Grok's ask dialog, its numbered rows and its "z" write-in row.
     if (agent.equals("grok", true)) (grokAskQuestion(plain) ?: grokAskReview(plain))?.let { return it }
-    if (agent.equals("freehand", true)) detectFreehandPicker(plain)?.let { return it }
+    if (agent.equals("freehand", true)) {
+        detectFreehandPicker(plain)?.let { return it }
+        // 2.2.20: a picker footer above newer rows ends an answered picker; only the rows under it can ask anything.
+        val old = plain.lines().indexOfLast { FREEHAND_PICKER_FOOTER.matches(it) }
+        val under = plain.lines().drop(old + 1)
+        if (old >= 0) return if (under.all { it.isBlank() }) null else detectPrompt(under.joinToString("\n"), blocked, agent, version)
+    }
     val p = detectPlainPrompt(
         if (agent.equals("grok", true)) grokWithoutThinkingPanel(plain) else plain,
         blocked,
@@ -6317,10 +6338,10 @@ fun blockedChoiceReason(c: Choice): String? = when {
  * Bill (2026-11-25): an option that approves from now on, on any agent (Grok's "Yes, and don't ask
  * again for anything", Claude's and Codex's "don't ask again", "always", Oh My Pi's "for this session",
  * OpenCode's "Always allow", Hermes's allowlist), and any option the app won't send: a tap opens
- * "Approve everything from now on?" with its full label first.
+ * "Approve everything from now on?" with its full label first. 2.2.20: an option that [Choice.changes] something counts too.
  */
 fun approvesFromNowOn(c: Choice): Boolean =
-    c.ambiguous || c.keys == GROK_ALWAYS_APPROVE || grantsStandingPermission(c.label) || blockedChoiceReason(c) != null
+    c.changes || c.ambiguous || c.keys == GROK_ALWAYS_APPROVE || grantsStandingPermission(c.label) || blockedChoiceReason(c) != null
 
 /** The confirmation for [c] on [p]: its full label, the keys Confirm sends, or why it can't be sent. */
 data class ApproveAllAsk(val label: String, val keys: List<String>?, val reason: String?)
@@ -7369,52 +7390,13 @@ internal fun screenAgent(screen: String): String? {
     return null
 }
 
-private val FREEHAND_PICKER_FOOTER = Regex("""^\s*↑↓ move · enter select · esc cancel\s*$""")
-
 /**
- * Freehand 0.1.5's picker (tui.py picker_body): a title, then rows " ❯ label  detail" with the chosen
- * one marked, then "↑↓ move · enter select · esc cancel". The label is the first column; the detail
- * after two or more spaces is left off the card.
+ * The keys row of Freehand's picker. A list that filters adds " · type to filter", or what was typed. A narrow pane cuts
+ * the row anywhere from "↑↓ move · ent…" on; only a cut of exactly these words counts, so another program's keys do not.
  */
-internal fun detectFreehandPicker(text: String): Prompt? {
-    val lines = text.lines().map { it.trimEnd() }
-    val footer = lines.indexOfLast { FREEHAND_PICKER_FOOTER.containsMatchIn(it) }
-    if (footer < 0) return null
-    val marked = lines.subList(0, footer).indexOfLast { it.trimStart().startsWith("❯") }
-    if (marked < 0) return null
-    val labelCol = lines[marked].indexOf("❯") + 1
-    fun labelAt(line: String): String? {
-        if (line.length <= labelCol) return null
-        val prefix = line.substring(0, labelCol)
-        if (prefix.any { !it.isWhitespace() && it != '❯' }) return null
-        val rest = line.substring(labelCol).trimStart()
-        if (rest.isEmpty()) return null
-        return Regex("""\s{2,}""").split(rest).first().trim().ifEmpty { null }
-    }
-    val rows = mutableListOf<Pair<Int, String>>()
-    var up = marked
-    while (up >= 0) {
-        val label = labelAt(lines[up]) ?: break
-        rows.add(0, up to label)
-        up--
-    }
-    var down = marked + 1
-    while (down < footer) {
-        val label = labelAt(lines[down]) ?: break
-        rows.add(down to label)
-        down++
-    }
-    if (rows.size !in 2..20) return null
-    val choices = rows.mapIndexed { n, (_, label) -> Choice(label, (n + 1).toString(), pressEnter = true) }
-    // The question is the nearest line above the options that ends in a question mark, so a long
-    // warning line between the question and the list ("Either way, commands run with your
-    // permissions...") does not replace it. Without a question mark the nearest plain line is used.
-    val above = (rows.first().first - 1 downTo 0).map { lines[it].trim() }
-        .filter { it.isNotEmpty() && !it.startsWith("├") && !it.startsWith("│") && !it.startsWith("╰") }
-    val question = above.firstOrNull { it.endsWith("?") } ?: above.firstOrNull() ?: "Choose"
-    val markedIndex = rows.indexOfFirst { it.first == marked }
-    return Prompt(question, choices, selected = if (markedIndex >= 0) (markedIndex + 1).toString() else "1")
-}
+internal val FREEHAND_PICKER_FOOTER_PATTERN = "er select · esc cancel · type to filter".foldRight("") { c, rest -> "(?:$c$rest)?" }
+    .let { cut -> """^\s*↑↓ move · ent(?:er select · esc cancel(?: · type to filter| · f(?:ilter: .*|[ilter:]*…))?|$cut…)\s*$""" }
+internal val FREEHAND_PICKER_FOOTER = Regex(FREEHAND_PICKER_FOOTER_PATTERN)
 
 /** The agents the app knows by name; any other program in a herdr-core terminal is a plain shell. */
 private val KNOWN_AGENTS = setOf("claude", "codex", "pi", "omp", "grok", "agy", "copilot", "hermes", "opencode", "gemini", "cursor", "amp", "kiro", "vibe", "muse", "freehand", "junie")
@@ -7911,6 +7893,8 @@ internal fun cardRegion(raw: String, p: Prompt): CardRegion? {
             if (copilotOptionLabel(plain[top + o]) != c.label) return null
             continue
         }
+        // 2.2.20: Junie's rows carry no numbers either; its parser names the rows, and they matched exactly above.
+        if (p.junieDialog) continue
         // 2.2.12: Oh My Pi's approval options carry no numbers: the row is the option's own label.
         if (p.ompApproval) {
             if (ompApprovalOptionLabel(plain[top + o]) != c.label) return null

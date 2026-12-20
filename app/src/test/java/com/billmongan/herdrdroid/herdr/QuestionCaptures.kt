@@ -17,7 +17,7 @@ internal object QuestionCaptures {
         val expected: File? = null)
 
     private val HARNESSES = listOf("claude", "codex", "copilot", "grok", "agy", "opencode", "omp", "pi", "hermes",
-        "kiro", "vibe", "muse", "junie")
+        "kiro", "vibe", "muse", "junie", "freehand")
 
     private fun root(name: String): File = File(checkNotNull(QuestionCaptures::class.java.getResource("/$name")).toURI())
 

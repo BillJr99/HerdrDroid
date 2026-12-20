@@ -131,7 +131,7 @@ internal class QuestionReads {
  */
 internal fun cardFor(state: QuestionState, p: Prompt?, agent: String, screen: String?): Prompt? = when {
     p == null || answersItself(p) -> p
-    state == QuestionState.READING && (p.unreadQuestion || !p.terminalReview && p.choices.isEmpty()) -> readingQuestionCard(agent)
+    state == QuestionState.READING && (p.unreadQuestion || unreadDialogMayBeHalfDrawn(p) || !p.terminalReview && p.choices.isEmpty()) -> readingQuestionCard(agent)
     state == QuestionState.FAILED && p.readingQuestion -> terminalReviewFallback(agent, screen)
     else -> p
 }
