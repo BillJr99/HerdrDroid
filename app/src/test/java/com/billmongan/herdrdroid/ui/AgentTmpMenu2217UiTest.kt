@@ -46,9 +46,12 @@ import org.robolectric.annotation.Config
  * draft, captures the immutable origin at the tap, and opens the sibling host sheet. The real
  * VM flow is exercised by TmpSendVm2217Test; this menu test uses a quiet fake wire and only
  * proves menu eligibility, origin capture, and that the ordinary composer stays intact.
+ *
+ * Runs at 320 dp wide: the sheet is as wide as other dialogs since 2.2.20, and one with a full-width text field
+ * never goes idle under Robolectric at about 340 dp and up (see NewTmpPane2217UiTest).
  */
 @RunWith(AndroidJUnit4::class)
-@Config(qualifiers = "w420dp-h1000dp")
+@Config(qualifiers = "w320dp-h1000dp")
 class AgentTmpMenu2217UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()

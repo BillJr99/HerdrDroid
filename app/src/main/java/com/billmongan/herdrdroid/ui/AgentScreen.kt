@@ -1727,11 +1727,11 @@ private fun AgentModelDialog(vm: AppViewModel, paneId: String, pane: com.billmon
     // 2.2.15 (Bill: "no refusals allowed"): a Claude pane with only a background task running is idle here,
     // and a choice made while the agent works waits for it and goes by itself (AppViewModel.runCommand).
     val idle = status == Status.IDLE || status == Status.DONE || com.billmongan.herdrdroid.herdr.idleForInput(pane)
-    AlertDialog(
+    FieldDialog(
         onDismissRequest = { vm.closeOpenCodeModels(paneId); onClose() },
         title = { Text("Change model for ${pane.agentName}") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Now: " + (vm.modelLine(paneId) ?: "not known yet"), color = Palette.Muted, fontSize = 13.sp)
                 if (!idle) {
                     Text("${pane.agentName} is working. A model you pick here is changed once it's done.", color = Palette.OrangeInk, fontSize = 14.sp)
@@ -2550,7 +2550,7 @@ internal fun PromptCard(
                     }
                     val numbers = region.mapNotNull { Regex("""^[❯›>▶➤\s]*(\d{1,2})[.)]\s""").find(it)?.groupValues?.get(1) }.distinct().take(9)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        numbers.forEach { n -> KeyButton(n, selected = n == view.focusedKey) { onKey(n) } }
+                        numbers.forEach { n -> androidx.compose.runtime.key(n) { KeyButton(n, selected = n == view.focusedKey) { onKey(n) } } }
                         KeyButton("↑") { onKey("up") }
                         KeyButton("↓") { onKey("down") }
                         KeyButton("Space") { onKey("space") }

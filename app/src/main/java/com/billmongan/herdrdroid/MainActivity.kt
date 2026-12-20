@@ -377,6 +377,7 @@ class MainActivity : FragmentActivity() {
         val server = intent?.getStringExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_SERVER) ?: return
         val pane = intent.getStringExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_PANE) ?: return
         intent.removeExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_SERVER)
+        com.billmongan.herdrdroid.notify.Notify.alertGone(server, pane)
         vm.openFromNotification(server, pane)
     }
 

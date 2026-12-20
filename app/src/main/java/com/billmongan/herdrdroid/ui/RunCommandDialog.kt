@@ -47,10 +47,12 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
     val card = selected?.let { BangCard(origin?.server.orEmpty(), it, BangCommands.plain(command), 0) }
     val preview = Redact.text(command)
     val masked = preview != command
-    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Run a command", style = MaterialTheme.typography.titleLarge)
+    var low by remember { mutableStateOf(false) }
+    Column(Modifier.watchLow { low = it }.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!low) Text("Run a command", style = MaterialTheme.typography.titleLarge)
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (low) Text("Run a command", style = MaterialTheme.typography.titleMedium)
             Box {
                 OutlinedButton(onClick = { expanded = true }, enabled = !submitted.value, modifier = Modifier.testTag("command-target")) {
                     Text(selected?.destination() ?: "Choose a pane")

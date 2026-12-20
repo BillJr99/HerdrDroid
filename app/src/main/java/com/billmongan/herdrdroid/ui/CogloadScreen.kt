@@ -84,6 +84,7 @@ import com.billmongan.herdrdroid.cogload.queueActions
 import com.billmongan.herdrdroid.cogload.summarizeBoard
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.sameOccupant
 import org.json.JSONObject
 
 internal val cogloadSections = listOf("Status", "Needs you", "Health", "Queue", "Decisions", "To coordinator")
@@ -560,7 +561,7 @@ private fun CoordinatorPanePicker(
                 }
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                val rows = rememberSteadyRows(candidates, id = { it.id }) { a, b -> a.agent == b.agent }
+                val rows = rememberSteadyRows(candidates, id = { it.id }, same = ::sameOccupant)
                 if (rows.isEmpty()) {
                     DropdownMenuItem(
                         text = { Text("No open agent panes on this server") },

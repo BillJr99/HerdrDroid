@@ -65,8 +65,10 @@ fun ModeDialog(agentName: String, spec: PaneControls.ModeSpec, current: String?,
                 if (!idle) Text("$agentName is busy. The ${spec.title.lowercase()} can be changed once it's idle.", color = Palette.OrangeInk, fontSize = 14.sp)
                 if (!can && current != null) Text("The app doesn't switch away from this setting; change it at the computer.", color = Palette.OrangeInk, fontSize = 14.sp)
                 PaneControls.reachable(spec, current).forEach { o ->
-                    ControlRow(o.label, if (o.approvesAll) "Asks you first" else null, o.name == current, idle && can) {
-                        if (o.approvesAll) confirming = o else { onDismiss(); onPick(o.name) }
+                    androidx.compose.runtime.key(o.name) {
+                        ControlRow(o.label, if (o.approvesAll) "Asks you first" else null, o.name == current, idle && can) {
+                            if (o.approvesAll) confirming = o else { onDismiss(); onPick(o.name) }
+                        }
                     }
                 }
                 Text(spec.how, color = Palette.Muted, fontSize = 12.5.sp)
@@ -147,13 +149,22 @@ fun SessionsDialog(
                     sessions == null -> Text("Loading sessions…", color = Palette.Muted, fontSize = 13.sp)
                     sessions.isEmpty() -> Text("No sessions in this folder yet.", color = Palette.Muted, fontSize = 13.sp)
                 }
-                sessions.orEmpty().take(30).forEach { s ->
-                    val when_ = if (s.whenSec > 0) ageText((System.currentTimeMillis() / 1000 - s.whenSec).coerceAtLeast(0)) + " ago" else null
-                    ControlRow(s.title ?: "(no title)", when_, isCurrent(s), idle && canSwitch) {
-                        if (dismissOnPick) onDismiss()
-                        onPick(s)
+                // 2.2.20: the list is read again while it is open. A session that arrives then would move Close, so it
+                // waits for the next opening, unless nothing that was listed is left to choose.
+                val listed = rememberSteadyRows(sessions.orEmpty(), id = { it.ref to it.db }).take(30)
+                val rows = if (listed.any { it.here }) listed else listed + sessions.orEmpty().take(30).map { SteadyRow(it, true) }
+                rows.forEach { (s, here) ->
+                    androidx.compose.runtime.key(s.ref, s.db) {
+                        val when_ = if (s.whenSec > 0) ageText((System.currentTimeMillis() / 1000 - s.whenSec).coerceAtLeast(0)) + " ago" else null
+                        ControlRow((s.title ?: "(no title)") + if (here) "" else " (no longer there)", when_, isCurrent(s), here && idle && canSwitch) {
+                            if (dismissOnPick) onDismiss()
+                            onPick(s)
+                        }
                     }
                 }
+                // Always there: a line that came with the late session would move Close itself.
+                if (!sessions.isNullOrEmpty()) Text("A session that starts while this is open shows the next time you open it.",
+                    color = Palette.Muted, fontSize = 12.5.sp)
                 switchNote?.let { Text(it, color = Palette.Muted, fontSize = 12.5.sp) }
                 onPicker?.let { open -> TextButton(onClick = { onDismiss(); open() }, enabled = idle) { Text("Open $agentName's own session picker") } }
                 onGateway?.let { open -> TextButton(onClick = open) { Text("Gateway conversations…") } }

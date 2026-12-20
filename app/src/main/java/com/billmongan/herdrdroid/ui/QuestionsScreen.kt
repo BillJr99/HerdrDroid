@@ -290,7 +290,7 @@ internal data class TypedAnswer(val entry: QuestionEntry, val prompt: Prompt, va
 @Composable
 private fun TypedAnswerDialog(t: TypedAnswer, sending: Boolean, problem: String?, onDismiss: () -> Unit, onSend: (String) -> Unit) {
     var text by remember(t) { mutableStateOf(t.prompt.claudeWriteIn.orEmpty()) }
-    AlertDialog(
+    FieldDialog(
         onDismissRequest = onDismiss,
         title = { Text("Answer ${sessionName(t.entry.source.pane)}") },
         text = {

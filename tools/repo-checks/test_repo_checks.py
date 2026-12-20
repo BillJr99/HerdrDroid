@@ -524,7 +524,10 @@ class LoopKey(Base):
                      "rows.forEachIndexed { i, r ->\n  Row(Modifier.clickable { pick(r) }) { Text(r) }\n}",
                      "for (r in rows) {\n  Button(onClick = { pick(r) }) { Text(r) }\n}",
                      "items(rows) { r -> TextButton(onClick = { pick(r) }) { Text(r) } }",
-                     "rows.forEach { r -> Card(r, onApprove = { pick(r) }) }"):
+                     "rows.forEach { r -> Card(r, onApprove = { pick(r) }) }",
+                     "rows.forEach { r -> KeyButton(r) { pick(r) } }",
+                     "rows.forEach { r -> RawKey(r, enabled = ready) { pick(r) } }",
+                     "rows.forEach { r ->\n  ControlRow(r.title, null, false, true) {\n    pick(r)\n  }\n}"):
             r = self.found(loop)
             self.assertEqual(r.returncode, 1, loop)
             self.assertIn(self.PATH + ":4: [loop-key/", r.stdout, loop)
@@ -549,6 +552,17 @@ class LoopKey(Base):
         # A partial scan sees only some files, so it never calls an exception out of date.
         r = self.found(loop, {"loop_key_exceptions": [entry, dict(entry, loop="gone.forEach")]}, "--staged")
         self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_an_exception_put_off_to_this_version_fails_the_release(self):
+        loop = "arrows.forEach { r -> TextButton(onClick = { pick(r) }) { Text(r) } }"
+        entry = {"file": "Rows.kt", "loop": "arrows.forEach", "reason": "TODO 2.2.20: waits"}
+        for version, code in (("2.2.19", 0), ("2.2.20", 1)):
+            d = self.repo({self.PATH: "package x\n@Composable\nfun Rows() {\n" + loop + "\n}\n",
+                           "app/build.gradle.kts": 'android { defaultConfig { versionName = "%s" } }\n' % version},
+                          {"checks": {"test-idle-rule": False}, "loop_key_exceptions": [entry]})
+            r = self.kit(d, "--all")
+            self.assertEqual(r.returncode, code, r.stdout)
+            self.assertEqual("[loop-key/overdue-exception]" in r.stdout, bool(code))
 
 
 class TestIdleRuleDiscovery(unittest.TestCase):

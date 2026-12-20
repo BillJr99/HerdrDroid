@@ -378,7 +378,7 @@ private fun MonoBox(text: String) {
 private fun PasswordDialog(server: Server, onDismiss: () -> Unit, onConnect: (String, Boolean) -> Unit) {
     var pw by remember { mutableStateOf("") }
     var rememberIt by remember { mutableStateOf(true) }
-    AlertDialog(
+    FieldDialog(
         onDismissRequest = onDismiss,
         title = { Text("Password for ${server.user}") },
         text = {
@@ -670,7 +670,7 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
 
     importedPem?.let { pem ->
         var passphrase by remember { mutableStateOf("") }
-        AlertDialog(
+        FieldDialog(
             onDismissRequest = { importedPem = null },
             title = { Text("Import the key") },
             text = {
