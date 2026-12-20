@@ -7,7 +7,6 @@ import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.PaneDispatch
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.unreadQuestionCard
-import com.billmongan.herdrdroid.ui.QUEUED_FOR_QUESTION
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -36,7 +35,7 @@ class ComposerRoute2214Test {
         drainUntil { sent.isNotEmpty() || vm.pendingSends.any { it.waiting } }
         assertEquals(listOf("text:hello", "enter"), sent)
         assertEquals(0, vm.queued.size)
-        assertNotEquals(QUEUED_FOR_QUESTION, vm.notice)
+        assertNull(vm.notice)
     }
 
     @Test fun chatTextBehindTheReadingCardSendsWhenNoQuestionIsOnScreen() = fixture("claude", afterCancel) {
@@ -74,7 +73,7 @@ class ComposerRoute2214Test {
         val card = Prompt("Continue?", listOf(Choice("Yes", "1", true), Choice("No", "2", true)))
         assertEquals(ComposerRoute.QUEUED, vm.sendComposerText(checkNotNull(vm.pane("p1")), "later", card, vm.cardTarget("p1"), terminalView = false))
         assertEquals(1, vm.queued.size)
-        assertEquals(QUEUED_FOR_QUESTION, vm.notice)
+        assertNull("2.2.20: the row shows it, no passing note", vm.notice)
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(sent.isEmpty())
     }

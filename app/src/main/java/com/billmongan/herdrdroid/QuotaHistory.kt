@@ -27,6 +27,8 @@ internal fun recordQuotaHistory(
         val all = JSONObject(prefs.quotaHistory)
         val k = "$serverId|$agentKey"
         val arr = all.optJSONArray(k) ?: JSONArray()
+        // The same saved report read again is the same reading, not a new point.
+        if (arr.length() > 0 && arr.getJSONObject(arr.length() - 1).optLong("at") == r.at) return
         val prev = if (arr.length() > 0) arr.getJSONObject(arr.length() - 1).optJSONObject("used") else null
         if (prev != null) postUsageAlerts(app, servers, alertUsage, serverId, agentKey, prev, r)
         arr.put(JSONObject().put("at", r.at).put("used", JSONObject(r.items.associate { it.label to it.usedPercent })))

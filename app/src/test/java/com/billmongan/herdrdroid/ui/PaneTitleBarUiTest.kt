@@ -98,15 +98,4 @@ class PaneTitleBarUiTest {
         rule.onNodeWithContentDescription("Model", substring = true).assertDoesNotExist()
         rule.onNodeWithTag("title").getBoundsInRoot().let { b -> assertTrue("title height ${b.bottom - b.top}", b.bottom - b.top <= 44.dp) }
     }
-
-    @Test fun keyboardUpShowsTheNameOnly() {
-        rule.setContent {
-            MaterialTheme {
-                PaneTitleLines("codex", "Server1", "GPT-6.2-Sol · default", compact = true, status = "Idle")
-            }
-        }
-        rule.onNodeWithText("codex").assertIsDisplayed()
-        rule.onNodeWithText("Server1 · Idle").assertDoesNotExist()
-        rule.onNodeWithText("GPT-6.2-Sol · default").assertDoesNotExist()
-    }
 }

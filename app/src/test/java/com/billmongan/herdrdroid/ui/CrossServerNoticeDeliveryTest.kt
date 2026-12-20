@@ -381,7 +381,7 @@ class CrossServerNoticeDeliveryTest {
     }
 
     @Test fun agentsOverTheQuotaLimitWaitAndUnknownUsageIsSent() {
-        fun reading(p: Double) = QuotaReading(now, listOf(QuotaItem("week", p, null)))
+        fun reading(p: Double) = QuotaReading(System.currentTimeMillis(), listOf(QuotaItem("week", p, null)))
         state(vm, "serverQuotas", mapOf("server1" to mapOf("claude" to reading(95.0))))
         vm.changeAgentMessaging(true)
         tick()
@@ -395,7 +395,7 @@ class CrossServerNoticeDeliveryTest {
 
     @Test fun theThresholdIsASettingThatPersists() {
         assertEquals(95, vm.crossServerNoticeQuota)
-        fun reading(p: Double) = QuotaReading(now, listOf(QuotaItem("week", p, null)))
+        fun reading(p: Double) = QuotaReading(System.currentTimeMillis(), listOf(QuotaItem("week", p, null)))
         state(vm, "serverQuotas", mapOf("server1" to mapOf("claude" to reading(85.0))))
         vm.changeCrossServerNoticeQuota(80)
         vm.changeAgentMessaging(true)

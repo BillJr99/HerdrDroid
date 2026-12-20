@@ -87,10 +87,9 @@ class TmpPaneOfferUiTest {
             )
         }
         rule.onNodeWithText("pi-tmp1 finished.").assertExists()
-        rule.onNodeWithText("Close").assertExists().performClick()
+        rule.onNodeWithText("Close it").assertExists().performClick()
         rule.onNodeWithText("Keep").assertExists().performClick()
         rule.onNodeWithText("Open").assertExists().performClick()
-        rule.onNodeWithText("Close it").assertDoesNotExist()
         rule.onNodeWithText("Sent to").assertDoesNotExist()
         assertEquals(listOf(idOf(c)), closed)
         assertEquals(listOf(idOf(c)), kept)
@@ -125,7 +124,7 @@ class TmpPaneOfferUiTest {
             }
         }
         // Two "Close" buttons exist; click each by its identity-tagged semantics node.
-        rule.onNodeWithTag(tmpOfferClose(first.identity)).assertTextEquals("Close").performClick()
+        rule.onNodeWithTag(tmpOfferClose(first.identity)).assertTextEquals("Close it").performClick()
         rule.onNodeWithTag(tmpOfferKeep(second.identity)).assertTextEquals("Keep").performClick()
         assertEquals(listOf(first.identity), closed)
         assertEquals(listOf(second.identity), kept)
