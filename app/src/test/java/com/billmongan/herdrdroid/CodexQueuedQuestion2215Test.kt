@@ -105,7 +105,7 @@ class CodexQueuedQuestion2215Test {
 
     // ---- the answer sequence ----
 
-    private fun withFixture(body: SuccessiveCardAnswerTest.Fixture.() -> Unit) = autoFixture(res("queued.txt"), body)
+    private fun withFixture(body: SuccessiveCardAnswerTest.Fixture.() -> Unit) = autoFixture(res("queued.txt"), body = body)
 
     private fun SuccessiveCardAnswerTest.Fixture.chat(): Prompt =
         checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Codex")) { "no chat card" }
