@@ -815,7 +815,7 @@ class CodexQueuedQuestion2215Test {
         autoFixture(screen) {
             // The shot digest is the question rows and the options, not the transcript above the blank.
             assertEquals(
-                CodexQueuedQuestion.revealFingerprint("  remaining checks?\n\n$choices").content,
+                CodexQueuedQuestion.revealFingerprint("  remaining checks?\n$choices").content,
                 CodexQueuedQuestion.revealFingerprint(screen).content,
             )
             drainWithTime { sent.isNotEmpty() }
