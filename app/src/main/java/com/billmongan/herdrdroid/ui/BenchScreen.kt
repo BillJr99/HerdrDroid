@@ -22,11 +22,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,133 +40,206 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.BuildConfig
 import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.diag.BenchCheck
 import com.billmongan.herdrdroid.diag.BenchMark
 import com.billmongan.herdrdroid.diag.benchChecks
 import com.billmongan.herdrdroid.diag.benchReport
-import kotlinx.coroutines.delay
+import com.billmongan.herdrdroid.diag.runSafeBenchDiagnostics
+import com.billmongan.herdrdroid.diag.safeBenchEvidence
+
+private data class BenchRunState(
+    val mark: BenchMark = BenchMark.Unrun,
+    val seconds: Long = 0L,
+    val startedAt: Long? = null,
+    val evidence: String = "",
+)
 
 /**
- * 2.2.20 (Bill, Dec 19 item 5): the phone bench mode under Settings, Diagnostics. Every release
- * acceptance case and the two 2.2.20 phone checks are listed as manual checks. Each starts Untested;
- * the user taps Pass or Fail and the app records how long the check took. The report is plain text
- * with secrets taken out, and it leaves the phone only when the user taps Share. The screen never
- * reads a pane, sends a key, runs a command or reaches the network.
+ * Phone bench mode (2.2.20, hd2220-bench-report): preloaded release-acceptance/manual checks plus safe
+ * automated diagnostics. No pane reads, no commands, no approvals, no network. Report is redacted and
+ * leaves the phone only by explicit Share action.
  */
 @Composable
 internal fun BenchScreen(vm: AppViewModel, back: Screen, clock: () -> Long = { System.currentTimeMillis() }) {
     val context = LocalContext.current
-    val marks = remember { mutableStateMapOf<String, BenchMark>() }
-    val started = remember { mutableStateMapOf<String, Long>() }
-    val seconds = remember { mutableStateMapOf<String, Long>() }
-    var now by remember { mutableLongStateOf(clock()) }
-    var note by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            now = clock()
-            delay(1_000)
-        }
+    val state = rememberSaveable(saver = benchStateSaver()) {
+        androidx.compose.runtime.mutableStateMapOf<String, BenchRunState>().also { map -> benchChecks.forEach { map[it.id] = BenchRunState() } }
     }
-    val version = BuildConfig.VERSION_NAME
-    val localSafe = remember(context) {
-        (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
-    }
-    val count = { m: BenchMark -> benchChecks.count { (marks[it.id] ?: BenchMark.Untested) == m } }
-    val total = seconds.values.sum()
+    var elapsed by rememberSaveable { mutableLongStateOf(0L) }
+    var running by rememberSaveable { mutableStateOf(false) }
+    var runStartedAt by remember { mutableStateOf<Long?>(null) }
+    var note by rememberSaveable { mutableStateOf("Pending checks are preloaded. Run safe diagnostics, then complete manual checks.") }
 
-    Column(Modifier.fillMaxSize().background(Palette.Ground)) {
-        Surface(color = Palette.Card, border = BorderStroke(1.dp, Palette.Line)) {
-            Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { vm.screen = back }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Palette.Ink)
-                }
-                Text("Bench mode", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
+    fun finishRun() {
+        val started = runStartedAt ?: return
+        elapsed += ((clock() - started) / 1000L).coerceAtLeast(0L)
+        runStartedAt = null
+        running = false
+    }
+
+    fun setMark(id: String, mark: BenchMark, evidence: String? = null) {
+        val current = state[id] ?: BenchRunState()
+        val now = clock()
+        val recorded = current.startedAt?.let { ((now - it) / 1000L).coerceAtLeast(0L) } ?: current.seconds
+        val next = if (current.mark == mark && evidence == null) BenchMark.Unrun else mark
+        state[id] = current.copy(
+            mark = next,
+            seconds = recorded,
+            startedAt = null,
+            evidence = when {
+                evidence != null -> safeBenchEvidence(evidence)
+                next == BenchMark.Unrun -> ""
+                else -> current.evidence
+            },
+        )
+    }
+
+    fun startCase(id: String) {
+        val current = state[id] ?: BenchRunState()
+        if (current.startedAt != null) return
+        state[id] = current.copy(startedAt = clock(), evidence = current.evidence.ifBlank("manual check started"))
+        note = "Manual check started. Mark Pass, Fail, or Unavailable when done."
+    }
+
+    fun runBench() {
+        if (running) return
+        running = true
+        runStartedAt = clock()
+        val result = runSafeBenchDiagnostics { BuildConfig.VERSION_NAME }
+        for ((id, mark) in result.marks) {
+            val current = state[id] ?: BenchRunState()
+            // Never overwrite a manual result.
+            if (current.mark == BenchMark.Passed || current.mark == BenchMark.Failed || current.mark == BenchMark.Unavailable) continue
+            state[id] = current.copy(mark = mark, evidence = safeBenchEvidence(result.evidence[id].orEmpty()), startedAt = null)
+        }
+        // Manual pending checks remain Unrun unless user records them.
+        for (c in benchChecks) {
+            val current = state[c.id] ?: BenchRunState()
+            if (current.mark == BenchMark.Unrun && c.manual) {
+                state[c.id] = current.copy(evidence = current.evidence.ifBlank("manual check pending"))
             }
         }
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Text(
-                "Manual phone checks for a release. Mark each check Untested, Pass or Fail, and Start the timer while " +
-                    "you do it. The report is plain text with secrets taken out, and it goes only when you share it.",
-                color = Palette.Muted, fontSize = 13.sp,
-            )
-            Text(
-                "Build: $version · ${if (localSafe) "local safe build" else "release build"}",
-                color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-            )
-            Text(
-                "Pass ${count(BenchMark.Pass)} · Fail ${count(BenchMark.Fail)} · Untested ${count(BenchMark.Untested)} · Time ${total}s",
-                color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                modifier = Modifier.testTag("bench-summary"),
-            )
-            benchChecks.forEach { c -> key(c.id) {
-                val mark = marks[c.id] ?: BenchMark.Untested
-                val running = started[c.id]
-                val shown = if (running != null) (now - running) / 1_000 else (seconds[c.id] ?: 0L)
-                Surface(
-                    shape = RoundedCornerShape(16.dp), color = Palette.Card,
-                    border = BorderStroke(1.dp, Palette.Line), modifier = Modifier.fillMaxWidth().testTag("bench-${c.id}"),
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("${c.id} · ${c.title}", fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = Palette.Ink)
-                        Text(
-                            "Screen: ${c.screen}", color = Palette.Muted, fontSize = 13.sp,
-                            modifier = Modifier.testTag("bench-${c.id}-screen"),
-                        )
-                        Text(c.steps, color = Palette.Ink, fontSize = 14.sp)
-                        Text(
-                            "Pass: ${c.pass}", color = Palette.Muted, fontSize = 13.sp,
-                            modifier = Modifier.testTag("bench-${c.id}-pass"),
-                        )
-                        Text(
-                            if (running != null) "Running: ${shown}s" else "Time: ${shown}s",
-                            color = Palette.Blue, fontSize = 13.sp, modifier = Modifier.testTag("bench-${c.id}-time"),
-                        )
-                        Text(
-                            "Mark: ${mark.word}", fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                            color = if (mark == BenchMark.Fail) Palette.Red else if (mark == BenchMark.Pass) Palette.Green else Palette.Ink,
-                            modifier = Modifier.testTag("bench-${c.id}-mark"),
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (running != null) {
-                                OutlinedButton(onClick = {
-                                    started[c.id]?.let { seconds[c.id] = (clock() - it) / 1_000 }
-                                    started.remove(c.id)
-                                }, modifier = Modifier.testTag("bench-${c.id}-stop")) { Text("Stop") }
-                            } else {
-                                OutlinedButton(
-                                    onClick = { started[c.id] = clock() },
-                                    modifier = Modifier.testTag("bench-${c.id}-start"),
-                                ) { Text("Start") }
-                            }
-                            BenchMark.entries.forEach { m -> key(m.word) {
-                                OutlinedButton(
-                                    onClick = {
-                                        marks[c.id] = if (mark == m) BenchMark.Untested else m
-                                        started[c.id]?.let { seconds[c.id] = (clock() - it) / 1_000 }
-                                        started.remove(c.id)
-                                    },
-                                    modifier = Modifier.testTag("bench-${c.id}-${m.word}").semantics {
-                                        contentDescription = "Mark ${c.id} ${c.title} as ${m.word.lowercase()}"
-                                    },
-                                ) { Text(m.label) }
-                            } }
-                        }
-                    }
-                }
-            } }
-            OutlinedButton(
-                onClick = {
-                    val text = benchReport(version, localSafe, marks.toMap(), seconds.toMap())
-                    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                        .putExtra(Intent.EXTRA_TEXT, text)
-                    runCatching { context.startActivity(Intent.createChooser(send, "Share bench report")) }
-                    note = "Bench report shared (${text.length} characters, secrets redacted)"
-                },
-                modifier = Modifier.fillMaxWidth().testTag("bench-share"),
-            ) { Text("Share report") }
-            note?.let { Text(it, color = Palette.Blue, fontSize = 13.sp) }
+        finishRun()
+        note = "Safe diagnostics finished. No pane reads, commands, approvals, or network actions were run."
+    }
+
+    fun shareReport() {
+        val marks = benchChecks.associate { it.id to (state[it.id]?.mark ?: BenchMark.Unrun) }
+        val seconds = benchChecks.associate { it.id to (state[it.id]?.seconds ?: 0L) }
+        val evidence = benchChecks.associate { it.id to (state[it.id]?.evidence.orEmpty()) }
+        val totalElapsed = elapsed + ((runStartedAt?.let { ((clock() - it) / 1000L).coerceAtLeast(0L) }) ?: 0L)
+        val report = benchReport(BuildConfig.VERSION_NAME, BuildConfig.DEBUG, marks, seconds, evidence, totalElapsed)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "HerdrDroid bench report ${BuildConfig.VERSION_NAME}")
+            putExtra(Intent.EXTRA_TEXT, report)
+        }
+        context.startActivity(Intent.createChooser(send, "Share bench report"))
+    }
+
+    val pass = benchChecks.count { (state[it.id]?.mark ?: BenchMark.Unrun) == BenchMark.Passed }
+    val fail = benchChecks.count { (state[it.id]?.mark ?: BenchMark.Unrun) == BenchMark.Failed }
+    val unavailable = benchChecks.count { (state[it.id]?.mark ?: BenchMark.Unrun) == BenchMark.Unavailable }
+    val unrun = benchChecks.count { (state[it.id]?.mark ?: BenchMark.Unrun) == BenchMark.Unrun }
+    val totalSeconds = benchChecks.sumOf { (state[it.id]?.seconds ?: 0L) }
+
+    Column(Modifier.fillMaxSize().background(Palette.Paper).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { vm.screen = back }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink) }
+            Text("Bench mode", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
+        }
+        Text("Pending release checks are preloaded. Safe diagnostics run only local checks. Manual checks need device interaction; the app never drives approvals/commands and never sends data by itself.", color = Palette.Muted, fontSize = 14.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = ::runBench, enabled = !running, modifier = Modifier.testTag("bench-run")) { Text(if (running) "Running..." else "Run bench tests") }
+            OutlinedButton(onClick = ::shareReport, modifier = Modifier.testTag("bench-share")) { Text("Share report") }
+        }
+        Text("Build: ${if (BuildConfig.DEBUG) "local safe build" else "release build"} ${BuildConfig.VERSION_NAME}", color = Palette.Muted, fontSize = 13.sp)
+        Text(note, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("bench-note"))
+        Text("Pass $pass · Fail $fail · Unavailable $unavailable · Unrun $unrun · Time ${totalSeconds}s · Elapsed ${elapsed}s", color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("bench-summary"))
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (c in benchChecks) {
+                val s = state[c.id] ?: BenchRunState()
+                key(c.id) { BenchCaseRow(c, s, onStart = { startCase(c.id) }, onMark = { mark, ev -> setMark(c.id, mark, ev) }) }
+            }
         }
     }
 }
+
+@Composable
+private fun BenchCaseRow(
+    c: BenchCheck,
+    s: BenchRunState,
+    onStart: () -> Unit,
+    onMark: (BenchMark, String?) -> Unit,
+) {
+    val border = when (s.mark) {
+        BenchMark.Passed -> Palette.Green
+        BenchMark.Failed -> Palette.OrangeInk
+        BenchMark.Unavailable -> Palette.Orange
+        BenchMark.Unrun -> Palette.Line
+    }
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = Palette.Card,
+        border = BorderStroke(1.dp, border),
+        modifier = Modifier.fillMaxWidth().testTag("bench-${c.id}"),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("${c.id} ${c.title}", color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text("Screen: ${c.screen}", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("bench-${c.id}-screen"))
+            Text("Steps: ${c.steps}", color = Palette.Ink, fontSize = 13.sp)
+            Text("Pass: ${c.pass}", color = Palette.Ink, fontSize = 13.sp, modifier = Modifier.testTag("bench-${c.id}-pass"))
+            Text("Mark: ${s.mark.word}", color = Palette.Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("bench-${c.id}-mark"))
+            Text("Time: ${s.seconds}s", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("bench-${c.id}-time"))
+            val evidence = s.evidence.ifBlank {
+                when {
+                    c.manual && s.mark == BenchMark.Unrun -> "manual check pending"
+                    s.mark == BenchMark.Unrun -> "not run"
+                    else -> ""
+                }
+            }
+            if (evidence.isNotBlank()) Text("Evidence: $evidence", color = Palette.Muted, fontSize = 12.sp, modifier = Modifier.testTag("bench-${c.id}-evidence"))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (c.manual) {
+                    OutlinedButton(onClick = onStart, modifier = Modifier.testTag("bench-${c.id}-start")) { Text(if (s.startedAt == null) "Start" else "Started") }
+                }
+                MarkButton(c, "Pass", BenchMark.Passed, s.mark == BenchMark.Passed) { onMark(BenchMark.Passed, "manual pass") }
+                MarkButton(c, "Fail", BenchMark.Failed, s.mark == BenchMark.Failed) { onMark(BenchMark.Failed, "manual fail") }
+                MarkButton(c, "Unavailable", BenchMark.Unavailable, s.mark == BenchMark.Unavailable) { onMark(BenchMark.Unavailable, "unavailable on this device/build") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MarkButton(c: BenchCheck, label: String, mark: BenchMark, selected: Boolean, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        border = BorderStroke(1.dp, if (selected) Palette.Blue else Palette.Line),
+        modifier = Modifier.testTag("bench-${c.id}-${mark.word}").semantics { contentDescription = "Mark ${c.id} ${c.title} as ${label.lowercase()}" },
+    ) { Text(label, color = if (selected) Palette.Blue else Palette.Ink) }
+}
+
+private fun benchStateSaver(): androidx.compose.runtime.saveable.Saver<androidx.compose.runtime.snapshots.SnapshotStateMap<String, BenchRunState>, ArrayList<String>> =
+    androidx.compose.runtime.saveable.Saver(
+        save = { map ->
+            ArrayList(map.entries.map { (id, s) ->
+                listOf(id, s.mark.name, s.seconds.toString(), s.startedAt?.toString() ?: "", s.evidence.replace("|", "/")).joinToString("|")
+            })
+        },
+        restore = { list ->
+            androidx.compose.runtime.mutableStateMapOf<String, BenchRunState>().also { map ->
+                benchChecks.forEach { map[it.id] = BenchRunState() }
+                for (row in list) {
+                    val parts = row.split("|", limit = 5)
+                    if (parts.size < 5) continue
+                    val id = parts[0]
+                    val mark = runCatching { BenchMark.valueOf(parts[1]) }.getOrDefault(BenchMark.Unrun)
+                    val seconds = parts[2].toLongOrNull() ?: 0L
+                    val startedAt = parts[3].toLongOrNull()
+                    val evidence = parts[4]
+                    if (id in map) map[id] = BenchRunState(mark, seconds, startedAt, evidence)
+                }
+            }
+        },
+    )
