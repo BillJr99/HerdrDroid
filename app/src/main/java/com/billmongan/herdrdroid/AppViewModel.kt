@@ -110,7 +110,8 @@ import com.billmongan.herdrdroid.hermes.HermesNativePromptKind
 import com.billmongan.herdrdroid.hermes.HermesSession
 import com.billmongan.herdrdroid.hermes.hermesSessionSourceLabel
 import com.billmongan.herdrdroid.hermes.readOnly
-import com.billmongan.herdrdroid.questions.bangCardsShown
+import com.billmongan.herdrdroid.questions.bangCardsWaiting
+import com.billmongan.herdrdroid.questions.readBangCards
 import com.billmongan.herdrdroid.questions.GatewayPrompt
 import com.billmongan.herdrdroid.questions.HERMES_PROMPT_ACTIVITY_MAX
 import com.billmongan.herdrdroid.questions.HermesPromptActivity
@@ -798,7 +799,9 @@ class AppViewModel internal constructor(
     internal var transcriptPane: String? = null
     internal val transcriptPaneId: String? get() = transcriptPane
     /** 2.2.15: "!" commands agents asked you to run (BangCards.kt). */
-    internal val bangCards = com.billmongan.herdrdroid.questions.BangCardStore()
+    internal val bangCards = getApplication<Application>().getSharedPreferences("run-cards", android.content.Context.MODE_PRIVATE).let { p ->
+        com.billmongan.herdrdroid.questions.BangCardStore({ p.getString("marks", null) }) { p.edit().putString("marks", it).apply() }
+    }
     private var transcriptCursor = ""
     internal val transcriptScript: ByteArray by lazy {
         getApplication<Application>().assets.open("transcript.py").use { it.readBytes() }
@@ -2899,8 +2902,6 @@ class AppViewModel internal constructor(
     internal fun runGuardedPaneWrite(
         to: CardTarget?,
         onResult: (LoginResult) -> Unit,
-        expectedDraft: String = "",
-        commandOrigin: CardTarget? = null,
         /** 2.2.20: the queued row this write is for, which does not hold its own pane. */
         queuedId: Long? = null,
         submit: suspend (CardTarget, () -> Boolean) -> Boolean,
@@ -2908,14 +2909,14 @@ class AppViewModel internal constructor(
         val target = to ?: return onResult(LoginResult.NOT_SENT)
         val paneId = target.pane.id
         val key = target.server to paneId
-        // A command sheet may target a different pane. Pin both the opening visit and the chosen session.
         fun allowed(): Boolean {
-            if (!foreground || writeGate.isClosing(key) || !terminalLaneClear(target.server, paneId, expectedDraft, queuedId)) return false
-            if (commandOrigin == null) return target.isCurrent(target.client)
-            val live = pane(paneId) ?: return false
-            return commandOrigin.isCurrent(target.client) && commandOrigin.server == target.server &&
-                commandOrigin.connection === target.connection && sameOccupant(target.pane, live) &&
-                target.pane.status == live.status && !live.stale && !live.isProbe
+            if (!foreground || writeGate.isClosing(key)) return false
+            // 2.2.20: a queued row goes from any screen of the open server; what is typed on the phone meanwhile is not its concern.
+            if (queuedId != null) return !locked && link == Link.CONNECTED && herdr === target.client && current?.id == target.server &&
+                target.client.connectionIdentity === target.connection && promptLaneClear(target.server, paneId, allowComposerDraft = true, queuedId = queuedId) &&
+                pane(paneId)?.let { it.sameCardOccupant(target.pane) && !it.isProbe } == true
+            if (!terminalLaneClear(target.server, paneId)) return false
+            return target.isCurrent(target.client)
         }
         if (!allowed()) return onResult(LoginResult.NOT_SENT)
         val immediate = paneDispatch.tryAcquire(key)
@@ -3610,6 +3611,7 @@ class AppViewModel internal constructor(
         // Keep the chat being left, so going back to it is instant.
         stashOpenChat()
         transcriptPane = paneId
+        transcriptOwner = null
         // An expired Hermes resume hid this chat until a read of herdr's session lands. Do not
         // put the old one back from the cache while sends are still held for that rebind.
         if (hermesRebindHold.containsKey(ck(paneId))) {
@@ -3893,7 +3895,6 @@ class AppViewModel internal constructor(
         }
         for (p in fresh) {
             val was = before[p.id] ?: continue
-            if (was.status != p.status && (screen as? Screen.Agent)?.paneId != p.id) bangCards.dropPane(sid, p.id)
             if (was.status == p.status || p.id == transcriptPane || !hasTranscriptReader(p.id)) continue
             val key = "$sid|${p.id}"
             if (hermesResumeWait.containsKey(key) || hermesRebindHold.containsKey(key)) continue
@@ -3921,7 +3922,12 @@ class AppViewModel internal constructor(
         val next = mergeRead(c, r)
         transcriptCache[key] = next
         persistChat(sid, p.id, next)
+        readBangCards(sid, currentPane, next)
     }
+
+    /** 2.2.20: the commands a chat read in the background asks you to run; one asked more than a day ago is not news. */
+    private fun readBangCards(sid: String, p: Pane, c: CachedChat) =
+        readBangCards(sid, p, c.items) { r -> (c.logTimes[r.item] ?: 0L) > seenNow() - 86_400_000L }
 
     /** Folds a background read in, its computer clock noted first so the app's own times use it (1.4.3, from review). */
     private fun mergeRead(c: CachedChat, r: com.billmongan.herdrdroid.transcript.TranscriptRead): CachedChat {
@@ -4132,6 +4138,7 @@ class AppViewModel internal constructor(
             transcriptShown = Transcript.keptAcrossReset(transcriptShown, transcriptItems, fresh)
         }
         transcriptCursor = r.cursor
+        transcriptOwner = bound
         noteHostClock(r)
         if (r.reset || r.items.isNotEmpty()) {
             transcriptItems = Transcript.merge(transcriptItems, r.items, r.reset)
@@ -5418,7 +5425,7 @@ class AppViewModel internal constructor(
         val agent = pane(paneId)?.agent
         // A draft of several lines can hide the one-row input line (2.1.0): it is still typing.
         val now = com.billmongan.herdrdroid.herdr.inputLineOf(screen, agent, menuWrite)
-            ?: return com.billmongan.herdrdroid.herdr.composerDraftOf(screen, agent)?.let { DRAFT_HOLD }
+            ?: return (com.billmongan.herdrdroid.herdr.composerDraftOf(screen, agent) ?: com.billmongan.herdrdroid.herdr.shellModeDraft(screen, agent))?.let { DRAFT_HOLD }
         // The row taken for the input line is the highlighted option of a menu (Kiro's unnumbered
         // approval card, "❯ Yes, single permission"): a question, not text typed at the computer.
         // Still not typed into, but said as it is (1.4.1, from a code review).
@@ -5693,7 +5700,8 @@ class AppViewModel internal constructor(
                     verifyHermes && now.status != Status.WORKING &&
                         com.billmongan.herdrdroid.herdr.inputLineOf(screenNow, "hermes") == null -> "Hermes's composer isn't visible yet"
                     // 2.2.20: typed behind a "!" command, the message would run with it: not even Force send does that.
-                    now.agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.claudeBashModeDraft(screenNow) != null -> DRAFT_HOLD
+                    now.agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.claudeBashModeDraft(screenNow) != null ||
+                        com.billmongan.herdrdroid.herdr.shellModeDraft(screenNow, now.agent) != null -> DRAFT_HOLD
                     force && !opensUsage -> null
                     else -> holdReason(pane.id, screenNow)
                 }
@@ -5877,7 +5885,7 @@ class AppViewModel internal constructor(
                 if (current?.id != serverId || link != Link.CONNECTED || herdr == null) continue
                 val p = pane(pane.id) ?: continue
                 if (!p.sameCardOccupant(pane)) { usageWaitSince.remove(key); return@launch }
-                if (!com.billmongan.herdrdroid.herdr.idleForInput(p) || (p.scrollOffset ?: 0) != 0 || answerInFlight(p.id) ||
+                if (queueStatus(p).let { it != Status.IDLE && it != Status.DONE } || (p.scrollOffset ?: 0) != 0 || answerInFlight(p.id) ||
                     pendingSends.any { it.isFor(serverId, p.id) && it.id != pendingId && (it.waiting || it.awaitingLink) }) continue
                 break
             }
@@ -6323,7 +6331,8 @@ class AppViewModel internal constructor(
         val agent = pane(p.paneId)?.agent ?: return false
         // 2.2.20: a "!" command put aside leaves the box in "!" mode, where the message would run as a command.
         return detectPrompt(screen, false, agent) == null && !usageDialogShown(agent, screen) &&
-            !(agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.claudeBashModeComposer(screen))
+            !(agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.claudeBashModeComposer(screen)) &&
+            com.billmongan.herdrdroid.herdr.shellModeDraft(screen, agent) == null
     }
 
     /** Recheck the target after each read, including the reads before clearing and restoring. */
@@ -7676,7 +7685,7 @@ class AppViewModel internal constructor(
      */
     fun openQuestionCount(): Int = maxOf(sessions().count { !it.pane.isProbe && it.status == Status.NEEDS_YOU },
         visibleQuestions().count { it.state != com.billmongan.herdrdroid.questions.EntryState.ANSWERED }) +
-        hermesPromptCards.size + additionalGatewayPrompts.size + bangCardsShown().size
+        hermesPromptCards.size + additionalGatewayPrompts.size + bangCardsWaiting()
 
     internal fun visibleQuestions() = questionsFeed.entries.filterNot { probePane(it.source.serverId, it.source.pane.id) }
 
@@ -12084,7 +12093,7 @@ class AppViewModel internal constructor(
                 com.billmongan.herdrdroid.diag.DiagLog.log("session", "started $kind as \"$label\" on ${servers.firstOrNull { it.id == serverId }?.label}")
                 if (!firstMessage.isNullOrBlank()) {
                     val p = h.panes().firstOrNull { it.id == pane }
-                    if (p != null) h.sendMessage(p, firstMessage)
+                    if (p != null) h.sendMessage(p, firstMessage, clearBashMode = false)
                 }
                 drawerOpen = false
                 if (serverId == current?.id) { refreshPanes(); openPane(pane, "new session") } else switchTo(serverId, pane)
@@ -12298,7 +12307,9 @@ class AppViewModel internal constructor(
                             /** 2.2.20: for a [command], on the clock that counts sleep: when it was asked for, its last try, and how many tries. */
                             internal val askedAt: Long = android.os.SystemClock.elapsedRealtime(),
                             internal val triedAt: Long = 0L,
-                            internal val tries: Int = 0) {
+                            internal val tries: Int = 0,
+                            /** 2.2.20: for a [command]: a "!" alone in the agent's box is this row's own, from a try that broke off. */
+                            internal val ownBang: Boolean = false) {
         /** 2.2.20: nothing sends it without a tap, so it holds the later rows of its pane too. */
         internal val stuck: Boolean get() = (needsTap || mayHaveSent) && !inFlight()
 
@@ -12515,8 +12526,14 @@ class AppViewModel internal constructor(
     /**
      * 2.2.20: what the queue takes [p] to be doing. The only place that decides it, for Send ([sendWaits]), the queue's
      * own pass, Send immediately and the menu actions that wait in the same line.
+     * herdr calls Claude Code working while only its background agents run; its title's idle mark
+     * ([com.billmongan.herdrdroid.herdr.inputStatus]) or, for the pane on screen, its free input box says otherwise.
      */
-    internal fun queueStatus(p: Pane): Status = com.billmongan.herdrdroid.herdr.inputStatus(p)
+    internal fun queueStatus(p: Pane): Status {
+        val listed = com.billmongan.herdrdroid.herdr.inputStatus(p)
+        if (listed != Status.WORKING || !takesInputDuringBackgroundWork(p.agent) || paneTextPane != p.id || paneReadProblem != null) return listed
+        return com.billmongan.herdrdroid.herdr.inputStatus(p, paneText)
+    }
 
     /**
      * One pass (2.2.20): a pane's messages, "! commands" and menu actions ([menuPlace]) go strictly in the order asked
@@ -12547,11 +12564,16 @@ class AppViewModel internal constructor(
                 continue
             }
             if (q.agentAway) updateQueued(q.id) { it.copy(agentAway = false) }
-            if (settling(p.id) || menuAhead(p.id, q.id) ||
-                pendingSends.any { it.isFor(server, p.id) && (it.waiting || it.awaitingLink) } || heldNeedsTap(p.id)) continue
+            val waitingSends = pendingSends.any { it.isFor(server, p.id) && (it.waiting || it.awaitingLink) }
+            // A command whose own "!" stands in the box goes on first: messages wait for that "!" to go.
+            if (settling(p.id) || menuAhead(p.id, q.id) || (!q.ownBang && waitingSends) || heldNeedsTap(p.id)) continue
             // 2.2.0: an OpenCode pane herdr keeps blocked with no dialog on screen counts as ready; the send still checks.
             // 2.2.15: a Claude pane whose only activity is a background task takes it now.
+            // A command is still attempted on a working background-input pane: its guarded write re-reads the live
+            // screen and refuses a running turn or a draft, so the queue must not depend on the app's own last read
+            // (which is absent right after a reconnect, where nothing has read the chat yet).
             val ready = queueStatus(p).let { it == Status.IDLE || it == Status.DONE } ||
+                (q.command && p.status == Status.WORKING && takesInputDuringBackgroundWork(p.agent)) ||
                 p.status == Status.NEEDS_YOU && (currentHermesUsage(p)?.composerReady == true || p.openCodeStaleBlock ||
                     // 2.2.14: herdr still says blocked, but the open pane's latest read shows its empty composer and no dialog.
                     paneTextPane == p.id && paneReadProblem == null && staleNeedsYouScreen(p.agent, paneText, p.id))
@@ -12740,16 +12762,28 @@ class AppViewModel internal constructor(
         return true
     }
 
-    /** A "! command" for [pane], run while the link is down: queued like a message, for this same agent session only. */
-    internal fun queueCommand(pane: Pane, text: String): Boolean =
-        enqueue(pane.id, text.trim(), behindQuestion = true, displayedPane = pane, displayedServer = current?.id, command = true)
+    /**
+     * A "! command" for [pane] (2.2.20):
+     * a row in the queue, for this same agent session only, tried at once unless something sent before it still has to go ([goesBehind]).
+     * What can't go now waits there like any message. Null when it could not be queued; else the row's id.
+     */
+    internal fun executeCommand(pane: Pane, text: String, onRow: (Long) -> Unit = {}): Long? {
+        val ahead = goesBehind(pane)
+        if (!com.billmongan.herdrdroid.herdr.BangCommands.sendable(text.trim())) { flashNote(com.billmongan.herdrdroid.herdr.BangCommands.HIDDEN); return null }
+        if (!enqueue(pane.id, text.trim(), behindQuestion = true, displayedPane = pane, displayedServer = current?.id, command = true)) return null
+        val row = queued.last()
+        onRow(row.id)
+        if (!ahead) pane(pane.id)?.let { runQueuedCommand(row, it) }
+        return row.id
+    }
 
     /**
-     * Types a queued "! command" through the guarded write that Execute uses, from the chat that is open (it waits while
-     * none is). A busy agent or a draft keeps it waiting; a write that may have gone in is never repeated by itself.
+     * Types a queued "! command" through the guarded write. A busy agent or a draft keeps it waiting; a write that may
+     * have gone in is never repeated by itself. [force] is Send immediately: Claude Code takes it while a turn runs.
      */
-    private fun runQueuedCommand(q: QueuedPrompt, p: Pane, tapped: Boolean = false) {
-        val origin = (screen as? Screen.Agent)?.paneId?.let(::cardTarget) ?: return
+    private fun runQueuedCommand(q: QueuedPrompt, p: Pane, force: Boolean = false) {
+        val h = herdr ?: return
+        val origin = CardTarget(h, h.connectionIdentity ?: return, q.serverId, paneVisit, p)
         if (!foreground || occupantChanged(q, p)) return
         updateQueued(q.id) {
             it.copy(sending = true, leaving = true, sendingSince = System.currentTimeMillis(), needsTap = false,
@@ -12757,34 +12791,56 @@ class AppViewModel internal constructor(
         }
         var why: Herdr.BangSend? = null
         var started = false
-        runGuardedPaneWrite(origin.copy(pane = p), { result ->
+        runGuardedPaneWrite(origin, { result ->
             fun back(note: String?, tap: Boolean, maybe: Boolean = false) = updateQueued(q.id) {
                 it.copy(sending = false, leaving = false, needsTap = tap, mayHaveSent = maybe, note = note)
             }
+            val unknown = result == LoginResult.MAYBE_SENT || started && why == null
+            // Nothing of it was typed this time, and an earlier try did not leave that open either.
+            if (result != LoginResult.SENT && !unknown && !q.mayHaveSent) bangCards.endRow(q.id, ran = false)
             when {
                 result == LoginResult.SENT -> {
-                    leaveQueue(q.id)
-                    if (why == Herdr.BangSend.UNCONFIRMED) paneFlash(q.serverId, q.paneId, com.billmongan.herdrdroid.questions.bangSentNote(why, p.agentName))
+                    com.billmongan.herdrdroid.diag.DiagLog.log("command", "submitted ${p.id} composer")
+                    if (why == Herdr.BangSend.UNCONFIRMED) back(com.billmongan.herdrdroid.questions.bangUnconfirmed(p.agentName), tap = true, maybe = true)
+                    else { bangCards.endRow(q.id, ran = true); leaveQueue(q.id) }
                 }
                 // A write that broke off says nothing about whether the command went: never run again without a tap.
-                result == LoginResult.MAYBE_SENT || started && why == null ->
+                unknown ->
                     back("The command may have gone to ${p.agentName}. Check the chat before running it again.", tap = true, maybe = true)
+                // The link or the screen went after the "!": the row knows that it is its own, and goes on by itself.
+                why == Herdr.BangSend.BANG_LEFT -> back(null, tap = false)
                 why == Herdr.BangSend.DRAFT -> back("Waits until ${p.agentName}'s input box is empty.", tap = false)
-                why == Herdr.BangSend.NOT_IDLE -> back("${p.agentName} is working or asking a question. The command runs when it is ready.", tap = false)
+                why == Herdr.BangSend.NOT_IDLE ->
+                    back(if (force) "${p.agentName} is working or asking a question. The command runs when it is ready." else null, tap = false)
                 why == null || why == Herdr.BangSend.NOT_CHECKED ->
-                    back(if (tapped) "The app couldn't read ${p.agentName}'s input box, so nothing ran. It tries again by itself." else null, tap = false)
+                    back(if (force) "The app couldn't read ${p.agentName}'s input box, so nothing ran. It tries again by itself." else null, tap = false)
                 else -> back(com.billmongan.herdrdroid.questions.bangRefusal(result, why, p.agentName), tap = true)
             }
         }, expectedDraft = composerDraft(p.id), commandOrigin = origin, queuedId = q.id) { t, allowed ->
-            why = t.client.submitBangCommand(t.pane, q.text, t.connection, allowed, typing = { started = true })
+            started = true
+            bangCards.beginRow(q.id)
+            why = t.client.submitBangCommand(t.pane, q.text, t.connection, force, ownBang = q.ownBang,
+                onBang = { own -> updateQueued(q.id) { it.copy(ownBang = own) } },
+                typing = { started = true }, allowed = allowed)
             why == Herdr.BangSend.SENT || why == Herdr.BangSend.UNCONFIRMED
         }
+    }
+
+    /**
+     * Run on a card whose row [id] failed or may have run (2.2.20). The card has said so, so the tap is the answer: the row
+     * goes back to waiting, and is tried at once when it is its pane's next one. Not typed into a running turn.
+     */
+    internal fun runRowAgain(id: Long) {
+        val item = queuedById(id)?.takeIf { !it.inFlight() && it.serverId == current?.id } ?: return
+        updateQueued(id) { it.copy(mayHaveSent = false, needsTap = false, note = null, askedAt = android.os.SystemClock.elapsedRealtime(), tries = 0) }
+        val next = queued.first { it.serverId == item.serverId && it.paneId == item.paneId }.id == id && !settling(item.paneId) && !menuAhead(item.paneId, id)
+        if (next && !linkDown) pane(item.paneId)?.let { runQueuedCommand(item, it) }
     }
 
     private fun routeQueuedNow(item: QueuedPrompt, target: Pane, screen: String) {
         if (item.command) {
             updateQueued(item.id) { it.copy(askedAt = android.os.SystemClock.elapsedRealtime(), tries = 0) }
-            return runQueuedCommand(item, target, tapped = true)
+            return runQueuedCommand(item, target, force = true)
         }
         val route = com.billmongan.herdrdroid.herdr.sendNowRoute(target.agent, queueStatus(target), screen,
             codexSteeringProven = codexSteeringIsCurrent(target))
@@ -14316,7 +14372,7 @@ class AppViewModel internal constructor(
                     typedFallback = com.billmongan.herdrdroid.herdr.typedPromptFallback(fresh.agent))
             }
         }
-        val r = localPromptSend.send(server, expected, (input as? MenuInput.Command)?.text ?: "", ::allowed, port)
+        val r = localPromptSend.send(server, expected, (input as? MenuInput.Command)?.text ?: "", ::allowed, port, byScreen = true)
         (r.failure as? LinkDown)?.let { if (herdr === h) linkLost(it) }
         return when (r.outcome) {
             LocalPromptSend.Outcome.SENT -> null
@@ -14640,6 +14696,13 @@ class AppViewModel internal constructor(
     /** Same occupant apart from the session id and the folder. A working agent's folder moves on its own. */
     private fun logSeat(p: Pane) =
         Occupant.of(p).copy(cwd = "", sessionId = null)
+
+    /** 2.2.20: the read the open chat's items came from; null until this visit's first one. */
+    private var transcriptOwner: LogBound? = null
+
+    /** False when the chat on screen is known to be another session's than [p]'s (a new one has not been read yet). */
+    internal fun chatIsOf(p: Pane): Boolean = transcriptPane != p.id ||
+        transcriptOwner?.let { it.seat == logSeat(p) && it.sessionId == paneForLogRead(p).sessionId } != false
 
     private fun logBound(p: Pane, reading: Pane) =
         LogBound(reading.sessionId, logSeat(p), herdr?.connectionIdentity)
@@ -14965,7 +15028,7 @@ class AppViewModel internal constructor(
     fun retryAfterError(pane: Pane, notice: com.billmongan.herdrdroid.herdr.AgentErrorNotice) {
         val text = retryTextFor(pane, notice) ?: return
         val fresh = pane(pane.id) ?: return
-        val shown = if (fresh.backgroundBusy && takesInputDuringBackgroundWork(fresh.agent)) Status.IDLE else shownStatus(fresh)
+        val shown = if (fresh.status == Status.WORKING && queueStatus(fresh) == Status.IDLE) Status.IDLE else shownStatus(fresh)
         if (shown == Status.WORKING || shown == Status.NEEDS_YOU) {
             // 2.2.15: queued, and sent once the agent is ready. Its row says so.
             if (enqueue(pane.id, text)) retriedErrors[errorKey(current?.id, pane, notice)] = System.currentTimeMillis()
@@ -15155,6 +15218,12 @@ class AppViewModel internal constructor(
     ): ComposerRoute {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return ComposerRoute.NONE
+        // 2.2.20: as a message it would reach the agent's shell all the same.
+        if (trimmed.startsWith("!") && com.billmongan.herdrdroid.herdr.BangCommands.runsInComposer(pane.agent) &&
+            com.billmongan.herdrdroid.herdr.BangCommands.hidden(trimmed)) {
+            flashNote(com.billmongan.herdrdroid.herdr.BangCommands.HIDDEN)
+            return ComposerRoute.NONE
+        }
         val question = confirmedComposerQuestion(liveQuestion, preview)
         if (terminalView) {
             // 2.2.15 (Bill: "I seem to have to hit enter myself on the virtual keyboard after hitting the blue

@@ -84,6 +84,17 @@ class PromptRelayTest {
         assertTrue(remote.writes.isEmpty())
     }
 
+    /** Behind an empty "!" the shell would run it. */
+    @Test fun `a Claude in its shell mode takes no message`() = runBlocking {
+        val claude = pane.copy(agent = "claude")
+        remote.pane = claude
+        val target = checkNotNull(relay.bind("remote", claude))
+        val rule = "─".repeat(60)
+        remote.viewport = "● Done.\n\n$rule\n! \n$rule\n  ! for shell mode"
+        assertEquals(RelayResult.DRAFT, relay.send(target, "not now") { true })
+        assertTrue(remote.writes.isEmpty())
+    }
+
     @Test fun `unclear input busy status background work queued input and expiry refuse`() = runBlocking {
         val target = checkNotNull(relay.bind("remote", pane))
         for (status in listOf(Status.NEEDS_YOU, Status.WORKING, Status.UNKNOWN)) {

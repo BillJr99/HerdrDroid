@@ -136,7 +136,7 @@ class BackendE2ETest {
             assertTrue("the list", h.panes().any { it.id == id })
             assertTrue("the chat", checkNotNull(h.transcript(pane, "", script)).ok)
             h.sendKeys(id, "o", "k", "enter")
-            h.sendMessage(pane, "after the visits")
+            h.sendMessage(pane, "after the visits", clearBashMode = false)
             delay(1_200)
             val screen = h.read(id, 40)
             assertTrue("the answer: $screen", screen.contains("you said: ok"))

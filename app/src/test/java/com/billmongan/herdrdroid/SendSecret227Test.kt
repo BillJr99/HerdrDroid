@@ -26,7 +26,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.diag.DiagLog
-import com.billmongan.herdrdroid.diag.Redact
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
@@ -217,7 +216,7 @@ class SendSecret227Test {
             rule.onNodeWithTag("command-input").performTextInput(command)
             // The exact command must be readable before tapping Run, never dots.
             rule.onNodeWithTag("command-input").assert(hasText(command))
-            rule.onNodeWithTag("command-preview").assertTextEquals(Redact.text(command))
+            rule.onNodeWithTag("command-preview").assertTextEquals("curl -H 'Authorization: Bearer sk-•••' https://example.test/x")
         } finally {
             rule.runOnUiThread { vm.clearForTest() }
         }
