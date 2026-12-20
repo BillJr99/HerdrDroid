@@ -1267,6 +1267,18 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         typingAnswer -> "Finish or clear your answer before sending."
                         else -> null
                     }
+                    val immediate = vm.queuedSendAvailable(pane, status, liveScreenText)
+                    val wait = inChat && pane?.agent == "codex" && !q.command && !q.mayHaveSent &&
+                        (q.steerWhenReady || !immediate || status == Status.WORKING &&
+                            !com.billmongan.herdrdroid.herdr.codexSteeringText(q.text))
+                    val label = if (wait) "Send when ready" else "Send immediately"
+                    val sendRow: () -> Unit = {
+                        when {
+                            blockedWhy != null -> vm.sayOnRow(q.id, blockedWhy)
+                            wait -> vm.sendWhenReady(q)
+                            else -> vm.sendQueuedNow(q)
+                        }
+                    }
                     PendingMessageRow(
                         title = when {
                             q.showsSending -> "Sending now"
@@ -1283,14 +1295,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         onEdit = if (q.inFlight() || q.mayHaveSent || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(q.text)) null
                             else ({ vm.editQueued(q)?.let(::backToBox) }),
                         onRemove = { vm.cancelQueued(q) },
-                        sendLabel = "Send immediately",
-                        onSend = { blockedWhy?.let { vm.sayOnRow(q.id, it) } ?: vm.sendQueuedNow(q) },
+                        sendLabel = label,
+                        onSend = sendRow,
                         sendEnabled = true,
                         // 2.2.7: long-press for the same send, with Edit, Copy, Share and Remove.
                         forceSendMenu = true,
-                        menuSendLabel = if (backgroundSupport(pane?.agent, pane?.agentName ?: "") == null) "Send immediately (background running tasks)" else "Send immediately",
-                        onMenuSend = if (inChat || vm.queuedSendAvailable(pane, status, liveScreenText))
-                            ({ blockedWhy?.let { vm.sayOnRow(q.id, it) } ?: vm.sendQueuedNow(q) }) else null,
+                        menuSendLabel = if (backgroundSupport(pane?.agent, pane?.agentName ?: "") == null) "Send immediately (background running tasks)" else label,
+                        onMenuSend = if (inChat || immediate) sendRow else null,
                     )
                 }
             }

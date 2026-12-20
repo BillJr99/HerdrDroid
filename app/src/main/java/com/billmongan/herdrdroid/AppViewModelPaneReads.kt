@@ -724,6 +724,7 @@ internal suspend fun AppViewModel.readPaneImpl(paneId: String, forceLive: Boolea
             attempt == lastAppliedPaneRead && current?.id == serverId && herdr === client &&
                 paneVisit == visit && (screen as? Screen.Agent)?.paneId == paneId
         }
+        if (codexSteeringProven && queued.any { it.paneId == paneId && it.steerWhenReady }) queuePass(steerPane = paneId)
         // Once both native reads have caught up, ordinary polling no longer needs to
         // distinguish the answered prompt from the stale blocked state.
         if (terminalRead != null && terminalRead.prompt == null && terminalRead.live.status != Status.NEEDS_YOU &&

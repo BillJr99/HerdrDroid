@@ -12363,7 +12363,9 @@ class AppViewModel internal constructor(
                             internal val triedAt: Long = 0L,
                             internal val tries: Int = 0,
                             /** 2.2.20: for a [command]: a "!" alone in the agent's box is this row's own, from a try that broke off. */
-                            internal val ownBang: Boolean = false) {
+                            internal val ownBang: Boolean = false,
+                            /** The user asked to submit this row when a live Codex composer accepts steering. */
+                            internal val steerWhenReady: Boolean = false) {
         /** 2.2.20: nothing sends it without a tap, so it holds the later rows of its pane too. */
         internal val stuck: Boolean get() = (needsTap || mayHaveSent) && !inFlight()
 
@@ -12594,12 +12596,13 @@ class AppViewModel internal constructor(
      * for, one a pass, and the next only when a list read after the last one went shows the agent ready again. The
      * oldest row that has to wait holds the later ones of its pane, never another pane's.
      */
-    private fun queuePass() {
+    internal fun queuePass(steerPane: String? = null) {
         val server = current?.id ?: return
         val looked = HashSet<String>()
         for (row in queued.toList()) {
             val q = queuedById(row.id) ?: continue
             if (q.serverId != server || !looked.add(q.paneId)) continue
+            if (steerPane != null && (q.paneId != steerPane || !q.steerWhenReady)) continue
             val p = pane(q.paneId)
             if (p == null) {
                 val now = android.os.SystemClock.elapsedRealtime()
@@ -12631,7 +12634,12 @@ class AppViewModel internal constructor(
                 p.status == Status.NEEDS_YOU && (currentHermesUsage(p)?.composerReady == true || p.openCodeStaleBlock ||
                     // 2.2.14: herdr still says blocked, but the open pane's latest read shows its empty composer and no dialog.
                     paneTextPane == p.id && paneReadProblem == null && staleNeedsYouScreen(p.agent, paneText, p.id))
-            if (!ready || hasPendingQuestion(p) || waitingForHermesComposer(p.id)) continue
+            if (q.steerWhenReady && p.status == Status.WORKING && codexSteeringIsCurrent(p) &&
+                link == Link.CONNECTED && !locked && !hasPendingQuestion(p) && sendNowConfirm?.id != q.id) {
+                steerQueuedCodex(q, p)
+                continue
+            }
+            if (steerPane != null || !ready || hasPendingQuestion(p) || waitingForHermesComposer(p.id)) continue
             if (q.command) {
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (now - q.askedAt > QueuedPrompt.COMMAND_WAIT_MS)
@@ -12755,6 +12763,21 @@ class AppViewModel internal constructor(
         // Its text never changes, so there is nothing to save.
         queued = queued.map { if (it.id == id) change(it) else it }
         startQueue()
+    }
+
+    /** A Chat tap authorizes this message only. The queue still decides when its turn comes. */
+    internal fun sendWhenReady(row: QueuedPrompt) {
+        val q = queuedById(row.id) ?: return
+        if (q.serverId != current?.id || q.inFlight() || q.command) return
+        if (q.mayHaveSent) return askQueuedResend(q)
+        val target = pane(q.paneId) ?: return sayOnRow(q.id, PANE_NOT_LISTED)
+        val original = q.occupant ?: q.writtenFor
+        if (target.agent != "codex" || original?.sameCardOccupant(target) != true || !Occupant.of(target).stable)
+            return sayOnRow(q.id, "Could not verify the Codex session.")
+        updateQueued(q.id) {
+            it.copy(occupant = original, needsTap = false, note = null,
+                steerWhenReady = com.billmongan.herdrdroid.herdr.codexSteeringText(q.text))
+        }
     }
 
     /**
@@ -12939,7 +12962,8 @@ class AppViewModel internal constructor(
         val server = current?.id ?: return
         if (occupantChanged(item, target)) return
         fun refused(why: String) {
-            updateQueued(item.id) { it.copy(sending = false, leaving = false, note = "Not sent: $why. Still queued.") }
+            updateQueued(item.id) { it.copy(sending = false, leaving = false, needsTap = it.needsTap && !it.steerWhenReady,
+                note = if (it.steerWhenReady) null else "Not sent: $why. Still queued.") }
         }
         if (h.backend != Backend.TUI || !com.billmongan.herdrdroid.herdr.codexSteeringText(item.text)) {
             refused("Codex steering requires a short chat message and a live composer")
@@ -12987,7 +13011,7 @@ class AppViewModel internal constructor(
             when (result.outcome) {
                 LocalPromptSend.Outcome.SENT -> leaveQueue(item.id)
                 LocalPromptSend.Outcome.UNCERTAIN -> updateQueued(item.id) {
-                    it.copy(sending = false, leaving = false, mayHaveSent = true, note = "Delivery unconfirmed. Check Codex before sending again.")
+                    it.copy(sending = false, leaving = false, steerWhenReady = false, mayHaveSent = true, note = "Delivery unconfirmed. Check Codex before sending again.")
                 }
                 else -> refused("the live Codex composer or its occupant could not be verified")
             }
