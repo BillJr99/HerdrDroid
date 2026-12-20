@@ -22,11 +22,13 @@ class RelayFrames228Test {
         }
     }
 
-    @Test fun aMarkedScreenCannotOverrideAnAvailableCurrentTranscript() {
+    @Test fun aLaterUserMessageDoesNotKillTheTranscriptFrame() {
+        // 2.2.20 brief item 2 overrides the old "current turn only" rule: a frame
+        // in the agent's own reply still proposes after a later user message.
         val screen = "⏺ Here is the request:\n" + raw.prependIndent("  ")
         val prior = TextItem("r", raw)
         val next = UserItem("u", "new turn")
-        assertTrue(crossServerProposalFrames(screen, "claude", listOf(prior, next)).isEmpty())
+        assertEquals("hello", crossServerProposalFrames(screen, "claude", listOf(prior, next)).single().text)
     }
 
     @Test fun anUnmarkedPaneNeedsAnExactFrameInItsOwnCurrentReply() {
@@ -36,7 +38,8 @@ class RelayFrames228Test {
         for (agent in listOf("pi", "omp", "opencode")) {
             assertTrue(crossServerProposalFrames(raw, agent, emptyList()).isEmpty())
             assertTrue(crossServerProposalFrames(raw, agent, listOf(UserItem("x", raw))).isEmpty())
-            assertTrue(crossServerProposalFrames(raw, agent, listOf(reply, user)).isEmpty())
+            assertEquals("hello (2.2.20: a following user message keeps the card)",
+                crossServerProposalFrames(raw, agent, listOf(reply, user)).single().text)
             assertTrue(crossServerProposalFrames(raw, agent, listOf(user, other)).isEmpty())
             assertTrue(crossServerProposalFrames(raw, agent, listOf(user, reply, other)).isEmpty())
             assertEquals("hello", crossServerProposalFrames(raw, agent, listOf(user, reply)).single().text)

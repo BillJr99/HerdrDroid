@@ -439,7 +439,7 @@ The first and last lines carry a code that the agent picks for each frame: 6 cha
 
 ### The card
 
-When the app finds a frame in the open pane's chat, it shows a **Cross-server message** card in that chat. The card shows the source pane, the destination, the decoded message and the proposal's code. The app looks up the destination among the agents it can reach on your other servers. If the name matches exactly one agent, the card shows it. If it matches more than one, or none, the card lists the agents for you to choose from. Read the whole message: it is untrusted text from the pane, and the code on the agent's screen proves nothing on its own.
+When the app finds a frame in the open pane's chat, it shows a **Cross-server message** card in that chat. Since 2.2.20 the frame may come from the agent's own reply in the chat log, not only from the live screen: a frame stays carded when it has scrolled out of view, sits beside other text, is one of several, or a message of yours came after it, until its 10 minutes run out. One frame makes one card. The card shows the source pane, the destination, the decoded message and the proposal's code. The app looks up the destination among the agents it can reach on your other servers. If the name matches exactly one agent, the card shows it. If it matches more than one, or none, the card lists the agents for you to choose from. Read the whole message: it is untrusted text from the pane, and the code on the agent's screen proves nothing on its own.
 
 ### Delivered without asking (2.2.19)
 
