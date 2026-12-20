@@ -53,6 +53,12 @@ class ChannelRefused2220Test {
         val started = CopyOnWriteArrayList<String>()
         private val running = CopyOnWriteArrayList<Pair<String, ExitCallback>>()
 
+        /** Commands with [name] that are still running, for an occupancy check. */
+        fun runningCount(name: String): Int = running.count { it.first == name }
+
+        /** Places the fixture counts as taken, summed over the server's sessions. */
+        fun occupied(): Int = taken.values.sumOf { it.get() }
+
         /** Ends one running command called [name]. */
         fun end(name: String) {
             val one = running.first { it.first == name }
@@ -125,6 +131,9 @@ class ChannelRefused2220Test {
         }
     }
 
+    /** One read's captured result: its exit, or the failure that ended it. */
+    private data class ReadOutcome(val index: Int, val exit: Int?, val error: Throwable?)
+
     @Test fun aRefusedTenthChannelLeavesTheLinkAndTheSendInFlightAlone() = with { computer, ssh, identity ->
         val reads = List(8) { async { ssh.execInputNow("read", ByteArray(0), 30, identity) } }
         val send = async { ssh.execNow("send", 30, identity) }
@@ -143,8 +152,19 @@ class ChannelRefused2220Test {
     }
 
     @Test fun anAnswerWaitsForAChannelAndGoesOutOnce() = with { computer, ssh, identity ->
-        val reads = List(9) { async { ssh.execInputNow("read", ByteArray(0), 30, identity) } }
-        computer.waitFor { computer.started.size == 10 }
+        val reads = List(9) { i ->
+            async {
+                try {
+                    ReadOutcome(i, ssh.execInputNow("read", ByteArray(0), 30, identity).exit, null)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    ReadOutcome(i, null, e)
+                }
+            }
+        }
+        // All nine reads are running and holding the nine places, before the answer asks for a tenth.
+        computer.waitFor { computer.runningCount("read") == 9 && computer.occupied() == 9 }
         val permit = WritePermit()
         val trace = SendTrace()
         val answer = async { withContext(trace) { ssh.execNow("answer", 30, identity, permit) } }
@@ -156,7 +176,12 @@ class ChannelRefused2220Test {
         assertEquals("the answer ran once", 1, computer.started.count { it == "answer" })
         assertSame(identity, ssh.connectionIdentity)
         repeat(8) { computer.end("read") }
-        reads.forEach { assertEquals(0, it.await().exit) }
+        // Each read captured its own result, so a failure names its index; cancellation still propagates.
+        val outcomes = reads.map { it.await() }
+        val summary = outcomes.joinToString("; ") { r ->
+            "read ${r.index} " + (r.error?.let { "failed ${it.javaClass.simpleName}: ${it.message}" } ?: "exit ${r.exit}")
+        }
+        assertTrue("read outcomes: $summary", outcomes.all { it.error == null && it.exit == 0 })
     }
 
     @Test fun anAnswerThatNeverGetsAChannelIsAFailureThatSentNothing() = with { computer, ssh, identity ->
