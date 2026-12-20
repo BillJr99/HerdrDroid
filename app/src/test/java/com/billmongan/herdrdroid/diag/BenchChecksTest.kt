@@ -76,10 +76,10 @@ class BenchChecksTest {
 
     @Test fun reportTakesSecretsAndHostsOut() {
         val secret = "sk-" + "live_" + "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-        val report = benchReport("2.2.20 $secret", true, emptyMap(), emptyMap(), mapOf("B01" to "user@host /Users/someone/private https://x.test"), 0L)
+        val report = benchReport("2.2.20 $secret", true, emptyMap(), emptyMap(), mapOf("B01" to "user@host /opt/bench/private https://x.test"), 0L)
         assertFalse(report, report.contains(secret))
         assertFalse(report, report.contains("user@host"))
-        assertFalse(report, report.contains("/Users/someone/private"))
+        assertFalse(report, report.contains("/opt/bench/private"))
         assertFalse(report, report.contains("https://x.test"))
         assertTrue(report, report.contains("[key redacted]"))
         assertTrue(report, report.contains("build=local-safe"))

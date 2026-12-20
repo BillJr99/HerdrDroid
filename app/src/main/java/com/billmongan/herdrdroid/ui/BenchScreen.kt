@@ -268,20 +268,26 @@ internal fun BenchShareDialog(
                         Text("Server: " + (servers.firstOrNull { it.first == server }?.second ?: "Choose"))
                     }
                     DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
-                        servers.forEach { (id, label) -> DropdownMenuItem(text = { Text(label) }, onClick = { server = id; picking = false }) }
+                        servers.forEach { (id, label) ->
+                            key(id) {
+                                DropdownMenuItem(text = { Text(label) }, onClick = { server = id; picking = false })
+                            }
+                        }
                     }
                 }
                 failures.forEach { failure ->
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            "${failure.source} ${failure.id} ${failure.evidence}",
-                            Modifier.weight(1f), color = Palette.Ink, fontSize = 13.sp,
-                        )
-                        TextButton(
-                            onClick = { server?.let { onFile(it, failure) } },
-                            enabled = server != null,
-                            modifier = Modifier.testTag("bench-share-file-${failure.source}-${failure.section}-${failure.id}"),
-                        ) { Text("File") }
+                    key(failure.source, failure.section, failure.id) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                "${failure.source} ${failure.id} ${failure.evidence}",
+                                Modifier.weight(1f), color = Palette.Ink, fontSize = 13.sp,
+                            )
+                            TextButton(
+                                onClick = { server?.let { onFile(it, failure) } },
+                                enabled = server != null,
+                                modifier = Modifier.testTag("bench-share-file-${failure.source}-${failure.section}-${failure.id}"),
+                            ) { Text("File") }
+                        }
                     }
                 }
             }

@@ -138,9 +138,9 @@ fun runSafeBenchDiagnostics(version: () -> String = { BuildConfig.VERSION_NAME }
     run {
         val id = "A01"
         val secret = "sk-" + "live_" + "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-        val rawEvidence = "token=$secret user@host /Users/someone/private https://x.test"
+        val rawEvidence = "token=$secret user@host /opt/bench/private https://x.test"
         val report = benchReport(version(), false, mapOf("B01" to BenchMark.Passed), mapOf("B01" to 1L), mapOf("B01" to rawEvidence), 1L)
-        val pass = !report.contains(secret) && !report.contains("user@host") && !report.contains("/Users/someone/private") && !report.contains("https://x.test") &&
+        val pass = !report.contains(secret) && !report.contains("user@host") && !report.contains("/opt/bench/private") && !report.contains("https://x.test") &&
             report.contains("B01 PASS") && report.contains("evidence=")
         record(id, pass, if (pass) "redaction removed secret/host/path" else "redaction leaked sensitive text")
     }

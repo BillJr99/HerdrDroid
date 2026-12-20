@@ -162,7 +162,7 @@ class BenchFilingTest {
     }
 
     @Test fun rejectsUnsafeHeaderValues() {
-        val hostile = "HERDRDROID BENCH REPORT version=/Users/someone/private build=local-safe pass=0 fail=1 unavailable=0 unrun=11 elapsed=1s\n" +
+        val hostile = "HERDRDROID BENCH REPORT version=/opt/bench/private build=local-safe pass=0 fail=1 unavailable=0 unrun=11 elapsed=1s\n" +
             "B02 FAIL screen=chat time=1s evidence=ok"
         assertTrue(parseBenchFailures(hostile).isEmpty())
     }
@@ -208,11 +208,11 @@ class BenchFilingTest {
 
     @Test fun theDraftScreenComesFromTheKnownCheckNotTheReport() {
         val hostile = "HERDRDROID BENCH REPORT version=2.2.20 build=local-safe pass=0 fail=1 unavailable=0 unrun=11 elapsed=1s\n" +
-            "B02 FAIL screen=/Users/someone/private time=1s evidence=ok"
+            "B02 FAIL screen=/opt/bench/private time=1s evidence=ok"
         val failure = parseBenchFailures(hostile).single()
         val notes = benchCardDraft(failure).optString("resume_notes")
         assertTrue(notes.contains("screen=Chat"))
-        assertFalse(notes.contains("/Users/someone/private"))
+        assertFalse(notes.contains("/opt/bench/private"))
     }
 
     @Test fun repeatedSourceSectionIdIsDeduped() {
