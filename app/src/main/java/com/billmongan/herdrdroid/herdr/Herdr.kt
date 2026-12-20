@@ -350,15 +350,7 @@ class Herdr internal constructor(
             if (hold != null && pane.agent != null && !pane.isProbe && labelCounts[tab] == 1 && paneCounts[pane.tabId] == 1)
                 pane.copy(quotaHold = hold) else pane
         }
-        // A sticky limit on any tab holds the same agent on this server. Antigravity's
-        // independent model groups need the selected model's usage to establish a shared hold.
-        fun sharedKey(p: Pane) = ruleAgent(p.agent)?.takeUnless { p.isProbe || it == "agy" || it == "gemini" }
-        val shared = matched.filter { it.quotaHold != null }.groupBy(::sharedKey).mapValues { (_, rows) ->
-            rows.maxBy { it.quotaHold?.until ?: java.time.Instant.MAX }.quotaHold
-        }
-        return TuiPaneList(matched.map { pane ->
-            sharedKey(pane)?.let { shared[it] }?.let { pane.copy(quotaHold = it) } ?: pane
-        }, arr.length())
+        return TuiPaneList(shareAgentHolds(matched), arr.length())
     }
 
     private fun tuiPane(p: JSONObject, tabLabel: String = panes0Cache.firstOrNull {
