@@ -806,7 +806,16 @@ class CodexQueuedQuestion2215Test {
         }
     }
 
-    private fun clippedChoices() = hidden().lines().dropWhile { !it.startsWith("  • ") }.joinToString("\n")
+    private fun clippedChoices(): String {
+        val rows = hidden().lines()
+        val start = rows.indexOfFirst { it.startsWith("  • ") }
+        val out = mutableListOf<String>()
+        var i = start
+        while (i < rows.size && (rows[i].startsWith("  • ") || rows[i].startsWith("    "))) {
+            out += rows[i]; i++
+        }
+        return out.joinToString("\n")
+    }
 
     /** A realistic blank boundary above the visible question: stable transcript, blank, then the question rows. */
     @Test fun aTranscriptAboveAClippedQuestionWithABlankBoundaryDoesNotRepeatTheKey() {
