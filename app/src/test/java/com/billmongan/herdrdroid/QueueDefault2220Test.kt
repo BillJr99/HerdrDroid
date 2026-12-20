@@ -557,7 +557,7 @@ class QueueDefault2220Test {
             val prefs = app.getSharedPreferences("composer-drafts", android.content.Context.MODE_PRIVATE)
             val expired = org.json.JSONObject().put("at", System.currentTimeMillis() - 7 * 3600_000L)
                 .put("drafts", org.json.JSONObject().put("fixture|p1", "expired"))
-            prefs.edit().putString("sealed", android.util.Base64.encodeToString(expired.toString().toByteArray(), 2)).commit()
+            prefs.edit().putString("sealed", android.util.Base64.encodeToString(expired.toString().toByteArray(), android.util.Base64.NO_WRAP)).commit()
             fun restart(check: (AppViewModel) -> Unit) {
                 val next = AppViewModel(app)
                 try { check(next) } finally { next.clearForTest() }
@@ -580,8 +580,8 @@ class QueueDefault2220Test {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
         var during: AppViewModel.QueuedPrompt? = null
         duringRead = {
-            val next = AppViewModel(app)
-            try { during = next.queued.singleOrNull() } finally { next.clearForTest() }
+            val prefs = app.getSharedPreferences("composer-drafts", android.content.Context.MODE_PRIVATE)
+            during = QueuedPromptStore(prefs).load().singleOrNull()
         }
         becomes(Status.IDLE)
         until("sent") { prompts().isNotEmpty() && vm.queued.isEmpty() }

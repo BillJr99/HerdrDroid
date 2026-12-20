@@ -5460,7 +5460,7 @@ class AppViewModel internal constructor(
      * either way its pending row is removed, so the queued message is the one place it shows.
      */
     fun sendMessage(pane: Pane, text: String, force: Boolean = false, failed: ((String, Boolean) -> Unit)? = null,
-                    bound: BoundSend? = null, delivered: () -> Unit = {}) {
+                    bound: BoundSend? = null, onHold: (() -> Unit)? = null, delivered: () -> Unit = {}) {
         // 2.2.8: a bound message whose pane has another occupant already is never sent (see [BoundSend]).
         if (bound != null && !bound.occupant.sameCardOccupant(pane)) { refuseBound(bound, current?.id); return }
         if (refuseUnconfirmedSend(pane.id, text)) {
@@ -5469,8 +5469,8 @@ class AppViewModel internal constructor(
         }
         // 2.2.7: never truncated. Text too long for one message goes as a checked .txt file.
         when (LongText.plan(text)) {
-            is LongText.Plan.Single -> sendOne(pane, text, force, failed, bound, delivered)
-            is LongText.Plan.Attachment -> sendAsFile(pane, text, force, failed, delivered, bound)
+            is LongText.Plan.Single -> sendOne(pane, text, force, failed, bound, delivered, onHeld = onHold)
+            is LongText.Plan.Attachment -> sendAsFile(pane, text, force, failed, delivered, bound, onHold = onHold)
         }
     }
 
@@ -5575,7 +5575,7 @@ class AppViewModel internal constructor(
     private fun sendAsFile(
         pane: Pane, text: String, force: Boolean, failed: ((String, Boolean) -> Unit)?, delivered: () -> Unit,
         bound: BoundSend? = null, ephemeral: Boolean = false, dropped: (() -> Unit)? = null,
-        onPendingId: ((Long) -> Unit)? = null, onChild: ((Job?) -> Unit)? = null,
+        onPendingId: ((Long) -> Unit)? = null, onChild: ((Job?) -> Unit)? = null, onHold: (() -> Unit)? = null,
     ): Job? {
         val bytes = text.toByteArray(Charsets.UTF_8)
         DiagLog.log("send", "to ${pane.id}: long text, ${bytes.size} bytes as a file")
@@ -5607,7 +5607,7 @@ class AppViewModel internal constructor(
             // 2.2.8: the upload can take a while; the file's line goes only to the occupant it was for.
             if (boundMoved(bound, pane.id)) { refuseBound(checkNotNull(bound), server); return@act }
             val child = sendOne(pane(pane.id) ?: pane, line, force, failed, bound, delivered,
-                onPendingId = onPendingId, ephemeral = ephemeral, dropped = dropped)
+                onPendingId = onPendingId, ephemeral = ephemeral, dropped = dropped, onHeld = onHold)
             onChild?.invoke(child)
         }
     }
@@ -5722,7 +5722,7 @@ class AppViewModel internal constructor(
                     // Pre-review L7: the reason only, never screen text quoted in it.
                     DiagLog.log("send", "to ${pane.id}: send now not sent, ${why.replace(Regex("\\(\".*?\"\\)"), "").trim()}; still queued")
                     pendingSends = pendingSends.filterNot { it.id == pendingId }
-                    failed(why, false)
+                    if (onHeld != null) onHeld() else failed(why, false)
                     return@act
                 }
                 if (why != null && opensUsage) {
@@ -12551,9 +12551,13 @@ class AppViewModel internal constructor(
         }
         queued = queued + QueuedPrompt(System.nanoTime(), serverId, paneId, text, now,
             occupant = displayedPane?.takeIf { behindQuestion }, command = command)
-        saveDrafts()
-        startQueue()
+        saveQueue()
         return true
+    }
+
+    private fun saveQueue() {
+        if (!queueStore.save(queued)) flashNote("Could not save the queue on this phone. Check the chat before resending.")
+        startQueue()
     }
 
     /** Whether any pane's oldest row can go without a tap. */
@@ -12647,8 +12651,7 @@ class AppViewModel internal constructor(
                 else if (q.tries == 0 || now - q.triedAt >= QueuedPrompt.COMMAND_RETRY_MS) runQueuedCommand(q, p)
                 continue
             }
-            leaveQueue(q.id)
-            sendMessage(p, q.text, bound = q.bound())
+            dispatchQueued(q, p, automatic = true)
             handOver(server, p.id)
         }
     }
@@ -12707,7 +12710,7 @@ class AppViewModel internal constructor(
         }
         if (occupantChanged(q, target)) return
         if (q.writtenFor.otherHarness(target)) return offerQueuedAnyway(q.writtenFor, target, on(q.serverId)) {
-            if (queued.any { it.id == q.id }) { leaveQueue(q.id); sendMessage(target, q.text, bound = q.bound()) } }
+            if (queued.any { it.id == q.id }) { dispatchQueued(q, target) } }
         if (waitingForHermesComposer(target.id)) {
             flash("Waiting for Hermes to return to its composer after Usage.")
             return
@@ -12717,8 +12720,7 @@ class AppViewModel internal constructor(
             flash("Answer the pending question before sending.")
             return
         }
-        leaveQueue(q.id)
-        sendMessage(target, q.text, bound = q.bound())
+        if (q.command) sendQueuedNow(q) else dispatchQueued(q, target)
     }
 
     // A Send anyway's validity.
@@ -12748,8 +12750,7 @@ class AppViewModel internal constructor(
     private fun leaveQueue(id: Long) {
         queuedById(id)?.takeIf { it.leaving }?.let { settledAt["${it.serverId}|${it.paneId}"] = android.os.SystemClock.elapsedRealtime() }
         queued = queued.filterNot { it.id == id }
-        saveDrafts()
-        startQueue()
+        saveQueue()
     }
 
     // -- Send now (2.2.7) ---------------------------------------------------------------------------
@@ -12760,9 +12761,8 @@ class AppViewModel internal constructor(
 
     private fun queuedById(id: Long) = queued.firstOrNull { it.id == id }
     private fun updateQueued(id: Long, change: (QueuedPrompt) -> QueuedPrompt) {
-        // Its text never changes, so there is nothing to save.
         queued = queued.map { if (it.id == id) change(it) else it }
-        startQueue()
+        saveQueue()
     }
 
     /** A Chat tap authorizes this message only. The queue still decides when its turn comes. */
@@ -13048,7 +13048,7 @@ class AppViewModel internal constructor(
     fun cancelResend() { resendConfirm = null; pendingResend = null }
 
     /** Sends [item] once through [sendMessage] with all its guards; it leaves the queue only when delivered. */
-    private fun dispatchQueued(item: QueuedPrompt, target: Pane, token: Long? = null, then: (() -> Unit)? = null) {
+    private fun dispatchQueued(item: QueuedPrompt, target: Pane, token: Long? = null, automatic: Boolean = false, then: (() -> Unit)? = null) {
         // Pre-review M1 and M2: only a row still queued (not removed meanwhile), and, inside a Send
         // now attempt, only that attempt's own row (a replay or a second tap never sends it again).
         val now = queuedById(item.id) ?: return
@@ -13056,6 +13056,7 @@ class AppViewModel internal constructor(
         if (occupantChanged(now, target)) return
         updateQueued(item.id) { it.copy(sending = true, leaving = true, sendingSince = System.currentTimeMillis(), needsTap = false, note = null) }
         sendMessage(target, item.text, bound = item.bound(),
+            onHold = if (automatic) ({ updateQueued(item.id) { it.copy(sending = false, leaving = false) } }) else null,
             delivered = {
                 leaveQueue(item.id)
                 DiagLog.log("send", "to ${target.id}: send now delivered; removed from the queue")
@@ -15193,6 +15194,7 @@ class AppViewModel internal constructor(
     internal val draftsInFlightWire = mutableStateMapOf<String, String>()
     internal fun draftKey(serverId: String, paneId: String) = "$serverId|$paneId"
     private val draftStore = app.getSharedPreferences("composer-drafts", android.content.Context.MODE_PRIVATE)
+    private val queueStore = QueuedPromptStore(draftStore)
     private var draftSave: Job? = null
 
     /**
@@ -15499,8 +15501,7 @@ class AppViewModel internal constructor(
 
     internal fun saveDrafts() {
         draftSave?.cancel()
-        // 2.2.20: messages still waiting are kept with the drafts, so if Android ends the app they come back in the message box.
-        val snapshot = (unsentTexts() + queued.map { draftKey(it.serverId, it.paneId) to it.text })
+        val snapshot = unsentTexts()
             .filterNot { (_, text) -> SecretDrop.isSecretPath(text) }
             .groupBy({ it.first }, { it.second }).mapValues { (_, texts) -> texts.joinToString("\n") }
             .let { waiting -> composerDrafts + waiting.mapValues { (key, text) -> listOfNotNull(text, composerDrafts[key]).joinToString("\n") } }
@@ -15509,14 +15510,9 @@ class AppViewModel internal constructor(
             delay(300)
             runCatching {
                 if (snapshot.isEmpty() && paths.isEmpty()) { draftStore.edit().remove("sealed").apply(); return@runCatching }
-                storeDrafts(org.json.JSONObject().put("at", System.currentTimeMillis()).put("drafts", org.json.JSONObject(snapshot)).put("paths", org.json.JSONArray(paths)))
+                draftStore.storeDrafts(org.json.JSONObject().put("at", System.currentTimeMillis()).put("drafts", org.json.JSONObject(snapshot)).put("paths", org.json.JSONArray(paths)))
             }
         }
-    }
-
-    private fun storeDrafts(json: org.json.JSONObject) {
-        val sealed = DraftSeal.seal(json.toString().toByteArray())
-        draftStore.edit().putString("sealed", android.util.Base64.encodeToString(sealed, android.util.Base64.NO_WRAP)).apply()
     }
 
     /** 2.2.20: the panes, by draft key, whose secret's path still waits to be sent. Only the pane is kept, never the path. */
@@ -15529,27 +15525,15 @@ class AppViewModel internal constructor(
         key to (draftsInFlight[key]?.takeIf { ownFlight(p) } ?: p.text)
     }
 
-    private fun loadDrafts() {
-        runCatching {
-            val b64 = draftStore.getString("sealed", null) ?: return
-            val json = org.json.JSONObject(String(DraftSeal.open(android.util.Base64.decode(b64, android.util.Base64.NO_WRAP))))
-            if (System.currentTimeMillis() - json.optLong("at") > DRAFT_KEEP_MS) { draftStore.edit().remove("sealed").apply(); return }
-            val d = json.optJSONObject("drafts") ?: return
-            d.keys().forEach { k -> d.optString(k).takeIf { it.isNotEmpty() }?.let { composerDrafts[k] = it } }
-            val paths = json.optJSONArray("paths")?.takeIf { it.length() > 0 } ?: return
-            json.remove("paths")
-            storeDrafts(json)
-            sendNotices = sendNotices + List(paths.length()) { paths.getString(it) }.map { SendNotice(it.substringBefore('|'), it.substringAfter('|'), SECRET_PATH_LOST) }
-        }
-    }
-
     private val SECRET_PATH_LOST get() = "The app closed while the path of your secret waited to be sent, so it may not have been sent. Check the chat. The file is in ~/.herdrdroid/secrets on the computer."
 
-    /** How long unsent drafts are kept on the phone after the app last saved them. */
-    private val DRAFT_KEEP_MS = 6 * 60 * 60_000L
-
     init {
-        loadDrafts()
+        val paths = draftStore.loadDrafts(composerDrafts)
+        sendNotices = sendNotices + paths.map { SendNotice(it.substringBefore('|'), it.substringAfter('|'), SECRET_PATH_LOST) }
+        queued = runCatching { queueStore.load() }.getOrElse {
+            flashNote("Could not open the saved queue on this phone.")
+            emptyList()
+        }
         viewModelScope.launch { var first = true; snapshotFlow { unsentTexts() to heldPaths() }.collect { if (first) first = false else saveDrafts() } }
     }
 

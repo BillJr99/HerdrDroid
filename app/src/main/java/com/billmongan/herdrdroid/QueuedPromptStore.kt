@@ -1,0 +1,72 @@
+package com.billmongan.herdrdroid
+
+import android.content.SharedPreferences
+import android.util.Base64
+import com.billmongan.herdrdroid.AppViewModel.QueuedPrompt
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.SecretDrop
+import com.billmongan.herdrdroid.herdr.Status
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** The queue has no draft expiry. Commit each change before a write can start or a removal returns. */
+internal class QueuedPromptStore(private val store: SharedPreferences) {
+    private val key = "sealed-queue"
+
+    fun save(rows: List<QueuedPrompt>): Boolean = runCatching {
+        val data = JSONArray()
+        for (row in rows) {
+            if (SecretDrop.isSecretPath(row.text)) continue
+            data.put(JSONObject().put("server", row.serverId).put("pane", row.paneId).put("text", row.text)
+                .put("writtenFor", row.writtenFor?.identity()).put("occupant", row.occupant?.identity())
+                .put("command", row.command).put("uncertain", row.mayHaveSent || row.sending || row.leaving))
+        }
+        if (data.length() == 0) store.edit().remove(key).commit()
+        else store.edit().putString(key, Base64.encodeToString(DraftSeal.seal(data.toString().toByteArray()), Base64.NO_WRAP)).commit()
+    }.getOrDefault(false)
+
+    fun load(): List<QueuedPrompt> {
+        val sealed = store.getString(key, null) ?: return emptyList()
+        val data = JSONArray(String(DraftSeal.open(Base64.decode(sealed, Base64.NO_WRAP))))
+        return List(data.length()) { index ->
+            val row = data.getJSONObject(index)
+            val pane = row.getString("pane")
+            val uncertain = row.getBoolean("uncertain")
+            // Rebuild process-local ids in order. Never restore a live write, timer or permission to retry.
+            QueuedPrompt(System.nanoTime(), row.getString("server"), pane, row.getString("text"),
+                writtenFor = row.optJSONObject("writtenFor")?.pane(pane), occupant = row.optJSONObject("occupant")?.pane(pane),
+                command = row.getBoolean("command"), needsTap = true, mayHaveSent = uncertain,
+                note = if (uncertain) "It may have reached the agent. Check the chat before sending it again."
+                    else "Recovered after restart. Review before sending.")
+        }
+    }
+
+    /** Keep only the fields checked by sameCardOccupant and sameHarness. */
+    private fun Pane.identity() = JSONObject().put("tab", tabId).put("workspace", workspaceId)
+        .put("agent", agent).put("cwd", cwd).put("session", sessionId).put("terminal", terminalId)
+
+    private fun JSONObject.pane(id: String) = Pane(id, getString("tab"), getString("workspace"),
+        opt("agent") as? String, Status.UNKNOWN, "", getString("cwd"),
+        sessionId = opt("session") as? String, terminalId = opt("terminal") as? String)
+}
+
+internal fun SharedPreferences.storeDrafts(json: JSONObject) {
+    val sealed = DraftSeal.seal(json.toString().toByteArray())
+    edit().putString("sealed", Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
+}
+
+/** Only ordinary drafts expire. Return the pane keys of any lost secret paths once. */
+internal fun SharedPreferences.loadDrafts(drafts: MutableMap<String, String>): List<String> = runCatching {
+    val sealed = getString("sealed", null) ?: return emptyList()
+    val json = JSONObject(String(DraftSeal.open(Base64.decode(sealed, Base64.NO_WRAP))))
+    if (System.currentTimeMillis() - json.optLong("at") > 6 * 60 * 60_000L) {
+        edit().remove("sealed").apply()
+        return emptyList()
+    }
+    val saved = json.getJSONObject("drafts")
+    saved.keys().forEach { key -> saved.optString(key).takeIf { it.isNotEmpty() }?.let { drafts[key] = it } }
+    val paths = json.optJSONArray("paths")?.takeIf { it.length() > 0 } ?: return emptyList()
+    json.remove("paths")
+    storeDrafts(json)
+    List(paths.length()) { paths.getString(it) }
+}.getOrDefault(emptyList())
