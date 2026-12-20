@@ -12816,7 +12816,7 @@ class AppViewModel internal constructor(
                     back(if (force) "The app couldn't read ${p.agentName}'s input box, so nothing ran. It tries again by itself." else null, tap = false)
                 else -> back(com.billmongan.herdrdroid.questions.bangRefusal(result, why, p.agentName), tap = true)
             }
-        }, expectedDraft = composerDraft(p.id), commandOrigin = origin, queuedId = q.id) { t, allowed ->
+        }, queuedId = q.id) { t, allowed ->
             started = true
             bangCards.beginRow(q.id)
             why = t.client.submitBangCommand(t.pane, q.text, t.connection, force, ownBang = q.ownBang,
