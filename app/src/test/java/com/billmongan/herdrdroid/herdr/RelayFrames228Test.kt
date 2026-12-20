@@ -38,7 +38,7 @@ class RelayFrames228Test {
         for (agent in listOf("pi", "omp", "opencode")) {
             assertTrue(crossServerProposalFrames(raw, agent, emptyList()).isEmpty())
             assertTrue(crossServerProposalFrames(raw, agent, listOf(UserItem("x", raw))).isEmpty())
-            assertEquals("hello (2.2.20: a following user message keeps the card)",
+            assertEquals("2.2.20: a following user message keeps the card", "hello",
                 crossServerProposalFrames(raw, agent, listOf(reply, user)).single().text)
             assertTrue(crossServerProposalFrames(raw, agent, listOf(user, other)).isEmpty())
             assertTrue(crossServerProposalFrames(raw, agent, listOf(user, reply, other)).isEmpty())
