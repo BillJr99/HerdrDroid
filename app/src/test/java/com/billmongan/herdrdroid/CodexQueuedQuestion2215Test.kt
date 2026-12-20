@@ -817,23 +817,27 @@ class CodexQueuedQuestion2215Test {
         return out.joinToString("\n")
     }
 
+    private fun clippedQuestion() =
+        "  scripted removal. After the active run exits, may I remove only codex-ferrite-build on the build host and rebuild that cache for the\n  remaining checks?"
+
     /** A realistic blank boundary above the visible question: stable transcript, blank, then the question rows. */
     @Test fun aTranscriptAboveAClippedQuestionWithABlankBoundaryDoesNotRepeatTheKey() {
         val choices = clippedChoices()
-        val screen = "  stable transcript line\n\n  remaining checks?\n\n$choices"
-        autoFixture(screen) {
+        val q = clippedQuestion()
+        val a = "  stable transcript line\n\n$q\n\n$choices"
+        val b = "  changed transcript line\n\n$q\n\n$choices"
+        autoFixture(a) {
             // The shot digest is the question rows and the options, not the transcript above the blank.
             assertEquals(
-                CodexQueuedQuestion.revealFingerprint("  remaining checks?\n$choices").content,
-                CodexQueuedQuestion.revealFingerprint(screen).content,
+                CodexQueuedQuestion.revealFingerprint(b).content,
+                CodexQueuedQuestion.revealFingerprint(a).content,
             )
             drainWithTime { sent.isNotEmpty() }
             assertEquals(listOf("shift+left"), sent)
             drainWithTime { !vm.answerInFlight("p1") }
-            val updated = screen.replace("stable transcript line", "changed transcript line")
-            frame = updated
-            val prompt = checkNotNull(detectPrompt(updated, true, "codex"))
-            vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, updated)
+            frame = b
+            val prompt = checkNotNull(detectPrompt(b, true, "codex"))
+            vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, b)
             drainWithTime { !vm.answerInFlight("p1") }
             assertEquals("a transcript above the blank must not repeat the key", listOf("shift+left"), sent)
         }
