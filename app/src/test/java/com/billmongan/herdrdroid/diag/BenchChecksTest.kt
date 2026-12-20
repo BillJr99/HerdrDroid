@@ -34,6 +34,14 @@ class BenchChecksTest {
         ).forEach { title -> assertTrue("missing check: $title\n$titles", titles.contains(title)) }
     }
 
+    @Test fun phoneChecksCoverQueueRecoveryAndBusyWarningCleanup() {
+        val steps = benchChecks.associate { it.id to it.steps }
+        for (word in listOf("Send when ready", "restart", "draft", "Held"))
+            assertTrue(steps.getValue("B01").contains(word))
+        for (word in listOf("temporary", "closes", "Dismiss", "restart"))
+            assertTrue(steps.getValue("B10").contains(word))
+    }
+
     @Test fun everyCheckTellsWhereAndHowAndWhatPassMeans() {
         for (c in benchChecks) {
             assertTrue("${c.id} has no screen", c.screen.isNotBlank())

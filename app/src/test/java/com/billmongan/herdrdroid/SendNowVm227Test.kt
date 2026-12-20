@@ -217,6 +217,15 @@ class SendNowVm227Test {
         assertEquals(listOf("submit:Use this example."), writes)
     }
 
+    @Test fun longOrMultilineMessagesWaitForIdleWithoutRepeatedAttempts() = fixture("codex", codexBusy) {
+        vm.sendWhenReady(queue("First line\nSecond line"))
+        kotlinx.coroutines.runBlocking { vm.readPane("p1") }
+        val row = vm.queued.single()
+        assertFalse(row.steerWhenReady)
+        assertTrue(row.note.orEmpty().contains("idle"))
+        assertTrue(writes.isEmpty())
+    }
+
     @Test fun uncertainInterjectionStopsAutomaticDelivery() = fixture("codex", codexBusy) {
         vm.sendWhenReady(queue("Only once"))
         promptExit = 1
