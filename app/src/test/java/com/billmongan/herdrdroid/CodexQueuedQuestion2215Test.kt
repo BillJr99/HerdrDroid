@@ -806,32 +806,40 @@ class CodexQueuedQuestion2215Test {
         }
     }
 
-    /** A leading blank above transcript rows flush against the question still must not repeat the key (L1). */
-    @Test fun aLeadingBlankDoesNotLetTranscriptRowsAboveTheQuestionRepeatTheKey() {
-        val screen = hidden().replace(
-            "  scripted removal.",
-            "\n  Checked 3 files\n  Did that work?\n  then?\n  scripted removal.",
-        )
+    private fun clippedChoices() = hidden().lines().dropWhile { !it.startsWith("  • ") }.joinToString("\n")
+
+    /** A realistic blank boundary above the visible question: stable transcript, blank, then the question rows. */
+    @Test fun aTranscriptAboveAClippedQuestionWithABlankBoundaryDoesNotRepeatTheKey() {
+        val choices = clippedChoices()
+        val screen = "  stable transcript line\n\n  remaining checks?\n\n$choices"
         autoFixture(screen) {
+            // The shot digest is the question rows and the options, not the transcript above the blank.
+            assertEquals(
+                CodexQueuedQuestion.revealFingerprint("  remaining checks?\n\n$choices").content,
+                CodexQueuedQuestion.revealFingerprint(screen).content,
+            )
             drainWithTime { sent.isNotEmpty() }
             assertEquals(listOf("shift+left"), sent)
             drainWithTime { !vm.answerInFlight("p1") }
-            val updated = screen.replace("3 files", "4 files")
+            val updated = screen.replace("stable transcript line", "changed transcript line")
             frame = updated
             val prompt = checkNotNull(detectPrompt(updated, true, "codex"))
             vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, updated)
             drainWithTime { !vm.answerInFlight("p1") }
-            assertEquals("transcript rows above the question must not repeat the key", listOf("shift+left"), sent)
+            assertEquals("a transcript above the blank must not repeat the key", listOf("shift+left"), sent)
         }
     }
 
-    /** A transcript row ending in "?" directly above the choices is not the question (M1 churn). */
-    @Test fun aTranscriptRowEndingInAQuestionMarkAboveTheChoicesIsNotTheQuestion() {
-        val screen = hidden().replace(
-            "  scripted removal.",
-            "  Checked 3 files\n  Did that work?\n  then?\n  scripted removal.",
-        )
+    /** The unbounded shape: a transcript row ending in "?" flush against the choices, with no blank. */
+    @Test fun aTranscriptFlushAboveTheChoicesDoesNotRepeatTheKey() {
+        val choices = clippedChoices()
+        val screen = "  Checked 3 files\n  Did that work?\n  then?\n$choices"
         autoFixture(screen) {
+            // With no blank boundary the run reaches the viewport top, so nothing above it hashes.
+            assertEquals(
+                CodexQueuedQuestion.revealFingerprint(choices).content,
+                CodexQueuedQuestion.revealFingerprint(screen).content,
+            )
             drainWithTime { sent.isNotEmpty() }
             assertEquals(listOf("shift+left"), sent)
             drainWithTime { !vm.answerInFlight("p1") }
@@ -840,7 +848,7 @@ class CodexQueuedQuestion2215Test {
             val prompt = checkNotNull(detectPrompt(updated, true, "codex"))
             vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, updated)
             drainWithTime { !vm.answerInFlight("p1") }
-            assertEquals("a transcript change above the choices must not repeat the key", listOf("shift+left"), sent)
+            assertEquals("an unbounded transcript must not repeat the key", listOf("shift+left"), sent)
         }
     }
 
