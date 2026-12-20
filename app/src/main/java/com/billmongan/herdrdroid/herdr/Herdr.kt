@@ -4196,8 +4196,6 @@ internal fun codexNeedsYouReason(tail: String): String? {
     }
 }
 
-internal val PI_SELECT_FOOTER = Regex("""↑↓\s+navigate\s+enter select\s+escape/ctrl\+c cancel""", RegexOption.IGNORE_CASE)
-
 /** A row of pi's dialog border (its DynamicBorder): one run of "─" across the pane. */
 private val PI_DIALOG_RULE = Regex("""^\s*─{3,}\s*$""")
 /** pi 1.6.0's footer folder row: the folder ("~/…" or "/…"), then its git branch and session name. */
@@ -4238,7 +4236,7 @@ private fun piTailRejected(under: List<String>) {
  * Anything else under it (newer output, another rule) makes the hint old output.
  */
 internal fun piLiveSelectHint(plain: String): Int {
-    val rows = plain.lines()
+    val rows = joinPiHint(plain).lines()
     val last = rows.indexOfLast { !isChrome(it) }
     if (last < 0) return -1
     if (PI_SELECT_FOOTER.matches(rows[last].trim())) return last
@@ -5167,7 +5165,13 @@ internal fun detectOpenCodePermission(styled: String, text: String): Prompt? {
     fun cleanBody(i: Int) = clean(bodyRow(i))
     val control = clean(rows[footer])
     val hint = OPENCODE_PERMISSION_HINT.find(control) ?: openCodeClippedPermissionHint(rows, footer, control)
-    val title = (footer downTo maxOf(0, footer - 60)).firstOrNull { OPENCODE_PERMISSION_TITLE.matches(clean(rows[it])) }
+    val title = (footer downTo maxOf(0, footer - TALL_QUESTION_ROWS)).firstOrNull {
+        OPENCODE_PERMISSION_TITLE.matches(clean(rows[it]))
+    }?.takeIf { start ->
+        footer - start <= 60 || (start until footer).all {
+            OPENCODE_PERMISSION_GUTTER.containsMatchIn(rows[it]) && !OPENCODE_PERMISSION_HINT.containsMatchIn(rows[it])
+        }
+    }
     if (hint == null && (title == null || openCodePermissionRan(text))) return null
     // A shell command wrapped inside the dialog can start a row with ">" (">/dev/null 2>&1"): it is
     // the command being asked about, not an input row under the dialog (2.1.2).
@@ -5931,6 +5935,7 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     if (agent.equals("codex", true)) CodexQueuedQuestion.detect(unstyled)?.let { return it }
     val queueRows = if (agent.equals("codex", true)) codexFollowUpRows(unstyled) else emptySet()
     val plain = when {
+        agent.equals("pi", true) -> joinPiHint(unstyled)
         queueRows.isNotEmpty() -> unstyled.lines().mapIndexed { index, row ->
             if (index in queueRows) "" else row
         }.joinToString("\n")

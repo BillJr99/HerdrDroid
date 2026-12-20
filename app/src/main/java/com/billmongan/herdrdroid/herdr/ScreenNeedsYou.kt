@@ -76,7 +76,7 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
 }
 
 private fun hasPiDirectoryFooter(rows: List<String>): Boolean {
-    val tail = rows.map(String::trim).filter(String::isNotEmpty).takeLast(4)
+    val tail = joinPiHint(rows.joinToString("\n")).lines().map(String::trim).filter(String::isNotEmpty).takeLast(4)
     return tail.size == 4 && piLiveSelectHint(tail.first()) == 0 &&
         tail[1].length >= 3 && tail[1].all { it == '─' } &&
         tail[2].startsWith("/") && tail[2] == tail[3]
@@ -142,7 +142,7 @@ internal fun screenChoicePromptReason(tail: String, agent: String?): String? {
 
 /** pi's select footer still on screen but no longer live under it; the old dialog is not waiting. */
 private fun piSelectHintStale(plain: String): Boolean =
-    plain.lines().any { PI_SELECT_FOOTER.matches(it.trim()) } && piLiveSelectHint(plain) < 0
+    joinPiHint(plain).lines().any { PI_SELECT_FOOTER.matches(it.trim()) } && piLiveSelectHint(plain) < 0
 
 /** OpenCode's permission buttons, read as one row by [detectButtonRow]. */
 private val OPENCODE_PERMISSION_ROW = Regex("""Allow once\s{2,}Always allow\s{2,}Reject""")
