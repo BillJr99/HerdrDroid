@@ -425,7 +425,12 @@ object Notify {
      * false.
      */
     private fun post(ctx: Context, id: Int, notification: android.app.Notification, tag: String? = null): Boolean {
-        if (tag == null) buttonsLeave(ctx, id, notification)
+        if (tag == null) {
+            buttonsLeave(ctx, id, notification)
+            // hd2220 L1: an alert with no buttons leaves nothing under the finger, so a later tap must not
+            // re-arm the window as if answer buttons had just gone away.
+            if (notification.actions.isNullOrEmpty()) withButtons.remove(id)
+        }
         return try {
             NotificationManagerCompat.from(ctx).notify(tag, id, notification)
             true
@@ -832,8 +837,10 @@ object Notify {
 
     fun clear(ctx: Context, serverId: String, paneId: String) {
         AlertGrouping.clear("$serverId|$paneId")
-        buttonsLeave(ctx, id(serverId, paneId))
-        NotificationManagerCompat.from(ctx).cancel(id(serverId, paneId))
+        val gone = id(serverId, paneId)
+        buttonsLeave(ctx, gone)
+        withButtons.remove(gone)
+        NotificationManagerCompat.from(ctx).cancel(gone)
     }
 
     /** Opens the exact pending prompt in the app. There are no answer buttons or routing IDs. */

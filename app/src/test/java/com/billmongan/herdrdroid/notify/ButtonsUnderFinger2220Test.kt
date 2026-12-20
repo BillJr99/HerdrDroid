@@ -144,6 +144,18 @@ class ButtonsUnderFinger2220Test {
         assertEquals(listOf("Yes", "No"), buttons("b4").take(2))
     }
 
+    /** hd2220 L1: a plain notice tapped long after the buttons were cleared must not re-arm the window. */
+    @Test fun aTapOnAPlainNoticeLongAfterTheButtonsLeftDoesNotArmTheWindowAgain() {
+        ask("b12", "Use one?")
+        Notify.clear(app, "srv", "b12")
+        later(10_500)
+        Notify.unread(app, "srv", "Fixture", "b12", "pi")
+        Notify.alertGone("srv", "b12")
+        app.getSystemService(NotificationManager::class.java).cancel("srv|b12".hashCode())
+        ask("b12", "Use two?")
+        assertEquals("no buttons were showing when it was tapped", listOf("Yes", "No"), buttons("b12").take(2))
+    }
+
     @Test fun theSameQuestionKeepsItsButtons() {
         ask("b5", "Use one?")
         repeat(2) {
