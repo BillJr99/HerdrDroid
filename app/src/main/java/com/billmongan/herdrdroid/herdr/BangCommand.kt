@@ -262,7 +262,7 @@ internal object BangCommands {
         Regex("""(?i)(?<=[?&#])([\w.%\[\]-]*$SECRET_NAME=)[^&\s"'#]+""") to "$1[redacted]",
         // A key as the name in an address: long, with digits. A short name can't be told from a login.
         Regex("""://(?=[^/\s"'@]*?(?:[0-9a-fA-F]{16}|\b(?=[A-Za-z_]*\d)\w{20}))[^/\s"']*@""") to "://[redacted]@",
-        // The word after a setting's name, as in "aws configure set aws_secret_access_key VALUE".
+        // The word after a setting's name, as in "mytool configure set mytool_secret_access_key VALUE".
         Regex("""(?i)(?<![^\s"'])([\w.]*\w[._](?:secret|token|password|passwd|passphrase|(?:api|access|private|secret)_?key)\s+["']?)(?![-$\s\[|&;<>"'])[^\s"']+""") to "$1[redacted]",
         // curl -u name:password, and name:password@host without a scheme.
         Regex("""(\bcurl\b[^\n|;]*?\s(?:-[A-Za-z]*[uU]\s*|--(?:proxy-)?user[\s=]+)["']?[^\s"':]+:)(?!\$)[^\s"']+""") to "$1[redacted]",
