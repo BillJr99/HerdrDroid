@@ -536,6 +536,36 @@ class PaneWarningDetails2211VmTest {
         assertEquals(1, vm.warningFor(pane))
     }
 
+    @Test fun busyCodexReadsOnlyTemporaryPaneAndDismissHidesThisOccupant() = fixture {
+        busy()
+        seedCount(1)
+        var probes = 0
+        vm.openPaneWarnings(pane.id, probe = { _, current ->
+            assertTrue(current())
+            probes++
+            PaneWarningResult.Ready(listOf(diagnostic))
+        }) { _, _, _ -> error("Must not open the original") }
+        assertEquals(1, probes)
+        val review = checkNotNull(vm.paneWarningReview)
+        assertTrue(review.temporary)
+        assertFalse(review.warnings.single().canDiagnose)
+        vm.dismissPaneWarning(pane.id, diagnostic)
+        assertNull(vm.paneWarningReview)
+        assertTrue(vm.warningsHidden(pane))
+        replaceOccupant()
+        assertFalse(vm.warningsHidden(pane))
+    }
+
+    @Test fun busyDuringReadUsesProbeAndReportsFailureInline() = fixture {
+        seedCount(1)
+        vm.openPaneWarnings(pane.id, probe = { _, _ ->
+            PaneWarningResult.Unavailable("Could not open temporary pane.")
+        }) { _, _, _ -> PaneWarningResult.Busy }
+        val review = checkNotNull(vm.paneWarningReview)
+        assertTrue(review.retry)
+        assertEquals("Could not open temporary pane.", review.issue)
+    }
+
     private class Fixture : Herdr.Commands {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         private val server = Server(id = "source", name = "Board source", host = "example.invalid", port = 1,
