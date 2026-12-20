@@ -633,7 +633,7 @@ class BangSend2215VmTest {
             assertNull("$l", vm.notice)
             // The queue retries on its own cadence and backs off 15 s after a refused check, so a fixed number of
             // passes races it: pump until the row has gone rather than counting passes.
-            connected(passes = 14) { vm.queued.none { it.serverId == current?.id } }
+            connected(passes = 14) { vm.queued.isEmpty() && writes().isNotEmpty() }
             assertTrue("$l: ${writes()}", writes().single().contains("'bash ~/work/active/example-project/proposals/example-change/install.sh'"))
             assertTrue("$l: ${vm.queued}", vm.queued.isEmpty())
             assertNull("$l", vm.notice)
