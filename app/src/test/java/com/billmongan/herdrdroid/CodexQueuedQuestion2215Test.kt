@@ -527,10 +527,16 @@ class CodexQueuedQuestion2215Test {
         assertTrue(sent.isEmpty())
     }
 
-    @Test fun severalQuestionsSendNoAutoKey() = autoFixture(res("queued.txt").replace("? 1 question", "? 2 questions")) {
-        drainWithTime { !vm.answerInFlight("p1") }
-        assertTrue(sent.isEmpty())
-    }
+    /**
+     * 2.2.20 (Bill: plural queues are inaccessible on the phone): a valid
+     * plural indicator opens the current picker by itself, exactly once, and
+     * sends no answer keys. Overrides the old "plural sends nothing" rule.
+     */
+    @Test fun severalQuestionsOpenThePickerOnceButSendNoAnswerKeys() =
+        autoFixture(hidden().replace("? 1 question", "? 2 questions")) {
+            drainWithTime { sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), sent)
+        }
 
     @Test fun queuedInputsAndItsClippedFormSendNoAutoKey() {
         autoFixture(codexQueuedInputViewport) {
@@ -685,12 +691,24 @@ class CodexQueuedQuestion2215Test {
 
     /** A write refused before any input forgets the shot, so the next read of the same indicator can send the key. */
     /**
-     * 2.2.20: a plural queue never auto-reveals; each question reveals on its
-     * own only when it is the single current one. Pins the scope guard.
+     * 2.2.20 (Bill: plural queues are inaccessible on the phone): a valid
+     * plural indicator reveals the current picker like a single one does.
+     * Ambiguous screens (no count, no hint, picker already open) still reveal nothing.
      */
-    @Test fun pluralQueueNeverReveals() {
+    @Test fun pluralQueueRevealsCurrentPickerRegion() {
         val two = hidden().replace("? 1 question", "? 2 questions")
-        assertNull(CodexQueuedQuestion.revealRegion(two))
+        assertNotNull(CodexQueuedQuestion.revealRegion(two))
+    }
+
+    @Test fun pluralQueueWithoutACountNeverReveals() {
+        val noCount = hidden().replace("? 1 question", "? questions")
+        assertNull(CodexQueuedQuestion.revealRegion(noCount))
+    }
+
+    @Test fun pluralQueueWithoutAHintNeverReveals() {
+        val noHint = hidden().lines().filterNot { it.trim() == "shift+← to answer" }.joinToString("\n")
+            .replace("? 1 question", "? 2 questions")
+        assertNull(CodexQueuedQuestion.revealRegion(noHint))
     }
 
     /**
