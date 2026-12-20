@@ -202,6 +202,8 @@ fun TranscriptChat(
     modifier: Modifier = Modifier,
     follow: ChatFollow = remember(state) { ChatFollow() },
     itemTimes: Map<String, Long> = emptyMap(),
+    chatQueue: (@Composable () -> Unit)? = null,
+    lastQueuedId: Long? = null,
 ) {
     val scope = rememberCoroutineScope()
     val total = rows.size + 3
@@ -269,9 +271,12 @@ fun TranscriptChat(
     // A message you just sent takes the chat to the bottom once; one that stays unsent does not
     // pull it down again on every update (1.2.8).
     var lastPending by remember(state) { mutableStateOf(pending.size) }
-    LaunchedEffect(rows.size, lastKey, lastSig, pending.map { it.first }, working) {
-        if (rows.isEmpty()) return@LaunchedEffect
-        val pendingGrew = pending.size > lastPending
+    var previousQueuedId by remember(state) { mutableStateOf(lastQueuedId) }
+    LaunchedEffect(rows.size, lastKey, lastSig, pending.map { it.first }, working, lastQueuedId) {
+        val appended = lastQueuedId != null && lastQueuedId > (previousQueuedId ?: Long.MIN_VALUE)
+        previousQueuedId = lastQueuedId
+        if (rows.isEmpty() && !appended) return@LaunchedEffect
+        val pendingGrew = pending.size > lastPending || appended
         lastPending = pending.size
         if (first) {
             first = false
@@ -419,6 +424,7 @@ fun TranscriptChat(
                         }
                     }
                 }
+                chatQueue?.invoke()
             }
             if (!grokQueue) item(key = "_pending") { pendingMessages() }
             item(key = "_tail") {

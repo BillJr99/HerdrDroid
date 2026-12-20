@@ -1254,6 +1254,52 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             Text(it, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
         }
 
+        val inChat = !fullTerminal && !live
+        val queuedMessages: @Composable () -> Unit = {
+            idleQueue.forEachIndexed { i, q ->
+                androidx.compose.runtime.key(q.id) {
+                    // 2.2.19: the row's button is always enabled. A tap that cannot send says why
+                    // on the row and keeps the message queued. 2.2.20: it has the menu's name, Send immediately.
+                    val blockedWhy = when {
+                        q.inFlight() -> "Already sending this message."
+                        usageBlocksInput -> "Close the usage panel before sending."
+                        waitingForHermes -> "Waiting for Hermes to return to its composer after Usage."
+                        typingAnswer -> "Finish or clear your answer before sending."
+                        else -> null
+                    }
+                    PendingMessageRow(
+                        title = when {
+                            q.showsSending -> "Sending now"
+                            q.mayHaveSent -> "Delivery not confirmed"
+                            q.needsTap -> "Not sent"
+                            else -> if (inChat && !vm.linkDown) "Queued" else queuedTitle(vm.linkDown)
+                        },
+                        text = q.text,
+                        chatBubble = inChat,
+                        needsTap = q.stuck,
+                        note = if (!q.stuck && !q.inFlight() && (idleQueue.take(i).any { it.stuck } || vm.heldNeedsTap(q.paneId))) QUEUED_BEHIND
+                            else if (q.note == null) QUEUED_FOR_QUESTION.takeIf { questionCard != null && !q.inFlight() }
+                            else q.note.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
+                        onEdit = if (q.inFlight() || q.mayHaveSent || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(q.text)) null
+                            else ({ vm.editQueued(q)?.let(::backToBox) }),
+                        onRemove = { vm.cancelQueued(q) },
+                        sendLabel = "Send immediately",
+                        onSend = { blockedWhy?.let { vm.sayOnRow(q.id, it) } ?: vm.sendQueuedNow(q) },
+                        sendEnabled = true,
+                        // 2.2.7: long-press for the same send, with Edit, Copy, Share and Remove.
+                        forceSendMenu = true,
+                        menuSendLabel = if (backgroundSupport(pane?.agent, pane?.agentName ?: "") == null) "Send immediately (background running tasks)" else "Send immediately",
+                        onMenuSend = if (inChat || vm.queuedSendAvailable(pane, status, liveScreenText))
+                            ({ blockedWhy?.let { vm.sayOnRow(q.id, it) } ?: vm.sendQueuedNow(q) }) else null,
+                    )
+                }
+            }
+        }
+        val chatQueue: (@Composable () -> Unit)? = if (inChat && idleQueue.isNotEmpty()) ({
+            Column(Modifier.fillMaxWidth().testTag("chat-queue"), horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(8.dp)) { queuedMessages() }
+        }) else null
+
         // ---- The conversation ---------------------------------------------------------------
         if (live) {
             HermesLiveChat(vm, Modifier.weight(1f).fillMaxWidth(), onReturnToPane = ::returnToHermesPane)
@@ -1266,6 +1312,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 workingLabel = "",
                 agentName = pane?.agentName ?: "The agent",
                 pending = vm.pendingFor(paneId),
+                chatQueue = chatQueue,
+                lastQueuedId = idleQueue.lastOrNull()?.id,
                 itemTimes = chatTimes,
                 more = vm.transcriptMore,
                 size = liveSize,
@@ -1372,6 +1420,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         times = vm.screenTimesFor(paneId), onSeen = { if (terminalFrame != null) vm.noteScreenSeen(paneId, it) },
                         hostOffsetMs = vm.hostOffsetMs(), hostTz = vm.hostTzMinutes())
                 }
+                chatQueue?.invoke()
                 HeldInPlace(cardPlace, promptCard)
                 if (cardPlace.room > 0) CardRoom(cardPlace)
             }
@@ -1401,49 +1450,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 )
             }
             val linkWait = vm.linkWaitFor(paneId)
-            if (idleQueue.isNotEmpty() || unsent.isNotEmpty() || linkWait != null) {
+            if ((!inChat && idleQueue.isNotEmpty()) || unsent.isNotEmpty() || linkWait != null) {
                 val rows = rememberScrollState()
                 Column(
                     Modifier.heightIn(max = 160.dp).scrollMark(rows).verticalScroll(rows),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    idleQueue.forEachIndexed { i, q ->
-                        androidx.compose.runtime.key(q.id) {
-                            // 2.2.19: the row's button is always enabled. A tap that cannot send says why
-                            // on the row and keeps the message queued. 2.2.20: it has the menu's name, Send immediately.
-                            val blockedWhy = when {
-                                q.inFlight() -> "Already sending this message."
-                                usageBlocksInput -> "Close the usage panel before sending."
-                                waitingForHermes -> "Waiting for Hermes to return to its composer after Usage."
-                                typingAnswer -> "Finish or clear your answer before sending."
-                                else -> null
-                            }
-                            PendingMessageRow(
-                                title = when {
-                                    q.showsSending -> "Sending now"
-                                    q.mayHaveSent -> "Delivery not confirmed"
-                                    q.needsTap -> "Not sent"
-                                    else -> queuedTitle(vm.linkDown)
-                                },
-                                text = q.text,
-                                needsTap = q.stuck,
-                                note = if (!q.stuck && !q.inFlight() && (idleQueue.take(i).any { it.stuck } || vm.heldNeedsTap(q.paneId))) QUEUED_BEHIND
-                                    else if (q.note == null) QUEUED_FOR_QUESTION.takeIf { questionCard != null && !q.inFlight() }
-                                    else q.note.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
-                                onEdit = if (q.inFlight() || q.mayHaveSent || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(q.text)) null
-                                    else ({ vm.editQueued(q)?.let(::backToBox) }),
-                                onRemove = { vm.cancelQueued(q) },
-                                sendLabel = "Send immediately",
-                                onSend = { blockedWhy?.let { vm.sayOnRow(q.id, it) } ?: vm.sendQueuedNow(q) },
-                                sendEnabled = true,
-                                // 2.2.7: long-press for the same send, with Edit, Copy, Share and Remove.
-                                forceSendMenu = true,
-                                menuSendLabel = if (backgroundSupport(pane?.agent, pane?.agentName ?: "") == null) "Send immediately (background running tasks)" else "Send immediately",
-                                onMenuSend = if (vm.queuedSendAvailable(pane, status, liveScreenText))
-                                    ({ blockedWhy?.let { vm.sayOnRow(q.id, it) } ?: vm.sendQueuedNow(q) }) else null,
-                            )
-                        }
-                    }
+                    if (!inChat) queuedMessages()
                     unsent.forEach { p ->
                         androidx.compose.runtime.key(p.id) {
                             // 2.2.19 (Bill, 2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19"):
@@ -2058,6 +2071,7 @@ internal fun PendingMessageRow(
     onEdit: (() -> Unit)? = null,
     /** 2.2.20: only a tap can send it, and later messages wait for it: the row stands out. */
     needsTap: Boolean = false,
+    chatBubble: Boolean = false,
 ) {
     var menu by remember { mutableStateOf(false) }
     // 2.2.20: the open menu keeps the items it opened with, so none moves under a finger; one that no longer applies is grey.
@@ -2065,9 +2079,15 @@ internal fun PendingMessageRow(
     var menuEdit by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val context = androidx.compose.ui.platform.LocalContext.current
+    val shape = if (chatBubble) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp) else RoundedCornerShape(12.dp)
+    val background = when {
+        needsTap -> Palette.OrangeSoft
+        chatBubble -> Palette.Bubble
+        else -> Palette.BlueSoft
+    }
     Column(
-        Modifier.fillMaxWidth().background(if (needsTap) Palette.OrangeSoft else Palette.BlueSoft, RoundedCornerShape(12.dp))
-            .then(if (needsTap) Modifier.border(1.dp, Palette.OrangeEdge, RoundedCornerShape(12.dp)).semantics { stateDescription = "Needs your tap" } else Modifier)
+        Modifier.fillMaxWidth(if (chatBubble) 0.88f else 1f).background(background, shape)
+            .then(if (needsTap) Modifier.border(1.dp, Palette.OrangeEdge, shape).semantics { stateDescription = "Needs your tap" } else Modifier)
             .padding(start = 12.dp, end = 4.dp),
     ) {
         val content = if (forceSendMenu) Modifier.combinedClickable(
@@ -2077,8 +2097,9 @@ internal fun PendingMessageRow(
         ) else Modifier
         Box(Modifier.fillMaxWidth()) {
             Column(content.fillMaxWidth().heightIn(min = 48.dp).padding(top = 6.dp)) {
-                Text(title, color = if (needsTap) Palette.OrangeInk else Palette.Blue, fontSize = 12.sp)
-                Text(text, color = Palette.Ink, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(title, color = if (needsTap) Palette.OrangeInk else if (chatBubble) Palette.Muted else Palette.Blue, fontSize = 12.sp)
+                Text(text, color = if (chatBubble && !needsTap) Palette.Muted else Palette.Ink,
+                    fontSize = 13.sp, maxLines = if (chatBubble) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
                 note?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
             }
             if (forceSendMenu) {
