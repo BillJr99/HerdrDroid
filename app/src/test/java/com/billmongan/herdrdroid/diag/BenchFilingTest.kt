@@ -119,6 +119,18 @@ class BenchFilingTest {
         assertNull(findBenchCard(state, "srv", "HerdrDroid", "B01"))
     }
 
+    @Test fun dedupeFindsACardByResumeNotesWhenTheTitleChanged() {
+        val draft = benchCardDraft(parseBenchFailures(herdrdroidReport).single())
+        val card = BoardCard(
+            JSONObject().put("id", "c1").put("title", "Renamed by the user")
+                .put("resume_notes", draft.optString("resume_notes")).put("status", "backlog"),
+        )
+        val state = mapOf("srv" to BoardServer("store", cards = mapOf(card.id to card)))
+        val match = findBenchCard(state, "srv", "HerdrDroid", "B02")
+        assertTrue(match is BenchMatch.Card)
+        assertEquals("c1", (match as BenchMatch.Card).card.id)
+    }
+
     @Test fun aFailedRowWithNoScreenStillDrafts() {
         val failure = parseBenchFailures(lodestoneReport).single { it.id == "B19" }
         val fields = benchCardDraft(failure)

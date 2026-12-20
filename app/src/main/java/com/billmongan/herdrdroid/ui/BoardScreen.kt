@@ -531,7 +531,12 @@ private fun BoardCardEditor(card: BoardCard?, initial: JSONObject? = null, onDis
             TextButton(enabled = !values["title"].isNullOrBlank(), onClick = {
                 val fields = JSONObject()
                 for ((key, value) in values) {
-                    if (value == seed[key]) continue
+                    // An edit sends only what changed; a prefilled new card sends its draft fields.
+                    if (card != null) {
+                        if (value == seed[key]) continue
+                    } else if (value.isBlank()) {
+                        continue
+                    }
                     if (key in lists) fields.put(key, stringArray(value.lineSequence().map(String::trim).filter(String::isNotBlank).toList()))
                     else fields.put(key, value)
                 }

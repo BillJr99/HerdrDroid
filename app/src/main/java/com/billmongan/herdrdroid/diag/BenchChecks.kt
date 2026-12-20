@@ -280,8 +280,11 @@ fun parseBenchFailures(text: String): List<BenchFailure> {
     return out
 }
 
-/** The stable marker that ties a Board card to one source and case, e.g. `herdrdroid bench b02`. */
-fun benchMarker(source: String, id: String) = "${source.lowercase()} bench ${id.lowercase()}"
+/** The stable marker in a card's notes, e.g. `bench herdrdroid b02`. */
+fun benchMarker(source: String, id: String) = "bench ${source.lowercase()} ${id.lowercase()}"
+
+/** The same marker in the title form, e.g. `herdrdroid bench b02`. */
+private fun benchTitleMarker(source: String, id: String) = "${source.lowercase()} bench ${id.lowercase()}"
 
 /** The Board editor fields for one failed case. Only known, redacted fields; no raw report text. */
 fun benchCardDraft(failure: BenchFailure): JSONObject = JSONObject()
@@ -290,21 +293,23 @@ fun benchCardDraft(failure: BenchFailure): JSONObject = JSONObject()
     .put("goal", "Reproduce ${failure.id} on the device, fix, then re-run it.")
     .put("next", "Reproduce ${failure.id} on the device, fix, then re-run bench case ${failure.id}.")
     .put("state", "backlog")
-    .put("resume_notes", "Bench ${benchMarker(failure.source, failure.id)} FAIL section=${failure.section} time=${failure.timeSeconds}s evidence=${failure.evidence}")
+    .put("resume_notes", "${benchMarker(failure.source, failure.id)} FAIL section=${failure.section} time=${failure.timeSeconds}s evidence=${failure.evidence}")
 
 /** The cached card or queued create that already files [source] + [id] on [server], if any. */
 internal fun findBenchCard(state: Map<String, BoardServer>, server: String, source: String, id: String): BenchMatch? {
     val board = state[server] ?: return null
-    val marker = benchMarker(source, id)
+    val markers = listOf(benchMarker(source, id), benchTitleMarker(source, id))
     fun matches(value: String): Boolean {
         val lower = value.lowercase()
-        var at = lower.indexOf(marker)
-        while (at >= 0) {
-            val end = at + marker.length
-            val leftOk = at == 0 || !lower[at - 1].isLetterOrDigit()
-            val rightOk = end >= lower.length || !lower[end].isLetterOrDigit()
-            if (leftOk && rightOk) return true
-            at = lower.indexOf(marker, end)
+        for (marker in markers) {
+            var at = lower.indexOf(marker)
+            while (at >= 0) {
+                val end = at + marker.length
+                val leftOk = at == 0 || !lower[at - 1].isLetterOrDigit()
+                val rightOk = end >= lower.length || !lower[end].isLetterOrDigit()
+                if (leftOk && rightOk) return true
+                at = lower.indexOf(marker, end)
+            }
         }
         return false
     }

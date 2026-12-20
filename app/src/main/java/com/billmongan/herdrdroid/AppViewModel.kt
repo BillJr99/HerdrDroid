@@ -10829,11 +10829,13 @@ class AppViewModel internal constructor(
                 benchShare = failures
                 benchDraft = null
                 benchNotice = null
+                pendingShare = null
                 screen = Screen.Board
                 return
             }
         }
         pendingShare = Share(text?.trim(), uri)
+        benchShare = null
         if (herdr != null && screen !is Screen.Tabs) screen = Screen.Tabs
     }
 
