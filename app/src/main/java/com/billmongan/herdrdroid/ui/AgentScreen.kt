@@ -187,7 +187,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     /** The slash command whose screen is showing, until you go back to the chat. */
     var commandScreen by rememberSaveable(paneId) { mutableStateOf<String?>(null) }
     LaunchedEffect(fullTerminal) {
-        if (!fullTerminal) {
+        if (fullTerminal) {
+            // Terminal view is key-driven, so it shows the strip by default; Hide keys still turns
+            // it off (2.2.20 hd2220-keys-toggle).
+            vm.setKeysShown(true)
+        } else {
             commandScreen = null
             warningGuidance = null
         }

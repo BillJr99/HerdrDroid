@@ -122,19 +122,19 @@ class KeysToggle2220Test {
         rule.waitForIdle()
         rule.onNodeWithTag("key-space").assertDoesNotExist()
 
-        // Terminal view: the same choice, with no fullTerminal override pinning the strip on.
+        // Terminal view: the strip shows by default there, and the same choice turns it off and on.
         enterTerminalView()
-        rule.onNodeWithTag("key-space").assertDoesNotExist()
-        openComposerMenu()
-        rule.onNodeWithText("Show keys").assertIsDisplayed()
-        rule.onNodeWithText("Show keys").performClick()
-        rule.waitForIdle()
         rule.onNodeWithTag("key-space").assertIsDisplayed()
         openComposerMenu()
         rule.onNodeWithText("Hide keys").assertIsDisplayed()
         rule.onNodeWithText("Hide keys").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("key-space").assertDoesNotExist()
+        openComposerMenu()
+        rule.onNodeWithText("Show keys").assertIsDisplayed()
+        rule.onNodeWithText("Show keys").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("key-space").assertIsDisplayed()
     }
 
     @Test fun hideKeysReleasesAHeldModifier() {
