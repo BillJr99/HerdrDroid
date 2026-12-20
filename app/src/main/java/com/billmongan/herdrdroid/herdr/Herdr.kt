@@ -1346,6 +1346,8 @@ class Herdr internal constructor(
                 typed != null
             }) ?: return if (read) BangSend.NO_SHELL_MODE else BangSend.BANG_LEFT
             if (!typed.isNullOrEmpty()) return BangSend.DRAFT
+            // Resuming our own shell prompt skips the initial bang write.
+            if (inShellMode) typing()
             val result = try { write(mode, false, "run", pane.id, command) } catch (_: WriteRevoked) { return BangSend.BANG_LEFT }
             if (checkRefused(result)) return@repeat
             if (result.exit != 0) {
