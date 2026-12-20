@@ -4,7 +4,7 @@ private val quotaHeading = Regex(
     """(?i)(?:Model quota exhausted|Out of AI credits|Upgrade your plan to continue:|You've reached your (?:.+ )?quota limit\..*|You have exhausted your quota on this model\.)"""
 )
 private val quotaOption = Regex(
-    """(?i)^(?:Upgrade your plan|Upgrade to keep going|Use AI credits|Add AI credits|Get more AI credits|Switch model|Wait until quota resets|Not now|Dismiss)\b"""
+    """(?i)Upgrade your plan|Upgrade to keep going|Use AI credits|Add AI credits|Get more AI credits|Switch model|Wait until quota resets|Not now|Dismiss"""
 )
 
 /** AGY draws descriptions in the same column as actions. Only action titles consume an arrow step. */
@@ -27,15 +27,14 @@ internal fun agyUpgradeMenu(raw: List<String>): Prompt? {
     for (i in head + 1 until footer) {
         val line = rows[i].replaceFirst(focus, "")
         if (line.all { it in "─━═" }) continue
-        val title = if (i + 1 < footer) "$line ${rows[i + 1]}" else line
-        if (quotaOption.containsMatchIn(title)) {
+        // A description can start with an action title. Match the entire row or wrapped pair.
+        if (quotaOption.matches(line) || (i + 1 < footer && quotaOption.matches("$line ${rows[i + 1]}"))) {
             labels += line
             if (i == at) selected = labels.size
         } else if (labels.isNotEmpty()) {
             labels[labels.lastIndex] += " $line"
         }
     }
-    if (labels.isEmpty()) return null
     // Never guess an arrow distance if the highlight is clipped or points at an unknown action.
     if (selected == null || labels.size !in 2..10 || frame.count { focus.containsMatchIn(it) } != 1) {
         return Prompt(rows[head], emptyList(), terminalReview = true, region = frame)

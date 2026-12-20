@@ -76,6 +76,28 @@ class AgyUpgrade2220Test {
         assertEquals(0, unknown.choices.size)
     }
 
+    @Test fun actionWordsInDescriptionsDoNotAddArrowSteps() {
+        val p = card("Model quota exhausted\n  Upgrade your plan\n  Switch model to continue without upgrading\n> Wait until quota resets")
+        assertEquals(listOf("Upgrade your plan Switch model to continue without upgrading",
+            "Wait until quota resets"), p.choices.map { it.label })
+        assertEquals("2", p.selected)
+        assertEquals(listOf(listOf("up", "enter"), listOf("enter")), p.choices.map { menuKeys(p, it) })
+    }
+
+    @Test fun wrappedActionPrefixWithExtraWordsIsNotATitle() {
+        val p = card("Model quota exhausted\n> Upgrade your\n  plan\n  Wait until\n  quota resets to try again\n  Switch\n  model")
+        assertEquals(listOf("Upgrade your plan Wait until quota resets to try again", "Switch model"),
+            p.choices.map { it.label })
+        assertEquals("1", p.selected)
+        assertEquals(listOf(listOf("enter"), listOf("down", "enter")), p.choices.map { menuKeys(p, it) })
+    }
+
+    @Test fun ambiguousHighlightRequiresTerminalReview() {
+        val p = card("Model quota exhausted\n  Upgrade your plan\n> Switch model to continue without upgrading\n  Wait until quota resets")
+        assertEquals(true, p.terminalReview)
+        assertEquals(0, p.choices.size)
+    }
+
     @Test fun normalModelNamesStaySeparate() {
         val p = card("Select model\n\n  alpha\n> beta\n  gamma")
         assertEquals(listOf("alpha", "beta", "gamma"), p.choices.map { it.label })
