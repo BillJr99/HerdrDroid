@@ -988,17 +988,19 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                             DropdownMenuItem(text = { Text(if (chat?.loadingSessions == true) "Loading conversations…" else "No other conversations yet", color = Palette.Muted) }, onClick = {}, enabled = false)
                         }
                         list.forEach { sess ->
-                            val on = live && chat?.openId == sess.id
-                            DropdownMenuItem(
-                                text = {
-                                    Column {
-                                        Text((if (on) "✓ " else "") + sess.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
-                                        Text(listOfNotNull(com.billmongan.herdrdroid.hermes.hermesSessionSourceLabel(sess.source), sess.model, if (sess.running) "working" else null).joinToString(" · "),
-                                            color = Palette.Muted, fontSize = 12.sp, maxLines = 1)
-                                    }
-                                },
-                                onClick = { hermesMenu = false; hermesLive = true; chat?.open(sess) },
-                            )
+                            androidx.compose.runtime.key(sess.id) {
+                                val on = live && chat?.openId == sess.id
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text((if (on) "✓ " else "") + sess.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                                            Text(listOfNotNull(com.billmongan.herdrdroid.hermes.hermesSessionSourceLabel(sess.source), sess.model, if (sess.running) "working" else null).joinToString(" · "),
+                                                color = Palette.Muted, fontSize = 12.sp, maxLines = 1)
+                                        }
+                                    },
+                                    onClick = { hermesMenu = false; hermesLive = true; chat?.open(sess) },
+                                )
+                            }
                         }
                         DropdownMenuItem(text = { Text("All conversations…") }, onClick = { hermesMenu = false; hermesLive = true; chat?.showPicker() })
                         HorizontalDivider(color = Palette.Line)
@@ -1515,12 +1517,16 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                                 color = Palette.Muted, fontSize = 12.5.sp, maxLines = 1, softWrap = false)
                         }
                         found.urls.forEach { u ->
-                            ComposerChip("Open " + u.substringAfter("://").take(40), false) {
-                                runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u))) }
+                            androidx.compose.runtime.key(u) {
+                                ComposerChip("Open " + u.substringAfter("://").take(40), false) {
+                                    runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u))) }
+                                }
                             }
                         }
                         found.codes.forEach { c ->
-                            ComposerChip("Copy $c", false) { clipboard.setText(androidx.compose.ui.text.AnnotatedString(c)) }
+                            androidx.compose.runtime.key(c) {
+                                ComposerChip("Copy $c", false) { clipboard.setText(androidx.compose.ui.text.AnnotatedString(c)) }
+                            }
                         }
                     }
                 }
@@ -1727,17 +1733,19 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         menuNow.choices.forEach { c ->
-                            val now = menuNow.selected == c.keys
-                            Surface(
-                                shape = RoundedCornerShape(12.dp), color = if (now) Palette.BlueSoft else Palette.Card,
-                                border = BorderStroke(1.dp, if (now) Palette.Blue else Palette.Line),
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    pickerMenu = null
-                                    vm.answerChoice(paneId, menuNow, c)
-                                    if (pickerWhat == "model" && pickerHasNextStep(menuNow)) { pickerStep = menuNow.question; readingPicker = true }
-                                },
-                            ) {
-                                Text(c.label, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
+                            androidx.compose.runtime.key(paneId, menuNow.question, c.keys, c.label) {
+                                val now = menuNow.selected == c.keys
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp), color = if (now) Palette.BlueSoft else Palette.Card,
+                                    border = BorderStroke(1.dp, if (now) Palette.Blue else Palette.Line),
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        pickerMenu = null
+                                        vm.answerChoice(paneId, menuNow, c)
+                                        if (pickerWhat == "model" && pickerHasNextStep(menuNow)) { pickerStep = menuNow.question; readingPicker = true }
+                                    },
+                                ) {
+                                    Text(c.label, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
+                                }
                             }
                         }
                     }

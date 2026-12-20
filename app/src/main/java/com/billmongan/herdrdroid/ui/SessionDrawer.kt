@@ -473,7 +473,11 @@ internal fun NewSessionDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                     OutlinedTextField(server?.label ?: "No server reachable", {}, readOnly = true, label = { Text("Server") },
                         trailingIcon = { TextButton(onClick = { pickServer = true }) { Text("Change") } })
                     DropdownMenu(expanded = pickServer, onDismissRequest = { pickServer = false }) {
-                        reachable.forEach { s -> DropdownMenuItem(text = { Text(s.label) }, onClick = { pickServer = false; server = s }) }
+                        reachable.forEach { s ->
+                            androidx.compose.runtime.key(s.id) {
+                                DropdownMenuItem(text = { Text(s.label) }, onClick = { pickServer = false; server = s })
+                            }
+                        }
                     }
                 }
                 Box {
@@ -482,12 +486,20 @@ internal fun NewSessionDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                         trailingIcon = { if (!agents.isNullOrEmpty()) TextButton(onClick = { pickAgent = true }) { Text("Change") } },
                     )
                     DropdownMenu(expanded = pickAgent, onDismissRequest = { pickAgent = false }) {
-                        agents.orEmpty().forEach { a -> DropdownMenuItem(text = { Text(a) }, onClick = { pickAgent = false; kind = a }) }
+                        agents.orEmpty().forEach { a ->
+                            androidx.compose.runtime.key(server?.id, a) {
+                                DropdownMenuItem(text = { Text(a) }, onClick = { pickAgent = false; kind = a })
+                            }
+                        }
                     }
                 }
                 OutlinedTextField(folder, { folder = it }, singleLine = true, label = { Text("Folder") })
                 if (recent.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    recent.take(3).forEach { r -> ComposerChip(r.substringAfterLast('/').ifBlank { r }, folder == r) { folder = r } }
+                    recent.take(3).forEach { r ->
+                        androidx.compose.runtime.key(server?.id, r) {
+                            ComposerChip(r.substringAfterLast('/').ifBlank { r }, folder == r) { folder = r }
+                        }
+                    }
                 }
                 OutlinedTextField(first, { first = it }, label = { Text("First message (optional)") }, maxLines = 4)
                 Text("A new tab on that server. Closing the session later never deletes the folder.", color = Palette.Muted, fontSize = 12.sp)

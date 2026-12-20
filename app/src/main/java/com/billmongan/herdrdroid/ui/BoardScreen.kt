@@ -189,10 +189,12 @@ internal fun BoardScreen(
                     }) { Text("New card") }
                     DropdownMenu(expanded = selectingServer, onDismissRequest = { selectingServer = false }) {
                         destinations.forEach { server ->
-                            DropdownMenuItem(text = { Text(server.label) }, onClick = {
-                                selectingServer = false
-                                editor = BoardEditor(server.id, state[server.id]?.storeId)
-                            })
+                            androidx.compose.runtime.key(server.id) {
+                                DropdownMenuItem(text = { Text(server.label) }, onClick = {
+                                    selectingServer = false
+                                    editor = BoardEditor(server.id, state[server.id]?.storeId)
+                                })
+                            }
                         }
                     }
                 }
@@ -219,8 +221,10 @@ internal fun BoardScreen(
             if (servers.isNotEmpty()) ScrollableTabRow(selectedTabIndex = index, edgePadding = 8.dp) {
                 Tab(index == 0, onClick = { tab = null }, text = { Text("All") }, modifier = Modifier.testTag("board-server-all"))
                 servers.forEach { source ->
-                    Tab(tab == source.id, onClick = { tab = source.id }, text = { Text(source.label) },
-                        modifier = Modifier.testTag("board-server-${source.id}"))
+                    androidx.compose.runtime.key(source.id) {
+                        Tab(tab == source.id, onClick = { tab = source.id }, text = { Text(source.label) },
+                            modifier = Modifier.testTag("board-server-${source.id}"))
+                    }
                 }
             }
             Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -384,7 +388,7 @@ private fun BoardCardDetail(
             if (waitingTargets.isEmpty()) {
                 item { BoardText("None", color = Palette.Muted) }
             } else {
-                items(waitingTargets) { target ->
+                items(waitingTargets, key = { "waiting:" + it }) { target ->
                     val targetCard = board?.cards?.get(target) ?: detail?.dependents?.find { it.id == target }
                     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -420,7 +424,7 @@ private fun BoardCardDetail(
             if (blocking.isEmpty()) {
                 item { BoardText("None", color = Palette.Muted) }
             } else {
-                items(blocking) { dependentCard ->
+                items(blocking, key = { "blocking:" + it.id }) { dependentCard ->
                     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = { onOpen(dependentCard.id) }) {
@@ -689,23 +693,25 @@ private fun BoardCardTile(entry: BoardColumnEntry, onOpen: (String, String) -> U
                 if (expanded) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         card.waitingOn.forEach { depId ->
-                            val targetCard = cardsById[depId]
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { onOpen(entry.server, depId) }) {
-                                    Text(depId, fontSize = 11.sp, color = Palette.Blue)
-                                }
-                                targetCard?.let { target ->
-                                    Row {
-                                        if (target.owner.isNotBlank()) BoardChip(target.owner, Palette.Blue)
-                                        BoardChip(statusLabel(target.status), statusColor(target.status))
+                            androidx.compose.runtime.key(entry.server, card.id, depId) {
+                                val targetCard = cardsById[depId]
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(onClick = { onOpen(entry.server, depId) }) {
+                                        Text(depId, fontSize = 11.sp, color = Palette.Blue)
+                                    }
+                                    targetCard?.let { target ->
+                                        Row {
+                                            if (target.owner.isNotBlank()) BoardChip(target.owner, Palette.Blue)
+                                            BoardChip(statusLabel(target.status), statusColor(target.status))
+                                        }
                                     }
                                 }
-                            }
-                            if (targetCard != null && (targetCard.status == "waiting" || targetCard.status == "waiting-on-user")) {
-                                val itsWaits = dependencyIds(targetCard)
-                                if (itsWaits.isNotEmpty()) {
-                                    BoardText("It waits on: " + itsWaits.joinToString(", ") { dep -> cardsById[dep]?.title ?: dep },
-                                        color = Palette.Muted)
+                                if (targetCard != null && (targetCard.status == "waiting" || targetCard.status == "waiting-on-user")) {
+                                    val itsWaits = dependencyIds(targetCard)
+                                    if (itsWaits.isNotEmpty()) {
+                                        BoardText("It waits on: " + itsWaits.joinToString(", ") { dep -> cardsById[dep]?.title ?: dep },
+                                            color = Palette.Muted)
+                                    }
                                 }
                             }
                         }
@@ -821,26 +827,28 @@ internal fun BoardGraphCanvas(source: BoardSource, cards: List<BoardCard>, onOpe
                 }
             }
             graph.nodes.forEach { node ->
-                val color = statusColor(node.status)
-                Column(
-                    Modifier
-                        .offset { androidx.compose.ui.unit.IntOffset(node.x.toInt(), node.y.toInt()) }
-                        .size(px(node.width), px(node.height))
-                        .background(Palette.Card, RoundedCornerShape(4.dp))
-                        .border(border, color, RoundedCornerShape(4.dp))
-                        .clickable { onOpen(source.id, node.id) }
-                        .testTag("board-graph-node-${node.id}")
-                        .padding(horizontal = textPadX, vertical = textPadY),
-                ) {
-                    node.lines.forEachIndexed { i, line ->
-                        Text(
-                            line,
-                            color = if (i == 0) color else Palette.Ink,
-                            style = if (i == 0) bold else style,
-                            softWrap = false,
-                            maxLines = 1,
-                            overflow = TextOverflow.Clip,
-                        )
+                androidx.compose.runtime.key(source.id, node.id) {
+                    val color = statusColor(node.status)
+                    Column(
+                        Modifier
+                            .offset { androidx.compose.ui.unit.IntOffset(node.x.toInt(), node.y.toInt()) }
+                            .size(px(node.width), px(node.height))
+                            .background(Palette.Card, RoundedCornerShape(4.dp))
+                            .border(border, color, RoundedCornerShape(4.dp))
+                            .clickable { onOpen(source.id, node.id) }
+                            .testTag("board-graph-node-${node.id}")
+                            .padding(horizontal = textPadX, vertical = textPadY),
+                    ) {
+                        node.lines.forEachIndexed { i, line ->
+                            Text(
+                                line,
+                                color = if (i == 0) color else Palette.Ink,
+                                style = if (i == 0) bold else style,
+                                softWrap = false,
+                                maxLines = 1,
+                                overflow = TextOverflow.Clip,
+                            )
+                        }
                     }
                 }
             }

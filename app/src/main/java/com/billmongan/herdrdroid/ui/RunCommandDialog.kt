@@ -65,10 +65,12 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
                 }
                 DropdownMenu(expanded, { expanded = false }) {
                     vm.panes.filterNot { it.stale || it.isProbe || it.agent == null }.forEach { pane ->
-                        DropdownMenuItem(text = { Text(pane.destination()) }, onClick = {
-                            selected = pane
-                            expanded = false
-                        }, modifier = Modifier.testTag("command-${pane.id}"))
+                        androidx.compose.runtime.key(pane.id, pane.terminalId, pane.sessionId) {
+                            DropdownMenuItem(text = { Text(pane.destination()) }, onClick = {
+                                selected = pane
+                                expanded = false
+                            }, modifier = Modifier.testTag("command-${pane.id}"))
+                        }
                     }
                 }
             }

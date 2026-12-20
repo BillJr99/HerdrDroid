@@ -87,10 +87,12 @@ internal fun ParserSelfCheckScreen(vm: AppViewModel, back: Screen) {
                 ) { Text("Agent: ${label(paneId)}  ▾", maxLines = 1) }
                 DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
                     ids.forEach { id ->
-                        DropdownMenuItem(
-                            text = { Text((if (id == paneId) "✓ " else "") + label(id), maxLines = 1) },
-                            onClick = { picking = false; chosen = id },
-                        )
+                        androidx.compose.runtime.key(id) {
+                            DropdownMenuItem(
+                                text = { Text((if (id == paneId) "✓ " else "") + label(id), maxLines = 1) },
+                                onClick = { picking = false; chosen = id },
+                            )
+                        }
                     }
                 }
             }

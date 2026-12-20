@@ -402,16 +402,18 @@ fun TranscriptChat(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             pending.forEach { (text, at) ->
-                                Column {
-                                    UserBubble(text, size, sending = true, onQuote = actions.onQuote,
-                                        onSendNow = actions.onSendPendingNow?.let { f -> { f(text, at) } },
-                                        sendNowOff = actions.sendPendingNowBusy?.invoke(text, at) ?: actions.sendPendingNowOff, sendNowNote = actions.sendPendingNowNote,
-                                        onRemove = actions.onRemovePending?.let { f -> { f(text, at) } },
-                                        removeOff = actions.removePendingOff)
-                                    actions.pendingNote?.invoke(text, at)?.let { note ->
-                                        Text(note, color = Palette.Muted, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth())
+                                androidx.compose.runtime.key(at, text) {
+                                    Column {
+                                        UserBubble(text, size, sending = true, onQuote = actions.onQuote,
+                                            onSendNow = actions.onSendPendingNow?.let { f -> { f(text, at) } },
+                                            sendNowOff = actions.sendPendingNowBusy?.invoke(text, at) ?: actions.sendPendingNowOff, sendNowNote = actions.sendPendingNowNote,
+                                            onRemove = actions.onRemovePending?.let { f -> { f(text, at) } },
+                                            removeOff = actions.removePendingOff)
+                                        actions.pendingNote?.invoke(text, at)?.let { note ->
+                                            Text(note, color = Palette.Muted, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth())
+                                        }
+                                        ChatTimestamp(at, end = true)
                                     }
-                                    ChatTimestamp(at, end = true)
                                 }
                             }
                         }

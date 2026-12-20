@@ -398,7 +398,9 @@ fun ChatComposer(
                             if (onAttach != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Attach a file") }, enabled = !attachBusy, onClick = { showMenu = false; picker.launch("*/*") })
                             if (commands.isNotEmpty()) androidx.compose.material3.DropdownMenuItem(text = { Text("Commands") }, onClick = { showMenu = false; showCommands = !showCommands })
                             (menuItems + voiceMenu).forEach { (label, act) ->
-                                androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { showMenu = false; act() })
+                                androidx.compose.runtime.key(label) {
+                                    androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { showMenu = false; act() })
+                                }
                             }
                         }
                     }
@@ -439,7 +441,9 @@ fun ChatComposer(
                             RoundTool("⋯", "Voice commands") { voiceMenuOpen = true }
                             androidx.compose.material3.DropdownMenu(expanded = voiceMenuOpen, onDismissRequest = { voiceMenuOpen = false }) {
                                 voiceMenu.forEach { (label, action) ->
-                                    androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { voiceMenuOpen = false; action() })
+                                    androidx.compose.runtime.key(label) {
+                                        androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { voiceMenuOpen = false; action() })
+                                    }
                                 }
                             }
                         }
