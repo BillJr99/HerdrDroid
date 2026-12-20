@@ -806,10 +806,27 @@ class CodexQueuedQuestion2215Test {
         }
     }
 
+    /** A leading blank above transcript rows flush against the question still must not repeat the key (L1). */
+    @Test fun aLeadingBlankDoesNotLetTranscriptRowsAboveTheQuestionRepeatTheKey() {
+        val choices = hidden().lines().dropWhile { !it.startsWith("  • ") }.joinToString("\n")
+        val screen = "\n  Checked 3 files\n  Did that work?\n  then?\n$choices"
+        autoFixture(screen) {
+            drainWithTime { sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), sent)
+            drainWithTime { !vm.answerInFlight("p1") }
+            val updated = screen.replace("3 files", "4 files")
+            frame = updated
+            val prompt = checkNotNull(detectPrompt(updated, true, "codex"))
+            vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, updated)
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("shift+left"), sent, "transcript rows above the question must not repeat the key")
+        }
+    }
+
     /** A transcript row ending in "?" directly above the choices is not the question (M1 churn). */
     @Test fun aTranscriptRowEndingInAQuestionMarkAboveTheChoicesIsNotTheQuestion() {
         val choices = hidden().lines().dropWhile { !it.startsWith("  • ") }.joinToString("\n")
-        val screen = "  Checked 3 files\n  Did that work?\n  then?\n$choices"
+        val screen = "\n  Checked 3 files\n  Did that work?\n  then?\n$choices"
         autoFixture(screen) {
             drainWithTime { sent.isNotEmpty() }
             assertEquals(listOf("shift+left"), sent)
@@ -840,6 +857,22 @@ class CodexQueuedQuestion2215Test {
             vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, screen)
             drainWithTime { !vm.answerInFlight("p1") }
             assertEquals("indistinguishable visible rows do not repeat the key", listOf("shift+left"), sent)
+        }
+    }
+
+    /** Two clipped questions with different opening markers are different questions: each reveals. */
+    @Test fun twoClippedQuestionsWithDifferentMarkersRevealTwice() {
+        val first = hidden().replace("  scripted removal.", "? First question\n  scripted removal.")
+        val second = hidden().replace("  scripted removal.", "? Second question\n  scripted removal.")
+        autoFixture(first) {
+            drainWithTime { sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), sent)
+            drainWithTime { !vm.answerInFlight("p1") }
+            frame = second
+            val prompt = checkNotNull(detectPrompt(second, true, "codex"))
+            vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, second)
+            drainWithTime { sent.size >= 2 }
+            assertEquals(listOf("shift+left", "shift+left"), sent)
         }
     }
 
