@@ -657,17 +657,24 @@ class BangSend2215VmTest {
     }
 
     /** One guarded case: the command is queued with the link down, then the link returns and it must still type
-     * nothing. Each case keeps its row and raises no warning. */
+     * nothing. A changed occupant returns the command to the draft. Other cases keep their row. */
     private fun queuedGuardCase(name: String, screen: String, blocked: Boolean = false, changeOccupant: Boolean = false) {
         fixture("claude", screen) {
             vm.holdReconnectForTest()
             if (blocked) { agentStatus = "blocked"; setPaneStatus(Status.NEEDS_YOU) }
+            else { agentStatus = "working"; setPaneStatus(Status.WORKING) }
             val shown = pane
             offline("! echo guard")
+            assertTrue("$name did not queue", vm.queued.single().command)
             if (changeOccupant) setPane(shown.copy(sessionId = "session-2"))
             connected(3)
             assertTrue("$name wrote: ${writes()} ${bangs()}", writes().isEmpty() && bangs().isEmpty())
-            assertEquals("$name dropped its row", 1, vm.queued.size)
+            if (changeOccupant) {
+                assertTrue("$name kept a command for a different session", vm.queued.isEmpty())
+                assertEquals("$name lost the command", "! echo guard", vm.composerDraft(shown.id))
+            } else {
+                assertEquals("$name dropped its row", 1, vm.queued.size)
+            }
             assertNull("$name warned", vm.notice)
         }
     }
