@@ -4529,6 +4529,7 @@ class SuccessiveCardAnswerTest {
                     }
                     onPaneGet?.invoke(); ok("""{"result":{"pane":$pane}}""")
                 }
+                command.contains("'pane' 'read' 'p1' '--source' 'recent-unwrapped'") -> ok(ansiFrame())
                 command.contains("'pane' 'read' 'p1' '--source' 'recent'") -> {
                     recentReads++
                     suspendNextRecentRead?.let { gate -> suspendNextRecentRead = null; gate.await() }
