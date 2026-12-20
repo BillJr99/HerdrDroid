@@ -207,6 +207,25 @@ private val LODESTONE_ROW = Regex("""^([ABR]\d{2}) (UNRUN|PASS|FAIL|SKIP|UNKNOWN
 private val HEADER_VALUE = Regex("""^[A-Za-z0-9._+-]+$""")
 private fun safeHeaderValue(value: String): Boolean = value.isBlank() || HEADER_VALUE.matches(value)
 
+private val HERDRDROID_BENCH_IDS = benchChecks.map { it.id }.toSet()
+private val LODESTONE_BENCH_IDS = (1..18).map { "B%02d".format(java.util.Locale.ROOT, it) }.toSet()
+private val LODESTONE_PENDING_IDS = (19..25).map { "B%02d".format(java.util.Locale.ROOT, it) }.toSet()
+private val LODESTONE_RECOVERY_IDS = (1..11).map { "R%02d".format(java.util.Locale.ROOT, it) }.toSet()
+private val LODESTONE_SAFE_IDS = (1..10).map { "A%02d".format(java.util.Locale.ROOT, it) }.toSet()
+
+/** Only the case ids each app actually emits in each section are filed. */
+private fun knownBenchId(source: String, section: String, id: String): Boolean = when (source) {
+    "HerdrDroid" -> id in HERDRDROID_BENCH_IDS
+    "Lodestone" -> when (section) {
+        "bench" -> id in LODESTONE_BENCH_IDS
+        "pending" -> id in LODESTONE_PENDING_IDS
+        "recovery" -> id in LODESTONE_RECOVERY_IDS
+        "safe" -> id in LODESTONE_SAFE_IDS
+        else -> false
+    }
+    else -> false
+}
+
 /**
  * Reads the failed rows of a shared bench report, in either app's format. The incoming text is
  * untrusted: unknown lines, unknown ids and malformed times are ignored, and only failed rows are
@@ -240,14 +259,17 @@ fun parseBenchFailures(text: String): List<BenchFailure> {
             else -> {
                 val row = (if (source == "HerdrDroid") HERDRDROID_ROW else LODESTONE_ROW).matchEntire(line) ?: continue
                 if (row.groupValues[2] != "FAIL") continue
+                if (!knownBenchId(source, section, row.groupValues[1])) continue
                 if (!safeHeaderValue(version) || !safeHeaderValue(build)) continue
+                val timeText = if (source == "HerdrDroid") row.groupValues[4] else row.groupValues[3]
+                val timeSeconds = if (timeText.isBlank()) 0L else timeText.toLongOrNull() ?: continue
                 val evidence = if (source == "HerdrDroid") row.groupValues[5] else row.groupValues[4].orEmpty()
                 out += BenchFailure(
                     source = source,
                     id = row.groupValues[1],
                     section = section,
                     screen = if (source == "HerdrDroid") row.groupValues[3] else "",
-                    timeSeconds = (if (source == "HerdrDroid") row.groupValues[4] else row.groupValues[3]).toLongOrNull() ?: 0L,
+                    timeSeconds = timeSeconds,
                     evidence = safeBenchEvidence(evidence),
                     version = version,
                     build = build,
