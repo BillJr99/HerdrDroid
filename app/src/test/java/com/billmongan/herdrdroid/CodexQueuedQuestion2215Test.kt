@@ -806,6 +806,43 @@ class CodexQueuedQuestion2215Test {
         }
     }
 
+    /** A transcript row ending in "?" directly above the choices is not the question (M1 churn). */
+    @Test fun aTranscriptRowEndingInAQuestionMarkAboveTheChoicesIsNotTheQuestion() {
+        val choices = hidden().lines().dropWhile { !it.startsWith("  • ") }.joinToString("\n")
+        val screen = "  Checked 3 files\n  Did that work?\n  then?\n$choices"
+        autoFixture(screen) {
+            drainWithTime { sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), sent)
+            drainWithTime { !vm.answerInFlight("p1") }
+            val updated = screen.replace("3 files", "4 files")
+            frame = updated
+            val prompt = checkNotNull(detectPrompt(updated, true, "codex"))
+            vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, updated)
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("shift+left"), sent, "a transcript change above the choices must not repeat the key")
+        }
+    }
+
+    /**
+     * Two successive clipped questions whose visible rows are identical are indistinguishable from the
+     * screen, so the key is not repeated; the ambiguity is documented rather than guessed (M1 missed reveal).
+     */
+    @Test fun twoIndistinguishableClippedQuestionsRevealOnce() {
+        val choices = hidden().lines().dropWhile { !it.startsWith("  • ") }.joinToString("\n")
+        val screen = "  remaining checks?\n\n$choices"
+        autoFixture(screen) {
+            drainWithTime { sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), sent)
+            drainWithTime { !vm.answerInFlight("p1") }
+            // A second question whose visible rows are the same (its opening "? " row is clipped off screen).
+            frame = screen
+            val prompt = checkNotNull(detectPrompt(screen, true, "codex"))
+            vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, screen)
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("shift+left"), sent, "indistinguishable visible rows do not repeat the key")
+        }
+    }
+
     /** 2.2.20: with no readable options, a ticking clock alone is still the same indicator. */
     @Test fun aTickingClockWithNoOptionsNeverRepeatsTheKey() {
         val noOptions = hidden().lines().filterNot { it.startsWith("  • ") }.joinToString("\n")
