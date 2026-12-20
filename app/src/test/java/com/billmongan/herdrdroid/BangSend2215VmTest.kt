@@ -702,6 +702,26 @@ class BangSend2215VmTest {
 
     private fun captured(name: String) = checkNotNull(javaClass.getResource("/screens/codex/run-as-command-2219/$name.ansi")).readText()
 
+    private fun codexRun(lines: String) = lines + "\n  └ (no output)\n\n" +
+        captured("idle").lines().takeLast(6).joinToString("\n")
+
+    @Test fun codexWrappedShellReceiptClearsTheQueueWithoutResend() = fixture("codex", captured("idle")) {
+        bangScreen = captured("bang")
+        afterScreen = codexRun("• You ran cd demo && printf '%s'\n  │ 'one two' > result.txt")
+        assertTrue(runTyped("! cd demo && printf '%s' 'one two' > result.txt"))
+        assertTrue(vm.queued.isEmpty())
+        assertEquals(1, writes().size)
+        assertNull(vm.notice)
+    }
+
+    @Test fun codexConfirmsOnlyTheNewestCompleteShellCommand() {
+        val cmd = "echo one"
+        assertFalse(bangCommandShown(codexRun("• You ran echo one\n  └ one\n• You ran pwd"), cmd, "codex"))
+        assertFalse(bangCommandShown(codexRun("• You ran echo one-more"), cmd, "codex"))
+        assertFalse(bangCommandShown(codexRun("• You ran printf message\n  └ echo one"), cmd, "codex"))
+        assertTrue(bangCommandShown(codexRun("• You ran echo one\n  └ echo one"), cmd, "codex"))
+    }
+
     /** A message sent meanwhile waits for the "!" to go, and the command that it belongs to does not wait for the message. */
     @Test fun aCommandWithItsOwnBangInTheBoxGoesBeforeAWaitingMessage() = fixture("codex", captured("idle")) {
         vm.holdReconnectForTest()
