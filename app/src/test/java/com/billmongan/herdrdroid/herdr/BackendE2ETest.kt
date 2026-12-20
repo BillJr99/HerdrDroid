@@ -4,8 +4,12 @@ import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.ssh.KeySource
 import com.billmongan.herdrdroid.ssh.UnconfirmedHostKey
+import com.billmongan.herdrdroid.transcript.TranscriptRead
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -86,6 +90,90 @@ class BackendE2ETest {
             }
         } finally {
             control.exec("rm -f '$dir/screen' '$dir/herdr' '$dir/started' '$dir/release' && rmdir '$dir'")
+            control.close()
+            ssh.close()
+        }
+    }
+
+    /**
+     * 2.2.20: a real OpenSSH server (MaxSessions 10, as shipped) frees a place only when the program behind it ends. Chats
+     * opened and left, and commands that hang, must leave room for the list, the chat, an answer and a message.
+     */
+    @Test fun quickChatVisitsAndHungCommandsLeaveRoomForEverythingElse() = runBlocking {
+        assumeTrue("no herdr test server", !host.isNullOrBlank())
+        val ssh = connect()
+        val control = connect()
+        val script = File("src/main/assets/transcript.py").readBytes()
+        val cwd = "/home/dev/visits"
+        val log = "/home/dev/.claude/projects/-home-dev-visits"
+        suspend fun left(what: String) = control.exec("pgrep -fc '$what' || true").out.trim().toInt()
+        try {
+            assertEquals(0, control.execInput("mkdir -p $cwd $log && cat > $log/visit.jsonl",
+                """{"type":"user","uuid":"u1","sessionId":"visit","cwd":"$cwd","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":"the first message"}}
+""".toByteArray()).exit)
+            assertEquals("the limit as shipped", "0", control.exec("grep -c '^MaxSessions' /etc/ssh/sshd_config || true").out.trim())
+            val h = Herdr(ssh, "herdr")
+            val id = h.startAgent("claude", cwd, "visits", "visits", null)
+            delay(1_500)
+            val pane = checkNotNull(h.panes().firstOrNull { it.id == id })
+            val link = ssh.connectionIdentity
+            // Standing channels, as the app has while a chat is open.
+            val standing = List(3) { launch { ssh.execNow("exec sleep 25", 30) } }
+            repeat(20) { visit ->
+                val first = CompletableDeferred<TranscriptRead>()
+                val follow = launch { h.followTranscript(pane, "", script, 120) { first.complete(it) } }
+                withTimeout(15_000) { first.await() }
+                follow.cancelAndJoin()
+                assertTrue("visit $visit: the same connection", ssh.connectionIdentity === link)
+            }
+            delay(2_000)
+            assertEquals("follow commands left on the computer", 0, left("[_]_follow__"))
+            // Hung commands, each given up by the phone after a second.
+            List(5) { async { ssh.execNow("exec sleep 987", 1) } }.forEach { assertEquals(-2, it.await().exit) }
+            delay(1_000)
+            assertEquals("hung commands left on the computer", 0, left("[s]leep 987"))
+
+            assertTrue("the list", h.panes().any { it.id == id })
+            assertTrue("the chat", checkNotNull(h.transcript(pane, "", script)).ok)
+            h.sendKeys(id, "o", "k", "enter")
+            h.sendMessage(pane, "after the visits")
+            delay(1_200)
+            val screen = h.read(id, 40)
+            assertTrue("the answer: $screen", screen.contains("you said: ok"))
+            assertEquals("the message, once", 1, Regex("you said: after the visits").findAll(screen).count())
+            assertTrue("nothing was reconnected", ssh.connectionIdentity === link)
+            standing.forEach { it.cancelAndJoin() }
+            h.closeTab(pane.tabId)
+        } finally {
+            control.close()
+            ssh.close()
+        }
+    }
+
+    /** The same server with every place taken by programs nothing ends: the app takes a new connection, and a send in flight arrives. */
+    @Test fun programsThatKeepEveryPlaceCostOneReconnect() = runBlocking {
+        assumeTrue("no herdr test server", !host.isNullOrBlank())
+        val ssh = connect()
+        val control = connect()
+        val mark = "/tmp/held-${System.nanoTime()}"
+        try {
+            ssh.exec("true")
+            val link = checkNotNull(ssh.connectionIdentity)
+            // Out of the session's process group, as a program that a signal to it does not reach.
+            val held = List(9) { launch { runCatching { ssh.execNow("exec setsid -w sleep 40", 45) } } }
+            val send = async { ssh.execNow("sleep 8; echo sent >> $mark", 30, link) }
+            delay(1_500)
+            val start = System.nanoTime()
+            assertEquals("a read", "here", ssh.exec("echo here").out.trim())
+            println("All places taken: a read answered after ${(System.nanoTime() - start) / 1_000_000} ms")
+            assertTrue("on a new connection", ssh.connectionIdentity !== link)
+            assertTrue("with the send still running", send.isActive)
+            assertEquals(0, send.await().exit)
+            assertEquals("sent", control.exec("cat $mark").out.trim())
+            control.exec("pkill -f '[s]leep 40'")
+            held.forEach { it.join() }
+        } finally {
+            control.exec("rm -f $mark; pkill -f '[s]leep 40'")
             control.close()
             ssh.close()
         }
