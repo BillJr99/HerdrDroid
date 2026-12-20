@@ -176,21 +176,37 @@ internal object CodexQueuedQuestion {
     }
 
     /**
-     * Digest of the question-specific rows above the count row: the "? " question text and the
-     * option bullets with their continuations. Successive questions share the indicator rows, so
-     * the region alone cannot tell Q2 from Q1; a new question re-reveals and a re-read keeps its
-     * shot. The transcript above them (tool calls, the working clock) changes constantly and is not
-     * part of the question, so it never mints a new shot; the ticking count row stays out too, so
-     * an uncertain delivery never repeats.
+     * Digest of the last question/options block above the count row: the option bullets with their
+     * continuations, plus the "? " question text directly above them. Successive questions share
+     * the indicator rows, so the region alone cannot tell Q2 from Q1; a new question re-reveals and
+     * a re-read keeps its shot. Only that block is hashed: the transcript above it (tool calls, the
+     * working clock, unrelated indented text) changes constantly and is not part of the question, so
+     * it never mints a new shot; the ticking count row stays out too.
      */
     internal fun revealFingerprint(raw: String): Int {
         val rows = viewportRows(raw)
         val count = rows.indexOfFirst { COUNT.matches(it) }
         val above = if (count < 0) rows else rows.subList(0, count)
-        val specific = above.filter { r ->
-            r.startsWith("? ") || r.startsWith("  • ") ||
-                (r.startsWith("    ") && r.isNotBlank() && !r.trimStart().startsWith("▸"))
+        val last = above.indexOfLast { it.startsWith("  • ") }
+        if (last < 0) return above.hashCode()
+        var start = last
+        while (start - 1 >= 0 && above[start - 1].startsWith("  • ")) start--
+        var end = last
+        while (end + 1 < above.size && above[end + 1].startsWith("    ") && above[end + 1].isNotBlank() &&
+            !above[end + 1].trimStart().startsWith("▸")) end++
+        val question = mutableListOf<String>()
+        var q = start - 1
+        while (q >= 0) {
+            val r = above[q]
+            when {
+                r.startsWith("? ") -> { question.add(0, r.removePrefix("? ").trim()); break }
+                r.startsWith("  ") && r.isNotBlank() && !r.startsWith("  • ") && !r.startsWith("    ") -> {
+                    question.add(0, r.trim()); q--
+                }
+                else -> break
+            }
         }
+        val specific = question + above.subList(start, end + 1).map { it.trim() }
         return specific.joinToString("\n").hashCode()
     }
 
