@@ -47,6 +47,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -103,7 +104,8 @@ fun TabsScreen(vm: AppViewModel) {
     val blocked = serverId?.let(vm::paneBadgesBlocked) == true
     val panes = vm.panes.map { p -> vm.shownStatus(p).let { s -> (if (s != p.status) p.copy(status = s) else p).copy(stale = "${vm.current?.id}|${p.id}" in vm.stalePanes) } }
         .sortedWith(compareBy({ paneAttention(it.status, it.id in pending, blocked) }, { it.id }))
-    var confirmStopAll by remember { mutableStateOf(false) }
+    // 2.2.20: the agents "Stop everything…" listed when it was tapped, for this server; null while it is closed.
+    var stopAll by remember(serverId) { mutableStateOf<List<Pane>?>(null) }
     var boardSetupConfirmation by remember { mutableStateOf<AppViewModel.BoardSetupTarget?>(null) }
 
     Box(Modifier.fillMaxSize()) {
@@ -126,18 +128,21 @@ fun TabsScreen(vm: AppViewModel) {
                             Text(" ▾", fontSize = 18.sp, color = Palette.Muted)
                         }
                         DropdownMenu(expanded = machines, onDismissRequest = { machines = false }) {
-                            vm.servers.filter { it.id != vm.current?.id }.forEach { s ->
+                            rememberSteadyRows(vm.servers.filter { it.id != vm.current?.id }, id = { it.id }).forEach { (s, here) -> key(s.id) {
                                 val h = vm.healthFor(s.id)
                                 DropdownMenuItem(
                                     text = {
                                         Column {
                                             Text(s.label)
-                                            h?.let { Text(it.line, fontSize = 12.sp, color = Palette.Muted) }
+                                            // Always one line (an empty text is lower than a line), so a check that comes in does not move the rows below.
+                                            Text(if (here) h?.line?.ifBlank { null } ?: " " else "No longer in the list", fontSize = 12.sp, color = Palette.Muted,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     },
+                                    enabled = here,
                                     onClick = { machines = false; vm.switchServer(s) },
                                 )
-                            }
+                            } }
                             // 2.2.5: the list opens over this server, so Back returns here instead of leaving the app.
                             DropdownMenuItem(text = { Text("All servers…") }, onClick = { machines = false; vm.showAllServers() })
                         }
@@ -154,22 +159,27 @@ fun TabsScreen(vm: AppViewModel) {
                         DropdownMenuItem(text = { Text("Files") }, onClick = { menu = false; vm.openFiles("~") })
                         DropdownMenuItem(text = { Text("Search conversations") }, onClick = { menu = false; vm.screen = Screen.Search })
                         DropdownMenuItem(text = { Text("Usage") }, onClick = { menu = false; vm.screen = Screen.Usage })
-                        vm.servers.firstOrNull { it.id == vm.current?.id }?.let(vm::boardSetupTarget)?.let { target ->
+                        // 2.2.20: the open menu keeps the items it opened with; one that no longer applies is grey.
+                        val setup = vm.servers.firstOrNull { it.id == vm.current?.id }?.let(vm::boardSetupTarget)
+                        val board = remember { vm.boardPageAvailable }
+                        remember { setup }?.let { target ->
                             DropdownMenuItem(
                                 text = { Text((target.kind.action ?: "Set up a board") + " on this server") },
+                                enabled = setup != null,
                                 onClick = { menu = false; boardSetupConfirmation = target },
                             )
                         }
                         // Greyed and saying why when nothing is working (1.2.7: it stayed orange while
                         // disabled, so it looked like a button that did nothing).
-                        val anyWorking = panes.any { it.status == Status.WORKING && it.agent != null }
+                        val anyWorking = panes.any(::stopsWithEverything)
                         DropdownMenuItem(
-                            text = { Text(if (anyWorking) "Stop everything…" else "Stop everything (nothing is working)", color = if (anyWorking) Palette.OrangeInk else Palette.Muted) },
+                            text = { Text(if (anyWorking) "Stop everything…" else "Stop everything (nothing is working)", color = if (anyWorking) Palette.OrangeInk else Palette.Muted,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             enabled = anyWorking,
-                            onClick = { menu = false; confirmStopAll = true },
+                            onClick = { menu = false; stopAll = panes.filter(::stopsWithEverything) },
                         )
                         // 2.2.12 (Bill): Board and Questions above Settings, which is last.
-                        if (vm.boardPageAvailable) DropdownMenuItem(text = { Text("Board") }, onClick = { menu = false; vm.openBoard() })
+                        if (board) DropdownMenuItem(text = { Text("Board") }, enabled = vm.boardPageAvailable, onClick = { menu = false; vm.openBoard() })
                         DropdownMenuItem(text = { Text("Questions") }, onClick = { menu = false; vm.screen = Screen.Questions })
                         DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; vm.screen = Screen.Settings(Screen.Tabs) })
                     }
@@ -304,22 +314,39 @@ fun TabsScreen(vm: AppViewModel) {
         }
     }
 
-    if (confirmStopAll) {
-        val working = panes.filter { it.status == Status.WORKING && it.agent != null }
+    stopAll?.let { listed ->
+        val still = stillToStop(listed, panes)
         AlertDialog(
-            onDismissRequest = { confirmStopAll = false },
+            onDismissRequest = { stopAll = null },
             title = { Text("Stop every working agent?") },
             text = {
-                Text("Each of these gets its own stop key (Esc, or Ctrl+C for Hermes), which ends its current turn:\n\n" +
-                    working.joinToString("\n") { "• ${it.agentName} · ${it.folder}" })
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Each of these gets its own stop key (Esc, or Ctrl+C for Hermes), which ends its current turn. " +
+                        "An agent that starts working after this opened is not stopped.")
+                    // One line each, whatever happens to the agent, so the buttons stay where they are.
+                    Column {
+                        listed.forEach { p ->
+                            Text(if (still.any { it.id == p.id }) "• ${p.agentName} · ${p.folder}" else "Finished: ${p.agentName} · ${p.folder}",
+                                color = if (still.any { it.id == p.id }) Palette.Ink else Palette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
             },
             confirmButton = {
-                TextButton(onClick = { confirmStopAll = false; working.forEach { vm.stopPane(it) } }) { Text("Stop ${working.size}", color = Palette.OrangeInk) }
+                TextButton(enabled = still.isNotEmpty(), onClick = { stopAll = null; still.forEach { vm.stopPane(it) } }) {
+                    Text("Stop ${listed.size}", color = if (still.isEmpty()) Palette.Muted else Palette.OrangeInk)
+                }
             },
-            dismissButton = { TextButton(onClick = { confirmStopAll = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { stopAll = null }) { Text("Cancel") } },
         )
     }
 }
+
+private fun stopsWithEverything(p: Pane) = p.status == Status.WORKING && p.agent != null
+
+/** 2.2.20: of the agents "Stop everything" [listed], those [now] shows still at work, with the same agent in the pane. */
+internal fun stillToStop(listed: List<Pane>, now: List<Pane>): List<Pane> =
+    now.filter { p -> stopsWithEverything(p) && listed.any { it.id == p.id && it.agent == p.agent } }
 
 @Composable
 internal fun PaneCard(

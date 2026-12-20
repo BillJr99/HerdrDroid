@@ -24,9 +24,12 @@ import glob
 import json
 import os
 import re
+import select
+import signal
 import sqlite3
 import stat
 import sys
+import threading
 import time
 import urllib.parse
 
@@ -40,7 +43,21 @@ IN_CHARS = 4000              # and its input here
 # back as JSON by the app; cut at IN_CHARS it no longer parses and the question vanishes from the chat. Kept whole
 # up to this much (several thousand characters of question and option text with room to spare).
 ASK_IN_CHARS = 64000
-ASK_TOOLS = {"askuserquestion", "question"}
+ASK_TOOLS = {"askuserquestion", "question", "ask_user", "ask_user_question", "request_user_input", "request_user_input_async"}
+
+
+def end_with_the_channel():
+    """Ends the program as soon as nobody can read its output, with nothing to write too: sshd counts a session until then.
+    The main thread is interrupted, so a private copy it has open is removed; one that does not end in 2 s is ended anyway."""
+    signal.signal(signal.SIGINT, lambda *_: sys.exit(0))  # ssh may start the program with interrupts ignored
+    def wait():
+        p = select.poll()
+        p.register(1, 0)  # no events asked for: only an error or a hang-up is told
+        p.poll()
+        signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+        time.sleep(2)
+        os._exit(0)
+    threading.Thread(target=wait, daemon=True).start()
 
 
 def done(obj):
@@ -1396,21 +1413,54 @@ def agy_copy(parent, src, dst, *, nonempty=False):
         os.close(fd)
 
 
+def agy_sweep():
+    """Removes this user's private copies that a killed read left behind: over an hour old, and not locked by a reader."""
+    import fcntl
+    import shutil
+    from tempfile import gettempdir
+    try:
+        left = [e for e in os.scandir(gettempdir()) if e.name.startswith("hd-agy-")]
+    except OSError:
+        return
+    for e in left:
+        try:
+            st = e.stat(follow_symlinks=False)
+            if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or time.time() - st.st_mtime < 3600:
+                continue
+            fd = os.open(e.path, os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                shutil.rmtree(e.path, ignore_errors=True)
+            finally:
+                os.close(fd)
+        except OSError:
+            pass
+
+
 class AgyDb:
     """Snapshot an approved database and its WAL; SQLite opens only the private copy."""
+
+    swept = False
 
     def __init__(self, name):
         self.name = name
         self.snapshot = None
+        self.lock = None
         self.conn = None
 
     def __enter__(self):
+        import fcntl
         from tempfile import TemporaryDirectory
+        if not AgyDb.swept:
+            AgyDb.swept = True
+            agy_sweep()
         parent, leaf = agy_parent(self.name)
         if parent is None:
             return None
         try:
             self.snapshot = TemporaryDirectory(prefix="hd-agy-")
+            self.lock = os.open(self.snapshot.name, os.O_RDONLY)
+            fcntl.flock(self.lock, fcntl.LOCK_EX)  # in use: see agy_sweep
             copy = os.path.join(self.snapshot.name, "c.db")
             if not agy_copy(parent, leaf, copy):
                 self.__exit__()
@@ -1434,6 +1484,9 @@ class AgyDb:
             if self.snapshot is not None:
                 self.snapshot.cleanup()
                 self.snapshot = None
+            if self.lock is not None:
+                os.close(self.lock)
+                self.lock = None
 
 
 def agy_conversation(cwd):
@@ -3662,6 +3715,7 @@ def main():
     if reader is None or not cwd:
         done({"ok": False, "why": "no log reader for this agent"})
     if follow:
+        end_with_the_channel()
         end = time.time() + min(follow, 600)
         first = True
         while time.time() < end:
