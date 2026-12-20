@@ -237,12 +237,15 @@ class BoardScreen2212UiTest {
         rule.runOnIdle { assertEquals(listOf(false), resolved) }
     }
 
-    /**
-     * A full-width OutlinedTextField in an AlertDialog never idles under Robolectric at widths of
-     * about 340dp and up (robolectric/robolectric#8460), so this test runs at 320dp.
-     */
+    // Exercise each editor path at both widths. Use native text layout at 420dp.
     @Test @Config(qualifiers = "w320dp-h1100dp")
-    fun aBenchDraftPrefillsTheEditorAndSaveCreatesOneCard() {
+    fun aBenchDraftPrefillsTheEditorAndSaveCreatesOneCard() = checkDraftSave()
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aBenchDraftPrefillsTheEditorAndSaveCreatesOneCardAt420dp() = checkDraftSave()
+
+    private fun checkDraftSave() {
         val created = mutableListOf<Pair<String, JSONObject>>()
         val fields = com.billmongan.herdrdroid.diag.benchCardDraft(
             com.billmongan.herdrdroid.diag.BenchFailure(
@@ -262,7 +265,7 @@ class BoardScreen2212UiTest {
             )
         }
         rule.waitForIdle()
-        // The dialog title and the toolbar button both read "New card"; the dialog is the second.
+        // The toolbar and the dialog share the same title. Check the draft contents below.
         rule.onAllNodesWithText("New card").onFirst().assertExists()
         rule.onNodeWithText("Save").performClick()
         rule.runOnIdle {
@@ -280,7 +283,13 @@ class BoardScreen2212UiTest {
     }
 
     @Test @Config(qualifiers = "w320dp-h1100dp")
-    fun aBenchDraftCancelCreatesNoCardAndClearsTheDraft() {
+    fun aBenchDraftCancelCreatesNoCardAndClearsTheDraft() = checkDraftCancel()
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aBenchDraftCancelCreatesNoCardAndClearsTheDraftAt420dp() = checkDraftCancel()
+
+    private fun checkDraftCancel() {
         val created = mutableListOf<Pair<String, JSONObject>>()
         var done = 0
         val fields = com.billmongan.herdrdroid.diag.benchCardDraft(
@@ -310,7 +319,13 @@ class BoardScreen2212UiTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun anOpenNewCardEditorIsNotReboundToADifferentStore() {
+    fun anOpenNewCardEditorIsNotReboundToADifferentStore() = checkStoreSwitch()
+
+    @Test
+    @Config(qualifiers = "w320dp-h1100dp")
+    fun anOpenNewCardEditorIsNotReboundToADifferentStoreAt320dp() = checkStoreSwitch()
+
+    private fun checkStoreSwitch() {
         val current = mutableStateOf(mapOf("one" to BoardServer("first-store")))
         rule.setContent {
             BoardScreen(
@@ -333,7 +348,13 @@ class BoardScreen2212UiTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun aNewCardTapBeforeTheStoreLoadsOpensOnceItArrives() {
+    fun aNewCardTapBeforeTheStoreLoadsOpensOnceItArrives() = checkStoreArrival()
+
+    @Test
+    @Config(qualifiers = "w320dp-h1100dp")
+    fun aNewCardTapBeforeTheStoreLoadsOpensOnceItArrivesAt320dp() = checkStoreArrival()
+
+    private fun checkStoreArrival() {
         val current = mutableStateOf(mapOf<String, BoardServer>())
         rule.setContent {
             BoardScreen(
