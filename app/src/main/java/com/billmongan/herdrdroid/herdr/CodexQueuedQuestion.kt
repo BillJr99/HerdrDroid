@@ -153,10 +153,12 @@ internal object CodexQueuedQuestion {
 
     /**
      * 2.2.17 (Bill: "Please fix herdrdroid so it renders those hidden questions"): the three-row
-     * indicator when it is whole, exactly one question is queued, no picker is open, and the question
-     * block above cannot be read whole. That is the one screen where a single `shift+left` may reveal
-     * the picker. The guard is these three rows only: the live working clock above them can tick
-     * without changing this digest, and a whole block or the 2.2.8 edit-queue form is never this case.
+     * indicator when it is whole, no picker is open, and the question block above cannot be read
+     * whole. That is the one screen where a single `shift+left` may reveal the picker. The guard is
+     * these three rows only: the live working clock above them can tick without changing this digest,
+     * and a whole block or the 2.2.8 edit-queue form is never this case.
+     * 2.2.20 (Bill: plural queues are unreachable on the phone): any real count reveals the current
+     * picker, one question at a time; malformed screens (no count, no hint, open picker) stay silent.
      */
     fun revealRegion(raw: String): CardRegion? {
         val rows = viewportRows(raw)
@@ -165,12 +167,63 @@ internal object CodexQueuedQuestion {
         val count = (title + 1 until rows.size).firstOrNull { rows[it].isNotBlank() } ?: return null
         val m = COUNT.matchEntire(rows[count]) ?: return null
         if (count + 1 >= rows.size || !HINT.matches(rows[count + 1])) return null
-        if (m.groupValues[1].toIntOrNull() != 1) return null
+        if ((m.groupValues[1].toIntOrNull() ?: 0) < 1) return null
         if (pickerAt(rows, title) != null) return null
         val block = blockAbove(rows, title)
         if (block != null && block.text.isNotBlank() && block.options.isNotEmpty() &&
             block.options.none { it.isBlank() }) return null
         return CardRegion(rows.lastIndex - (count + 1), count + 2 - title)
+    }
+
+    internal data class RevealFingerprint(val content: Int, val count: Int)
+
+    /** Keep the queue length separate from the visible question and choices. Ignore the live age. */
+    internal fun revealFingerprint(raw: String): RevealFingerprint {
+        val rows = viewportRows(raw)
+        // The last queue on the screen is the one this indicator points at.
+        val count = rows.indexOfLast { COUNT.matches(it) }
+        val above = if (count < 0) rows else rows.subList(0, count)
+        val last = above.indexOfLast { it.startsWith("  • ") }
+        val length = rows.getOrNull(count)?.let { COUNT.matchEntire(it) }?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        if (last < 0) return RevealFingerprint(TITLE.hashCode(), length)
+        var start = last
+        while (start - 1 >= 0) {
+            val r = above[start - 1]
+            if (r.startsWith("  • ") || (r.startsWith("    ") && r.isNotBlank() && !r.trimStart().startsWith("▸"))) start--
+            else break
+        }
+        var end = last
+        while (end + 1 < above.size && above[end + 1].startsWith("    ") && above[end + 1].isNotBlank() &&
+            !above[end + 1].trimStart().startsWith("▸")) end++
+        var q = start - 1
+        while (q >= 0 && above[q].isBlank()) q--
+        val tail = q
+        while (q >= 0) {
+            val row = above[q]
+            if (!row.startsWith("  ") || row.isBlank() || row.startsWith("  • ") || row.startsWith("    ")) break
+            q--
+        }
+        // A clipped paragraph needs a blank boundary. At the viewport edge, indented tool
+        // output is indistinguishable from a continuation, so an unbounded run hashes nothing.
+        // Within a bounded run whose bottom row ends in '?' (a question), a row above it that
+        // ends in '?' is a complete sentence (transcript noise), not a continuation, so the
+        // block stops below it. A bounded run whose bottom row does not end in '?' is tool
+        // noise, and the whole run above the blank hashes.
+        val bounded = q >= 0 && (above[q].isBlank() || above[q].startsWith("? "))
+        val questionEnding = bounded && tail > q && above[tail].last() in "?？؟"
+        val first = when {
+            q >= 0 && above[q].startsWith("? ") -> q
+            questionEnding -> {
+                var f = tail
+                while (f - 1 > q && above[f - 1].last() !in "?？؟") f--
+                f
+            }
+            bounded && tail > q -> q + 1
+            else -> tail + 1
+        }
+        val question = above.subList(first, tail + 1).map { it.removePrefix("? ").trim() }
+        val specific = question + above.subList(start, end + 1).map { it.trim() }
+        return RevealFingerprint(specific.joinToString("\n").hashCode(), length)
     }
 
     /** The picker has its own static title-to-footer region, below the live working clock. */

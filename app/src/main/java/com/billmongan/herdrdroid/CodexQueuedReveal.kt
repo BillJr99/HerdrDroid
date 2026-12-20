@@ -25,6 +25,14 @@ import kotlinx.coroutines.withTimeoutOrNull
  * cannot be read whole. It only reveals the picker; the ordinary read then renders the open picker
  * read-only. No move, no text, no Enter, and no second key after an uncertain delivery.
  */
+/** A guarded reveal plus the question fingerprint that tells successive questions apart (2.2.20). */
+private data class GuardedReveal(
+    val guard: CardGuard,
+    val occupant: String,
+    val region: com.billmongan.herdrdroid.herdr.CardRegion,
+    val fingerprint: CodexQueuedQuestion.RevealFingerprint,
+)
+
 internal class CodexQueuedReveal(
     private val vm: AppViewModel,
     private val paneDispatch: PaneDispatch,
@@ -39,15 +47,14 @@ internal class CodexQueuedReveal(
     /** Disposable probes never auto-reveal, matching the other auto-expansions. */
     private val isProbe: (String, String) -> Boolean = { _, _ -> false },
 ) {
-    /** One shift+left per occupant and indicator digest. Retains the last 64 shots. */
-    private val revealShots = LinkedHashSet<String>()
+    // Remember the queue length after each successful reveal. Zero pins an uncertain
+    // delivery so even a shorter queue cannot cause a retry for the same visible content.
+    private val revealShots = LinkedHashMap<String, Int>()
     private val revealInFlight = ConcurrentHashMap.newKeySet<String>()
 
-    private fun shot(key: String, add: Boolean): Boolean = synchronized(revealShots) {
-        if (!add) return@synchronized revealShots.remove(key)
-        if (!revealShots.add(key)) return@synchronized false
-        if (revealShots.size > 64) revealShots.iterator().let { if (it.hasNext()) { it.next(); it.remove() } }
-        true
+    private fun rememberShot(key: String, count: Int) = synchronized(revealShots) {
+        revealShots[key] = count
+        if (revealShots.size > 64) revealShots.remove(revealShots.keys.first())
     }
 
     fun reveal(target: CardTarget?, prompt: Prompt, screen: String) {
@@ -96,7 +103,7 @@ internal class CodexQueuedReveal(
                 val listed = vm.paneOn(server, paneId)
                 if (listed == null || (listed.scrollOffset ?: 0) != 0 ||
                     !target.pane.sameCardOccupant(listed)) return
-                val (guard, occupant, region) = try {
+                val (guard, occupant, region, fingerprint) = try {
                     val (paneNow, occ) = cInit.cardPaneGuarded(paneId, target.connection) ?: return
                     if (occ == null || (paneNow.scrollOffset ?: 0) != 0 ||
                         !target.pane.sameCardOccupant(paneNow)) return
@@ -107,27 +114,25 @@ internal class CodexQueuedReveal(
                     val again = cInit.readStyledViewport(paneId, target.connection)
                     val againRegion = CodexQueuedQuestion.revealRegion(again) ?: return
                     if (cardGuardScreen(again, againRegion, target.pane.agent) != screen) return
-                    Triple(CardGuard(occ, screen), occ, region)
+                    GuardedReveal(CardGuard(occ, screen), occ, region, CodexQueuedQuestion.revealFingerprint(raw))
                 } catch (e: Exception) {
                     if (e is CancellationException && e !is TimeoutCancellationException) throw e
                     if (e is LinkDown) noteLinkDown(cInit, server, e)
                     return
                 }
-                // Stable shot identity: pinned pane/occupant/session plus the indicator's
-                // structural rows, WITHOUT the live age suffix ("? 1 question · 5s" ticks every
-                // second and must never mint a new shot after an uncertain delivery). The exact
-                // live guard.screen above still guards the wire send itself.
-                val shotKey = "$server|$paneId|$occupant|${region.below}|${region.count}"
-                if (!shot(shotKey, add = true)) return
-                val permit = writeGate.open(key, WritePermit { gateOk(cInit) })
-                if (permit == null) { shot(shotKey, add = false); return }
+                // The in-flight guard serializes reads and writes for this pane. A shorter
+                // queue can expose another question with identical choices. Growth cannot.
+                val shotKey = "$server|$paneId|$occupant|${region.below}|${region.count}|${fingerprint.content}"
+                val previous = synchronized(revealShots) { revealShots[shotKey] }
+                if (previous != null && fingerprint.count >= previous) return
+                val permit = writeGate.open(key, WritePermit { gateOk(cInit) }) ?: return
                 try {
                     sendCheckedReveal(cInit, target, shown, guard, permit)
+                    rememberShot(shotKey, fingerprint.count)
                 } catch (e: Exception) {
+                    if (!writeRefusedBeforeInput(e)) rememberShot(shotKey, 0)
                     if (e is CancellationException && e !is TimeoutCancellationException) throw e
                     if (e is LinkDown) noteLinkDown(cInit, server, e)
-                    if (writeRefusedBeforeInput(e)) shot(shotKey, add = false)
-                    // DeliveryUncertain keeps the shot: one shift+left never repeats after it.
                 } finally { writeGate.finish(key, permit) }
             } finally { release() }
         } finally { if (!holding) endAnswer(key) }
