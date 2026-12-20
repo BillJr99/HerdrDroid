@@ -631,7 +631,9 @@ class BangSend2215VmTest {
             shadowOf(Looper.getMainLooper()).idle()
             assertTrue("$l: taken", cleared)
             assertNull("$l", vm.notice)
-            connected(6)
+            // The queue retries on its own cadence and backs off 15 s after a refused check, so a fixed number of
+            // passes races it: pump until the row has gone rather than counting passes.
+            connected(passes = 14) { vm.queued.none { it.serverId == current?.id } }
             assertTrue("$l: ${writes()}", writes().single().contains("'bash ~/work/active/example-project/proposals/example-change/install.sh'"))
             assertTrue("$l: ${vm.queued}", vm.queued.isEmpty())
             assertNull("$l", vm.notice)
@@ -828,11 +830,12 @@ class BangSend2215VmTest {
         }
         var cleared = false
 
-        /** Connected again, with several passes of the queue's check. */
-        fun connected(passes: Int = 4) = repeat(passes) {
+        /** Connected again, with several passes of the queue's check. [until] stops early once it holds, so a test never races the queue's own cadence. */
+        fun connected(passes: Int = 4, until: (() -> Boolean)? = null) = repeat(passes) {
             link(Link.CONNECTED)
             shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(3_200))
             repeat(20) { Thread.sleep(5); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20)) }
+            if (until != null && until()) return
         }
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
