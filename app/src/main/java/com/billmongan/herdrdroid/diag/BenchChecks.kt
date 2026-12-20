@@ -277,7 +277,7 @@ fun parseBenchFailures(text: String): List<BenchFailure> {
             }
         }
     }
-    return out
+    return out.distinctBy { Triple(it.source, it.section, it.id) }
 }
 
 /** The stable marker in a card's notes, e.g. `bench herdrdroid b02`. */
@@ -287,18 +287,24 @@ fun benchMarker(source: String, id: String) = "bench ${source.lowercase()} ${id.
 private fun benchTitleMarker(source: String, id: String) = "${source.lowercase()} bench ${id.lowercase()}"
 
 /** The Board editor fields for one failed case. Only known, redacted fields; no raw report text. */
-fun benchCardDraft(failure: BenchFailure): JSONObject = JSONObject()
-    .put("title", "${failure.source} bench ${failure.id} failed on ${failure.version}")
-    .put("requested", "Bench case ${failure.id} (${failure.section}) failed on ${failure.version} (${failure.build}).")
-    .put("goal", "Reproduce ${failure.id} on the device, fix, then re-run it.")
-    .put("next", "Reproduce ${failure.id} on the device, fix, then re-run bench case ${failure.id}.")
-    .put("state", "backlog")
-    .put(
-        "resume_notes",
-        "${benchMarker(failure.source, failure.id)} FAIL section=${failure.section}" +
-            (if (failure.screen.isNotBlank()) " screen=${failure.screen}" else "") +
-            " time=${failure.timeSeconds}s evidence=${failure.evidence}",
-    )
+fun benchCardDraft(failure: BenchFailure): JSONObject {
+    // The screen comes from the app's own check list, never from the untrusted report text.
+    val knownScreen = if (failure.source == "HerdrDroid") {
+        benchChecks.firstOrNull { it.id == failure.id }?.screen.orEmpty()
+    } else ""
+    return JSONObject()
+        .put("title", "${failure.source} bench ${failure.id} failed on ${failure.version}")
+        .put("requested", "Bench case ${failure.id} (${failure.section}) failed on ${failure.version} (${failure.build}).")
+        .put("goal", "Reproduce ${failure.id} on the device, fix, then re-run it.")
+        .put("next", "Reproduce ${failure.id} on the device, fix, then re-run bench case ${failure.id}.")
+        .put("state", "backlog")
+        .put(
+            "resume_notes",
+            "${benchMarker(failure.source, failure.id)} FAIL section=${failure.section}" +
+                (if (knownScreen.isNotBlank()) " screen=$knownScreen" else "") +
+                " time=${failure.timeSeconds}s evidence=${failure.evidence}",
+        )
+}
 
 /** The cached card or queued create that already files [source] + [id] on [server], if any. */
 internal fun findBenchCard(state: Map<String, BoardServer>, server: String, source: String, id: String): BenchMatch? {

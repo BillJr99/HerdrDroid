@@ -307,6 +307,27 @@ class BoardScreen2212UiTest {
         }
     }
 
+    @Test fun anOpenNewCardEditorIsNotReboundToADifferentStore() {
+        val current = mutableStateOf(mapOf("one" to BoardServer("first-store")))
+        rule.setContent {
+            BoardScreen(
+                servers = listOf(BoardSource("one", "First", online = true)),
+                state = current.value,
+                onMenu = {}, onBack = {}, onRefresh = {},
+                onDetail = { _, _ -> null },
+                onCreate = { _, _ -> }, onEdit = { _, _, _ -> },
+                onNote = { _, _, _ -> }, onResolve = { _, _, _ -> },
+            )
+        }
+        rule.onNodeWithText("New card").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Save").assertExists()
+        // A different store for the same server must not silently rebind the open editor.
+        rule.runOnIdle { current.value = mapOf("one" to BoardServer("second-store")) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Save").assertDoesNotExist()
+    }
+
     @Test fun aNewCardTapBeforeTheStoreLoadsOpensOnceItArrives() {
         val current = mutableStateOf(mapOf<String, BoardServer>())
         rule.setContent {

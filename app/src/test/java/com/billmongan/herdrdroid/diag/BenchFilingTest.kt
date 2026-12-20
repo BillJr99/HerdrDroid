@@ -206,6 +206,24 @@ class BenchFilingTest {
         assertEquals(listOf("B18", "B25", "R11", "A10"), parseBenchFailures(report).map { it.id })
     }
 
+    @Test fun theDraftScreenComesFromTheKnownCheckNotTheReport() {
+        val hostile = "HERDRDROID BENCH REPORT version=2.2.20 build=local-safe pass=0 fail=1 unavailable=0 unrun=11 elapsed=1s\n" +
+            "B02 FAIL screen=/Users/someone/private time=1s evidence=ok"
+        val failure = parseBenchFailures(hostile).single()
+        val notes = benchCardDraft(failure).optString("resume_notes")
+        assertTrue(notes.contains("screen=Chat"))
+        assertFalse(notes.contains("/Users/someone/private"))
+    }
+
+    @Test fun repeatedSourceSectionIdIsDeduped() {
+        val report = "LODESTONE BENCH REPORT fw=v1 build=tx pass=0 fail=2 skip=0 unrun=16\n" +
+            "B02 FAIL time=1s evidence=first\n" +
+            "B02 FAIL time=2s evidence=second"
+        val failures = parseBenchFailures(report)
+        assertEquals(listOf("B02"), failures.map { it.id })
+        assertEquals("first", failures.single().evidence)
+    }
+
     @Test fun markerBoundaryDoesNotMatchB010ForB01() {
         val card = BoardCard(
             JSONObject().put("id", "c1")
