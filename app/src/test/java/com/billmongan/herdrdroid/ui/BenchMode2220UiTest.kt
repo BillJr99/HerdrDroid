@@ -159,6 +159,64 @@ class BenchMode2220UiTest {
         }
     }
 
+    @Test fun aNewDraftAfterADuplicateDoesNotReopenTheEarlierCard() {
+        openBench()
+        val card = BoardCard(JSONObject().put("id", "c1").put("title", "HerdrDroid bench B01 failed on 2.2.20").put("status", "backlog"))
+        rule.runOnIdle {
+            vm!!.boardStore.connected("srv", "store")
+            vm!!.boardStore.snapshot("srv", BoardSnapshot(null, listOf(card)))
+        }
+        rule.onNodeWithTag("bench-B01-FAIL").performScrollTo().performClick()
+        rule.onNodeWithTag("bench-B01-file").performScrollTo().performClick()
+        rule.runOnIdle {
+            assertEquals("srv" to "c1", vm!!.benchExisting)
+            vm!!.fileBenchCheck("srv", benchChecks.first { it.id == "B02" }, 3L, "answer not delivered")
+        }
+        rule.runOnIdle {
+            assertNotNull(vm!!.benchDraft)
+            assertNull(vm!!.benchExisting)
+        }
+    }
+
+    @Test fun aQueuedDuplicateThenNewDraftClearsTheStaleMatch() {
+        openBench()
+        val card = BoardCard(JSONObject().put("id", "c1").put("title", "HerdrDroid bench B01 failed on 2.2.20").put("status", "backlog"))
+        rule.runOnIdle {
+            vm!!.boardStore.connected("srv", "store")
+            vm!!.boardStore.snapshot("srv", BoardSnapshot(null, listOf(card)))
+        }
+        rule.onNodeWithTag("bench-B01-FAIL").performScrollTo().performClick()
+        rule.onNodeWithTag("bench-B01-file").performScrollTo().performClick()
+        rule.runOnIdle {
+            assertEquals("srv" to "c1", vm!!.benchExisting)
+            vm!!.boardStore.queueCreate("srv", JSONObject().put("title", "HerdrDroid bench B02 failed on 2.2.20"))
+            vm!!.fileBenchCheck("srv", benchChecks.first { it.id == "B02" }, 3L, "answer not delivered")
+        }
+        rule.runOnIdle { assertNull(vm!!.benchExisting) }
+    }
+
+    @Test fun anIncomingBenchShareClearsTheStaleMatch() {
+        openBench()
+        val card = BoardCard(JSONObject().put("id", "c1").put("title", "HerdrDroid bench B01 failed on 2.2.20").put("status", "backlog"))
+        rule.runOnIdle {
+            vm!!.boardStore.connected("srv", "store")
+            vm!!.boardStore.snapshot("srv", BoardSnapshot(null, listOf(card)))
+            vm!!.fileBenchCheck("srv", benchChecks.first { it.id == "B01" }, 3L, "manual fail")
+        }
+        rule.runOnIdle {
+            assertEquals("srv" to "c1", vm!!.benchExisting)
+            vm!!.receiveShare(
+                com.billmongan.herdrdroid.diag.benchReport(
+                    "2.2.20", true, mapOf("B02" to com.billmongan.herdrdroid.diag.BenchMark.Failed), emptyMap(), emptyMap(), 1L,
+                ), null,
+            )
+        }
+        rule.runOnIdle {
+            assertNotNull(vm!!.benchShare)
+            assertNull(vm!!.benchExisting)
+        }
+    }
+
     @Test fun aSharedBenchReportOffersFilingAndAnOrdinaryShareStillWorks() {
         openBench()
         val report = com.billmongan.herdrdroid.diag.benchReport(

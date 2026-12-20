@@ -10800,11 +10800,13 @@ class AppViewModel internal constructor(
             is BenchMatch.Queued -> {
                 benchDraft = null
                 benchNotice = "Already queued: ${match.title}"
+                benchExisting = null
                 screen = Screen.Board
             }
             null -> {
                 benchDraft = BenchDraft(server, benchCardDraft(failure))
                 benchNotice = null
+                benchExisting = null
                 screen = Screen.Board
             }
         }
@@ -10829,6 +10831,7 @@ class AppViewModel internal constructor(
                 benchShare = failures
                 benchDraft = null
                 benchNotice = null
+                benchExisting = null
                 pendingShare = null
                 screen = Screen.Board
                 return
