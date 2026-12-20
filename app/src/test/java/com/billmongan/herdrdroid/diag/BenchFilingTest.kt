@@ -155,6 +155,45 @@ class BenchFilingTest {
         assertTrue(parseBenchFailures(hostile).isEmpty())
     }
 
+    @Test fun rejectsUnknownIdsForBothApps() {
+        val herd = "HERDRDROID BENCH REPORT version=2.2.20 build=local-safe pass=0 fail=2 unavailable=0 unrun=10 elapsed=1s\n" +
+            "B99 FAIL screen=chat time=1s evidence=ok\n" +
+            "B01 FAIL screen=chat time=1s evidence=ok"
+        assertEquals(listOf("B01"), parseBenchFailures(herd).map { it.id })
+
+        val lode = "LODESTONE BENCH REPORT fw=v1 build=tx pass=0 fail=2 skip=0 unrun=16\n" +
+            "B99 FAIL time=1s evidence=ok\n" +
+            "B18 FAIL time=1s evidence=ok"
+        assertEquals(listOf("B18"), parseBenchFailures(lode).map { it.id })
+    }
+
+    @Test fun skipsOverflowingExplicitTimeButKeepsAbsentLodestoneTime() {
+        val herd = "HERDRDROID BENCH REPORT version=2.2.20 build=local-safe pass=0 fail=1 unavailable=0 unrun=11 elapsed=1s\n" +
+            "B01 FAIL screen=chat time=99999999999999999999999s evidence=ok"
+        assertTrue(parseBenchFailures(herd).isEmpty())
+
+        val lode = "LODESTONE BENCH REPORT fw=v1 build=tx pass=0 fail=2 skip=0 unrun=16\n" +
+            "B01 FAIL time=99999999999999999999999s evidence=overflow\n" +
+            "B02 FAIL evidence=absent time is valid"
+        val failures = parseBenchFailures(lode)
+        assertEquals(listOf("B02"), failures.map { it.id })
+        assertEquals(0L, failures.single().timeSeconds)
+    }
+
+    @Test fun acceptsTheRealLodestoneIdRangesPerSection() {
+        val report = listOf(
+            "LODESTONE BENCH REPORT fw=v1 build=tx pass=0 fail=1 skip=0 unrun=17",
+            "B18 FAIL",
+            "LODESTONE PENDING REPORT fw=v1 build=tx pass=0 fail=1 skip=0 unrun=6",
+            "B25 FAIL",
+            "LODESTONE RECOVERY REPORT fw=v1 build=tx pass=0 fail=1 skip=0 unrun=10 unknown=0",
+            "R11 FAIL",
+            "LODESTONE SAFE DIAGNOSTICS app=app9 ran=1 pass=0 fail=1 unavailable=0 unrun=9 elapsed=1s",
+            "A10 FAIL",
+        ).joinToString("\n")
+        assertEquals(listOf("B18", "B25", "R11", "A10"), parseBenchFailures(report).map { it.id })
+    }
+
     @Test fun markerBoundaryDoesNotMatchB010ForB01() {
         val card = BoardCard(
             JSONObject().put("id", "c1")
