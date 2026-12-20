@@ -119,10 +119,11 @@ internal fun accountReadings(own: Map<Pane, PaneQuotaReading?>): Map<String, Pan
  * ([com.billmongan.herdrdroid.AppViewModel.quotaFor]); its highest plan window shows, and nothing when it has none.
  * A provider with several model groups (Antigravity) shows the figure of the group the pane's [model] is in, so it
  * changes when the pane switches model; with no readable model it shows none, never another group's figure.
- * The pane quota command's figure is only for an agent the app has no account data for, and never for one on free routes.
+ * A missing account report must not turn a pane context reading into a plan percentage.
  */
 internal fun shownPaneQuota(usage: QuotaReading?, pane: Pane, model: String? = null): PaneQuotaReading? = when {
     usage != null -> usage.planForModel(model)?.let { PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(usage.at), quotaWindowName(it.label)) }
     ruleAgent(pane.agent?.trim()) in QuotaProfiles.NO_PLAN -> null
+    QuotaProfiles.forAgent(pane.agent)?.reportOnly == true -> null
     else -> pane.quotaReading
 }
