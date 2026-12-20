@@ -398,12 +398,13 @@ class PaneWarningDetails2211VmTest {
         assertFalse(stuck.loading)
         assertTrue(stuck.issue.orEmpty().contains("still working"))
         assertFalse("the wait job ended", (field("warningPanelRead").get(vm) as kotlinx.coroutines.Job).isActive)
-        assertEquals(1, reads)
+        assertTrue("the busy pane was read at least once", reads >= 1)
         // A new tap retries rather than being swallowed by the old job.
+        val beforeRetry = reads
         vm.openPaneWarnings(pane.id) { _, _, _ -> reads++; PaneWarningResult.Ready(listOf(diagnostic)) }
         looper.idleFor(java.time.Duration.ofSeconds(1))
         assertEquals(listOf(diagnostic), vm.paneWarningReview!!.warnings.map { it.text })
-        assertEquals(2, reads)
+        assertEquals(beforeRetry + 1, reads)
     }
 
     /** 2.2.20: a second open shows the details already read for the same occupant at once, even while busy. */

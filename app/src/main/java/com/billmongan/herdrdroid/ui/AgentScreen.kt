@@ -1013,6 +1013,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     modeInfo = chatMenuModeInfo(pane?.agent, liveScreenText),
                     modeMenus = chatMenuModeMenus(pane?.agent, liveScreenText),
                     warningDetails = pane != null && vm.rawWarningFor(pane) != null && vm.warningFor(pane) == null,
+                    warningsHidden = pane != null && vm.warningsHidden(pane),
                     registeredTmp = offerNow,
                     noModelChange = pane?.takeIf { com.billmongan.herdrdroid.herdr.ModelSwitch.support(it.agent) == null }?.let { it.agent },
                 ))
@@ -1028,7 +1029,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         ChatMenuKeys.THINKING -> choosingThinking = true
                         ChatMenuKeys.EXPORT_MARKDOWN -> vm.exportMarkdown(context, vm.transcriptTitle ?: "${pane?.agentName ?: "Agent"} in ${pane?.folder ?: ""}", pane?.agentName ?: "Agent",
                             com.billmongan.herdrdroid.transcript.QuestionLog.withQuestions(vm.transcriptItems, vm.questionsFor(paneId), vm.transcriptTimes, vm.hostOffsetMs(), vm.transcriptSeen))
-                        ChatMenuKeys.WARNINGS -> vm.openPaneWarnings(paneId)
+                        ChatMenuKeys.WARNINGS ->
+                            if (pane?.let { vm.warningsHidden(it) } == true) vm.showPaneWarnings(paneId) else vm.openPaneWarnings(paneId)
                         ChatMenuKeys.USAGE -> vm.screen = Screen.Usage
                         ChatMenuKeys.TMP_CLOSE -> {
                             // Reuse the captured verified session, and only while it still matches
@@ -1087,6 +1089,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onRestart = { text -> vm.requestWarningRestart(paneId, text) },
                 onAction = { warning -> vm.runPaneWarningAction(paneId, warning, ::openWarningTerminal) },
                 onCancelQueued = vm::cancelQueuedWarningAction,
+                onHide = { vm.hidePaneWarnings(paneId) },
+                onRetry = { vm.openPaneWarnings(paneId) },
                 onGuidance = { guidance ->
                     warningGuidance = guidance
                     openWarningTerminal()

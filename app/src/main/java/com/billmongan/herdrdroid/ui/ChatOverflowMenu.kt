@@ -71,6 +71,8 @@ internal data class ChatMenuState(
     val modeInfo: String?,
     val modeMenus: List<Pair<String, String>>,
     val warningDetails: Boolean,
+    /** 2.2.20: the pane's warnings are hidden by hand, so the menu offers Show warnings. */
+    val warningsHidden: Boolean = false,
     /** The verified temporary offer for the open pane, or null (not offered). */
     val registeredTmp: TmpCloseOffer? = null,
     /** The agent's name when it has no model change in [com.billmongan.herdrdroid.herdr.ModelSwitch]; null when it has one. */
@@ -95,7 +97,8 @@ internal fun chatMenuItems(s: ChatMenuState): List<ChatMenuItem> = buildList {
     if (!s.live) s.modeMenus.forEach { (title, label) -> add(ChatMenuItem(ChatMenuKeys.MODE_PREFIX + title, label, 2)) }
     // 3. The rest.
     if (s.canFind) add(ChatMenuItem(ChatMenuKeys.EXPORT_MARKDOWN, "Export as Markdown", 3))
-    if (s.warningDetails) add(ChatMenuItem(ChatMenuKeys.WARNINGS, "Warning details", 3))
+    if (s.warningsHidden) add(ChatMenuItem(ChatMenuKeys.WARNINGS, "Show warnings", 3))
+    else if (s.warningDetails) add(ChatMenuItem(ChatMenuKeys.WARNINGS, "Warning details", 3))
     add(ChatMenuItem(ChatMenuKeys.USAGE, "Usage history, all agents", 3))
     // S2 (PLAN 3.2): the guarded temporary close, only for a verified registered temporary pane.
     // The guarded route re-checks the registry before any write; this item is only an offer.

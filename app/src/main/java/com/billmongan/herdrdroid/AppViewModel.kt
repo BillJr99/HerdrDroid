@@ -2654,17 +2654,32 @@ class AppViewModel internal constructor(
         /** 2.2.13: the warning whose action waits for the pane to be idle (Cancel drops it). */
         val queuedAction: String? = null,
         val dispatchingAction: Boolean = false,
+        /** 2.2.20: the bounded wait gave up; the card offers Try again. */
+        val retry: Boolean = false,
     )
 
     /** How often a warning waiting for an idle pane checks again (2.2.13). */
     private val warningIdlePollMs = 1_500L
 
+    /**
+     * 2.2.20 (Bill: a busy pane waited forever): the longest a warning read waits for an idle pane before it
+     * gives up, says so and leaves the card ready for another tap. Short, so a stalled pane never polls for
+     * the life of the app. A read that is already running is never cut off by it (that could leave F2 open).
+     */
+    internal var warningIdleTimeoutMs = 30_000L
+
     private data class ReviewedWarnings(val target: CardTarget, val review: PaneWarningReview)
     private data class WarningDismissal(val pane: Pane, val count: Int, val texts: Set<String>)
+    /** 2.2.20: the last details read for one occupant, so a reopen shows them at once. */
+    private data class CachedWarningDetails(val pane: Pane, val texts: List<String>)
+    /** 2.2.20: a warning Hide by hand, undone by Show warnings. */
+    private data class WarningHidden(val pane: Pane)
 
     private var warningReview by mutableStateOf<ReviewedWarnings?>(null)
     private var warningRestart by mutableStateOf<Pair<CardTarget, PaneWarningDetail>?>(null)
     private var warningDismissals by mutableStateOf<Map<Pair<String, String>, WarningDismissal>>(emptyMap())
+    private var cachedWarningDetails by mutableStateOf<Map<Pair<String, String>, CachedWarningDetails>>(emptyMap())
+    private var warningHidden by mutableStateOf<Map<Pair<String, String>, WarningHidden>>(emptyMap())
     private var warningPanelRead: Job? = null
 
     val paneWarningReview: PaneWarningReview? get() = warningReview?.takeIf {
@@ -2688,12 +2703,30 @@ class AppViewModel internal constructor(
 
     internal fun warningFor(pane: Pane, server: String? = current?.id): Int? {
         val serverId = server ?: return null
+        if (warningsHidden(pane, serverId)) return null
         val reading = warningReading(pane, serverId) ?: return null
         val hidden = warningDismissals[serverId to pane.id]?.takeIf {
             it.pane.sameCardOccupant(pane) && (reading.texts != null || it.count == reading.count)
         }?.texts.orEmpty()
         val count = reading.texts?.count { it !in hidden } ?: (reading.count - hidden.size)
         return count.takeIf { it > 0 }
+    }
+
+    /** 2.2.20: true while [pane]'s warnings are hidden by hand; Show warnings brings them back. */
+    fun warningsHidden(pane: Pane, server: String? = current?.id): Boolean {
+        val serverId = server ?: return false
+        return warningHidden[serverId to pane.id]?.pane?.sameCardOccupant(pane) == true
+    }
+
+    /** The details of a Codex read, minus the ones this occupant dismissed (2.2.20: also the cached path). */
+    private fun codexWarningDetails(target: CardTarget, texts: List<String>): List<PaneWarningDetail> {
+        val hidden = warningDismissals[target.server to target.pane.id]
+            ?.takeIf { it.pane.sameCardOccupant(target.pane) }?.texts.orEmpty()
+        return texts.filterNot { it in hidden }.map { text ->
+            PaneWarningDetail(text, target.pane.agent == "codex" &&
+                text.contains("diagnostic logs", ignoreCase = true) &&
+                text.contains("local database", ignoreCase = true))
+        }
     }
 
     private fun visibleWarningReview(target: CardTarget, texts: List<String>): PaneWarningReview {
@@ -2723,10 +2756,16 @@ class AppViewModel internal constructor(
         }
         // 2.2.13 (Bill: tapping the codex warning said "The pane is busy. Try again when it is idle."): a tap always
         // shows the warning. What the footer says shows at once; the full text is read once the pane is idle, and
-        // until then the card says so (Close cancels the wait). Nothing is refused.
+        // until then the card says so (Hide cancels the wait). Nothing is refused.
         val summary = warningFor(target.pane, target.server)?.let { count -> com.billmongan.herdrdroid.herdr.codexFooterWarningText(count) }
-        val waiting = ReviewedWarnings(target, PaneWarningReview(paneId, loading = true, waitingForIdle = true, summary = summary))
-        val loading = ReviewedWarnings(target, PaneWarningReview(paneId, loading = true, summary = summary))
+        // 2.2.20 (Bill: show warnings ASAP): the details of a read of this same occupant are already known, so
+        // they show at once instead of a blank card while the fresh read runs.
+        val known = cachedWarningDetails[key]?.takeIf { it.pane.sameCardOccupant(target.pane) }
+        val knownDetails = known?.let { codexWarningDetails(target, it.texts) }.orEmpty()
+        val waiting = ReviewedWarnings(target, PaneWarningReview(paneId, loading = true, waitingForIdle = true,
+            summary = summary, warnings = knownDetails))
+        val loading = ReviewedWarnings(target, PaneWarningReview(paneId, loading = true,
+            summary = summary, warnings = knownDetails))
         warningReview = loading
         warningRestart = null
         fun current() = warningReview === loading || warningReview === waiting
@@ -2737,11 +2776,26 @@ class AppViewModel internal constructor(
             if ((warningReview === loading || warningReview === waiting) && target.isCurrent(target.client))
                 warningReview = ReviewedWarnings(target, review)
         }
+        // 2.2.20 (Bill: a busy pane waited forever): a wait with no end gives up after a short bound, says so and
+        // leaves the card ready for another tap. A read already running is never cut off by the bound.
+        var waitStartedAt: Long? = null
+        fun waitedTooLong(): Boolean {
+            val now = android.os.SystemClock.elapsedRealtime()
+            val started = waitStartedAt
+            if (started == null) { waitStartedAt = now; return false }
+            return now - started >= warningIdleTimeoutMs
+        }
+        fun timedOut() {
+            if ((warningReview === loading || warningReview === waiting) && target.isCurrent(target.client))
+                warningReview = ReviewedWarnings(target, PaneWarningReview(paneId, retry = true,
+                    issue = "The pane is still working. Tap Try again to read the warnings.", summary = summary))
+        }
         warningPanelRead = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             while (true) {
                 if (!current() || !foreground || !target.isCurrent(target.client) || writeGate.isClosing(key)) return@launch
                 val release = if (allowed()) paneDispatch.tryAcquire(key) else null
                 if (release == null) {
+                    if (waitedTooLong()) { timedOut(); return@launch }
                     warningReview = waiting
                     delay(warningIdlePollMs)
                     continue
@@ -2759,6 +2813,7 @@ class AppViewModel internal constructor(
                 when (result) {
                     PaneWarningResult.Busy -> {
                         if (!current()) return@launch
+                        if (waitedTooLong()) { timedOut(); return@launch }
                         warningReview = waiting
                         delay(warningIdlePollMs)
                     }
@@ -2766,15 +2821,12 @@ class AppViewModel internal constructor(
                     is PaneWarningResult.Ready -> {
                         if (!allowed() || warningReview !== loading) return@launch
                         val texts = result.warnings.distinct()
+                        cachedWarningDetails = cachedWarningDetails + (key to CachedWarningDetails(target.pane, texts))
                         val previous = warningDismissals[key]?.takeIf { it.pane.sameCardOccupant(target.pane) }
                         val hidden = previous?.texts.orEmpty().intersect(texts.toSet())
                         if (hidden.isEmpty()) warningDismissals = warningDismissals - key
                         else warningDismissals = warningDismissals + (key to WarningDismissal(target.pane, texts.size, hidden))
-                        val details = texts.filterNot { it in hidden }.map { text ->
-                            PaneWarningDetail(text, target.pane.agent == "codex" &&
-                                text.contains("diagnostic logs", ignoreCase = true) &&
-                                text.contains("local database", ignoreCase = true))
-                        }
+                        val details = codexWarningDetails(target, texts)
                         show(PaneWarningReview(paneId, details, issue = "No undismissed warnings.".takeIf { details.isEmpty() }))
                         return@launch
                     }
@@ -3123,6 +3175,31 @@ class AppViewModel internal constructor(
         warningRestart = null
     }
 
+    /**
+     * 2.2.20 (Bill: hide warnings): hide this pane's warning badge and card at once, even while a read waits for
+     * an idle pane. Reversible by [showPaneWarnings]. Nothing is sent to the pane and the pane is never closed.
+     */
+    fun hidePaneWarnings(paneId: String) {
+        val target = cardTarget(paneId) ?: return
+        val reviewed = warningReview?.takeIf { it.target.pane.id == paneId }
+        if (reviewed?.review?.dispatchingAction == true) return
+        val key = target.server to paneId
+        warningHidden = warningHidden + (key to WarningHidden(target.pane))
+        if (warningReview?.target?.pane?.id == paneId) warningReview = null
+        if (warningRestart?.first?.pane?.id == paneId) warningRestart = null
+        // Cancel only a wait, where no key has gone; a read mid-transaction finishes its guarded cleanup, so F2
+        // is never left open on the pane. Its late result finds no card to paint (warningReview is null).
+        if (reviewed?.review?.waitingForIdle == true) warningPanelRead?.cancel()
+    }
+
+    /** 2.2.20: bring a hidden warning back and read it again, ASAP. */
+    fun showPaneWarnings(paneId: String) {
+        val target = cardTarget(paneId) ?: return
+        warningHidden = warningHidden - (target.server to paneId)
+        warningRestart = null
+        openPaneWarnings(paneId)
+    }
+
     fun dismissPaneWarning(paneId: String, text: String) {
         val reviewed = warningReview ?: return
         val target = reviewed.target
@@ -3205,6 +3282,13 @@ class AppViewModel internal constructor(
                         val remaining = dismissed.texts.intersect(texts.toSet())
                         (key to WarningDismissal(revised.pane, revised.count, remaining)).takeIf { remaining.isNotEmpty() }
                     }
+                }.toMap()
+                // 2.2.20: a hidden warning belongs to its occupant; a new session in the pane is not hidden.
+                warningHidden = warningHidden.mapNotNull { (key, hidden) ->
+                    val revised = readings[key.second]?.takeIf { key.first == server }
+                        ?: return@mapNotNull key to hidden
+                    if (!revised.pane.sameCardOccupant(hidden.pane)) return@mapNotNull null
+                    key to hidden
                 }.toMap()
                 warningBatch = WarningBatch(server, client, connection, readings)
                 val open = warningReview
