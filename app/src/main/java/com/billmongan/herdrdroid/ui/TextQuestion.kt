@@ -231,7 +231,7 @@ internal const val TEXT_QUESTION_CHANGED = "Not sent: the app couldn't confirm t
 internal fun TextQuestionCard(q: TextQuestion, sending: Boolean = false, onSend: (String) -> Unit, onDismiss: () -> Unit) {
     var text by rememberSaveable(q.message) { mutableStateOf("") }
     Surface(shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.KeyEdge),
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp).testTag("text-question")) {
+        modifier = Modifier.pressGuarded(q.message, held = true).fillMaxWidth().padding(top = 10.dp).testTag("text-question")) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Reply", color = Palette.Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))

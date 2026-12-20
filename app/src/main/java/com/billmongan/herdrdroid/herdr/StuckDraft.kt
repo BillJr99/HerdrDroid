@@ -115,9 +115,9 @@ internal fun hasRealDialogSignal(screen: String, agent: String?): Boolean {
             vibeWaitingSessionCard(outsideComposer, true) != null ||
             vibeSubagentWait(outsideComposer, true) != null
         "claude" -> claudeAskFooterStart(withoutClaudeChromeUnderDialog(plain).lines().dropLastWhile(String::isBlank)) >= 0 ||
-            claudePermissionFooterAtBottom(plain) || claudeQuestionBehindDraft(plain)
+            claudePermissionFooterAtBottom(plain) || claudeQuestionBehindDraft(plain) || unreadDialog(plain, agent)
         "codex" -> tail.any { CODEX_STUCK_FOOTER.containsMatchIn(it.trim()) } || CodexQueuedQuestion.detect(plain) != null
-        "grok" -> grokAskQuestion(plain) != null || detectGrokPrivacyDialog(plain) != null || showsGrokBanner(plain)
+        "grok" -> grokAskQuestion(plain) != null || detectGrokPrivacyDialog(plain) != null || showsGrokBanner(plain) || unreadDialog(plain, agent)
         "agy" -> agySubagentApproval(plain) != null || agySubagentQuestion(plain) != null
         "muse" -> tail.any { MUSE_STUCK_FOOTER.matches(it) }
         "freehand" -> detectFreehandPicker(plain) != null
