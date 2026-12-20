@@ -517,6 +517,8 @@ private fun BoardCardEditor(card: BoardCard?, initial: JSONObject? = null, onDis
     var status by remember(card) { mutableStateOf(card?.status ?: "backlog") }
     var selecting by remember { mutableStateOf(false) }
     AlertDialog(
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.padding(horizontal = 20.dp),
         onDismissRequest = onDismiss,
         title = { Text(if (card == null) "New card" else "Edit card") },
         text = {
