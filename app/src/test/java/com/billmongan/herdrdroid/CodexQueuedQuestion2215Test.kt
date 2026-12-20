@@ -511,10 +511,12 @@ class CodexQueuedQuestion2215Test {
     /** The whole indicator with its "? " question block removed: the one screen a reveal may open. */
     private fun hidden() = res("queued.txt").lines().filterNot { it.startsWith("? ") }.joinToString("\n")
 
-    private fun autoFixture(screen: String, body: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+    private fun autoFixture(screen: String, failAfterSend: Boolean = false, body: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
         val f = SuccessiveCardAnswerTest.Fixture("codex", screen)
         try {
             f.status(Status.NEEDS_YOU)
+            // The initial reads can send the reveal before the test body starts.
+            f.failAfterSend = failAfterSend
             repeat(3) { f.readSelectedPane() }
             f.body()
         } finally {
@@ -566,8 +568,7 @@ class CodexQueuedQuestion2215Test {
         assertEquals(1, pythonChecks)
     }
 
-    @Test fun anUncertainDeliveryIsNeverRetried() = autoFixture(hidden()) {
-        failAfterSend = true
+    @Test fun anUncertainDeliveryIsNeverRetried() = autoFixture(hidden(), failAfterSend = true) {
         drainWithTime { sent.isNotEmpty() }
         assertEquals(listOf("shift+left"), sent)
         drainWithTime { !vm.answerInFlight("p1") }
@@ -599,8 +600,7 @@ class CodexQueuedQuestion2215Test {
         // The hidden form of probe-queued: whole "? " block stripped, as hidden() does, so the
         // indicator is unreadable-whole and the age suffix ticks on the three rows alone.
         val aged = res("probe-queued.txt").lines().filterNot { it.startsWith("? ") }.joinToString("\n")
-        autoFixture(aged) {
-            failAfterSend = true
+        autoFixture(aged, failAfterSend = true) {
             drainWithTime { sent.isNotEmpty() }
             assertEquals(listOf("shift+left"), sent)
             drainWithTime { !vm.answerInFlight("p1") }
@@ -875,8 +875,7 @@ class CodexQueuedQuestion2215Test {
 
     @Test fun aShorterQueueAfterUncertainDeliveryDoesNotRepeatTheKey() {
         val both = hidden().replace("? 1 question", "? 2 questions")
-        autoFixture(both) {
-            failAfterSend = true
+        autoFixture(both, failAfterSend = true) {
             drainWithTime { sent.isNotEmpty() }
             drainWithTime { !vm.answerInFlight("p1") }
             frame = hidden()
