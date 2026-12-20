@@ -464,7 +464,7 @@ class PaneWarningDetails2211VmTest {
         assertTrue(vm.warningsHidden(pane))
         busyNow = false
         idle()
-        vm.showPaneWarnings(pane.id)
+        vm.showPaneWarnings(pane.id) { _, _, _ -> if (busyNow) PaneWarningResult.Busy else PaneWarningResult.Ready(listOf(diagnostic)) }
         assertFalse(vm.warningsHidden(pane))
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
         assertEquals(listOf(diagnostic), vm.paneWarningReview!!.warnings.map { it.text })

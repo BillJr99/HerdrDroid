@@ -3195,11 +3195,15 @@ class AppViewModel internal constructor(
     }
 
     /** 2.2.20: bring a hidden warning back and read it again, ASAP. */
-    fun showPaneWarnings(paneId: String) {
+    fun showPaneWarnings(paneId: String) = showPaneWarnings(paneId) { target, allowed, canOpen ->
+        target.client.readPaneWarnings(target.pane, target.connection, allowed, canOpen)
+    }
+
+    internal fun showPaneWarnings(paneId: String, read: suspend (CardTarget, () -> Boolean, () -> Boolean) -> PaneWarningResult) {
         val target = cardTarget(paneId) ?: return
         warningHidden = warningHidden - (target.server to paneId)
         warningRestart = null
-        openPaneWarnings(paneId)
+        openPaneWarnings(paneId, read)
     }
 
     fun dismissPaneWarning(paneId: String, text: String) {
