@@ -790,6 +790,22 @@ class CodexQueuedQuestion2215Test {
         }
     }
 
+    @Test fun clippedQuestionIgnoresTwoSpaceTranscriptChangesAboveChoices() {
+        val choices = hidden().lines().dropWhile { !it.startsWith("  • ") }.joinToString("\n")
+        val screen = "  Checked 3 files\n\n$choices"
+        autoFixture(screen) {
+            drainWithTime { sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), sent)
+            drainWithTime { !vm.answerInFlight("p1") }
+            val updated = screen.replace("3 files", "4 files")
+            frame = updated
+            val prompt = checkNotNull(detectPrompt(updated, true, "codex"))
+            vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, updated)
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("shift+left"), sent)
+        }
+    }
+
     /** 2.2.20: with no readable options, a ticking clock alone is still the same indicator. */
     @Test fun aTickingClockWithNoOptionsNeverRepeatsTheKey() {
         val noOptions = hidden().lines().filterNot { it.startsWith("  • ") }.joinToString("\n")
