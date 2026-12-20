@@ -57,6 +57,15 @@ class HermesSecretEcho2217Test {
         assertEquals(1, sameTextCount(path))
     }
 
+    /** 2.2.20: two secrets under a long home folder differ only after the first 60 letters and digits. */
+    @Test fun twoSecretsUnderALongHomeFolderAreNotTakenForEachOther() {
+        fun secret(n: Int) = "Secret file: /home/fixture/accounts/of-a-rather-long-name/.herdrdroid/secrets/20260101-00000$n-0a1b2c3$n.txt"
+        state("current", server)
+        state("transcriptItems", listOf(UserItem("u1", secret(1))))
+        assertEquals(1, sameTextCount(secret(1)))
+        assertEquals(0, sameTextCount(secret(2)))
+    }
+
     @Test fun aNormalMessageAfterTheSecretIsStillMatchedExactly() {
         state("current", server)
         state("panes", listOf(hermes))

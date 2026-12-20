@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.border
 
 import androidx.compose.material3.TextButton
@@ -113,6 +114,8 @@ class ChatActions(
     /** hd2217-chat-queued: a held (never typed) send reads "Not sent yet: ...". It renders above the
      * pending section on its own; when typed pendings are also showing, [queuedNote] renders too. */
     val heldNote: String? = null,
+    /** 2.2.20: what the last tap on a greyed message could not do, shown under it. */
+    val pendingNote: ((String, Long) -> String?)? = null,
     /** Opens a message full screen, to read, copy, quote or share. */
     val onOpen: ((String) -> Unit)? = null,
     /** The row "Find in chat" is on: drawn with an outline. */
@@ -149,6 +152,19 @@ class ChatActions(
 class ChatFollow {
     val stick = androidx.compose.runtime.mutableStateOf(true)
     val first = androidx.compose.runtime.mutableStateOf(true)
+    /** The question card last shown here, so one that came while you were on another pane still counts as new (2.2.20). */
+    internal var footerKey: Any? = UNSEEN
+    internal var draggedWhileLoading = false
+    internal var above = 0
+    /** Opens the chat [px] above its end (2.2.20). */
+    internal fun openAbove(px: Int) {
+        draggedWhileLoading = false
+        if (px <= TERMINAL_BOTTOM_SLOP) return
+        above = px
+        first.value = true
+        stick.value = false
+    }
+    internal companion object { val UNSEEN = Any() }
 }
 
 @Composable
@@ -243,6 +259,8 @@ fun TranscriptChat(
         if (first) {
             first = false
             state.scrollToItem(total - 1)
+            if (follow.above > 0) state.scrollBy(-follow.above.toFloat())
+            follow.above = 0
         } else if (!state.isScrollInProgress && (stick || atBottom || pendingGrew)) {
             if (pendingGrew) stick = true
             state.animateScrollToItem(total - 1)
@@ -256,10 +274,9 @@ fun TranscriptChat(
     // 2.2.19: the question card is drawn in the
     // last item, so in a long chat you have scrolled up it sat below the fold with nothing to say it was there. A new
     // card brings the chat down to it once; the same card redrawn (a highlight moving) leaves the chat where it is.
-    var lastFooterKey by remember(state) { mutableStateOf(footerKey) }
-    LaunchedEffect(footerKey) {
-        val fresh = footerKey != null && footerKey != lastFooterKey
-        lastFooterKey = footerKey
+    LaunchedEffect(follow, footerKey) {
+        val fresh = footerKey != null && follow.footerKey !== ChatFollow.UNSEEN && footerKey != follow.footerKey
+        follow.footerKey = footerKey
         if (fresh && !first) {
             stick = true
             state.animateScrollToItem(total - 1)
@@ -354,6 +371,9 @@ fun TranscriptChat(
                                         sendNowOff = actions.sendPendingNowBusy?.invoke(text, at) ?: actions.sendPendingNowOff, sendNowNote = actions.sendPendingNowNote,
                                         onRemove = actions.onRemovePending?.let { f -> { f(text, at) } },
                                         removeOff = actions.removePendingOff)
+                                    actions.pendingNote?.invoke(text, at)?.let { note ->
+                                        Text(note, color = Palette.Muted, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth())
+                                    }
                                     ChatTimestamp(at, end = true)
                                 }
                             }
@@ -568,7 +588,7 @@ fun UserBubble(
                     .alpha(if (sending) 0.55f else 1f)
                     .clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
                     .background(Palette.Bubble)
-                    .combinedClickable(onClick = { expanded = !expanded }, onLongClick = {
+                    .combinedClickable(onClick = { expanded = !expanded }, onLongClickLabel = "Message options", onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true
                     })
                     .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -590,7 +610,7 @@ fun UserBubble(
                     .alpha(if (sending) 0.55f else 1f)
                     .clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
                     .background(Palette.Bubble)
-                    .combinedClickable(onClick = {}, onLongClick = {
+                    .combinedClickable(onClick = {}, onLongClickLabel = "Message options", onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true
                     })
                     .padding(horizontal = 14.dp, vertical = 10.dp),
