@@ -101,7 +101,7 @@ internal class FourQuestionMenuAcceptanceTest {
 
             // Submit the review; the card goes away and the four answers reached the agent.
             app.answer("Submit answers")
-            app.until("the card to go away") { !app.has("Review your answers") }
+            app.untilShown("the card to go away") { assertFalse(app.has("Review your answers")) }
             app.settle()
 
             // The taps are the rows the fixture's own review lists.
