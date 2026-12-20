@@ -12556,7 +12556,9 @@ class AppViewModel internal constructor(
     }
 
     private fun saveQueue() {
-        if (!queueStore.save(queued)) flashNote("Could not save the queue on this phone. Check the chat before resending.")
+        if (!queueStore.save(queued)) queued.lastOrNull()?.let {
+            paneFlash(it.serverId, it.paneId, "Could not save the queue on this phone. Check the chat before resending.")
+        }
         startQueue()
     }
 

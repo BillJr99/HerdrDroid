@@ -13,7 +13,10 @@ import org.json.JSONObject
 internal class QueuedPromptStore(private val store: SharedPreferences) {
     private val key = "sealed-queue"
 
+    private var unreadable = false
+
     fun save(rows: List<QueuedPrompt>): Boolean = runCatching {
+        if (unreadable) return false
         val data = JSONArray()
         for (row in rows) {
             if (SecretDrop.isSecretPath(row.text)) continue
@@ -25,7 +28,15 @@ internal class QueuedPromptStore(private val store: SharedPreferences) {
         else store.edit().putString(key, Base64.encodeToString(DraftSeal.seal(data.toString().toByteArray()), Base64.NO_WRAP)).commit()
     }.getOrDefault(false)
 
-    fun load(): List<QueuedPrompt> {
+    fun load(): List<QueuedPrompt> = try {
+        read().also { unreadable = false }
+    } catch (failure: Exception) {
+        // A locked phone can temporarily deny access to its key. Preserve the last good copy.
+        unreadable = true
+        throw failure
+    }
+
+    private fun read(): List<QueuedPrompt> {
         val sealed = store.getString(key, null) ?: return emptyList()
         val data = JSONArray(String(DraftSeal.open(Base64.decode(sealed, Base64.NO_WRAP))))
         return List(data.length()) { index ->
