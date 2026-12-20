@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -97,7 +98,7 @@ internal fun BenchScreen(vm: AppViewModel, back: Screen, clock: () -> Long = { S
     fun startCase(id: String) {
         val current = state[id] ?: BenchRunState()
         if (current.startedAt != null) return
-        state[id] = current.copy(startedAt = clock(), evidence = current.evidence.ifBlank("manual check started"))
+        state[id] = current.copy(startedAt = clock(), evidence = current.evidence.ifBlank { "manual check started" })
         note = "Manual check started. Mark Pass, Fail, or Unavailable when done."
     }
 
@@ -117,7 +118,7 @@ internal fun BenchScreen(vm: AppViewModel, back: Screen, clock: () -> Long = { S
         for (c in benchChecks) {
             val current = state[c.id] ?: BenchRunState()
             if (current.mark == BenchMark.Unrun && c.manual) {
-                state[c.id] = current.copy(evidence = current.evidence.ifBlank("manual check pending"))
+                state[c.id] = current.copy(evidence = current.evidence.ifBlank { "manual check pending" })
             }
         }
         finishRun()
@@ -144,7 +145,7 @@ internal fun BenchScreen(vm: AppViewModel, back: Screen, clock: () -> Long = { S
     val unrun = benchChecks.count { (state[it.id]?.mark ?: BenchMark.Unrun) == BenchMark.Unrun }
     val totalSeconds = benchChecks.sumOf { (state[it.id]?.seconds ?: 0L) }
 
-    Column(Modifier.fillMaxSize().background(Palette.Paper).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxSize().background(Palette.Bg).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.screen = back }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink) }
             Text("Bench mode", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
