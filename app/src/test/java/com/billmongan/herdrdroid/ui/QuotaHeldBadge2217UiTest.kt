@@ -266,6 +266,15 @@ $holds""").panes.single()
         rule.onNodeWithText("Held", substring = true).assertDoesNotExist()
     }
 
+    @Test fun usageShowsTheHeldAntigravityTabEvenWithRoomInAnotherGroup() {
+        state("current", server)
+        state("link", com.billmongan.herdrdroid.Link.CONNECTED)
+        state("panes", listOf(agent("""{"agy":null}""")))
+        state("quotas", mapOf("agy" to groups))
+        rule.setContent { UsageScreen(vm) }
+        rule.onNodeWithText("Held").assertIsDisplayed()
+    }
+
     @Test fun usageIncludesAnExplicitClaudeHoldBelowTheThreshold() {
         state("current", server)
         state("link", com.billmongan.herdrdroid.Link.CONNECTED)

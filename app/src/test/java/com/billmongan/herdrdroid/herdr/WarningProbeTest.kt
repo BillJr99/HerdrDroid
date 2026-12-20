@@ -89,6 +89,16 @@ class WarningProbeTest {
         assertEquals(1, wire.closes)
     }
 
+    @Test fun lostLaunchReplyClosesOnlyTheNewRegisteredEmptyTab() = runBlocking {
+        val wire = Wire("unknown")
+        assertTrue(wire.read() is PaneWarningResult.Unavailable)
+        assertEquals(1, wire.closes)
+        assertTrue(wire.keys.isEmpty())
+        val other = Wire("unknown").apply { owner = "other" }
+        assertTrue(other.read() is PaneWarningResult.Unavailable)
+        assertEquals(0, other.closes)
+    }
+
     @Test fun cleansUpStartingAndFailedLaunches() = runBlocking {
         for (state in listOf("starting", "failed")) {
             val wire = Wire(state)
