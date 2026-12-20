@@ -140,6 +140,18 @@ class QueueDefault2220Test {
     private fun SendNowVm227Test.Fixture.becomes(status: Status, frame: String = idle) = rule.runOnUiThread { this.frame = frame; status(status); shown() }
     private fun SendNowVm227Test.Fixture.prompts() = writes.filter { it.startsWith("prompt:") || it.startsWith("text:") || it.startsWith("submit:") }
 
+    @Test fun busyCodexWithoutSteeringOffersOneInlineWaitAction() = screen(agent = "codex", frame = "Codex is working") {
+        send("later on codex")
+        hold("later on codex")
+        menu("Send immediately").assertDoesNotExist()
+        menu("Send when ready").performClick()
+        rule.onAllNodesWithText("later on codex").assertCountEquals(1)
+        assertTrue(vm.queued.single().steerWhenReady)
+        assertNull(vm.notice)
+        assertNull(vm.sendNowConfirm)
+        assertTrue(writes.isEmpty())
+    }
+
     @Test fun chatQueueShowsOneBubbleWithGuardedActionsEvenForBusyPi() = screen(agent = "pi", frame = "pi is working") {
         send("later on pi")
         rule.onAllNodesWithText("later on pi").assertCountEquals(1)

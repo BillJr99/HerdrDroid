@@ -204,6 +204,34 @@ class SendNowVm227Test {
         fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
     }
 
+    @Test fun sendWhenReadyWaitsForAProvenComposerAndSubmitsOnlyOnce() = fixture("codex", codexDraft) {
+        val row = queue("Use this example.")
+        vm.sendWhenReady(row)
+        kotlinx.coroutines.runBlocking { vm.readPane("p1") }
+        assertTrue(vm.queued.single().steerWhenReady)
+        assertTrue(writes.isEmpty())
+        frame = codexBusy
+        kotlinx.coroutines.runBlocking { vm.readPane("p1") }
+        drainUntil { vm.queued.isEmpty() }
+        assertNull(vm.sendNowConfirm)
+        assertEquals(listOf("submit:Use this example."), writes)
+    }
+
+    @Test fun sendWhenReadyNeverOvertakesOrFollowsAnotherSession() = fixture("codex", codexBusy) {
+        val first = queue("First")
+        vm.sendWhenReady(queue("Second"))
+        kotlinx.coroutines.runBlocking { vm.readPane("p1") }
+        drain()
+        assertTrue(writes.isEmpty())
+        vm.cancelQueued(first)
+        terminal = "other"
+        status(Status.WORKING)
+        kotlinx.coroutines.runBlocking { vm.readPane("p1") }
+        drainUntil { vm.queued.isEmpty() }
+        assertTrue(writes.isEmpty())
+        assertTrue(vm.composerDraft("p1").contains("Second"))
+    }
+
     @Test fun codexRealReadKeepsPlainScreenAndVerifiedBusySendMenu() = fixture("codex", codexBusy) {
         kotlinx.coroutines.runBlocking { vm.readPane("p1") }
         assertEquals("p1", vm.paneTextPane)
