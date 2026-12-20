@@ -266,6 +266,26 @@ GEMINI 4 ARGON
         assertEquals(null, footerModel("opencode", "I used Build · model today"))
     }
 
+    /**
+     * 2.2.22 (hd2222-model-label): OpenCode's Build selector row names the concrete model and
+     * provider with spaces, not middle dots ("┃  Build  LongCat-2.5 llmproxy", captured live in
+     * FalseUsageLimit2218Test). The drawer's Agents row must show that concrete version, so the
+     * two LongCat panes (2.5 vs 2.6 Flash Preview) read differently. The 2.6 row below follows
+     * the same observed row shape; its literal is still to be confirmed against pane evidence.
+     */
+    @Test fun drawerModelFromOpenCodeBuildSelectorRow() {
+        val longcat25 = listOf(
+            "     Build · llmproxy LongCat · 3h 20m · 92.3 tok/s", "",
+            "  ┃", "  ┃  ", "  ┃", "  ┃  Build  LongCat-2.5 llmproxy",
+            "  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+        ).joinToString("\n")
+        assertEquals("LongCat-2.5", footerModel("opencode", longcat25))
+        assertEquals("LongCat 2.6 Flash Preview", footerModel("opencode",
+            "  ┃  Build  LongCat 2.6 Flash Preview llmproxy"))
+        assertEquals(null, footerModel("opencode", "  ┃  Build  Big Pickle"))
+        assertEquals(null, footerModel("opencode", "  ┃  Build  llmproxy"))
+    }
+
     @Test fun claudeModelPicker() {
         val screen = """
    Select model
