@@ -808,8 +808,10 @@ class CodexQueuedQuestion2215Test {
 
     /** A leading blank above transcript rows flush against the question still must not repeat the key (L1). */
     @Test fun aLeadingBlankDoesNotLetTranscriptRowsAboveTheQuestionRepeatTheKey() {
-        val choices = hidden().lines().dropWhile { !it.startsWith("  • ") }.joinToString("\n")
-        val screen = "\n  Checked 3 files\n  Did that work?\n  then?\n$choices"
+        val screen = hidden().replace(
+            "  scripted removal.",
+            "\n  Checked 3 files\n  Did that work?\n  then?\n  scripted removal.",
+        )
         autoFixture(screen) {
             drainWithTime { sent.isNotEmpty() }
             assertEquals(listOf("shift+left"), sent)
@@ -825,8 +827,10 @@ class CodexQueuedQuestion2215Test {
 
     /** A transcript row ending in "?" directly above the choices is not the question (M1 churn). */
     @Test fun aTranscriptRowEndingInAQuestionMarkAboveTheChoicesIsNotTheQuestion() {
-        val choices = hidden().lines().dropWhile { !it.startsWith("  • ") }.joinToString("\n")
-        val screen = "\n  Checked 3 files\n  Did that work?\n  then?\n$choices"
+        val screen = hidden().replace(
+            "  scripted removal.",
+            "  Checked 3 files\n  Did that work?\n  then?\n  scripted removal.",
+        )
         autoFixture(screen) {
             drainWithTime { sent.isNotEmpty() }
             assertEquals(listOf("shift+left"), sent)
@@ -842,9 +846,8 @@ class CodexQueuedQuestion2215Test {
 
     /** Two clipped questions with different visible question rows are different questions: each reveals. */
     @Test fun twoClippedQuestionsWithDifferentVisibleRowsRevealTwice() {
-        val choices = hidden().lines().dropWhile { !it.startsWith("  • ") }.joinToString("\n")
-        val first = "  first question?\n\n$choices"
-        val second = "  second question?\n\n$choices"
+        val first = hidden().replace("  scripted removal.", "  first question continuation")
+        val second = hidden().replace("  scripted removal.", "  second question continuation")
         autoFixture(first) {
             drainWithTime { sent.isNotEmpty() }
             assertEquals(listOf("shift+left"), sent)
