@@ -40,6 +40,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -96,6 +100,7 @@ import com.billmongan.herdrdroid.transcript.ToolItem
 import com.billmongan.herdrdroid.transcript.ToolState
 import com.billmongan.herdrdroid.transcript.Transcript
 import com.billmongan.herdrdroid.transcript.UserItem
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -228,6 +233,8 @@ fun TranscriptChat(
     // below grows (the fresh read after the cached chat, images, a long reply), until the user drags
     // it up. Dragging back down to the bottom sticks it again. The app's own jumps never count.
     var stick by follow.stick
+    // 2.2.20: while a question card stands in the chat, nothing scrolls it but the user ([CardPlace.stands]).
+    val place = rememberCardPlace(state)
     LaunchedEffect(state) {
         state.interactionSource.interactions.collect {
             when (it) {
@@ -241,7 +248,7 @@ fun TranscriptChat(
         }
     }
     LaunchedEffect(state) {
-        androidx.compose.runtime.snapshotFlow { Triple(state.layoutInfo.totalItemsCount, state.canScrollForward, stick) }
+        androidx.compose.runtime.snapshotFlow { Triple(state.layoutInfo.totalItemsCount, state.canScrollForward, stick && !place.stands) }
             .collect { (count, more, s) ->
                 if (s && count > 0 && more && !state.isScrollInProgress) {
                     state.scrollToItem(count - 1)
@@ -254,7 +261,7 @@ fun TranscriptChat(
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     androidx.compose.runtime.DisposableEffect(lifecycle, state) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
-            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && stick) {
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && stick && !place.stands) {
                 scope.launch { val n = state.layoutInfo.totalItemsCount; if (n > 0) state.scrollToItem(n - 1) }
             }
         }
@@ -273,7 +280,7 @@ fun TranscriptChat(
             state.scrollToItem(total - 1)
             if (follow.above > 0) state.scrollBy(-follow.above.toFloat())
             follow.above = 0
-        } else if (!state.isScrollInProgress && (stick || atBottom || pendingGrew)) {
+        } else if (!state.isScrollInProgress && !place.stands && (stick || atBottom || pendingGrew)) {
             if (pendingGrew) stick = true
             state.animateScrollToItem(total - 1)
             unseen = 0
@@ -289,9 +296,21 @@ fun TranscriptChat(
     LaunchedEffect(follow, footerKey) {
         val fresh = footerKey != null && follow.footerKey !== ChatFollow.UNSEEN && footerKey != follow.footerKey
         follow.footerKey = footerKey
-        if (fresh && !first) {
+        if (fresh) androidx.compose.runtime.withFrameNanos { } // the new card is drawn, or this is more text of the same one
+        // Not under a finger: once it is up.
+        val waited = fresh && place.pressed
+        if (waited) androidx.compose.runtime.snapshotFlow { place.pressed }.first { !it }
+        if (fresh && !first && (!place.stands || waited && !place.whole)) {
             stick = true
             state.animateScrollToItem(total - 1)
+            // The new card can be taller than the view: its end (the answers) must come into view too.
+            androidx.compose.runtime.withFrameNanos { }
+            val info = state.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()
+            if (last != null && last.index == total - 1) {
+                val over = last.offset + last.size - info.viewportEndOffset + info.afterContentPadding
+                if (over > 0) state.dispatchRawDelta(over.toFloat())
+            }
             unseen = 0
         }
     }
@@ -301,12 +320,20 @@ fun TranscriptChat(
         androidx.compose.runtime.snapshotFlow { atBottom }.collect { if (it) unseen = 0 }
     }
 
-    Box(modifier) {
+    val hand = remember(place) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (consumed.y != 0f) place.scrolledByHand()
+                return Offset.Zero
+            }
+        }
+    }
+    Box(modifier.nestedScroll(hand)) {
         LazyColumn(
             state = state,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().cardView(place),
         ) {
             item(key = "_head") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -399,15 +426,16 @@ fun TranscriptChat(
                     AnimatedVisibility(working, enter = fadeIn(), exit = fadeOut()) {
                         WorkingLine(workingLabel, agentName)
                     }
-                    footer?.invoke()
+                    footer?.let { HeldInPlace(place, it) }
+                    if (place.room > 0) CardRoom(place)
                 }
             }
             if (grokQueue) item(key = "_pending") { pendingMessages() }
         }
         AnimatedVisibility(
-            !atBottom && rows.isNotEmpty(),
+            !place.fills && !atBottom && rows.isNotEmpty() && !(stick && place.owner != null && place.whole),
             enter = fadeIn(), exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+            modifier = Modifier.align(if (place.atBottom) Alignment.TopCenter else Alignment.BottomCenter).padding(vertical = 12.dp),
         ) {
             Surface(
                 shape = RoundedCornerShape(20.dp),

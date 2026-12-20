@@ -281,6 +281,7 @@ fun TabsScreen(vm: AppViewModel) {
                         underneath = vm.workCounts[p.id] ?: 0,
                         git = vm.gitInfo[p.cwd], draft = p.id in vm.paneDrafts,
                         chatDraft = p.id in pending, blocked = blocked,
+                        answer = vm.heldAnswers[vm.current?.id.orEmpty() to p.id],
                     ) { vm.openPane(p.id) }
                 }
             }
@@ -363,6 +364,7 @@ internal fun PaneCard(
     draft: Boolean = false,
     chatDraft: Boolean = false,
     blocked: Boolean = false,
+    answer: com.billmongan.herdrdroid.HeldAnswer? = null,
     onClick: () -> Unit,
 ) {
     val attention = paneAttention(p.status, chatDraft, blocked)
@@ -379,7 +381,10 @@ internal fun PaneCard(
         // Just what matters at a glance: who and where (the title), how it is (the status), its
         // model and reasoning (blue), and its usage limits, one per line.
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.Top) {
-            AgentTile(p.initial, p.status, size = 40, chatDraft = chatDraft, blocked = blocked)
+            Box {
+                AgentTile(p.initial, p.status, size = 40, chatDraft = chatDraft, blocked = blocked)
+                HeldAnswerMark(answer, p.id, at = Alignment.TopEnd)
+            }
             Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
