@@ -131,7 +131,7 @@ class SendNowMenu227Test {
     @Test fun aQueuedMessageOffersSendNowWhichAsksForceSendForAWorkingClaude() =
         withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "a queued hello") }) { vm, commands, link ->
             link(Link.CONNECTED)
-            rule.onNodeWithText("Queued: sends when ready").assertExists()
+            rule.onNodeWithText("Queued").assertExists()
             // 2.2.19: the row's own button is always enabled. 2.2.20: it has the menu's name.
             rule.onNodeWithText("Send immediately").assertExists()
             rule.onNodeWithText("Send now").assertDoesNotExist()
@@ -156,11 +156,7 @@ class SendNowMenu227Test {
         }
 
     /**
-     * HD2217 distinct Send regression: a queued row in a working Omp pane offers NO immediate
-     * send at all. queuedSendAvailable is false for Omp (WAIT_FOR_IDLE route and a non-null
-     * background-support reason), so PendingMessageRow's menu carries no send entry, while the
-     * row itself keeps its "Send immediately" button. The queue is retained, no Force Send
-     * confirmation appears, and zero guarded writes go out.
+     * Chat offers the guarded send even when a busy Omp pane cannot accept input.
      * Synthetic working screen (no captured Omp working fixture is suitable for this path).
      */
     @Test fun workingOmpQueuedRowWaitsSafelyWithNoGuardedWrite() =
@@ -168,7 +164,7 @@ class SendNowMenu227Test {
             setup = { vm, _ -> vm.enqueue("p1", "omp queued hello") },
             agent = "omp",
         ) { vm, commands, _ ->
-                rule.onNodeWithText("Queued: sends when ready").assertExists()
+                rule.onNodeWithText("Queued").assertExists()
                 rule.onNodeWithText("Send immediately").assertExists()
                 rule.onNodeWithText("omp queued hello").performTouchInput { longClick() }
                 // Copy/Share prove the long-press menu actually opened; both immediate-send
@@ -176,7 +172,7 @@ class SendNowMenu227Test {
                 rule.onNodeWithText("Copy").assertExists()
                 rule.onNodeWithText("Share").assertExists()
                 rule.onNodeWithText("Send immediately (background running tasks)").assertDoesNotExist()
-                rule.onAllNodesWithText("Send immediately").assertCountEquals(1)
+                rule.onAllNodesWithText("Send immediately").assertCountEquals(2)
                 rule.runOnIdle {
                     assertEquals("stays queued, no Force Send dialog", listOf("omp queued hello"), vm.queued.map { it.text })
                     assertNull(vm.sendNowConfirm)

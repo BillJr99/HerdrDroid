@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isPopup
@@ -137,13 +138,27 @@ class QueueDefault2220Test {
     private fun SendNowVm227Test.Fixture.becomes(status: Status, frame: String = idle) = rule.runOnUiThread { this.frame = frame; status(status); shown() }
     private fun SendNowVm227Test.Fixture.prompts() = writes.filter { it.startsWith("prompt:") || it.startsWith("text:") || it.startsWith("submit:") }
 
+    @Test fun chatQueueShowsOneBubbleWithGuardedActionsEvenForBusyPi() = screen(agent = "pi", frame = "pi is working") {
+        send("later on pi")
+        rule.onAllNodesWithText("later on pi").assertCountEquals(1)
+        rule.onNode(hasText("later on pi") and hasAnyAncestor(hasTestTag("chat-queue"))).assertExists()
+        rule.onNodeWithText(TITLE).assertDoesNotExist()
+        hold("later on pi")
+        listOf("Send immediately", "Edit", "Copy", "Share", "Remove").forEach { menu(it).assertExists() }
+        menu("Send immediately").performClick()
+        passes(2)
+        rule.onNodeWithText("can't take a message while it works", substring = true).assertExists()
+        assertTrue(writes.isEmpty())
+        assertEquals(listOf("later on pi"), vm.queued.map { it.text })
+    }
+
     @Test fun sendToABusyAgentQueuesWithNoDialogAndNoNoteThenGoesOnce() = screen {
         send("look at this next")
         assertEquals(listOf("look at this next"), vm.queued.map { it.text })
         assertTrue("nothing typed while it works: $writes", writes.isEmpty())
         assertNull("no toast", vm.notice)
         assertEquals(0, rule.onAllNodes(isDialog()).fetchSemanticsNodes().size)
-        rule.onNodeWithText(TITLE).assertExists()
+        rule.onNodeWithText("Queued").assertExists()
         assertEquals("the box is free for the next message", "", vm.composerDraft("p1"))
         passes(2)
         assertTrue(writes.isEmpty())
@@ -389,7 +404,7 @@ class QueueDefault2220Test {
         becomes(Status.WORKING, busy)
         passes()
         assertTrue("the agent works: $writes", writes.isEmpty())
-        rule.onNodeWithText(TITLE).assertExists()
+        rule.onNodeWithText("Queued").assertExists()
         becomes(Status.IDLE)
         until("once idle") { prompts().isNotEmpty() }
         assertEquals(listOf("prompt:not mid-turn"), prompts())
@@ -461,7 +476,7 @@ class QueueDefault2220Test {
         screen(agent = "opencode", status = Status.IDLE, frame = drawer) {
             send("after the drawer")
             assertEquals(listOf("after the drawer"), vm.queued.map { it.text })
-            rule.onNodeWithText(TITLE).assertExists()
+            rule.onNodeWithText("Queued").assertExists()
             passes()
             assertTrue("never typed into the drawer: $writes", writes.isEmpty())
             assertNull(vm.notice)
@@ -478,7 +493,7 @@ class QueueDefault2220Test {
         assertNull(vm.notice)
         hold("after this step")
         menu("Copy").assertExists()
-        menu("Send immediately").assertDoesNotExist()
+        menu("Send immediately").assertExists()
         assertEquals(listOf("after this step"), vm.queued.map { it.text })
     }
 
