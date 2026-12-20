@@ -1,15 +1,20 @@
 package com.billmongan.herdrdroid.cogload
 
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import java.io.File
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class CoordinatorFileTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+
     private fun pane(id: String, label: String) = Pane(id, "t", "w", "agent", Status.IDLE, "", "", tabLabel = label)
     private val panes = listOf(pane("1", "agent-a"), pane("2", "agent-b"))
 
