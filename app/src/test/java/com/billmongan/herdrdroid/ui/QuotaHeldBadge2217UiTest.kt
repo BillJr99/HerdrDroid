@@ -258,6 +258,15 @@ $holds""").panes.single()
         rule.onNodeWithText("Held", substring = true).assertDoesNotExist()
     }
 
+    @Test fun usageIncludesAnExplicitClaudeHoldBelowTheThreshold() {
+        state("current", server)
+        state("link", com.billmongan.herdrdroid.Link.CONNECTED)
+        state("panes", listOf(claude.copy(quotaHold = com.billmongan.herdrdroid.herdr.PaneQuotaHold(null, Instant.now()))))
+        state("quotas", quotas(42.0, null))
+        rule.setContent { UsageScreen(vm) }
+        rule.onNodeWithText("Held").assertIsDisplayed()
+    }
+
     @Test fun usageScreenShowsTheHeldBadgeForAHeldAgent() {
         state("current", server)
         state("quotas", quotas(97.3, nextReset))
