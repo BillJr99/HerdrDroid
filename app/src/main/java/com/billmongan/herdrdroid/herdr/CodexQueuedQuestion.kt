@@ -181,7 +181,10 @@ internal object CodexQueuedQuestion {
      * the indicator rows, so the region alone cannot tell Q2 from Q1; a new question re-reveals and
      * a re-read keeps its shot. Only that block is hashed: the transcript above it (tool calls, the
      * working clock, unrelated indented text) changes constantly and is not part of the question, so
-     * it never mints a new shot; the ticking count row stays out too.
+     * it never mints a new shot; the ticking count row stays out too. When the opening "? " row has
+     * scrolled away, the two-space run above the options counts only when it is bounded by a blank
+     * line or that marker; a run that reaches the screen top or a transcript row is ambiguous, so
+     * the digest is options-only and no key repeats (two such questions are indistinguishable).
      */
     internal fun revealFingerprint(raw: String): Int {
         val rows = viewportRows(raw)
@@ -215,10 +218,14 @@ internal object CodexQueuedQuestion {
             q--
         }
         // When the opening marker scrolls away, keep a visible question ending. Indentation
-        // alone also matches live transcript rows, which must not trigger another Shift+Left.
+        // alone also matches live transcript rows, which must not trigger another Shift+Left, so
+        // the run is a question block only when it is bounded above by a blank line or the
+        // opening marker; a run that reaches the screen top or a transcript row is ambiguous
+        // and the digest is options-only (no repeated key).
+        val bounded = q >= 0 && (above[q].isBlank() || above[q].startsWith("? "))
         val first = when {
             q >= 0 && above[q].startsWith("? ") -> q
-            tail > q && above[tail].lastOrNull() in listOf('?', '？', '؟') -> q + 1
+            bounded && tail > q && above[tail].lastOrNull() in listOf('?', '？', '؟') -> q + 1
             else -> tail + 1
         }
         val question = above.subList(first, tail + 1).map { it.removePrefix("? ").trim() }
