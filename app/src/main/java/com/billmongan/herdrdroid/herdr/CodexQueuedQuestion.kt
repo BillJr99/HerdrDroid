@@ -203,18 +203,22 @@ internal object CodexQueuedQuestion {
             if (!row.startsWith("  ") || row.isBlank() || row.startsWith("  • ") || row.startsWith("    ")) break
             q--
         }
-        // A clipped paragraph needs a blank boundary and a question ending. At the
-        // viewport edge, indented tool output is indistinguishable from a continuation.
-        // Within a bounded run, a row above the bottom that ends in '?' is a complete
-        // sentence (transcript noise), not a continuation of the question below it.
+        // A clipped paragraph needs a blank boundary. At the viewport edge, indented tool
+        // output is indistinguishable from a continuation, so an unbounded run hashes nothing.
+        // Within a bounded run whose bottom row ends in '?' (a question), a row above it that
+        // ends in '?' is a complete sentence (transcript noise), not a continuation, so the
+        // block stops below it. A bounded run whose bottom row does not end in '?' is tool
+        // noise, and the whole run above the blank hashes.
         val bounded = q >= 0 && (above[q].isBlank() || above[q].startsWith("? "))
+        val question = bounded && tail > q && above[tail].last() in "?？؟"
         val first = when {
             q >= 0 && above[q].startsWith("? ") -> q
-            bounded -> {
+            question -> {
                 var f = tail
                 while (f - 1 > q && above[f - 1].last() !in "?？؟") f--
                 f
             }
+            bounded && tail > q -> q + 1
             else -> tail + 1
         }
         val question = above.subList(first, tail + 1).map { it.removePrefix("? ").trim() }

@@ -922,6 +922,22 @@ class CodexQueuedQuestion2215Test {
         }
     }
 
+    /** A bounded block whose bottom row is not a question is tool noise: the whole run hashes. */
+    @Test fun indentedToolNoiseAboveAClippedQuestionHashes() {
+        val screen = hidden().replace("  remaining checks?", "  tool output row")
+        autoFixture(screen) {
+            drainWithTime { sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), sent)
+            drainWithTime { !vm.answerInFlight("p1") }
+            val updated = screen.replace("tool output row", "tool output line")
+            frame = updated
+            val prompt = checkNotNull(detectPrompt(updated, true, "codex"))
+            vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, updated)
+            drainWithTime { sent.size >= 2 }
+            assertEquals(listOf("shift+left", "shift+left"), sent, "tool noise above the blank hashes")
+        }
+    }
+
     /** 2.2.20: with no readable options, a ticking clock alone is still the same indicator. */
     @Test fun aTickingClockWithNoOptionsNeverRepeatsTheKey() {
         val noOptions = hidden().lines().filterNot { it.startsWith("  • ") }.joinToString("\n")
