@@ -30,7 +30,7 @@ private data class GuardedReveal(
     val guard: CardGuard,
     val occupant: String,
     val region: com.billmongan.herdrdroid.herdr.CardRegion,
-    val fingerprint: Int,
+    val fingerprint: CodexQueuedQuestion.RevealFingerprint,
 )
 
 internal class CodexQueuedReveal(
@@ -47,15 +47,14 @@ internal class CodexQueuedReveal(
     /** Disposable probes never auto-reveal, matching the other auto-expansions. */
     private val isProbe: (String, String) -> Boolean = { _, _ -> false },
 ) {
-    /** One shift+left per occupant and indicator digest. Retains the last 64 shots. */
-    private val revealShots = LinkedHashSet<String>()
+    // Remember the queue length after each successful reveal. Zero pins an uncertain
+    // delivery so even a shorter queue cannot cause a retry for the same visible content.
+    private val revealShots = LinkedHashMap<String, Int>()
     private val revealInFlight = ConcurrentHashMap.newKeySet<String>()
 
-    private fun shot(key: String, add: Boolean): Boolean = synchronized(revealShots) {
-        if (!add) return@synchronized revealShots.remove(key)
-        if (!revealShots.add(key)) return@synchronized false
-        if (revealShots.size > 64) revealShots.iterator().let { if (it.hasNext()) { it.next(); it.remove() } }
-        true
+    private fun rememberShot(key: String, count: Int) = synchronized(revealShots) {
+        revealShots[key] = count
+        if (revealShots.size > 64) revealShots.remove(revealShots.keys.first())
     }
 
     fun reveal(target: CardTarget?, prompt: Prompt, screen: String) {
@@ -121,24 +120,19 @@ internal class CodexQueuedReveal(
                     if (e is LinkDown) noteLinkDown(cInit, server, e)
                     return
                 }
-                // Stable shot identity: pinned pane/occupant/session plus the indicator's
-                // structural rows, WITHOUT the live age suffix ("? 1 question · 5s" ticks every
-                // second and must never mint a new shot after an uncertain delivery). The exact
-                // live guard.screen above still guards the wire send itself.
-                // 2.2.20: successive questions share the indicator rows. Mix the question
-                // text above the count row into the shot: a new question re-reveals,
-                // a re-read of the same indicator stays a no-op.
-                val shotKey = "$server|$paneId|$occupant|${region.below}|${region.count}|$fingerprint"
-                if (!shot(shotKey, add = true)) return
-                val permit = writeGate.open(key, WritePermit { gateOk(cInit) })
-                if (permit == null) { shot(shotKey, add = false); return }
+                // The in-flight guard serializes reads and writes for this pane. A shorter
+                // queue can expose another question with identical choices. Growth cannot.
+                val shotKey = "$server|$paneId|$occupant|${region.below}|${region.count}|${fingerprint.content}"
+                val previous = synchronized(revealShots) { revealShots[shotKey] }
+                if (previous != null && fingerprint.count >= previous) return
+                val permit = writeGate.open(key, WritePermit { gateOk(cInit) }) ?: return
                 try {
                     sendCheckedReveal(cInit, target, shown, guard, permit)
+                    rememberShot(shotKey, fingerprint.count)
                 } catch (e: Exception) {
+                    if (!writeRefusedBeforeInput(e)) rememberShot(shotKey, 0)
                     if (e is CancellationException && e !is TimeoutCancellationException) throw e
                     if (e is LinkDown) noteLinkDown(cInit, server, e)
-                    if (writeRefusedBeforeInput(e)) shot(shotKey, add = false)
-                    // DeliveryUncertain keeps the shot: one shift+left never repeats after it.
                 } finally { writeGate.finish(key, permit) }
             } finally { release() }
         } finally { if (!holding) endAnswer(key) }

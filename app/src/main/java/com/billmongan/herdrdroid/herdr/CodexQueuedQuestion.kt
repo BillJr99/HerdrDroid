@@ -175,31 +175,17 @@ internal object CodexQueuedQuestion {
         return CardRegion(rows.lastIndex - (count + 1), count + 2 - title)
     }
 
-    /**
-     * Digest of the last question/options block above the count row: the option bullets with their
-     * continuations, plus the "? " question text directly above them. Successive questions share
-     * the indicator rows, so the region alone cannot tell Q2 from Q1; a new question re-reveals and
-     * a re-read keeps its shot. Only that block is hashed: the transcript above it (tool calls, the
-     * working clock, unrelated indented text) changes constantly and is not part of the question, so
-     * it never mints a new shot; the ticking count row stays out too. When the opening "? " row has
-     * scrolled away, the two-space run above the options counts only when it is bounded by a blank
-     * line or that marker; a run that reaches the screen top or a transcript row is ambiguous, so
-     * the digest is options-only and no key repeats (two such questions are indistinguishable).
-     */
-    internal fun revealFingerprint(raw: String): Int {
+    internal data class RevealFingerprint(val content: Int, val count: Int)
+
+    /** Keep the queue length separate from the visible question and choices. Ignore the live age. */
+    internal fun revealFingerprint(raw: String): RevealFingerprint {
         val rows = viewportRows(raw)
         // The last queue on the screen is the one this indicator points at.
         val count = rows.indexOfLast { COUNT.matches(it) }
         val above = if (count < 0) rows else rows.subList(0, count)
         val last = above.indexOfLast { it.startsWith("  • ") }
-        if (last < 0) {
-            // No readable options: the indicator alone, without the ticking age suffix or the
-            // transcript above it.
-            val title = above.lastOrNull { it == TITLE }.orEmpty()
-            val normalized = if (count >= 0) COUNT.matchEntire(rows[count])
-                ?.let { "? ${it.groupValues[1]} question" + if (it.groupValues[1] == "1") "" else "s" }.orEmpty() else ""
-            return "$title\n$normalized".hashCode()
-        }
+        val length = rows.getOrNull(count)?.let { COUNT.matchEntire(it) }?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        if (last < 0) return RevealFingerprint(TITLE.hashCode(), length)
         var start = last
         while (start - 1 >= 0) {
             val r = above[start - 1]
@@ -217,20 +203,16 @@ internal object CodexQueuedQuestion {
             if (!row.startsWith("  ") || row.isBlank() || row.startsWith("  • ") || row.startsWith("    ")) break
             q--
         }
-        // When the opening marker scrolls away, keep a visible question ending. Indentation
-        // alone also matches live transcript rows, which must not trigger another Shift+Left, so
-        // the run is a question block only when it is bounded above by a blank line or the
-        // opening marker; a run that reaches the screen top or a transcript row is ambiguous
-        // and the digest is options-only (no repeated key).
-        val bounded = q >= 0 && (above[q].isBlank() || above[q].startsWith("? "))
+        // A clipped paragraph needs a blank boundary and a question ending. At the
+        // viewport edge, indented tool output is indistinguishable from a continuation.
         val first = when {
             q >= 0 && above[q].startsWith("? ") -> q
-            bounded && tail > q && above[tail].lastOrNull() in listOf('?', '？', '؟') -> q + 1
+            q >= 0 && above[q].isBlank() && tail > q && above[tail].last() in "?？؟" -> q + 1
             else -> tail + 1
         }
         val question = above.subList(first, tail + 1).map { it.removePrefix("? ").trim() }
         val specific = question + above.subList(start, end + 1).map { it.trim() }
-        return specific.joinToString("\n").hashCode()
+        return RevealFingerprint(specific.joinToString("\n").hashCode(), length)
     }
 
     /** The picker has its own static title-to-footer region, below the live working clock. */
