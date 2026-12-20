@@ -857,6 +857,43 @@ class CodexQueuedQuestion2215Test {
         }
     }
 
+    /**
+     * L1 (pi-tmp16 addendum): a bounded run whose bottom row ends in '?' excludes a transcript row
+     * directly above it that also ends in '?'. No "? " prefix, no intervening blank.
+     */
+    @Test fun aTranscriptSentenceEndingInAQuestionMarkAboveTheWrappedQuestionDoesNotRepeatTheKey() {
+        fun screen(transcript: String, question: String) = "\n$transcript\n$question\n${clippedChoices()}"
+        val a = screen("  the build log looked clean?", "  remaining checks?")
+        val b = screen("  the host reported the same error?", "  remaining checks?")
+        val c = screen("  the build log looked clean?", "  did the cache clear?")
+        autoFixture(a) {
+            // A changing transcript sentence above the question is not part of the key.
+            assertEquals(
+                CodexQueuedQuestion.revealFingerprint(b).content,
+                CodexQueuedQuestion.revealFingerprint(a).content,
+            )
+            // Changing the actual question does change the key.
+            assertNotEquals(
+                CodexQueuedQuestion.revealFingerprint(c).content,
+                CodexQueuedQuestion.revealFingerprint(a).content,
+            )
+            drainWithTime { sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), sent)
+            drainWithTime { !vm.answerInFlight("p1") }
+            frame = b
+            val prompt = checkNotNull(detectPrompt(b, true, "codex"))
+            vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, b)
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals("a transcript sentence above the question must not repeat the key", listOf("shift+left"), sent)
+            // The changed question is a new key, so it reveals once more.
+            frame = c
+            val next = checkNotNull(detectPrompt(c, true, "codex"))
+            vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), next, c)
+            drainWithTime { sent.size >= 2 }
+            assertEquals("a changed question is a new key", listOf("shift+left", "shift+left"), sent)
+        }
+    }
+
     /** Two clipped questions with different visible question rows are different questions: each reveals. */
     @Test fun twoClippedQuestionsWithDifferentVisibleRowsRevealTwice() {
         val first = hidden().replace("  scripted removal.", "  first question continuation")
