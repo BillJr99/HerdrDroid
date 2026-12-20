@@ -162,6 +162,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val answerDraft = vm.chatAnswerDraft(draftServer, paneId)
     fun setAnswerDraft(draft: AppViewModel.ChatAnswerDraft?) = vm.setChatAnswerDraft(draftServer, paneId, draft)
     var fullTerminal by rememberSaveable { mutableStateOf(false) }
+    // Terminal view shows the strip by default; Hide keys sets this so it stays hidden there. It is
+    // reset on entering Terminal view, so each visit starts with the keys a key-driven screen needs.
+    var keysHidden by rememberSaveable(paneId) { mutableStateOf(false) }
     var terminalDraft by rememberSaveable(draftServer, paneId) { mutableStateOf("") }
     var pastingTerminal by remember(draftServer, paneId) { mutableStateOf(false) }
     val typingAnswer = !fullTerminal && answerDraft != null
@@ -187,11 +190,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     /** The slash command whose screen is showing, until you go back to the chat. */
     var commandScreen by rememberSaveable(paneId) { mutableStateOf<String?>(null) }
     LaunchedEffect(fullTerminal) {
-        if (fullTerminal) {
-            // Terminal view is key-driven, so it shows the strip by default; Hide keys still turns
-            // it off (2.2.20 hd2220-keys-toggle).
-            vm.setKeysShown(true)
-        } else {
+        if (fullTerminal) keysHidden = false
+        else {
             commandScreen = null
             warningGuidance = null
         }
@@ -419,7 +419,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     }
     val modifiersOn = ctrl != Hold.OFF || alt != Hold.OFF || shift != Hold.OFF
     // Entering Terminal view shows the keys once. A slash command stays open when the user hides them.
-    val keysVisible = vm.showKeys || modifiersOn
+    val keysVisible = (fullTerminal && !keysHidden) || vm.showKeys || modifiersOn
     /** 2.2.20: Edit on a waiting message: its text goes back under what is in the message box, never into an answer. */
     fun backToBox(text: String) {
         fun under(box: String) = if (box.isBlank()) text else box.trimEnd() + "\n" + text
@@ -1551,8 +1551,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                             // Hiding lets go of a held modifier, so the strip really goes and no modifier
                             // stays latched where its own key can no longer be seen.
                             ctrl = Hold.OFF; alt = Hold.OFF; shift = Hold.OFF
+                            keysHidden = true
                             vm.setKeysShown(false)
                         } else {
+                            keysHidden = false
                             vm.setKeysShown(true)
                         }
                     })
