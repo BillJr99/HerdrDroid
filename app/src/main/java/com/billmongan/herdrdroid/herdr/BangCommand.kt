@@ -501,6 +501,25 @@ internal fun bangCommandShown(screen: String, command: String, agent: String?): 
     // Still in the box means it was not submitted: that row is the input line, not a run that happened.
     if (wanted.replace(" ", "") in input.replace(Regex("\\s+"), " ").replace(" ", "")) return false
     val rows = withoutClaudeAgentList(stripAnsi(screen).lines().map { it.replace("\r", "") })
+    if (agent?.let(::canonicalAgent) == "codex") {
+        // Only the newest shell entry counts. Codex inserts a vertical bar when it wraps
+        // the command. Output starts with a corner and can itself contain command text.
+        val prefix = "• You ran "
+        val start = rows.indexOfLast { it.startsWith(prefix) || it.startsWith("! ") }
+        if (start < 0) return false
+        var rest = command.trim()
+        for (i in start until rows.size) {
+            val part = when {
+                i == start -> rows[i].removePrefix(prefix).removePrefix("! ")
+                rows[i].startsWith("  │ ") -> rows[i].drop(4)
+                else -> break
+            }.trim()
+            // A wrap may split a word or fall between words. Keep spaces inside each row.
+            if (part.isEmpty() || !rest.startsWith(part)) return false
+            rest = rest.drop(part.length).trimStart()
+        }
+        return rest.isEmpty()
+    }
     val flat = rows.map { it.replace(" ", "") }
     // The command's first word, as drawn: "python3" from "python3 -I ...", so a wrap that splits the path still finds
     // the row the command starts on. The newest such row is this run; an older one is an earlier command.

@@ -1027,8 +1027,9 @@ To keep a new test class safe:
 
 ## Version history
 
-### 2.2.21 (in development)
+### 2.2.21
 
+- Chat recognizes a Codex **You ran** line even when the command wraps. If the full command is missing, check the terminal before retrying.
 - Choose **Send when ready** if Codex cannot take a message yet. After an app restart, review each recovered message in Chat before sending.
 - **Show warnings** checks a temporary Codex pane while your session is busy. It leaves your session alone.
 - Check quota and hold status beside each agent. A Claude hold also appears on temporary Claude panes.
