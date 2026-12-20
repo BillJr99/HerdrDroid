@@ -69,8 +69,11 @@ internal fun crossServerProposalFrames(output: String, agent: String?, items: Li
     // 2.2.20: the agent's own reply is evidence too, wherever it sits in the
     // transcript. A frame the screen no longer shows, or one a later user
     // message follows, still proposes within its lifetime; the transcript
-    // filter below keeps tool output, quotes and user text out, and a code
-    // with two different contents anywhere stays ambiguous.
+    // filter below keeps non-reply items (tool output, thinking, notes,
+    // images) and user text out, and a code with two different contents
+    // anywhere stays ambiguous. A frame quoted inside a reply still parses
+    // (pre-existing); the conflict guard and the standalone check hold it
+    // for a Deliver tap instead of auto-sending.
     val replyFrames = items.filterIsInstance<TextItem>().flatMap { reply ->
         val lines = reply.text.lines().map { it.trim(' ') }
         lines.mapIndexedNotNull { i, row ->

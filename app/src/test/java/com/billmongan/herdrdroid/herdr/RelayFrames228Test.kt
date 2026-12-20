@@ -80,7 +80,10 @@ class RelayFrames228Test {
     @Test fun noticeHoldsExactlyOneFrameAndNothingElse() {
         val text = checkNotNull(CrossServerNotice.text(listOf("Hermes on server1")))
         assertEquals(1, text.split("HDMSG2 ").size - 1)
-        assertTrue("template frame is complete", text.contains("HDTO ") && text.contains("HDEND "))
+        assertEquals("one destination row", 1, text.split("HDTO ").size - 1)
+        assertEquals("one message row", 1, text.lines().count { it.startsWith("HD> ") })
+        assertEquals("one end row", 1, text.split("HDEND ").size - 1)
+        assertTrue("names the reachable agent", text.contains("Hermes on server1"))
     }
 
     @Test fun aCodeCannotChangeDestinationOrMessageEvenAfterReload() {
