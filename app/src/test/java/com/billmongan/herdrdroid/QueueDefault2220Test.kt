@@ -320,6 +320,34 @@ class QueueDefault2220Test {
         assertEquals("for claude only", vm.composerDraft("p1"))
     }
 
+    @Test fun automaticReturnSurvivesTwoRestartsAndRespectsEditsAndClear() = screen {
+        send("first")
+        send("second")
+        rule.runOnUiThread { vm.setComposerDraft("p1", "draft"); agent = "codex"; terminal = "t2" }
+        becomes(Status.IDLE)
+        passes(4)
+        assertEquals("draft\nfirst\nsecond", vm.composerDraft("p1"))
+        assertReturned("p1", "draft\nfirst\nsecond")
+        rule.runOnUiThread { vm.setComposerDraft("p1", "edited") }
+        assertReturned("p1", "edited")
+        rule.runOnUiThread { vm.clearComposerDraft("p1") }
+        assertReturned("p1", null)
+    }
+
+    private fun assertReturned(pane: String, expected: String?) = rule.runOnUiThread {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val store = app.getSharedPreferences("composer-drafts", android.content.Context.MODE_PRIVATE)
+        repeat(2) {
+            // The ordinary draft has expired by the second restart.
+            if (it == 1) store.edit().remove("sealed").commit()
+            val next = AppViewModel(app)
+            try {
+                assertTrue(next.queued.isEmpty())
+                assertEquals(expected, next.composerDrafts["fixture|$pane"])
+            } finally { next.clearForTest() }
+        }
+    }
+
     @Test fun aClearedClaudeStillGetsItsQueuedMessage() = screen {
         send("after the clear")
         // /clear and a restarted terminal keep the agent: today's rule.
@@ -839,6 +867,7 @@ class QueueDefault2220Test {
         repeat(25) { passes(1); vm.notice?.let { notices += it } }
         assertTrue("${vm.queued}", vm.queued.isEmpty())
         assertEquals("for a closed pane", vm.composerDraft("p2"))
+        assertReturned("p2", "for a closed pane")
         assertTrue("$notices", notices.any { "for a closed pane" in it })
         assertTrue("$writes", writes.isEmpty())
     }
