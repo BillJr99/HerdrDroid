@@ -134,6 +134,8 @@ class ComposerDraft227Test {
     }
 
     @Test fun aDeliveredSendClearsItAndAFailedOneKeepsIt() {
+        // Start the Compose snapshot observer before the first view-model write, even in isolation.
+        rule.setContent { Text("Draft delivery") }
         val ok = Quiet()
         val vm = newVm(ok)
         rule.runOnUiThread {

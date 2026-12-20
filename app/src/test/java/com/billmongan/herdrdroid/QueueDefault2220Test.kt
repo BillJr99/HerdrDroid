@@ -172,6 +172,7 @@ class QueueDefault2220Test {
             state("transcriptState", TranscriptMode.ON)
             state("transcriptItems", emptyList<com.billmongan.herdrdroid.transcript.Item>())
         }
+        rule.onNodeWithText("No messages in this session yet.").assertExists()
         send("first bubble")
         send("second bubble")
         rule.onNodeWithText("No messages in this session yet.").assertDoesNotExist()
