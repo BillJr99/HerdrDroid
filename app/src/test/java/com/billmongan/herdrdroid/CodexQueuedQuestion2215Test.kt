@@ -806,16 +806,8 @@ class CodexQueuedQuestion2215Test {
         }
     }
 
-    private fun clippedChoices(): String {
-        val rows = hidden().lines()
-        val start = rows.indexOfFirst { it.startsWith("  • ") }
-        val out = mutableListOf<String>()
-        var i = start
-        while (i < rows.size && (rows[i].startsWith("  • ") || rows[i].startsWith("    "))) {
-            out += rows[i]; i++
-        }
-        return out.joinToString("\n")
-    }
+    private fun clippedChoices() =
+        hidden().lines().dropWhile { !it.startsWith("  • ") }.joinToString("\n")
 
     private fun clippedQuestion() =
         "  scripted removal. After the active run exits, may I remove only codex-ferrite-build on the build host and rebuild that cache for the\n  remaining checks?"
