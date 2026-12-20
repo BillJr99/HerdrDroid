@@ -418,9 +418,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         if (shift == Hold.ONCE) shift = Hold.OFF
     }
     val modifiersOn = ctrl != Hold.OFF || alt != Hold.OFF || shift != Hold.OFF
-    // The key strip's one source of truth, in Chat and Terminal view alike (2.2.20 hd2220-keys-toggle):
-    // the user's Show keys choice, or a held modifier / open command screen that needs the keys.
-    val keysVisible = vm.showKeys || modifiersOn || commandScreen != null
+    // Entering Terminal view shows the keys once. A slash command stays open when the user hides them.
+    val keysVisible = vm.showKeys || modifiersOn
     /** 2.2.20: Edit on a waiting message: its text goes back under what is in the message box, never into an answer. */
     fun backToBox(text: String) {
         fun under(box: String) = if (box.isBlank()) text else box.trimEnd() + "\n" + text
