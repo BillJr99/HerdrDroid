@@ -414,6 +414,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         if (shift == Hold.ONCE) shift = Hold.OFF
     }
     val modifiersOn = ctrl != Hold.OFF || alt != Hold.OFF || shift != Hold.OFF
+    // The key strip's one source of truth, in Chat and Terminal view alike (2.2.20 hd2220-keys-toggle):
+    // the user's Show keys choice, or a held modifier / open command screen that needs the keys.
+    val keysVisible = vm.showKeys || modifiersOn || commandScreen != null
     /** 2.2.20: Edit on a waiting message: its text goes back under what is in the message box, never into an answer. */
     fun backToBox(text: String) {
         fun under(box: String) = if (box.isBlank()) text else box.trimEnd() + "\n" + text
@@ -1470,8 +1473,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     }
                 }
             }
-            // Shown whenever you ask for them, keyboard up or not.
-            if (fullTerminal || vm.showKeys || modifiersOn || commandScreen != null) {
+            // Shown whenever you ask for them, keyboard up or not. Terminal view obeys the same
+            // choice: it no longer pins the strip on, so Hide keys hides it there too.
+            if (keysVisible) {
                 KeyPad(
                     ctrl = ctrl, alt = alt, shift = shift,
                     onCtrl = { ctrl = it }, onAlt = { alt = it }, onShift = { shift = it },
@@ -1539,7 +1543,16 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 sendLabel = composerBangSendLabel(fullTerminal, typingAnswer, questionCard, pane?.agent, normalMessage),
                 menuItems = buildList {
                     if (typingAnswer && !vm.answerInFlight(paneId)) add("Discard answer draft" to { setAnswerDraft(null) })
-                    add((if (vm.showKeys) "Hide keys" else "Show keys") to { vm.setKeysShown(!vm.showKeys) })
+                    add((if (keysVisible) "Hide keys" else "Show keys") to {
+                        if (keysVisible) {
+                            // Hiding lets go of a held modifier, so the strip really goes and no modifier
+                            // stays latched where its own key can no longer be seen.
+                            ctrl = Hold.OFF; alt = Hold.OFF; shift = Hold.OFF
+                            vm.setKeysShown(false)
+                        } else {
+                            vm.setKeysShown(true)
+                        }
+                    })
                     add("Snippets" to { showSnippets = true })
                     if (vm.link == Link.CONNECTED && !typingAnswer && !fullTerminal && !usageBlocksInput && !backgroundDrawer && pane != null &&
                         draftServer != null && normalMessage.isNotBlank() && !vm.uploading &&
