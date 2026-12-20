@@ -189,7 +189,7 @@ data class BenchFailure(
 )
 
 /** A cached card or a queued create that already files the same source and case. */
-sealed interface BenchMatch {
+internal sealed interface BenchMatch {
     data class Card(val card: BoardCard) : BenchMatch
     data class Queued(val token: String, val title: String) : BenchMatch
 }
@@ -266,7 +266,7 @@ fun benchCardDraft(failure: BenchFailure): JSONObject = JSONObject()
     .put("resume_notes", "Bench ${benchMarker(failure.source, failure.id)} FAIL section=${failure.section} time=${failure.timeSeconds}s evidence=${failure.evidence}")
 
 /** The cached card or queued create that already files [source] + [id] on [server], if any. */
-fun findBenchCard(state: Map<String, BoardServer>, server: String, source: String, id: String): BenchMatch? {
+internal fun findBenchCard(state: Map<String, BoardServer>, server: String, source: String, id: String): BenchMatch? {
     val board = state[server] ?: return null
     val marker = benchMarker(source, id)
     fun matches(value: String) = value.lowercase().contains(marker)
