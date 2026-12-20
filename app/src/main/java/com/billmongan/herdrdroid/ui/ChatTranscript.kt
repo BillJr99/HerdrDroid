@@ -355,7 +355,7 @@ fun TranscriptChat(
                             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         )
                     }
-                    if (rows.isEmpty() && pending.isEmpty()) {
+                    if (rows.isEmpty() && pending.isEmpty() && chatQueue == null) {
                         Text(
                             "No messages in this session yet.",
                             color = Palette.Muted, fontSize = 14.sp,
