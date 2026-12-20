@@ -84,6 +84,7 @@ class RelayFrames228Test {
         assertEquals("one message row", 1, text.lines().count { it.startsWith("HD> ") })
         assertEquals("one end row", 1, text.split("HDEND ").size - 1)
         assertTrue("names the reachable agent", text.contains("Hermes on server1"))
+        assertTrue("instruction pins no other text", text.contains("with no other text"))
     }
 
     @Test fun aCodeCannotChangeDestinationOrMessageEvenAfterReload() {
