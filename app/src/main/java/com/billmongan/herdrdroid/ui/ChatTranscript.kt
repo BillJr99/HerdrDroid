@@ -167,6 +167,18 @@ class ChatFollow {
     internal companion object { val UNSEEN = Any() }
 }
 
+/**
+ * What the Chat's footer question card is (2.2.20): OpenCode approvals all share the "Permission
+ * required" heading, so a second approval for another command replaces the first under the same
+ * question key and the chat never comes down to it. Key those by their stable dialog identity plus
+ * the heading; everything else keeps the question key. The identity is the dialog's plain rows, so
+ * focus moves, spinner animation and scrollback outside the dialog do not change it. Null for none.
+ */
+internal fun chatFooterKey(prompt: com.billmongan.herdrdroid.herdr.Prompt?): String? {
+    val p = prompt ?: return null
+    return if (p.openCodePermission && p.approvalIdentity != null) "${p.approvalIdentity}\n${p.question}" else p.question
+}
+
 @Composable
 fun TranscriptChat(
     rows: List<ChatRow>,

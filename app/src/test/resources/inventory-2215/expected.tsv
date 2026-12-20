@@ -613,3 +613,4 @@ captures/hd2219/opencode/251-permission-subagent	CARD	Permission required	Allow 
 captures/hd2219/opencode/251-permission-wide	CARD	Permission required	Allow once | Always allow | Reject	
 captures/hd2219/opencode/251-permission-wrapped	CARD	Permission required	Allow once | Always allow | Reject	
 captures/hd2219/opencode/251-permission-mount	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2220/opencode/permission-blocked-longchain	CARD	Permission required	Allow once | Always allow | Reject
