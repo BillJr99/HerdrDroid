@@ -4,7 +4,6 @@ import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel.ComposerRoute
 import com.billmongan.herdrdroid.herdr.detectPrompt
-import com.billmongan.herdrdroid.ui.QUEUED_FOR_QUESTION
 import com.billmongan.herdrdroid.ui.TYPED_INTO_QUESTION
 import org.junit.Assert.*
 import org.junit.Rule
@@ -88,14 +87,14 @@ class TerminalSend2215Test {
 
     private val approval = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/approval.txt")).readText().trimEnd()
 
-    // A confirmed approval card: never typed into (a digit would pick an option), held behind it with the note.
-    @Test fun aConfirmedApprovalHoldsTheMessageAndSaysWhy() = fixture("claude", approval) {
+    // A confirmed approval card: never typed into (a digit would pick an option), held behind it on its own row.
+    @Test fun aConfirmedApprovalHoldsTheMessageWithNoPassingNote() = fixture("claude", approval) {
         readSelectedPane()
         val card = checkNotNull(detectPrompt(approval, true, "claude")).forCard()
         assertTrue(card.choices.isNotEmpty())
         val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), "hello", card, vm.cardTarget("p1"), terminalView = true, terminal = readTerminal())
         assertEquals(ComposerRoute.QUEUED, route)
-        assertEquals(QUEUED_FOR_QUESTION, vm.notice)
+        assertNull("2.2.20: the row shows it, no passing note", vm.notice)
         assertEquals(1, vm.queued.size)
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue("nothing typed into the approval: $sent", sent.isEmpty())

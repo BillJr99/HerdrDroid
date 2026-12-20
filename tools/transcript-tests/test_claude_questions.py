@@ -60,6 +60,13 @@ class ClaudeQuestions(unittest.TestCase):
             {'type': 'tool_use', 'id': 'ask-long', 'name': 'AskUserQuestion', 'input': question}]}}])
         self.assertEqual(json.loads(items[0]['input']), question)
 
+    def test_the_question_calls_of_other_agents_are_whole_too(self):
+        # 2.2.20: Codex, Copilot and Grok; one pane on a short screen shows a part, so the app needs all of the log.
+        question = {'questions': [{'question': 'Which one? ' + 'It matters. ' * 800, 'options': ['Blue', 'Orange']}]}
+        with tempfile.TemporaryDirectory() as home:
+            for name in ('request_user_input_async', 'request_user_input', 'ask_user', 'ask_user_question'):
+                self.assertEqual(json.loads(load(home).tool_item('k', 'c', name, question)['input']), question, name)
+
     def test_other_tools_are_still_cut(self):
         items = self.read([{'type': 'assistant', 'message': {'role': 'assistant', 'content': [
             {'type': 'tool_use', 'id': 't1', 'name': 'WebSearch', 'input': {'query': 'x' * 9000, 'note': 'y'}}]}}])

@@ -29,7 +29,7 @@ CONFIG_NAME = ".repo-checks.json"
 LOCAL_PATTERNS = "info/repo-checks-patterns.txt"
 MAX_SCAN_BYTES = 2 * 1024 * 1024
 RULES = ("private-pattern", "ip", "email", "home-path", "private-key", "token",
-         "em-dash", "readme-path", "size-budget", "test-idle-rule")
+         "em-dash", "readme-path", "size-budget", "test-idle-rule", "loop-key")
 # Findings of these rules can only be allowlisted occurrence by occurrence (a "lines" fingerprint),
 # never by a path glob alone, so a real key added later next to a fixture is still caught.
 EXACT_ONLY = ("token", "private-key")
@@ -177,6 +177,9 @@ def load_config(repo, rev=None):
             for r in rules:
                 if r in EXACT_ONLY:
                     raise ValueError("allowlist entry %d: rule %s needs 'lines' fingerprints" % (i, r))
+    for i, e in enumerate(cfg.get("loop_key_exceptions", []), 1):
+        if not all(str(e.get(k, "")).strip() for k in ("file", "loop", "reason")):
+            raise ValueError("loop_key_exceptions entry %d needs file, loop and a reason" % i)
     for i, s in enumerate(cfg.get("size_budgets", []), 1):
         if not str(s.get("reason", "")).strip() or not s.get("paths") or "kb" not in s:
             raise ValueError("size_budgets entry %d needs paths, kb and a reason" % i)
@@ -381,6 +384,57 @@ def check_test_idle_rule(path, text, out, counts):
             "Compose class without `@get:Rule(order = OUTERMOST_RULE) val ... = IdleMainLooperRule()`")
 
 
+# 2.2.20: a Compose loop whose body can be tapped must give each turn its own key. Without one, the slot of a row
+# that goes is reused for the next row, and a press held meanwhile acts on that next row.
+LOOP_HEAD = re.compile(r"\.forEach(?:Indexed)?\s*\{|\bfor\s*\(|\bitems(?:Indexed)?\s*\(")
+LOOP_TAP = re.compile(r"\bon[A-Z]\w*\s*=(?!=)|\b(?:clickable|combinedClickable|selectable|toggleable|ComposerChip)\b")
+LOOP_KEYED = re.compile(r"\bkey\s*\(|\bkey\s*=(?!=)")
+KOTLIN_NOISE = re.compile(r'"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])\'|//[^\n]*|/\*[\s\S]*?\*/')
+
+
+def close_of(code, at):
+    """The index after the bracket that closes the one at [at]."""
+    pairs = {"{": "}", "(": ")"}
+    shut, depth = pairs[code[at]], 0
+    for i in range(at, len(code)):
+        depth += (code[i] == code[at]) - (code[i] == shut)
+        if not depth:
+            return i + 1
+    return len(code)
+
+
+def tappable_loops_without_key(text):
+    """[(line, the loop's own line)] for each loop that draws something tappable and gives it no key."""
+    # Strings and comments go, at the same length, so brackets and words in them do not count.
+    code = KOTLIN_NOISE.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), text)
+    lines, found = text.split("\n"), []
+    for m in LOOP_HEAD.finditer(code):
+        start = end = m.end() - 1
+        if code[start] == "(":
+            end = close_of(code, start)
+        # The body: a trailing lambda or block on the same line, else the one statement after the loop's head.
+        body = re.compile(r"[ \t]*(?:key\s*\([^\n]*)?\{").match(code, end)
+        end = close_of(code, body.end() - 1) if body else max(end, code.find("\n", end))
+        if LOOP_TAP.search(code, start, end) and not LOOP_KEYED.search(code, start, end):
+            line = code.count("\n", 0, m.start())
+            found.append((line + 1, lines[line].strip()))
+    return found
+
+
+def check_loop_key(path, text, cfg, out, used):
+    if not (path.startswith("app/src/main/java/") and path.endswith(".kt") and "@Composable" in text):
+        return
+    for ln, loop in tappable_loops_without_key(text):
+        known = next((i for i, e in enumerate(cfg.get("loop_key_exceptions", []))
+                      if path.endswith("/" + e["file"]) and e["loop"] in loop), None)
+        if known is None:
+            note = "each turn needs key(id) { ... }, or a named exception with its reason: " + loop[:100]
+            out.append(Finding(path, ln, "loop-key", "tappable-loop-without-key", note,
+                               fingerprint(path, "loop-key", loop)))
+        else:
+            used.add(known)
+
+
 def collect(args, repo):
     """(entries, tracked) where entries = [(path, size, bytes or None)].
 
@@ -481,6 +535,7 @@ def run(args):
 
     idle_counts = {"robolectric": 0, "compose": 0}
     skipped_env = 0
+    loops_used = set()
     findings = []
     for path, size, data in entries:
         if is_env_file(path):
@@ -499,6 +554,8 @@ def run(args):
             check_doc_paths(path, text, exists, findings)
         if enabled("test-idle-rule"):
             check_test_idle_rule(path, text, findings, idle_counts)
+        if enabled("loop-key"):
+            check_loop_key(path, text, cfg, findings, loops_used)
 
     # Only full scans see both complete source trees, including when scanning a revision.
     if args.all and enabled("test-idle-rule"):
@@ -507,6 +564,13 @@ def run(args):
                 note = f"Found {idle_counts[kind]} {kind} test classes, expected at least {minimum}"
                 findings.append(Finding("app/src", 0, "test-idle-rule", "too-few-" + kind, note,
                                         fingerprint("app/src", "test-idle-rule", note)))
+
+    # An exception that matches no loop any more is out of date: it must go, so the list stays true.
+    if args.all and enabled("loop-key"):
+        for i, e in enumerate(cfg.get("loop_key_exceptions", [])):
+            if i not in loops_used:
+                findings.append(Finding(CONFIG_NAME, 0, "loop-key", "stale-exception",
+                                        "matches no loop, remove it: %s: %s" % (e["file"], e["loop"]), None))
 
     kept, used = [], set()
     for f in findings:

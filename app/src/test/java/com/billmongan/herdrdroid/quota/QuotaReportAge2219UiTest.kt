@@ -25,7 +25,7 @@ class QuotaReportAge2219UiTest {
     @get:Rule val rule = createComposeRule()
 
     private val sample = checkNotNull(javaClass.getResource("/quota/sample-report.json")).readText()
-    private val sampleAt = 1796915208350L
+    private val sampleAt = 1796915208351L
     private val minute = 60_000L
 
     private fun show(json: String, now: Long) {
@@ -46,7 +46,20 @@ class QuotaReportAge2219UiTest {
         show(sample, sampleAt + 110 * minute)
         rule.onAllNodesWithText("yes").assertCountEquals(3)
         rule.onAllNodesWithText("no").assertCountEquals(5)
-        rule.onAllNodesWithText("ago", substring = true).assertCountEquals(0)
+        rule.onAllNodesWithText("quota report", substring = true).assertCountEquals(0)
+        rule.onAllNodesWithText("Quota check", substring = true).assertCountEquals(0)
+    }
+
+    // The report's own check runs every hour, but it reads some providers only once a day.
+    @Test fun aProviderReadLongBeforeTheReportShowsItsOwnAge() {
+        show(sample, sampleAt + 10 * minute)
+        shows("59.8% · 6h ago")
+        shows("30% · 20h ago")
+        shows("100% · 10h ago")
+        // Read with the report, or with no time of their own: no age is made up for them.
+        shows("97.3%")
+        shows("83%")
+        rule.onAllNodesWithText("ago", substring = true).assertCountEquals(3)
     }
 
     @Test fun anOldReportSaysItsAgeInsteadOfCurrentHolds() {
