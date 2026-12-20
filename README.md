@@ -416,9 +416,57 @@ anything into an agent pane.
 
 ### Coordinator
 
-The **Coordinator** item in the drawer is one screen for managing work across every pane on the open server. It calls no model: every number and list comes from the board and the server's own tools over the existing SSH connection. Every option and button shows a short one-line explanation right under it, and tapping the info icon in the top bar opens **Coordinator help** with a plain-English guide to every control and section.
+The coordinator is the agent that receives **To coordinator** messages for a server. A ◆ marks its pane in the drawer. When the server hands off, the app shows a short notice such as “agent-b coordinates now”.
 
-- **Coordinator pane (per server).** A dropdown of the open agent panes on the current server, showing each pane's agent name and tab (shells, probe tabs and Copilot are excluded). Each saved server stores its own choice; updating from 2.2.15 copies your previous global coordinator pane onto every saved server once. To avoid split state across servers, the old text box in Settings was replaced with a note and an **Open Coordinator** button that jumps straight here.
+Open **Settings > Coordinator > Open Coordinator**, or choose **Coordinator** in the drawer. Pick **Automatic** to let the server tool choose. Pick an open agent to give it the job immediately. The tool works down the **Fallback chain** when the preferred agent reaches **Hand off at** (95% by default, whole numbers from 50 through 99). The preferred agent returns after its quota resets. Use **Add agent** to start an empty chain. Move agents up or down to set the order. Once you add an agent, the list must keep at least one.
+
+The app reads `~/.herdrdroid/coordinator.json` over SSH on connection and on complete pane refreshes. If the file is missing, broken or uses an unknown version, the app uses the old per-server choice. The first settings change can create a missing file. When the app first finds a valid file, it transfers an earlier explicit choice once. After that the file controls the selection. Offline changes wait on the phone until reconnect. The screen shows the values read back from the server and reports a failed save.
+
+```json
+{
+  "version": 1,
+  "coordinator": "agent-a",
+  "pane_id": "p1",
+  "previous": "agent-b",
+  "since": "2026-12-19T11:00:00Z",
+  "paused": false,
+  "settings": {
+    "order": ["agent-a", "agent-b"],
+    "handoff_percent": 95,
+    "selected": null
+  },
+  "checked": "2026-12-19T11:05:00Z"
+}
+```
+
+| Field | Type | May omit | May be null | Meaning |
+|---|---|---|---|---|
+| version | integer | No | No | File format, currently 1 |
+| coordinator | string | Yes | Yes | Current tab label |
+| pane_id | string | Yes | Yes | Suggested pane ID |
+| previous | string | Yes | Yes | Last coordinator label |
+| since | ISO time string | Yes | Yes | Start of the current assignment |
+| paused | boolean | Yes | No | Hold messages, false by default |
+| settings | object | Yes | No | Preferences for this server |
+| settings.order | array of strings | Yes | No | Unique tab labels in fallback order, initially empty |
+| settings.handoff_percent | integer | Yes | No | Usage threshold, 50 through 99, default 95 |
+| settings.selected | string | Yes | Yes | Preferred label, null or missing means Automatic |
+| checked | ISO time string | Yes | Yes | Last check by the server tool |
+
+Labels use 1 to 40 ASCII letters, digits, periods, underscores or hyphens. The app verifies that the ID still belongs to the named tab before sending. If it changed, the app looks for one agent pane with that label. A missing pane leaves the draft in place. When paused, the screen says **No coordinator right now**. A queued message waits in the running app and follows the next coordinator until typing starts. The app does not retry a message when delivery is uncertain.
+
+The server tool periodically updates the assignment and check time. The app writes the settings you change. Choosing an agent also sets the coordinator, pane ID, previous label and start time, and clears the pause. Both writers take an exclusive lock on `coordinator.json.lock`, reread the file, preserve unrelated fields, write the whole document beside it and rename it into place. Your script can do the same. This example changes the handoff threshold in an existing version 1 file with `jq`.
+
+```sh
+cd "$HOME/.herdrdroid" || exit 1
+(
+  flock -x 9 || exit 1
+  tmp=$(mktemp ./coordinator.XXXXXX) || exit 1
+  jq -e 'select(.version == 1) | .settings.handoff_percent = 90' coordinator.json > "$tmp" &&
+    mv "$tmp" coordinator.json
+) 9>>coordinator.json.lock
+```
+
 - **Install or update the coordinator plugin.** When the coordinator plugin is missing or disabled on the open server, the screen shows **Install coordinator plugin**. Tapping it opens a confirmation dialog naming the target server, user and per-user install folder (`~/.local/share/herdrdroid/plugins/cogload`), then uploads the plugin files bundled inside the APK over SSH, runs `herdr plugin link` (enabling the plugin if needed, and invoking its `initialize` action if declared), and verifies with `herdr plugin list --json` and an `info` handshake. It shows step-by-step progress, exact server errors and **Retry** on failure, uses no `sudo`, deletes nothing, and writes only inside its own plugin folder. When the installed version differs from the app's bundled version, the screen shows **Update plugin** with the same confirmation and verification flow. You can still link manually from the repository root with `herdr plugin link ./herdr-plugin/cogload` if you prefer.
 - **Hold automatic messages for 15 minutes.** Renamed from "Quiet while I type" so its effect is explicit. Switching it on holds server nudges and automatic kickoffs for 15 minutes from when you turn it on (later heartbeats do not extend that window; turning it off and on starts a fresh 15 minutes). Typing anywhere in the app also holds them for about 20 seconds after your last keypress so nothing lands over text you are still writing. Available both on the Coordinator screen and in Settings.
 - **Status.** A summary counted from the board cached on the phone: how many cards need you, are doing, blocked, waiting (and how many are ready because every dependency is done), in review and done, with up to five titles waiting on you. No plugin call or model call is needed.
@@ -426,7 +474,7 @@ The **Coordinator** item in the drawer is one screen for managing work across ev
 - **Health.** One row per pane from the server's pane-health tool: tab, model, reasoning level, context use, quota (with a stale flag when old), active skills, queued count and quota holds.
 - **Queue.** Pending inter-pane messages without their message bodies. **Cancel** drops one queued entry; **Merge** folds everything waiting for one tab into a single send. Switching section or server discards any late reply, and a failed Cancel or Merge keeps its error while the list reloads.
 - **Decisions.** Recent entries from the server's decisions log (time, quoted words, rule, section and card); entries that look like secrets are omitted.
-- **To coordinator.** Type a message or tap **Dictate** to capture speech, then tap **Send**. It goes to the selected coordinator pane on the current server using the same delivery checks as chat, keeping your draft until delivered or refused.
+- **To coordinator.** Type a message or tap **Dictate** to capture speech, then tap **Send**. The app checks the recipient on the current server before sending.
 
 A server tool the plugin calls that is not installed yet shows as unavailable for that section while the rest still works, and the `herdr-core` backend is flagged as unsupported for Herdr plugins. The plugin's own README in `herdr-plugin/cogload/README.md` documents its wire commands and `gate`.
 
