@@ -1,0 +1,92 @@
+package com.billmongan.herdrdroid.cogload
+
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.shq
+import org.json.JSONObject
+
+internal val coordinatorLabel = Regex("[A-Za-z0-9._-]{1,40}")
+
+internal data class CoordinatorFile(
+    val name: String? = null,
+    val paneId: String? = null,
+    val paused: Boolean = false,
+    val selected: String? = null,
+    val order: List<String> = emptyList(),
+    val percent: Int = 95,
+) {
+    fun target(panes: List<Pane>): Pane? {
+        if (paused || name == null) return null
+        val matches = panes.filter { !it.isProbe && !it.agent.isNullOrBlank() && it.tabLabel == name }
+        return matches.singleOrNull { it.id == paneId } ?: matches.singleOrNull()
+    }
+}
+
+internal fun readCoordinator(raw: String): CoordinatorFile? = runCatching {
+    val root = JSONObject(raw)
+    require(root.opt("version") == 1)
+    fun JSONObject.label(key: String) = if (isNull(key)) null else
+        (get(key) as String).also { require(coordinatorLabel.matches(it)) }
+    val settings = if (root.has("settings")) root.getJSONObject("settings") else JSONObject()
+    val order = if (!settings.has("order")) emptyList() else settings.getJSONArray("order").let { a ->
+        List(a.length()) { (a.get(it) as String).also { require(coordinatorLabel.matches(it)) } }
+    }
+    require(order.distinct() == order)
+    CoordinatorFile(root.label("coordinator"), if (root.isNull("pane_id")) null else root.get("pane_id") as String,
+        (root.opt("paused") ?: false) as Boolean, settings.label("selected"), order,
+        ((settings.opt("handoff_percent") ?: 95) as Int).also { require(it in 50..99) })
+}.getOrNull()
+
+// The command is constant. The settings travel on stdin only.
+internal val coordinatorScript = """
+import datetime, fcntl, json, os, pathlib, sys, tempfile
+path = pathlib.Path.home() / '.herdrdroid/coordinator.json'
+def valid(settings):
+    import re
+    def label(s):
+        return isinstance(s,str) and re.fullmatch('[A-Za-z0-9._-]{1,40}',s)
+    order = settings.get('order',[])
+    pct = settings.get('handoff_percent',95)
+    return (isinstance(order,list) and all(map(label,order)) and len(set(order)) == len(order)
+            and type(pct) is int and 50 <= pct <= 99
+            and (settings.get('selected') is None or label(settings['selected'])))
+def update(patch):
+    if not patch:
+        return json.loads(path.read_text()) if path.exists() else None
+    path.parent.mkdir(mode=0o700,exist_ok=True)
+    with path.with_suffix('.json.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        doc = json.loads(path.read_text()) if path.exists() else {'version':1}
+        if type(doc.get('version')) is not int or doc['version'] != 1:
+            return None
+        settings = doc.setdefault('settings',{})
+        if not valid(settings) or not valid(patch) or patch.get('order') == []:
+            return None
+        if not valid({'selected':doc.get('coordinator')}) or type(doc.get('paused',False)) is not bool:
+            return None
+        if doc.get('pane_id') is not None and not isinstance(doc['pane_id'],str):
+            return None
+        for key in ('order','handoff_percent','selected'):
+            if key in patch:
+                settings[key] = patch[key]
+        if patch.get('selected') and not patch.get('migrate'):
+            doc.update(previous=doc.get('coordinator'), coordinator=patch['selected'],
+                       pane_id=patch.get('pane_id'), paused=False,
+                       since=datetime.datetime.now(datetime.timezone.utc).isoformat())
+        with tempfile.NamedTemporaryFile(dir=path.parent,mode='w',delete=False) as tmp:
+            json.dump(doc,tmp)
+        os.replace(tmp.name,path)
+        return json.loads(path.read_text())
+try:
+    print(json.dumps(update(json.load(sys.stdin))))
+except (OSError, ValueError, TypeError, AttributeError):
+    print('null')
+"""
+
+internal suspend fun Herdr.coordinatorFile(connection: Any, patch: JSONObject): CoordinatorFile? {
+    val shell = "$PY -I -B -c ${shq(coordinatorScript)}"
+    val bytes = patch.toString().toByteArray()
+    val reply = commands?.input(shell, bytes, connection) ?: transport.execInputNow(shell, bytes, 10, connection)
+    check(reply.exit == 0)
+    return readCoordinator(reply.out)
+}

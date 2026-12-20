@@ -62,10 +62,10 @@ internal fun PaneDiagnostics(vm: AppViewModel, back: Screen) {
             modifier = Modifier.fillMaxWidth().testTag("diag-agent").semantics { contentDescription = "Agent for debug tools: ${label(paneId)}" },
         ) { Text("Agent: ${label(paneId)}  ▾", maxLines = 1, overflow = TextOverflow.Ellipsis) }
         DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
-            ids.forEach { id ->
+            rememberSteadyRows(ids, id = { it }).forEach { (id, here) -> androidx.compose.runtime.key(id) {
                 DropdownMenuItem(text = { Text((if (id == paneId) "✓ " else "") + label(id), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    onClick = { picking = false; chosen = id; note = null })
-            }
+                    enabled = here, onClick = { picking = false; chosen = id; note = null })
+            } }
         }
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {

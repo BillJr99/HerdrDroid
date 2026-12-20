@@ -282,17 +282,22 @@ fun ForwardPicker(vm: AppViewModel, exclude: String?, onPick: (Pane) -> Unit, on
         title = { Text("Send this to…") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                vm.panes.filter { it.agent != null && it.id != exclude }.forEach { p ->
+                // 2.2.20: the agents that were there when this opened, each in its place; one that has gone is grey.
+                val server = vm.current?.id
+                val opened = remember { server }
+                val live = if (server == opened) vm.panes.filter { it.agent != null && it.id != exclude } else emptyList()
+                rememberSteadyRows(live, id = { it.id }) { a, b -> a.agent == b.agent }.forEach { (p, here) -> androidx.compose.runtime.key(p.id) {
                     Surface(
                         shape = RoundedCornerShape(12.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line),
-                        modifier = Modifier.fillMaxWidth().clickable { onPick(p) },
+                        modifier = Modifier.fillMaxWidth().clickable(enabled = here) { onPick(p) },
                     ) {
                         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             AgentTile(p.initial, p.status, size = 30)
-                            Text("  ${p.agentName} · ${p.folder}", color = Palette.Ink, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (here) "  ${p.agentName} · ${p.folder}" else "  No longer open: ${p.agentName} · ${p.folder}",
+                                color = if (here) Palette.Ink else Palette.Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                }
+                } }
             }
         },
         confirmButton = {},

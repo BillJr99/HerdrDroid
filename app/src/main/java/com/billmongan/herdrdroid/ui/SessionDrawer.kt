@@ -54,7 +54,6 @@ import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.quota.QuotaHold
 import com.billmongan.herdrdroid.quota.QuotaReport
-import com.billmongan.herdrdroid.quota.readQuotaReport
 import com.billmongan.herdrdroid.store.Server
 
 /**
@@ -101,13 +100,16 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
     }
     // 2.2.18: plain shell tabs too, so a tab made with `herdr tab create` shows on the next poll.
     val all = vm.sessions(includeShells = true)
+    val coordinators = all.groupBy { it.server.id }.mapValues { (id, rows) ->
+        vm.coordinatorSync.files[id]?.target(rows.map { it.pane })?.id
+    }
     val shown = all.filter { s ->
         (onlyServer == null || s.server.id == onlyServer) &&
             (filter.isBlank() || listOf(s.pane.agentName, s.pane.tabLabel, s.pane.folder, s.server.label).any { it.contains(filter, ignoreCase = true) })
     }
     val openId = (vm.screen as? Screen.Agent)?.paneId
     val quotaReport by produceState(QuotaReport(), opening, vm.link, vm.current?.id) {
-        value = if (opening && vm.link == Link.CONNECTED && vm.current != null) vm.herdr?.readQuotaReport() ?: QuotaReport() else QuotaReport()
+        value = if (opening && vm.link == Link.CONNECTED && vm.current != null) vm.savedQuotaReport() else QuotaReport()
     }
     Column(Modifier.fillMaxHeight().width(320.dp).background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -149,7 +151,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                 item(key = "h:$title") { GroupLabel(title) }
                 items(rows, key = { it.server.id + "|" + it.pane.id }) { s ->
                     SessionRow(
-                        vm, s, open = s.current && s.pane.id == openId, model = vm.modelFor(s.server.id, s.pane.id),
+                        vm, s, marked = coordinators[s.server.id] == s.pane.id, open = s.current && s.pane.id == openId, model = vm.modelFor(s.server.id, s.pane.id),
                         quota = vm.quotaFor(s.server.id, s.pane, s.current),
                         lastActivity = vm.lastActivityText(s.server.id, s.pane, activityNowMs, shownStatus = s.status),
                         warningCount = vm.warningFor(s.pane, s.server.id), draft = s.current && s.pane.id in vm.paneDrafts,
@@ -211,7 +213,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             }
             if (quotaReport.shown) item(key = "quota-holds") {
                 HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(top = 8.dp))
-                QuotaHoldsSection(quotaReport, activityNowMs)
+                QuotaHoldsSection(quotaReport.showing(vm.quotas, activityNowMs), activityNowMs)
             }
             item(key = "links") {
                 HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(top = 8.dp))
@@ -290,18 +292,18 @@ internal fun QuotaHoldsSection(report: QuotaReport, nowMs: Long) {
         GroupLabel("Quota holds")
         val note = report.note(nowMs)
         if (note != null) Text(note, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        for (hold in report.holds) QuotaHoldRow(hold, current = note == null)
+        for (hold in report.holds) QuotaHoldRow(hold, current = note == null, age = report.ageOf(hold, nowMs))
     }
 }
 
 @Composable
-private fun QuotaHoldRow(hold: QuotaHold, current: Boolean) {
+private fun QuotaHoldRow(hold: QuotaHold, current: Boolean, age: String?) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(hold.pane, color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        Text(percentText(hold.usedPercent), color = Palette.Muted, fontSize = 13.sp)
+        Text(quotaPercent(hold.usedPercent) + age?.let { " · $it" }.orEmpty(), color = Palette.Muted, fontSize = 13.sp)
         // An old or failed report can't say whether the pane is held now.
         if (current) Text(
             if (hold.held) "yes" else "no",
@@ -310,11 +312,6 @@ private fun QuotaHoldRow(hold: QuotaHold, current: Boolean) {
             modifier = Modifier.padding(start = 8.dp),
         )
     }
-}
-
-private fun percentText(percent: Double): String {
-    val format = java.text.NumberFormat.getNumberInstance(java.util.Locale.US).apply { maximumFractionDigits = 1 }
-    return format.format(percent) + "%"
 }
 
 @Composable
@@ -331,7 +328,7 @@ internal fun sessionName(p: Pane): String {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 // Keeps both release-base lastActivity and guarded tmp-pane close (vm + onCloseTmp).
-private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean, model: String?, quota: QuotaReading? = null, warningCount: Int?, draft: Boolean, chatDraft: Boolean = false, lastActivity: String? = null, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit, onCloseTmp: (() -> Unit)?, onCapture: () -> Unit) {
+private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolean, open: Boolean, model: String?, quota: QuotaReading? = null, warningCount: Int?, draft: Boolean, chatDraft: Boolean = false, lastActivity: String? = null, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit, onCloseTmp: (() -> Unit)?, onCapture: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     // The temporary close is offered only after a fresh pinned status match on this row's exact
     // label and tab id; anything less (unknown registry, unregistered pair) offers nothing.
@@ -342,7 +339,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean,
             tmpOffered = vm.refreshTmpClose(s.server.id, s.pane)
         }
     }
-    val paneName = sessionName(s.pane)
+    val paneName = (if (marked) "◆ " else "") + sessionName(s.pane)
     val status = look(s.status, draft = draft, chatDraft = chatDraft, blocked = s.blocked)
     val pink = paneAttention(s.status, chatDraft, s.blocked) == PaneAttention.PENDING
     val statusDot = if (pink) Palette.DraftPink else status.ink
