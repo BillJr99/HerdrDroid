@@ -8,6 +8,11 @@ import com.billmongan.herdrdroid.AppViewModel.PaneWarningDetail
 import com.billmongan.herdrdroid.AppViewModel.PaneWarningReview
 import com.billmongan.herdrdroid.AppViewModel.WarningReading
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.PaneWarningResult
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.readWarningProbe
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import com.billmongan.herdrdroid.herdr.paneWarningCommand
 import com.billmongan.herdrdroid.herdr.paneWarningGuidance
 
@@ -108,4 +113,74 @@ internal class PaneWarningState {
         }
         return PaneWarningReview(target.pane.id, details, issue = "No new warnings.".takeIf { details.isEmpty() })
     }
+}
+
+internal typealias WarningProbe = suspend (CardTarget, () -> Boolean) -> PaneWarningResult
+internal typealias WarningReader = suspend (CardTarget, () -> Boolean, () -> Boolean) -> PaneWarningResult
+
+internal suspend fun AppViewModel.probeWarnings(target: CardTarget, current: () -> Boolean) =
+    target.client.readWarningProbe(target.pane, target.connection, tmpScriptBytes(), current)
+
+internal val directWarningRead: WarningReader = { target, allowed, current ->
+    target.client.readPaneWarnings(target.pane, target.connection, allowed, current)
+}
+
+/** Never hold the source's dispatch lock while opening or closing a separate session. */
+internal suspend fun PaneWarningState.reviewWarnings(
+    target: CardTarget, initial: PaneWarningReview, timeout: Long, poll: Long,
+    current: () -> Boolean, active: () -> Boolean, allowed: () -> Boolean,
+    acquire: () -> (() -> Unit)?, waiting: (Boolean) -> Unit,
+    probe: WarningProbe?, read: WarningReader,
+): PaneWarningReview? {
+    val id = target.pane.id
+    var started: Long? = null
+    val temporary = probe?.takeIf { target.pane.agent == "codex" }
+    while (current() && active()) {
+        val busy = temporary != null && target.pane.status == Status.WORKING
+        val release = if (!busy && allowed()) acquire() else null
+        val result = if (release == null) PaneWarningResult.Busy else try {
+            waiting(false)
+            read(target, allowed, current)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            PaneWarningResult.Unavailable("The warning panel could not be read. Open it in Terminal.")
+        } finally {
+            release()
+        }
+        when (result) {
+            PaneWarningResult.Busy -> {
+                if (!current() || !active()) return null
+                if (temporary != null) {
+                    val found = try {
+                        temporary(target) { current() && active() }
+                    } catch (c: CancellationException) {
+                        throw c
+                    } catch (_: Exception) {
+                        PaneWarningResult.Unavailable("Could not read the temporary Codex pane.")
+                    }
+                    return when (found) {
+                        is PaneWarningResult.Ready -> PaneWarningReview(id,
+                            found.warnings.distinct().map { PaneWarningDetail(it, false) }, temporary = true)
+                        else -> PaneWarningReview(id, retry = true, summary = initial.summary,
+                            issue = (found as? PaneWarningResult.Unavailable)?.reason ?: "Temporary pane unavailable.")
+                    }
+                }
+                val now = android.os.SystemClock.elapsedRealtime()
+                val start = started
+                if (start == null) started = now
+                else if (now - start >= timeout) return initial.copy(loading = false, retry = true,
+                    issue = "The pane is still working. Tap Try again to read the warnings.")
+                waiting(true)
+                delay(poll)
+            }
+            is PaneWarningResult.Unavailable -> return PaneWarningReview(id, issue = result.reason, summary = initial.summary)
+            is PaneWarningResult.Ready -> {
+                if (!allowed() || !current()) return null
+                val details = record(target, result.warnings.distinct())
+                return PaneWarningReview(id, details, issue = "No undismissed warnings.".takeIf { details.isEmpty() })
+            }
+        }
+    }
+    return null
 }
