@@ -644,7 +644,7 @@ class BangSend2215VmTest {
                         "pane=${vm.panes.firstOrNull { it.id == pane.id }?.status} queued=${vm.queued.size} " +
                         "row=${row?.let { "command=${it.command} stuck=${it.stuck} needsTap=${it.needsTap} " +
                             "mayHaveSent=${it.mayHaveSent} sending=${it.sending} tries=${it.tries} " +
-                            "triedAt=${it.triedAt} askedAt=${it.askedAt}" } " +
+                            "triedAt=${it.triedAt} askedAt=${it.askedAt}" }} " +
                         "paneTextPane=${vm.paneTextPane} paneTextLen=${vm.paneText.length} " +
                         "clockAdvanced=${android.os.SystemClock.elapsedRealtime() - clockBefore} writes=${writes().size} " +
                         "bangs=${bangs().size}"
