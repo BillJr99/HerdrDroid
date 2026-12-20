@@ -123,4 +123,44 @@ class BenchFilingTest {
         assertNotNull(fields.optString("title"))
         assertTrue(fields.optString("resume_notes").contains("bench lodestone b19"))
     }
+
+    @Test fun roundtripsAnActualHerdrdroidReportWithAFailedTerminalViewRow() {
+        val report = benchReport(
+            "2.2.20", true, mapOf("B03" to BenchMark.Failed), mapOf("B03" to 7L), mapOf("B03" to "no device"), 42L,
+        )
+        val failures = parseBenchFailures(report)
+        assertEquals(listOf("B03"), failures.map { it.id })
+        val b03 = failures.single()
+        assertEquals("terminal view", b03.screen)
+        assertEquals(7L, b03.timeSeconds)
+        assertEquals("no device", b03.evidence)
+        assertEquals("2.2.20", b03.version)
+        assertEquals("local-safe", b03.build)
+    }
+
+    @Test fun parsesRealLodestoneShareSectionsWithCounts() {
+        val failures = parseBenchFailures(lodestoneReport)
+        assertEquals(listOf("B02", "B19", "R03", "A02"), failures.map { it.id })
+        assertEquals(listOf("bench", "pending", "recovery", "safe"), failures.map { it.section })
+        assertEquals("v1.2.3", failures.single { it.id == "B19" }.version)
+        assertEquals("tx", failures.single { it.id == "B19" }.build)
+        assertEquals("app9", failures.single { it.id == "A02" }.version)
+    }
+
+    @Test fun rejectsUnsafeHeaderValues() {
+        val hostile = "HERDRDROID BENCH REPORT version=/Users/someone/private build=local-safe pass=0 fail=1 unavailable=0 unrun=11 elapsed=1s\n" +
+            "B02 FAIL screen=chat time=1s evidence=ok"
+        assertTrue(parseBenchFailures(hostile).isEmpty())
+    }
+
+    @Test fun markerBoundaryDoesNotMatchB010ForB01() {
+        val card = BoardCard(
+            JSONObject().put("id", "c1")
+                .put("title", "HerdrDroid bench B010 failed on 2.2.20")
+                .put("status", "backlog"),
+        )
+        val state = mapOf("srv" to BoardServer("store", cards = mapOf(card.id to card)))
+        assertNull(findBenchCard(state, "srv", "HerdrDroid", "B01"))
+        assertTrue(findBenchCard(state, "srv", "HerdrDroid", "B010") is BenchMatch.Card)
+    }
 }
