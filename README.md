@@ -1026,6 +1026,10 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.2.21 (in development)
+
+- Android lint now starts with zero accepted errors. Any new lint error fails the build.
+
 ### 2.2.20
 
 - **Answer more prompts in Chat.** Cards now handle wrapped Pi choices, tall OpenCode permissions, Antigravity upgrade menus, Junie questions and permissions, and Freehand trust, undo and model choices. Use Terminal if the command is cut off.
