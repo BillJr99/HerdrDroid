@@ -81,6 +81,14 @@ class WarningProbeTest {
         assertEquals(1, wire.closes)
     }
 
+    @Test fun noStartupWarningNeedsNoKeysAndStillCloses() = runBlocking {
+        val wire = Wire("ready")
+        wire.screen = wire.screen.substringBefore("⚠").trimEnd()
+        assertEquals(PaneWarningResult.Ready(emptyList()), wire.read())
+        assertTrue(wire.keys.isEmpty())
+        assertEquals(1, wire.closes)
+    }
+
     @Test fun cleansUpStartingAndFailedLaunches() = runBlocking {
         for (state in listOf("starting", "failed")) {
             val wire = Wire(state)

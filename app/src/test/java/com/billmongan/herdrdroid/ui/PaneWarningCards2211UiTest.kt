@@ -27,6 +27,17 @@ class PaneWarningCards2211UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
 
+    @Test fun startupWarningDoesNotOfferTheOriginalTerminal() {
+        rule.setContent {
+            PaneWarningCards(AppViewModel.PaneWarningReview("pane",
+                listOf(AppViewModel.PaneWarningDetail("Sample warning", false)), temporary = true),
+                {}, {}, {}, {}, {}, {})
+        }
+        rule.onNodeWithText("Startup warnings from a temporary Codex pane", substring = true).assertExists()
+        rule.onNodeWithText("Show in terminal").assertDoesNotExist()
+        rule.onNodeWithText("Dismiss").assertExists()
+    }
+
     @Test fun badgeOpensItsWarningAndDismissReducesTheCount() {
         val warning = "A diagnostic record could not be written."
         val details = mutableStateOf(emptyList<AppViewModel.PaneWarningDetail>())
