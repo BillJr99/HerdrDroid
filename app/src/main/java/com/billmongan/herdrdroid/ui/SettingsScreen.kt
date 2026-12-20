@@ -262,7 +262,14 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     singleLine = true,
                 )
             }
-            Section("Diagnostics") { PaneDiagnostics(vm, back); Diagnostics() }
+            Section("Diagnostics") {
+                PaneDiagnostics(vm, back)
+                Diagnostics()
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { vm.screen = Screen.Bench(Screen.Settings(back)) },
+                ) { Text("Bench mode…") }
+            }
             Section("Reading font") {
                 ReadingFont.entries.forEach { f ->
                     Row(

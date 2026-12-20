@@ -42,6 +42,8 @@ sealed interface Screen {
     data object Cogload : Screen
     /** 2.2.17: the hidden parser self-check (tap the version row seven times in Settings), read-only. */
     data class ParserSelfCheck(val back: Screen) : Screen
+    /** 2.2.20: the manual phone bench checks under Settings, Diagnostics. */
+    data class Bench(val back: Screen) : Screen
 }
 
 /** Whether the open pane's conversation comes from the agent's own log (ON) or its screen (OFF). */
