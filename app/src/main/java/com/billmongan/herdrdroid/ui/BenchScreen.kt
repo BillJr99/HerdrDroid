@@ -108,8 +108,9 @@ internal fun BenchScreen(vm: AppViewModel, back: Screen, clock: () -> Long = { S
         val result = runSafeBenchDiagnostics { BuildConfig.VERSION_NAME }
         for ((id, mark) in result.marks) {
             val current = state[id] ?: BenchRunState()
-            // Never overwrite a manual result.
-            if (current.mark == BenchMark.Passed || current.mark == BenchMark.Failed || current.mark == BenchMark.Unavailable) continue
+            val check = benchChecks.firstOrNull { it.id == id }
+            // Never overwrite a manual result; automated diagnostics refresh on every run.
+            if (check?.manual == true && (current.mark == BenchMark.Passed || current.mark == BenchMark.Failed || current.mark == BenchMark.Unavailable)) continue
             state[id] = current.copy(mark = mark, evidence = safeBenchEvidence(result.evidence[id].orEmpty()), startedAt = null)
         }
         // Manual pending checks remain Unrun unless user records them.

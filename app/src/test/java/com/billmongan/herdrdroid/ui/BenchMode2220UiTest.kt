@@ -62,7 +62,7 @@ class BenchMode2220UiTest {
             rule.onNodeWithTag("bench-${c.id}-screen").assertTextEquals("Screen: ${c.screen}")
             rule.onNodeWithTag("bench-${c.id}-pass").assertTextEquals("Pass: ${c.pass}")
         }
-        rule.onNodeWithTag("bench-summary").performScrollTo().assertTextEquals("Pass 0 · Fail 0 · Unavailable 0 · Unrun 10 · Time 0s · Elapsed 0s")
+        rule.onNodeWithTag("bench-summary").performScrollTo().assertTextEquals("Pass 0 · Fail 0 · Unavailable 0 · Unrun 12 · Time 0s · Elapsed 0s")
     }
 
     @Test fun runBenchTestsRunsSafeDiagnosticsOnlyAndKeepsManualPending() {
@@ -70,11 +70,12 @@ class BenchMode2220UiTest {
         rule.onNodeWithTag("bench-run").performClick()
         rule.waitForIdle()
         // Manual pending release checks remain unrun.
-        for (id in listOf("B01", "B02", "B03", "B04", "B05", "B06", "B07", "B10")) {
+        for (id in listOf("B01", "B02", "B03", "B04", "B05", "B06", "B07", "B08", "B09", "B10")) {
             rule.onNodeWithTag("bench-$id-mark").performScrollTo().assertTextEquals("Mark: UNRUN")
         }
-        // No UI path can have triggered pane/command actions; this test only clicks Run bench tests.
-        rule.onNodeWithTag("bench-note").assertIsDisplayed()
+        // Automated diagnostics are recorded.
+        rule.onNodeWithTag("bench-A01-mark").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("bench-A02-mark").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun manualMarkRecordsTimeAndCanBeCleared() {
@@ -84,7 +85,7 @@ class BenchMode2220UiTest {
         rule.onNodeWithTag("bench-B01-PASS").performScrollTo().performClick()
         rule.onNodeWithTag("bench-B01-mark").assertTextEquals("Mark: PASS")
         rule.onNodeWithTag("bench-B01-time").assertTextEquals("Time: 42s")
-        rule.onNodeWithTag("bench-summary").performScrollTo().assertTextEquals("Pass 1 · Fail 0 · Unavailable 0 · Unrun 9 · Time 42s · Elapsed 0s")
+        rule.onNodeWithTag("bench-summary").performScrollTo().assertTextEquals("Pass 1 · Fail 0 · Unavailable 0 · Unrun 11 · Time 42s · Elapsed 0s")
         rule.onNodeWithTag("bench-B01-PASS").performScrollTo().performClick()
         rule.onNodeWithTag("bench-B01-mark").assertTextEquals("Mark: UNRUN")
     }
@@ -95,7 +96,7 @@ class BenchMode2220UiTest {
         rule.onNodeWithTag("bench-B02-mark").assertTextEquals("Mark: UNAVAILABLE")
         rule.onNodeWithTag("bench-B03-FAIL").performScrollTo().performClick()
         rule.onNodeWithTag("bench-B03-mark").assertTextEquals("Mark: FAIL")
-        rule.onNodeWithTag("bench-summary").performScrollTo().assertTextEquals("Pass 0 · Fail 1 · Unavailable 1 · Unrun 8 · Time 0s · Elapsed 0s")
+        rule.onNodeWithTag("bench-summary").performScrollTo().assertTextEquals("Pass 0 · Fail 1 · Unavailable 1 · Unrun 10 · Time 0s · Elapsed 0s")
     }
 
     @Test fun shareIsUserInitiatedAndRedacted() {
@@ -116,7 +117,7 @@ class BenchMode2220UiTest {
         assertFalse(text, text.contains("pane "))
         assertFalse(text, text.contains("https://"))
         assertFalse(text, text.contains("@"))
-        assertFalse(text, text.contains("/home/"))
+        assertFalse(text, text.contains("/Users/"))
     }
 
     @Test fun backReturnsToSettings() {

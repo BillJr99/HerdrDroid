@@ -26,8 +26,24 @@ data class BenchCheck(
     val automated: Boolean = false,
 )
 
-/** Pending release-acceptance checks (B01-B07) plus 2.2.20 phone checks. */
+/** Safe local automated diagnostics (A*) plus pending/manual release checks (B*). */
 val benchChecks: List<BenchCheck> = listOf(
+    BenchCheck(
+        "A01", "Report redaction", "Diagnostics",
+        "Run safe local diagnostics. Build a report containing a fake secret, host and path and verify redaction removes them.",
+        "Secrets, host names and paths are redacted from the shared report.",
+        manual = false,
+        pendingPreloaded = false,
+        automated = true,
+    ),
+    BenchCheck(
+        "A02", "Report shape and counts", "Diagnostics",
+        "Run safe local diagnostics. Verify report header/counts/IDs are stable and every line has safe fields.",
+        "Report includes version/build/elapsed/counts and one safe line per case ID.",
+        manual = false,
+        pendingPreloaded = false,
+        automated = true,
+    ),
     BenchCheck(
         "B01", "Chat send on each agent kind", "Chat",
         "Open chat for each supported agent. Send a distinct short message while idle, while it is working, after " +
@@ -117,9 +133,9 @@ fun runSafeBenchDiagnostics(version: () -> String = { BuildConfig.VERSION_NAME }
     run {
         val id = "A01"
         val secret = "sk-" + "live_" + "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-        val rawEvidence = "token=$secret user@host /home/bill https://x.test"
+        val rawEvidence = "token=$secret user@host /Users/someone/private https://x.test"
         val report = benchReport(version(), false, mapOf("B01" to BenchMark.Passed), mapOf("B01" to 1L), mapOf("B01" to rawEvidence), 1L)
-        val pass = !report.contains(secret) && !report.contains("user@host") && !report.contains("/home/bill") && !report.contains("https://x.test") &&
+        val pass = !report.contains(secret) && !report.contains("user@host") && !report.contains("/Users/someone/private") && !report.contains("https://x.test") &&
             report.contains("B01 PASS") && report.contains("evidence=")
         record(id, pass, if (pass) "redaction removed secret/host/path" else "redaction leaked sensitive text")
     }

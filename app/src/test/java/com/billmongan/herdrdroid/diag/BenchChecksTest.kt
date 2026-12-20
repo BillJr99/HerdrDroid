@@ -15,10 +15,12 @@ class BenchChecksTest {
     @Test fun everyReleaseAcceptanceCaseAndTheTwoPhoneChecksArePresent() {
         val ids = benchChecks.map { it.id }
         assertEquals("duplicate check ids", ids.size, ids.toSet().size)
-        assertEquals(10, benchChecks.size)
-        assertEquals(listOf("B01","B02","B03","B04","B05","B06","B07","B08","B09","B10"), ids)
+        assertEquals(12, benchChecks.size)
+        assertEquals(listOf("A01","A02","B01","B02","B03","B04","B05","B06","B07","B08","B09","B10"), ids)
         val titles = benchChecks.joinToString("\n") { it.title }
         listOf(
+            "Report redaction",
+            "Report shape and counts",
             "Chat send on each agent kind",
             "Claude chat-view question cards",
             "Terminal arrow keys",
@@ -72,10 +74,10 @@ class BenchChecksTest {
 
     @Test fun reportTakesSecretsAndHostsOut() {
         val secret = "sk-" + "live_" + "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-        val report = benchReport("2.2.20 $secret", true, emptyMap(), emptyMap(), mapOf("B01" to "user@host /home/bill https://x.test"), 0L)
+        val report = benchReport("2.2.20 $secret", true, emptyMap(), emptyMap(), mapOf("B01" to "user@host /Users/someone/private https://x.test"), 0L)
         assertFalse(report, report.contains(secret))
         assertFalse(report, report.contains("user@host"))
-        assertFalse(report, report.contains("/home/bill"))
+        assertFalse(report, report.contains("/Users/someone/private"))
         assertFalse(report, report.contains("https://x.test"))
         assertTrue(report, report.contains("[key redacted]"))
         assertTrue(report, report.contains("build=local-safe"))
@@ -83,11 +85,33 @@ class BenchChecksTest {
 
     @Test fun safeAutomatedDiagnosticsNeverMarkManualCases() {
         val result = runSafeBenchDiagnostics { "2.2.20" }
-        assertTrue(result.ran.isNotEmpty())
-        for (id in listOf("B01","B02","B03","B04","B05","B06","B07","B10")) {
+        assertTrue(result.ran.contains("A01"))
+        assertTrue(result.ran.contains("A02"))
+        for (id in listOf("B01","B02","B03","B04","B05","B06","B07","B08","B09","B10")) {
             assertFalse("$id must not be auto-marked", result.marks.containsKey(id))
         }
-        // Auto checks may pass/fail but must not drive approvals/commands.
         assertTrue(result.evidence.keys.all { it in result.ran })
+    }
+
+    @Test fun reportIncludesLatestDiagnosticsAndManualResultsAfterRerun() {
+        val first = runSafeBenchDiagnostics { "2.2.20" }
+        val marks = linkedMapOf<String, com.billmongan.herdrdroid.diag.BenchMark>()
+        val evidence = linkedMapOf<String, String>()
+        marks.putAll(first.marks)
+        evidence.putAll(first.evidence)
+        marks["B01"] = com.billmongan.herdrdroid.diag.BenchMark.Passed
+        evidence["B01"] = "manual pass"
+        // rerun diagnostics: automated results update, manual remains.
+        val second = runSafeBenchDiagnostics { "2.2.20" }
+        for ((id, mark) in second.marks) { marks[id] = mark; evidence[id] = second.evidence[id].orEmpty() }
+        val report = benchReport("2.2.20", true, marks, emptyMap(), evidence, 7L)
+        assertTrue(report, report.contains("elapsed=7s"))
+        assertTrue(report, report.contains("B01 PASS"))
+        assertTrue(report, report.contains("A01 PASS") || report.contains("A01 FAIL"))
+        assertTrue(report, report.contains("A02 PASS") || report.contains("A02 FAIL"))
+        // counts include diagnostics and manual pass
+        val header = report.lineSequence().first()
+        assertTrue(header, header.contains("pass="))
+        assertTrue(header, header.contains("elapsed=7s"))
     }
 }
