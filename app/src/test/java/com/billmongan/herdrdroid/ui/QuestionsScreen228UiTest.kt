@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -92,10 +93,11 @@ class QuestionsScreen228UiTest {
         rule.setContent { list(listOf(e)) }
         rule.onNodeWithTag("question-why").assertIsDisplayed()
         rule.onNodeWithText("Desk isn't connected right now", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("Yes, for this session", substring = true).assertDoesNotExist()
+        // 2.2.20: an answer given now waits for the connection.
+        rule.onNodeWithText("No", substring = false).performScrollTo().performClick()
         rule.onNodeWithTag("question-reconnect").performClick()
         rule.onNodeWithText("Open pane").performClick()
-        rule.runOnIdle { assertEquals(listOf("reconnect:desk", "open:codex-2"), events) }
+        rule.runOnIdle { assertEquals(listOf("choice:3", "reconnect:desk", "open:codex-2"), events) }
     }
 
     @Test fun anEntryOnAConnectedOtherServerIsAnsweredInPlace() {
