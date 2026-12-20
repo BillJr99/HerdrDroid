@@ -52,6 +52,7 @@ internal suspend fun Herdr.readWarningProbe(
             is TmpOpenResult.Ready -> matches(result.label, result.tab, result.pane)
             is TmpOpenResult.Starting -> matches(result.label, result.tab, result.pane)
             is TmpOpenResult.AgentFailed -> matches(result.label, result.tab, result.pane)
+            TmpOpenResult.Unknown -> cleanup && pane.agent == "codex"
             else -> false
         }
         if (!identified || observed?.let { !sameOccupant(it, pane) } == true) return null
@@ -104,7 +105,7 @@ internal suspend fun Herdr.readWarningProbe(
     } catch (_: Exception) {
         unavailable("Could not read the temporary Codex pane.")
     } finally {
-        if (opened is TmpOpenResult.Ready || opened is TmpOpenResult.Starting || opened is TmpOpenResult.AgentFailed) {
+        if (opened is TmpOpenResult.Ready || opened is TmpOpenResult.Starting || opened is TmpOpenResult.AgentFailed || opened == TmpOpenResult.Unknown) {
             closed = withContext(NonCancellable) {
                 runCatching { withTimeoutOrNull(60_000) { close() } }.getOrNull() == true
             }

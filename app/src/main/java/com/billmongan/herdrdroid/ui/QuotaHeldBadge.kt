@@ -16,10 +16,18 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model: String?, hold: PaneQuotaHold?) {
+    val now by produceState(java.time.Instant.now(), figure) {
+        value = java.time.Instant.now()
+        if (figure != null) {
+            val expires = figure.observedAt.toEpochMilli() + com.billmongan.herdrdroid.quota.QUOTA_REPORT_MAX_AGE_MS
+            delay((expires - System.currentTimeMillis()).coerceAtLeast(0) + 1)
+            value = java.time.Instant.now()
+        }
+    }
     figure?.let { PaneQuotaText(it) }
     val held = liveHold(reading, model, hold)
     if (held == null) {
-        Text(quotaStatus(figure, reading, held), color = Palette.Muted, fontSize = 12.sp)
+        Text(quotaStatus(figure, reading, held, now), color = Palette.Muted, fontSize = 12.sp)
     } else {
         if (figure == null) Text("Quota unknown", color = Palette.Muted, fontSize = 12.sp)
         HeldText(held)
@@ -27,10 +35,10 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
     quotaGroupNote(reading, model)?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
 }
 
-internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held: String?): String = when {
+internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held: String?, now: java.time.Instant = java.time.Instant.now()): String = when {
     held != null -> held
     figure == null -> "Quota unknown · Hold unknown"
-    reading?.plan == null || quotaAge(figure, java.time.Instant.now()) != null -> "Hold unknown"
+    reading?.plan == null || quotaAge(figure, now) != null -> "Hold unknown"
     else -> "Below limit"
 }
 

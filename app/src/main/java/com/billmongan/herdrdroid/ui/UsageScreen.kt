@@ -68,10 +68,17 @@ fun UsageScreen(vm: AppViewModel) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(Pane("", "", "", agent, Status.UNKNOWN, "", "").agentName + " · read " + ago(r.at),
                             color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                        val hold = if (agent == "agy") null else vm.panes.firstNotNullOfOrNull { pane ->
-                            if (pane.agent == agent) vm.holdFor(vm.current?.id.orEmpty(), pane) else null
+                        val server = vm.current?.id.orEmpty()
+                        val panes = vm.panes.filter { it.agent == agent }
+                        if (agent == "agy" && panes.isNotEmpty()) {
+                            // Each open tab can use a different allowance.
+                            for (pane in panes) {
+                                Text(pane.tabLabel.ifBlank { pane.id }, color = Palette.Muted, fontSize = 12.sp)
+                                QuotaHeldBadge(r, vm.modelFor(server, pane.id), vm.holdFor(server, pane))
+                            }
+                        } else {
+                            QuotaHeldBadge(r, hold = panes.firstNotNullOfOrNull { vm.holdFor(server, it) })
                         }
-                        QuotaHeldBadge(r, hold = hold)
                         r.items.forEach { i ->
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row {
