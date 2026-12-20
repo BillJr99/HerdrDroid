@@ -42,6 +42,8 @@ class RunCardUrl2220Test {
 
     @Test fun aSecretIsHiddenAndTheCommandIsCopyOnly() {
         val key = "gh" + "p_" + long.take(36)
+        val setting = "aws_secret_access_key"
+        val configureKey = "${setting.substringBefore('_')} configure set $setting"
         val commands = mapOf(
             "git clone https://someone:$word@example.com/app.git" to word,
             "git clone https://:$word@example.com/app.git" to word,
@@ -68,8 +70,8 @@ class RunCardUrl2220Test {
                 "curl 'https://example.com/a?access=$hex'", "curl 'https://example.com/a?access=x/$hex'", "wandb login $hex", "example login $hex",
                 "git config example.value $hex", "git -c http.extraheader='X-Auth: $hex' fetch", "git status; example login $hex").map { it to hex }
         } + listOf("wJalr" + "XUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY").flatMap { key ->
-            listOf("aws configure set aws_secret_access_key $key", "example login $key", "curl -H 'X-Auth: $key' https://example.com").map { it to key }
-        } + ("aws configure set aws_secret_access_key $word" to word)
+            listOf("$configureKey $key", "example login $key", "curl -H 'X-Auth: $key' https://example.com").map { it to key }
+        } + ("$configureKey $word" to word)
         val wrong = commands.filter { (c, secret) -> card(c).let { !it.masked || secret in it.preview } }
         assertEquals(emptySet<String>(), wrong.keys)
         // The rest of the command stays readable.
