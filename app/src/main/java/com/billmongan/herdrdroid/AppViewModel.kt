@@ -2663,10 +2663,11 @@ class AppViewModel internal constructor(
 
     /**
      * 2.2.20 (Bill: a busy pane waited forever): the longest a warning read waits for an idle pane before it
-     * gives up, says so and leaves the card ready for another tap. Short, so a stalled pane never polls for
-     * the life of the app. A read that is already running is never cut off by it (that could leave F2 open).
+     * gives up, says so and leaves the card ready for another tap. Short (2s), so a stalled pane never polls
+     * for the life of the app and a later Show is never blocked. A read that is already running is never cut
+     * off by it (that could leave F2 open); the bound covers the busy fallback, which sends no key.
      */
-    internal var warningIdleTimeoutMs = 30_000L
+    internal var warningIdleTimeoutMs = 2_000L
 
     private data class ReviewedWarnings(val target: CardTarget, val review: PaneWarningReview)
     private data class WarningDismissal(val pane: Pane, val count: Int, val texts: Set<String>)
@@ -2788,7 +2789,8 @@ class AppViewModel internal constructor(
         fun timedOut() {
             if ((warningReview === loading || warningReview === waiting) && target.isCurrent(target.client))
                 warningReview = ReviewedWarnings(target, PaneWarningReview(paneId, retry = true,
-                    issue = "The pane is still working. Tap Try again to read the warnings.", summary = summary))
+                    issue = "The pane is still working. Tap Try again to read the warnings.",
+                    summary = summary, warnings = knownDetails))
         }
         warningPanelRead = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             while (true) {
