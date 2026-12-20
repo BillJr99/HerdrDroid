@@ -152,6 +152,25 @@ class QueueDefault2220Test {
         assertEquals(listOf("later on pi"), vm.queued.map { it.text })
     }
 
+    @Test fun transcriptQueueIsPartOfChatAndRemoveKeepsTheOtherBubble() = screen {
+        rule.runOnUiThread {
+            vm.transcriptPane = "p1"
+            state("transcriptState", TranscriptMode.ON)
+            state("transcriptItems", emptyList<com.billmongan.herdrdroid.transcript.Item>())
+        }
+        send("first bubble")
+        send("second bubble")
+        rule.onNodeWithText("No messages in this session yet.").assertDoesNotExist()
+        rule.onNode(hasText("second bubble") and hasAnyAncestor(hasTestTag("chat-queue"))).assertExists()
+        hold("first bubble")
+        menu("Remove").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("first bubble").assertDoesNotExist()
+        rule.onAllNodesWithText("second bubble").assertCountEquals(1)
+        assertEquals(listOf("second bubble"), vm.queued.map { it.text })
+        assertTrue(writes.isEmpty())
+    }
+
     @Test fun sendToABusyAgentQueuesWithNoDialogAndNoNoteThenGoesOnce() = screen {
         send("look at this next")
         assertEquals(listOf("look at this next"), vm.queued.map { it.text })

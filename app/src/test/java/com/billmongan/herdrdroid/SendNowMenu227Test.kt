@@ -167,8 +167,7 @@ class SendNowMenu227Test {
                 rule.onNodeWithText("Queued").assertExists()
                 rule.onNodeWithText("Send immediately").assertExists()
                 rule.onNodeWithText("omp queued hello").performTouchInput { longClick() }
-                // Copy/Share prove the long-press menu actually opened; both immediate-send
-                // labels are absent because no send is available for a working Omp pane.
+                // Both the button and the menu use the same guarded attempt.
                 rule.onNodeWithText("Copy").assertExists()
                 rule.onNodeWithText("Share").assertExists()
                 rule.onNodeWithText("Send immediately (background running tasks)").assertDoesNotExist()
