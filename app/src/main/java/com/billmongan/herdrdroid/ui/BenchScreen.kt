@@ -53,7 +53,7 @@ import com.billmongan.herdrdroid.diag.benchReport
 import com.billmongan.herdrdroid.diag.runSafeBenchDiagnostics
 import com.billmongan.herdrdroid.diag.safeBenchEvidence
 
-private data class BenchRunState(
+internal data class BenchRunState(
     val mark: BenchMark = BenchMark.Unrun,
     val seconds: Long = 0L,
     val startedAt: Long? = null,
@@ -291,7 +291,7 @@ internal fun BenchShareDialog(
     )
 }
 
-private fun benchStateSaver(): androidx.compose.runtime.saveable.Saver<androidx.compose.runtime.snapshots.SnapshotStateMap<String, BenchRunState>, ArrayList<String>> =
+internal fun benchStateSaver(): androidx.compose.runtime.saveable.Saver<androidx.compose.runtime.snapshots.SnapshotStateMap<String, BenchRunState>, ArrayList<String>> =
     androidx.compose.runtime.saveable.Saver(
         save = { map ->
             ArrayList(map.entries.map { (id, s) ->

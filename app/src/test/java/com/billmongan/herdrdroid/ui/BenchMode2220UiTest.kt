@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.ui
 
 import android.app.Application
 import android.content.Intent
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -19,6 +20,7 @@ import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.board.BoardCard
 import com.billmongan.herdrdroid.board.BoardSnapshot
+import com.billmongan.herdrdroid.diag.BenchMark
 import com.billmongan.herdrdroid.diag.benchChecks
 import com.billmongan.herdrdroid.diag.parseBenchFailures
 import com.billmongan.herdrdroid.holdReconnectForTest
@@ -166,6 +168,44 @@ class BenchMode2220UiTest {
         rule.runOnIdle { vm!!.receiveShare("just a note", null) }
         assertNull(vm!!.benchShare)
         assertTrue(vm!!.pendingShare?.text == "just a note")
+    }
+
+    /**
+     * 2.2.20 (hd2220-bench-filing): a manual mark and its timing survive the Compose saveable
+     * restoration, and restoring a bench state submits no share and no Board card.
+     */
+    @Test fun aManualMarkAndTimingSurviveStateRestorationAndSubmitNothing() {
+        openBench()
+        rule.onNodeWithTag("bench-B01-start").performScrollTo().performClick()
+        now = 42_000
+        rule.onNodeWithTag("bench-B01-PASS").performScrollTo().performClick()
+        rule.onNodeWithTag("bench-B01-mark").assertTextEquals("Mark: PASS")
+        rule.onNodeWithTag("bench-B01-time").assertTextEquals("Time: 42s")
+
+        val saver = benchStateSaver()
+        val scope = object : androidx.compose.runtime.saveable.SaverScope {
+            override fun canBeSaved(value: Any) = true
+        }
+        val saved = saver.run {
+            scope.save(
+                mutableStateMapOf<String, BenchRunState>().apply {
+                    benchChecks.forEach { put(it.id, BenchRunState()) }
+                    put("B01", BenchRunState(BenchMark.Passed, 42L, null, "manual pass"))
+                }
+            )
+        }
+        val restored = checkNotNull(saver.restore(checkNotNull(saved)))
+        assertEquals(BenchMark.Passed, restored["B01"]?.mark)
+        assertEquals(42L, restored["B01"]?.seconds)
+        assertEquals("manual pass", restored["B01"]?.evidence)
+        assertEquals(benchChecks.size, restored.size)
+
+        rule.runOnIdle {
+            assertNull(vm!!.pendingShare)
+            assertNull(vm!!.benchDraft)
+            assertNull(vm!!.benchShare)
+            assertTrue(vm!!.boardStore.state.value.values.all { it.edits.isEmpty() })
+        }
     }
 
     @Test fun backReturnsToSettings() {
