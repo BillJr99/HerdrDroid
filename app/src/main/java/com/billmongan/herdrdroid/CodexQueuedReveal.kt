@@ -117,7 +117,10 @@ internal class CodexQueuedReveal(
                 // structural rows, WITHOUT the live age suffix ("? 1 question · 5s" ticks every
                 // second and must never mint a new shot after an uncertain delivery). The exact
                 // live guard.screen above still guards the wire send itself.
-                val shotKey = "$server|$paneId|$occupant|${region.below}|${region.count}"
+                // 2.2.20: successive questions share the indicator rows. Mix the question
+        // text above the count row into the shot: a new question re-reveals,
+        // a re-read of the same indicator stays a no-op.
+        val shotKey = "$server|$paneId|$occupant|${region.below}|${region.count}|${CodexQueuedQuestion.revealFingerprint(raw)}"
                 if (!shot(shotKey, add = true)) return
                 val permit = writeGate.open(key, WritePermit { gateOk(cInit) })
                 if (permit == null) { shot(shotKey, add = false); return }

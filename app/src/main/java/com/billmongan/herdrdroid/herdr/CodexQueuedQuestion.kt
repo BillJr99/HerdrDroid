@@ -153,10 +153,12 @@ internal object CodexQueuedQuestion {
 
     /**
      * 2.2.17 (Bill: "Please fix herdrdroid so it renders those hidden questions"): the three-row
-     * indicator when it is whole, exactly one question is queued, no picker is open, and the question
-     * block above cannot be read whole. That is the one screen where a single `shift+left` may reveal
-     * the picker. The guard is these three rows only: the live working clock above them can tick
-     * without changing this digest, and a whole block or the 2.2.8 edit-queue form is never this case.
+     * indicator when it is whole, no picker is open, and the question block above cannot be read
+     * whole. That is the one screen where a single `shift+left` may reveal the picker. The guard is
+     * these three rows only: the live working clock above them can tick without changing this digest,
+     * and a whole block or the 2.2.8 edit-queue form is never this case.
+     * 2.2.20 (Bill: plural queues are unreachable on the phone): any real count reveals the current
+     * picker, one question at a time; malformed screens (no count, no hint, open picker) stay silent.
      */
     fun revealRegion(raw: String): CardRegion? {
         val rows = viewportRows(raw)
@@ -165,12 +167,25 @@ internal object CodexQueuedQuestion {
         val count = (title + 1 until rows.size).firstOrNull { rows[it].isNotBlank() } ?: return null
         val m = COUNT.matchEntire(rows[count]) ?: return null
         if (count + 1 >= rows.size || !HINT.matches(rows[count + 1])) return null
-        if (m.groupValues[1].toIntOrNull() != 1) return null
+        if ((m.groupValues[1].toIntOrNull() ?: 0) < 1) return null
         if (pickerAt(rows, title) != null) return null
         val block = blockAbove(rows, title)
         if (block != null && block.text.isNotBlank() && block.options.isNotEmpty() &&
             block.options.none { it.isBlank() }) return null
         return CardRegion(rows.lastIndex - (count + 1), count + 2 - title)
+    }
+
+    /**
+     * Digest of the rows above the count row: successive questions share the
+     * indicator rows, so the region alone cannot tell Q2 from Q1. A new
+     * question re-reveals; a re-read keeps its shot. The ticking count row
+     * itself stays out, so an uncertain delivery never mints a new shot.
+     */
+    internal fun revealFingerprint(raw: String): Int {
+        val rows = viewportRows(raw)
+        val count = rows.indexOfFirst { COUNT.matches(it) }
+        val above = if (count < 0) rows else rows.subList(0, count)
+        return above.joinToString("\n").hashCode()
     }
 
     /** The picker has its own static title-to-footer region, below the live working clock. */
