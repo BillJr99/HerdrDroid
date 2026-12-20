@@ -44,6 +44,43 @@ class AutoRecover2215Test {
         assertEquals(Verdict.SUBMIT, LostEnter.verdict("please run the tests", claudeLeft("please run the tests"), "claude", Status.DONE))
     }
 
+    /** [text] as a box [columns] wide wraps it: words whole, one too long for a row cut, from the next row or ([fill]) from this one. */
+    private fun wrapped(text: String, columns: Int, fill: Boolean): String {
+        val rows = mutableListOf("")
+        for (word in text.split(" ")) {
+            var left = word
+            val space = if (rows.last().isEmpty()) "" else " "
+            if (rows.last().length + space.length + left.length <= columns) { rows[rows.lastIndex] += space + left; continue }
+            if (fill && left.length > columns) (columns - rows.last().length - 1).let { rows[rows.lastIndex] += space + left.take(it); left = left.drop(it) }
+            left.chunked(columns).forEach { rows += it }
+        }
+        return rows.joinToString("\n  ")
+    }
+
+    private val ownPaths = listOf(
+        "Secret file: /home/u/.herdrdroid/secrets/20260101-000000-0a1b2c3d.txt",
+        "Secret file: /home/u/.herdrdroid/secrets/20260101-000000-0a1b2c3d-a-label-of-some-length-for-the-key.txt",
+        "/home/u/.herdrdroid/secrets/20260101-000000-0a1b2c3d.txt",
+        "Attached file: /home/u/.herdrdroid/inbox/20260101-000000-0a1b2c3d.png",
+        "look at this /home/u/.herdrdroid/inbox/20260101-000000-0a1b2c3d.png",
+    )
+
+    /** 2.2.20: a path the app typed is sent however the box wraps it: after the colon, or inside the path. */
+    @Test fun aPathTheAppTypedIsSubmittedHoweverTheBoxWrapsIt() {
+        for (text in ownPaths) for (columns in listOf(38, 78, 200)) for (fill in listOf(false, true)) {
+            val screen = claudeLeft(wrapped(text, columns, fill))
+            assertEquals("$columns $fill $text", Verdict.SUBMIT, LostEnter.verdict(text, screen, "claude", Status.IDLE))
+        }
+    }
+
+    @Test fun onlyThatVeryPathIsSubmitted() {
+        val text = ownPaths[0]
+        val other = text.replace("0a1b2c3d", "0a1b2c3e")
+        assertEquals(Verdict.OTHER_TEXT, LostEnter.verdict(text, claudeLeft(wrapped(other, 38, false)), "claude", Status.IDLE))
+        assertEquals(Verdict.OTHER_TEXT, LostEnter.verdict(text, claudeLeft(wrapped("$text and more", 38, false)), "claude", Status.IDLE))
+        assertEquals(Verdict.BLOCKED, LostEnter.verdict("look in /tmp/notes.txt", claudeLeft("look in /tmp/notes.txt"), "claude", Status.IDLE))
+    }
+
     @Test fun aBusyAgentIsWaitedOnNeverSubmitted() {
         assertEquals(Verdict.WAIT, LostEnter.verdict("please run the tests", claudeLeft("please run the tests"), "claude", Status.WORKING))
         // Real Codex capture: a follow-up typed while Codex works ("tab to queue message"): never Enter.

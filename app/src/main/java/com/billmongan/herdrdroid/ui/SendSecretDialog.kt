@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
@@ -235,22 +237,25 @@ fun SendSecretDialog(
                 ) {
                     Text("Agent: " + (picks.agent ?: "none available") + if (picks.agents.size > 1) (if (choosingAgent) "  \u25b4" else "  \u25be") else "")
                 }
-                if (choosingAgent) picks.agents.filter { it != picks.agent }.forEach { a ->
-                    TextButton(onClick = {
+                // 2.2.20: an open list keeps the rows it opened with, each in its place; one that has gone is grey.
+                if (choosingAgent) rememberSteadyRows(picks.agents.filter { it != picks.agent }, id = { it }).forEach { (a, here) -> key(a) {
+                    TextButton(enabled = here, onClick = {
                         agentChoice = a; chosen = targets.firstOrNull { it.agentLabel == a }; choosingAgent = false
-                    }, modifier = Modifier.fillMaxWidth()) { Text(a, modifier = Modifier.fillMaxWidth()) }
-                }
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (here) a else "$a (no longer available)", modifier = Modifier.fillMaxWidth(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                } }
                 TextButton(
                     onClick = { choosingSession = !choosingSession; choosingAgent = false }, enabled = secretSessionMenuEnabled(picks),
                     modifier = Modifier.semantics { contentDescription = "Session" },
                 ) {
                     Text("Session: " + (target?.let { secretSessionLine(it) } ?: if (picks.lost) "no longer available" else "none open") + if (secretSessionMenuEnabled(picks)) (if (choosingSession) "  \u25b4" else "  \u25be") else "")
                 }
-                if (choosingSession) picks.sessions.filter { it.key != target?.key }.forEach { t ->
-                    TextButton(onClick = { chosen = t; choosingSession = false }, modifier = Modifier.fillMaxWidth()) {
-                        Text(secretSessionLine(t), modifier = Modifier.fillMaxWidth())
+                if (choosingSession) rememberSteadyRows(picks.sessions.filter { it.key != target?.key }, id = { it.key }) { a, b -> a.isSameDestination(b) }.forEach { (t, here) -> key(t.key) {
+                    TextButton(enabled = here, onClick = { chosen = t; choosingSession = false }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (here) secretSessionLine(t) else "No longer available: ${secretSessionLine(t)}", modifier = Modifier.fillMaxWidth(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                }
+                } }
                 if (openPane != null && chosen == null && picks.agents.isNotEmpty()) Text(SECRET_OPEN_PANE_WAIT_TEXT, color = Palette.Muted, fontSize = 13.sp)
                 if (picks.lost) Text(SECRET_DESTINATION_LOST_TEXT, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
                 if (picks.agents.isEmpty()) Text(NO_SECRET_DESTINATION_TEXT, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)

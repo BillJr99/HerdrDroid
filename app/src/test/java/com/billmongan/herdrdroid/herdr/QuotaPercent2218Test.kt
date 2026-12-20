@@ -13,6 +13,8 @@ import org.junit.Test
  * [MuseQuotaTest]), so a parser that yields a session or context row for one of them is caught.
  */
 class QuotaPercent2218Test {
+    private fun planPercent(r: QuotaReading?): Int? = r?.plan?.usedPercent?.toInt()
+
     private fun reading(vararg items: Pair<String, Double>) =
         QuotaReading(at = 0L, items = items.map { QuotaItem(it.first, it.second, null) })
 

@@ -41,7 +41,7 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
     val origin = remember { vm.cardTarget(paneId) }
     val refused = remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
-    var selected by remember { mutableStateOf(origin?.pane) }
+    var selected by remember { mutableStateOf(origin?.pane ?: vm.pane(paneId).takeIf { vm.linkDown }) }
     var expanded by remember { mutableStateOf(false) }
     var command by remember { mutableStateOf("") }
     val card = selected?.let { BangCard(origin?.server.orEmpty(), it, BangCommands.plain(command), 0) }
@@ -83,17 +83,24 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
             if (card != null && command.isNotEmpty() && !card.runnable) {
                 TextButton(onClick = { copyBangCommand(context, card) }) { Text("Copy") }
             } else {
-                Button(enabled = !submitted.value && origin != null && card?.runnable == true,
+                Button(enabled = !submitted.value && (origin != null || vm.linkDown) && card?.runnable == true,
                     modifier = Modifier.testTag("command-run"), onClick = {
                         // Read the pane again here: the sheet may have been open while the pane changed.
                         val fresh = vm.cardTarget(paneId)
+                        // 2.2.20: with no link or behind what was sent before it, a command for the agent's own shell mode is queued like a message.
+                        val bang = card?.takeIf { vm.goesBehind(it.pane) && it.composer && selected == it.pane }
+                        if (!submitted.value && bang != null) {
+                            if (vm.queueCommand(bang.pane, checkNotNull(bang.request.sendText))) close()
+                            return@Button
+                        }
                         if (!submitted.value && fresh != null && card != null &&
                             card.request.command == command && selected == card.pane
                         ) {
                             submitted.value = true
                             vm.runSheetCommand(fresh, card) { close() }
                         } else if (!submitted.value) {
-                            refused.value = "Not run: that pane is gone or moved. Close this and open its chat again."
+                            refused.value = if (vm.linkDown) "Not run: the app isn't connected, and a new terminal needs the connection."
+                            else "Not run: that pane is gone or moved. Close this and open its chat again."
                         }
                     }) { Text("Run") }
             }
