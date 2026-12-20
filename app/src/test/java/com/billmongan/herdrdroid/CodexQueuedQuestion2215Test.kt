@@ -790,6 +790,44 @@ class CodexQueuedQuestion2215Test {
         }
     }
 
+    /** 2.2.20: with no readable options, a ticking clock alone is still the same indicator. */
+    @Test fun aTickingClockWithNoOptionsNeverRepeatsTheKey() {
+        val noOptions = hidden().lines().filterNot { it.startsWith("  • ") }.joinToString("\n")
+        val f = SuccessiveCardAnswerTest.Fixture("codex", noOptions)
+        try {
+            f.status(Status.NEEDS_YOU)
+            val prompt = checkNotNull(detectPrompt(noOptions, true, "codex"))
+            val target = checkNotNull(f.vm.cardTarget("p1"))
+            f.vm.autoOpenCodexQueued(target, prompt, noOptions)
+            f.drainWithTime { f.sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), f.sent)
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            val noised = noOptions.replace("2h 48m 31s", "2h 49m 10s")
+            assertNotEquals(noOptions, noised)
+            f.frame = noised
+            f.vm.autoOpenCodexQueued(target, prompt, noised)
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            assertEquals(listOf("shift+left"), f.sent)
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    /** 2.2.20: the fingerprint keeps the question continuations and a wrapped first option. */
+    @Test fun fingerprintKeepsQuestionContinuationsAndWrappedFirstOption() {
+        val base = hidden().replace(
+            "  • Rotate the Ferrite cache (Recommended)\n  • Keep the cache and pause the remaining checks at the disk limit",
+            "  • Rotate the Ferrite cache\n    (Recommended)\n  • Keep the cache and pause the remaining checks at the disk limit",
+        )
+        val clocked = base.replace("2h 48m 31s", "2h 49m 10s")
+        assertEquals(CodexQueuedQuestion.revealFingerprint(base), CodexQueuedQuestion.revealFingerprint(clocked))
+        val continuation = base.replace("scripted removal", "scripted deletion")
+        assertNotEquals(CodexQueuedQuestion.revealFingerprint(base), CodexQueuedQuestion.revealFingerprint(continuation))
+        val wrapped = base.replace("(Recommended)", "(Suggested)")
+        assertNotEquals(CodexQueuedQuestion.revealFingerprint(base), CodexQueuedQuestion.revealFingerprint(wrapped))
+    }
+
     /** The new-question rule must not re-fire on a plain re-read of the same indicator. */
     @Test fun rereadingTheSameIndicatorRevealsOnlyOnce() {
         val f = SuccessiveCardAnswerTest.Fixture("codex", hidden())
