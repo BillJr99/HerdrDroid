@@ -99,7 +99,7 @@ internal data class BoardSetupRow(
 )
 
 private data class BoardSelection(val server: String, val id: String)
-private data class BoardEditor(val server: String, val storeId: String?, val card: BoardCard? = null)
+private data class BoardEditor(val server: String, val storeId: String?, val card: BoardCard? = null, val initial: JSONObject? = null)
 
 @Composable
 internal fun BoardDrawerItem(selected: Boolean, onClick: () -> Unit) {
@@ -130,6 +130,11 @@ internal fun BoardScreen(
     onDismissSetup: (String) -> Unit = {},
     columns: Boolean = true,
     onColumns: (Boolean) -> Unit = {},
+    /** 2.2.20 (hd2220-bench-filing): a prefilled new-card draft, opened in the existing editor. */
+    draft: com.billmongan.herdrdroid.diag.BenchDraft? = null,
+    onDraftDone: () -> Unit = {},
+    /** A card to open at once, e.g. the duplicate found by a bench filing. */
+    initialCard: Pair<String, String>? = null,
 ) {
     var showColumns by remember(columns) { mutableStateOf(columns) }
     var confirmingSetup by remember { mutableStateOf<BoardSetupRow?>(null) }
@@ -137,7 +142,9 @@ internal fun BoardScreen(
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     var selectingStatus by remember { mutableStateOf(false) }
     var selectingServer by remember { mutableStateOf(false) }
-    var navigation by remember { mutableStateOf(emptyList<BoardSelection>()) }
+    var navigation by remember(initialCard) {
+        mutableStateOf(initialCard?.let { listOf(BoardSelection(it.first, it.second)) } ?: emptyList())
+    }
     var chartVisible by remember { mutableStateOf(false) }
     var editor by remember { mutableStateOf<BoardEditor?>(null) }
     val active = navigation.lastOrNull()
@@ -320,12 +327,17 @@ internal fun BoardScreen(
             dismissButton = { TextButton(onClick = { confirmingSetup = null }) { Text("Cancel") } },
         )
     }
-    editor?.takeIf { state[it.server]?.replaced != true && state[it.server]?.storeId == it.storeId }?.let { target ->
-        BoardCardEditor(target.card, onDismiss = { editor = null }) { fields ->
+    LaunchedEffect(draft) {
+        if (draft != null) editor = BoardEditor(draft.server, state[draft.server]?.storeId, initial = draft.fields)
+    }
+    editor?.takeIf { state[it.server]?.storeId != null && state[it.server]?.replaced != true && state[it.server]?.storeId == it.storeId }?.let { target ->
+        val pendingDraft = draft
+        BoardCardEditor(target.card, target.initial, onDismiss = { editor = null; if (pendingDraft != null) onDraftDone() }) { fields ->
             val original = target.card
             if (original == null) onCreate(target.server, fields)
             else if (fields.length() != 0) onEdit(target.server, original, fields)
             editor = null
+            if (pendingDraft != null) onDraftDone()
         }
     }
 }
@@ -489,12 +501,11 @@ private fun JSONObject.displayField(key: String): String = when (val value = opt
 }
 
 @Composable
-private fun BoardCardEditor(card: BoardCard?, onDismiss: () -> Unit, onSave: (JSONObject) -> Unit) {
+private fun BoardCardEditor(card: BoardCard?, initial: JSONObject? = null, onDismiss: () -> Unit, onSave: (JSONObject) -> Unit) {
     val texts = listOf("title", "owner", "requested", "goal", "next", "state", "resume_notes")
     val lists = listOf("depends_on", "waiting_on", "links")
-    val initial = remember(card) { (texts.associateWith { card?.data?.string(it).orEmpty() } +
-        lists.associateWith { card?.data?.strings(it).orEmpty().joinToString("\n") }) }
-    val values = remember(card) { mutableStateMapOf<String, String>().apply { putAll(initial) } }
+    val seed = remember(card, initial) { seedBoardFields(card, initial) }
+    val values = remember(card, initial) { mutableStateMapOf<String, String>().apply { putAll(seed) } }
     var status by remember(card) { mutableStateOf(card?.status ?: "backlog") }
     var selecting by remember { mutableStateOf(false) }
     AlertDialog(
@@ -520,7 +531,7 @@ private fun BoardCardEditor(card: BoardCard?, onDismiss: () -> Unit, onSave: (JS
             TextButton(enabled = !values["title"].isNullOrBlank(), onClick = {
                 val fields = JSONObject()
                 for ((key, value) in values) {
-                    if (value == initial[key]) continue
+                    if (value == seed[key]) continue
                     if (key in lists) fields.put(key, stringArray(value.lineSequence().map(String::trim).filter(String::isNotBlank).toList()))
                     else fields.put(key, value)
                 }
@@ -530,6 +541,19 @@ private fun BoardCardEditor(card: BoardCard?, onDismiss: () -> Unit, onSave: (JS
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** The editor's starting values: the card's own, overridden by a prefilled [initial] draft. */
+private fun seedBoardFields(card: BoardCard?, initial: JSONObject?): Map<String, String> {
+    val texts = listOf("title", "owner", "requested", "goal", "next", "state", "resume_notes")
+    val lists = listOf("depends_on", "waiting_on", "links")
+    val base = texts.associateWith { card?.data?.string(it).orEmpty() } +
+        lists.associateWith { card?.data?.strings(it).orEmpty().joinToString("\n") }
+    if (initial == null) return base
+    return base.mapValues { (key, value) ->
+        if (key in lists) initial.strings(key).orEmpty().joinToString("\n").ifBlank { value }
+        else initial.string(key)?.takeIf { it.isNotBlank() } ?: value
+    }
 }
 
 private fun fieldLabel(key: String) = key.replace('_', ' ').replaceFirstChar { it.uppercase() }

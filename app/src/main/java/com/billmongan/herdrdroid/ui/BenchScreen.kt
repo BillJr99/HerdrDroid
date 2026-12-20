@@ -14,11 +14,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +46,7 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.BuildConfig
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.diag.BenchCheck
+import com.billmongan.herdrdroid.diag.BenchFailure
 import com.billmongan.herdrdroid.diag.BenchMark
 import com.billmongan.herdrdroid.diag.benchChecks
 import com.billmongan.herdrdroid.diag.benchReport
@@ -61,7 +66,12 @@ private data class BenchRunState(
  * leaves the phone only by explicit Share action.
  */
 @Composable
-internal fun BenchScreen(vm: AppViewModel, back: Screen, clock: () -> Long = { System.currentTimeMillis() }) {
+internal fun BenchScreen(
+    vm: AppViewModel,
+    back: Screen,
+    clock: () -> Long = { System.currentTimeMillis() },
+    server: String? = null,
+) {
     val context = LocalContext.current
     val state = rememberSaveable(saver = benchStateSaver()) {
         androidx.compose.runtime.mutableStateMapOf<String, BenchRunState>().also { map -> benchChecks.forEach { map[it.id] = BenchRunState() } }
@@ -161,7 +171,16 @@ internal fun BenchScreen(vm: AppViewModel, back: Screen, clock: () -> Long = { S
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             for (c in benchChecks) {
                 val s = state[c.id] ?: BenchRunState()
-                key(c.id) { BenchCaseRow(c, s, onStart = { startCase(c.id) }, onMark = { mark, ev -> setMark(c.id, mark, ev) }) }
+                key(c.id) {
+                    BenchCaseRow(
+                        c, s,
+                        onStart = { startCase(c.id) },
+                        onMark = { mark, ev -> setMark(c.id, mark, ev) },
+                        onFile = if (s.mark == BenchMark.Failed && server != null) {
+                            { vm.fileBenchCheck(server, c, s.seconds, s.evidence) }
+                        } else null,
+                    )
+                }
             }
         }
     }
@@ -173,6 +192,7 @@ private fun BenchCaseRow(
     s: BenchRunState,
     onStart: () -> Unit,
     onMark: (BenchMark, String?) -> Unit,
+    onFile: (() -> Unit)? = null,
 ) {
     val border = when (s.mark) {
         BenchMark.Passed -> Palette.Green
@@ -205,6 +225,9 @@ private fun BenchCaseRow(
                 if (c.manual) {
                     OutlinedButton(onClick = onStart, modifier = Modifier.testTag("bench-${c.id}-start")) { Text(if (s.startedAt == null) "Start" else "Started") }
                 }
+                if (onFile != null) {
+                    OutlinedButton(onClick = onFile, modifier = Modifier.testTag("bench-${c.id}-file")) { Text("File card") }
+                }
                 MarkButton(c, "Pass", BenchMark.Passed, s.mark == BenchMark.Passed) { onMark(BenchMark.Passed, "manual pass") }
                 MarkButton(c, "Fail", BenchMark.Failed, s.mark == BenchMark.Failed) { onMark(BenchMark.Failed, "manual fail") }
                 MarkButton(c, "Unavailable", BenchMark.Unavailable, s.mark == BenchMark.Unavailable) { onMark(BenchMark.Unavailable, "unavailable on this device/build") }
@@ -220,6 +243,52 @@ private fun MarkButton(c: BenchCheck, label: String, mark: BenchMark, selected: 
         border = BorderStroke(1.dp, if (selected) Palette.Blue else Palette.Line),
         modifier = Modifier.testTag("bench-${c.id}-${mark.word}").semantics { contentDescription = "Mark ${c.id} ${c.title} as ${label.lowercase()}" },
     ) { Text(label, color = if (selected) Palette.Blue else Palette.Ink) }
+}
+
+/**
+ * 2.2.20 (hd2220-bench-filing): a shared bench report offers its failed rows as Board card drafts.
+ * The user picks a server and a case; the existing editor opens prefilled and only Save files it.
+ */
+@Composable
+internal fun BenchShareDialog(
+    failures: List<BenchFailure>,
+    servers: List<Pair<String, String>>,
+    onFile: (String, BenchFailure) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var server by remember { mutableStateOf(servers.firstOrNull()?.first) }
+    var picking by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("File ${failures.size} failed bench case${if (failures.size == 1) "" else "s"}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (servers.size > 1) {
+                    TextButton(onClick = { picking = true }, modifier = Modifier.testTag("bench-share-server")) {
+                        Text("Server: " + (servers.firstOrNull { it.first == server }?.second ?: "Choose"))
+                    }
+                    DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
+                        servers.forEach { (id, label) -> DropdownMenuItem(text = { Text(label) }, onClick = { server = id; picking = false }) }
+                    }
+                }
+                failures.forEach { failure ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            "${failure.source} ${failure.id} ${failure.evidence}",
+                            Modifier.weight(1f), color = Palette.Ink, fontSize = 13.sp,
+                        )
+                        TextButton(
+                            onClick = { server?.let { onFile(it, failure) } },
+                            enabled = server != null,
+                            modifier = Modifier.testTag("bench-share-file-${failure.id}"),
+                        ) { Text("File") }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 private fun benchStateSaver(): androidx.compose.runtime.saveable.Saver<androidx.compose.runtime.snapshots.SnapshotStateMap<String, BenchRunState>, ArrayList<String>> =

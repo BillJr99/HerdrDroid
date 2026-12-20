@@ -233,6 +233,36 @@ class BoardScreen2212UiTest {
         rule.runOnIdle { assertEquals(listOf(false), resolved) }
     }
 
+    @Test fun aBenchDraftPrefillsTheEditorAndSaveCreatesOneCard() {
+        val created = mutableListOf<Pair<String, JSONObject>>()
+        val fields = com.billmongan.herdrdroid.diag.benchCardDraft(
+            com.billmongan.herdrdroid.diag.BenchFailure(
+                "HerdrDroid", "B02", "HerdrDroid", "chat", 3L, "answer not delivered", "2.2.20", "local-safe",
+            )
+        )
+        rule.setContent {
+            BoardScreen(
+                servers = listOf(BoardSource("one", "First")),
+                state = mapOf("one" to BoardServer("first-store")),
+                onMenu = {}, onBack = {}, onRefresh = {},
+                onDetail = { _, _ -> null },
+                onCreate = { server, f -> created += server to f },
+                onEdit = { _, _, _ -> }, onNote = { _, _, _ -> }, onResolve = { _, _, _ -> },
+                draft = com.billmongan.herdrdroid.diag.BenchDraft("one", fields),
+                onDraftDone = {},
+            )
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("New card").assertExists()
+        rule.onNodeWithText("Save").performClick()
+        rule.runOnIdle {
+            assertEquals(1, created.size)
+            assertEquals("one", created.single().first)
+            assertTrue(created.single().second.optString("title").contains("HerdrDroid bench B02"))
+            assertTrue(created.single().second.optString("resume_notes").contains("answer not delivered"))
+        }
+    }
+
     @Composable
     private fun DetailBoard(
         board: BoardServer,

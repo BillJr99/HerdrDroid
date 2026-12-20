@@ -1,6 +1,11 @@
 package com.billmongan.herdrdroid.diag
 
 import com.billmongan.herdrdroid.BuildConfig
+import com.billmongan.herdrdroid.board.BoardCard
+import com.billmongan.herdrdroid.board.BoardEditKind
+import com.billmongan.herdrdroid.board.BoardServer
+import com.billmongan.herdrdroid.board.string
+import org.json.JSONObject
 
 /** What the user or an automated check recorded for one bench case. */
 enum class BenchMark(val word: String, val label: String) {
@@ -165,6 +170,112 @@ fun safeBenchEvidence(text: String, max: Int = 120): String {
         .trim()
     val bounded = if (redacted.length <= max) redacted else redacted.take(max - 1).trimEnd() + "…"
     return bounded.ifBlank { "none" }
+}
+
+/**
+ * 2.2.20 (hd2220-bench-filing): one failed bench row parsed from a shared report, in either the
+ * HerdrDroid or the Lodestone Companion format. Only known fields are kept; the raw report, its
+ * telemetry and its measurements never leave this parser.
+ */
+data class BenchFailure(
+    val source: String,
+    val id: String,
+    val section: String,
+    val screen: String,
+    val timeSeconds: Long,
+    val evidence: String,
+    val version: String,
+    val build: String,
+)
+
+/** A cached card or a queued create that already files the same source and case. */
+sealed interface BenchMatch {
+    data class Card(val card: BoardCard) : BenchMatch
+    data class Queued(val token: String, val title: String) : BenchMatch
+}
+
+/** A draft for the existing Board editor: the fields it seeds and the server they belong to. */
+data class BenchDraft(val server: String, val fields: JSONObject)
+
+private val HERDRDROID_HEADER = Regex("""^HERDRDROID BENCH REPORT version=(\S+) build=(\S+)""")
+private val HERDRDROID_ROW = Regex("""^([AB]\d{2}) (UNRUN|UNAVAILABLE|PASS|FAIL) screen=(\S+) time=(\d+)s evidence=(.*)$""")
+private val LODESTONE_SECTION = Regex("""^LODESTONE (BENCH|PENDING|RECOVERY) REPORT fw=(\S+) build=(\S+)""")
+private val LODESTONE_SAFE = Regex("""^LODESTONE SAFE DIAGNOSTICS app=(\S+)""")
+private val LODESTONE_ROW = Regex("""^([ABR]\d{2}) (UNRUN|PASS|FAIL|SKIP|UNKNOWN)(?: time=(\d+)s)?(?: evidence=(.*))?$""")
+
+/**
+ * Reads the failed rows of a shared bench report, in either app's format. The incoming text is
+ * untrusted: unknown lines, unknown ids and malformed times are ignored, and only failed rows are
+ * returned. The four LODESTONE sections (bench, pending, recovery, safe) are all read; the
+ * telemetry and measurements lines are not rows and never enter a result.
+ */
+fun parseBenchFailures(text: String): List<BenchFailure> {
+    val out = mutableListOf<BenchFailure>()
+    var source = ""
+    var section = ""
+    var version = ""
+    var build = ""
+    for (raw in text.lines()) {
+        val line = raw.trimEnd()
+        val herd = HERDRDROID_HEADER.matchEntire(line)
+        val lodge = LODESTONE_SECTION.matchEntire(line)
+        val safe = LODESTONE_SAFE.matchEntire(line)
+        when {
+            herd != null -> {
+                source = "HerdrDroid"; section = "HerdrDroid"
+                version = herd.groupValues[1]; build = herd.groupValues[2]
+            }
+            lodge != null -> {
+                source = "Lodestone"; section = lodge.groupValues[1].lowercase()
+                version = lodge.groupValues[2]; build = lodge.groupValues[3]
+            }
+            safe != null -> {
+                source = "Lodestone"; section = "safe"; version = safe.groupValues[1]; build = ""
+            }
+            source.isEmpty() -> {}
+            else -> {
+                val row = (if (source == "HerdrDroid") HERDRDROID_ROW else LODESTONE_ROW).matchEntire(line) ?: continue
+                if (row.groupValues[2] != "FAIL") continue
+                val evidence = if (source == "HerdrDroid") row.groupValues[5] else row.groupValues[4].orEmpty()
+                out += BenchFailure(
+                    source = source,
+                    id = row.groupValues[1],
+                    section = section,
+                    screen = if (source == "HerdrDroid") row.groupValues[3] else "",
+                    timeSeconds = (if (source == "HerdrDroid") row.groupValues[4] else row.groupValues[3]).toLongOrNull() ?: 0L,
+                    evidence = safeBenchEvidence(evidence),
+                    version = version,
+                    build = build,
+                )
+            }
+        }
+    }
+    return out
+}
+
+/** The stable marker that ties a Board card to one source and case, e.g. `herdrdroid bench b02`. */
+fun benchMarker(source: String, id: String) = "${source.lowercase()} bench ${id.lowercase()}"
+
+/** The Board editor fields for one failed case. Only known, redacted fields; no raw report text. */
+fun benchCardDraft(failure: BenchFailure): JSONObject = JSONObject()
+    .put("title", "${failure.source} bench ${failure.id} failed on ${failure.version}")
+    .put("requested", "Bench case ${failure.id} (${failure.section}) failed on ${failure.version} (${failure.build}).")
+    .put("goal", "Reproduce ${failure.id} on the device, fix, then re-run it.")
+    .put("next", "Reproduce ${failure.id} on the device, fix, then re-run bench case ${failure.id}.")
+    .put("state", "backlog")
+    .put("resume_notes", "Bench ${benchMarker(failure.source, failure.id)} FAIL section=${failure.section} time=${failure.timeSeconds}s evidence=${failure.evidence}")
+
+/** The cached card or queued create that already files [source] + [id] on [server], if any. */
+fun findBenchCard(state: Map<String, BoardServer>, server: String, source: String, id: String): BenchMatch? {
+    val board = state[server] ?: return null
+    val marker = benchMarker(source, id)
+    fun matches(value: String) = value.lowercase().contains(marker)
+    board.cards.values.firstOrNull { matches(it.title) || matches(it.data.string("resume_notes").orEmpty()) }
+        ?.let { return BenchMatch.Card(it) }
+    board.edits.filter { it.kind == BoardEditKind.Create }
+        .firstOrNull { matches(it.fields.optString("title")) || matches(it.fields.optString("resume_notes")) }
+        ?.let { return BenchMatch.Queued(it.token, it.fields.optString("title")) }
+    return null
 }
 
 private fun markWord(mark: BenchMark): String = when (mark) {

@@ -17,11 +17,17 @@ import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.clearForTest
+import com.billmongan.herdrdroid.board.BoardCard
+import com.billmongan.herdrdroid.board.BoardSnapshot
 import com.billmongan.herdrdroid.diag.benchChecks
+import com.billmongan.herdrdroid.diag.parseBenchFailures
 import com.billmongan.herdrdroid.holdReconnectForTest
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -48,7 +54,7 @@ class BenchMode2220UiTest {
     private fun openBench() {
         val v = rule.runOnUiThread { AppViewModel(app).also { it.holdReconnectForTest() } }
         vm = v
-        rule.setContent { BenchScreen(v, Screen.Settings(Screen.Home), clock = { now }) }
+        rule.setContent { BenchScreen(v, Screen.Settings(Screen.Home), clock = { now }, server = "srv") }
     }
 
     @Test fun everyCheckIsPreloadedAsUnrunWithScreenAndPassLine() {
@@ -118,6 +124,48 @@ class BenchMode2220UiTest {
         assertFalse(text, text.contains("https://"))
         assertFalse(text, text.contains("@"))
         assertFalse(text, text.contains("/Users/"))
+    }
+
+    @Test fun aFailedRowOffersFileCardAndBuildsADraft() {
+        openBench()
+        rule.onNodeWithTag("bench-B01-FAIL").performScrollTo().performClick()
+        rule.onNodeWithTag("bench-B01-file").performScrollTo().performClick()
+        rule.runOnIdle {
+            val draft = vm!!.benchDraft
+            assertNotNull(draft)
+            assertEquals("srv", draft!!.server)
+            assertTrue(draft.fields.optString("title").contains("HerdrDroid bench B01"))
+            assertEquals(Screen.Board, vm!!.screen)
+        }
+    }
+
+    @Test fun filingADuplicateOpensTheCachedCardNotADraft() {
+        openBench()
+        val card = BoardCard(JSONObject().put("id", "c1").put("title", "HerdrDroid bench B01 failed on 2.2.20").put("status", "backlog"))
+        rule.runOnIdle {
+            vm!!.boardStore.connected("srv", "store")
+            vm!!.boardStore.snapshot("srv", BoardSnapshot(null, listOf(card)))
+        }
+        rule.onNodeWithTag("bench-B01-FAIL").performScrollTo().performClick()
+        rule.onNodeWithTag("bench-B01-file").performScrollTo().performClick()
+        rule.runOnIdle {
+            assertNull(vm!!.benchDraft)
+            assertEquals("srv" to "c1", vm!!.benchExisting)
+            assertTrue(vm!!.benchNotice.orEmpty().contains("Already on the board"))
+        }
+    }
+
+    @Test fun aSharedBenchReportOffersFilingAndAnOrdinaryShareStillWorks() {
+        openBench()
+        val report = com.billmongan.herdrdroid.diag.benchReport(
+            "2.2.20", true, mapOf("B01" to com.billmongan.herdrdroid.diag.BenchMark.Failed), emptyMap(), emptyMap(), 1L,
+        )
+        rule.runOnIdle { vm!!.receiveShare(report, null) }
+        assertTrue(vm!!.benchShare!!.map { it.id } == listOf("B01"))
+        assertNull(vm!!.pendingShare)
+        rule.runOnIdle { vm!!.receiveShare("just a note", null) }
+        assertNull(vm!!.benchShare)
+        assertTrue(vm!!.pendingShare?.text == "just a note")
     }
 
     @Test fun backReturnsToSettings() {

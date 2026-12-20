@@ -321,7 +321,7 @@ class MainActivity : FragmentActivity() {
                     }
                     is Screen.Bench -> {
                         BackHandler { vm.screen = s.back }
-                        com.billmongan.herdrdroid.ui.BenchScreen(vm, s.back)
+                        com.billmongan.herdrdroid.ui.BenchScreen(vm, s.back, server = vm.current?.id)
                     }
                     is Screen.Files -> {
                         BackHandler { vm.screen = s.back }
