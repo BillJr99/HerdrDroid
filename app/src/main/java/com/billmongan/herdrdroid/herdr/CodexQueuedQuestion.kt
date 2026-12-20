@@ -205,9 +205,16 @@ internal object CodexQueuedQuestion {
         }
         // A clipped paragraph needs a blank boundary and a question ending. At the
         // viewport edge, indented tool output is indistinguishable from a continuation.
+        // Within a bounded run, a row above the bottom that ends in '?' is a complete
+        // sentence (transcript noise), not a continuation of the question below it.
+        val bounded = q >= 0 && (above[q].isBlank() || above[q].startsWith("? "))
         val first = when {
             q >= 0 && above[q].startsWith("? ") -> q
-            q >= 0 && above[q].isBlank() && tail > q && above[tail].last() in "?？؟" -> q + 1
+            bounded -> {
+                var f = tail
+                while (f - 1 > q && above[f - 1].lastOrNull() !in "?？؟") f--
+                f
+            }
             else -> tail + 1
         }
         val question = above.subList(first, tail + 1).map { it.removePrefix("? ").trim() }
