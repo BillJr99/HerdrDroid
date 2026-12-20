@@ -158,7 +158,7 @@ class SendNowVm227Test {
                     com.billmongan.herdrdroid.herdr.CARD_REFUSED_MARK + "\n", "",
                 )
                 writes += "submit:" + command.substringAfter("'pane' 'run' 'p1' ").removeSurrounding("'")
-                return ok(com.billmongan.herdrdroid.herdr.CARD_PASSED_MARK + "\n")
+                return ExecResult(promptExit, com.billmongan.herdrdroid.herdr.CARD_PASSED_MARK + "\n", "")
             }
             return direct(command)
         }
@@ -215,6 +215,17 @@ class SendNowVm227Test {
         drainUntil { vm.queued.isEmpty() }
         assertNull(vm.sendNowConfirm)
         assertEquals(listOf("submit:Use this example."), writes)
+    }
+
+    @Test fun uncertainInterjectionStopsAutomaticDelivery() = fixture("codex", codexBusy) {
+        vm.sendWhenReady(queue("Only once"))
+        promptExit = 1
+        kotlinx.coroutines.runBlocking { vm.readPane("p1") }
+        drainUntil { vm.queued.singleOrNull()?.mayHaveSent == true }
+        kotlinx.coroutines.runBlocking { vm.readPane("p1") }
+        vm.sendWhenReady(vm.queued.single())
+        assertNotNull(vm.resendConfirm)
+        assertEquals(listOf("submit:Only once"), writes)
     }
 
     @Test fun sendWhenReadyNeverOvertakesOrFollowsAnotherSession() = fixture("codex", codexBusy) {
