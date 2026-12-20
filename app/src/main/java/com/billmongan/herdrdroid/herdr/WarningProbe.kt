@@ -86,6 +86,10 @@ internal suspend fun Herdr.readWarningProbe(
             is TmpOpenResult.Ready -> withTimeoutOrNull(30_000) {
                 val pane = locate(cleanup = false)?.second
                     ?: return@withTimeoutOrNull unavailable("Could not verify the temporary Codex pane.")
+                val frame = readStyledViewport(pane.id, connection)
+                if (warningComposerProblem(frame) == null && !codexWarningPaneBusy(frame) &&
+                    paneWarningCount("codex", frame) == null && active() && present(panesOn(connection)))
+                    return@withTimeoutOrNull PaneWarningResult.Ready(emptyList())
                 when (val read = readPaneWarnings(pane, connection, ::active, ::active)) {
                     is PaneWarningResult.Ready -> if (active() && present(panesOn(connection))) read else changed
                     else -> unavailable("No warning details could be verified in the temporary Codex pane.")

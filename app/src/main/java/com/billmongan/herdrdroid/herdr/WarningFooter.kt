@@ -60,7 +60,7 @@ private fun completeCodexDiagnostic(details: String): Boolean {
         message == start + "Use /feedback with logs included before closing Codex, or run `codex doctor` for diagnostics."
 }
 
-private fun warningComposerProblem(viewport: String): String? = when {
+internal fun warningComposerProblem(viewport: String): String? = when {
     infoPanelOn("codex", viewport) != null || dismissibleUsageFrame("codex", viewport) != null ||
         detectPrompt(forPhone(viewport), false, "codex") != null || showsQuestionDialog(stripAnsi(viewport)) ->
         "The pane has an open question or panel."

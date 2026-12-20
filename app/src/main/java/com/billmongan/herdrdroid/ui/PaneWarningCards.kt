@@ -90,7 +90,7 @@ internal fun PaneWarningCards(
                         border = BorderStroke(1.dp, Palette.OrangeEdge)) {
                         Column(Modifier.fillMaxWidth().padding(10.dp)) {
                             Text(warning.text, fontSize = 14.sp, color = Palette.Ink)
-                            if (!warning.canSubmitAction)
+                            if (!warning.canSubmitAction && !review.temporary)
                                 TextButton(onClick = onTerminal) { Text("Show in terminal") }
                             Row {
                                 TextButton(onClick = { onCopy(warning.text) }) { Text("Copy text") }
