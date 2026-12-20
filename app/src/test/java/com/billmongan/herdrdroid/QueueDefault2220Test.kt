@@ -549,6 +549,28 @@ class QueueDefault2220Test {
         assertNull(vm.notice)
     }
 
+    @Test fun recoveryPreservesCommandIdentityAndNeverOverwritesAnUnreadableQueue() = screen {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val prefs = app.getSharedPreferences("composer-drafts", android.content.Context.MODE_PRIVATE)
+        val store = QueuedPromptStore(prefs)
+        val target = checkNotNull(vm.pane("p1"))
+        val command = AppViewModel.QueuedPrompt(1, "fixture", "p1", "! ls", target, occupant = target, command = true)
+        val path = "Secret file: /home/u/.herdrdroid/secrets/20260101-000000-0a1b2c3d.txt"
+        assertTrue(store.save(listOf(command, command.copy(id = 2, text = path))))
+        val locked = QueuedPromptStore(prefs)
+        val open = DraftSeal.open
+        try {
+            DraftSeal.open = { error("locked") }
+            assertTrue(runCatching { locked.load() }.isFailure)
+        } finally { DraftSeal.open = open }
+        assertFalse(locked.save(emptyList()))
+        val back = store.load().single()
+        assertTrue(back.command && back.stuck)
+        assertTrue(checkNotNull(back.occupant).sameCardOccupant(target))
+        assertTrue(checkNotNull(back.writtenFor).sameCardOccupant(target))
+        assertEquals("! ls", back.text)
+    }
+
     @Test fun queuedRowsSurviveDraftExpiryAndTwoRestartsUntilRemoved() = screen {
         send("first")
         send("second")
