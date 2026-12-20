@@ -469,16 +469,22 @@ class SendNowVm227Test {
         assertTrue(vm.queued.single().note.orEmpty().startsWith("It may have reached the agent"))
         assertEquals("not put back as unsent", "", vm.composerDraft("p1"))
         assertTrue(vm.sendNoticeFor("p1") != QUEUED_OCCUPANT_CHANGED)
-        // The idle loop's route (Send immediately): the pending row shows it as maybe sent.
+        // Both routes retain the original queued row until confirmed, with no second pending copy.
         vm.cancelQueued(vm.queued.single())
         writes.clear()
         vm.enqueue("p1", "maybe again", behindQuestion = true, displayedPane = vm.pane("p1"), displayedServer = vm.current?.id)
         vm.sendQueuedImmediately(vm.queued.single())
-        drainUntil { vm.pendingSends.any { it.held == MAY_HAVE_SENT } }
-        assertEquals(listOf("prompt:maybe again"), writes)
-        assertTrue(vm.pendingSends.single().undelivered)
+        drainUntil { vm.queued.singleOrNull()?.mayHaveSent == true }
+        val retained = vm.queued.single()
+        assertEquals("maybe again", retained.text)
+        assertTrue(retained.stuck)
+        assertTrue(retained.note.orEmpty().startsWith("It may have reached the agent"))
+        assertTrue(vm.pendingSends.isEmpty())
         assertEquals("", vm.composerDraft("p1"))
-        assertTrue(vm.queued.isEmpty())
+        vm.queuePass()
+        vm.sendQueuedImmediately(retained)
+        assertNotNull(vm.resendConfirm)
+        assertEquals(listOf("prompt:maybe again"), writes)
     }
 
     /** The check's own refusal (its line, then 5) is still told apart: nothing typed, back in the box. */
