@@ -54,7 +54,6 @@ import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.quota.QuotaHold
 import com.billmongan.herdrdroid.quota.QuotaReport
-import com.billmongan.herdrdroid.quota.readQuotaReport
 import com.billmongan.herdrdroid.store.Server
 
 /**
@@ -107,7 +106,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
     }
     val openId = (vm.screen as? Screen.Agent)?.paneId
     val quotaReport by produceState(QuotaReport(), opening, vm.link, vm.current?.id) {
-        value = if (opening && vm.link == Link.CONNECTED && vm.current != null) vm.herdr?.readQuotaReport() ?: QuotaReport() else QuotaReport()
+        value = if (opening && vm.link == Link.CONNECTED && vm.current != null) vm.savedQuotaReport() else QuotaReport()
     }
     Column(Modifier.fillMaxHeight().width(320.dp).background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -211,7 +210,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             }
             if (quotaReport.shown) item(key = "quota-holds") {
                 HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(top = 8.dp))
-                QuotaHoldsSection(quotaReport, activityNowMs)
+                QuotaHoldsSection(quotaReport.showing(vm.quotas, activityNowMs), activityNowMs)
             }
             item(key = "links") {
                 HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(top = 8.dp))
@@ -290,18 +289,18 @@ internal fun QuotaHoldsSection(report: QuotaReport, nowMs: Long) {
         GroupLabel("Quota holds")
         val note = report.note(nowMs)
         if (note != null) Text(note, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        for (hold in report.holds) QuotaHoldRow(hold, current = note == null)
+        for (hold in report.holds) QuotaHoldRow(hold, current = note == null, age = report.ageOf(hold, nowMs))
     }
 }
 
 @Composable
-private fun QuotaHoldRow(hold: QuotaHold, current: Boolean) {
+private fun QuotaHoldRow(hold: QuotaHold, current: Boolean, age: String?) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(hold.pane, color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        Text(percentText(hold.usedPercent), color = Palette.Muted, fontSize = 13.sp)
+        Text(quotaPercent(hold.usedPercent) + age?.let { " · $it" }.orEmpty(), color = Palette.Muted, fontSize = 13.sp)
         // An old or failed report can't say whether the pane is held now.
         if (current) Text(
             if (hold.held) "yes" else "no",
@@ -310,11 +309,6 @@ private fun QuotaHoldRow(hold: QuotaHold, current: Boolean) {
             modifier = Modifier.padding(start = 8.dp),
         )
     }
-}
-
-private fun percentText(percent: Double): String {
-    val format = java.text.NumberFormat.getNumberInstance(java.util.Locale.US).apply { maximumFractionDigits = 1 }
-    return format.format(percent) + "%"
 }
 
 @Composable
@@ -357,7 +351,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean,
             Box(
                 Modifier.size(9.dp).background(statusDot, CircleShape)
                     .semantics { contentDescription = statusDesc },
-            )
+            ) { HeldAnswerMark(vm.heldAnswers[s.server.id to s.pane.id], s.pane.id) }
             Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     (if (s.status == Status.NEEDS_YOU) "! " else "") + paneName + (if (s.pinned) "  ★" else ""),

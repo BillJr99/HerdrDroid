@@ -195,6 +195,12 @@ internal fun AppViewModel.runSheetCommand(origin: AppViewModel.CardTarget, card:
 
 private fun AppViewModel.dispatchCommand(card: BangCard, target: AppViewModel.CardTarget,
     origin: AppViewModel.CardTarget?, onDone: (AppViewModel.LoginResult) -> Unit) {
+    // 2.2.20: it never passes what was sent to the pane before it; its queued row takes over from the card.
+    if (card.composer && goesBehind(target.pane)) {
+        val queued = queueCommand(target.pane, checkNotNull(card.request.sendText))
+        if (origin == null) { bangCards.endSend(card); if (queued) bangCards.settle(card) }
+        return onDone(if (queued) AppViewModel.LoginResult.SENT else AppViewModel.LoginResult.NOT_SENT)
+    }
     var why: Herdr.BangSend? = null
     var tab: CommandTab? = null
     runGuardedPaneWrite(target, { result ->
@@ -231,6 +237,11 @@ private fun AppViewModel.dispatchCommand(card: BangCard, target: AppViewModel.Ca
 
 /** 2.2.17: route a manually typed "! <cmd>" draft in Chat through [Herdr.submitBangCommand]. */
 internal fun runTypedBangCommand(vm: AppViewModel, pane: Pane, text: String, onSent: () -> Unit = {}) {
+    // 2.2.20: queued like any message with no link or behind what was sent before it; it runs through this same guarded write.
+    if (vm.goesBehind(pane)) {
+        if (vm.queueCommand(pane, text)) onSent()
+        return
+    }
     val target = vm.cardTarget(pane.id)
     if (target == null) {
         vm.flashNote("Not sent: open ${pane.agentName}'s chat to run it there.")

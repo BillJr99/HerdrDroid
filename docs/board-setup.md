@@ -27,6 +27,11 @@ initialization if the saved setup files match the app's bundle and the Board can
 ownership of any data it finds. If setup could not finish cleanup or verify the data,
 review the server before retrying.
 
+The app stops a setup that takes longer than its time limit, and a setup stopped that way
+cannot clean up. If it had already put its files in place but Herdr was not using them yet,
+the next try moves that folder to the same archive and starts again (2.2.20). A folder that
+holds anything other than setup's own files is left alone, and setup stops.
+
 ## From the Board page (2.2.13)
 
 The Board page lists each saved server without a board. Before it offers an action, the app runs a
