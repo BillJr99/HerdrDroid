@@ -22,6 +22,27 @@ internal object RelayText {
         return "[Relay from $from] " + text.split(BREAK).map { plain(it).trim() }.filter { it.isNotEmpty() }.joinToString(" \u23CE ")
     }
 
+    /** Whether [text] has anything to show once framed: a body of only invisible characters has none. */
+    fun hasBody(text: String): Boolean {
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            i += Character.charCount(cp)
+            if (shows(cp)) return true
+        }
+        return false
+    }
+
+    /** A code point that draws something: not a space, control, format, tag or combining mark, and not one of the blank fillers. */
+    private fun shows(cp: Int): Boolean = when (Character.getType(cp)) {
+        Character.CONTROL.toInt(), Character.FORMAT.toInt(), Character.LINE_SEPARATOR.toInt(), Character.PARAGRAPH_SEPARATOR.toInt(),
+        Character.SPACE_SEPARATOR.toInt(), Character.SURROGATE.toInt(), Character.NON_SPACING_MARK.toInt(),
+        Character.ENCLOSING_MARK.toInt() -> false
+        else -> cp !in BLANK_FILLERS
+    }
+
+    private val BLANK_FILLERS = setOf(0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800)
+
     private fun plain(s: String) = s.map { c -> if (c.isISOControl() || c.category in UNPRINTED) ' ' else c }.joinToString("")
 }
 

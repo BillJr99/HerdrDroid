@@ -11,7 +11,7 @@ import kotlinx.coroutines.delay
  * storage first, the box is cleared with the agent's own clear keys, the message is sent, and the
  * draft is typed back and read back. A draft over [MAX_CHARS], a multi-line draft in an agent with
  * no safe paste, or a box that reads as someone else's text is never stashed: the send keeps
- * waiting. A restore that fails or reads back different is reported, with the saved copy kept.
+ * waiting, as is a draft that holds a paste label (the folded text is not on the screen). A restore that fails or reads back different is reported, with the saved copy kept.
  *
  * The per-agent clear keys are the app's own findings ([draftClearKey], [LINE_CLEAR_KEYS]); the
  * paste set is the desktop's. Everything here is a decision over a [Port], so the red tests run on
@@ -102,6 +102,9 @@ internal object DraftStash {
         if (draft == null || text.isBlank() || draft.menu || !draft.bounded) return Outcome.NoDraft
         if (stableMs < STABLE_MS) return Outcome.NotStable
         if (!clearableDraft(agent, draft) || text.length > MAX_CHARS) return Outcome.Failed(null)
+        // 2.2.20: a paste label is all the screen shows of a folded paste. Saving, clearing and typing it back would
+        // destroy the real text and leave the label behind as plain text, so such a draft is never stashed.
+        if (hasPasteLabel(text)) return Outcome.Failed(null)
         val name = agent.lowercase()
         if ('\n' in text && name !in PASTE_OK && name !in TYPED_NEWLINES_OK) return Outcome.Failed(null)
         val saved = port.save(text) ?: return Outcome.Failed(null)
