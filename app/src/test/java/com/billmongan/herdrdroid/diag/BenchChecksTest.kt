@@ -6,16 +6,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.20 (card hd2220-bench-mode): the phone bench checklist. Every case in release-acceptance-cases.txt
- * becomes an actionable manual check, plus the two 2.2.20 phone checks (the queued Codex reveal and the
- * key toggle). The report carries the mark, the screen and the timing for each, counts them, and takes
- * secrets out. It holds no identifiers and no chat or terminal text.
+ * 2.2.20 (card hd2220-bench-report): phone bench checklist for release acceptance. B01-B07 are the
+ * pending manual release checks, plus the 2.2.20 queued Codex reveal, key toggle, and warning hide/show
+ * under load. Safe automated diagnostics can pre-mark safe checks; manual checks stay guided. The report
+ * is redacted plain text for agents and is shared only by explicit user action.
  */
 class BenchChecksTest {
     @Test fun everyReleaseAcceptanceCaseAndTheTwoPhoneChecksArePresent() {
         val ids = benchChecks.map { it.id }
         assertEquals("duplicate check ids", ids.size, ids.toSet().size)
-        assertEquals(9, benchChecks.size)
+        assertEquals(10, benchChecks.size)
+        assertEquals(listOf("B01","B02","B03","B04","B05","B06","B07","B08","B09","B10"), ids)
         val titles = benchChecks.joinToString("\n") { it.title }
         listOf(
             "Chat send on each agent kind",
@@ -27,6 +28,7 @@ class BenchChecksTest {
             "Grok ghost text",
             "Codex queued question reveal",
             "Hide keys and Show keys",
+            "Warning hide/show under load",
         ).forEach { title -> assertTrue("missing check: $title\n$titles", titles.contains(title)) }
     }
 
@@ -36,34 +38,56 @@ class BenchChecksTest {
             assertTrue("${c.id} has no steps", c.steps.isNotBlank())
             assertTrue("${c.id} has no pass line", c.pass.isNotBlank())
         }
-    }
-
-    @Test fun reportCarriesTheMarksScreenAndTime() {
-        val marks = mapOf("B01" to BenchMark.Pass, "B02" to BenchMark.Fail)
-        val seconds = mapOf("B01" to 42L)
-        val report = benchReport("2.2.20", true, marks, seconds)
-        assertTrue(report, report.startsWith("HERDRDROID BENCH REPORT version=2.2.20 build=local-safe pass=1 fail=1 untested=7"))
-        assertTrue(report, report.contains("B01 PASS screen=chat time=42s"))
-        assertTrue(report, report.contains("B02 FAIL screen=chat time=0s"))
-        assertTrue(report, report.contains("B09 UNTESTED"))
-        assertEquals(10, report.trim().lines().size)
-    }
-
-    @Test fun reportHoldsOnlyTheVersionBuildMarksScreensAndTimes() {
-        val report = benchReport("2.2.20", false, mapOf("B01" to BenchMark.Pass), mapOf("B01" to 5L))
-        val lines = report.trim().lines()
-        assertEquals(10, lines.size)
-        assertTrue(lines[0], lines[0].startsWith("HERDRDROID BENCH REPORT version=2.2.20 build=release pass=1 fail=0 untested=8"))
-        for (line in lines.drop(1)) {
-            assertTrue(line, Regex("""^B\d{2} (UNTESTED|PASS|FAIL) screen=[a-z]+ time=\d+s$""").matches(line))
+        // B01-B07 are the pending manual release acceptance cases.
+        for (id in listOf("B01","B02","B03","B04","B05","B06","B07")) {
+            val c = benchChecks.first { it.id == id }
+            assertTrue("$id should be manual", c.manual)
+            assertTrue("$id should be pending-preloaded", c.pendingPreloaded)
         }
     }
 
-    @Test fun reportTakesSecretsOutOfItsHeader() {
+    @Test fun reportCarriesTheMarksScreenTimeAndEvidence() {
+        val marks = mapOf("B01" to BenchMark.Passed, "B02" to BenchMark.Failed, "B03" to BenchMark.Unavailable)
+        val seconds = mapOf("B01" to 42L)
+        val evidence = mapOf("B01" to "manual pass", "B02" to "answer not delivered", "B03" to "no device")
+        val report = benchReport("2.2.20", true, marks, seconds, evidence, 42L)
+        assertTrue(report, report.startsWith("HERDRDROID BENCH REPORT version=2.2.20 build=local-safe pass=1 fail=1 unavailable=1 unrun=7 elapsed=42s"))
+        assertTrue(report, report.contains("B01 PASS screen=chat time=42s evidence=manual pass"))
+        assertTrue(report, report.contains("B02 FAIL screen=chat time=0s evidence=answer not delivered"))
+        assertTrue(report, report.contains("B03 UNAVAILABLE screen=chat time=0s evidence=no device"))
+        assertTrue(report, report.contains("B10 UNRUN"))
+    }
+
+    @Test fun reportHoldsOnlySafeRedactedFields() {
+        val report = benchReport("2.2.20", false, mapOf("B01" to BenchMark.Passed), mapOf("B01" to 5L), mapOf("B01" to "ok"), 5L)
+        val lines = report.trim().lines()
+        assertTrue(lines[0], lines[0].startsWith("HERDRDROID BENCH REPORT version=2.2.20 build=release pass=1 fail=0 unavailable=0 unrun=9 elapsed=5s"))
+        for (line in lines.drop(1)) {
+            assertTrue(line, Regex("""^B\d{2} (UNRUN|UNAVAILABLE|PASS|FAIL) screen=[a-z ]+ time=\d+s evidence=.+$""").matches(line))
+        }
+        assertFalse(report, report.contains("pane "))
+        assertFalse(report, report.contains("@"))
+        assertFalse(report, report.contains("http"))
+    }
+
+    @Test fun reportTakesSecretsAndHostsOut() {
         val secret = "sk-" + "live_" + "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-        val report = benchReport("2.2.20 $secret", true, emptyMap(), emptyMap())
+        val report = benchReport("2.2.20 $secret", true, emptyMap(), emptyMap(), mapOf("B01" to "user@host /home/bill https://x.test"), 0L)
         assertFalse(report, report.contains(secret))
+        assertFalse(report, report.contains("user@host"))
+        assertFalse(report, report.contains("/home/bill"))
+        assertFalse(report, report.contains("https://x.test"))
         assertTrue(report, report.contains("[key redacted]"))
         assertTrue(report, report.contains("build=local-safe"))
+    }
+
+    @Test fun safeAutomatedDiagnosticsNeverMarkManualCases() {
+        val result = runSafeBenchDiagnostics { "2.2.20" }
+        assertTrue(result.ran.isNotEmpty())
+        for (id in listOf("B01","B02","B03","B04","B05","B06","B07","B10")) {
+            assertFalse("$id must not be auto-marked", result.marks.containsKey(id))
+        }
+        // Auto checks may pass/fail but must not drive approvals/commands.
+        assertTrue(result.evidence.keys.all { it in result.ran })
     }
 }
