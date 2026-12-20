@@ -684,6 +684,58 @@ class CodexQueuedQuestion2215Test {
         hold = { status(Status.NEEDS_YOU, scrollOffset = 1) }, release = { status(Status.NEEDS_YOU, scrollOffset = 0) })
 
     /** A write refused before any input forgets the shot, so the next read of the same indicator can send the key. */
+    /**
+     * 2.2.20: a plural queue never auto-reveals; each question reveals on its
+     * own only when it is the single current one. Pins the scope guard.
+     */
+    @Test fun pluralQueueNeverReveals() {
+        val two = hidden().replace("? 1 question", "? 2 questions")
+        assertNull(CodexQueuedQuestion.revealRegion(two))
+    }
+
+    /**
+     * 2.2.20: successive questions arrive one at a time. Q1 answered in the
+     * terminal, Q2 queues at the same rows with new text: the second reveal
+     * must send shift+Left again instead of dying on the first shot.
+     */
+    @Test fun aSecondQuestionAtTheSameRowsRevealsAgain() {
+        val f = SuccessiveCardAnswerTest.Fixture("codex", hidden())
+        try {
+            f.status(Status.NEEDS_YOU)
+            val first = checkNotNull(detectPrompt(hidden(), true, "codex"))
+            val target = checkNotNull(f.vm.cardTarget("p1"))
+            f.vm.autoOpenCodexQueued(target, first, hidden())
+            f.drainWithTime { f.sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), f.sent)
+            val screen2 = hidden().replace("Rotate the Ferrite cache (Recommended)", "Keep the cache and pause the checks")
+            val second = checkNotNull(detectPrompt(screen2, true, "codex"))
+            f.vm.autoOpenCodexQueued(target, second, screen2)
+            f.drainWithTime { f.sent.size >= 2 }
+            assertEquals(listOf("shift+left", "shift+left"), f.sent)
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    /** The new-question rule must not re-fire on a plain re-read of the same indicator. */
+    @Test fun rereadingTheSameIndicatorRevealsOnlyOnce() {
+        val f = SuccessiveCardAnswerTest.Fixture("codex", hidden())
+        try {
+            f.status(Status.NEEDS_YOU)
+            val prompt = checkNotNull(detectPrompt(hidden(), true, "codex"))
+            val target = checkNotNull(f.vm.cardTarget("p1"))
+            f.vm.autoOpenCodexQueued(target, prompt, hidden())
+            f.drainWithTime { f.sent.isNotEmpty() }
+            f.vm.autoOpenCodexQueued(target, prompt, hidden())
+            f.drainWithTime { f.sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), f.sent)
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
     @Test fun aRevealRefusedBeforeInputCanBeTriedAgain() {
         val f = SuccessiveCardAnswerTest.Fixture("codex", hidden())
         try {
