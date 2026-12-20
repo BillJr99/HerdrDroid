@@ -68,7 +68,10 @@ fun UsageScreen(vm: AppViewModel) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(Pane("", "", "", agent, Status.UNKNOWN, "", "").agentName + " · read " + ago(r.at),
                             color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                        QuotaHeldBadge(r)
+                        val hold = if (agent == "agy") null else vm.panes.firstNotNullOfOrNull { pane ->
+                            if (pane.agent == agent) vm.holdFor(vm.current?.id.orEmpty(), pane) else null
+                        }
+                        QuotaHeldBadge(r, hold = hold)
                         r.items.forEach { i ->
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row {

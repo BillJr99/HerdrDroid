@@ -88,7 +88,7 @@ fun ServersScreen(vm: AppViewModel) {
     // keep current.
     val anyHeld = vm.servers.any { s ->
         vm.serverPanes[s.id].orEmpty().any { p ->
-            quotaHeldLabel(vm.quotaFor(s.id, p, s.id == vm.current?.id), java.time.ZonedDateTime.now(), vm.holdFor(s.id, p)) != null
+            quotaHeldLabel(vm.quotaFor(s.id, p, s.id == vm.current?.id), java.time.ZonedDateTime.now(), vm.holdFor(s.id, p), vm.modelFor(s.id, p.id)) != null
         }
     }
     val quotasNow by produceState(java.time.ZonedDateTime.now(), anyHeld) {
@@ -247,15 +247,15 @@ fun ServersScreen(vm: AppViewModel) {
                                 vm.serverPanes[s.id]?.filter { it.agent != null }?.takeIf { it.isNotEmpty() }?.let { list ->
                                     Text(
                                         list.joinToString(" · ") { p ->
+                                            if (!vm.showQuotas) return@joinToString p.agentName
                                             val r = vm.quotaFor(s.id, p, s.id == vm.current?.id)
-                                            val held = quotaHeldLabel(r, maxOf(quotasNow, java.time.ZonedDateTime.now()), vm.holdFor(s.id, p))
+                                            val held = quotaHeldLabel(r, maxOf(quotasNow, java.time.ZonedDateTime.now()), vm.holdFor(s.id, p), vm.modelFor(s.id, p.id))
                                             val figure = com.billmongan.herdrdroid.herdr.shownPaneQuota(r, p, vm.modelFor(s.id, p.id))
                                             p.agentName + (figure?.let { f -> " ${quotaFigure(f)}" +
-                                                quotaAge(f, java.time.Instant.now())?.let { " ($it)" }.orEmpty() } ?: "") +
-                                                (held?.let { " · $it" } ?: "")
+                                                quotaAge(f, java.time.Instant.now())?.let { " ($it)" }.orEmpty() } ?: if (held != null) " · Quota unknown" else "") +
+                                                " · " + quotaStatus(figure, r, held)
                                         },
-                                        // The whole list; a very long one ends with "…" after eight lines.
-                                        color = Palette.Muted, fontSize = 12.sp, maxLines = 8, overflow = TextOverflow.Ellipsis,
+                                        color = Palette.Muted, fontSize = 12.sp,
                                     )
                                 }
                                 if (s.useKey && s.hasKey) {

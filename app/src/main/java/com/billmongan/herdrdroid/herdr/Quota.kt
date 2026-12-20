@@ -909,13 +909,13 @@ internal fun resetTime(raw: String, now: java.time.ZonedDateTime): java.time.Zon
  * the pane is below the hold. The hold is the coordinator's rule too, so a pane marked "(held)" in
  * the coordinator's pane list shows the badge here.
  */
-fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime, hold: PaneQuotaHold? = null): String? {
+fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime, hold: PaneQuotaHold? = null, model: String? = null): String? {
     if (hold != null && hold.active(now.toInstant())) {
         return hold.until?.let { "Held until ${shortReset(it.toString(), now)}" } ?: "Held"
     }
     // The same window the list percent shows, so the badge and the number agree (a session or a
     // context gauge never holds a pane), and its reset text belongs to that window.
-    val tightest = reading?.plan ?: return null
+    val tightest = reading?.planForModel(model) ?: reading?.plan ?: return null
     if (tightest.usedPercent < CrossServerNotice.DEFAULT_QUOTA_THRESHOLD.toDouble()) return null
     // Until its reset a window only fills, so an old reading still holds; once the reset has passed it doesn't.
     val resetAt = tightest.resets?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }

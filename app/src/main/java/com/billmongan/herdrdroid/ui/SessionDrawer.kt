@@ -52,7 +52,6 @@ import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Status
-import com.billmongan.herdrdroid.quota.QuotaHold
 import com.billmongan.herdrdroid.quota.QuotaReport
 import com.billmongan.herdrdroid.store.Server
 
@@ -108,8 +107,8 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             (filter.isBlank() || listOf(s.pane.agentName, s.pane.tabLabel, s.pane.folder, s.server.label).any { it.contains(filter, ignoreCase = true) })
     }
     val openId = (vm.screen as? Screen.Agent)?.paneId
-    val quotaReport by produceState(QuotaReport(), opening, vm.link, vm.current?.id) {
-        value = if (opening && vm.link == Link.CONNECTED && vm.current != null) vm.savedQuotaReport() else QuotaReport()
+    val quotaReport by produceState(QuotaReport(), opening, vm.link, vm.current?.id, vm.showQuotas) {
+        value = if (opening && vm.showQuotas && vm.link == Link.CONNECTED && vm.current != null) vm.savedQuotaReport() else QuotaReport()
     }
     Column(Modifier.fillMaxHeight().width(320.dp).background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -136,6 +135,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             placeholder = { Text("Search sessions") },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         )
+        if (quotaReport.shown) QuotaReportNote(quotaReport, activityNowMs)
         vm.sessionBusy?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("session-drawer-list"), state = listState) {
             val groups = listOf(
@@ -211,10 +211,6 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                     )
                 }
             }
-            if (quotaReport.shown) item(key = "quota-holds") {
-                HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(top = 8.dp))
-                QuotaHoldsSection(quotaReport.showing(vm.quotas, activityNowMs), activityNowMs)
-            }
             item(key = "links") {
                 HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(top = 8.dp))
             }
@@ -285,32 +281,10 @@ private fun GroupLabel(text: String) {
     Text(text.uppercase(), color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
 }
 
-/** The drawer's "Quota holds" from the server's saved quota report. */
 @Composable
-internal fun QuotaHoldsSection(report: QuotaReport, nowMs: Long) {
-    Column {
-        GroupLabel("Quota holds")
-        val note = report.note(nowMs)
-        if (note != null) Text(note, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        for (hold in report.holds) QuotaHoldRow(hold, current = note == null, age = report.ageOf(hold, nowMs))
-    }
-}
-
-@Composable
-private fun QuotaHoldRow(hold: QuotaHold, current: Boolean, age: String?) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(hold.pane, color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        Text(quotaPercent(hold.usedPercent) + age?.let { " · $it" }.orEmpty(), color = Palette.Muted, fontSize = 13.sp)
-        // An old or failed report can't say whether the pane is held now.
-        if (current) Text(
-            if (hold.held) "yes" else "no",
-            color = if (hold.held) Palette.OrangeInk else Palette.Muted,
-            fontSize = 13.sp,
-            modifier = Modifier.padding(start = 8.dp),
-        )
+internal fun QuotaReportNote(report: QuotaReport, nowMs: Long) {
+    report.note(nowMs)?.let {
+        Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
     }
 }
 
@@ -369,8 +343,9 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolea
                 // disagree about the same pane; the pane's own reading is the fallback when the
                 // app has none.
                 val paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(quota, s.pane, model)
-                paneQuota?.let { PaneQuotaText(it) }
-                QuotaHeldBadge(quota, model, vm.holdFor(s.server.id, s.pane))
+                if (vm.showQuotas && s.pane.agent != null) {
+                    AgentQuota(paneQuota, quota, model, vm.holdFor(s.server.id, s.pane))
+                } else if (vm.showQuotas) paneQuota?.let { PaneQuotaText(it) }
                 if (s.pane.stale) StaleBadge(Modifier.padding(top = 2.dp).testTag("drawer-pane-stale-${s.server.id}-${s.pane.id}"))
                 lastActivity?.let { Text(it, color = Palette.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }

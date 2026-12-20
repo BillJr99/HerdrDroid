@@ -344,11 +344,20 @@ class Herdr internal constructor(
         // A pane nickname is not a tab identity. Never guess between duplicate labels or split panes.
         val labelCounts = labels.values.groupingBy { it }.eachCount()
         val paneCounts = panes.groupingBy { it.tabId }.eachCount()
-        return TuiPaneList(panes.map { pane ->
+        val matched = panes.map { pane ->
             val tab = labels[pane.tabId]
             val hold = tab?.let { holds[it] }
             if (hold != null && pane.agent != null && !pane.isProbe && labelCounts[tab] == 1 && paneCounts[pane.tabId] == 1)
                 pane.copy(quotaHold = hold) else pane
+        }
+        // A sticky limit on any tab holds the same agent on this server. Antigravity's
+        // independent model groups need the selected model's usage to establish a shared hold.
+        fun sharedKey(p: Pane) = ruleAgent(p.agent)?.takeUnless { p.isProbe || it == "agy" || it == "gemini" }
+        val shared = matched.filter { it.quotaHold != null }.groupBy(::sharedKey).mapValues { (_, rows) ->
+            rows.maxBy { it.quotaHold?.until ?: java.time.Instant.MAX }.quotaHold
+        }
+        return TuiPaneList(matched.map { pane ->
+            sharedKey(pane)?.let { shared[it] }?.let { pane.copy(quotaHold = it) } ?: pane
         }, arr.length())
     }
 

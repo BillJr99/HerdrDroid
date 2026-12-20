@@ -4,7 +4,7 @@ import java.time.Instant
 import org.json.JSONObject
 import org.json.JSONTokener
 
-// A limit belongs to a tab on this server, not to the provider or its cached usage.
+// The server reports limits by tab. The pane list shares them only within that server.
 data class PaneQuotaHold(val until: Instant?, val observed: Instant) {
     fun active(now: Instant) = now >= observed && now < observed.plusSeconds(120) && (until == null || now < until)
 }

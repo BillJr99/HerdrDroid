@@ -252,11 +252,10 @@ fun TabsScreen(vm: AppViewModel) {
                                 Text("${p.agentName} · ${p.folder}", color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text("on ${server.label} · tap to switch", color = Palette.Muted, fontSize = 12.5.sp)
                                 val saved = vm.servers.firstOrNull { it.id == server.id }
-                                if (saved?.paneQuotaCommand == server.paneQuotaCommand && saved != null) {
+                                if (vm.showQuotas && saved?.paneQuotaCommand == server.paneQuotaCommand && saved != null) {
                                     val usage = vm.quotaFor(server.id, p, false)
                                     val model = vm.modelFor(server.id, p.id)
-                                    com.billmongan.herdrdroid.herdr.shownPaneQuota(usage, p, model)?.let { PaneQuotaText(it) }
-                                    QuotaHeldBadge(usage, model, vm.holdFor(server.id, p))
+                                    AgentQuota(com.billmongan.herdrdroid.herdr.shownPaneQuota(usage, p, model), usage, model, vm.holdFor(server.id, p))
                                 }
                             }
                         }
@@ -280,6 +279,7 @@ fun TabsScreen(vm: AppViewModel) {
                     PaneCard(
                         if (vm.link == Link.CONNECTED && vm.showQuotas && !blocked) p else p.copy(quotaHold = null),
                         vm.previews[p.id].orEmpty(), model = vm.modelLine(p.id), quota = vm.quotaFor(p),
+                        showQuotas = vm.showQuotas,
                         paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(p), p, vm.modelLine(p.id))?.takeIf { vm.link == Link.CONNECTED },
                         checking = false, warningCount = vm.warningFor(p),
                         underneath = vm.workCounts[p.id] ?: 0,
@@ -369,6 +369,7 @@ internal fun PaneCard(
     chatDraft: Boolean = false,
     blocked: Boolean = false,
     answer: com.billmongan.herdrdroid.HeldAnswer? = null,
+    showQuotas: Boolean = true,
     onClick: () -> Unit,
 ) {
     val attention = paneAttention(p.status, chatDraft, blocked)
@@ -412,8 +413,9 @@ internal fun PaneCard(
                 }
                 model?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 quota?.let { QuotaChips(it, Modifier.padding(top = 2.dp)) }
-                paneQuota?.let { PaneQuotaText(it) }
-                QuotaHeldBadge(quota, model, p.quotaHold)
+                if (showQuotas && p.agent != null) {
+                    AgentQuota(paneQuota, quota, model, p.quotaHold)
+                } else if (showQuotas) paneQuota?.let { PaneQuotaText(it) }
             }
         }
     }

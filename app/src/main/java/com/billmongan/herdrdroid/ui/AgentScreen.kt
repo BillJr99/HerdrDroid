@@ -956,6 +956,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 openingPreview == null && shownTarget != null -> liveScreenText to shownTarget.pane
                 else -> null
             })
+            val held = pane?.takeIf { identity.known && vm.link == Link.CONNECTED }?.let {
+                liveHold(vm.quotaFor(it), vm.modelLine(it.id), vm.holdFor(vm.current?.id.orEmpty(), it))
+            }
             PaneTitleLines(
                 name = if (isHermes) (if (live) hermesChat?.title?.takeIf { hermesChat?.externalSourceLabel != null } ?: "Hermes · live chat"
                     else "Hermes · this pane") + "  ▾"
@@ -965,7 +968,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 modifier = Modifier.weight(1f).padding(start = 6.dp),
                 // 2.2.19: no "Needs you" over the terminal that shows the question.
                 status = if (vm.link == Link.CONNECTED && identity.known &&
-                    !(fullTerminal && status == Status.NEEDS_YOU && pane?.updatePrompt != true)) look(status, pane?.backgroundBusy == true, pane?.updatePrompt == true).label else null,
+                    !(fullTerminal && status == Status.NEEDS_YOU && pane?.updatePrompt != true)) {
+                    val label = look(status, pane?.backgroundBusy == true, pane?.updatePrompt == true).label
+                    if (held != null) "$label · Held" else label
+                } else held?.let { "Held" },
                 statusInk = look(status).ink,
                 quota = pane?.let { com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(it), it, vm.modelLine(it.id)) }?.takeIf { vm.link == Link.CONNECTED },
                 onName = { if (isHermes) { hermesMenu = true; vm.hermesChat()?.refreshSessions() } else vm.drawerOpen = true },
