@@ -819,7 +819,7 @@ class CodexQueuedQuestion2215Test {
             val prompt = checkNotNull(detectPrompt(updated, true, "codex"))
             vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, updated)
             drainWithTime { !vm.answerInFlight("p1") }
-            assertEquals(listOf("shift+left"), sent, "transcript rows above the question must not repeat the key")
+            assertEquals("transcript rows above the question must not repeat the key", listOf("shift+left"), sent)
         }
     }
 
