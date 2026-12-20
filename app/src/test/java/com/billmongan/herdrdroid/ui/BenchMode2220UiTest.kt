@@ -62,7 +62,7 @@ class BenchMode2220UiTest {
             rule.onNodeWithTag("bench-${c.id}-screen").assertTextEquals("Screen: ${c.screen}")
             rule.onNodeWithTag("bench-${c.id}-pass").assertTextEquals("Pass: ${c.pass}")
         }
-        rule.onNodeWithTag("bench-summary").performScrollTo().assertTextEquals("Pass 0 · Fail 0 · Unavailable 0 · Unrun 12 · Time 0s · Elapsed 0s")
+        rule.onNodeWithTag("bench-summary").assertTextEquals("Pass 0 · Fail 0 · Unavailable 0 · Unrun 12 · Time 0s · Elapsed 0s")
     }
 
     @Test fun runBenchTestsRunsSafeDiagnosticsOnlyAndKeepsManualPending() {
@@ -85,7 +85,7 @@ class BenchMode2220UiTest {
         rule.onNodeWithTag("bench-B01-PASS").performScrollTo().performClick()
         rule.onNodeWithTag("bench-B01-mark").assertTextEquals("Mark: PASS")
         rule.onNodeWithTag("bench-B01-time").assertTextEquals("Time: 42s")
-        rule.onNodeWithTag("bench-summary").performScrollTo().assertTextEquals("Pass 1 · Fail 0 · Unavailable 0 · Unrun 11 · Time 42s · Elapsed 0s")
+        rule.onNodeWithTag("bench-summary").assertTextEquals("Pass 1 · Fail 0 · Unavailable 0 · Unrun 11 · Time 42s · Elapsed 0s")
         rule.onNodeWithTag("bench-B01-PASS").performScrollTo().performClick()
         rule.onNodeWithTag("bench-B01-mark").assertTextEquals("Mark: UNRUN")
     }
@@ -96,14 +96,14 @@ class BenchMode2220UiTest {
         rule.onNodeWithTag("bench-B02-mark").assertTextEquals("Mark: UNAVAILABLE")
         rule.onNodeWithTag("bench-B03-FAIL").performScrollTo().performClick()
         rule.onNodeWithTag("bench-B03-mark").assertTextEquals("Mark: FAIL")
-        rule.onNodeWithTag("bench-summary").performScrollTo().assertTextEquals("Pass 0 · Fail 1 · Unavailable 1 · Unrun 10 · Time 0s · Elapsed 0s")
+        rule.onNodeWithTag("bench-summary").assertTextEquals("Pass 0 · Fail 1 · Unavailable 1 · Unrun 10 · Time 0s · Elapsed 0s")
     }
 
     @Test fun shareIsUserInitiatedAndRedacted() {
         openBench()
         rule.onNodeWithTag("bench-B01-PASS").performScrollTo().performClick()
         rule.onNodeWithTag("bench-B02-FAIL").performScrollTo().performClick()
-        rule.onNodeWithTag("bench-share").performScrollTo().performClick()
+        rule.onNodeWithTag("bench-share").performClick()
         val started = rule.runOnIdle { shadowOf(app).nextStartedActivity }
         assertEquals(Intent.ACTION_CHOOSER, started.action)
         @Suppress("DEPRECATION") val send = started.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!

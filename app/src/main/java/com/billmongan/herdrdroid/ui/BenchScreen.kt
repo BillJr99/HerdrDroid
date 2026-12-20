@@ -82,7 +82,7 @@ internal fun BenchScreen(vm: AppViewModel, back: Screen, clock: () -> Long = { S
         val current = state[id] ?: BenchRunState()
         val now = clock()
         val recorded = current.startedAt?.let { ((now - it) / 1000L).coerceAtLeast(0L) } ?: current.seconds
-        val next = if (current.mark == mark && evidence == null) BenchMark.Unrun else mark
+        val next = if (current.mark == mark) BenchMark.Unrun else mark
         state[id] = current.copy(
             mark = next,
             seconds = recorded,

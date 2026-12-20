@@ -53,7 +53,7 @@ class BenchChecksTest {
         val seconds = mapOf("B01" to 42L)
         val evidence = mapOf("B01" to "manual pass", "B02" to "answer not delivered", "B03" to "no device")
         val report = benchReport("2.2.20", true, marks, seconds, evidence, 42L)
-        assertTrue(report, report.startsWith("HERDRDROID BENCH REPORT version=2.2.20 build=local-safe pass=1 fail=1 unavailable=1 unrun=7 elapsed=42s"))
+        assertTrue(report, report.startsWith("HERDRDROID BENCH REPORT version=2.2.20 build=local-safe pass=1 fail=1 unavailable=1 unrun=9 elapsed=42s"))
         assertTrue(report, report.contains("B01 PASS screen=chat time=42s evidence=manual pass"))
         assertTrue(report, report.contains("B02 FAIL screen=chat time=0s evidence=answer not delivered"))
         assertTrue(report, report.contains("B03 UNAVAILABLE screen=chat time=0s evidence=no device"))
@@ -63,9 +63,11 @@ class BenchChecksTest {
     @Test fun reportHoldsOnlySafeRedactedFields() {
         val report = benchReport("2.2.20", false, mapOf("B01" to BenchMark.Passed), mapOf("B01" to 5L), mapOf("B01" to "ok"), 5L)
         val lines = report.trim().lines()
-        assertTrue(lines[0], lines[0].startsWith("HERDRDROID BENCH REPORT version=2.2.20 build=release pass=1 fail=0 unavailable=0 unrun=9 elapsed=5s"))
-        for (line in lines.drop(1)) {
-            assertTrue(line, Regex("""^B\d{2} (UNRUN|UNAVAILABLE|PASS|FAIL) screen=[a-z ]+ time=\d+s evidence=.+$""").matches(line))
+        assertTrue(lines[0], lines[0].startsWith("HERDRDROID BENCH REPORT version=2.2.20 build=release pass=1 fail=0 unavailable=0 unrun=11 elapsed=5s"))
+        val caseLines = lines.drop(1)
+        assertEquals("one line per bench case", benchChecks.size, caseLines.size)
+        for (line in caseLines) {
+            assertTrue(line, Regex("""^[AB]\d{2} (UNRUN|UNAVAILABLE|PASS|FAIL) screen=[a-z /]+ time=\d+s evidence=.+$""").matches(line))
         }
         assertFalse(report, report.contains("pane "))
         assertFalse(report, report.contains("@"))
