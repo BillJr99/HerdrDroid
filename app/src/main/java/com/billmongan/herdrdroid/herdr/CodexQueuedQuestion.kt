@@ -185,12 +185,24 @@ internal object CodexQueuedQuestion {
      */
     internal fun revealFingerprint(raw: String): Int {
         val rows = viewportRows(raw)
-        val count = rows.indexOfFirst { COUNT.matches(it) }
+        // The last queue on the screen is the one this indicator points at.
+        val count = rows.indexOfLast { COUNT.matches(it) }
         val above = if (count < 0) rows else rows.subList(0, count)
         val last = above.indexOfLast { it.startsWith("  • ") }
-        if (last < 0) return above.hashCode()
+        if (last < 0) {
+            // No readable options: the indicator alone, without the ticking age suffix or the
+            // transcript above it.
+            val title = above.lastOrNull { it == TITLE }.orEmpty()
+            val normalized = if (count >= 0) COUNT.matchEntire(rows[count])
+                ?.let { "? ${it.groupValues[1]} question" + if (it.groupValues[1] == "1") "" else "s" }.orEmpty() else ""
+            return "$title\n$normalized".hashCode()
+        }
         var start = last
-        while (start - 1 >= 0 && above[start - 1].startsWith("  • ")) start--
+        while (start - 1 >= 0) {
+            val r = above[start - 1]
+            if (r.startsWith("  • ") || (r.startsWith("    ") && r.isNotBlank() && !r.trimStart().startsWith("▸"))) start--
+            else break
+        }
         var end = last
         while (end + 1 < above.size && above[end + 1].startsWith("    ") && above[end + 1].isNotBlank() &&
             !above[end + 1].trimStart().startsWith("▸")) end++
