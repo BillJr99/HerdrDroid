@@ -18,6 +18,8 @@ import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.transcript.OneRow
 import com.billmongan.herdrdroid.transcript.TextItem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -92,8 +94,8 @@ class ChatCardBelowFold2219UiTest {
     /**
      * 2.2.20 (Bill: "OpenCode blocked approval did not render in Chat"): two real OpenCode approvals
      * for distinct commands share the "Permission required" heading, with no null frame between them.
-     * The footer key mirrors the Chat's production key (AgentScreen footerKey = prompt question), so
-     * the second approval replaces the first under the same key and the chat must still come down to it.
+     * The footer key is the Chat's production key (chatFooterKey): the two approvals share a heading
+     * but carry distinct dialog identities, so the second is a new card and the chat must come down to it.
      */
     @Test fun aSecondApprovalWithTheSameHeadingIsBroughtIntoView() {
         val rows = (1..80).map { OneRow(TextItem("t$it", "Reply line $it, long enough to fill a row of the chat.")) }
@@ -102,7 +104,7 @@ class ChatCardBelowFold2219UiTest {
         assertEquals("Permission required", first.question.lines().first())
         assertEquals("Permission required", second.question.lines().first())
         val card = mutableStateOf("Permission required: git clean")
-        val key = mutableStateOf(first.question)
+        val key = mutableStateOf(chatFooterKey(first))
         val working = mutableStateOf(true)
         val state = LazyListState()
         val follow = ChatFollow()
@@ -126,7 +128,7 @@ class ChatCardBelowFold2219UiTest {
         rule.runOnIdle {
             working.value = false
             card.value = "Permission required: mkdir chain"
-            key.value = second.question
+            key.value = chatFooterKey(second)
         }
         rule.waitForIdle()
         rule.onNodeWithText("Card: Permission required: mkdir chain").assertIsDisplayed()
@@ -137,4 +139,24 @@ class ChatCardBelowFold2219UiTest {
 
     private fun longChainScreen() =
         checkNotNull(javaClass.getResource("/captures/hd2220/opencode/permission-blocked-longchain.ansi")) { "2220 long chain" }.readText()
+
+    @Test fun openCodeApprovalsWithDistinctCommandsHaveDistinctFooterKeys() {
+        val first = checkNotNull(detectPrompt(wideScreen(), blocked = true, agent = "opencode")) { "251 wide did not parse" }.forCard()
+        val second = checkNotNull(detectPrompt(longChainScreen(), blocked = true, agent = "opencode")) { "2220 long chain did not parse" }.forCard()
+        assertEquals(first.question, second.question)
+        assertEquals(first.approvalIdentity != null, true)
+        assertEquals(second.approvalIdentity != null, true)
+        assertNotEquals(chatFooterKey(first), chatFooterKey(second))
+    }
+
+    @Test fun theSameApprovalReparsedKeepsItsFooterKey() {
+        val a = checkNotNull(detectPrompt(longChainScreen(), blocked = true, agent = "opencode")) { "2220 long chain did not parse" }.forCard()
+        val b = checkNotNull(detectPrompt(longChainScreen(), blocked = true, agent = "opencode")) { "2220 long chain did not parse" }.forCard()
+        assertEquals(chatFooterKey(a), chatFooterKey(b))
+    }
+
+    @Test fun footerKeyFallsBackToQuestionWithoutAnIdentity() {
+        assertNull(chatFooterKey(null))
+        assertEquals("Q?", chatFooterKey(com.billmongan.herdrdroid.herdr.Prompt("Q?", emptyList())))
+    }
 }
