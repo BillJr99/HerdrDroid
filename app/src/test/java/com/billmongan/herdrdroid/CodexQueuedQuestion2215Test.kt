@@ -13,6 +13,7 @@ import com.billmongan.herdrdroid.herdr.isCardTypedRow
 import com.billmongan.herdrdroid.herdr.shownChoices
 import com.billmongan.herdrdroid.voice.voiceCardKeys
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -753,6 +754,32 @@ class CodexQueuedQuestion2215Test {
             f.drainWithTime { !f.vm.answerInFlight("p1") }
             val noised = hidden().replace("2h 48m 31s", "2h 49m 10s").replace("Ran 42 commands", "Ran 43 commands")
             assertNotEquals("the noise must change the screen", hidden(), noised)
+            f.frame = noised
+            f.vm.autoOpenCodexQueued(target, prompt, noised)
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            assertEquals(listOf("shift+left"), f.sent)
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    /** 2.2.20: unrelated indented transcript text above an unchanged question is not part of its shot. */
+    @Test fun earlierIndentedTranscriptTextDoesNotRepeatTheKey() {
+        val f = SuccessiveCardAnswerTest.Fixture("codex", hidden())
+        try {
+            f.status(Status.NEEDS_YOU)
+            val prompt = checkNotNull(detectPrompt(hidden(), true, "codex"))
+            val target = checkNotNull(f.vm.cardTarget("p1"))
+            f.vm.autoOpenCodexQueued(target, prompt, hidden())
+            f.drainWithTime { f.sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), f.sent)
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            val noised = hidden().replaceFirst(
+                "    ▸ Ran 2 commands\n",
+                "    ▸ Ran 2 commands\n    an unrelated indented line\n      and another\n",
+            )
+            assertNotEquals("the unrelated text must change the screen", hidden(), noised)
             f.frame = noised
             f.vm.autoOpenCodexQueued(target, prompt, noised)
             f.drainWithTime { !f.vm.answerInFlight("p1") }
