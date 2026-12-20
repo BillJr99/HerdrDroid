@@ -549,9 +549,48 @@ class QueueDefault2220Test {
         assertNull(vm.notice)
     }
 
-    @Test fun aQueuedMessageComesBackToTheBoxWhenAndroidEndedTheApp() = screen {
+    @Test fun queuedRowsSurviveDraftExpiryAndTwoRestartsUntilRemoved() = screen {
+        send("first")
+        send("second")
+        rule.runOnUiThread {
+            val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+            val prefs = app.getSharedPreferences("composer-drafts", android.content.Context.MODE_PRIVATE)
+            val expired = org.json.JSONObject().put("at", System.currentTimeMillis() - 7 * 3600_000L)
+                .put("drafts", org.json.JSONObject().put("fixture|p1", "expired"))
+            prefs.edit().putString("sealed", android.util.Base64.encodeToString(expired.toString().toByteArray(), 2)).commit()
+            fun restart(check: (AppViewModel) -> Unit) {
+                val next = AppViewModel(app)
+                try { check(next) } finally { next.clearForTest() }
+            }
+            restart { next ->
+                assertEquals(listOf("first", "second"), next.queued.map { it.text })
+                assertTrue(next.queued.all { it.stuck && it.serverId == "fixture" && it.paneId == "p1" })
+                assertTrue(next.cancelQueued(next.queued.first()))
+            }
+            restart { next ->
+                assertEquals("second", next.queued.single().text)
+                assertTrue(next.cancelQueued(next.queued.single()))
+            }
+            restart { assertTrue(it.queued.isEmpty()) }
+        }
+    }
+
+    @Test fun automaticHandoffSurvivesDeathDuringTheReadAndClearsOnDelivery() = screen {
         send("do not lose me")
-        assertEquals("do not lose me", afterARestart())
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        var during: AppViewModel.QueuedPrompt? = null
+        duringRead = {
+            val next = AppViewModel(app)
+            try { during = next.queued.singleOrNull() } finally { next.clearForTest() }
+        }
+        becomes(Status.IDLE)
+        until("sent") { prompts().isNotEmpty() && vm.queued.isEmpty() }
+        assertEquals("do not lose me", during?.text)
+        assertTrue(during?.mayHaveSent == true && during?.stuck == true)
+        rule.runOnUiThread {
+            val next = AppViewModel(app)
+            try { assertTrue(next.queued.isEmpty()) } finally { next.clearForTest() }
+        }
     }
 
     @Test fun heldAndUnconfirmedMessagesComeBackTooButNeverASecretsPath() = screen {
@@ -566,7 +605,7 @@ class QueueDefault2220Test {
         }
         rule.waitForIdle()
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("held\noffline\nunconfirmed\nqueued", afterARestart { it.contains("held") })
+        assertEquals("held\noffline\nunconfirmed", afterARestart { it.contains("held") })
     }
 
     /** The path of a secret is never saved, so after a restart the app says, once, that it was not sent. */
@@ -605,6 +644,7 @@ class QueueDefault2220Test {
                     (AppViewModel::class.java.getDeclaredField("current\$delegate").apply { isAccessible = true }.get(n)
                         as androidx.compose.runtime.MutableState<Any?>).value = vm.current
                     back = n.composerDraft("p1")
+                    assertEquals("queued", n.queued.single().text)
                 } } finally { next.clearForTest() }
             }
         }
