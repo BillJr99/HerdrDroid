@@ -766,6 +766,15 @@ fun footerModel(agent: String?, screen: String): String? {
         // OpenCode appends the provider and configuration after the selected model.
         "opencode" -> lastMatch(Regex("""^\s*[┃│]\s+[^·│]+?\s+·\s+([^│]+?)\s*$"""))
             ?.substringBefore(" (default)")?.trim()?.take(48)
+            // 2.2.22 (hd2222-model-label): the Build selector row names the concrete model and
+            // provider with spaces ("┃  Build  LongCat-2.5 llmproxy"). Take it only when the
+            // model part carries a version digit and the trailing token does not, so a bare
+            // alias row keeps the unknown fallback instead of a split guess.
+            ?: lastMatch(Regex("""^\s*[┃│]\s+Build\s+(\S+(?:\s+\S+)*?)\s+(\S+)\s*$"""))?.let {
+                val model = it.groupValues[1].trim()
+                val provider = it.groupValues[2].trim()
+                if (model.any(Char::isDigit) && provider.none(Char::isDigit)) model else null
+            }?.take(48)
         // " π > ⬢ llmproxy/flagship > 📁 ~/agents/omp ▶───41%───"
         // 2.2.15 (Bill: the drawer said only "omp"): Oh My Pi 19.4 draws a context gauge before the model, not
         // "⬢": " π > ◑ llmproxy/flagship__free > 📁 ~/panes/omp ▶───49%───", and while it works the spinner
