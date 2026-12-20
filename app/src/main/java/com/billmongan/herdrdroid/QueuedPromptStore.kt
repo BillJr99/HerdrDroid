@@ -14,16 +14,19 @@ internal class QueuedPromptStore(private val store: SharedPreferences) {
     private val key = "sealed-queue"
 
     private var unreadable = false
+    var returned = emptyMap<String, String>()
 
     fun save(rows: List<QueuedPrompt>): Boolean = runCatching {
         if (unreadable) return false
         val data = JSONArray()
         for (row in rows) {
-            if (SecretDrop.isSecretPath(row.text)) continue
+            if (row.text.lines().any(SecretDrop::isSecretPath)) continue
             data.put(JSONObject().put("server", row.serverId).put("pane", row.paneId).put("text", row.text)
                 .put("writtenFor", row.writtenFor?.identity()).put("occupant", row.occupant?.identity())
                 .put("command", row.command).put("uncertain", row.mayHaveSent || row.sending || row.leaving))
         }
+        // The destination and the remaining queue change in a single sealed commit.
+        if (returned.isNotEmpty()) data.put(JSONObject().put("returned", JSONObject(returned)))
         if (data.length() == 0) store.edit().remove(key).commit()
         else store.edit().putString(key, Base64.encodeToString(DraftSeal.seal(data.toString().toByteArray()), Base64.NO_WRAP)).commit()
     }.getOrDefault(false)
@@ -39,7 +42,9 @@ internal class QueuedPromptStore(private val store: SharedPreferences) {
     private fun read(): List<QueuedPrompt> {
         val sealed = store.getString(key, null) ?: return emptyList()
         val data = JSONArray(String(DraftSeal.open(Base64.decode(sealed, Base64.NO_WRAP))))
-        return List(data.length()) { index ->
+        val box = data.optJSONObject(data.length() - 1)?.optJSONObject("returned")
+        returned = box?.let { saved -> saved.keys().asSequence().associateWith { saved.getString(it) } }.orEmpty()
+        return List(data.length() - if (box == null) 0 else 1) { index ->
             val row = data.getJSONObject(index)
             val pane = row.getString("pane")
             val uncertain = row.getBoolean("uncertain")
@@ -81,3 +86,32 @@ internal fun SharedPreferences.loadDrafts(drafts: MutableMap<String, String>): L
     storeDrafts(json)
     List(paths.length()) { paths.getString(it) }
 }.getOrDefault(emptyList())
+
+/** Follow edits to a returned message, including an explicit clear from the closed-pane list. */
+internal fun QueuedPromptStore.followEdits(drafts: Map<String, String>, sending: Map<String, String>): Boolean {
+    val next = returned.keys.mapNotNull { key ->
+        (drafts[key] ?: sending[key])?.takeUnless { it.lines().any(SecretDrop::isSecretPath) }?.let { key to it }
+    }.toMap()
+    if (next == returned) return false
+    returned = next
+    return true
+}
+
+/** Freeze the expiring drafts on the UI thread, then write the snapshot after the typing delay. */
+internal fun SharedPreferences.snapshotDrafts(
+    drafts: Map<String, String>,
+    unsent: List<Pair<String, String>>,
+    paths: List<String>,
+): () -> Unit {
+    val ordinary = drafts.filterValues { text -> text.lines().none(SecretDrop::isSecretPath) }
+    val waiting = unsent.filterNot { (_, text) -> text.lines().any(SecretDrop::isSecretPath) }
+        .groupBy({ it.first }, { it.second })
+    val snapshot = ordinary + waiting.mapValues { (key, texts) -> (texts + listOfNotNull(ordinary[key])).joinToString("\n") }
+    return {
+        runCatching {
+            if (snapshot.isEmpty() && paths.isEmpty()) edit().remove("sealed").apply()
+            else storeDrafts(JSONObject().put("at", System.currentTimeMillis())
+                .put("drafts", JSONObject(snapshot)).put("paths", JSONArray(paths)))
+        }
+    }
+}

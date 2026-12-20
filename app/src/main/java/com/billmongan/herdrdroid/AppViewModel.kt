@@ -5525,13 +5525,16 @@ class AppViewModel internal constructor(
         pendingSends = pendingSends.filterNot { it.id == pendingId }
         pendingId?.let(heldThen::remove)
         val paneId = bound.occupant.id
-        bound.queuedId?.let(::leaveQueue)
+        val queuedRow = bound.queuedId?.let(::queuedById)
         if (!bound.restoreDraft || SecretDrop.isSecretPath(bound.text)) {
+            queuedRow?.let { leaveQueue(it.id) }
             DiagLog.log("send", "to $paneId: the pane's occupant changed before the write; path dropped, nothing sent")
             bound.onDropped?.invoke(null)
             return
         }
-        if (bound.state.putBackOnce()) putBackInDraft(server.orEmpty(), paneId, bound.text)
+        if (bound.state.putBackOnce()) {
+            if (queuedRow != null) returnToBox(listOf(queuedRow)) else putBackInDraft(server.orEmpty(), paneId, bound.text)
+        }
         DiagLog.log("send", "to $paneId: ${if (bound.state.denied) "refused by its own check" else "the pane's occupant changed"} before the write; nothing sent, back to the draft")
         paneFlash(server, paneId, bound.refusal(QUEUED_OCCUPANT_CHANGED), was = null)
     }
@@ -12518,11 +12521,9 @@ class AppViewModel internal constructor(
 
     /** The agent [q] was written for left its pane: nothing is sent, and the text goes back to the message box. */
     private fun agentGone(q: QueuedPrompt) {
-        leaveQueue(q.id)
+        returnToBox(listOf(q))
         if (sendNowConfirm?.id == q.id) sendNowConfirm = null
         if (resendConfirm?.id == q.id) resendConfirm = null
-        val draft = composerDraft(q.paneId)
-        setComposerDraft(q.paneId, if (draft.isBlank()) q.text else draft.trimEnd() + "\n" + q.text)
         DiagLog.log("send", "to ${q.paneId}: the pane's occupant changed; the queued message went back to the draft")
         paneFlash(q.serverId, q.paneId, QUEUED_OCCUPANT_CHANGED, was = null)
     }
@@ -12681,9 +12682,24 @@ class AppViewModel internal constructor(
     /** The queued rows of a closed pane show nowhere: their text becomes that pane's draft, and a note says what did not go. */
     private fun paneClosed(server: String, paneId: String) {
         paneAway.remove("$server|$paneId")
-        val text = queued.filter { it.serverId == server && it.paneId == paneId }.onEach { leaveQueue(it.id) }.joinToString("\n") { it.text }
-        setComposerDraft(paneId, listOf(composerDraft(paneId).trimEnd(), text).filter { it.isNotBlank() }.joinToString("\n"))
+        val text = returnToBox(queued.filter { it.serverId == server && it.paneId == paneId })
         flash("Not sent, because its pane was closed: ${text.take(200)}")
+    }
+
+    private fun returnToBox(rows: List<QueuedPrompt>): String {
+        val first = rows.first()
+        val key = draftKey(first.serverId, first.paneId)
+        val text = rows.map { it.text }.filterNot { it.lines().any(SecretDrop::isSecretPath) }.joinToString("\n")
+        queued = queued - rows.toSet()
+        if (text.isNotEmpty()) {
+            val old = composerDrafts[key]?.trimEnd()?.takeUnless { it.isEmpty() || it.lines().any(SecretDrop::isSecretPath) }
+            val draft = listOfNotNull(old, text).joinToString("\n")
+            composerDrafts[key] = draft
+            queueStore.returned += key to draft
+        }
+        saveQueue()
+        saveDrafts(immediate = true)
+        return text
     }
 
     /** By "server|pane": the queue's send still being typed, and when the last thing from the queue went in. */
@@ -15257,6 +15273,7 @@ class AppViewModel internal constructor(
             if (draftsInFlight[key] == recoveryText && (draftsInFlightWire[key] ?: recoveryText) == text) {
                 draftsInFlight.remove(key)
                 draftsInFlightWire.remove(key)
+                if (key in queueStore.returned) saveDrafts()
             }
         }
     }
@@ -15503,19 +15520,15 @@ class AppViewModel internal constructor(
         saveDrafts()
     }
 
-    internal fun saveDrafts() {
+    internal fun saveDrafts(immediate: Boolean = false) {
         draftSave?.cancel()
-        val snapshot = unsentTexts()
-            .filterNot { (_, text) -> SecretDrop.isSecretPath(text) }
-            .groupBy({ it.first }, { it.second }).mapValues { (_, texts) -> texts.joinToString("\n") }
-            .let { waiting -> composerDrafts + waiting.mapValues { (key, text) -> listOfNotNull(text, composerDrafts[key]).joinToString("\n") } }
-        val paths = heldPaths()
-        draftSave = viewModelScope.launch(Dispatchers.IO) {
+        val changed = queueStore.followEdits(composerDrafts, draftsInFlight)
+        if (changed) saveQueue()
+        val write = draftStore.snapshotDrafts(composerDrafts - queueStore.returned.keys, unsentTexts(), heldPaths())
+        if (immediate || changed) synchronized(draftStore) { write() }
+        else draftSave = viewModelScope.launch(Dispatchers.IO) {
             delay(300)
-            runCatching {
-                if (snapshot.isEmpty() && paths.isEmpty()) { draftStore.edit().remove("sealed").apply(); return@runCatching }
-                draftStore.storeDrafts(org.json.JSONObject().put("at", System.currentTimeMillis()).put("drafts", org.json.JSONObject(snapshot)).put("paths", org.json.JSONArray(paths)))
-            }
+            synchronized(draftStore) { if (isActive) write() }
         }
     }
 
@@ -15538,6 +15551,7 @@ class AppViewModel internal constructor(
             flashNote("Could not open the saved queue on this phone.")
             emptyList()
         }
+        composerDrafts.putAll(queueStore.returned)
         viewModelScope.launch { var first = true; snapshotFlow { unsentTexts() to heldPaths() }.collect { if (first) first = false else saveDrafts() } }
     }
 
