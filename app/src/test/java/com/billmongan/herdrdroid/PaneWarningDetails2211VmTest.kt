@@ -397,7 +397,7 @@ class PaneWarningDetails2211VmTest {
         val stuck = checkNotNull(vm.paneWarningReview)
         assertFalse(stuck.loading)
         assertTrue(stuck.issue.orEmpty().contains("still working"))
-        assertFalse("the wait job ended", (field("warningPanelRead").get(vm) as kotlinx.coroutines.Job).isActive)
+        assertFalse("the wait job ended", checkNotNull(warningReadJob()).isActive)
         assertTrue("the busy pane was read at least once", reads >= 1)
         // A new tap retries rather than being swallowed by the old job.
         val beforeRetry = reads
@@ -521,10 +521,10 @@ class PaneWarningDetails2211VmTest {
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(1))
         looper.idleFor(java.time.Duration.ofSeconds(1))
         assertTrue(checkNotNull(vm.paneWarningReview).retry)
-        val oldJob = field("warningPanelRead").get(vm)
+        val oldJob = warningReadJob()
         vm.hidePaneWarnings(pane.id)
         vm.showPaneWarnings(pane.id)
-        assertNotSame("Show started a fresh read", oldJob, field("warningPanelRead").get(vm))
+        assertNotSame("Show started a fresh read", oldJob, warningReadJob())
     }
 
     /** 2.2.20: Hide only hides its own pane; it never reaches a pane the app cannot target. */
@@ -605,6 +605,8 @@ class PaneWarningDetails2211VmTest {
         }
 
         fun warningJob(job: Job) = field("warningPanelRead").set(vm, job)
+
+        fun warningReadJob(): Job? = field("warningPanelRead").get(vm) as Job?
 
         override suspend fun bulk(command: String): ExecResult = error("Unexpected command")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
