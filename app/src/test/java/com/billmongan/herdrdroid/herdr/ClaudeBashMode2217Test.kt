@@ -100,13 +100,13 @@ class ClaudeBashMode2217Test {
     @Test fun submitBangCommandRefusesHelperViewWithoutWriting() = runBlocking {
         val helperScreen = checkNotNull(javaClass.getResource("/screens/claude/subagent-view-2.1.341/subagent-view.txt")) { "fixture" }.readText()
         val helperSeam = Seam(helperScreen)
-        val refused = client(helperSeam).submitBangCommand(claudePane, "! ls", helperSeam.connection) { true }
+        val refused = client(helperSeam).submitBangCommand(claudePane, "! ls", helperSeam.connection, allowed = { true })
         assertEquals(Herdr.BangSend.HELPER_VIEW, refused)
         assertTrue("helper view must not send any write: ${helperSeam.writes}", helperSeam.writes.isEmpty())
 
         val mainScreen = checkNotNull(javaClass.getResource("/screens/claude/subagent-view-2.1.341/main-view.txt")) { "fixture" }.readText()
         val mainSeam = Seam(mainScreen)
-        val sent = client(mainSeam).submitBangCommand(claudePane, "! ls", mainSeam.connection) { true }
+        val sent = client(mainSeam).submitBangCommand(claudePane, "! ls", mainSeam.connection, allowed = { true })
         assertEquals(Herdr.BangSend.SENT, sent)
         // 2.2.19: "!" alone, then the command with Enter once the shell mode shows.
         assertEquals(2, mainSeam.writes.size)

@@ -63,6 +63,7 @@ class AutoRecover2215Test {
         "/home/u/.herdrdroid/secrets/20260101-000000-0a1b2c3d.txt",
         "Attached file: /home/u/.herdrdroid/inbox/20260101-000000-0a1b2c3d.png",
         "look at this /home/u/.herdrdroid/inbox/20260101-000000-0a1b2c3d.png",
+        "Attached file: /home/u/.herdrdroid/inbox/20260101-000000-0a1b2c3d.png what is this",
     )
 
     /** 2.2.20: a path the app typed is sent however the box wraps it: after the colon, or inside the path. */
@@ -78,6 +79,8 @@ class AutoRecover2215Test {
         val other = text.replace("0a1b2c3d", "0a1b2c3e")
         assertEquals(Verdict.OTHER_TEXT, LostEnter.verdict(text, claudeLeft(wrapped(other, 38, false)), "claude", Status.IDLE))
         assertEquals(Verdict.OTHER_TEXT, LostEnter.verdict(text, claudeLeft(wrapped("$text and more", 38, false)), "claude", Status.IDLE))
+        val endsInASlashWord = "${ownPaths[3]} or is it /mod"
+        assertEquals(Verdict.BLOCKED, LostEnter.verdict(endsInASlashWord, claudeLeft(wrapped(endsInASlashWord, 78, false)), "claude", Status.IDLE))
         assertEquals(Verdict.BLOCKED, LostEnter.verdict("look in /tmp/notes.txt", claudeLeft("look in /tmp/notes.txt"), "claude", Status.IDLE))
     }
 

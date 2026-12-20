@@ -27,6 +27,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent to {}: {}. Nothing was typed. ` | B-soft | Cross-server proposal: Retry, and Force Send where the agent queues typed text; the proposal stays pending. |
 | `Not sent to {}: {}. Nothing was typed. This proposal can't be sent; ask the agent for a new one.` | A-guard | Cross-server proposal whose target cannot take it (expired or bound to another pane); the agent is asked for a new one. |
 | `Not sent to {}: {}. Tap Resend to try again.` | B-soft | Send failed before any key; the row keeps Resend. |
+| `Not sent, because its pane was closed: {}` | A-guard | The queued rows of a pane that closed cannot be typed anywhere; their text is kept as that pane's composer draft and the note says what did not go, so nothing is lost. |
 | `Not sent to {}.` | B-soft | Coordinator send was refused before anything was typed. The draft stays on screen so it can be sent again. |
 | `Not sent yet: {}` | B-soft | Chat held note explaining why the oldest waiting (never typed) send is queued; the message is retained until delivery can proceed or the user removes it (force send is available only when the send guards allow it). |
 | `Not sent yet: the pasted text couldn't be put on the computer whole ({}). Tap Send immediately to try again.` | B-soft | Paste failed; the message is queued with Send immediately on its row. |

@@ -158,6 +158,24 @@ class NoRefusals2215Test {
         assertFalse(vm.menuActionWaiting("w1:p1"))
     }
 
+    /** 2.2.20: like a queued message, it waits on its own server while another one is open. */
+    @Test fun aWaitingMenuActionOutlivesALookAtAnotherServer() {
+        vm.menuWaitPollMs = 300
+        val fake = Fake(res("$dir/bg-shell-133.ansi"))
+        open(fake, claude(Status.WORKING))
+        vm.newSession("w1:p1")
+        settle(4)
+        state(vm, "current", server.copy(id = "fixture-other"))
+        state(vm, "panes", listOf(claude(Status.IDLE)))
+        settle(4)
+        assertTrue("never on the other server: ${fake.writes()}", fake.writes().isEmpty())
+        state(vm, "current", server)
+        assertEquals("Start a new session", vm.linkWaitFor("w1:p1"))
+        settle(6)
+        assertTrue(fake.writes().toString(), fake.writes().any { "'agent' 'prompt' 'w1:p1' '/clear'" in it })
+        assertFalse(vm.menuActionWaiting("w1:p1"))
+    }
+
     @Test fun aMenuActionHeldByADraftWaitsThenGoesOnceTheBoxIsEmpty() {
         vm.menuWaitPollMs = 300
         val fake = Fake(res("/screens/claude/captured-2.1.329/composer-titled-list-typed.ansi"))
