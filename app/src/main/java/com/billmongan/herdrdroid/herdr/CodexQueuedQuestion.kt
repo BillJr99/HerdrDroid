@@ -210,10 +210,10 @@ internal object CodexQueuedQuestion {
         // block stops below it. A bounded run whose bottom row does not end in '?' is tool
         // noise, and the whole run above the blank hashes.
         val bounded = q >= 0 && (above[q].isBlank() || above[q].startsWith("? "))
-        val question = bounded && tail > q && above[tail].last() in "?？؟"
+        val questionEnding = bounded && tail > q && above[tail].last() in "?？؟"
         val first = when {
             q >= 0 && above[q].startsWith("? ") -> q
-            question -> {
+            questionEnding -> {
                 var f = tail
                 while (f - 1 > q && above[f - 1].last() !in "?？؟") f--
                 f
