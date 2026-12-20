@@ -208,6 +208,8 @@ internal object CodexQueuedQuestion {
             !above[end + 1].trimStart().startsWith("▸")) end++
         val question = mutableListOf<String>()
         var q = start - 1
+        // Codex leaves a blank line between the question and its first choice.
+        if (q >= 0 && above[q].isBlank()) q--
         while (q >= 0) {
             val r = above[q]
             when {
