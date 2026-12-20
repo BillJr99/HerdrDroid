@@ -145,7 +145,7 @@ internal fun BenchScreen(vm: AppViewModel, back: Screen, clock: () -> Long = { S
     val unrun = benchChecks.count { (state[it.id]?.mark ?: BenchMark.Unrun) == BenchMark.Unrun }
     val totalSeconds = benchChecks.sumOf { (state[it.id]?.seconds ?: 0L) }
 
-    Column(Modifier.fillMaxSize().background(Palette.Bg).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxSize().background(Palette.Ground).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.screen = back }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink) }
             Text("Bench mode", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
