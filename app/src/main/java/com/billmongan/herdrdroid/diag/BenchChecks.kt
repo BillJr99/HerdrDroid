@@ -198,10 +198,14 @@ internal sealed interface BenchMatch {
 data class BenchDraft(val server: String, val fields: JSONObject)
 
 private val HERDRDROID_HEADER = Regex("""^HERDRDROID BENCH REPORT version=(\S+) build=(\S+)""")
-private val HERDRDROID_ROW = Regex("""^([AB]\d{2}) (UNRUN|UNAVAILABLE|PASS|FAIL) screen=(\S+) time=(\d+)s evidence=(.*)$""")
+private val HERDRDROID_ROW = Regex("""^([AB]\d{2}) (UNRUN|UNAVAILABLE|PASS|FAIL) screen=(.*?) time=(\d+)s evidence=(.*)$""")
 private val LODESTONE_SECTION = Regex("""^LODESTONE (BENCH|PENDING|RECOVERY) REPORT fw=(\S+) build=(\S+)""")
 private val LODESTONE_SAFE = Regex("""^LODESTONE SAFE DIAGNOSTICS app=(\S+)""")
 private val LODESTONE_ROW = Regex("""^([ABR]\d{2}) (UNRUN|PASS|FAIL|SKIP|UNKNOWN)(?: time=(\d+)s)?(?: evidence=(.*))?$""")
+
+/** Header values go into the draft title, so they may hold only safe version/build characters. */
+private val HEADER_VALUE = Regex("""^[A-Za-z0-9._+-]+$""")
+private fun safeHeaderValue(value: String): Boolean = value.isBlank() || HEADER_VALUE.matches(value)
 
 /**
  * Reads the failed rows of a shared bench report, in either app's format. The incoming text is
@@ -217,9 +221,9 @@ fun parseBenchFailures(text: String): List<BenchFailure> {
     var build = ""
     for (raw in text.lines()) {
         val line = raw.trimEnd()
-        val herd = HERDRDROID_HEADER.matchEntire(line)
-        val lodge = LODESTONE_SECTION.matchEntire(line)
-        val safe = LODESTONE_SAFE.matchEntire(line)
+        val herd = HERDRDROID_HEADER.find(line)
+        val lodge = LODESTONE_SECTION.find(line)
+        val safe = LODESTONE_SAFE.find(line)
         when {
             herd != null -> {
                 source = "HerdrDroid"; section = "HerdrDroid"
@@ -236,6 +240,7 @@ fun parseBenchFailures(text: String): List<BenchFailure> {
             else -> {
                 val row = (if (source == "HerdrDroid") HERDRDROID_ROW else LODESTONE_ROW).matchEntire(line) ?: continue
                 if (row.groupValues[2] != "FAIL") continue
+                if (!safeHeaderValue(version) || !safeHeaderValue(build)) continue
                 val evidence = if (source == "HerdrDroid") row.groupValues[5] else row.groupValues[4].orEmpty()
                 out += BenchFailure(
                     source = source,
@@ -269,7 +274,18 @@ fun benchCardDraft(failure: BenchFailure): JSONObject = JSONObject()
 internal fun findBenchCard(state: Map<String, BoardServer>, server: String, source: String, id: String): BenchMatch? {
     val board = state[server] ?: return null
     val marker = benchMarker(source, id)
-    fun matches(value: String) = value.lowercase().contains(marker)
+    fun matches(value: String): Boolean {
+        val lower = value.lowercase()
+        var at = lower.indexOf(marker)
+        while (at >= 0) {
+            val end = at + marker.length
+            val leftOk = at == 0 || !lower[at - 1].isLetterOrDigit()
+            val rightOk = end >= lower.length || !lower[end].isLetterOrDigit()
+            if (leftOk && rightOk) return true
+            at = lower.indexOf(marker, end)
+        }
+        return false
+    }
     board.cards.values.firstOrNull { matches(it.title) || matches(it.data.string("resume_notes").orEmpty()) }
         ?.let { return BenchMatch.Card(it) }
     board.edits.filter { it.kind == BoardEditKind.Create }
