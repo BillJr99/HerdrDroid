@@ -280,7 +280,7 @@ internal fun BenchShareDialog(
                         TextButton(
                             onClick = { server?.let { onFile(it, failure) } },
                             enabled = server != null,
-                            modifier = Modifier.testTag("bench-share-file-${failure.id}"),
+                            modifier = Modifier.testTag("bench-share-file-${failure.source}-${failure.section}-${failure.id}"),
                         ) { Text("File") }
                     }
                 }

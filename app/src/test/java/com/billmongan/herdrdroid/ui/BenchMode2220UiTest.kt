@@ -137,6 +137,8 @@ class BenchMode2220UiTest {
             assertNotNull(draft)
             assertEquals("srv", draft!!.server)
             assertTrue(draft.fields.optString("title").contains("HerdrDroid bench B01"))
+            // The screen comes from the known check, not from any report text.
+            assertTrue(draft.fields.optString("resume_notes").contains("screen=Chat"))
             assertEquals(Screen.Board, vm!!.screen)
         }
     }
@@ -240,6 +242,18 @@ class BenchMode2220UiTest {
         openBench()
         rule.onNodeWithContentDescription("Back").performClick()
         rule.runOnIdle { assertEquals(Screen.Settings(Screen.Home), vm!!.screen) }
+    }
+
+    @Test fun shareDialogTagsAreUniquePerSourceAndSection() {
+        val failures = listOf(
+            com.billmongan.herdrdroid.diag.BenchFailure("Lodestone", "B02", "bench", "", 1L, "a", "v", "b"),
+            com.billmongan.herdrdroid.diag.BenchFailure("Lodestone", "B02", "pending", "", 2L, "b", "v", "b"),
+        )
+        rule.setContent {
+            BenchShareDialog(failures, listOf("srv" to "Server"), onFile = { _, _ -> }, onDismiss = {})
+        }
+        rule.onNodeWithTag("bench-share-file-Lodestone-bench-B02").assertExists()
+        rule.onNodeWithTag("bench-share-file-Lodestone-pending-B02").assertExists()
     }
 
     @Test fun markButtonsSayWhichCheckAndMarkTheySet() {

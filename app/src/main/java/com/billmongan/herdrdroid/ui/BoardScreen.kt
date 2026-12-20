@@ -330,6 +330,13 @@ internal fun BoardScreen(
     LaunchedEffect(draft) {
         if (draft != null) editor = BoardEditor(draft.server, state[draft.server]?.storeId, initial = draft.fields)
     }
+    // A "New card" tap captured before its store loaded keeps a null storeId; refresh it once the
+    // store arrives, so the editor opens instead of being swallowed by the gate.
+    LaunchedEffect(editor?.server, state[editor?.server]?.storeId) {
+        val open = editor ?: return@LaunchedEffect
+        val current = state[open.server]?.storeId
+        if (current != null && open.storeId != current) editor = open.copy(storeId = current)
+    }
     editor?.takeIf { state[it.server]?.storeId != null && state[it.server]?.replaced != true && state[it.server]?.storeId == it.storeId }?.let { target ->
         val pendingDraft = draft
         BoardCardEditor(target.card, target.initial, onDismiss = { editor = null; if (pendingDraft != null) onDraftDone() }) { fields ->

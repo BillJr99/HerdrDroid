@@ -307,6 +307,26 @@ class BoardScreen2212UiTest {
         }
     }
 
+    @Test fun aNewCardTapBeforeTheStoreLoadsOpensOnceItArrives() {
+        val current = mutableStateOf(mapOf<String, BoardServer>())
+        rule.setContent {
+            BoardScreen(
+                servers = listOf(BoardSource("one", "First", online = true)),
+                state = current.value,
+                onMenu = {}, onBack = {}, onRefresh = {},
+                onDetail = { _, _ -> null },
+                onCreate = { _, _ -> }, onEdit = { _, _, _ -> },
+                onNote = { _, _, _ -> }, onResolve = { _, _, _ -> },
+            )
+        }
+        // The store is still absent, so the editor captures a null storeId.
+        rule.onNodeWithText("New card").performClick()
+        rule.runOnIdle { current.value = mapOf("one" to BoardServer("first-store")) }
+        rule.waitForIdle()
+        // The editor refreshed its storeId and opened.
+        rule.onNodeWithText("Save").assertExists()
+    }
+
     @Composable
     private fun DetailBoard(
         board: BoardServer,

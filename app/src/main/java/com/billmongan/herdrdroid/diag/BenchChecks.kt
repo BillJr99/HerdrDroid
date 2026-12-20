@@ -293,7 +293,12 @@ fun benchCardDraft(failure: BenchFailure): JSONObject = JSONObject()
     .put("goal", "Reproduce ${failure.id} on the device, fix, then re-run it.")
     .put("next", "Reproduce ${failure.id} on the device, fix, then re-run bench case ${failure.id}.")
     .put("state", "backlog")
-    .put("resume_notes", "${benchMarker(failure.source, failure.id)} FAIL section=${failure.section} time=${failure.timeSeconds}s evidence=${failure.evidence}")
+    .put(
+        "resume_notes",
+        "${benchMarker(failure.source, failure.id)} FAIL section=${failure.section}" +
+            (if (failure.screen.isNotBlank()) " screen=${failure.screen}" else "") +
+            " time=${failure.timeSeconds}s evidence=${failure.evidence}",
+    )
 
 /** The cached card or queued create that already files [source] + [id] on [server], if any. */
 internal fun findBenchCard(state: Map<String, BoardServer>, server: String, source: String, id: String): BenchMatch? {
