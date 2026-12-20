@@ -782,7 +782,8 @@ class FollowEndsWithItsChannel(unittest.TestCase):
 
     def test_no_copy_is_left_when_the_visit_ends_as_its_folder_is_made_or_removed(self):
         # The visits above hit these moments only now and then, so here the interrupt comes exactly there.
-        make, remove = tempfile.mkdtemp, shutil.rmtree
+        make = tempfile.mkdtemp
+        real_rmtree = tempfile.TemporaryDirectory._rmtree.__func__
 
         def interrupt():
             signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
@@ -792,12 +793,13 @@ class FollowEndsWithItsChannel(unittest.TestCase):
             interrupt()
             return folder
 
-        def removed(*args, **kwargs):
+        @classmethod
+        def removed(cls, name, *args, **kwargs):
             interrupt()
-            return remove(*args, **kwargs)
+            return real_rmtree(cls, name, *args, **kwargs)
 
         self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, lambda *_: sys.exit(0)))
-        for name, change in (("made", patch.object(tempfile, "mkdtemp", made)), ("removed", patch.object(shutil, "rmtree", removed))):
+        for name, change in (("made", patch.object(tempfile, "mkdtemp", made)), ("removed", patch.object(tempfile.TemporaryDirectory, "_rmtree", removed))):
             with self.subTest(name), tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as tmp:
                 cid = json.loads(self.agy_home(home))["pin_sid"]
                 with patch.dict(os.environ), patch.object(tempfile, "tempdir", tmp):
