@@ -14,7 +14,6 @@ internal class CoordinatorSync(private val vm: AppViewModel) {
     private val prefs get() = context.getSharedPreferences("cogload", Context.MODE_PRIVATE)
     val files = mutableStateMapOf<String, CoordinatorFile>()
     val notes = mutableStateMapOf<String, String>()
-    val drafts = mutableStateMapOf<String, String>()
     val queue = mutableStateMapOf<String, String>()
     private val busy = mutableSetOf<String>()
 
@@ -28,11 +27,10 @@ internal class CoordinatorSync(private val vm: AppViewModel) {
 
     private fun pending(id: String) = JSONObject(prefs.getString("pending_$id", "{}") ?: "{}")
 
-    fun enqueue(id: String) {
-        val text = drafts[id]?.trim().orEmpty()
+    fun enqueue(id: String, draft: String) {
+        val text = draft.trim()
         if (text.isEmpty() || id in queue) return
         queue[id] = text
-        drafts.remove(id)
         notes[id] = "Message queued."
         refresh(id)
     }
@@ -56,7 +54,7 @@ internal class CoordinatorSync(private val vm: AppViewModel) {
                         val pane = coordinatorTarget(vm.panes, old)
                         val label = pane?.tabLabel ?: old
                         if (coordinatorLabel.matches(label)) {
-                            file = client.coordinatorFile(connection, JSONObject().put("selected", label).put("pane_id", pane?.id))
+                            file = client.coordinatorFile(connection, JSONObject().put("selected", label).put("migrate", true))
                             if (!live()) return@launch
                         }
                     }
@@ -81,17 +79,22 @@ internal class CoordinatorSync(private val vm: AppViewModel) {
                     notes[id] = "Waiting for the coordinator pane to open."
                     return@launch
                 }
-                // Only a confirmed pre-write refusal can put this message back in the queue.
-                queue.remove(id)
+                // Keep the single queue slot occupied until the checked send settles.
+                // A confirmed pre-write refusal may retry. An uncertain write must never retry.
+                var retry = false
                 notes[id] = "Sending to ${file.name}."
                 val bound = AppViewModel.BoundSend(target, text, connection = connection,
                     admitted = { live() && pending(id).length() == 0 && file.target(vm.panes)?.id == target.id },
                     onDropped = { why ->
-                        queue[id] = text
+                        retry = true
                         notes[id] = why ?: "Waiting for the coordinator pane."
                     },
                     onUncertain = { notes[id] = "Check the pane before sending again. Delivery is uncertain." })
-                vm.sendBoundOnce(target, text, bound) { notes[id] = "Message sent." }
+                try {
+                    vm.sendBoundOnce(target, text, bound) { notes[id] = "Message sent." }
+                } finally {
+                    if (!retry) queue.remove(id)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

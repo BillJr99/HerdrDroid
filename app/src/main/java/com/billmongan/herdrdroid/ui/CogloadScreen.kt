@@ -118,7 +118,7 @@ internal fun CogloadScreen(vm: AppViewModel) {
     val sync = vm.coordinatorSync
     val id = serverId.orEmpty()
     val file = sync.files[id]
-    var draft by remember(serverId) { mutableStateOf(sync.drafts[id].orEmpty()) }
+    var draft by remember(serverId) { mutableStateOf("") }
     var notice by remember { mutableStateOf<String?>(null) }
     var pluginNote by remember { mutableStateOf<String?>(null) }
     var lines by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -341,8 +341,7 @@ internal fun CogloadScreen(vm: AppViewModel) {
                 if (file.name != null && !file.paused && file.target(vm.panes) == null && !vm.linkDown) {
                     notice = "The coordinator pane is gone. Your draft is here."
                 } else {
-                    sync.drafts[id] = draft
-                    sync.enqueue(id)
+                    sync.enqueue(id, draft)
                     draft = ""
                     notice = null
                 }

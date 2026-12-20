@@ -45,6 +45,14 @@ class CoordinatorFileTest(unittest.TestCase):
         self.assertEqual(names[::-1], self.result(self.start(order=names[::-1]))['settings']['order'])
         self.assertIsNone(self.result(self.start(selected=None))['settings']['selected'])
 
+    def test_migration_preserves_pause_and_current_assignment(self):
+        self.file.parent.mkdir()
+        self.file.write_text(json.dumps(dict(version=1, paused=True, coordinator="agent-b")))
+        saved = self.result(self.start(selected="agent-a", migrate=True))
+        self.assertEqual("agent-a", saved["settings"]["selected"])
+        self.assertTrue(saved["paused"])
+        self.assertEqual("agent-b", saved["coordinator"])
+
     def test_reject_bad_input_without_replacing_file(self):
         self.file.parent.mkdir()
         for raw in ['{', '{"version":2}', '{"version":1,"settings":false}']:

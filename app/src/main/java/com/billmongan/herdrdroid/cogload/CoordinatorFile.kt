@@ -69,7 +69,7 @@ def update(patch):
         for key in ('order','handoff_percent','selected'):
             if key in patch:
                 settings[key] = patch[key]
-        if patch.get('selected'):
+        if patch.get('selected') and not patch.get('migrate'):
             doc.update(previous=doc.get('coordinator'), coordinator=patch['selected'],
                        pane_id=patch.get('pane_id'), paused=False,
                        since=datetime.datetime.now(datetime.timezone.utc).isoformat())
