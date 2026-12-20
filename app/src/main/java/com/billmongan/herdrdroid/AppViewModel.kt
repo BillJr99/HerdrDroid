@@ -12374,7 +12374,11 @@ class AppViewModel internal constructor(
                 !q.ownBang && pendingSends.any { it.isFor(server, p.id) && (it.waiting || it.awaitingLink) }) continue
             // 2.2.0: an OpenCode pane herdr keeps blocked with no dialog on screen counts as ready; the send still checks.
             // 2.2.15: a Claude pane whose only activity is a background task takes it now.
+            // A command is still attempted on a working background-input pane: its guarded write re-reads the live
+            // screen and refuses a running turn or a draft, so the queue must not depend on the app's own last read
+            // (which is absent right after a reconnect, where nothing has read the chat yet).
             val ready = queueStatus(p).let { it == Status.IDLE || it == Status.DONE } ||
+                (q.command && p.status == Status.WORKING && takesInputDuringBackgroundWork(p.agent)) ||
                 p.status == Status.NEEDS_YOU && (currentHermesUsage(p)?.composerReady == true || p.openCodeStaleBlock ||
                     // 2.2.14: herdr still says blocked, but the open pane's latest read shows its empty composer and no dialog.
                     paneTextPane == p.id && paneReadProblem == null && staleNeedsYouScreen(p.agent, paneText, p.id))
