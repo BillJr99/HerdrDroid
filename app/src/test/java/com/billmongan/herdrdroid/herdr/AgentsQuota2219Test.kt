@@ -99,6 +99,13 @@ class AgentsQuota2219Test {
         assertNull(shownPaneQuota(usage, claude1.copy(quotaReading = PaneQuotaReading(88.0, now))))
     }
 
+    @Test fun aMissingAccountReportNeverShowsPaneContextAsPlanUsage() {
+        val pane = codex.copy(quotaReading = PaneQuotaReading(88.0, now))
+        assertNull(shownPaneQuota(null, pane))
+        assertNull(shownPaneQuota(null, pane.copy(agent = "agy"), "Gemini"))
+        assertNull(shownPaneQuota(null, pane.copy(agent = "pi")))
+    }
+
     @Test fun anAgentWithNoUsageDataKeepsItsOwnFigure() {
         assertEquals(10.0, shownPaneQuota(null, shellA.copy(quotaReading = PaneQuotaReading(10.0, now)))!!.usedPercent, 0.0)
     }
