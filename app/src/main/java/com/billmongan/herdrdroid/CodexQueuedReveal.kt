@@ -25,6 +25,14 @@ import kotlinx.coroutines.withTimeoutOrNull
  * cannot be read whole. It only reveals the picker; the ordinary read then renders the open picker
  * read-only. No move, no text, no Enter, and no second key after an uncertain delivery.
  */
+/** A guarded reveal plus the question fingerprint that tells successive questions apart (2.2.20). */
+private data class GuardedReveal(
+    val guard: CardGuard,
+    val occupant: String,
+    val region: com.billmongan.herdrdroid.herdr.CardRegion,
+    val fingerprint: Int,
+)
+
 internal class CodexQueuedReveal(
     private val vm: AppViewModel,
     private val paneDispatch: PaneDispatch,
@@ -96,7 +104,7 @@ internal class CodexQueuedReveal(
                 val listed = vm.paneOn(server, paneId)
                 if (listed == null || (listed.scrollOffset ?: 0) != 0 ||
                     !target.pane.sameCardOccupant(listed)) return
-                val (guard, occupant, region) = try {
+                val (guard, occupant, region, fingerprint) = try {
                     val (paneNow, occ) = cInit.cardPaneGuarded(paneId, target.connection) ?: return
                     if (occ == null || (paneNow.scrollOffset ?: 0) != 0 ||
                         !target.pane.sameCardOccupant(paneNow)) return
@@ -107,7 +115,7 @@ internal class CodexQueuedReveal(
                     val again = cInit.readStyledViewport(paneId, target.connection)
                     val againRegion = CodexQueuedQuestion.revealRegion(again) ?: return
                     if (cardGuardScreen(again, againRegion, target.pane.agent) != screen) return
-                    Triple(CardGuard(occ, screen), occ, region)
+                    GuardedReveal(CardGuard(occ, screen), occ, region, CodexQueuedQuestion.revealFingerprint(raw))
                 } catch (e: Exception) {
                     if (e is CancellationException && e !is TimeoutCancellationException) throw e
                     if (e is LinkDown) noteLinkDown(cInit, server, e)
@@ -118,9 +126,9 @@ internal class CodexQueuedReveal(
                 // second and must never mint a new shot after an uncertain delivery). The exact
                 // live guard.screen above still guards the wire send itself.
                 // 2.2.20: successive questions share the indicator rows. Mix the question
-        // text above the count row into the shot: a new question re-reveals,
-        // a re-read of the same indicator stays a no-op.
-        val shotKey = "$server|$paneId|$occupant|${region.below}|${region.count}|${CodexQueuedQuestion.revealFingerprint(raw)}"
+                // text above the count row into the shot: a new question re-reveals,
+                // a re-read of the same indicator stays a no-op.
+                val shotKey = "$server|$paneId|$occupant|${region.below}|${region.count}|$fingerprint"
                 if (!shot(shotKey, add = true)) return
                 val permit = writeGate.open(key, WritePermit { gateOk(cInit) })
                 if (permit == null) { shot(shotKey, add = false); return }
