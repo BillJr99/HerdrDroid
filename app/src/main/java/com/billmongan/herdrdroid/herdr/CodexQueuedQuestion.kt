@@ -212,7 +212,7 @@ internal object CodexQueuedQuestion {
             q >= 0 && above[q].startsWith("? ") -> q
             bounded -> {
                 var f = tail
-                while (f - 1 > q && above[f - 1].lastOrNull() !in "?？؟") f--
+                while (f - 1 > q && above[f - 1].last() !in "?？؟") f--
                 f
             }
             else -> tail + 1
