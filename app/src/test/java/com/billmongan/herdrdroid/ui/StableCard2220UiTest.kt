@@ -13,7 +13,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -118,9 +117,9 @@ class StableCard2220UiTest {
     @Test fun inAShortScreenChat() = screenChat(2)
 
     private fun screenChat(lines: Int) {
+        val follow = TerminalFollow()
         rule.setContent {
             val scroll = rememberScrollState()
-            val follow = remember<TerminalFollow> { TerminalFollow() }
             val place = rememberCardPlace(scroll)
             val text = (1..lines + n).joinToString("\n") { "Step $it finished" }
             TerminalFollowEffects(scroll, follow, text, place = place)

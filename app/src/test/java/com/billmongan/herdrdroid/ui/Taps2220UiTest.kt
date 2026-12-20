@@ -277,10 +277,10 @@ class Taps2220UiTest {
     /** He reads far above the card; rows that arrive under that text leave it where it is. */
     @Test fun readingFarAboveTheCardIsNotDisturbed() {
         var n by mutableIntStateOf(0)
+        val follow = TerminalFollow()
         rule.setContent {
             val scroll = rememberScrollState()
             val place = rememberCardPlace(scroll)
-            val follow = androidx.compose.runtime.remember<TerminalFollow> { TerminalFollow() }
             TerminalFollowEffects(scroll, follow, "$n", place = place)
             Column(Modifier.size(360.dp, 600.dp).testTag("frame").cardView(place).verticalScroll(scroll)) {
                 repeat(30) { Text("Earlier $it", Modifier.height(40.dp)) }
