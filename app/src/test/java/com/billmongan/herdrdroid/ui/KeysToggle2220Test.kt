@@ -3,11 +3,13 @@ package com.billmongan.herdrdroid.ui
 import android.app.Application
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel
@@ -132,6 +134,27 @@ class KeysToggle2220Test {
         rule.onNodeWithTag("key-space").assertDoesNotExist()
         openComposerMenu()
         rule.onNodeWithText("Show keys").assertIsDisplayed()
+        rule.onNodeWithText("Show keys").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("key-space").assertIsDisplayed()
+    }
+
+    @Test fun hideKeysLeavesTheSlashCommandOpen() {
+        harness()
+        rule.setContent { AgentScreen(vm!!, "p1", readScreen = {}) }
+        rule.onNode(hasSetTextAction()).performTextInput("/model")
+        rule.onNodeWithContentDescription("Send").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("/model: use the keys to choose").assertExists()
+        rule.onNodeWithTag("key-space").assertIsDisplayed()
+
+        openComposerMenu()
+        rule.onNodeWithText("Hide keys").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("key-space").assertDoesNotExist()
+        rule.onNodeWithText("/model: use the keys to choose").assertExists()
+
+        openComposerMenu()
         rule.onNodeWithText("Show keys").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("key-space").assertIsDisplayed()
