@@ -27,6 +27,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w420dp-h1100dp")
@@ -307,7 +308,9 @@ class BoardScreen2212UiTest {
         }
     }
 
-    @Test fun anOpenNewCardEditorIsNotReboundToADifferentStore() {
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun anOpenNewCardEditorIsNotReboundToADifferentStore() {
         val current = mutableStateOf(mapOf("one" to BoardServer("first-store")))
         rule.setContent {
             BoardScreen(
@@ -328,7 +331,9 @@ class BoardScreen2212UiTest {
         rule.onNodeWithText("Save").assertDoesNotExist()
     }
 
-    @Test fun aNewCardTapBeforeTheStoreLoadsOpensOnceItArrives() {
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aNewCardTapBeforeTheStoreLoadsOpensOnceItArrives() {
         val current = mutableStateOf(mapOf<String, BoardServer>())
         rule.setContent {
             BoardScreen(
