@@ -703,6 +703,7 @@ internal suspend fun AppViewModel.readPaneImpl(paneId: String, forceLive: Boolea
         if (p != null) autoOpenCodexQueued(cardOwner, p, text)
         // 2.2.2: a card shows once the reads confirm it; only then is it recorded.
         val (cardParsed, cardShows) = offerQuestionRead(serverId, paneId, text)
+        rememberOpenCard(serverId, paneId, cardParsed, cardShows, text)
         if (cardShows != com.billmongan.herdrdroid.herdr.CardShows.READING)
             invalidateCarry(serverId, paneId, cardParsed, fromQuestions = false)
         if (cardShows == com.billmongan.herdrdroid.herdr.CardShows.CARD || cardShows == com.billmongan.herdrdroid.herdr.CardShows.NONE)
@@ -918,7 +919,8 @@ internal fun AppViewModel.questionCardForImpl(paneId: String, parsed: Prompt?, a
     val confirmed = decision?.parsed
     val coherent = if (decision != null && confirmed != null && parsed != null && claudeChatAnswerFits(confirmed, parsed))
         decision.copy(parsed = parsed) else decision
-    val shown = if (!questionConfirm.seen(key)) parsed
+    // 2.2.20: a preview from the background is no read of this visit: its question waits for one.
+    val shown = if (!questionConfirm.seen(key) && prefetchedPaneText(paneId) == null) parsed
         else com.billmongan.herdrdroid.herdr.shownCard(parsed, coherent, agent)
     if ((shown == null || shown.unreadQuestion) && pane(paneId)?.agent.equals("claude", true) && screenText != null)
         return com.billmongan.herdrdroid.herdr.claudeReviewPreview(screenText, parsed) ?: shown
@@ -930,7 +932,7 @@ internal fun AppViewModel.questionCardForImpl(paneId: String, parsed: Prompt?, a
 }
 
 /** One read of [paneId]'s screen offered to the question confirmation: the card [cardParse] gives for it. */
-internal fun AppViewModel.offerQuestionRead(serverId: String?, paneId: String, text: String): Pair<Prompt?, com.billmongan.herdrdroid.herdr.CardShows> {
+internal fun AppViewModel.offerQuestionRead(serverId: String?, paneId: String, text: String, countRead: Boolean = true): Pair<Prompt?, com.billmongan.herdrdroid.herdr.CardShows> {
     val key = "$serverId|$paneId"
     val pane = pane(paneId)
     val parseText = styledCardText(paneId, text) ?: text
@@ -940,11 +942,46 @@ internal fun AppViewModel.offerQuestionRead(serverId: String?, paneId: String, t
             com.billmongan.herdrdroid.ui.ChatFallback.effectiveBlocked(pane?.let(::cardStatus) == Status.NEEDS_YOU, parseText, pane?.agent),
             framed = pane != null && requiresLivePiQuestion(pane))
     }
-    val verdict = questionConfirm.decide(key, read)
+    // 2.2.20: a preview from the background is no read of this visit: it confirms nothing and counts nothing.
+    val verdict = if (countRead) questionConfirm.decide(key, read) else questionConfirm.preview(key, read)
     if (verdict.gaveUp) com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "$paneId: the dialog kept changing; showing the newest complete read")
     val d = com.billmongan.herdrdroid.herdr.CardDecision(parsed, verdict)
     if (cardDecisions[key] != d) cardDecisions[key] = d
+    if (countRead) noteQuestionState(serverId, paneId, parseText, parsed, verdict.shows == com.billmongan.herdrdroid.herdr.CardShows.CARD)
     return parsed to verdict.shows
+}
+
+/** The state of the open pane's question after a full read of one visit over one connection (2.2.20). */
+internal data class OpenQuestion(val server: String?, val pane: String, val visit: Any, val connection: Any?,
+    val state: com.billmongan.herdrdroid.herdr.QuestionState)
+
+private fun AppViewModel.noteQuestionState(serverId: String?, paneId: String, screen: String, parsed: Prompt?, confirmed: Boolean) {
+    val pane = pane(paneId)
+    val link = herdr?.connectionIdentity
+    val was = openQuestion
+    // Another pane, another visit or a reconnect starts again.
+    if (was == null || was.server != serverId || was.pane != paneId || was.visit != paneVisit || was.connection !== link) questionReads.clear()
+    val status = pane?.let(::cardStatus)
+    val logged = transcriptPane == paneId && com.billmongan.herdrdroid.ui.TextQuestion.dialogOpenInLog(transcriptItems, status)
+    val state = questionReads.onRead("$serverId|$paneId", screen, pane?.agent, parsed, confirmed, status == Status.NEEDS_YOU, logged,
+        mayWait = status != Status.WORKING)
+    if (state == com.billmongan.herdrdroid.herdr.QuestionState.FAILED && (was?.state != state || was.pane != paneId))
+        com.billmongan.herdrdroid.diag.ParserGaps.add(com.billmongan.herdrdroid.diag.ParserGap(System.currentTimeMillis(),
+            pane?.agent ?: "unknown agent", versionOf(paneId), com.billmongan.herdrdroid.ui.ChatFallback.snapshot(screen, 60)))
+    openQuestion = OpenQuestion(serverId, paneId, paneVisit, link, state)
+}
+
+/**
+ * What Chat may say about the question on [paneId] when it would draw [prompt]. Before a full read of this visit, and
+ * while the pane can't be read (a dropped link), it is still being read.
+ */
+internal fun AppViewModel.questionState(paneId: String, waits: Boolean, prompt: Prompt?, promptLike: Boolean): com.billmongan.herdrdroid.herdr.QuestionState = when {
+    com.billmongan.herdrdroid.herdr.answersItself(prompt) -> com.billmongan.herdrdroid.herdr.QuestionState.READ
+    !waits && !promptLike && prompt == null -> com.billmongan.herdrdroid.herdr.QuestionState.NONE
+    link == Link.CONNECTED && paneReadProblem == null && paneTextPane == paneId && openQuestion?.let {
+        it.server == current?.id && it.pane == paneId && it.visit == paneVisit && it.connection === herdr?.connectionIdentity
+    } == true && openQuestion?.state == com.billmongan.herdrdroid.herdr.QuestionState.FAILED -> com.billmongan.herdrdroid.herdr.QuestionState.FAILED
+    else -> com.billmongan.herdrdroid.herdr.QuestionState.READING
 }
 
 internal fun AppViewModel.voiceCardStillReadingImpl(target: CardTarget): Boolean {

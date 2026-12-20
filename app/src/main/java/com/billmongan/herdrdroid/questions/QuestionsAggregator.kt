@@ -198,12 +198,21 @@ class QuestionsAggregator internal constructor(
                 // Its dialog closed while herdr still says it needs you: "Answered" shows its full
                 // time; once it has gone, a pane still needing you is read again as a new entry.
                 old.state == EntryState.ANSWERED -> old
+                // The link dropped on a confirmed question: its answers stay for when it is back, with the
+                // offline promise, instead of degrading to unread and hiding the wait. A reconnect still
+                // reads it afresh, and another occupant still starts it again.
+                old.state == EntryState.READY && old.prompt != null && old.source.connection != null && src.connection == null ->
+                    // The target was bound to the dead connection: without clearing it the offline promise never shows.
+                    old.copy(source = src, target = null)
                 old.source.connection !== src.connection || old.source.current != src.current ||
                     (old.source.candidate && !src.candidate && old.state == EntryState.UNREAD) -> {
                     if (old.state == EntryState.READY && old.prompt != null) lastPrompt[key] = old.prompt
                     QuestionEntry(src, EntryState.READING, since = old.since, generation = old.generation)
                 }
-                else -> old.copy(source = src)
+                // A target bound to a dead connection sends nothing: forget it with the link, a fresh read binds again.
+                // Only on a genuine death (it had one): without a link on either side the target stays, so an
+                // unchanged refresh still publishes nothing.
+                else -> old.copy(source = src, target = if (old.source.connection != null && src.connection == null) null else old.target)
             }
         }
         val gone = byKey.keys.filter { it !in listed && it !in held }
