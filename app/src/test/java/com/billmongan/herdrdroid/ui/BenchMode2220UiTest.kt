@@ -208,6 +208,34 @@ class BenchMode2220UiTest {
         }
     }
 
+    /**
+     * 2.2.20 (hd2220-bench-filing): a live BenchScreen restores a real manual mark and its timing
+     * through the Compose state restoration tester, and restoration submits nothing.
+     */
+    @Test fun aLiveBenchScreenRestoresAManualMarkAndTimingAndSubmitsNothing() {
+        val v = rule.runOnUiThread { AppViewModel(app).also { it.holdReconnectForTest() } }
+        vm = v
+        val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(rule)
+        restoration.setContent { BenchScreen(v, Screen.Settings(Screen.Home), clock = { now }, server = "srv") }
+        rule.onNodeWithTag("bench-B01-start").performScrollTo().performClick()
+        now = 42_000
+        rule.onNodeWithTag("bench-B01-PASS").performScrollTo().performClick()
+        rule.onNodeWithTag("bench-B01-mark").assertTextEquals("Mark: PASS")
+        rule.onNodeWithTag("bench-B01-time").assertTextEquals("Time: 42s")
+
+        rule.runOnUiThread { restoration.emulateSavedInstanceStateRestore() }
+        rule.waitForIdle()
+
+        rule.onNodeWithTag("bench-B01-mark").assertTextEquals("Mark: PASS")
+        rule.onNodeWithTag("bench-B01-time").assertTextEquals("Time: 42s")
+        rule.runOnIdle {
+            assertNull(vm!!.pendingShare)
+            assertNull(vm!!.benchDraft)
+            assertNull(vm!!.benchShare)
+            assertTrue(vm!!.boardStore.state.value.values.all { it.edits.isEmpty() })
+        }
+    }
+
     @Test fun backReturnsToSettings() {
         openBench()
         rule.onNodeWithContentDescription("Back").performClick()
