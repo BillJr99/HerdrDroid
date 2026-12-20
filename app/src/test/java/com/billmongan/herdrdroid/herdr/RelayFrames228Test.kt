@@ -76,6 +76,13 @@ class RelayFrames228Test {
         assertEquals(setOf(code, code2), got.map { it.code }.toSet())
     }
 
+    /** Brief item 4: the notice holds exactly one frame and nothing else. */
+    @Test fun noticeHoldsExactlyOneFrameAndNothingElse() {
+        val text = checkNotNull(CrossServerNotice.text(listOf("Hermes on server1")))
+        assertEquals(1, text.split("HDMSG2 ").size - 1)
+        assertTrue("template frame is complete", text.contains("HDTO ") && text.contains("HDEND "))
+    }
+
     @Test fun aCodeCannotChangeDestinationOrMessageEvenAfterReload() {
         var stored = ""
         fun ledger() = CrossServerCodeLedger({ stored }, { stored = it })
