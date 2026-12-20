@@ -113,6 +113,23 @@ internal fun ParserSelfCheckScreen(vm: AppViewModel, back: Screen) {
             Family("Draft", report.draft)
             Family("Quota", report.quota)
             if (report.isEmpty) Text("No detector matched this screen.", color = Palette.Muted, fontSize = 13.sp)
+            Gaps()
+        }
+    }
+}
+
+/** 2.2.20: the questions no parser understood ([com.billmongan.herdrdroid.diag.ParserGaps]), to fix the parser from. */
+@Composable
+private fun Gaps() {
+    val gaps = com.billmongan.herdrdroid.diag.ParserGaps.kept
+    if (gaps.isEmpty()) return
+    Text("Questions the app did not understand (kept in memory until the app closes)", color = Palette.Muted, fontSize = 13.sp)
+    gaps.forEach { gap ->
+        Surface(shape = RoundedCornerShape(16.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line)) {
+            androidx.compose.foundation.text.selection.SelectionContainer(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text("${gap.agent} ${gap.version.orEmpty()} · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(gap.at))}\n" +
+                    gap.rows.joinToString("\n"), color = Palette.Ink, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            }
         }
     }
 }
