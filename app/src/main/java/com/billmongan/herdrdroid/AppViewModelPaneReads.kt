@@ -774,7 +774,8 @@ private suspend fun AppViewModel.readPaneDraft(paneId: String, text: String, que
     val plain = com.billmongan.herdrdroid.herdr.paneDraftOf(text, agent)?.text
         ?: com.billmongan.herdrdroid.herdr.inputLineOf(text, agent)
     val key = listOf(paneId, plain, Occupant.of(o.pane), o.visit, o.connection, now.status)
-    if (key == draftReadFor) {
+    // 2.2.20: a "typed as plain text" verdict is never reused: the same words can be a real paste now (its styles are not in the key).
+    if (key == draftReadFor && paneDraft?.literalLabel != true) {
         // Same plain line, occupant and status: the last verdict stands (a draft keeps its card).
         if (paneDraftShown?.target?.pane?.id != paneId && paneDraftShown != null) paneDraft = null
         return
@@ -783,8 +784,12 @@ private suspend fun AppViewModel.readPaneDraft(paneId: String, text: String, que
     if (!stillShown()) return
     val draft = live?.takeIf { o.isCurrent(o.client) && detectPrompt(forPhone(it), false, agent, versionOf(paneId)) == null }
         ?.let { com.billmongan.herdrdroid.herdr.stuckComposerDraft(it, agent) ?: com.billmongan.herdrdroid.herdr.paneDraftOf(it, agent) }
-    // A failed read is not a verdict: read again next time.
+    // A failed read is not a verdict: read again next time. A shown draft stays, but "typed as plain text" is not kept on it.
     draftReadFor = key.takeIf { live != null }
+    if (live == null && paneDraft?.literalLabel == true && paneDraft?.target?.pane?.id == paneId) {
+        paneDraft = paneDraft?.copy(literalLabel = false)
+        return
+    }
     if (live != null) {
         val nextSet = if (draft != null) paneDrafts + paneId else paneDrafts - paneId
         if (nextSet != paneDrafts) {
@@ -800,7 +805,8 @@ private suspend fun AppViewModel.readPaneDraft(paneId: String, text: String, que
             // A suggestion list may be in the box's buffer: no Clear either.
             // 2.2.8: per agent's clear key (Backspace, or Ctrl+U on a one-row draft).
             statusAllowsAction && o.client.backend == Backend.TUI && com.billmongan.herdrdroid.herdr.clearableDraft(agent, it),
-            com.billmongan.herdrdroid.herdr.draftSendBlock(it, effectiveDraftStatus, now.agentName))
+            com.billmongan.herdrdroid.herdr.draftSendBlock(it, effectiveDraftStatus, now.agentName),
+            literalLabel = it.literalLabel)
         paneDraft?.takeIf { d -> d == shown } ?: shown
     }
 }

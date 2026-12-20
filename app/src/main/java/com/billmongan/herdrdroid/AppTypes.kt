@@ -83,6 +83,9 @@ internal const val OCCUPANT_REFUSAL = "Not sent. Another agent or session is in 
 /** 2.2.8: agents whose approval or Ask dialog waits while herdr may call them working: the Questions view reads them too. */
 internal val QUESTION_CANDIDATE_AGENTS = setOf("omp", "pi", "agy")
 
+/** 2.2.20: a typed answer whose Enter was refused before it ran. */
+internal const val CARD_TYPED_NO_ENTER = "Your text is in the answer box on the computer, but Enter was not pressed. Check the pane, then answer again."
+
 /** 2.2.8: a card answer whose keys failed after the check passed. */
 internal const val CARD_MAY_HAVE_SENT = "Could not confirm delivery: the answer may have been sent. Check the pane before answering again."
 

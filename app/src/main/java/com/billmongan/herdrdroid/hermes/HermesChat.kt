@@ -1275,14 +1275,15 @@ class HermesChat internal constructor(
         scope.launch { runCatching { gw.request("session.interrupt", JSONObject().put("session_id", sid)) } }
     }
 
+    // 2.2.20: a question that was answered or withdrawn meanwhile gets no second answer.
     fun approve(a: Ask.Approval, choice: String) {
-        if (external != null) return
+        if (external != null || a !in asks) return
         gw.respond(a.id, JSONObject().put("choice", choice))
         asks = asks - a
     }
 
     fun answer(c: Ask.Clarify, answers: Map<String, String?>) {
-        if (external != null) return
+        if (external != null || c !in asks) return
         val o = JSONObject()
         answers.forEach { (k, v) -> o.put(k, v ?: JSONObject.NULL) }
         gw.respond(c.id, JSONObject().put("answers", o).put("outcome", "submitted"))
@@ -1290,7 +1291,7 @@ class HermesChat internal constructor(
     }
 
     fun cancelAsk(a: Ask) {
-        if (external != null) return
+        if (external != null || a !in asks) return
         when (a) {
             is Ask.Approval -> gw.respond(a.id, JSONObject().put("choice", "deny"))
             is Ask.Clarify -> gw.respond(a.id, JSONObject().put("outcome", "cancelled"))
