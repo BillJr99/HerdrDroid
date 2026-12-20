@@ -147,8 +147,16 @@ object SecretDrop {
         throw UploadMismatch(last ?: "it couldn't be checked")
     }
 
-    /** 2.2.17: [text] is a path in the secrets folder (as the save returned it), never put back into a draft. */
-    fun isSecretPath(text: String): Boolean = text.trim().let { it.startsWith("/") && "/$DIR/" in it && it.none(Char::isWhitespace) }
+    /**
+     * 2.2.20: what is typed to [agent] for the saved [path]. Claude Code keeps a message that begins with "/" in its own
+     * queue until its turn ends, as it does a command, while it reads any other message in mid turn. So words go first there.
+     */
+    fun pathMessage(agent: String?, path: String): String = if (agent.equals("claude", true)) PATH_LEAD + path else path
+
+    private const val PATH_LEAD = "Secret file: "
+
+    /** 2.2.17: [text] is a path in the secrets folder, as the save returned it or as a [pathMessage]: never put back into a draft. */
+    fun isSecretPath(text: String): Boolean = text.trim().removePrefix(PATH_LEAD).let { it.startsWith("/") && "/$DIR/" in it && it.none(Char::isWhitespace) }
 }
 
 /** 2.2.7: the secret arrived whole, but the computer didn't keep it private; the path isn't put in the chat. */

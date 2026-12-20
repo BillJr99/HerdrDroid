@@ -118,7 +118,11 @@ class TextQuestionChat2219UiTest {
 
     /** The log has the question, the screen read does not show it: the terminal's keys, never its text alone. */
     @Test fun aDialogOpenInTheLogButNotReadFromTheScreenOffersTheKeys() =
-        chat("● Let me ask.\n", Status.WORKING, openAsk()) {
+        chat("● Let me ask.\n", Status.WORKING, openAsk()) { f ->
+            // 2.2.20: once the screen has shown no sign of it for a while; until then it is being read.
+            gone("raw-key-Enter")
+            repeat(com.billmongan.herdrdroid.herdr.QuestionReads.STATUS_READS) { f.readSelectedPane() }
+            rule.waitForIdle()
             rule.onNodeWithTag("raw-key-Enter").assertExists()
             gone("text-question")
         }

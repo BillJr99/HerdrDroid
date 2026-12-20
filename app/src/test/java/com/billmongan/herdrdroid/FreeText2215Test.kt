@@ -287,6 +287,26 @@ class FreeText2215Test {
         assertTrue(vm.notice, delivered)
     }
 
+    /** 2.2.20: the text went in, then the computer had no free channel for Enter: it says where the text is, and a second Send presses Enter only. */
+    @Test fun anEnterWithNoFreeChannelSaysTheTextIsInTheBox() = fixture("copilot", "08-on-other") {
+        readSelectedPane()
+        val prompt = shown()
+        afterText = screen("copilot", "09-typed-direct")
+        afterKeys = { keys -> if (keys == "enter") screen("copilot", "10-after-tiger") else null }
+        noChannelFor = "'send-keys' 'p1' 'enter'"
+        var delivered = false
+        vm.answerTyped(vm.paneTextTarget, prompt, prompt.choice("Other"), "tiger") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("text:tiger"), sent)
+        assertFalse(delivered)
+        assertEquals("Your text is in the answer box on the computer, but Enter was not pressed. Check the pane, then answer again.", vm.notice)
+        readSelectedPane()
+        vm.answerTyped(vm.paneTextTarget, shown(), shown().choice("Other"), "tiger") { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("text:tiger", "enter"), sent)
+        assertTrue(vm.notice, delivered)
+    }
+
     @Test fun f1CopilotBoxHoldingOtherTextIsLeftAlone() = fixture("copilot", "09-typed-direct") {
         readSelectedPane()
         val prompt = shown()
