@@ -380,30 +380,30 @@ class ComposeUiTest {
         rule.runOnIdle { assertEquals(1, clicks) }
     }
 
-    @Test fun steerSendsAndOnlyArrowOpensQueueMenuWithoutTakingComposerFocus() {
+    @Test fun sendQueuesAndOnlyArrowOpensSteerMenuWithoutTakingComposerFocus() {
         var sent = 0
-        var queued = 0
+        var steered = 0
         rule.setContent {
             ChatComposer(value = "sample", onValueChange = {}, placeholder = "Message", canSend = true,
-                onSend = { sent++ }, working = true, steerLabel = "Steer", onQueueWhenIdle = { queued++ })
+                onSend = { sent++ }, working = true, onSteer = { steered++ })
         }
         val composer = rule.onNode(hasSetTextAction())
         composer.assertIsNotFocused()
-        rule.onNodeWithText("Steer").performClick()
+        rule.onNodeWithText("Send").performClick()
         composer.assertIsNotFocused()
-        rule.onNodeWithText("Send when idle").assertDoesNotExist()
+        rule.onNodeWithText("Steer (send immediately)").assertDoesNotExist()
         rule.runOnIdle { assertEquals(1, sent) }
 
         composer.performClick().assertIsFocused()
         rule.onNodeWithContentDescription("Send options").performClick()
         composer.assertIsFocused()
-        rule.onNodeWithText("Send when idle").performClick()
+        rule.onNodeWithText("Steer (send immediately)").performClick()
         composer.assertIsFocused()
         rule.runOnIdle {
-            assertEquals(1, queued)
+            assertEquals(1, steered)
             assertEquals(1, sent)
         }
-        rule.onNodeWithText("Steer").performClick()
+        rule.onNodeWithText("Send").performClick()
         composer.assertIsFocused()
         rule.runOnIdle { assertEquals(2, sent) }
     }
@@ -533,7 +533,7 @@ class ComposeUiTest {
             }, onKey = {}, onTypeAnswer = {}, sending = sending.value)
         }
         rule.onNodeWithText("Blue").performClick()
-        rule.onNodeWithText("Checking and sending…").assertIsDisplayed()
+        rule.onNodeWithText("Sending").assertIsDisplayed()
         rule.onNodeWithText("Green").assertIsNotEnabled()
         rule.runOnIdle { assertEquals(1, sent) }
     }

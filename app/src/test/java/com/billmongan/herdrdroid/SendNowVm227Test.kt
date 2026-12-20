@@ -46,7 +46,7 @@ class SendNowVm227Test {
         }
     }
 
-    private class Fixture(val agent: String, var frame: String) : Herdr.Commands {
+    internal class Fixture(var agent: String, var frame: String) : Herdr.Commands {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         private val server = Server(id = "fixture", name = "Fixture", host = "127.0.0.1", port = 1, user = "fixture", herdrPath = "/fixture/herdr")
         private val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
@@ -74,6 +74,9 @@ class SendNowVm227Test {
         /** 2.2.8: runs as a screen read is answered (once), for a change while the send reads the pane. */
         var duringRead: (() -> Unit)? = null
         var duringCodexCheck: (() -> Unit)? = null
+        /** 2.2.20: an agent prompt waits here before it is typed, so a test can tap while the message is being sent. */
+        @Volatile var promptGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+        @Volatile var prompting = false
 
         init {
             field("herdr").set(vm, Herdr(ssh, server.herdrPath, Backend.TUI, null, this))
@@ -118,12 +121,19 @@ class SendNowVm227Test {
             fail("did not finish; writes=$writes queued=${vm.queued}")
         }
 
+        /** 2.2.20: how often the app read the pane list. */
+        @Volatile var lists = 0
         override suspend fun bulk(command: String): ExecResult = ok("""{"result":{"panes":[$pane]}}
             |@@herdrdroid-tabs@@
             |{"result":{"tabs":[]}}
-        """.trimMargin())
+        """.trimMargin()).also { lists++ }
+
+        /** 2.2.20: Terminal view's own status reads carry stdin; this computer has no launcher for them. */
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any) =
+            ExecResult(3, """{"ok":false,"phase":"probe","why":"no launcher"}""", "")
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            if ("'agent' 'prompt' 'p1'" in command) { prompting = true; promptGate?.await() }
             // 2.2.8: the occupant check before a bound write, run as the computer would, then each write it guards.
             Regex("""(?s)'p1' '([0-9a-f]{64})' '-'.*\) && (.*)$""").find(command)?.takeIf { "herdrdroid-check" in command }?.let { m ->
                 occupantChecks++
@@ -296,7 +306,7 @@ class SendNowVm227Test {
         var noted = false
         repeat(12) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)); Thread.sleep(5)
-            if (vm.notice == QUEUED_OCCUPANT_CHANGED) noted = true
+            if (vm.sendNoticeFor("p1") == QUEUED_OCCUPANT_CHANGED) noted = true
         }
         assertTrue("nothing sent to the replacement", writes.isEmpty())
         assertTrue(vm.queued.isEmpty())
@@ -331,7 +341,7 @@ class SendNowVm227Test {
         var noted = false
         repeat(40) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); Thread.sleep(2)
-            if (vm.notice == QUEUED_OCCUPANT_CHANGED) noted = true
+            if (vm.sendNoticeFor("p1") == QUEUED_OCCUPANT_CHANGED) noted = true
         }
         assertTrue("nothing typed to the replacement", writes.isEmpty())
         assertTrue(vm.queued.isEmpty())
@@ -353,7 +363,7 @@ class SendNowVm227Test {
         var noted = false
         repeat(40) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); Thread.sleep(2)
-            if (vm.notice == QUEUED_OCCUPANT_CHANGED) noted = true
+            if (vm.sendNoticeFor("p1") == QUEUED_OCCUPANT_CHANGED) noted = true
         }
         assertEquals("the app's list never saw it", "t1", vm.pane("p1")?.terminalId)
         assertTrue("nothing typed to the replacement", writes.isEmpty())
@@ -373,7 +383,7 @@ class SendNowVm227Test {
         var noted = false
         repeat(40) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); Thread.sleep(2)
-            if (vm.notice == QUEUED_OCCUPANT_CHANGED) noted = true
+            if (vm.sendNoticeFor("p1") == QUEUED_OCCUPANT_CHANGED) noted = true
         }
         assertEquals(1, occupantRefused)
         assertTrue("nothing typed to the replacement", writes.isEmpty())
@@ -410,7 +420,7 @@ class SendNowVm227Test {
         assertEquals(listOf("prompt:maybe it went"), writes)
         assertTrue(vm.queued.single().note.orEmpty().startsWith("It may have reached the agent"))
         assertEquals("not put back as unsent", "", vm.composerDraft("p1"))
-        assertTrue(vm.notice != QUEUED_OCCUPANT_CHANGED)
+        assertTrue(vm.sendNoticeFor("p1") != QUEUED_OCCUPANT_CHANGED)
         // The idle loop's route (Send immediately): the pending row shows it as maybe sent.
         vm.cancelQueued(vm.queued.single())
         writes.clear()
@@ -563,7 +573,9 @@ class SendNowVm227Test {
         status(Status.IDLE)
         vm.confirmResend()
         assertTrue(writes.isEmpty())
-        assertEquals(listOf(row), vm.pendingSends)
+        // 2.2.20: the row says why it did not go.
+        assertEquals(listOf(row), vm.pendingSends.map { it.copy(said = null) })
+        assertTrue(vm.pendingSends.single().said.orEmpty().startsWith("Not sent"))
 
         terminal = "t1"
         status(Status.IDLE)
@@ -624,7 +636,7 @@ class SendNowVm227Test {
         assertTrue(writes.isEmpty())
     }
 
-    /** 2.2.18 (card hd2218-remove-queued): Remove on a "Queued until idle" row deletes it, so it never goes. */
+    /** 2.2.18 (card hd2218-remove-queued): Remove on a "Queued: sends when ready" row deletes it, so it never goes. */
     @Test fun removedQueuedRowIsNeverSentWhenThePaneGoesIdle() = fixture("claude", working) {
         val q = queue("remove me before idle")
         vm.cancelQueued(q)
@@ -634,5 +646,23 @@ class SendNowVm227Test {
         status(Status.IDLE)
         repeat(3) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4)); Thread.sleep(5) }
         assertEquals("nothing sent", emptyList<String>(), writes)
+    }
+
+    /** 2.2.20: in front the queue reads the list every 3 s while a row can go by itself, and not at all for rows that need a tap. */
+    @Test fun rowsThatNeedATapAreNotPolledFor() = fixture("claude", working) {
+        queue("waits for a tap")
+        repeat(4) { drain(200) }
+        assertTrue("it looks while the row can go", lists > 0)
+        state("queued", vm.queued.map { it.copy(needsTap = true, note = "Not sent.") })
+        drain(200)
+        val before = lists
+        repeat(10) { drain(200) }
+        assertEquals(before, lists)
+        // A tap with no link makes it go by itself again, and the queue looks again.
+        state("link", Link.OFFLINE)
+        vm.sendQueuedNow(vm.queued.single())
+        state("link", Link.CONNECTED)
+        repeat(4) { drain(200) }
+        assertTrue(lists > before)
     }
 }

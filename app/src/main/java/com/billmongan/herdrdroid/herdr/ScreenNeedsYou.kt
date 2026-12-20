@@ -38,6 +38,8 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
             } &&
                 rows.any { it.trim() == "Do you trust the contents of this directory?" } ->
                 "a folder trust dialog is open"
+            // 2.2.20: an ask in a shape no parser reads; Grok's "Waiting for answers" row looks like Grok at work.
+            grokAskOpen(stripAnsi(screen)) -> "an ask dialog is open"
             else -> null
         }
         "agy" -> when {

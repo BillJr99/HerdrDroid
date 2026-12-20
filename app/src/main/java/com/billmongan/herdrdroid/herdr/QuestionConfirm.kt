@@ -111,10 +111,10 @@ private fun claudeTailMatchesLiveOptions(tail: Prompt, p: Prompt): Boolean {
         t.choices.map { it.keys to it.label } == c.choices.map { it.keys to it.label }
 }
 
-private fun letters(s: String) = s.filter(Char::isLetterOrDigit).lowercase()
+internal fun letters(s: String) = s.filter(Char::isLetterOrDigit).lowercase()
 private val CHECKBOX_PREFIX = Regex("""^\[[ xX✓✔]\]\s+|^[☐☒✔✓☑◉○●◯]\s+""")
 /** A choice's label as it shows on its row: letters and digits only, the start of it. */
-private fun headOf(c: Choice) = letters(c.label.replace(CHECKBOX_PREFIX, "")).take(12)
+internal fun headOf(c: Choice) = letters(c.label.replace(CHECKBOX_PREFIX, "")).take(12)
 private fun indentOf(row: String) = row.length - row.trimStart().length
 
 /**
@@ -123,7 +123,7 @@ private fun indentOf(row: String) = row.length - row.trimStart().length
  * rule across most of a frame, a bare frame row, a tab bar, the agent's own status row, or a short
  * header row ("Do you want to proceed?").
  */
-private fun topEdge(row: String, width: Int): Boolean {
+internal fun topEdge(row: String, width: Int): Boolean {
     val t = row.trim()
     if (t.isEmpty()) return false
     val indent = indentOf(row)
@@ -159,7 +159,7 @@ internal const val GIVE_UP_READS = 6
 /** Reads that never prove a dialog before its card says the app couldn't read the question. */
 internal const val UNREAD_AFTER = 8
 
-private fun widthOf(rows: List<String>) = rows.maxOfOrNull { it.trimEnd().length } ?: 0
+internal fun widthOf(rows: List<String>) = rows.maxOfOrNull { it.trimEnd().length } ?: 0
 
 /**
  * What [p]'s dialog proves on this read: its top (the nearest edge above the options, or the title
@@ -312,6 +312,17 @@ internal class QuestionConfirm {
     /** True when [read]'s card may show: confirmed now, or a card that needs no confirming. */
     fun offer(key: String, read: QuestionRead?): Boolean = decide(key, read).shows == CardShows.CARD
 
+    /**
+     * A background preview of [key]: primes [seen] and answers what a first read would, without
+     * counting towards confirmation (2.2.20: the preview is not one of the two reads that confirm).
+     */
+    fun preview(key: String, read: QuestionRead?): Verdict {
+        seen += key
+        if (read == null) { forget(key); return Verdict(CardShows.NONE) }
+        if (!needsConfirmation(read.prompt)) { forget(key); return Verdict(CardShows.CARD) }
+        return Verdict(CardShows.READING)
+    }
+
     fun forget(key: String) { states.remove(key) }
 }
 
@@ -393,7 +404,8 @@ internal fun claudeAskFooter(row: String): Boolean = row.trim().let { it ->
     if (!lower.endsWith(" · esc to cancel")) return false
     val select = "enter to select" in lower
     val submit = "enter to submit" in lower && ("to navigate" in lower || "ctrl+g to edit" in lower)
-    val toggle = "space to toggle" in lower && "←/→ to switch" in lower
+    // 2.2.20: a lone multi-select question has no other tab to switch to: "↑/↓ to navigate · space to toggle · esc to cancel".
+    val toggle = "space to toggle" in lower && ("←/→ to switch" in lower || "to navigate" in lower)
     val confirm = "enter to confirm" in lower && ("to navigate" in lower || "ctrl+g to edit" in lower)
     select || submit || toggle || confirm
 }
@@ -441,7 +453,8 @@ internal fun claudeAskFooterStart(rows: List<String>): Int {
             // Narrow Ask footers drop "to navigate" and look like a plain permission footer
             // ("Enter to select · Esc to cancel"); require an Ask structural cue in that case.
             // 2.2.19: "enter to confirm" is also the footer of Claude's other pickers, so it needs the Ask's own cue.
-            val confirm = "enter to confirm" in footer
+            // 2.2.20: so does the lone multi-select's, which Claude's own lists share.
+            val confirm = "enter to confirm" in footer || "space to toggle" in footer && "←/→ to switch" !in footer
             if (!confirm && ("to navigate" in footer || "←/→ to switch" in footer) || claudeAskHasAskCue(rows, start)) {
                 return start
             }
@@ -776,7 +789,13 @@ internal fun claudeGutteredTabAsk(
     if ((rule < 0 && (recovered || parsedTabs.isNotEmpty() && !plainAskBar(window[bar]))) ||
         options.let { if (rule >= 0) it.take(rule) else it }.any {
             CLAUDE_TABBED_CHECKBOX.containsMatchIn(it.value) || CLAUDE_CLIPPED_ACTION.matches(it.value)
-        }) return null
+        }) {
+        // 2.2.20: a lone multi-select ("Ask · Title") has no tab bar for that parser; it is read, and answered in the terminal.
+        if (recovered || singleHeaderMatch == null) return null
+        val asked = claudeAskQuestionLines(question)
+        return Prompt(asked.joinToString(" ") { it.text }.trim(), emptyList(), region = window.subList(bar, window.size), terminalReview = true,
+            parts = questionParts(asked).copy(tabs = listOf(QTab(singleTitle!!, done = false, current = true))), claudeAsk = true)
+    }
 
     val lines = claudeAskQuestionLines(question)
     val title = lines.joinToString(" ") { it.text }.trim()

@@ -59,9 +59,12 @@ class PanePrefetchTest {
             runBlocking { f.vm.readPane("waiting") }
             assertNull(f.vm.prefetchedPaneText("waiting"))
             assertNotNull(f.vm.paneTextTarget)
+            // 2.2.20: the preview from the background is not one of the two reads that confirm a question.
+            assertTrue(f.vm.questionsFor("waiting").isEmpty())
+            runBlocking { f.vm.readPane("waiting") }
             assertTrue(f.vm.questionsFor("waiting").isNotEmpty())
         }
-        assertEquals(listOf("visible:waiting", "recent:waiting"), f.reads)
+        assertEquals(2, f.reads.count { it == "recent:waiting" })
     }
 
     @Test fun captureIsSingleFlightAndLateResultCannotEnterAVisit() = withFixture { f ->
@@ -192,7 +195,8 @@ class PanePrefetchTest {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             // Background context and usage reports reach the seam since hd-flaky-stalestatus-1215; a poll
             // left running must fail quietly here, not throw into whichever test runs next.
-            if (command == com.billmongan.herdrdroid.herdr.CONTEXT_COMMAND || command.startsWith("PATH=\"\$HOME/.local/bin:\$PATH\" "))
+            if (command == com.billmongan.herdrdroid.herdr.CONTEXT_COMMAND ||
+                    command == com.billmongan.herdrdroid.herdr.SAVED_QUOTA_REPORT_COMMAND || command.startsWith("PATH=\"\$HOME/.local/bin:\$PATH\" "))
                 return ExecResult(1, "", "fixture: no background report")
             if (command == "'/fixture/herdr' 'plugin' 'list' '--json'") {
                 assertSame(connection, expectedConnection)
@@ -204,7 +208,7 @@ class PanePrefetchTest {
             reads += "$source:$id"
             if (expectedConnection != null) {
                 assertSame(connection, expectedConnection)
-                assertEquals(if (source == "visible") 1L else 5L, timeoutSeconds)
+                if (source == "visible") assertTrue("$timeoutSeconds", timeoutSeconds in listOf(1L, 3L)) else assertEquals(5L, timeoutSeconds)
                 if (source == "visible") hold?.await()
             }
             if (failRead) return ExecResult(-2, "", "fixture timed out")

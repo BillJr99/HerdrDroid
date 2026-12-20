@@ -37,7 +37,7 @@ internal class WriteRevoked : Exception("Not sent: the send was cancelled before
  * unknown error is not one of these: the write may have reached the pane.
  */
 internal fun writeRefusedBeforeInput(e: Throwable): Boolean = e is CardChanged || e is CardCheckFailed ||
-    e is WriteRevoked || e is OccupantChanged ||
+    e is WriteRevoked || e is OccupantChanged || e is HerdrError && e.exit == NO_CHANNEL ||
     e is com.billmongan.herdrdroid.ssh.ConnectionChanged || e is com.billmongan.herdrdroid.ssh.UnconfirmedHostKey ||
     e is com.billmongan.herdrdroid.ssh.HostKeyChanged || e is com.billmongan.herdrdroid.ssh.AuthRejected
 
