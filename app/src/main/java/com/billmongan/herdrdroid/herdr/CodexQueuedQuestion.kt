@@ -206,20 +206,22 @@ internal object CodexQueuedQuestion {
         var end = last
         while (end + 1 < above.size && above[end + 1].startsWith("    ") && above[end + 1].isNotBlank() &&
             !above[end + 1].trimStart().startsWith("▸")) end++
-        val question = mutableListOf<String>()
         var q = start - 1
-        // Codex leaves a blank line between the question and its first choice.
-        if (q >= 0 && above[q].isBlank()) q--
+        while (q >= 0 && above[q].isBlank()) q--
+        val tail = q
         while (q >= 0) {
-            val r = above[q]
-            when {
-                r.startsWith("? ") -> { question.add(0, r.removePrefix("? ").trim()); break }
-                r.startsWith("  ") && r.isNotBlank() && !r.startsWith("  • ") && !r.startsWith("    ") -> {
-                    question.add(0, r.trim()); q--
-                }
-                else -> break
-            }
+            val row = above[q]
+            if (!row.startsWith("  ") || row.isBlank() || row.startsWith("  • ") || row.startsWith("    ")) break
+            q--
         }
+        // When the opening marker scrolls away, keep a visible question ending. Indentation
+        // alone also matches live transcript rows, which must not trigger another Shift+Left.
+        val first = when {
+            q >= 0 && above[q].startsWith("? ") -> q
+            tail > q && above[tail].lastOrNull() in listOf('?', '？', '؟') -> q + 1
+            else -> tail + 1
+        }
+        val question = above.subList(first, tail + 1).map { it.removePrefix("? ").trim() }
         val specific = question + above.subList(start, end + 1).map { it.trim() }
         return specific.joinToString("\n").hashCode()
     }
