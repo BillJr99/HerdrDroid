@@ -1,0 +1,103 @@
+AppViewModel.kt: else screenHeight(serverId ?: return null, paneId)?.let { screen.trimEnd().lines().takeLast(it).joinToString("\n") } ?: screen
+AppViewModel.kt: if (!ensurePaneReader(prefetchConnection)) schedulePanePrefetch(prefetchConnection)
+AppViewModel.kt: if (openingPanePreview === preview) openingPanePreview = null
+AppViewModel.kt: if (openingPanePreview?.matches(now) == false) openingPanePreview = null
+AppViewModel.kt: if (openingPanePreview?.pane?.id == paneId && terminalFrame(paneId) != null) openingPanePreview = null
+AppViewModel.kt: if (read != null) prefetchedPaneText(paneId)?.let { t -> offerQuestionRead(current?.id, paneId, t, countRead = false) }
+AppViewModel.kt: internal fun prefetchedPaneText(paneId: String): String? = openingPanePreview?.takeIf {
+AppViewModel.kt: internal fun wholeQuestionFor(serverId: String?, paneId: String, screen: String?): com.billmongan.herdrdroid.herdr.LoggedQuestion? {
+AppViewModel.kt: internal val paneReader = PaneReader()
+AppViewModel.kt: internal var openingPanePreview by mutableStateOf<PanePreview?>(null)
+AppViewModel.kt: openingPanePreview = null
+AppViewModel.kt: openingPanePreview = preview
+AppViewModel.kt: paneReader.refused = paneReader.connection
+AppViewModel.kt: paneReader.screens.clear()
+AppViewModel.kt: paneReader.screens.dropServer(server.id)
+AppViewModel.kt: paneReader.stop()
+AppViewModel.kt: private fun streamedPreview(paneId: String, now: Long): PanePreview? {
+AppViewModel.kt: return PanePreview(sid, h, connection, p, paneReader.readAt(s, now), text).takeIf { it.matches(now) }
+AppViewModel.kt: return com.billmongan.herdrdroid.herdr.wholeQuestion(provingRows, ask)
+AppViewModel.kt: val connection = paneReader.connection?.takeIf { paneReader.live(now) } ?: return null
+AppViewModel.kt: val preview = read ?: streamedPreview(paneId, now)
+AppViewModel.kt: val previous = openCardText(paneId)?.let { cardParse(paneId, it) }
+AppViewModel.kt: val provingRows = if (screen == null) heldScreen(paneId) ?: return null
+AppViewModel.kt: val s = paneReader.screens.get(sid, p)?.takeIf { it.at >= paneReader.startedAt && it.listedStatus == (h.herdrStates[p.id] ?: p.status) } ?: return null
+AppViewModelPaneReads.kt: internal fun AppViewModel.openCardText(paneId: String): String? =
+AppViewModelPaneReads.kt: openingPanePreview = null
+AppViewModelPaneReads.kt: paneText.takeIf { paneTextPane == paneId && it.isNotEmpty() } ?: prefetchedPaneText(paneId)
+AppViewModelPaneReads.kt: val shown = if (!questionConfirm.seen(key) && prefetchedPaneText(paneId) == null) parsed
+AppViewModelPaneReads.kt: val text = openCardText(id) ?: return true
+AppViewModelRemoteTools.kt: val displayed = openCardText(target.pane.id)?.let { cardParse(target.pane.id, it) }?.let { parsed ->
+ui/AgentScreen.kt: !backgroundDrawer && vm.paneReadProblem == null && openingPreview == null && !waitingForHermes)
+ui/AgentScreen.kt: (terminalFrame?.unwrappedChatText.takeIf { terminalChat } ?: terminalFrame?.text ?: heldRows).orEmpty()
+ui/AgentScreen.kt: pane?.agentName ?: "The agent", screenText),
+ui/AgentScreen.kt: .takeIf { it != logical || visibleTail == text }
+ui/AgentScreen.kt: Button(onClick = { confirmCtrlC = false; if (heldRows != null) vm.sendKeyOnceLive(paneId, heldRows, "ctrl+c") else vm.sendTerminalKeys(paneId, terminalFrame, "ctrl+c"); if (fullTerminal) follow.reopen() }) { Text("Interrupt") }
+ui/AgentScreen.kt: ChatView(displayTail, pending, liveSize, vm.readingFont, pendingAt = vm.lastSentAt,
+ui/AgentScreen.kt: LaunchedEffect(screenText, vm.transcriptItems, structured) {
+ui/AgentScreen.kt: PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText) { readScreen(paneId) }
+ui/AgentScreen.kt: TerminalFollowEffects(scroll, follow, scrollingScreenText, enabled = !structured, focusedLine = terminalFocusedLine, place = cardPlace)
+ui/AgentScreen.kt: if (!cardPlace.fills && (!termFollow || cardPlace.owner != null && !cardPlace.whole) && scrollingScreenText.isNotBlank()) {
+ui/AgentScreen.kt: TerminalView(readingText, vm.terminalReadProblem, liveSize, history = terminalHistory,
+ui/AgentScreen.kt: autoExpand = shownTarget != null && openingPreview == null &&
+ui/AgentScreen.kt: autoReads = if (autoReadWanted && openingPreview == null) autoReads else null,
+ui/AgentScreen.kt: com.billmongan.herdrdroid.herdr.claudeQuestionBehindDraft(screenText)
+ui/AgentScreen.kt: com.billmongan.herdrdroid.herdr.isStuckComposerDraft(screenText, pane?.agent))
+ui/AgentScreen.kt: else h.scrollback.display(readingText).rows.size.let { if (it == 0 && h.scrollback.noScrollback) seenAbove.size else it }
+ui/AgentScreen.kt: else if (openingPreview != null) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp), CHECKING_PANE)
+ui/AgentScreen.kt: else vm.questionCardFor(paneId, vm.cardParse(paneId, screenText)
+ui/AgentScreen.kt: if (!fullTerminal && !live && vm.paneReadProblem == null) PaneWholeQuestion(vm, paneId, screenText)
+ui/AgentScreen.kt: if (heldRows != null) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp),
+ui/AgentScreen.kt: if (heldRows != null) { vm.current?.id?.let { vm.noteInputRefusal(it, paneId, com.billmongan.herdrdroid.HELD_KEY_REFUSAL) }; return }
+ui/AgentScreen.kt: if (onOlder != null) TerminalHistoryTop(sb, history?.loading == true, history?.problem, onOlder, seen = seenAbove.isNotEmpty())
+ui/AgentScreen.kt: if (pane.agent == "claude" && questionCard == null && (steer || !vm.sendWaits(pane)) && (openingPreview != null || vm.hasPendingQuestion(pane))) {
+ui/AgentScreen.kt: if (shownTarget != null && openingPreview == null &&
+ui/AgentScreen.kt: if (structured && chatAgentName == "grok" && openingPreview == null && screenText.isNotBlank()) vm.noteScreenClocks(paneId, screenText)
+ui/AgentScreen.kt: if (text.isNotBlank()) { TerminalView(text, null, liveSize); CarryPlaceIntoChat(scroll, chatFollow) }
+ui/AgentScreen.kt: if (vm.paneReadProblem == null) com.billmongan.herdrdroid.herdr.infoPanelOn(pane?.agent, screenText) else null
+ui/AgentScreen.kt: liveScreenText.takeIf { openingPreview == null && shownTarget != null })
+ui/AgentScreen.kt: onBack = if (shownTarget != null && openingPreview == null &&
+ui/AgentScreen.kt: openingPreview == null && shownTarget != null -> liveScreenText to shownTarget.pane
+ui/AgentScreen.kt: pane?.let { com.billmongan.herdrdroid.herdr.agentErrorNotice(screenText, it.agent, it.agentName) }
+ui/AgentScreen.kt: preview = openingPreview != null,
+ui/AgentScreen.kt: preview = openingPreview != null, displayedServer = draftServer)
+ui/AgentScreen.kt: preview = openingPreview != null, steer = steer)
+ui/AgentScreen.kt: preview = openingPreview != null, steer = steer, terminalAnswered = { if (terminalDraft == text) terminalDraft = "" })
+ui/AgentScreen.kt: readOnlyPreview = openingPreview != null ||
+ui/AgentScreen.kt: seenAbove = seenAbove,
+ui/AgentScreen.kt: seenAbove: List<String> = emptyList(),
+ui/AgentScreen.kt: target = terminalFollowTarget(scroll, scrollingScreenText, terminalFocusedLine))
+ui/AgentScreen.kt: val above = shown?.rows.orEmpty().ifEmpty { if (sb?.noScrollback == true) seenAbove else emptyList() }
+ui/AgentScreen.kt: val autoReads = rememberQuestionAutoReads(p, paneId, enabled = pane != null && openingPreview == null) {
+ui/AgentScreen.kt: val backgroundDrawer = vm.paneReadProblem == null && openCodeBackgroundDrawer(pane?.agent, screenText)
+ui/AgentScreen.kt: val canRescan = pane != null && openingPreview == null
+ui/AgentScreen.kt: val cardScreen = if (instant != null) instant.screen else screenText.takeIf { vm.paneReadProblem == null && !p.readingQuestion }
+ui/AgentScreen.kt: val errorNotice = remember(screenText, pane?.agent) {
+ui/AgentScreen.kt: val heldRows = if (terminalFrame == null && screenView) remember(paneId, vm.heldRowsMark(paneId)) { vm.cachedPaneRows(paneId) } else null
+ui/AgentScreen.kt: val rawPreview = vm.prefetchedPaneText(paneId)
+ui/AgentScreen.kt: val openingPreview = if (instant != null) null else rawPreview
+ui/AgentScreen.kt: val promptOnScreen = remember(screenText, pane?.agent) {
+ui/AgentScreen.kt: val readingText = place.terminalText((terminalFrame?.text ?: heldRows).orEmpty(), dialogState.identity)
+ui/AgentScreen.kt: val screenText = openingPreview ?: liveScreenText
+ui/AgentScreen.kt: val scrollingScreenText = if (screenView) {
+ui/AgentScreen.kt: val seenAbove = if (fullTerminal) remember(paneId, readingText) { vm.rowsSeenAbove(paneId, readingText) } else emptyList()
+ui/AgentScreen.kt: val shownPanel = remember(screenText, pane?.agent) {
+ui/AgentScreen.kt: val stuckDraftOnScreen = vm.paneReadProblem == null && !com.billmongan.herdrdroid.herdr.hasRealDialogSignal(screenText, pane?.agent) &&
+ui/AgentScreen.kt: val text = (terminalFrame?.text ?: heldRows).orEmpty()
+ui/AgentScreen.kt: val text = vm.openCardText(paneId)
+ui/AgentScreen.kt: val visibleTail = com.billmongan.herdrdroid.transcript.QuestionLog.liveTail(text, history)
+ui/AgentScreen.kt: val writeIn = vm.composerClaudeWriteIn(questionCard, preview = openingPreview != null)
+ui/AgentScreen.kt: visibleScreen = screenText.takeIf { vm.paneReadProblem == null }, agentId = pane?.agent)
+ui/AgentScreen.kt: vm.paneReadProblem == null && ChatFallback.promptLike(screenText, pane?.agent)
+ui/AgentScreen.kt: vm.sendKeyOnceLive(paneId, heldRows, chorded)
+ui/AgentScreen.kt: } ?: visibleTail
+ui/AgentScreen.kt: } else if (heldRows != null) {
+ui/AgentScreen.kt: } else screenText
+ui/ParserSelfCheckScreen.kt: else vm.prefetchedPaneText(paneId ?: "").orEmpty()
+ui/QuestionsScreen.kt: whole = { e -> vm.wholeQuestionFor(e.source.serverId, e.source.pane.id, null) },
+ui/ViewPlaces.kt: else if (frozenRows == null || readingDialog != dialog) { frozenRows = live; readingDialog = dialog }
+ui/ViewPlaces.kt: fun terminalText(live: String, dialog: String?): String {
+ui/ViewPlaces.kt: if (terminalFollow.following || live.isBlank()) frozenRows = null
+ui/ViewPlaces.kt: private var frozenRows: String? = null
+ui/ViewPlaces.kt: return frozenRows ?: live
+ui/WholeQuestionView.kt: val whole = remember(screen, vm.transcriptItems) { if (screen.isBlank()) null else vm.wholeQuestionFor(vm.current?.id, paneId, screen) }

@@ -1,0 +1,257 @@
+package com.billmongan.herdrdroid
+
+import android.app.Application
+import android.net.ConnectivityManager
+import android.os.PowerManager
+import android.os.SystemClock
+import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.NO_CHANNEL
+import com.billmongan.herdrdroid.herdr.Occupant
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.PaneNews
+import com.billmongan.herdrdroid.herdr.PaneScreen
+import com.billmongan.herdrdroid.herdr.PaneScreens
+import com.billmongan.herdrdroid.herdr.Status
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** How long one stream runs; the next one starts with what the phone holds, so nothing is sent twice. */
+private const val STREAM_SECONDS = 240
+/** A stream that says nothing for this long no longer vouches for the rows it sent. */
+private const val STREAM_SILENT_MS = 35_000L
+private const val SLOW_LINK_MS = 4_000L
+private const val RETRY_MS = 10_000L
+/** The longest an unwatched change can go unseen on the computer: its slowest look (IDLE_GAP in `pane_stream.py`). */
+private const val LOOK_MS = 5_000L
+/** A stream started again for a pane the phone had to drop runs at least this long. */
+private const val RESEND_MS = 30_000L
+
+/**
+ * 2.2.20, so that switching panes and views waits for no network call: one
+ * command for the whole server (`pane_stream.py`) that keeps [screens] current while the app is in front. What it
+ * brings is for showing only: cards, questions and answers still come from a read of the live pane. Main thread.
+ */
+internal class PaneReader {
+    val screens = PaneScreens()
+    var job: Job? = null
+    /** The connection a running stream reads over, when it was started, and when it last said anything (0: not yet). */
+    var connection: Any? = null
+    var startedAt = 0L
+    var heardAt = 0L
+    /** Up to when, on this phone's clock, the stream has looked at every pane. */
+    private var lookedAt = 0L
+    private var slow = 1
+    /** Names this run of the app to the computer, where a new stream ends one a dropped link left behind. */
+    val phone = java.util.UUID.randomUUID().toString()
+    private var failures = 0
+    /** Keys pressed on kept rows go in the order they were pressed ([sendKeyOnceLive]). */
+    val keys = kotlinx.coroutines.sync.Mutex()
+    /** A connection whose computer can't run the stream: the one-pane prefetch does what it can there. */
+    var refused: Any? = null
+    var retryAt = 0L
+    var slowLink = false
+
+    /** Started, and not silent for too long. It may have said nothing yet. */
+    fun running(now: Long) = job?.isActive == true && connection != null && now - maxOf(heardAt, startedAt) < STREAM_SILENT_MS
+
+    /** Running, and it has said something. */
+    fun live(now: Long) = heardAt > 0 && running(now)
+
+    fun started(now: Long, over: Any, pace: Int) {
+        connection = over; startedAt = now; heardAt = 0; lookedAt = 0; slow = pace; screens.lost = false
+    }
+
+    /**
+     * The phone's time for [ms] on the computer's. The program starts after the phone asked for it, so this is never
+     * later than the real time, only earlier by the moment that took.
+     */
+    fun heard(now: Long, ms: Long): Long {
+        heardAt = now
+        return (startedAt + ms).coerceAtMost(now).also { lookedAt = maxOf(lookedAt, it) }
+    }
+
+    /** When [s] was last known to be what the pane shows: its own read, or the running stream's word that nothing changed. */
+    fun readAt(s: PaneScreen, now: Long): Long =
+        if (live(now) && s.at >= startedAt) maxOf(s.at, lookedAt - LOOK_MS * slow) else s.at
+
+    /** It never got going. Twice in a row means the computer can't run it. */
+    fun failed(now: Long, over: Any) {
+        if (++failures >= 2) refused = over else retryAt = now + RETRY_MS
+    }
+    fun worked() { failures = 0 }
+
+    /**
+     * Where each pane's live screen goes for its question card, kept ready before the pane is opened: (server, the pane
+     * as listed, its occupant, the visible rows, when their read began). Memory only, and never a read that confirms.
+     */
+    var onScreen: ((String, Pane, Occupant, String, Long) -> Unit)? = null
+    private val offered = HashMap<String, Pair<Long, Status>>()
+
+    /** Hands on the screens of [panes] that are new since the last call, or whose pane has another status now. */
+    fun offer(server: String, panes: List<Pane>, now: Long) {
+        val to = onScreen ?: return
+        if (!live(now)) return
+        for (p in panes) {
+            val s = screens.get(server, p)?.takeIf { it.at >= startedAt } ?: continue
+            val rows = s.viewport?.takeIf { it.isNotEmpty() } ?: continue
+            if (offered.put("$server|${p.id}", s.at to p.status) == s.at to p.status) continue
+            to(server, p, Occupant.of(p), rows.joinToString("\n"), s.at)
+        }
+    }
+
+    fun stop() {
+        job?.cancel()
+        job = null
+        connection = null
+    }
+}
+
+/** Battery saver or data saver is on: look less often. */
+private fun savingPower(app: Application): Boolean =
+    app.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true ||
+        app.getSystemService(ConnectivityManager::class.java)?.let {
+            it.isActiveNetworkMetered && it.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+        } == true
+
+/** Keeps the stream running over [pollConnection]. True when it serves this connection, so nothing else needs to read ahead. */
+internal fun AppViewModel.ensurePaneReader(pollConnection: Any?): Boolean {
+    val r = paneReader
+    val h = herdr
+    val sid = current?.id
+    if (!foreground || locked || !canPoll || h == null || sid == null || pollConnection == null ||
+        h.backend != Backend.TUI || h.connectionIdentity !== pollConnection) return false
+    if (r.refused === pollConnection) return false
+    val start = SystemClock.elapsedRealtime()
+    // One that has gone silent (it says something at least every 12 s) is dropped and started again, and so is one that
+    // believes the phone holds a pane it dropped.
+    if (r.connection === pollConnection && r.running(start) && !(r.screens.lost && start - r.startedAt > RESEND_MS)) {
+        r.offer(sid, rawWorkPanes, start)
+        return true
+    }
+    if (start < r.retryAt) return false
+    r.stop()
+    val slow = if (savingPower(getApplication()) || r.slowLink) 3 else 1
+    r.started(start, pollConnection, slow)
+    val named = HashSet<String>()
+    fun mine() = r.connection === pollConnection && herdr === h && current?.id == sid && foreground && !locked
+    r.job = viewModelScope.launch {
+        var ready = false
+        val exit = try {
+            h.streamPanes(STREAM_SECONDS, slow, r.screens.known(sid), r.phone, paneStreamScript) { line ->
+                val news = PaneNews.parse(line) ?: return@streamPanes
+                withContext(Dispatchers.Main.immediate) {
+                    if (!mine()) throw CancellationException("the pane stream is no longer wanted")
+                    val now = SystemClock.elapsedRealtime()
+                    when (news) {
+                        is PaneNews.Screen -> {
+                            r.screens.take(sid, news, r.heard(now, news.ms))
+                            named += news.pane
+                            rawWorkPanes.firstOrNull { it.id == news.pane }?.let { r.offer(sid, listOf(it), now) }
+                        }
+                        is PaneNews.Gone -> news.panes.forEach { r.screens.drop(sid, it) }
+                        is PaneNews.Ready -> {
+                            ready = true
+                            r.worked()
+                            r.slowLink = now - start > SLOW_LINK_MS
+                            r.screens.keepOnly(sid, named)
+                        }
+                        is PaneNews.Alive -> r.heard(now, news.ms)
+                    }
+                }
+            }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            -1
+        }
+        if (r.connection !== pollConnection || !currentCoroutineContext().isActive) return@launch
+        r.connection = null
+        // Never got going: no python or no herdr socket there, or herdr just starting. One that stopped later is started again.
+        // No free channel says nothing about the computer: it is asked again later, and panes are read one by one meanwhile.
+        if (exit == NO_CHANNEL) r.retryAt = SystemClock.elapsedRealtime() + RETRY_MS
+        else if (!ready) r.failed(SystemClock.elapsedRealtime(), pollConnection)
+        else if (exit != 0) r.retryAt = SystemClock.elapsedRealtime() + RETRY_MS
+    }
+    return r.connection === pollConnection
+}
+
+/**
+ * The pane's last rows, to draw at once while the first read of the live pane is on its way. Never a source of a card,
+ * a key target or question history. Null when they came from another program than the pane now lists.
+ */
+internal fun AppViewModel.cachedPaneRows(paneId: String, max: Int = 200): String? {
+    if (locked) return null
+    val sid = current?.id ?: return null
+    val p = pane(paneId) ?: return null
+    return paneReader.screens.get(sid, p)?.rows?.takeLast(max)?.joinToString("\n")?.takeIf { it.isNotBlank() }
+}
+
+/** Names the rows [cachedPaneRows] gives, so a view joins them only when they changed (2.2.20). */
+internal fun AppViewModel.heldRowsMark(paneId: String): Any? {
+    if (locked) return null
+    val s = paneReader.screens.get(current?.id ?: return null, pane(paneId) ?: return null) ?: return null
+    return s.digest to s.at
+}
+
+/** Whether the rows kept for the pane were last known to be on its screen too long ago to pass for what it shows now. */
+internal fun AppViewModel.heldRowsAreOld(paneId: String): Boolean {
+    val s = paneReader.screens.get(current?.id ?: return true, pane(paneId) ?: return true) ?: return true
+    val now = SystemClock.elapsedRealtime()
+    return now - paneReader.readAt(s, now) > OLD_ROWS_MS
+}
+private const val OLD_ROWS_MS = 20_000L
+
+/** For a key pressed on kept rows when the pane shows something else now, or gave no read. Not worded as a refusal, which offers the raw keys ([com.billmongan.herdrdroid.ui.ChatFallback.isRefusal]). */
+internal const val HELD_KEY_REFUSAL = "The key was held back until the live screen showed. Look at it and press the key again."
+private const val HELD_KEY_WAIT_MS = 8_000L
+
+/**
+ * A key pressed while the Terminal view still draws kept rows ([shown]). It waits for the first live frame, which the view
+ * then shows, and goes only when that frame is the same screen; otherwise it is dropped and the pane says so.
+ */
+internal fun AppViewModel.sendKeyOnceLive(paneId: String, shown: String, key: String) {
+    val sid = current?.id ?: return
+    // A cleared pane's one row could end both texts: the live frame must have every row of the screen that was shown.
+    val least = screenHeight(sid, paneId) ?: shown.lines().size
+    viewModelScope.launch {
+        paneReader.keys.withLock {
+            val until = SystemClock.elapsedRealtime() + HELD_KEY_WAIT_MS
+            fun here() = current?.id == sid && (screen as? Screen.Agent)?.paneId == paneId && !locked
+            while (here() && terminalFrame(paneId) == null && SystemClock.elapsedRealtime() < until) {
+                readTerminalPane(paneId)
+                if (terminalFrame(paneId) == null) delay(250)
+            }
+            val frame = terminalFrame(paneId)?.takeIf { here() }
+            if (frame != null && com.billmongan.herdrdroid.herdr.sameRows(shown, frame.text, least)) {
+                clearInputRefusal(paneId)
+                sendTerminalKeys(paneId, frame, key)
+            } else noteInputRefusal(sid, paneId, HELD_KEY_REFUSAL)
+        }
+    }
+}
+
+/** How many rows the pane's screen had when the stream last read it, down to its last written one. */
+internal fun AppViewModel.screenHeight(server: String, paneId: String): Int? =
+    pane(paneId)?.let { paneReader.screens.get(server, it) }?.viewport?.dropLastWhile { it.isBlank() }?.size
+
+/** The pane's screen as the stream vouches for it now, without the rows kept above it; null when they are too old for that. */
+internal fun AppViewModel.heldScreen(paneId: String): String? {
+    if (locked || heldRowsAreOld(paneId)) return null
+    return paneReader.screens.get(current?.id ?: return null, pane(paneId) ?: return null)?.viewport?.joinToString("\n")
+}
+
+/** Rows the app saw scroll off above the screen [shown], for a program whose terminal keeps none (2.2.20). */
+internal fun AppViewModel.rowsSeenAbove(paneId: String, shown: String): List<String> {
+    if (locked || shown.isBlank()) return emptyList()
+    val sid = current?.id ?: return emptyList()
+    val rows = paneReader.screens.get(sid, pane(paneId) ?: return emptyList())?.rows ?: return emptyList()
+    return com.billmongan.herdrdroid.herdr.rowsAbove(rows, shown)
+}

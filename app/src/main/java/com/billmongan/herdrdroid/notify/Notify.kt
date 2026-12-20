@@ -329,6 +329,9 @@ object Notify {
     /** The extras key and value that mark the actionable "needs you" alert (hd2218-lows-4 L1). */
     private const val EXTRA_CARD_KIND = "herdrdroid.cardKind"
     private const val CARD_ACTIONABLE = "actionable"
+    /** An alert that says a pane waits, without its question: grouped, locked or unread. */
+    private const val CARD_WAITING = "waiting"
+    private fun cardKind(kind: String) = android.os.Bundle().apply { putString(EXTRA_CARD_KIND, kind) }
 
     /** A Reply action with a text box: what you type goes to the agent (Android's inline reply). */
     private fun replyAction(
@@ -479,6 +482,7 @@ object Notify {
                     .setSmallIcon(R.drawable.ic_notify)
                     .setColor(Palette.Orange.toArgb())
                     .setContentTitle(groupedWaitingTitle(agent, decision.pending, serverLabel))
+                    .addExtras(cardKind(CARD_WAITING))
                     .setContentText("Open HerdrDroid to read and answer.")
                     .setStyle(NotificationCompat.BigTextStyle().bigText("Open HerdrDroid to read and answer."))
                     .setContentIntent(openIntent(ctx, serverId, paneId))
@@ -504,7 +508,7 @@ object Notify {
             .setSmallIcon(R.drawable.ic_notify)
             .setColor(Palette.Orange.toArgb())
             .setContentTitle("$agent needs you · $serverLabel")
-            .addExtras(android.os.Bundle().apply { putString(EXTRA_CARD_KIND, CARD_ACTIONABLE) })
+            .addExtras(cardKind(CARD_ACTIONABLE))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(openIntent(ctx, serverId, paneId))
@@ -579,6 +583,7 @@ object Notify {
             .setSmallIcon(R.drawable.ic_notify)
             .setColor(Palette.Orange.toArgb())
             .setContentTitle("HerdrDroid is locked")
+            .addExtras(cardKind(CARD_WAITING))
             .setContentText(LOCKED_TEXT)
             .setStyle(NotificationCompat.BigTextStyle().bigText(LOCKED_TEXT))
             .setContentIntent(openIntent(ctx, serverId, paneId))
@@ -627,14 +632,17 @@ object Notify {
         runCatching { post(ctx, id(serverId, paneId), n) }
     }
 
-    /** An agent waits, but its screen couldn't be read (1.4.2): a plain notice, no question and no buttons. */
-    fun unread(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String) {
+    /** An agent waits, but its screen couldn't be read (1.4.2): a plain notice, no question and no buttons. [quiet]: no sound. [dialog]: the screen was read, but not its question (2.2.20). */
+    fun unread(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String, quiet: Boolean = false, dialog: Boolean = false) {
         if (!allowed(ctx)) return
         val n = NotificationCompat.Builder(ctx, ATTENTION)
             .setSmallIcon(R.drawable.ic_notify)
             .setColor(Palette.Orange.toArgb())
             .setContentTitle("$agent may need you · $serverLabel")
-            .setContentText("The app couldn't read its screen. Open HerdrDroid to see it.")
+            .addExtras(cardKind(CARD_WAITING))
+            .setSilent(quiet)
+            .setContentText(if (dialog) "It asks something the app can't show as a card. Open HerdrDroid to see its terminal."
+                else "The app couldn't read its screen. Open HerdrDroid to see it.")
             .setContentIntent(openIntent(ctx, serverId, paneId))
             .setAutoCancel(true)
             .build()
@@ -732,6 +740,19 @@ object Notify {
         val m = ctx.getSystemService(android.app.NotificationManager::class.java) ?: return false
         m.activeNotifications.any { it.id == id(serverId, paneId) }
     }.getOrDefault(false)
+
+    /**
+     * 2.2.20: removes the pane's alert if it says the agent waits on you, and starts its grouping afresh. An
+     * error, or the outcome of an answer tapped on the alert, shares the pane's id and stays.
+     */
+    internal fun withdrawWaiting(ctx: Context, serverId: String, paneId: String) {
+        AlertGrouping.clear("$serverId|$paneId")
+        val shown = runCatching {
+            ctx.getSystemService(NotificationManager::class.java).activeNotifications
+                .firstOrNull { it.id == id(serverId, paneId) && it.tag == null }?.notification?.extras?.getString(EXTRA_CARD_KIND)
+        }.getOrNull()
+        if (shown == CARD_ACTIONABLE || shown == CARD_WAITING) clear(ctx, serverId, paneId)
+    }
 
     fun clear(ctx: Context, serverId: String, paneId: String) {
         AlertGrouping.clear("$serverId|$paneId")

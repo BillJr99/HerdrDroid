@@ -744,6 +744,7 @@ internal suspend fun Herdr.runInCommandTab(
         if (!permit.submitted || writeRefusedBeforeInput(e)) return null
         throw DeliveryUncertain("Check the command tab before trying again.")
     }
+    if (result.exit == NO_CHANNEL) return null
     val reply = runCatching { JSONObject(result.out) }.getOrNull()
     val tab = reply?.optString("tab").orEmpty()
     val pane = reply?.optString("pane").orEmpty()
