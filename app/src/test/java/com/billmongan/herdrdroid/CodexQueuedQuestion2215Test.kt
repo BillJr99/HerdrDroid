@@ -725,11 +725,38 @@ class CodexQueuedQuestion2215Test {
             f.vm.autoOpenCodexQueued(target, first, hidden())
             f.drainWithTime { f.sent.isNotEmpty() }
             assertEquals(listOf("shift+left"), f.sent)
+            // The first transaction must be finished before the second question arrives.
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
             val screen2 = hidden().replace("Rotate the Ferrite cache (Recommended)", "Keep the cache and pause the checks")
+            assertNotEquals("the second question must change the screen text", hidden(), screen2)
+            f.frame = screen2
             val second = checkNotNull(detectPrompt(screen2, true, "codex"))
             f.vm.autoOpenCodexQueued(target, second, screen2)
             f.drainWithTime { f.sent.size >= 2 }
             assertEquals(listOf("shift+left", "shift+left"), f.sent)
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    /** 2.2.20: the same question with only clock and tool-call noise above it is the same shot, never a new one. */
+    @Test fun clockAndToolNoiseOnAnUnchangedQuestionNeverRepeatsTheKey() {
+        val f = SuccessiveCardAnswerTest.Fixture("codex", hidden())
+        try {
+            f.status(Status.NEEDS_YOU)
+            val prompt = checkNotNull(detectPrompt(hidden(), true, "codex"))
+            val target = checkNotNull(f.vm.cardTarget("p1"))
+            f.vm.autoOpenCodexQueued(target, prompt, hidden())
+            f.drainWithTime { f.sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), f.sent)
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            val noised = hidden().replace("2h 48m 31s", "2h 49m 10s").replace("Ran 42 commands", "Ran 43 commands")
+            assertNotEquals("the noise must change the screen", hidden(), noised)
+            f.frame = noised
+            f.vm.autoOpenCodexQueued(target, prompt, noised)
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            assertEquals(listOf("shift+left"), f.sent)
         } finally {
             f.vm.clearForTest()
             shadowOf(Looper.getMainLooper()).idle()
