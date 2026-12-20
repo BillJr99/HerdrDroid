@@ -173,10 +173,41 @@ $holds""").panes.single()
 
     @Test fun agentCardShowsExplicitHoldDespiteSpareGroupAndClearsOnRemoval() {
         val pane = androidx.compose.runtime.mutableStateOf(agent("""{"agy":${Instant.parse(nextReset).epochSecond}}"""))
-        rule.setContent { PaneCard(pane.value, "", "Gemini", groups, false) {} }
+        rule.setContent { PaneCard(pane.value, "", "Claude", groups, false) {} }
         rule.onNodeWithText("Held until", substring = true).assertIsDisplayed()
         rule.runOnIdle { pane.value = agent("{}") }
         rule.onNodeWithText("Held", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun oneClaudeHoldCoversItsOtherTabsButNotOtherAgentsOrProbes() {
+        val ssh = HerdrSsh("127.0.0.1", 3, "fake", Credentials(null, null), null, { null })
+        val client = Herdr(ssh, "herdr", Backend.TUI, null)
+        fun held(tab: String) = client.parseTuiPaneList("""{"result":{"panes":[
+            {"pane_id":"1","tab_id":"a","agent":"claude"},
+            {"pane_id":"2","tab_id":"b","agent":"claude-code"},
+            {"pane_id":"3","tab_id":"c","agent":"codex"},
+            {"pane_id":"4","tab_id":"d","agent":"claude"}]}}
+@@herdrdroid-tabs@@ 0
+{"result":{"tabs":[{"tab_id":"a","label":"claude"},{"tab_id":"b","label":"claude-tmp2"},
+{"tab_id":"c","label":"codex"},{"tab_id":"d","label":"probe-claude"}]}}
+@@herdrdroid-holds@@
+{"$tab":null}""").panes.filter { it.quotaHold != null }.map { it.id }
+        org.junit.Assert.assertEquals(listOf("1", "2"), held("claude"))
+        org.junit.Assert.assertEquals(listOf("1", "2"), held("claude-tmp2"))
+        org.junit.Assert.assertTrue(held("probe-claude").isEmpty())
+    }
+
+    @Test fun aFullSelectedGroupHoldsOnlyItsOwnPanes() {
+        val model = androidx.compose.runtime.mutableStateOf("Gemini")
+        rule.setContent { QuotaHeldBadge(groups, model.value) }
+        rule.onNodeWithText("Held").assertIsDisplayed()
+        rule.runOnIdle { model.value = "Claude" }
+        rule.onNodeWithText("Held").assertDoesNotExist()
+    }
+
+    @Test fun missingQuotaDoesNotImplyAFreeAgent() {
+        rule.setContent { PaneCard(claude, "", null, null, false) {} }
+        rule.onNodeWithText("Quota unknown · Hold unknown").assertIsDisplayed()
     }
 
     @Test fun drawerShowsAnUndatedHoldWithoutAUsageReading() {

@@ -7,7 +7,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
-import com.billmongan.herdrdroid.ui.QuotaHoldsSection
+import com.billmongan.herdrdroid.ui.QuotaReportNote
 import java.util.Locale
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -30,37 +30,23 @@ class QuotaReportAge2219UiTest {
 
     private fun show(json: String, now: Long) {
         val report = parseQuotaReport(json)
-        rule.setContent { QuotaHoldsSection(report, now) }
+        rule.setContent { QuotaReportNote(report, now) }
     }
 
     private fun shows(text: String) = rule.onNodeWithText(text).assertExists()
 
-    /** The figures stay readable, but no row says whether the pane is held. */
+    /** The drawer reports problems without a separate list of agents. */
     private fun noCurrentHolds() {
-        shows("97.3%")
+        rule.onAllNodesWithText("Quota holds").assertCountEquals(0)
         rule.onAllNodesWithText("yes").assertCountEquals(0)
         rule.onAllNodesWithText("no").assertCountEquals(0)
     }
 
-    @Test fun aFreshReportShowsCurrentHoldsAndNoNote() {
+    @Test fun aFreshReportAddsNoSeparateList() {
         show(sample, sampleAt + 110 * minute)
-        rule.onAllNodesWithText("yes").assertCountEquals(3)
-        rule.onAllNodesWithText("no").assertCountEquals(5)
+        noCurrentHolds()
+        rule.onAllNodesWithText("97.3%").assertCountEquals(0)
         rule.onAllNodesWithText("quota report", substring = true).assertCountEquals(0)
-        rule.onAllNodesWithText("Quota check", substring = true).assertCountEquals(0)
-    }
-
-    // The report's own check runs every hour, but it reads some providers only once a day.
-    @Test fun aProviderReadLongBeforeTheReportShowsItsOwnAge() {
-        show(sample, sampleAt + 10 * minute)
-        // 2.2.20: Antigravity's hold is its group with room (Claude and GPT, 1.71), not Gemini (59.8).
-        shows("1.7% · 6h ago")
-        shows("30% · 20h ago")
-        shows("100% · 10h ago")
-        // Read with the report, or with no time of their own: no age is made up for them.
-        shows("97.3%")
-        shows("83%")
-        rule.onAllNodesWithText("ago", substring = true).assertCountEquals(3)
     }
 
     @Test fun anOldReportSaysItsAgeInsteadOfCurrentHolds() {
@@ -99,8 +85,7 @@ class QuotaReportAge2219UiTest {
         val before = Locale.getDefault()
         try {
             Locale.setDefault(Locale.GERMANY)
-            show(sample, sampleAt)
-            shows("97.3%")
+            org.junit.Assert.assertEquals("97.3%", com.billmongan.herdrdroid.ui.quotaPercent(97.3))
         } finally {
             Locale.setDefault(before)
         }
