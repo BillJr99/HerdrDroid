@@ -103,8 +103,10 @@ class BenchFilingTest {
 
     @Test fun dedupeMatchesCardsAndQueuedCreatesExactlyPerSourceAndCase() {
         val card = BoardCard(JSONObject().put("id", "c1").put("title", "HerdrDroid bench B02 failed on 2.2.20").put("status", "backlog"))
-        val queued = BoardEdit("t1", BoardEditKind.Create, null, null, null,
-            JSONObject().put("title", "Lodestone bench R03 failed on v1.2.3"))
+        val queued = BoardEdit(
+            token = "t1", kind = BoardEditKind.Create, id = null, rev = null,
+            fields = JSONObject().put("title", "Lodestone bench R03 failed on v1.2.3"),
+        )
         val state = mapOf("srv" to BoardServer("store", cards = mapOf(card.id to card), edits = listOf(queued)))
         val match = findBenchCard(state, "srv", "HerdrDroid", "B02")
         assertTrue(match is BenchMatch.Card)
