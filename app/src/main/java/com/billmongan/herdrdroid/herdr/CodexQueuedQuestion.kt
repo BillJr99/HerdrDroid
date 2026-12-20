@@ -176,16 +176,22 @@ internal object CodexQueuedQuestion {
     }
 
     /**
-     * Digest of the rows above the count row: successive questions share the
-     * indicator rows, so the region alone cannot tell Q2 from Q1. A new
-     * question re-reveals; a re-read keeps its shot. The ticking count row
-     * itself stays out, so an uncertain delivery never mints a new shot.
+     * Digest of the question-specific rows above the count row: the "? " question text and the
+     * option bullets with their continuations. Successive questions share the indicator rows, so
+     * the region alone cannot tell Q2 from Q1; a new question re-reveals and a re-read keeps its
+     * shot. The transcript above them (tool calls, the working clock) changes constantly and is not
+     * part of the question, so it never mints a new shot; the ticking count row stays out too, so
+     * an uncertain delivery never repeats.
      */
     internal fun revealFingerprint(raw: String): Int {
         val rows = viewportRows(raw)
         val count = rows.indexOfFirst { COUNT.matches(it) }
         val above = if (count < 0) rows else rows.subList(0, count)
-        return above.joinToString("\n").hashCode()
+        val specific = above.filter { r ->
+            r.startsWith("? ") || r.startsWith("  • ") ||
+                (r.startsWith("    ") && r.isNotBlank() && !r.trimStart().startsWith("▸"))
+        }
+        return specific.joinToString("\n").hashCode()
     }
 
     /** The picker has its own static title-to-footer region, below the live working clock. */
