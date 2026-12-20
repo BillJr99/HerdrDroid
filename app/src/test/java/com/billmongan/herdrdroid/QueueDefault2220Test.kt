@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
@@ -282,7 +284,9 @@ class QueueDefault2220Test {
         becomes(Status.NEEDS_YOU, question)
         passes()
         assertTrue("never typed into the prompt: $writes", writes.isEmpty())
-        rule.onAllNodesWithText("Send immediately").onFirst().performClick()
+        // The queued bubble now scrolls with Chat. Bring it back above the open question before tapping.
+        rule.onNode(hasText("Send immediately") and hasAnyAncestor(hasTestTag("chat-queue")))
+            .performScrollTo().assertIsDisplayed().performClick()
         passes(1)
         assertTrue(writes.isEmpty())
         assertNull("no passing note", vm.notice)
