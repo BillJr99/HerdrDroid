@@ -48,13 +48,15 @@ class QuotaHeldBadge2217UiTest {
         (f.get(vm) as MutableState<Any?>).value = value
     }
 
+    private val nextReset = Instant.now().plusSeconds(3 * 86_400).toString()
+
     private fun quotas(percent: Double, reset: String?) =
-        mapOf("claude" to QuotaReading(at = 0L, items = listOf(QuotaItem("Current week", percent, reset))))
+        mapOf("claude" to QuotaReading(at = System.currentTimeMillis(), items = listOf(QuotaItem("Current week", percent, reset))))
 
     @Test fun drawerShowsTheHeldBadgeWithItsReset() {
         state("current", server)
         state("panes", listOf(claude))
-        state("quotas", quotas(97.3, "Nov 19, 7:59am (UTC)"))
+        state("quotas", quotas(97.3, nextReset))
         rule.setContent { SessionDrawer(vm) }
         rule.onNodeWithText("Held until", substring = true).assertIsDisplayed()
     }
@@ -62,7 +64,7 @@ class QuotaHeldBadge2217UiTest {
     @Test fun drawerShowsNoBadgeBelowTheHold() {
         state("current", server)
         state("panes", listOf(claude))
-        state("quotas", quotas(42.0, "Nov 19, 7:59am (UTC)"))
+        state("quotas", quotas(42.0, nextReset))
         rule.setContent { SessionDrawer(vm) }
         rule.onNodeWithText("Held", substring = true).assertDoesNotExist()
     }
@@ -70,7 +72,7 @@ class QuotaHeldBadge2217UiTest {
     @Test fun serverListShowsTheHeldBadgeBesideTheAgent() {
         state("servers", listOf(server))
         state("serverPanes", mapOf(server.id to listOf(claude)))
-        state("serverQuotas", mapOf(server.id to quotas(97.3, "Nov 19, 7:59am (UTC)")))
+        state("serverQuotas", mapOf(server.id to quotas(97.3, nextReset)))
         rule.setContent { ServersScreen(vm) }
         rule.onNodeWithText("Held until", substring = true).assertIsDisplayed()
     }
@@ -85,7 +87,7 @@ class QuotaHeldBadge2217UiTest {
 
     @Test fun usageScreenShowsTheHeldBadgeForAHeldAgent() {
         state("current", server)
-        state("quotas", quotas(97.3, "Nov 19, 7:59am (UTC)"))
+        state("quotas", quotas(97.3, nextReset))
         rule.setContent { UsageScreen(vm) }
         rule.onNodeWithText("Held until", substring = true).assertIsDisplayed()
     }
@@ -100,10 +102,10 @@ class QuotaHeldBadge2217UiTest {
     @Test fun drawerBadgeAndQuotaTextReadTheSameReading() {
         state("current", server)
         state("panes", listOf(claude.copy(quotaReading = PaneQuotaReading(12.0, Instant.now()))))
-        state("quotas", quotas(97.3, "Nov 19, 7:59am (UTC)"))
+        state("quotas", quotas(97.3, nextReset))
         rule.setContent { SessionDrawer(vm) }
-        rule.onNodeWithText("Quota 97", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("Quota 12", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Quota week 97", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("12%", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Held until", substring = true).assertIsDisplayed()
     }
 
@@ -112,8 +114,8 @@ class QuotaHeldBadge2217UiTest {
         // down to 97: the pane's own reading is shown to one decimal and the two surfaces must agree.
         state("current", server)
         state("panes", listOf(claude))
-        state("quotas", quotas(97.3, "Nov 19, 7:59am (UTC)"))
+        state("quotas", quotas(97.3, nextReset))
         rule.setContent { SessionDrawer(vm) }
-        rule.onNodeWithText("Quota 97.3", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Quota week 97.3", substring = true).assertIsDisplayed()
     }
 }

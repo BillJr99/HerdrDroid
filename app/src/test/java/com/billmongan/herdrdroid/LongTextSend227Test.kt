@@ -158,11 +158,11 @@ class LongTextSend227Test {
         vm.sendQueuedImmediately(vm.queued.single())
         var noted = false
         drainUntil {
-            if (vm.notice == QUEUED_OCCUPANT_CHANGED) noted = true
+            if (vm.sendNoticeFor("p1") == QUEUED_OCCUPANT_CHANGED) noted = true
             uploads.isNotEmpty() && vm.composerDraft("p1") == text
         }
         repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200)); Thread.sleep(2)
-            if (vm.notice == QUEUED_OCCUPANT_CHANGED) noted = true }
+            if (vm.sendNoticeFor("p1") == QUEUED_OCCUPANT_CHANGED) noted = true }
         assertTrue("no message to the replacement", prompts.isEmpty())
         assertTrue(vm.queued.isEmpty())
         assertTrue(vm.pendingSends.isEmpty())
@@ -251,6 +251,21 @@ class LongTextSend227Test {
         assertTrue("no message points at a partial file", prompts.isEmpty())
         assertEquals(text, vm.queued.single().text)
         assertTrue(vm.queued.single().note.orEmpty().contains("couldn't be put on the computer whole"))
+    }
+
+    /** 2.2.20: a file shared into the app with no text goes after a plain word, as an attached one does: never a message that begins with "/". */
+    @Test fun aSharedFileIsWordedLikeAnAttachedOne() = fixture {
+        val uri = android.net.Uri.parse("content://fixture/photo")
+        fun box(text: String?): String {
+            shadowOf(ApplicationProvider.getApplicationContext<Application>().contentResolver).registerInputStream(uri, "a photo".byteInputStream())
+            vm.prefills.clear()
+            vm.receiveShare(text, uri)
+            vm.sendShareTo(pane())
+            drainUntil { vm.prefills.isNotEmpty() }
+            return vm.prefills.values.single()
+        }
+        assertTrue(box(null), Regex("Attached file: /\\S+ ").matches(box(null)))
+        assertTrue(box("look at this"), Regex("look at this\n\n/\\S+ ").matches(box("look at this")))
     }
 
     /** Pre-review H1: two long texts in the same second each get their own file, and each message points at its own. */

@@ -322,6 +322,16 @@ internal fun grokAskAnswered(plain: String): Boolean {
     return rows.lastOrNull { it.isNotEmpty() }?.let { GROK_MAIN_BOTTOM.containsMatchIn(it) } == true
 }
 
+/**
+ * 2.2.20: an ask dialog is open at the bottom of Grok's screen, whatever its options look like: its bottom row is the
+ * last row, with the dialog's "┃" gutter right over it. The "◆ Waiting for answers" row above it counts as Grok
+ * running, so a dialog with rows no parser knows was taken for Grok at work.
+ */
+internal fun grokAskOpen(plain: String): Boolean {
+    val rows = plain.lines().filter { it.isNotBlank() }
+    return rows.size >= 4 && GROK_ASK_ANY_BOTTOM.containsMatchIn(rows.last().trim()) && GROK_ASK_GUTTER.containsMatchIn(rows[rows.size - 2])
+}
+
 /** Grok's main bottom row, under its input box ("Shift+Tab:mode │ ..."), in the captures after a submit. */
 private val GROK_MAIN_BOTTOM = Regex("""^Shift\+Tab:mode\b""")
 
