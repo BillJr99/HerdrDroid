@@ -12,6 +12,14 @@ import com.billmongan.herdrdroid.board.BoardSetupKind
 import com.billmongan.herdrdroid.board.BoardSetupStatus
 import com.billmongan.herdrdroid.board.boardSetupStillOffered
 import com.billmongan.herdrdroid.board.boardSetupBundle
+import com.billmongan.herdrdroid.diag.BenchCheck
+import com.billmongan.herdrdroid.diag.BenchDraft
+import com.billmongan.herdrdroid.diag.BenchFailure
+import com.billmongan.herdrdroid.diag.BenchMatch
+import com.billmongan.herdrdroid.diag.benchCardDraft
+import com.billmongan.herdrdroid.diag.findBenchCard
+import com.billmongan.herdrdroid.diag.parseBenchFailures
+import com.billmongan.herdrdroid.diag.safeBenchEvidence
 import com.billmongan.herdrdroid.herdr.HermesTelegramPrompt
 import com.billmongan.herdrdroid.herdr.HermesTelegramScreen
 import com.billmongan.herdrdroid.herdr.bindKey
@@ -10755,9 +10763,82 @@ class AppViewModel internal constructor(
     var pendingShare by mutableStateOf<Share?>(null)
         private set
 
+    /** 2.2.20 (hd2220-bench-filing): a bench failure draft waiting for the Board editor. */
+    var benchDraft by mutableStateOf<BenchDraft?>(null)
+        private set
+    /** Failed rows parsed from a shared bench report, waiting for the user to pick one. */
+    var benchShare by mutableStateOf<List<BenchFailure>?>(null)
+        private set
+    /** A note about a bench filing, such as a duplicate found on the cached board. */
+    var benchNotice by mutableStateOf<String?>(null)
+        private set
+    /** A cached card found by a bench filing, opened once on the Board. */
+    var benchExisting by mutableStateOf<Pair<String, String>?>(null)
+        private set
+
+    /**
+     * 2.2.20 (hd2220-bench-filing): file one failed local bench case as a Board card draft. The
+     * user still reviews and taps Save in the existing editor; a duplicate on the selected server
+     * is not filed again.
+     */
+    fun fileBenchCheck(server: String, check: BenchCheck, seconds: Long, evidence: String) {
+        fileBenchFailure(server, BenchFailure(
+            source = "HerdrDroid", id = check.id, section = "HerdrDroid", screen = check.screen,
+            timeSeconds = seconds, evidence = safeBenchEvidence(evidence),
+            version = BuildConfig.VERSION_NAME, build = if (BuildConfig.DEBUG) "local-safe" else "release",
+        ))
+    }
+
+    fun fileBenchFailure(server: String, failure: BenchFailure) {
+        when (val match = findBenchCard(boardStore.state.value, server, failure.source, failure.id)) {
+            is BenchMatch.Card -> {
+                benchDraft = null
+                benchNotice = "Already on the board: ${match.card.title}"
+                benchExisting = server to match.card.id
+                screen = Screen.Board
+            }
+            is BenchMatch.Queued -> {
+                benchDraft = null
+                benchNotice = "Already queued: ${match.title}"
+                benchExisting = null
+                screen = Screen.Board
+            }
+            null -> {
+                benchDraft = BenchDraft(server, benchCardDraft(failure))
+                benchNotice = null
+                benchExisting = null
+                screen = Screen.Board
+            }
+        }
+    }
+
+    fun fileSharedBenchFailure(server: String, failure: BenchFailure) {
+        benchShare = null
+        fileBenchFailure(server, failure)
+    }
+
+    fun dismissBenchShare() { benchShare = null }
+
+    fun clearBenchDraft() { benchDraft = null; benchNotice = null; benchExisting = null }
+
     fun receiveShare(text: String?, uri: Uri?) {
         if (text.isNullOrBlank() && uri == null) return
+        // A shared bench report with failed rows is offered as Board cards, never dropped into a
+        // composer as raw text. Anything else keeps the ordinary share path.
+        if (uri == null) {
+            val failures = parseBenchFailures(text.orEmpty())
+            if (failures.isNotEmpty()) {
+                benchShare = failures
+                benchDraft = null
+                benchNotice = null
+                benchExisting = null
+                pendingShare = null
+                screen = Screen.Board
+                return
+            }
+        }
         pendingShare = Share(text?.trim(), uri)
+        benchShare = null
         if (herdr != null && screen !is Screen.Tabs) screen = Screen.Tabs
     }
 

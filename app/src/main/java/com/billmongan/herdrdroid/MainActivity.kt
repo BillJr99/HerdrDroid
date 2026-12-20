@@ -319,6 +319,10 @@ class MainActivity : FragmentActivity() {
                         BackHandler { vm.screen = s.back }
                         com.billmongan.herdrdroid.ui.ParserSelfCheckScreen(vm, s.back)
                     }
+                    is Screen.Bench -> {
+                        BackHandler { vm.screen = s.back }
+                        com.billmongan.herdrdroid.ui.BenchScreen(vm, s.back, server = vm.current?.id)
+                    }
                     is Screen.Files -> {
                         BackHandler { vm.screen = s.back }
                         com.billmongan.herdrdroid.ui.FilesScreen(vm, s.path, s.back)
