@@ -819,7 +819,7 @@ class CodexQueuedQuestion2215Test {
             val prompt = checkNotNull(detectPrompt(updated, true, "codex"))
             vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, updated)
             drainWithTime { !vm.answerInFlight("p1") }
-            assertEquals(listOf("shift+left"), sent, "a transcript change above the choices must not repeat the key")
+            assertEquals("a transcript change above the choices must not repeat the key", listOf("shift+left"), sent)
         }
     }
 
@@ -839,7 +839,25 @@ class CodexQueuedQuestion2215Test {
             val prompt = checkNotNull(detectPrompt(screen, true, "codex"))
             vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, screen)
             drainWithTime { !vm.answerInFlight("p1") }
-            assertEquals(listOf("shift+left"), sent, "indistinguishable visible rows do not repeat the key")
+            assertEquals("indistinguishable visible rows do not repeat the key", listOf("shift+left"), sent)
+        }
+    }
+
+    @Test fun aShorterQueueRevealsTheNextQuestionWithTheSameChoices() {
+        val remaining = hidden().lines().dropWhile { !it.startsWith("  • ") }.joinToString("\n")
+        val both = remaining.replace("? 1 question", "? 2 questions")
+        assertNotEquals(remaining, both)
+        autoFixture(both) {
+            drainWithTime { sent.isNotEmpty() }
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("shift+left"), sent)
+            frame = remaining
+            val prompt = checkNotNull(detectPrompt(remaining, true, "codex"))
+            repeat(2) {
+                vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, remaining)
+                drainWithTime { !vm.answerInFlight("p1") }
+            }
+            assertEquals(listOf("shift+left", "shift+left"), sent)
         }
     }
 
