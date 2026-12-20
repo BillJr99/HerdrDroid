@@ -52,7 +52,10 @@ val benchChecks: List<BenchCheck> = listOf(
     BenchCheck(
         "B01", "Chat send on each agent kind", "Chat",
         "Open chat for each supported agent. Send a distinct short message while idle, while it is working, after " +
-            "answering a question, and after handling an approval. Verify each expected message reaches the agent once.",
+            "answering a question, and after handling an approval. Verify each expected message reaches the agent once. " +
+            "In busy Codex, long-press a grey bubble and choose Send when ready. Leave a real draft in the pane, " +
+            "check it stays intact, then clear it yourself. Queue two offline messages, restart the app, reconnect and review them in order. " +
+            "If an account is held, check for Held on its main and temporary panes.",
         "Each expected message reaches the agent once.",
         pendingPreloaded = true,
     ),
@@ -107,8 +110,9 @@ val benchChecks: List<BenchCheck> = listOf(
     ),
     BenchCheck(
         "B10", "Warning hide/show under load", "Chat / Warnings",
-        "With warning badges present and the pane busy/updating, hide a warning from the Warnings card, continue using the app under load (scrolling/refreshes), then reopen Warning details. Confirm hidden warnings stay hidden in-app and counts/details remain consistent; no approval/command is sent.",
-        "Hiding a warning keeps it hidden in-app under load, warning details remain readable, and no command/approval is triggered.",
+        "Choose Show warnings while Codex is working. Check the report identifies a temporary pane and the pane closes. " +
+            "Dismiss the last warning or hide the badge, refresh, then restart the app.",
+        "The original session keeps working without a toast. The badge stays hidden until restart and returns only if still present.",
         pendingPreloaded = true,
     ),
 )

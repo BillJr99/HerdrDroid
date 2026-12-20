@@ -12776,9 +12776,11 @@ class AppViewModel internal constructor(
         val original = q.occupant ?: q.writtenFor
         if (target.agent != "codex" || original?.sameCardOccupant(target) != true || !Occupant.of(target).stable)
             return sayOnRow(q.id, "Could not verify the Codex session.")
+        val steer = target.agent == "codex" && herdr?.backend == Backend.TUI &&
+            com.billmongan.herdrdroid.herdr.codexSteeringText(q.text)
         updateQueued(q.id) {
-            it.copy(occupant = original, needsTap = false, note = null,
-                steerWhenReady = com.billmongan.herdrdroid.herdr.codexSteeringText(q.text))
+            it.copy(occupant = original, needsTap = false, steerWhenReady = steer,
+                note = if (steer) null else "Waiting for Codex to be idle.")
         }
     }
 
