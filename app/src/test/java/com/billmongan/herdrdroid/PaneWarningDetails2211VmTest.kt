@@ -492,6 +492,41 @@ class PaneWarningDetails2211VmTest {
         assertEquals(1, reads)
     }
 
+    /** 2.2.20: a busy wait that gives up keeps the details already read for this occupant and offers Try again. */
+    @Test
+    fun aTimeoutKeepsTheKnownDetailsAndOffersRetry() = fixture {
+        show(diagnostic)
+        busy()
+        vm.warningIdleTimeoutMs = 1_000L
+        vm.openPaneWarnings(pane.id) { _, _, _ -> PaneWarningResult.Busy }
+        val looper = shadowOf(Looper.getMainLooper())
+        looper.idleFor(java.time.Duration.ofSeconds(1))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(1))
+        looper.idleFor(java.time.Duration.ofSeconds(1))
+        val stuck = checkNotNull(vm.paneWarningReview)
+        assertTrue(stuck.retry)
+        assertEquals(listOf(diagnostic), stuck.warnings.map { it.text })
+        assertTrue(stuck.issue.orEmpty().contains("still working"))
+    }
+
+    /** 2.2.20: a stuck busy read ends, so a later Show starts a fresh read instead of being swallowed. */
+    @Test
+    fun aStuckReadDoesNotBlockFutureShow() = fixture {
+        seedCount(1)
+        busy()
+        vm.warningIdleTimeoutMs = 1_000L
+        vm.openPaneWarnings(pane.id) { _, _, _ -> PaneWarningResult.Busy }
+        val looper = shadowOf(Looper.getMainLooper())
+        looper.idleFor(java.time.Duration.ofSeconds(1))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(1))
+        looper.idleFor(java.time.Duration.ofSeconds(1))
+        assertTrue(checkNotNull(vm.paneWarningReview).retry)
+        val oldJob = field("warningPanelRead").get(vm)
+        vm.hidePaneWarnings(pane.id)
+        vm.showPaneWarnings(pane.id)
+        assertNotSame("Show started a fresh read", oldJob, field("warningPanelRead").get(vm))
+    }
+
     /** 2.2.20: Hide only hides its own pane; it never reaches a pane the app cannot target. */
     @Test
     fun hideHidesOnlyItsOwnPane() = fixture {
