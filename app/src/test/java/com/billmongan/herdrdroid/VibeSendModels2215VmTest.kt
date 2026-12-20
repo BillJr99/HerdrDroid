@@ -69,7 +69,7 @@ class VibeSendModels2215VmTest {
         // for the box to clear, through every guard again.
         assertEquals(emptyList<String>(), fake.writes())
         assertTrue(vm.menuActionWaiting("w1:p1"))
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("waiting, because"))
+        assertTrue(vm.menuWaitWhy("w1:p1").orEmpty(), vm.menuWaitWhy("w1:p1").orEmpty().startsWith("Waits because"))
     }
 
     @Test fun otherAgentsKeepHerdrsPromptAlone() {

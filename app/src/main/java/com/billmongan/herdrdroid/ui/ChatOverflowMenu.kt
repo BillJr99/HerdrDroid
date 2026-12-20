@@ -5,6 +5,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 
@@ -127,14 +128,17 @@ internal fun chatMenuModeMenus(agent: String?, screen: String): List<Pair<String
 @Composable
 internal fun ChatOverflowMenu(expanded: Boolean, items: List<ChatMenuItem>, onDismiss: () -> Unit, onPick: (ChatMenuItem) -> Unit) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        items.forEachIndexed { k, item ->
-            if (k > 0 && items[k - 1].group != item.group) HorizontalDivider(color = Palette.Line, modifier = Modifier.testTag("chat-menu-divider"))
+        // 2.2.20: an open menu keeps its items in place: one that no longer applies is grey, and one that comes later
+        // (the checked "Close temporary pane…") goes at the end.
+        val rows = rememberSteadyRows(items, id = { it.key }, late = true)
+        rows.forEachIndexed { k, (item, here) -> key(item.key) {
+            if (k > 0 && rows[k - 1].item.group != item.group) HorizontalDivider(color = Palette.Line, modifier = Modifier.testTag("chat-menu-divider"))
             DropdownMenuItem(
                 text = { Text(item.label) },
-                enabled = item.enabled,
+                enabled = here && item.enabled,
                 modifier = Modifier.testTag("chat-menu-" + item.key),
-                onClick = { if (item.enabled) onPick(item) },
+                onClick = { if (here && item.enabled) onPick(item) },
             )
-        }
+        } }
     }
 }
