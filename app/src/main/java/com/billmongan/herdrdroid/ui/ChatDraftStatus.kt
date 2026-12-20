@@ -23,7 +23,7 @@ import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.herdr.Status
 
 /**
- * 2.2.15 (Bill, 2026-12-05: "Herdrdroid should have a status color in the server list for when a
+ * 2.2.15 (the user, 2026-12-05: "Herdrdroid should have a status color in the server list for when a
  * message draft is in the chat pane maybe a neon pink"): derived status kind for a server row.
  *
  * Precedence for the primary status light on a server row:

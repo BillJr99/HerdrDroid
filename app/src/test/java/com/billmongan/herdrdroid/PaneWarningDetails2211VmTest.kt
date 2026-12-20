@@ -275,7 +275,7 @@ class PaneWarningDetails2211VmTest {
     }
 
     /**
-     * 2.2.13 (Bill: a codex warning tap said "The pane is busy. Try again when it is idle."): a tap on a busy pane shows
+     * 2.2.13 (the user: a codex warning tap said "The pane is busy. Try again when it is idle."): a tap on a busy pane shows
      * the footer's warning at once and waits; it reads the full text once the pane is idle. Never the busy refusal.
      */
     @Test
@@ -379,7 +379,7 @@ class PaneWarningDetails2211VmTest {
     }
 
     /**
-     * 2.2.20 (Bill: a busy pane waited forever): a pane that never goes idle stops the wait after a short bound,
+     * 2.2.20 (the user: a busy pane waited forever): a pane that never goes idle stops the wait after a short bound,
      * says so and leaves the card ready for another tap, instead of polling for the life of the app.
      */
     @Test
@@ -435,7 +435,7 @@ class PaneWarningDetails2211VmTest {
         assertTrue(checkNotNull(vm.paneWarningReview).warnings.isEmpty())
     }
 
-    /** 2.2.20 (Bill: hide warnings): Hide works during a busy wait, hides the badge at once and cancels the wait. */
+    /** 2.2.20 (the user: hide warnings): Hide works during a busy wait, hides the badge at once and cancels the wait. */
     @Test
     fun hideDuringAWaitHidesTheBadgeAndCancelsTheWait() = fixture {
         seedCount(1)

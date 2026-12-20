@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.17 (Bill: on a Claude multi-select Ask, terminal down arrow does nothing and chat shows
+ * 2.2.17 (the user: on a Claude multi-select Ask, terminal down arrow does nothing and chat shows
  * no Submit/Next). Q2 of a two-question tabbed dialog ("Hiram ideas", multiSelect, 4 options)
  * at phone width: fully visible, and top-clipped. Both must parse to the same answerable card.
  */

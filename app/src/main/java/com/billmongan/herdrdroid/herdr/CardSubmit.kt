@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "it won't let me answer questions in the question card I can click approve but
+ * 2.2.15 (the user, 2026-12-04: "it won't let me answer questions in the question card I can click approve but
  * it just comes back up again with the same question I don't think it actually goes through I have to go
  * to terminal View and hit enter there"): what a card's answer did, read from the screen after its keys.
  *
@@ -49,7 +49,7 @@ internal fun screenOutsideOptions(raw: String): List<String> = cardRows(stripAns
 private val SUBMIT_RUN_TIME = Regex("""\b(?:\d+h ?)?(?:\d+m ?)?\d+(?:\.\d+)?[smh]\b""")
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "I can't hit down arrow with any effect in terminal view"): whether a card's key button
+ * 2.2.15 (the user, 2026-12-04: "I can't hit down arrow with any effect in terminal view"): whether a card's key button
  * [key] goes to the pane as a Terminal key. A card shown for reading (Terminal review: the app can't answer it from
  * its buttons) has no card answer to make, so its arrows, Space, Enter, Esc, Tab and digits are the user's own keys
  * for the dialog it shows. Ctrl+C keeps its own path.

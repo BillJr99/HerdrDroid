@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * 2.2.17 (Bill, 2026-12-10): a pane at or over its quota hold shows a "Held until <reset>" badge in
+ * 2.2.17 (the user, 2026-12-10): a pane at or over its quota hold shows a "Held until <reset>" badge in
  * the session drawer and the server list. The hold is the same rule the coordinator marks "(held)"
  * with in its pane list: used percent at or above CrossServerNotice.DEFAULT_QUOTA_THRESHOLD
  * (per-pane overrides live server-side, so the app uses the default it already parses).

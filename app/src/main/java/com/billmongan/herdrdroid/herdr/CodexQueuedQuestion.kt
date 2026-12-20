@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.15 (Bill, 2026-12-05: "Herdrdroid thinks there is a question on codex but there is not", then "Please fix
+ * 2.2.15 (the user, 2026-12-05: "Herdrdroid thinks there is a question on codex but there is not", then "Please fix
  * herdrdroid so it renders those hidden questions"): Codex 0.174 asks a question while a task keeps running by
  * queueing it. The question text sits in the transcript as a "? ..." block with bullet options (also the
  * `request_user_input_async` call in the session JSONL), and the only trace under the working line is
@@ -152,12 +152,12 @@ internal object CodexQueuedQuestion {
     }
 
     /**
-     * 2.2.17 (Bill: "Please fix herdrdroid so it renders those hidden questions"): the three-row
+     * 2.2.17 (the user: "Please fix herdrdroid so it renders those hidden questions"): the three-row
      * indicator when it is whole, no picker is open, and the question block above cannot be read
      * whole. That is the one screen where a single `shift+left` may reveal the picker. The guard is
      * these three rows only: the live working clock above them can tick without changing this digest,
      * and a whole block or the 2.2.8 edit-queue form is never this case.
-     * 2.2.20 (Bill: plural queues are unreachable on the phone): any real count reveals the current
+     * 2.2.20 (the user: plural queues are unreachable on the phone): any real count reveals the current
      * picker, one question at a time; malformed screens (no count, no hint, open picker) stay silent.
      */
     fun revealRegion(raw: String): CardRegion? {

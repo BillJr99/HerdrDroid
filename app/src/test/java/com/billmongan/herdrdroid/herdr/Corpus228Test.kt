@@ -64,7 +64,7 @@ class Corpus228Test {
         val g = checkNotNull(detectPrompt(res("018-grok-narrow-wrapped-options-code.txt"), true, "grok"))
         val always = g.choices.single { it.label.startsWith("Yes, and don't ask again for anything") }
         assertEquals("Yes, and don't ask again for anything (always-approve mode)", always.label)
-        // Never one tap (Bill, 2026-11-25: confirmed first, with its keys), and never sent when the pane cut the tail off.
+        // Never one tap (the user, 2026-11-25: confirmed first, with its keys), and never sent when the pane cut the tail off.
         val ask = checkNotNull(approveAllAsk(g, always))
         assertNull(ask.reason)
         assertNotNull(ask.keys)
@@ -209,7 +209,7 @@ class Corpus228Test {
      */
     @Test fun aCutOffAlwaysApproveLabelIsBlockedAtEveryPoint() {
         val full = "Yes, and don't ask again for anything (always-approve mode)"
-        // Bill (2026-11-25): the whole label is confirmed first, never blocked; every cut-off start is.
+        // the user (2026-11-25): the whole label is confirmed first, never blocked; every cut-off start is.
         assertNull(blockedChoiceReason(Choice(full, "1", false)))
         assertTrue(approvesFromNowOn(Choice(full, "1", false)))
         for (n in "Yes, and".length until full.length) {
@@ -225,7 +225,7 @@ class Corpus228Test {
     }
 
     /**
-     * Bill (2026-11-25): each agent's approve-from-now-on option asks "Approve everything from now on?"
+     * the user (2026-11-25): each agent's approve-from-now-on option asks "Approve everything from now on?"
      * first, with keys to send on Confirm; its ordinary options don't ask.
      */
     @Test fun everyAgentsAlwaysOptionAsksFirst() {

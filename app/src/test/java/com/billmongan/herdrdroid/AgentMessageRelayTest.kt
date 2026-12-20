@@ -303,7 +303,7 @@ class AgentMessageRelayTest {
     }
 
     /**
-     * Bill's report (2.2.1): CLAUDE2 on the other server keeps background shells running after its
+     * the user's report (2.2.1): CLAUDE2 on the other server keeps background shells running after its
      * turn ("3 shells" in Claude Code 2.1.330's footer). The app's sweep marks it busy the way it
      * marks every idle pane with work ([withBusy]), and the relay refused it with "Not sent. Check
      * that the destination is still connected and idle ...", though Claude takes input meanwhile.

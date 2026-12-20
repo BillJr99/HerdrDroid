@@ -9,7 +9,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** 1.2.9: the chats kept on the phone, and how reads fold into them (Bill: "cache better"). */
+/** 1.2.9: the chats kept on the phone, and how reads fold into them (the user: "cache better"). */
 class ChatCacheTest {
     @get:Rule val tmp = TemporaryFolder()
 

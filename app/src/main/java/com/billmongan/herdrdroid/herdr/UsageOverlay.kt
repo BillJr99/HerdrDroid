@@ -52,7 +52,7 @@ internal sealed interface UsageState {
 internal data class UsageCloseOutcome(val closed: Boolean, val escapes: Int, val why: String?)
 
 /**
- * Close an agent's usage dialog and confirm it closed (2.1.4, Bill: "The grok pane was a usage tab
+ * Close an agent's usage dialog and confirm it closed (2.1.4, the user: "The grok pane was a usage tab
  * probably opened by herdrdroid make sure that doesn't get stuck in the future").
  *
  * Each round reads the live screen; only its known layout ([UsageState.Open]) gets an Esc, sent by

@@ -163,7 +163,7 @@ class HermesSessionMenu2212VmTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
         assertTrue(commands.none { it.contains("hello from the phone") || it.contains("queued while unconfirmed") })
         assertTrue(vm.composerDraft("p1").contains("hello from the phone"))
-        // Bill 2026-12-06: keys still reach the pane while unconfirmed; only typed text is held.
+        // the user 2026-12-06: keys still reach the pane while unconfirmed; only typed text is held.
         assertTrue(commands.any { it.contains("send-keys") })
     }
 

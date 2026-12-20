@@ -4,7 +4,7 @@ package com.billmongan.herdrdroid.herdr
  * 2.2.1: informational panels an agent draws over its composer (status, usage, context, cost,
  * session info, help, shortcuts, dashboards), recognized for every agent the app supports.
  *
- * Bill (2026-11-22): "also grok had a status pane open so make sure that 2.2.1 herdrdroid clears
+ * the user (2026-11-22): "also grok had a status pane open so make sure that 2.2.1 herdrdroid clears
  * that too", "(for all panes)", "try to be robust to harness version changes". Grok 1.0.92's
  * /status (an alias of /session-info) opens a "Session info" box whose footer differs from its
  * /usage box, so the exact 2.1.4 matcher never saw it and the box stayed open over the composer.

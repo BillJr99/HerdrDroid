@@ -38,7 +38,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.1.4 (Bill: "Claude on another host doesn't think it can see hermes here via cross server
+ * 2.1.4 (the user: "Claude on another host doesn't think it can see hermes here via cross server
  * herdrdroid"). Claude is the source on one server; server1 runs Hermes with the row herdr really
  * gives it: a `local-` agent session, an idle status, and a cwd that differs from foreground_cwd.
  * 2.1.5: a frame naming Hermes resolves to it. 2.2.0: Yes on the phone's dialog (or Approve on the

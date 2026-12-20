@@ -33,7 +33,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowTrace
 
-/** 2.2.19 (Bill: "Question only rendered as text in chat view not as a card"): the whole Chat screen, both ways. */
+/** 2.2.19 (the user: "Question only rendered as text in chat view not as a card"): the whole Chat screen, both ways. */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w420dp-h2000dp")
 class TextQuestionChat2219UiTest {

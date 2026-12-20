@@ -26,7 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "No need to prompt me to see the entire question or to refresh a question just do it"):
+ * 2.2.15 (the user, 2026-12-04: "No need to prompt me to see the entire question or to refresh a question just do it"):
  * the Chat card's automatic reads ([rememberQuestionAutoReads], as AgentScreen wires it to [PromptCard]). The
  * couldn't-read and "Reading it..." cards read the pane again by themselves, and when a later read gets the question
  * the card becomes the verified, answerable card: Refresh question is never the state shown. A pane that never reads

@@ -43,7 +43,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "the 3 dot menu in the top right in chat view is kind of a mess"): the Chat view's
+ * 2.2.15 (the user, 2026-12-04: "the 3 dot menu in the top right in chat view is kind of a mess"): the Chat view's
  * top-right menu is short and grouped; the debug tools moved to Settings, Diagnostics (SettingsDiagnostics2215UiTest);
  * Background and Ctrl+Enter live in the running pill's view and Close session in the drawer, and both are checked
  * here where they now live.
@@ -81,7 +81,7 @@ class ChatMenu2215UiTest {
         assertEquals("mode:Permissions", items.first { it.label.startsWith("Permissions") }.key)
     }
 
-    // 2.2.17 (Bill: "model picker isn't in the three dot menu"): it is there with a model in the header too.
+    // 2.2.17 (the user: "model picker isn't in the three dot menu"): it is there with a model in the header too.
     @Test fun changeModelIsInTheMenuAlsoWhereTheHeaderShowsAModel() {
         assertTrue(chatMenuItems(full.copy(headerShowsModel = true)).any { it.key == ChatMenuKeys.MODEL && it.label == "Change model…" })
         assertTrue(chatMenuItems(full).any { it.key == ChatMenuKeys.MODEL })
@@ -191,7 +191,7 @@ class ChatMenu2215UiTest {
         rule.runOnIdle { assertTrue(v.claudeKeyOffer("p1") is com.billmongan.herdrdroid.herdr.ClaudeOffer.Ready) }
         rule.setContent { WorkScreen(v, Screen.Work("p1")) }
         rule.onNodeWithText("Background it (Ctrl+B)").assertIsDisplayed().assertIsEnabled()
-        // 2.2.18 (Bill): Ctrl+Enter moves or interrupts running work, so it is no longer offered here.
+        // 2.2.18 (the user): Ctrl+Enter moves or interrupts running work, so it is no longer offered here.
         rule.onNodeWithText("Send now (Ctrl+Enter)").assertDoesNotExist()
     }
 
@@ -207,7 +207,7 @@ class ChatMenu2215UiTest {
         rule.onNodeWithText("Moves running commands to the background until it goes").assertDoesNotExist()
     }
 
-    // 2.2.18 (Bill: "Yes, send it now"): queued messages behind a running task get Send now beside Background.
+    // 2.2.18 (the user: "Yes, send it now"): queued messages behind a running task get Send now beside Background.
     @Test fun readyWithAQueueOffersBackgroundAndSendNow() {
         val v = claudeVm(connected = false)
         val screen = res("/screens/claude/captured-2.1.334-queued/queued-behind-foreground-task.ansi")

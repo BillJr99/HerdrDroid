@@ -438,7 +438,7 @@ class Herdr internal constructor(
     }
 
     /**
-     * 2.2.7 (Bill, "check right before send"): [cardPane] with its occupant digest
+     * 2.2.7 (the user, "check right before send"): [cardPane] with its occupant digest
      * ([cardOccupantDigest], from the same `pane get` reply [CARD_SEND_CHECK] reads on the
      * computer). herdr-core has no such reply: the digest is null there.
      */
@@ -470,7 +470,7 @@ class Herdr internal constructor(
     internal fun cardReadCommand(id: String) = cmd("pane", "get", id) + " && echo $CARD_READ_MARK && { " + visibleSnapshot(id, ansi = true) + "; }"
 
     /**
-     * 2.2.7 (Bill, "check right before send"): a card's answer, sent by one command on the computer
+     * 2.2.7 (the user, "check right before send"): a card's answer, sent by one command on the computer
      * that first reads the pane again ([CARD_SEND_CHECK]) and types only when its occupant and
      * screen still match [guard]. [CardChanged] when they don't, [CardCheckFailed] when the check
      * itself failed (nothing was typed either way). Without a guard (herdr-core), the input goes
@@ -594,7 +594,7 @@ class Herdr internal constructor(
         else forPhone(run(cmd("pane", "read", paneId, "--source", "visible", "--lines", lines.toString())))
 
     /**
-     * The bottom of a pane's screen. On its own channel (1.4.2, Bill's Codex card that showed
+     * The bottom of a pane's screen. On its own channel (1.4.2, the user's Codex card that showed
      * nothing): a read never waits behind a long command such as a big session log being read, so
      * the screen, and the question on it, show while that runs.
      */
@@ -722,7 +722,7 @@ class Herdr internal constructor(
     data class Wake(val paneId: String, val screen: Boolean)
 
     /**
-     * [waitForChange], and also (2.1.4, Bill: the drawer's yellow badge lit late) a wait on the
+     * [waitForChange], and also (2.1.4, the user: the drawer's yellow badge lit late) a wait on the
      * screen of each pane in [screens] for the footer of a Claude or OpenCode dialog herdr doesn't
      * report (`herdr pane wait-output`, which herdr checks on the computer, so nothing crosses the
      * link until it matches). One command on the send lane, as before.
@@ -760,7 +760,7 @@ class Herdr internal constructor(
         // The first wait's own status is the script's (1.4.1, from a second review: a trailing
         // "true" made a failed wait look like a timeout). 2.1.4: the waits still running are stopped
         // with their herdr processes, not only their subshells, so none is left behind on the computer.
-        // 2.2.8 (Bill: a closed app's watch still held a `herdr agent wait` on the computer): a watchdog
+        // 2.2.8 (the user: a closed app's watch still held a `herdr agent wait` on the computer): a watchdog
         // reads the command's standard input, which only ends when the phone closes the channel (the
         // app closed, the link dropped, the wait was cancelled); then it stops every wait at once, so
         // none outlives the phone's interest in it. It is stopped too when the waits end normally.
@@ -883,7 +883,7 @@ class Herdr internal constructor(
             pane.agent != null && status != Status.NEEDS_YOU -> "herdr agent prompt"
             else -> "herdr pane run"
         }
-        // 2.2.7 (Bill: "make sure herdrdroid can tell omp about the cross server session"): Oh My Pi
+        // 2.2.7 (the user: "make sure herdrdroid can tell omp about the cross server session"): Oh My Pi
         // and Copilot draw no cursor, so a blank box may hold typed spaces; their own delete-to-line-start
         // key (Ctrl+U, a no-op on an empty line) goes first, in the same command, so the prompt never
         // follows stray spaces and the send no longer waits for a box it can't prove empty.
@@ -896,7 +896,7 @@ class Herdr internal constructor(
             return
         }
         if (pane.agent != null && status != Status.NEEDS_YOU) {
-            // 2.2.15 (Bill: Vibe sends and its model picker did not go out): herdr refuses `agent prompt` for an
+            // 2.2.15 (the user: Vibe sends and its model picker did not go out): herdr refuses `agent prompt` for an
             // agent it does not run itself (Vibe: "agent_not_ready", before any input). Where the caller has
             // proved the box empty (a menu write) or the send may be typed anyway (a message or a bound send),
             // the same command then types it with `pane run`, so one write, one permit, nothing typed twice.
@@ -1311,7 +1311,7 @@ class Herdr internal constructor(
         if (!inShellMode) onBang(false)
         if (!inShellMode && inputLineOf(viewport, agent) == null) return BangSend.NOT_CHECKED
         if (!inShellMode && inputLineOf(viewport, agent) != "" || composerDraftOf(viewport, agent) != null) return BangSend.DRAFT
-        // 2.2.19 (Bill: "Run as command doesn't work"): typed in one write, "! cmd" reached OpenCode and Antigravity
+        // 2.2.19 (the user: "Run as command doesn't work"): typed in one write, "! cmd" reached OpenCode and Antigravity
         // as a message to their model, because their shell mode starts only when "!" is typed into an empty box. So
         // "!" goes alone, a fresh read must show the shell mode, and only then the command goes, with Enter. A last
         // read confirms the command left the input box and shows on the screen.
@@ -1584,7 +1584,7 @@ class Herdr internal constructor(
     suspend fun upload(name: String, bytes: ByteArray): String = uploadVerified(name, bytes).path
 
     /**
-     * 2.2.7 (Bill: "I'm not sure if that attached file actually got to you"): [upload] with a
+     * 2.2.7 (the user: "I'm not sure if that attached file actually got to you"): [upload] with a
      * receipt. The same command that writes the file reads back its size and SHA-256 on the
      * computer; a mismatch is written again once, then refused ([UploadMismatch]), so a message
      * never points at a missing or partial file. Logged with the inbox file name, size and result only.
@@ -2260,7 +2260,7 @@ data class Prompt(
     /** 2.2.7: Oh My Pi's or pi's multi-question Ask dialog, as [OmpAsk] read it. */
     internal val ompAsk: OmpAsk.State? = null,
     /**
-     * 2.2.8 (Bill: "grok has a question but keeps saying it changed"): Grok shows only part of the
+     * 2.2.8 (the user: "grok has a question but keeps saying it changed"): Grok shows only part of the
      * command ("… Ctrl+F to expand"). The card offers no answer until the command is shown whole:
      * only Ctrl+F, which expands it in Grok's own box, after which the card reads it again.
      */
@@ -2367,7 +2367,7 @@ data class Prompt(
 const val UNREAD_SCREEN = "(The app couldn't read this pane's screen yet.)"
 
 /**
- * The card for a pane the app shows as needing you (2.1.4, Bill: "it showed the orange you know
+ * The card for a pane the app shows as needing you (2.1.4, the user: "it showed the orange you know
  * waiting on you icon but didn't actually render the question in chat"): [prompt] when a parser
  * read one; otherwise, while [status] is NEEDS_YOU, a card that says the app couldn't read the
  * question and offers Show terminal, so the orange state never comes without a card. [suppressed]:
@@ -2468,7 +2468,7 @@ data class QLine(val text: String, val cmd: Boolean = false, val gapBefore: Bool
                   */
                  val row: Boolean = false, val cont: Boolean = false, val wraps: Boolean = false,
                  /**
-                  * 2.2.8 (Bill: "make sure all the question text is visible and well formatted
+                  * 2.2.8 (the user: "make sure all the question text is visible and well formatted
                   * especially code"): a row of a fenced block the agent wrote ("```bash" … "```"),
                   * the fences too, kept as it is: its own line, its indentation, a blank row as "".
                   */
@@ -2599,7 +2599,7 @@ internal const val CLAUDE_TITLE_OFF_NOTE = CLIPPED_TOP_UNAVAILABLE_NOTE
 internal class ClaudeFramed(val lines: List<QLine>, val topOffScreen: Boolean, /** 2.2.7: the top rule's row, or -1 when off the read. */ val top: Int = -1)
 
 /**
- * 2.2.4 (Bill: "herdrDroid failed to render that yes no question"): Claude Code 2.1.330's permission
+ * 2.2.4 (the user: "herdrDroid failed to render that yes no question"): Claude Code 2.1.330's permission
  * dialog read by its structure, however tall its command is. From the options up: "Do you want to
  * …?" (a row or two), the explanation (a rule's or a hook's reason, in the "│" gutter or not), a
  * dashed rule, the command's rows, all in the "│" gutter, a dashed rule, the description and the
@@ -2777,7 +2777,7 @@ private fun firstQuestionEnd(s: String): Int {
 }
 
 /**
- * Lays a question out for the app (1.2.9, Bill: "improve the formatting ... Format questions from
+ * Lays a question out for the app (1.2.9, the user: "improve the formatting ... Format questions from
  * other agents nicely too"): Claude's tab bar becomes steps; the question is the heading; a command
  * (Codex's "$ …", Grok's and Copilot's boxed line, the line under Antigravity's "Requesting
  * permission for:" or Vibe's "Permission for the … tool") is its own block; the rest is context.
@@ -2792,7 +2792,7 @@ private val APPROVAL_ASK = Regex("""^(?:Run this command\?|Would you like to run
 private val LIST_ROW = Regex("""^(?:[-*•·◦]|\d{1,3}[.)])\s+\S""")
 
 /**
- * 2.2.8 (Bill: "make sure all the question text is visible and well formatted especially code"):
+ * 2.2.8 (the user: "make sure all the question text is visible and well formatted especially code"):
  * rows indented four or more columns past the question's margin right after a blank row (code a
  * terminal drew as Markdown, without its fences) as a fenced block of their own, their relative
  * indentation kept. The margin is where the question's sentences start; rows of unknown column,
@@ -2873,7 +2873,7 @@ fun questionParts(lines: List<QLine>): QuestionParts {
                 continue
             }
         }
-        // A Grok command row (2.1.4, Bill: "parse them nicely maybe as newlines"): a line of its own
+        // A Grok command row (2.1.4, the user: "parse them nicely maybe as newlines"): a line of its own
         // in the command block, its indentation and every character kept, a ")" or "}" row too.
         if (l.row) {
             val t = l.text.trimEnd()
@@ -2978,7 +2978,7 @@ fun questionParts(lines: List<QLine>): QuestionParts {
 }
 
 /**
- * 2.2.13 (Bill, 2026-11-30: "Match placeholder text too"): a box holds a placeholder, not a draft, only when its text is
+ * 2.2.13 (the user, 2026-11-30: "Match placeholder text too"): a box holds a placeholder, not a draft, only when its text is
  * drawn in the agent's placeholder style ([placeholderStyled]) AND is one of that agent's own placeholder phrases. Text
  * in that style that is not a known phrase is a draft (a theme may draw typed text faint or in the same grey); a known
  * phrase in any other style is typing. Sources (the installed programs, 2026-11-30):
@@ -3138,7 +3138,7 @@ private fun inputRow(screen: String): Pair<String, String>? {
 }
 
 /**
- * 2.2.1 (Bill: "try to be robust to harness version changes"): the chips of the status row under
+ * 2.2.1 (the user: "try to be robust to harness version changes"): the chips of the status row under
  * an agent's boxed input line, found by structure, not by wording or version: the lowest prompt
  * row with a rule right above it, the next rule under it (the box's bottom edge), then up to three
  * non-blank rows under that, each split at "·". Claude Code 2.1.329 and 2.1.330 draw "⏵⏵ auto mode
@@ -3183,7 +3183,7 @@ internal val JUNIE_WORKING = Regex("""^\s*[⠀-⣿]\s+.+esc to stop\s*$""")
 internal fun junieWorking(screen: String): Boolean = stripAnsi(screen).lines().any { JUNIE_WORKING.containsMatchIn(it) }
 
 /**
- * What is typed in an agent's input box, all of its lines (2.1.0, Bill: "when a draft is in the pane
+ * What is typed in an agent's input box, all of its lines (2.1.0, the user: "when a draft is in the pane
  * text box, maybe show it in chat view and give me the option to send or clear it there"). The first
  * row is found and judged the way [inputLineOf] judges it (prompt glyph, box edges, placeholders);
  * the rows under it count as the draft only inside a box whose end the screen shows:
@@ -3231,7 +3231,7 @@ private val CLAUDE_AGENT_LIST_MORE = Regex("""^ {1,4}↓\s*\d+\s+more\s*$""")
 private val CLAUDE_DIALOG_END = Regex("""\bEsc to (cancel|reject)\b|^Esc cancel\b|Enter to select|↑/↓ to navigate|^([❯›]\s*)?\d{1,2}[.)]\s+\S|^ctrl\+g to edit\b""", RegexOption.IGNORE_CASE)
 
 /**
- * [text] without the rows Claude Code 2.1.329 can keep under a dialog (2.1.4, Bill: "a claude pane
+ * [text] without the rows Claude Code 2.1.329 can keep under a dialog (2.1.4, the user: "a claude pane
  * ... showed the orange you know waiting on you icon but didn't actually render the question in
  * chat"): its mode row ("⏵⏵ auto mode on · 4 shells") and the list of the session and its helpers
  * ("● main", "◯ general-purpose  …"). Those rows have words and Claude's own bullets, so the parser
@@ -3310,7 +3310,7 @@ private fun withoutGhost(raw: String, text: String, from: Int, agent: String?, m
         if (c.ch.isWhitespace() || placeholderStyled(agent, c)) keep-- else break
     }
     // 2.2.13: a trailing run in the placeholder style is dropped only when it is that agent's own placeholder phrase.
-    // Claude's and Grok's faint suggestions are the exception (Bill, "Claude-only exception" extended to Grok hd2217): a trailing faint run after normal text is never typed text. A wholly styled row is kept here (so a multi-row box stays a draft); the one-row case is judged by [isPlaceholderText]. Grok's ghost style is faint or its dim 128 grey only, so text typed in a 150/170 grey theme is never stripped (hd2217 review).
+    // Claude's and Grok's faint suggestions are the exception (the user, "Claude-only exception" extended to Grok hd2217): a trailing faint run after normal text is never typed text. A wholly styled row is kept here (so a multi-row box stays a draft); the one-row case is judged by [isPlaceholderText]. Grok's ghost style is faint or its dim 128 grey only, so text typed in a 150/170 grey theme is never stripped (hd2217 review).
     // 2.2.17 (hd2217 review H2): this runs on the composer row inside the input box only, never on a
     // footer or any other row. The live capture shows Grok draws 128 grey in the footer chrome ("Grok
     // 4.7 (high)"), which is not a ghost and must not be read as one.
@@ -3416,7 +3416,7 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
         val close = (if (agyTasks) closes.first() else closes.lastOrNull { footer(it) != null }) ?: continue
         val under = if (agyTasks) rows.drop(close + 1) else footer(close) ?: continue
         val rest = (c + 1 until close).toList()
-        // 2.2.15 (Bill: Vibe drafts did not go out): a row of the draft that is only a path ("/srv/notes.md.", a
+        // 2.2.15 (the user: Vibe drafts did not go out): a row of the draft that is only a path ("/srv/notes.md.", a
         // long relayed message's own line) is text; a list inside the box shows a description or a selector.
         return build(c, rest, bounded = closes.first() == close, menu = menuIn(under) || rest.any { draftMenuEvident(rows[it]) })
     }
@@ -3643,7 +3643,7 @@ internal fun placeholderStyled(agent: String?, c: Styled): Boolean = c.faint || 
 
 /**
  * True when [typed], the text of the composer row [raw] (as read with its styles), is drawn the
- * way agents draw a placeholder (1.4.6, Bill: "ask codex to do anything" is "the greyed out text in
+ * way agents draw a placeholder (1.4.6, the user: "ask codex to do anything" is "the greyed out text in
  * the input pane that just appears for you to type over"): every visible character of it faint
  * (Claude Code and Codex draw theirs with SGR 2) or in a grey colour (Kiro's 158,158,158), or, for
  * Hermes, italic (its gold italic examples). Text with any character in normal type is typed,
@@ -3663,7 +3663,7 @@ fun isPlaceholderText(raw: String, typed: String, agent: String?): Boolean {
     val seen = chars.subList(start, start + typed.length).filter { !it.ch.isWhitespace() }
     if (seen.isEmpty()) return false
     if (seen.all { placeholderStyled(agent, it) } && isPlaceholderPhrase(agent, typed)) return true
-    // 2.2.13 (Bill, 2026-11-30, "Claude-only exception"): Claude Code draws its own free-text prompt suggestion faint
+    // 2.2.13 (the user, 2026-11-30, "Claude-only exception"): Claude Code draws its own free-text prompt suggestion faint
     // (SGR 2), alone on the row of an otherwise empty box; typed text is normal colour and replaces it. So for Claude only,
     // a row drawn wholly faint is empty. Any normal-colour character on the row, faint text after normal text, or a
     // multi-row box (judged by the caller, one row only) is a draft; every other agent keeps the phrase rule above.
@@ -3675,7 +3675,7 @@ fun isPlaceholderText(raw: String, typed: String, agent: String?): Boolean {
 }
 
 /**
- * 2.1.2 (Bill, 2026-11-21: "Kiro just has the 'ask a question or describe a task' question in its
+ * 2.1.2 (the user, 2026-11-21: "Kiro just has the 'ask a question or describe a task' question in its
  * box"): Kiro can draw its hint in the default colour, after the cursor block (one reverse-video
  * space right after the marker). Typed text puts the cursor after the text, so the row is empty
  * only when the first cell after the marker is that cursor cell and the rest is exactly the
@@ -3721,7 +3721,7 @@ private val OTHER_LABEL = Regex("""^(type to deny and steer|type a new \S.*|skip
 fun isTypedAnswerChoice(label: String): Boolean = OTHER_LABEL.matches(label.trim().replace(Regex("""^(\[[ xX✓✔]\]|[☐☑☒◻◼□■])\s+"""), ""))
 
 /**
- * 2.1.4, Bill: "some question cards show type something and also chat about this as separate
+ * 2.1.4, the user: "some question cards show type something and also chat about this as separate
  * options they seem redundant ... I'd like to merge them anytime that they would appear". Claude's
  * AskUserQuestion ends with "Type something." (a free-text answer) and "Chat about this" (leave
  * the question and talk instead); Oh My Pi's ask dialog ends with "Other (type your own)" and
@@ -3931,7 +3931,7 @@ fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
         val key = if (to > from) "down" else "up"
         return List(kotlin.math.abs(to - from)) { key } + if (isCheckbox(choice.label)) "space" else "enter"
     }
-    // 2.2.15 (Bill, 2026-12-04: "an option: arrows to the option, then Enter"): Hermes's clarify card moves the
+    // 2.2.15 (the user, 2026-12-04: "an option: arrows to the option, then Enter"): Hermes's clarify card moves the
     // highlight it was read with to the option and locks it with Enter, as at the keyboard; Other opens the answer
     // line the same way ("✎ ❯ type your answer here"), which the card then shows to type into.
     if (prompt.hermesClarify && !prompt.hermesTypedClarify && choice in prompt.choices) {
@@ -4036,7 +4036,7 @@ internal fun vibeStyledSelection(styled: String, p: Prompt): Prompt {
     val focused = reverse.singleOrNull()
         ?: p.choices.lastOrNull()?.takeIf { reverse.isEmpty() && isTypedAnswerChoice(it.label) &&
             stripAnsi(styled).lines().any { l -> VIBE_WRITE_IN_FOOTER.containsMatchIn(l) } }?.keys
-    // 2.2.15 (Bill: "I can click approve but it just comes back up again"): keep the parser's dialog
+    // 2.2.15 (the user: "I can click approve but it just comes back up again"): keep the parser's dialog
     // rows. A plain copy dropped them, so the card's guard fell back to the whole screen, where Vibe's
     // spinner over the dialog changes every frame: the check refused every answer and nothing was typed.
     return p.copy(selected = focused?.takeIf { k -> p.choices.any { it.keys == k } }).withSpanOf(p)
@@ -4170,7 +4170,7 @@ internal const val UPDATE_PROMPT_OPEN = "an update prompt is open"
 
 /**
  * 2.2.13: Vibe's release dialog, read as [detectVibeRelease] reads it (the complete live modal only).
- * 2.2.15 (Bill: "Vibe shows Idle even though it has a question card open and should be Yellow Blocked"):
+ * 2.2.15 (the user: "Vibe shows Idle even though it has a question card open and should be Yellow Blocked"):
  * herdr reports Vibe done or idle while its permission or question dialog waits, so the dialog itself,
  * live at the bottom of the screen ([vibeLiveDialogAtBottom]) and read as a card, marks it as needing you.
  */
@@ -4248,7 +4248,7 @@ private fun piTailRejected(under: List<String>) {
 
 /**
  * The row of pi's live select hint ("↑↓ navigate  enter select  escape/ctrl+c cancel"), or -1. It is live
- * when it is the last row with text, or (2.2.12, Bill: pi's approval gate showed on neither view) when
+ * when it is the last row with text, or (2.2.12, the user: pi's approval gate showed on neither view) when
  * under it come only blank rows, the dialog's closing rule and pi's own footer rows (its folder row
  * over its stats row): pi 1.6.0 draws an extension's dialog in place of its editor, above that footer.
  * Anything else under it (newer output, another rule) makes the hint old output.
@@ -4366,7 +4366,7 @@ fun agentMode(agent: String?, screen: String): String? {
 /**
  * Whether an agent's footer says every tool runs without asking: Grok's always-approve, Hermes's
  * --yolo, Codex's full access, Copilot's allow-all, Antigravity's skipped permissions. Display only:
- * the app never turns such a mode on (Bill, 2026-11-13). Only the bottom three lines are read, key
+ * the app never turns such a mode on (the user, 2026-11-13). Only the bottom three lines are read, key
  * hints such as "Ctrl+o:always-approve" are removed first, and an approval card's own options
  * ("1 (○) Yes, and don't ask again ... (always-approve mode)") are skipped, so neither counts.
  */
@@ -4538,7 +4538,7 @@ fun detectUnnumberedMenu(text: String): Prompt? {
  * the defaults are used, as before.
  */
 /**
- * An agent's error on screen (1.4.2, Bill's opencode and omp panes: herdr said "blocked", the screen
+ * An agent's error on screen (1.4.2, the user's opencode and omp panes: herdr said "blocked", the screen
  * showed a failed compaction or a rate limit, and the app showed an empty question card): a short
  * summary such as "compaction failed; model rate-limited", or null.
  *
@@ -4571,7 +4571,7 @@ private fun agentErrorLines(text: String): Pair<String, List<String>>? {
         // A row inside a box (a code view, a table) is the agent's content, never its error (1.4.2, from review).
         if (raw.trimStart().firstOrNull()?.let { it in "│┃|╭╰┌└├" } == true) { carry = false; inYourTurn = false; continue }
         val l = stripResultGutter(raw.trim().trim('│', '┃', '|', ' ').trim())
-        // 2.2.13 (Bill, 2026-12-03: "out of credits" typed by him raised a red card): a message of yours that wraps
+        // 2.2.13 (the user, 2026-12-03: "out of credits" typed by him raised a red card): a message of yours that wraps
         // continues on indented rows with no marker of their own; those rows are still yours, so "out of credits"
         // opening a wrapped row is not an error.
         // Only a row that is provably a wrap continuation counts: the row above reaches the screen's right edge
@@ -4613,7 +4613,7 @@ internal const val NO_MODEL = "no model is available for this tier right now"
 internal const val LLMPROXY_NO_MODEL = "llmproxy has no available model for this tier right now"
 
 /**
- * An agent's error as its own card in the chat (2.2.0, Bill: "a different kind of card not a
+ * An agent's error as its own card in the chat (2.2.0, the user: "a different kind of card not a
  * question card in the pane chat view that I can acknowledge and clear"). Never a question: no
  * choices and no keys. [identity] is what acknowledging it keys on, with the server, pane and
  * session, so the same error stays cleared and a new one shows again. [retryText] is the user's
@@ -4716,7 +4716,7 @@ fun agentErrorNotice(screen: String, agent: String?, agentName: String): AgentEr
 }
 
 /**
- * Up to three marks (a bullet, a gutter, a glyph) before an error that opens a row. 2.2.18 (Bill, 2026-12-16: "Sometimes
+ * Up to three marks (a bullet, a gutter, a glyph) before an error that opens a row. 2.2.18 (the user, 2026-12-16: "Sometimes
  * a false usage-limit card appears"): never a quote mark, so a row of the agent's prose that opens by quoting an error
  * (`"usage limit reached" is the card's summary`) is not that error.
  */
@@ -4731,7 +4731,7 @@ private val YOUR_CONTINUATION = Regex("""^\s{2,}\S""")
 private val AGENT_GLYPH = Regex("""^(●|•|✗|⚠|×|✖|❌|■|‼|!|⏺|✻|✢)""")
 private val YOUR_LINE = Regex("""^(>|❯|›|»)(\s|$)""")
 /**
- * A line that is an error itself. 2.2.13 (Bill, 2026-12-01: a red quota card on a Claude pane that was fine): Claude
+ * A line that is an error itself. 2.2.13 (the user, 2026-12-01: a red quota card on a Claude pane that was fine): Claude
  * Code's "⎿" is the gutter of every tool result, not an error mark, so a result row is judged by what follows it
  * ([stripResultGutter]); and "Error:" counts only near the start of the line ("Error: …", "API Error: …",
  * "stream error: …"), never inside quoted text such as "'reason': 'quota or rate-limit error: │ 402│…'".
@@ -4970,7 +4970,7 @@ internal fun openCodeEmptyComposer(screen: String): Boolean {
 }
 
 /**
- * OpenCode's box with nothing typed in it inside a session (2.1.5, Bill: "herdrdroid couldn't send
+ * OpenCode's box with nothing typed in it inside a session (2.1.5, the user: "herdrdroid couldn't send
  * the other OpenCode the cross server info 5 times"). There OpenCode shows no placeholder: the box is
  * its top padding row, its one text row and a gap row, all a bare "┃", over the "Build · <model>"
  * row. The rows are cut at the width of the box's "╹▀▀▀" bottom edge, so OpenCode's sidebar beside
@@ -5247,7 +5247,7 @@ internal fun detectOpenCodePermission(styled: String, text: String): Prompt? {
     return Prompt(heading, labels.mapIndexed { i, label -> Choice(label, (i + 1).toString(), false) }, focused,
         escRejects = openCodePermissionEscRejects(control, hint), parts = details,
         horizontal = true, approvalIdentity = rows.subList(title, buttonRow).joinToString("\n"), openCodePermission = true).also { p ->
-        // 2.2.12 (Bill: a tap on OpenCode's permission said the question changed): the send guard reads the
+        // 2.2.12 (the user: a tap on OpenCode's permission said the question changed): the send guard reads the
         // dialog's own rows, the title down to the buttons, not the spinner, the background hint or the footer.
         p.dialogRows = DialogRows(rows.subList(title, buttonRow + 1).map(::cardRegionRow), emptyList())
     }
@@ -5292,11 +5292,11 @@ private fun openCodeFrame(text: String): OpenCodeFrame? {
     val pad = " ".repeat(inset)
     // Rows of another column (the transcript beside it) are not the frame's: mark them unusable.
     val rows = raw.map { if (it.startsWith("$pad┃")) it.substring(inset) else "\u0000$it" }.toMutableList()
-    // 2.2.15 (Bill: "It still doesn't render all questions"): on a narrow pane OpenCode wraps each footer
+    // 2.2.15 (the user: "It still doesn't render all questions"): on a narrow pane OpenCode wraps each footer
     // hint's word under its key ("↑↓ select  enter        esc dismiss" over "             submit"), so the
     // footer spans two rows and no footer matched. Put each wrapped word back after the key above it.
     if (last > 0) openCodeWrappedFooter(rows[last - 1], rows[last])?.let { rows[last - 1] = it; rows[last] = "┃"; last-- }
-    // 2.2.13 (Bill: OpenCode's question "says wait for a verified read" and never became a card): OpenCode
+    // 2.2.13 (the user: OpenCode's question "says wait for a verified read" and never became a card): OpenCode
     // 2.4.3 draws the working folder at the right of the frame's last row, under the dialog's footer
     // hint ("┃      ~/dir"). Without the getting-started column (whose folder row is stripped with it)
     // that row was taken as the footer, so the question was never read. A row holding only a folder,
@@ -5475,7 +5475,7 @@ internal fun detectOpenCodeQuestion(text: String, styled: String = text): Prompt
     val heading = panel.subList(top + 1, divider)
     if (heading.isEmpty() || heading.any { !it.startsWith("┃  ") || OPENCODE_QUESTION_OPTION.matches(it.removePrefix("┃  ")) }) return fullReview()
     // 2.3.2 titles its form "Questions" above the question; the question tool always adds the
-    // "Type your own answer" row there, last. 2.2.12 (Bill: "long question cards must show the whole
+    // "Type your own answer" row there, last. 2.2.12 (the user: "long question cards must show the whole
     // question"): the title marks where the question starts, so a question of several paragraphs, a
     // code block or a table is read whole, not only its last paragraph.
     val title = openCodeQuestionsTitle(panel, top)
@@ -5585,7 +5585,7 @@ private fun foregrounds(row: String): List<Pair<Char, String?>> {
 }
 
 /**
- * 2.2.12 (Bill: "do what you need to do to scroll and read the whole question"): OpenCode 2.3.2's
+ * 2.2.12 (the user: "do what you need to do to scroll and read the whole question"): OpenCode 2.3.2's
  * single-question form when it is taller than the terminal. OpenCode draws it from its top down and
  * cuts it at the bottom of the screen: no footer, often no options, and nothing of it in scrollback,
  * and no key scrolls it (the agent lab tried arrows, Page Down, End and the mouse wheel). The card
@@ -5722,7 +5722,7 @@ private fun detectOpenCodeWebSearch(text: String): Prompt? {
 private val HERMES_APPROVAL_FOOTER =
     Regex("""^↑/↓ to select, Enter to confirm(?:\s*\(\d+s\))?$""", RegexOption.IGNORE_CASE)
 /**
- * The "⚠ ❯" input row under a live approval or confirm panel, empty. 2.2.12 (Bill, 2026-11-28: the
+ * The "⚠ ❯" input row under a live approval or confirm panel, empty. 2.2.12 (the user, 2026-11-28: the
  * "Switch anyway" confirm after a /model switch showed in neither view): under a slash-command confirm
  * Hermes fills the row with its own hint, locales/en.yaml cli.tui.placeholder_choice ("type 1/2/3, or
  * use ↑/↓ then Enter"), which a plain read can't tell from typing; that exact hint is the empty row too.
@@ -5797,7 +5797,7 @@ private fun detectHermesCommandPreview(text: String): Prompt? {
     val focus = optionRows.singleOrNull { it.groupValues[1].isNotEmpty() } ?: return preview
     val labels = optionRows.map { it.groupValues[3].trim() }
     if (optionRows.map { it.groupValues[2] } != (1..labels.size).map { "$it" } || labels !in HERMES_APPROVAL_LABELS) return preview
-    // 2.2.15 (Bill, 2026-12-04: "For hermes sometimes it just says show full command as a button"): the card offers
+    // 2.2.15 (the user, 2026-12-04: "For hermes sometimes it just says show full command as a button"): the card offers
     // every option the panel does, Allow once first; Show full command is one of them, never the only one. The
     // cut command is shown as Hermes shows it, its "… (choose Show full command)" row included.
     val reason = body.drop(body.indexOfLast { HERMES_APPROVAL_OPTION.matches(it) } + 1).map { it.trim() }.filter { it.isNotEmpty() }
@@ -5912,12 +5912,12 @@ internal fun hasCodexInputActivity(text: String): Boolean {
 private val COPILOT_PENDING_INPUT_ROW = Regex("""^\s+└ \[pending · ↑ recall]\s*$""")
 
 /**
- * The card for [text]. 2.2.15 (Bill: "It still doesn't render all questions"): a Claude card answered in Terminal
+ * The card for [text]. 2.2.15 (the user: "It still doesn't render all questions"): a Claude card answered in Terminal
  * that has no options of its own lists the numbered rows Claude draws under its question ([withDrawnOptions]).
  */
 fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? =
     // 2.2.19: a Claude Ask bar wrapped over two rows reads as one ([unwrapClaudeAskBar]).
-    // 2.2.19 (Bill: "These questions did not render"): the background-agent list Claude Code keeps under a dialog
+    // 2.2.19 (the user: "These questions did not render"): the background-agent list Claude Code keeps under a dialog
     // while subagents run is not part of the dialog; with it the Ask parsers missed the footer.
     (if (agent.equals("claude", true)) withoutClaudeChromeUnderDialog(withoutClaudeStatusNotices(unwrapClaudeAskBar(text))) else text).let { screen ->
         suppressPromptForStuckDraft(screen, agent, detectPromptCore(screen, blocked, agent, version))
@@ -5929,7 +5929,7 @@ private fun detectPromptCore(text: String, blocked: Boolean, agent: String? = nu
     // 2.2.15: Upgrade/Buy rows: Dismiss card or none.
     if (agent.equals("grok", true) && grokLimitOffersShown(stripAnsi(text))) return grokLimitNotice(stripAnsi(text), agent)
     if (agent.equals("vibe", true)) {
-        // 2.2.15 (Bill, 2026-12-05: "Vibe thinks there is a question but I don't see one in chat view or terminal view"):
+        // 2.2.15 (the user, 2026-12-05: "Vibe thinks there is a question but I don't see one in chat view or terminal view"):
         // an "Asked" block Vibe already answered (its subagent's ask refused with "Only the main agent can ask the user
         // a question", or the agent went on after it) is history, never a card.
         val plain = stripAnsi(text)
@@ -6016,7 +6016,7 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     if (agent.equals("muse", true)) detectMuseQuotaDialog(text)?.let { return it }
     if (agent.equals("muse", true)) detectMuseTrustDialog(plain)?.let { return it }
     if (agent == null || agent.equals("vibe", true)) detectVibeRelease(text, allowGenericReview = true)?.let { return it }
-    // 2.2.7 (Bill: "show the whole question"): Oh My Pi's and pi's boxed multi-question Ask dialog.
+    // 2.2.7 (the user: "show the whole question"): Oh My Pi's and pi's boxed multi-question Ask dialog.
     if (agent?.lowercase() in setOf("omp", "pi")) OmpAsk.prompt(plain)?.let { return it }
     if (agent?.lowercase() in setOf("omp", "pi")) OmpAsk.form(plain)?.let { return it }
     // 2.2.12: pi's extension dialogs (the approval and rm gates' confirm, any select): the card's question
@@ -6025,12 +6025,12 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
         val p = detectPlainPrompt(plain, blocked, agent, version)
         if (p != null && p.choices.isNotEmpty() && !p.terminalReview) return piDialogQuestion(plain, p) ?: p.copy(question = stripPiCountdown(p.question))
     }
-    // 2.2.8 (Bill: "OMP popped up another question it won't let me answer"): Oh My Pi's tool approval
+    // 2.2.8 (the user: "OMP popped up another question it won't let me answer"): Oh My Pi's tool approval
     // box ("Allow tool: bash", "↑/↓ choose · ⏎ select · … · ⎋ deny · … · type to deny and steer") waits
     // for you whatever herdr reports (it runs the tool, so herdr may call it working, and the spinner
     // under the box read as the agent going on). Its card also takes a typed answer that denies and
     // steers, as the box's own hint offers.
-    // 2.2.12 (Bill: approving from the card "says question updated or already sent"): the box read
+    // 2.2.12 (the user: approving from the card "says question updated or already sent"): the box read
     // whole, by its own rows only, so its card and guard never depend on the rows ticking around it.
     if (agent?.lowercase() in setOf("omp", "pi")) ompToolApproval(plain)?.let { return it }
     if (agent?.lowercase() in setOf("omp", "pi") && OMP_APPROVAL_INNER.get() != true &&
@@ -6056,14 +6056,14 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
         }
         if (openCodePermissionRan(plain)) return null
     }
-    // 2.2.8 (Bill: "grok is stuck on a question I can't answer"): Grok working under its own rows.
+    // 2.2.8 (the user: "grok is stuck on a question I can't answer"): Grok working under its own rows.
     // 2.2.15: Grok's ask dialog is the screen's bottom (its own bottom row last), so a working row above it
     // ("◆ Waiting for answers ...") does not hide it.
     if (agent.equals("grok", true)) (grokAskQuestion(plain) ?: grokAskReview(plain))?.let { return it }
     // Junie 26.12.1's permission dialog ("Allow running this command?") and trust prompt
     // ("Do you trust the contents of this project?"), read whole from their rows.
     if (agent.equals("junie", true)) detectJunieDialog(plain)?.let { return it }
-    // 2.2.18 (Bill: "Junie had a phantom question card"): an answered picker keeps its footer and
+    // 2.2.18 (the user: "Junie had a phantom question card"): an answered picker keeps its footer and
     // its "○ Label" rows in scrollback, and the generic parser below would still read them as a
     // menu. The footer only exists for Junie's ask_user picker, so it is history when the picker is
     // not live at the bottom ([detectJunieQuestion] already refused it).
@@ -6209,7 +6209,7 @@ private val GROK_COMPOSER_BOTTOM = Regex("""^\s*╰""")
 private val GROK_COMPOSER_FRAME = Regex("""^\s*│""")
 
 /**
- * 2.2.8 (Bill: "grok is stuck on a question I can't answer"): Grok draws its live thinking panel in the
+ * 2.2.8 (the user: "grok is stuck on a question I can't answer"): Grok draws its live thinking panel in the
  * same "┃" gutter as its approval box ("┃  ◆ Thinking…", "┃  …", its thought text), with its running
  * row under it ("⠧ Thinking… 44s   22m58s ⇣121k [stop]") and the message box below. That is Grok at
  * work, not a question: a card there could not be answered. True when Grok's running row, or the bottom
@@ -6267,7 +6267,7 @@ const val GROK_ALWAYS_APPROVE = "grok:always-approve"
 /**
  * 2.2.8: why a choice is shown but can't be tapped, or null. Grok's "Yes, and don't ask again for
  * anything (always-approve mode)" switches Grok to approve every tool from then on, which is never
- * done without Bill's say (the shared rules): the card shows it disabled, alerts and voice leave it
+ * done without the user's say (the shared rules): the card shows it disabled, alerts and voice leave it
  * out, and an answer for it is refused.
  */
 /**
@@ -6322,7 +6322,7 @@ internal const val AMBIGUOUS_CHOICE_REASON =
     "Not sent: the pane cut this option's label off, so it could be the one that approves everything. Widen the pane, or use the terminal."
 
 /**
- * Why [c] is never sent from the app, or null. Bill (2026-11-25): an approve-from-now-on option is
+ * Why [c] is never sent from the app, or null. The user (2026-11-25): an approve-from-now-on option is
  * offered behind its own confirmation ([approveAllAsk]); only what the app can't show or reach is
  * never sent: a label cut off so it could be the approve-everything option ([Choice.ambiguous], or a
  * cut-off start of Grok's), and Grok's unnumbered always-approve row, which no key the app sends selects.
@@ -6336,7 +6336,7 @@ fun blockedChoiceReason(c: Choice): String? = when {
 }
 
 /**
- * Bill (2026-11-25): an option that approves from now on, on any agent (Grok's "Yes, and don't ask
+ * the user (2026-11-25): an option that approves from now on, on any agent (Grok's "Yes, and don't ask
  * again for anything", Claude's and Codex's "don't ask again", "always", Oh My Pi's "for this session",
  * OpenCode's "Always allow", Hermes's allowlist), and any option the app won't send: a tap opens
  * "Approve everything from now on?" with its full label first. 2.2.20: an option that [Choice.changes] something counts too.
@@ -6364,7 +6364,7 @@ private val GROK_ANSWER_FOOTER = Regex("""^\s*\d{1,2}/\d{1,2}:answer\b""")
 private val GROK_APPROVAL_FRAME = Regex("""^\s*[│┃|]""")
 
 /**
- * 2.2.8 (Bill: "grok has a question but keeps saying it changed and won't send"): Grok 4.7's approval
+ * 2.2.8 (the user: "grok has a question but keeps saying it changed and won't send"): Grok 4.7's approval
  * box as it draws it now: numbered radio rows ("2 (●) Yes, proceed", "3 (○) No, reject (type to add
  * feedback)") and, under them, an unnumbered "(○) Yes, and don't ask again for anything
  * (always-approve mode)" row, which the card shows disabled ([blockedChoiceReason]). A box whose
@@ -6413,7 +6413,7 @@ internal fun grokApproval(plain: String, parsed: Prompt): Prompt {
 }
 
 /**
- * Claude Code's sessions list (2.1.1, Bill: "Claude might have had a question in chat that was not a
+ * Claude Code's sessions list (2.1.1, the user: "Claude might have had a question in chat that was not a
  * card but I couldn't see it in terminal view"). Left on an empty composer ("← for agents") moves the
  * session to the background and fills the screen with the list, and a question the session asks
  * then waits there ("Needs input", "1 awaiting input") without its dialog on screen. Captured from
@@ -6545,7 +6545,7 @@ private fun detectPlainPrompt(
                     .takeWhile { it.isNotBlank() && !CODEX_QUESTION_OPTION.matches(it) }
                     .joinToString(" ").ifBlank { "Codex has a question" }
             }
-            // 2.2.8 (Bill: "make sure all the question text is visible"): the card shows the whole
+            // 2.2.8 (the user: "make sure all the question text is visible"): the card shows the whole
             // question, every paragraph and code block up to its options, not only its first paragraph.
             val qLines = if (confirmation || head < 0) emptyList()
                 else dialogQuestionLines(rows.subList(head + 1, firstOpt)) { it.trim() }
@@ -6556,7 +6556,7 @@ private fun detectPlainPrompt(
                 var focusedCount = 0
                 var lastContentCol = -1
                 var valid = true
-                // 2.2.15 (Bill: "It still doesn't render all questions"): on a narrow pane Codex puts each footer
+                // 2.2.15 (the user: "It still doesn't render all questions"): on a narrow pane Codex puts each footer
                 // hint on its own row ("tab to add notes" over "enter to submit answer"); hint rows above the
                 // submit row end the options, they are not option text.
                 val optEnd = (firstOpt until footer).firstOrNull { at ->
@@ -6884,7 +6884,7 @@ private fun detectPlainPrompt(
             var gaps = 0
             var edgeRow = -1
             var gap = false
-            // 2.2.8 (Bill: "make sure all the question text is visible and well formatted especially
+            // 2.2.8 (the user: "make sure all the question text is visible and well formatted especially
             // code"): a long question with code blocks was cut at its third blank line or 20th line.
             // A fenced block ("```" … "```") is read row by row, its rows and the blank lines around
             // it never end the question; inside a dialog drawn in a frame (the option rows start with
@@ -6944,14 +6944,14 @@ private fun detectPlainPrompt(
                 // The agent's activity always ends the question; an echoed prompt does after a blank
                 // line (1.2.7: before, Codex's card took in the conversation above it).
                 // A status line (Grok's "… 7.5s 26s ⇣87.0k [↓][stop]", "esc to interrupt") ends it too,
-                // wherever its marker is (1.2.7, Bill: "make sure you parse it correctly").
+                // wherever its marker is (1.2.7, the user: "make sure you parse it correctly").
                 // Grok's "›" title inside its box's frame is not an echoed prompt, blank row or not (2.1.4).
                 val framedTitle = grokRows && l.trimStart().firstOrNull()?.let { it == '┃' || it == '│' } == true
                 if (got.isNotEmpty() && (ACTIVITY.containsMatchIn(c) || STATUS_LINE.containsMatchIn(c) ||
                         (agent.equals("codex", true) && (c.startsWith("■ ") || got.any { it.text == "Select Model and Effort" } && gap)) ||
                         (gap && PROMPT_ECHO.containsMatchIn(c) && !framedTitle))) break
                 gap = false
-                // Grok's command rows (2.1.4, Bill: "Herdrdroid still shows vertical bars for grok questions
+                // Grok's command rows (2.1.4, the user: "Herdrdroid still shows vertical bars for grok questions
                 // like this, parse then nicely maybe as newlines?"): read in any frame, each without its
                 // gutter and wrap mark; a "┆" row joins the row above it only when that row wrapped.
                 val cmdRow = if (grokRows) GrokMeta.commandRow(l, raw.getOrNull(i + 1)) else null
@@ -6964,7 +6964,7 @@ private fun detectPlainPrompt(
                 val tl = l.trimStart()
                 val inner = tl.drop(1).trimStart()
                 // Grok's wrapped command goes on over rows with a "┆" gutter and a "·" at the end of each
-                // wrapped row (2.1.3, Bill: "Notice the vertical pipe glyphs coming through"): command rows
+                // wrapped row (2.1.3, the user: "Notice the vertical pipe glyphs coming through"): command rows
                 // too, without the gutter or the marks, so the card shows one command under its title.
                 val gutter = tl.startsWith("┃") && inner.firstOrNull()?.let { it in GROK_GUTTER } == true
                 val isCmd = (tl.startsWith("┃") || tl.startsWith("│")) && inner.startsWith("│") || gutter
@@ -7025,7 +7025,7 @@ private fun detectPlainPrompt(
 
     // A numbered list is a menu only when the screen shows a real one: a highlight on one of its
     // rows (❯ › > ▶, or a filled radio), a question dialog's footer, or Vibe's card footer. A reply
-    // that lists steps and ends with "?" is prose, not a question card (1.2.7, Bill: "choices like
+    // that lists steps and ends with "?" is prose, not a question card (1.2.7, the user: "choices like
     // first, second, then, but they weren't mutually exclusive options").
     // Claude Code 2.1.326 renders Next/Submit separately from the numbered inputs. Down from
     // the final checkbox focuses it; Enter activates only the focused button. The label in the
@@ -7065,7 +7065,7 @@ private fun detectPlainPrompt(
     val realMenu = run.any { it.first in marked } || actionButton != null || showsQuestionDialog(activeText) || vibeCard
     // A card is at the bottom of the screen: under its last option only a few lines (a description,
     // a footer, the card's frame). A card with more under it is an old one left in the scrollback
-    // after it was answered (1.4.9, Bill: "Grok is stuck on another fake question box"): Grok's
+    // after it was answered (1.4.9, the user: "Grok is stuck on another fake question box"): Grok's
     // "(●)" stays drawn there, so it looked like a live question while Grok was back at work.
     val below = run.lastOrNull()?.let { (at, _, _) ->
         lines.drop(maxOf(at, actionButton?.first ?: at) + 1)
@@ -7474,7 +7474,7 @@ fun parseDetect(line: String): Detected {
 /**
  * The status a pane shows once what runs under it is known: an agent herdr calls idle, done or
  * unknown (Vibe) while its subagents, background tasks or shells still run is working. Used for
- * the open server and, since 1.2.8, every watched one (Bill: "showing an agent as idle when it has
+ * the open server and, since 1.2.8, every watched one (the user: "showing an agent as idle when it has
  * active shells running", the Claude pane on another server).
  */
 fun withBusy(list: List<Pane>, busy: Map<String, Int>): List<Pane> = list.map { p ->
@@ -7507,7 +7507,7 @@ internal fun inboxUploadCommand(rel: String, size: Int): String {
         "{ sha256sum $f 2>/dev/null || shasum -a 256 $f 2>/dev/null || echo nosum; } | cut -d' ' -f1"
 }
 
-/** 2.2.7 (Bill, "check right before send"): what a card's answer types. */
+/** 2.2.7 (the user, "check right before send"): what a card's answer types. */
 internal sealed class CardInput {
     data class Keys(val keys: List<String>) : CardInput()
     data class Text(val text: String, val enter: Boolean) : CardInput()
@@ -7603,7 +7603,7 @@ private val CARD_TIMER_LINE = Regex("""^(?:(type [0-9/]+, or )?↑/↓ to select
 /** Hermes's hint row under a live prompt, with or without its countdown (a clarify with no deadline has none). */
 private val CARD_HERMES_HINT = Regex("""^(?:(type [0-9/]+, or )?↑/↓ to select, enter to confirm|↑/↓ to select, enter to lock, tab next question|type your answer and press enter)(?:[ \t\r\u000B\u000C]*\([0-9]+s\))?$""")
 /**
- * 2.2.15 (Bill, 2026-12-04: "Hermes has a question it won't let me answer in herdrdroid the button does nothing"):
+ * 2.2.15 (the user, 2026-12-04: "Hermes has a question it won't let me answer in herdrdroid the button does nothing"):
  * a long question's title on the rule is cut by Hermes with "..." where the rule's last "─" would be, so the
  * rule ends in "─", "..." or "…". Without that, the rule's spinner and running time made every check refuse.
  */
@@ -7621,7 +7621,7 @@ private fun asciiFold(s: String) = buildString(s.length) { for (c in s) append(i
 private val CARD_NO_MATCH = "0".repeat(64)
 
 /**
- * 2.2.8 (Bill: "OMP popped up another question it won't let me answer"): two rows Oh My Pi redraws every
+ * 2.2.8 (the user: "OMP popped up another question it won't let me answer"): two rows Oh My Pi redraws every
  * second while its approval box waits, neither part of the question: its status row (a spinner and a
  * running time: "⠙ 4m > ⬢ <model> > 📁 <folder> ▶────"), which stands for itself as one fixed row, and a
  * tool box's bottom edge with its running time ("╰─── elapsed 3m46s ───╯"), whose time is left out.
@@ -7698,7 +7698,7 @@ internal fun ompApprovalRegion(shown: List<String>): OmpRegion? {
 }
 
 /**
- * 2.2.8 (Bill: "Hermes will ask a question occasionally that does not render in chat"): the two rows of
+ * 2.2.8 (the user: "Hermes will ask a question occasionally that does not render in chat"): the two rows of
  * Hermes's modern composer that it redraws every second while a prompt waits, neither part of the
  * question: the composer's top rule (a spinner frame and the turn's running time on its left) and the
  * footer under it (the model, context gauge and timers). Only when they are proven to be the composer
@@ -7739,7 +7739,7 @@ private fun ompAskStatusRow(shown: List<String>): Int? {
 }
 
 /**
- * 2.2.12 (Bill: tapping a button on OpenCode's question said it changed and sent nothing): OpenCode keeps
+ * 2.2.12 (the user: tapping a button on OpenCode's question said it changed and sent nothing): OpenCode keeps
  * redrawing under a live dialog (its status footer "~/dir  12K (6%)  ctrl+p commands", the right sidebar's
  * counters, a path). Under the dialog's own last hint row ("⇆ select  enter confirm" on a permission,
  * "enter submit  esc dismiss" on a question) only identified chrome rows are normalized ([openCodeChromeRow]). The dialog's rows, down to
@@ -7827,7 +7827,7 @@ internal fun codexSteeringGuard(raw: String): String? {
 }
 
 /**
- * 2.2.8 (Bill: "I don't like the 'question changed, won't send' in general; just render the question
+ * 2.2.8 (the user: "I don't like the 'question changed, won't send' in general; just render the question
  * and then give the buttons so that can't happen"): the guard compares the dialog, not the screen.
  * The dialog's rows are the rows from its question down to its last option, found in the very read
  * the card was checked against ([cardRegion]); the check on the computer takes the same rows of its
@@ -8024,7 +8024,7 @@ internal fun cardGuardScreenMatches(raw: String, screen: String, agent: String? 
 }
 
 /**
- * 2.2.7 (Bill, "check right before send"): run on the computer just before a card's keys, in the
+ * 2.2.7 (the user, "check right before send"): run on the computer just before a card's keys, in the
  * same command. Reads the pane's occupant, its visible screen and its occupant again; exits 0 only
  * when both occupant reads and the screen match the digests the card was checked against, 3 when
  * anything changed, 4 when it couldn't read. Takes no prompt text: only the pane id and two digests.

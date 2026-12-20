@@ -12,7 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "Clicking background says not sent the pane changed or something like that please fix
+ * 2.2.15 (the user, 2026-12-04: "Clicking background says not sent the pane changed or something like that please fix
  * in 2.2.15 that is a made up blocker"). The key's occupant check ([sameKeyOccupant], [bindKey], [withKeyRebind]) on
  * `herdr pane get` records captured live from herdr 0.9.x: Claude Code 2.1.337 running `! sleep 300` in the
  * foreground and after Ctrl+B (one background shell), and a plain shell pane before and during a foreground job

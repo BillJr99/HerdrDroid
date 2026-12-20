@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.17 (Bill, 2026-12-08: "model picker isn't in the three dot menu", "for all agents"): how each agent
+ * 2.2.17 (the user, 2026-12-08: "model picker isn't in the three dot menu", "for all agents"): how each agent
  * changes its model, in one table. [Kind.ARG]: the command takes a model name ("/model opus"). [Kind.PICKER]:
  * the command opens a list the app reads and lists (captured for each, see VibeModels2215Test).
  * [Kind.TERMINAL]: the list cannot be stepped through safely from the phone, so it is answered in Terminal.

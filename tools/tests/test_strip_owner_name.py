@@ -94,6 +94,23 @@ class StripOwnerName(unittest.TestCase):
         out = (self.root / "a.kt").read_text()
         self.assertIn("fun reloadHappensWhileTheUserTypes()", out)
 
+    def test_comments_only_leaves_test_names_and_markdown_alone(self):
+        self.write("a.kt", KT)
+        self.write("docs/a.md", MD)
+        r = run(["Alex", str(self.root), "--write", "--comments-only"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        kt = (self.root / "a.kt").read_text()
+        md = (self.root / "docs" / "a.md").read_text()
+        self.assertIn("fun reloadHappensWhileAlexTypes()", kt, "comments-only does not rename tests")
+        self.assertIn("Alex asked for the reload", md, "comments-only does not touch Markdown")
+        self.assertIn("The user asked for the reload", kt, "the KDoc line is still rewritten")
+
+    def test_comments_only_check_reports_no_markdown(self):
+        self.write("docs/a.md", MD)
+        r = run(["Alex", str(self.root), "--check", "--comments-only"])
+        self.assertEqual(r.returncode, 0, "comments-only finds nothing in a Markdown file")
+        self.assertNotIn("a.md", r.stdout)
+
     def test_markdown_prose_is_rewritten_and_its_fence_is_not(self):
         self.write("docs/a.md", MD)
         run(["Alex", str(self.root), "--write"])

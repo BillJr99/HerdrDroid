@@ -304,7 +304,7 @@ class ComposeUiTest {
         rule.onNodeWithText(localDateTime(queuedAt)).assertIsDisplayed()
     }
 
-    /** 2.1.4 (Bill: "make sure all panes do in chat"): the screen view shows Grok's own times, and first-seen ones. */
+    /** 2.1.4 (the user: "make sure all panes do in chat"): the screen view shows Grok's own times, and first-seen ones. */
     @Test fun screenChatShowsGroksTimeAndAFirstSeenTime() {
         val pad = { t: String, c: String -> "     $t" + " ".repeat(maxOf(3, 115 - t.length - c.length)) + c }
         val grokScreen = listOf("", pad("❯ From claude: check the build", "9:08 AM"), "", pad("The build passed.", "9:10 AM"), "").joinToString("\n")
@@ -573,7 +573,7 @@ class ComposeUiTest {
 
     /**
      * 1.2.8: the question sits in the conversation, scrolling with it; the orange card holds only
-     * the answers (Bill: "the question boxes show too much text").
+     * the answers (the user: "the question boxes show too much text").
      */
     @Test fun questionInTheChatAnswersInTheCard() {
         val long = "Which of these should the deploy use? " + "It decides where the build runs and what it costs. ".repeat(6)
@@ -664,7 +664,7 @@ class ComposeUiTest {
     }
 
     /**
-     * 1.4.8 (Bill: "the show terminal button doesn't actually do anything", "only broken if there's a
+     * 1.4.8 (the user: "the show terminal button doesn't actually do anything", "only broken if there's a
      * question card"): with a card open, Show terminal switches to the terminal and the card becomes a
      * bar that leads back. Muse's card and Claude's.
      */
@@ -706,7 +706,7 @@ class ComposeUiTest {
         }
     }
 
-    // 2.1.2 (Bill, 2026-11-21): OpenCode 2.3.2's shell permission, with its "ctrl+f fullscreen" hint,
+    // 2.1.2 (the user, 2026-11-21): OpenCode 2.3.2's shell permission, with its "ctrl+f fullscreen" hint,
     // renders its answer buttons, not the terminal-only review note.
     @Test fun openCode232PermissionCardShowsItsButtons() {
         val frame = listOf(
@@ -723,13 +723,13 @@ class ComposeUiTest {
         rule.setContent { PromptCard(p, agent = "OpenCode", onChoice = {}, onKey = {}, onTypeAnswer = {}) }
         rule.onNodeWithText("Allow once").assertExists()
         rule.onNodeWithText("Reject").assertExists()
-        // 2.1.2 (Bill): every button the dialog shows, Always allow included, with its caution.
+        // 2.1.2 (the user): every button the dialog shows, Always allow included, with its caution.
         rule.onNodeWithText("Always allow").assertExists()
         rule.onNodeWithText("Caution", substring = true).assertExists()
         rule.onNodeWithText("This preview is incomplete", substring = true).assertDoesNotExist()
     }
 
-    // 2.1.2 (Bill, 2026-11-21: "Opencode was showing a question card that said it could not be
+    // 2.1.2 (the user, 2026-11-21: "Opencode was showing a question card that said it could not be
     // read before"): OpenCode 2.3.2's own question dialog (the "question" tool) is a real card.
     @Test fun openCode232QuestionCardShowsItsOptionsAndOwnAnswerRow() {
         val frame = listOf(
@@ -772,7 +772,7 @@ class ComposeUiTest {
     }
 
     /**
-     * 1.2.8 (Bill: "it snap scrolls when I try to scroll up to read back to the bottom"): once you
+     * 1.2.8 (the user: "it snap scrolls when I try to scroll up to read back to the bottom"): once you
      * scroll up, steady new output and a question card at the end must not move the chat.
      */
     @Test fun scrolledUpChatHoldsWhileOutputContinues() {
@@ -862,7 +862,7 @@ class ComposeUiTest {
 
     /**
      * The jump-to-latest pill ("↓ N new" / "↓ Latest") shows only away from the bottom, and its
-     * count clears as soon as the list is back at the bottom (Bill, 2026-11-13: "it says 4 new or
+     * count clears as soon as the list is back at the bottom (the user, 2026-11-13: "it says 4 new or
      * latest with a down arrow even though I am at the bottom").
      */
     @Test fun latestPillOnlyAwayFromTheBottom() {

@@ -25,7 +25,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.12 (Bill: every agent's questions in the Questions view too): a prompt one of Hermes's messaging
+ * 2.2.12 (the user: every agent's questions in the Questions view too): a prompt one of Hermes's messaging
  * conversations waits on is its own card there, answered through the same path as on the Hermes pane,
  * with the same typed confirmations; multi-select questions are answered with the chosen labels.
  */

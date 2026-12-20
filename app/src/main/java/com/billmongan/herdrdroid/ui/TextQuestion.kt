@@ -45,7 +45,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * 2.2.19 (Bill, 2026-12-17: "Question only rendered as text in chat view not as a card"): a question the agent asked
+ * 2.2.19 (the user, 2026-12-17: "Question only rendered as text in chat view not as a card"): a question the agent asked
  * in its message, with no dialog on the pane ("Want me to push it?", "Which one?" over a numbered list). [choices]
  * are ordinary messages, never keys: a choice's label and the message it sends. [message] is the whole message.
  */

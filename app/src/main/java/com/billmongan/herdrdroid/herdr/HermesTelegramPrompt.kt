@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.15 (Bill, 2026-12-05: "Make sure hermes pane questions and approvals render right both regular and telegram in
+ * 2.2.15 (the user, 2026-12-05: "Make sure hermes pane questions and approvals render right both regular and telegram in
  * 2.2.15 they don't now"). The herdr "Hermes Telegram" pane (hermes_telegram.py) prints each pending prompt as a
  * block and answers it only by a typed command at its own input line:
  *

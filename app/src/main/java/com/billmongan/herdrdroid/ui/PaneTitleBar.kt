@@ -52,7 +52,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.sameOccupant
 
 /**
- * The pane screen's title (2.1.4, Bill 2026-11-21): the pane's name, the server under it in a
+ * The pane screen's title (2.1.4, the user 2026-11-21): the pane's name, the server under it in a
  * smaller style, and the model in use under that in the smallest style. Each line is one line,
  * cut with an ellipsis on a narrow phone; the model line is left off when the model is unknown.
  * [status] goes after the server, with its dot.

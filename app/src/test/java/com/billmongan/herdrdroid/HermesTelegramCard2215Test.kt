@@ -13,7 +13,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.15 (Bill, 2026-12-05: "Make sure hermes pane questions and approvals render right both regular and telegram"):
+ * 2.2.15 (the user, 2026-12-05: "Make sure hermes pane questions and approvals render right both regular and telegram"):
  * a card on the herdr "Hermes Telegram" pane (no agent herdr knows) types exactly the pane's command for the button,
  * naming the block's own number, then Enter, once, through the screen check.
  */

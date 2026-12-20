@@ -179,7 +179,7 @@ fun TabsScreen(vm: AppViewModel) {
                             enabled = anyWorking,
                             onClick = { menu = false; stopAll = panes.filter(::stopsWithEverything) },
                         )
-                        // 2.2.12 (Bill): Board and Questions above Settings, which is last.
+                        // 2.2.12 (the user): Board and Questions above Settings, which is last.
                         if (board) DropdownMenuItem(text = { Text("Board") }, enabled = vm.boardPageAvailable, onClick = { menu = false; vm.openBoard() })
                         DropdownMenuItem(text = { Text("Questions") }, onClick = { menu = false; vm.screen = Screen.Questions })
                         DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; vm.screen = Screen.Settings(Screen.Tabs) })

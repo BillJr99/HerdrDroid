@@ -13,7 +13,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * 1.3.0: questions stay in the chat history as plain text, with the options and the answer (Bill:
+ * 1.3.0: questions stay in the chat history as plain text, with the options and the answer (the user:
  * "the question text and the proposed answers and my actual answer should remain as text in the
  * input output window as part of the chat history ... so I can scroll through and persist it").
  * The screens are the ones the 1.2.9 question-format tests use.

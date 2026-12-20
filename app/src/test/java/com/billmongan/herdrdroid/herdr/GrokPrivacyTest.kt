@@ -155,7 +155,7 @@ class GrokPrivacyTest {
     }
 }
 
-/** Bill, 2026-11-13: "the last question didn't come through quite right". Grok 4.7's real card. */
+/** the user, 2026-11-13: "the last question didn't come through quite right". Grok 4.7's real card. */
 class GrokStatusLineTest {
     private val screen = """
      ◆ Running print plan usage with no session id

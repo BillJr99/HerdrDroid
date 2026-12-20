@@ -959,11 +959,11 @@ internal fun <T : Any> requireCurrentConnection(expected: Any, current: T?): T {
     return current
 }
 
-/** 2.2.7: the labelled reads the no-first-byte fallback watches (the reads Bill's stall was on). */
+/** 2.2.7: the labelled reads the no-first-byte fallback watches (the reads the user's stall was on). */
 internal val FIRST_BYTE_WATCHED = setOf("list-read", "log-read")
 
 /**
- * 2.2.8 (Bill: "I'm surprised by how many SSH connections HerdrDroid creates" and "be more robust
+ * 2.2.8 (the user: "I'm surprised by how many SSH connections HerdrDroid creates" and "be more robust
  * about managing and closing stale connections"): the SSH connections the app has open, per server,
  * with how many it ever opened and how many times a check reused one it already had. A connection
  * is counted from its sign-in until it is disconnected (replaced, reset, closed or dropped after a

@@ -418,7 +418,7 @@ class AppPrefs(context: Context) {
 }
 
 /**
- * The phone's saved secrets behind a fingerprint (1.3.1, Bill: "Fingerprint: yes, with a 4-hour
+ * The phone's saved secrets behind a fingerprint (1.3.1, the user: "Fingerprint: yes, with a 4-hour
  * window"). Saved passwords, imported key files with their passphrases, and the chats and question
  * history kept on the phone are sealed with AES-GCM keys in the Android Keystore that can only be
  * used for [WINDOW_SECONDS] after the user proved who they are, with a strong biometric or the

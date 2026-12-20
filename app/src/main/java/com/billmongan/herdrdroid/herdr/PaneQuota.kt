@@ -102,7 +102,7 @@ internal class PaneQuotaSource(
 }
 
 /**
- * One figure per account (2.2.19, Bill: "each Claude shows a different quota"). Every pane of one known agent
+ * One figure per account (2.2.19, the user: "each Claude shows a different quota"). Every pane of one known agent
  * on a server shares that agent's account, the same rule the app's own readings follow ([QuotaProfiles.key]),
  * so the newest reading any of them has stands for all of them. A per-pane figure, such as one session's
  * context use, can then never make two panes of the same account disagree. Agents with no quota profile

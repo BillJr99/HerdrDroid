@@ -227,7 +227,7 @@ class PaneDraftTest {
         assertEquals(PaneDraftAction.Outcome.CHANGED, action().send("srv", shown, draftText, { true }, gone))
         assertTrue(gone.writes.isEmpty())
 
-        // 2.2.15 (Bill: "a made up blocker"): the same agent in the same terminal with a new session or folder is the same
+        // 2.2.15 (the user: "a made up blocker"): the same agent in the same terminal with a new session or folder is the same
         // occupant; the draft's own words are what is checked. Another agent is still refused. Integration of 2.2.15: one
         // rule with the refusal policy's A-guard (2), so a restarted terminal of the same agent is the same occupant too.
         for (same in listOf(shown.copy(sessionId = "s-2"), shown.copy(cwd = "/elsewhere"), shown.copy(terminalId = "term-2"))) {

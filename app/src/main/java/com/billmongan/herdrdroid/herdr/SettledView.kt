@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * When a pane just opened shows its freshly read screen (2.2.0, Bill: "hold on refreshing the pane
+ * When a pane just opened shows its freshly read screen (2.2.0, the user: "hold on refreshing the pane
  * view until that settles ... don't do it by time but do it by ... when you actually have the right
  * data"). Switching panes used to draw the first screen read at once; a read taken while the agent
  * was redrawing, or the terminal-parsed view of an agent whose chat log had not loaded yet, showed
@@ -79,7 +79,7 @@ internal fun urgentRead(needsYou: Boolean, working: Boolean, question: Boolean, 
  * read of it ran through [TRANSCRIPT_SLOW_READS] settled screen reads). Reopening the pane whose log
  * already answered in this app run counts as answered.
  *
- * 2.2.2 (Bill: "a similar little rendering blip when I change panes where it kind of renders whatever
+ * 2.2.2 (the user: "a similar little rendering blip when I change panes where it kind of renders whatever
  * is in the terminal before snapping to the proper chat"): a log that answered in an earlier visit no
  * longer counts, and settled screen reads no longer end the wait (six of them came before a slow log
  * answered, and the terminal view showed, then the chat). Meanwhile the pane's cached chat shows, or

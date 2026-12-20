@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.1.1 (Bill: "Claude might have had a question in chat that was not a card but I couldn't see it in
+ * 2.1.1 (the user: "Claude might have had a question in chat that was not a card but I couldn't see it in
  * terminal view"). Claude Code 2.1.329 moves its session to the background when Left is pressed on an
  * empty composer ("← for agents"); the screen then shows its sessions list, and a question the session
  * asks waits there with no dialog on screen. The screens are real captures from Claude Code 2.1.329

@@ -282,7 +282,7 @@ class BangSend2215VmTest {
     }
 
     /**
-     * 2.2.19 (Bill: "it says the lane was busy but it wasn't, I sent in terminal view just fine"): a background read
+     * 2.2.19 (the user: "it says the lane was busy but it wasn't, I sent in terminal view just fine"): a background read
      * holds the pane's lane for a moment. Terminal view's send waits for it; Execute used to refuse at once.
      */
     @Test fun executeWaitsBrieflyForALaneAReadHoldsLikeTerminalSend() = fixture("claude", claudeScreen()) {
@@ -303,7 +303,7 @@ class BangSend2215VmTest {
     }
 
     /**
-     * 2.2.19 (Bill: "It says that the pane is busy or asking a question even though it is not when I try to
+     * 2.2.19 (the user: "It says that the pane is busy or asking a question even though it is not when I try to
      * execute a command"; Terminal view sends fine on the same screen). Each case below is an idle Claude screen
      * where Terminal view sends and Execute used to say "working or showing a question".
      */
@@ -344,7 +344,7 @@ class BangSend2215VmTest {
     }
 
     /**
-     * 2.2.19 (Bill: "Run as command doesn't work"). Captured in each agent (screens/<agent>/run-as-command-2219/):
+     * 2.2.19 (the user: "Run as command doesn't work"). Captured in each agent (screens/<agent>/run-as-command-2219/):
      * "! cmd" typed in one write went to OpenCode's and Antigravity's model as a message, because their shell mode
      * starts only on a "!" typed into an empty box. Execute now types "!" alone, reads the shell mode on the screen,
      * then types the command with Enter, and says it ran only once the screen shows it.

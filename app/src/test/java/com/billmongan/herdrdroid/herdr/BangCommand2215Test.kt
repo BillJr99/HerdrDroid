@@ -11,7 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "when an agent asks to run a command with ! Herdrdroid catches it and asks for approval via
+ * 2.2.15 (the user, 2026-12-04: "when an agent asks to run a command with ! Herdrdroid catches it and asks for approval via
  * a question card and sends it into chat"): finding "!" requests in an agent's newest turn, what may be typed, and the
  * cards' dedupe.
  */

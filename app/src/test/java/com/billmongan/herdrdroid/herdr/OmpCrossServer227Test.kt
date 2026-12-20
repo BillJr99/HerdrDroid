@@ -8,7 +8,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.7 (Bill: "make sure herdrdroid can tell omp about the cross server session"). Oh My Pi draws no
+ * 2.2.7 (the user: "make sure herdrdroid can tell omp about the cross server session"). Oh My Pi draws no
  * cursor, so its blank box was never proven empty and every notice, relayed message and pane-read
  * reply to it was held or refused as a draft. Now a prompt to Oh My Pi (and Copilot) clears the box
  * with their own Ctrl+U in the same command, and the blank box counts as empty for it. Its replies,

@@ -13,10 +13,11 @@ because the app shows it or a test compares it. LICENSE and `release/` are not t
 credits, a path (`com.billmongan...`), or a repository name (`BillJr99`). A file that is not UTF-8, or not
 `.kt`/`.kts`/`.md`, is skipped.
 
-  python3 tools/strip-owner-name.py NAME [TREE] [--check]
+  python3 tools/strip-owner-name.py NAME [TREE] [--check] [--write] [--comments-only]
 
 `--check` writes nothing and exits 1 after listing every line it would change. Without it, files are rewritten in
-place. Running it twice changes nothing more.
+place. Running it twice changes nothing more. `--comments-only` restricts a run to Kotlin comments and KDoc: no
+Markdown and no test-function renames, which is the scope Bill asked for on card hd-first-name-comments.
 """
 import argparse
 import pathlib
@@ -110,7 +111,7 @@ def prose_spans(text):
 
 
 
-def strip_kotlin(text, name):
+def strip_kotlin(text, name, rename_tests=True):
     """Rewrite the prose of one Kotlin file; string literals and code are never touched."""
     pattern = name_pattern(name)
     spans = prose_spans(text)
@@ -143,6 +144,8 @@ def strip_kotlin(text, name):
                 out.append(word)
         return "fun " + "".join(out)
 
+    if not rename_tests:
+        return text
     return TEST_NAME.sub(rename, text)
 
 
@@ -163,7 +166,7 @@ def strip_markdown(text, name):
     return "".join(out)
 
 
-def strip_file(path, name):
+def strip_file(path, name, comments_only=False):
     """Rewrite one file in place; returns the number of lines changed."""
     try:
         text = path.read_text(encoding="utf-8")
@@ -171,8 +174,8 @@ def strip_file(path, name):
         return 0, text
     before = text
     if path.suffix in (".kt", ".kts"):
-        text = strip_kotlin(text, name)
-    elif path.suffix == ".md":
+        text = strip_kotlin(text, name, rename_tests=not comments_only)
+    elif path.suffix == ".md" and not comments_only:
         text = strip_markdown(text, name)
     else:
         return 0, before
@@ -184,9 +187,10 @@ def strip_file(path, name):
     return changed, before
 
 
-def candidates(root, name):
+def candidates(root, name, comments_only=False):
+    suffixes = (".kt", ".kts") if comments_only else SUFFIXES
     for path in sorted(root.rglob("*")):
-        if not path.is_file() or path.suffix not in SUFFIXES:
+        if not path.is_file() or path.suffix not in suffixes:
             continue
         if "LICENSE" in path.name.upper() or "license" in path.parts:
             continue
@@ -206,18 +210,17 @@ def main():
     ap.add_argument("tree", nargs="?", default=".", help="the repository root (default: this checkout)")
     ap.add_argument("--check", action="store_true", help="list the lines that would change, write nothing")
     ap.add_argument("--write", action="store_true", help="rewrite the files in place (the default is to list only)")
+    ap.add_argument("--comments-only", action="store_true",
+                    help="Kotlin comments and KDoc only: no Markdown, no test-function renames")
     args = ap.parse_args()
 
     root = pathlib.Path(args.tree).resolve()
-    pattern = name_pattern(args.name)
     total_lines = total_files = 0
-    for path, text in candidates(root, args.name):
+    for path, text in candidates(root, args.name, comments_only=args.comments_only):
         rel = path.relative_to(root)
+        after = (strip_kotlin(text, args.name, rename_tests=not args.comments_only)
+                 if path.suffix != ".md" else strip_markdown(text, args.name))
         if args.check:
-            if path.suffix == ".md":
-                after = strip_markdown(text, args.name)
-            else:
-                after = strip_kotlin(text, args.name)
             for i, (a, b) in enumerate(zip(text.splitlines(), after.splitlines()), 1):
                 if a != b:
                     print(f"{rel}:{i}: {a.strip()}")
@@ -228,15 +231,14 @@ def main():
             continue
         if not args.write:
             # No --check and no --write: list what a --write would change, and touch nothing.
-            for i, (a, b) in enumerate(zip(text.splitlines(), strip_kotlin(text, args.name).splitlines()
-                                           if path.suffix != ".md" else strip_markdown(text, args.name).splitlines()), 1):
+            for i, (a, b) in enumerate(zip(text.splitlines(), after.splitlines()), 1):
                 if a != b:
                     print(f"{rel}:{i}: {a.strip()}")
                     total_lines += 1
-            if strip_kotlin(text, args.name) != text or strip_markdown(text, args.name) != text:
+            if after != text:
                 total_files += 1
             continue
-        changed, _ = strip_file(path, args.name)
+        changed, _ = strip_file(path, args.name, comments_only=args.comments_only)
         if changed:
             total_lines += changed
             total_files += 1

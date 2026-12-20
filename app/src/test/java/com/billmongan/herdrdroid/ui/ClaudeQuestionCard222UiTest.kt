@@ -30,7 +30,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 2.2.2 (Bill: "Claude is still showing like the greater than sign that it shows as the little
+ * 2.2.2 (the user: "Claude is still showing like the greater than sign that it shows as the little
  * arrow for choices and questions"): a Claude numbered question as the phone draws it.
  */
 @RunWith(AndroidJUnit4::class)

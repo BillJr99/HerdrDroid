@@ -11,7 +11,7 @@ import java.io.File
 import kotlin.io.path.createTempDirectory
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "It said the message changed at the computer when trying to send vibe and I had to use
+ * 2.2.15 (the user, 2026-12-04: "It said the message changed at the computer when trying to send vibe and I had to use
  * terminal view. That's a lie."). Two captures from a throwaway Mistral Vibe 3.2.1 pane, with the same long draft
  * typed into its box: [a] as typed, [b] after Vibe redrew (one column wider: its rules gain a "─" and the draft
  * wraps at other words, "citing file" / "and line" against "citing file and" / "line"). Nothing was typed between

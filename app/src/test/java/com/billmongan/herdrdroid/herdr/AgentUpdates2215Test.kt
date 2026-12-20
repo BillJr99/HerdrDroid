@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "Make sure 2.2.15 handles all agent updates robustly by asking the user and executing the
+ * 2.2.15 (the user, 2026-12-04: "Make sure 2.2.15 handles all agent updates robustly by asking the user and executing the
  * update and restarting when approved"). The offers come from the harnesses' own captures (codex-0.172-update.ansi,
  * Vibe's release dialog); the outcomes are text fixtures in the shape Codex prints them, including the real failure
  * of 2026-12-04 ("Error: `sh -c '...install.sh...'` failed with status exit status: 77"), sanitized.

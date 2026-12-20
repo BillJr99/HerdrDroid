@@ -37,7 +37,7 @@ data class QuotaReading(val at: Long, val items: List<QuotaItem>) {
 
     /**
      * The percent the server list shows: the highest of the agent's *real* usage windows (weekly,
-     * daily, hourly, per-model, credits), never a session or context figure (Bill, 2026-12-15).
+     * daily, hourly, per-model, credits), never a session or context figure (the user, 2026-12-15).
      * "Current session" is this session's spend, not a plan limit, and a per-pane context gauge is
      * not the account's quota at all; both would make two panes of one account disagree.
      *
@@ -46,7 +46,7 @@ data class QuotaReading(val at: Long, val items: List<QuotaItem>) {
      * called, is kept and the highest wins; a window worded in another language is therefore read
      * as-is rather than silently dropped.
      */
-    // Only the exact session-row labels are dropped (Bill, 2026-12-15): "Current session" (Claude's screen) and "This session".
+    // Only the exact session-row labels are dropped (the user, 2026-12-15): "Current session" (Claude's screen) and "This session".
     // A broader match would also drop a real window that merely mentions the word; widen SESSION_LABELS only for a real screen.
     val plan: QuotaItem?
         get() = pickPlan(items.filterNot { it.isContextGauge() || isSessionLabel(it.label) }, { it.group }, { it.usedPercent })
@@ -516,7 +516,7 @@ object QuotaProfiles {
             // Kept to recognize a model picker; never typed or closed by a usage check.
             parseInfo = ::claudeModelScreen,
             everyMinutes = 10,
-            // 2.2.19 (Bill: "each Claude shows a different quota"): Claude's account usage comes from the
+            // 2.2.19 (the user: "each Claude shows a different quota"): Claude's account usage comes from the
             // server's saved quota report, read without touching any pane, so every Claude pane on the
             // server shows the same account figure. A server without the report shows no Claude usage.
             // 2.2.20: so does every other agent's with no source of its own. Until then nothing had
@@ -767,7 +767,7 @@ fun footerModel(agent: String?, screen: String): String? {
         "opencode" -> lastMatch(Regex("""^\s*[┃│]\s+[^·│]+?\s+·\s+([^│]+?)\s*$"""))
             ?.substringBefore(" (default)")?.trim()?.take(48)
         // " π > ⬢ llmproxy/flagship > 📁 ~/agents/omp ▶───41%───"
-        // 2.2.15 (Bill: the drawer said only "omp"): Oh My Pi 19.4 draws a context gauge before the model, not
+        // 2.2.15 (the user: the drawer said only "omp"): Oh My Pi 19.4 draws a context gauge before the model, not
         // "⬢": " π > ◑ llmproxy/flagship__free > 📁 ~/panes/omp ▶───49%───", and while it works the spinner
         // and time take the "π" ("⠸ 2m > ◑ llmproxy/flagship__free > 📁 …"). The model is the segment before
         // the folder, whatever glyph comes first.

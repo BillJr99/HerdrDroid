@@ -10,7 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "the 3 dot menu in the top right in chat view is kind of a mess"): the Chat and
+ * 2.2.15 (the user, 2026-12-04: "the 3 dot menu in the top right in chat view is kind of a mess"): the Chat and
  * Terminal views' top-right menu, short and in three groups with a divider between them, most used first:
  *  1. this chat: switch view, find, history, files;
  *  2. the agent's settings: change model (every agent pane, also with a model in the header), sessions, thinking, modes;
@@ -86,7 +86,7 @@ internal fun chatMenuItems(s: ChatMenuState): List<ChatMenuItem> = buildList {
     if (s.hasHistory) add(ChatMenuItem(ChatMenuKeys.HISTORY, "History", 1))
     if (s.hasPane) add(ChatMenuItem(ChatMenuKeys.FILES, "Files", 1))
     // 2. The agent's settings. Model… only where the header has no model line to tap (the same dialog).
-    // 2.2.17 (Bill: "model picker isn't in the three dot menu", "for all agents"): always there for an agent pane, also
+    // 2.2.17 (the user: "model picker isn't in the three dot menu", "for all agents"): always there for an agent pane, also
     // when the header shows the model; where the agent has no model change it says so, greyed, never nothing.
     if (!s.live && s.hasAgent) add(
         if (s.noModelChange == null) ChatMenuItem(ChatMenuKeys.MODEL, "Change model…", 2)

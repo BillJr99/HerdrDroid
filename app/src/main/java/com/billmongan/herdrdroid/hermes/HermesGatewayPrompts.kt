@@ -13,7 +13,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 /*
- * 2.2.12 (Bill, 2026-11-28: a Telegram conversation of Hermes waited on an approval, and neither the
+ * 2.2.12 (the user, 2026-11-28: a Telegram conversation of Hermes waited on an approval, and neither the
  * Hermes pane's chat view nor its terminal view showed it): Hermes's messaging sessions (Telegram,
  * Discord, ...) ask for approvals and clarify answers through the gateway, not on any herdr pane. The
  * Hermes pane stays idle meanwhile, and the 2.1.5 rule ([AppViewModel.hermesWaitsAreElsewhere]) rightly
@@ -86,7 +86,7 @@ internal data class GatewayPrompt(
 
 /**
  * The answer to send for the clarify [p] with [labels] picked, or null when it can't be sent. A
- * single-select question takes one label as it is. 2.2.12 (Bill: multi-select "Yes, in 2.2.12"): a
+ * single-select question takes one label as it is. 2.2.12 (the user: multi-select "Yes, in 2.2.12"): a
  * multi-select one takes the JSON array of the picked labels, which Hermes decodes as its selections
  * (tools/clarify_tool.py _clean_answer; hermes_telegram.py sends json.dumps(labels)). Every label must
  * be one Hermes offered, shown verbatim.

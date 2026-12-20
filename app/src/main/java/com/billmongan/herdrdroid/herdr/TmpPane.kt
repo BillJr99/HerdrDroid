@@ -335,7 +335,7 @@ internal suspend fun Herdr.tmpOpen(
     return parseTmpOpenResult(result.out, result.exit)
 }
 
-/** Agents the New temporary pane sheet never offers (PLAN decision 4): copilot (never unless Bill asks),
+/** Agents the New temporary pane sheet never offers (PLAN decision 4): copilot (never unless the user asks),
  *  hermes (gateway session policy), and hermes-telegram (a base tab, not an agent). The server probe already
  *  excludes copilot and hermes, plus any name in the "never_open" list of the server's pane setup file; the
  *  client filters these again so no other server's reply can offer them. */

@@ -4,7 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 /**
- * 2.2.17 (Bill, 2026-12-10: "never type over a draft"). A message the send guard held because a
+ * 2.2.17 (the user, 2026-12-10: "never type over a draft"). A message the send guard held because a
  * draft sits in the pane's input box is not typed over it. When the held send times out and the
  * draft has been unchanged long enough ([STABLE_MS], never while someone is typing), the draft is
  * stashed around the send, the way the desktop pane-send helper does it: the text is saved to app
@@ -18,7 +18,7 @@ import kotlinx.coroutines.delay
  * a fake clock and a fake key sink.
  */
 internal object DraftStash {
-    /** How long a draft must be unchanged before it may be stashed (one place, Bill's "about 20 s"). */
+    /** How long a draft must be unchanged before it may be stashed (one place, the user's "about 20 s"). */
     const val STABLE_MS = 20_000L
 
     /** One retry window. A reconnect or an edit starts the clock again, even on the first read. */
@@ -143,7 +143,7 @@ internal object DraftStash {
 
     /**
      * Empty the box with the agent's own clear keys, re-reading first each round. Only ever
-     * deletes: a box that reads as anything but the start of the saved draft (Bill typed) stops it.
+     * deletes: a box that reads as anything but the start of the saved draft (the user typed) stops it.
      */
     private suspend fun clear(agent: String, text: String, port: Port): Boolean {
         val key = draftClearKey(agent) ?: return false

@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "Also have a status color in the provider list for when a agent had something in its
+ * 2.2.15 (the user, 2026-12-04: "Also have a status color in the provider list for when a agent had something in its
  * draft pane"). Whether [agent]'s input box on [styled] (a read with its styles, as [paneDraftOf] needs them) holds
  * text typed at the computer and not sent. The same reader as the chat's draft card: a placeholder, Claude's faint
  * suggestion, Oh My Pi's suggestion or an empty prompt is not a draft, and a screen with a question or approval open

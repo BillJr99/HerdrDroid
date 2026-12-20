@@ -22,7 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** 2.2.19 (Bill, 2026-12-17: "Question only rendered as text in chat view not as a card"). */
+/** 2.2.19 (the user, 2026-12-17: "Question only rendered as text in chat view not as a card"). */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w420dp-h1000dp")
 class TextQuestion2219Test {

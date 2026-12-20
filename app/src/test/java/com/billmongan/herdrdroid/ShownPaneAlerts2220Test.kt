@@ -310,7 +310,7 @@ class ShownPaneAlerts2220Test {
     }
 
     /**
-     * The view Bill named: a key answers the question in the terminal, and the app is left while the key is on its
+     * The view the user named: a key answers the question in the terminal, and the app is left while the key is on its
      * way. The dialog is still drawn then, and closes when the key is in.
      */
     @Test fun aQuestionAnsweredWithATerminalKeyIsNotAnnounced() = terminalKey("enter", after = DONE) { _, everShown ->
