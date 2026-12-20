@@ -7119,6 +7119,7 @@ private fun detectPlainPrompt(
 
     // A menu without numbers, as Kiro draws its approval card ("❯ Yes, single permission" over
     // "  Trust, always allow in this session" and "  No (Tab to edit)"); arrows and Enter answer it.
+    if (blocked && agent?.let(::canonicalAgent) == "agy") agyUpgradeMenu(raw)?.let { return it }
     if (blocked) detectUnnumberedMenu(activeText)?.takeUnless { p ->
         rejectEcho && p.choices.any { Regex("""^\d{1,2}[.)]\s""").containsMatchIn(it.label) }
     }?.let { return it }
