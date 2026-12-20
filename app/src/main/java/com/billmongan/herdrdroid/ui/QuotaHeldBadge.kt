@@ -55,14 +55,16 @@ private fun HeldText(label: String) {
 
 @Composable
 internal fun liveHold(reading: QuotaReading?, model: String?, hold: PaneQuotaHold?): String? {
-    // The ticker runs only while the pane is held: below the hold there is no reset time to keep
-    // current, so the loop exits and the coroutine ends until the reading changes.
-    val now by produceState(ZonedDateTime.now(), reading, hold, model) {
-        value = ZonedDateTime.now()
-        while (quotaHeldLabel(reading, value, hold, model) != null) {
+    // A missing report can produce a fresh timestamp on every composition. Publish only
+    // the displayed label so restarting the ticker cannot trigger another composition.
+    fun label() = quotaHeldLabel(reading, ZonedDateTime.now(), hold, model)
+    val initial = label() ?: return null
+    val held by produceState<String?>(initial, reading, hold, model) {
+        value = initial
+        while (value != null) {
             delay(30_000)
-            value = ZonedDateTime.now()
+            value = label()
         }
     }
-    return quotaHeldLabel(reading, now, hold, model)
+    return held
 }
