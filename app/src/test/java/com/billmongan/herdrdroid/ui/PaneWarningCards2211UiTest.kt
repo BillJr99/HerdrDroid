@@ -167,6 +167,27 @@ class PaneWarningCards2211UiTest {
         rule.runOnIdle { assertEquals(1, restarts) }
     }
 
+    /** 2.2.20: Hide warnings is the header control, and a wait that gave up offers Try again. */
+    @Test fun hideAndRetryControlsAreOffered() {
+        var hidden = 0
+        var retried = 0
+        rule.setContent {
+            PaneWarningCards(
+                AppViewModel.PaneWarningReview("pane", retry = true,
+                    issue = "The pane is still working. Tap Try again to read the warnings."),
+                onClose = {}, onTerminal = {}, onCopy = {}, onDismiss = {},
+                onDiagnose = {}, onRestart = {},
+                onHide = { hidden++ }, onRetry = { retried++ },
+            )
+        }
+        rule.onNodeWithText("Hide warnings").performClick()
+        rule.onNodeWithText("Try again").performClick()
+        rule.runOnIdle {
+            assertEquals(1, hidden)
+            assertEquals(1, retried)
+        }
+    }
+
     @Test fun codexWarningSummaryCardShowsCountAndOpensWarningsPanel() {
         var opened = 0
         var terminal = 0
