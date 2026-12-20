@@ -840,6 +840,23 @@ class CodexQueuedQuestion2215Test {
         }
     }
 
+    /** Two clipped questions with different visible question rows are different questions: each reveals. */
+    @Test fun twoClippedQuestionsWithDifferentVisibleRowsRevealTwice() {
+        val choices = hidden().lines().dropWhile { !it.startsWith("  • ") }.joinToString("\n")
+        val first = "  first question?\n\n$choices"
+        val second = "  second question?\n\n$choices"
+        autoFixture(first) {
+            drainWithTime { sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), sent)
+            drainWithTime { !vm.answerInFlight("p1") }
+            frame = second
+            val prompt = checkNotNull(detectPrompt(second, true, "codex"))
+            vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, second)
+            drainWithTime { sent.size >= 2 }
+            assertEquals(listOf("shift+left", "shift+left"), sent)
+        }
+    }
+
     /**
      * Two successive clipped questions whose visible rows are identical are indistinguishable from the
      * screen, so the key is not repeated; the ambiguity is documented rather than guessed (M1 missed reveal).
@@ -857,22 +874,6 @@ class CodexQueuedQuestion2215Test {
             vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, screen)
             drainWithTime { !vm.answerInFlight("p1") }
             assertEquals("indistinguishable visible rows do not repeat the key", listOf("shift+left"), sent)
-        }
-    }
-
-    /** Two clipped questions with different opening markers are different questions: each reveals. */
-    @Test fun twoClippedQuestionsWithDifferentMarkersRevealTwice() {
-        val first = hidden().replace("  scripted removal.", "? First question\n  scripted removal.")
-        val second = hidden().replace("  scripted removal.", "? Second question\n  scripted removal.")
-        autoFixture(first) {
-            drainWithTime { sent.isNotEmpty() }
-            assertEquals(listOf("shift+left"), sent)
-            drainWithTime { !vm.answerInFlight("p1") }
-            frame = second
-            val prompt = checkNotNull(detectPrompt(second, true, "codex"))
-            vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, second)
-            drainWithTime { sent.size >= 2 }
-            assertEquals(listOf("shift+left", "shift+left"), sent)
         }
     }
 
