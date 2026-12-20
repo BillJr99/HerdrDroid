@@ -56,7 +56,7 @@ class BenchChecksTest {
         assertTrue(report, report.startsWith("HERDRDROID BENCH REPORT version=2.2.20 build=local-safe pass=1 fail=1 unavailable=1 unrun=9 elapsed=42s"))
         assertTrue(report, report.contains("B01 PASS screen=chat time=42s evidence=manual pass"))
         assertTrue(report, report.contains("B02 FAIL screen=chat time=0s evidence=answer not delivered"))
-        assertTrue(report, report.contains("B03 UNAVAILABLE screen=chat time=0s evidence=no device"))
+        assertTrue(report, report.contains("B03 UNAVAILABLE screen=terminal view time=0s evidence=no device"))
         assertTrue(report, report.contains("B10 UNRUN"))
     }
 
