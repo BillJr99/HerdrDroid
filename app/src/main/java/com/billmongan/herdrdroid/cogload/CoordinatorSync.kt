@@ -1,6 +1,8 @@
 package com.billmongan.herdrdroid.cogload
 
 import android.app.Application
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.Pane
 import android.content.Context
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.viewModelScope
@@ -16,6 +18,30 @@ internal class CoordinatorSync(private val vm: AppViewModel) {
     val notes = mutableStateMapOf<String, String>()
     val queue = mutableStateMapOf<String, String>()
     private val busy = mutableSetOf<String>()
+
+    /** The drawer never sends a message or applies edits when checking another server. */
+    suspend fun readPeer(id: String, client: Herdr) {
+        val connection = client.connectionIdentity ?: return
+        fun live() = vm.current?.id != id && !vm.locked && client.connectionIdentity === connection
+        if (!live()) return
+        val file = try {
+            client.coordinatorFile(connection, JSONObject())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        if (!live()) return
+        if (file == null) files.remove(id) else files[id] = file
+    }
+
+    fun markedPane(id: String, panes: List<Pane>): String? {
+        val file = files[id]
+        if (file != null) return file.target(panes)?.id
+        val name = CogloadPrefs.coordinator(context, id)
+        val labels = coordinatorCandidates(panes).filter { it.tabLabel.equals(name, ignoreCase = true) }
+        return if (labels.isEmpty()) coordinatorTarget(panes, name)?.id else labels.singleOrNull()?.id
+    }
 
     fun edit(id: String, key: String, value: Any?) {
         val patch = pending(id).put(key, value ?: JSONObject.NULL)

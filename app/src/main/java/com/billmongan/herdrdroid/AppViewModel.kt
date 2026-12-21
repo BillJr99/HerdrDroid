@@ -1424,6 +1424,7 @@ class AppViewModel internal constructor(
         else if (watched != null) runCatching {
             com.billmongan.herdrdroid.ssh.SshCounts.reused(s.id)
             val listed = watched.panes()
+            coordinatorSync.readPeer(s.id, watched)
             // 2.2.17: a pane whose status changed loses its Draft flag; the previews below
             // re-peek the eligible panes, so a real draft comes back and an empty box stays cleared.
             val oldStatus = (serverPanes[s.id].orEmpty()).associate { it.id to it.status }
@@ -1462,10 +1463,8 @@ class AppViewModel internal constructor(
                 // Agents whose subagents or background shells still run count as working
                 // here too, so the server list says "working" before its cards are opened.
                 val list = withBusy(h.panes(), runCatching { h.workCounts(h.panes0Cache, transcriptScript).second }.getOrDefault(emptyMap()))
-                // The light goes up now; the usage checks that are due follow in the
-                // background on this same connection, then it closes.
-                // Usage that is due there is checked on every background round, not only at
-                // startup, so every server's cards have current usage ready.
+                coordinatorSync.readPeer(s.id, h)
+                // Reuse this connection for the initial usage checks.
                 val due = s.id !in startupQuotasDone
                 if (due) viewModelScope.launch {
                     try { runCatching { startupQuotas(s, h, list) } } finally { ssh.close() }

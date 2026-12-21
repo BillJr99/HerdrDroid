@@ -70,6 +70,29 @@ class CoordinatorSyncTest {
         })
     }
 
+    @Test fun eachServerMarksItsOwnCoordinatorWithoutSendingOrMigrating() {
+        connect()
+        val peer = "peer"
+        val primary = vm.panes.single().copy(agent = "claude", tabLabel = "CLAUDE")
+        val second = primary.copy(id = "p1", tabLabel = "CLAUDE2")
+        val panes = listOf(second, primary)
+        CogloadPrefs.setCoordinator(app, peer, "claude")
+        assertEquals(primary.id, sync.markedPane(peer, panes))
+        assertNull(sync.markedPane(peer, panes + primary.copy(id = "p3")))
+        fun readPeer() = kotlinx.coroutines.runBlocking { sync.readPeer(peer, checkNotNull(vm.herdr)) }
+        doc = JSONObject("""{"version":1,"coordinator":"CLAUDE2","pane_id":"p1"}""")
+        readPeer()
+        assertEquals(second.id, sync.markedPane(peer, panes))
+        assertNull(sync.files[id])
+        doc.put("paused", true)
+        readPeer()
+        assertNull(sync.markedPane(peer, panes))
+        doc = JSONObject()
+        readPeer()
+        assertEquals(primary.id, sync.markedPane(peer, panes))
+        assertTrue(patches.isEmpty() && writes.isEmpty())
+    }
+
     @Test fun changesWaitForReconnect() {
         sync.edit(id, "handoff_percent", 87)
         assertTrue(sync.notes[id]!!.contains("Waiting"))

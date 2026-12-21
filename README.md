@@ -1033,6 +1033,7 @@ To keep a new test class safe:
 
 ### 2.2.29
 
+- In the Agents drawer, ◆ marks each server’s coordinator. A server without a coordinator file uses its saved choice. When several panes run the same agent, a unique matching tab label identifies the coordinator. Paused assignments stay unmarked.
 - When Herdr accepts a command and the same Codex session returns to an empty chat prompt, the queue clears even if the command scrolled offscreen. Check the chat for the result. A broken connection or a command still in the shell input remains unconfirmed.
 - In chats that support shell commands, typing `!` switches the button to Execute. Both `!pwd` and `! pwd` use the same command queue. Execute stays disabled until the command is complete enough to send.
 - The Agents list and title bar read the model and effort from temporary Pi panes, including compact footers.

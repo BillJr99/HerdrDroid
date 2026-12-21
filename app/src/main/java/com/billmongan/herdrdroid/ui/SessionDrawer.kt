@@ -100,7 +100,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
     // 2.2.18: plain shell tabs too, so a tab made with `herdr tab create` shows on the next poll.
     val all = vm.sessions(includeShells = true)
     val coordinators = all.groupBy { it.server.id }.mapValues { (id, rows) ->
-        vm.coordinatorSync.files[id]?.target(rows.map { it.pane })?.id
+        vm.coordinatorSync.markedPane(id, rows.map { it.pane })
     }
     val shown = all.filter { s ->
         (onlyServer == null || s.server.id == onlyServer) &&
