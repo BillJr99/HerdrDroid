@@ -259,15 +259,7 @@ fun ServersScreen(vm: AppViewModel) {
             }
             }
         }
-        if (vm.connecting) {
-            Box(Modifier.fillMaxSize().background(Palette.Ground.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CircularProgressIndicator()
-                    vm.connectNote?.let { Text(it, color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 32.dp)) }
-                    OutlinedButton(onClick = { vm.cancelConnect() }) { Text("Cancel") }
-                }
-            }
-        }
+        if (vm.connecting) ServerConnecting(vm.connectNote, vm::cancelConnect)
         // Find on this network: machines on the same Wi-Fi that answer SSH, to add in one tap.
         androidx.compose.material3.OutlinedButton(
             onClick = { finding = true },
@@ -290,7 +282,19 @@ fun ServersScreen(vm: AppViewModel) {
     ServerSignInDialogs(vm)
 }
 
+@Composable
+internal fun ServerConnecting(note: String?, onCancel: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(Palette.Ground.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            CircularProgressIndicator()
+            note?.let { Text(it, color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 32.dp)) }
+            OutlinedButton(onClick = onCancel) { Text("Cancel") }
+        }
+    }
+}
+
 internal fun AppViewModel.startServer(server: Server) {
+    error = null
     val hasKey = server.useKey && server.hasKey
     if (server.overWebSocket && !hasKey) {
         error = "This server connects over a WebSocket and signs in with a key only. Edit it, turn on " +

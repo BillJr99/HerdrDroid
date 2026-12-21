@@ -37,6 +37,14 @@ class CogloadScreen2222UiTest {
     private val one = Server(id = "s1", name = "One", host = "127.0.0.1", port = 22, user = "u", herdrPath = "herdr")
     private val two = Server(id = "s2", name = "Two", host = "two.example.invalid", port = 22, user = "v", herdrPath = "herdr")
 
+    @Test fun cancelStopsASlowServerChange() {
+        var calls = 0
+        rule.setContent { ServerConnecting("Waiting for server") { calls++ } }
+        rule.onNodeWithText("Waiting for server").assertIsDisplayed()
+        rule.onNodeWithText("Cancel").performClick()
+        rule.runOnIdle { assertEquals(1, calls) }
+    }
+
     @Test fun anExplicitServerPickerSwitchesTheSelectedServer() {
         var selected by mutableStateOf("s1")
         rule.setContent {

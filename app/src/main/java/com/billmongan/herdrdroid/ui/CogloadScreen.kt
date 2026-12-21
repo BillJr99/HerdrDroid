@@ -283,6 +283,10 @@ internal fun CogloadScreen(vm: AppViewModel) {
     }
 
     ServerSignInDialogs(vm)
+    if (vm.connecting) {
+        ServerConnecting(vm.connectNote, vm::cancelConnect)
+        return
+    }
     CogloadBody(
         coordinator = coordinator,
         candidates = coordinatorCandidates(vm.panes),
@@ -297,14 +301,14 @@ internal fun CogloadScreen(vm: AppViewModel) {
         servers = vm.servers,
         selectedServerId = serverId,
         onServer = { target ->
-            if (!vm.connecting && target != serverId) vm.servers.firstOrNull { it.id == target }?.let { vm.startServer(it) }
+            if (target != serverId) vm.servers.firstOrNull { it.id == target }?.let { vm.startServer(it) }
         },
         section = section,
         summary = summary,
         lines = lines,
         actions = actions,
         draft = draft,
-        notice = if (vm.connecting) "Connecting..." else vm.error ?: notice,
+        notice = vm.error ?: notice,
         pluginNote = pluginNote,
         sendEnabled = id !in sync.queue && draft.isNotBlank() &&
             (file != null || coordinatorSend(vm.panes, coordinator, draft) != null),

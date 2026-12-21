@@ -1033,7 +1033,7 @@ To keep a new test class safe:
 
 ### 2.2.23
 
-- **Coordinator.** Each agent name appears above its controls. Switching servers keeps you on Coordinator, including when you need to sign in. The message box keeps typed messages and no longer offers dictation.
+- **Coordinator.** Each agent name appears above its controls. Switching servers keeps you on Coordinator, including when you need to sign in. You can cancel a slow connection. Type a message and tap Send. This screen no longer offers dictation.
 - **Claude.** The agent list recognizes temporary Claude Code sessions and keeps the latest known account reading when you change servers.
 - **Questions.** Answer a complete Codex picker directly in chat. When you need terminal keys, all four arrows sit on one row.
 
