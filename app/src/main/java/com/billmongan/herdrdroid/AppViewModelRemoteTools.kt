@@ -38,6 +38,7 @@ import com.billmongan.herdrdroid.herdr.recoverPaneRead
 import com.billmongan.herdrdroid.herdr.QuotaProfiles
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.current
+import com.billmongan.herdrdroid.herdr.supersedes
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.RelayResult
 import com.billmongan.herdrdroid.herdr.RelayRefusal
@@ -986,11 +987,36 @@ private fun AppViewModel.noticeQuota(s: Session): QuotaReading? =
 internal fun List<Server>.accountLink(owner: String, target: String?): String? =
     target?.takeIf { id -> id != owner && any { it.id == id } }
 
+/**
+ * What is known now of the account [pane]'s agent uses on [serverId]: the live reading when that server is the
+ * open one, else its stored copy. Null when the agent has no profile. 2.2.20: on a server with the saved quota
+ * report, an agent nobody could read has an empty reading, so no other figure stands in for it; and none does
+ * before the first check of the open server is done, so a figure never changes its meaning on screen.
+ */
+internal fun AppViewModel.accountQuota(serverId: String, pane: Pane?, isCurrent: Boolean, quotasAsked: String?): QuotaReading? {
+    val profile = QuotaProfiles.forAgent(pane?.agent)?.takeIf { showQuotas } ?: return null
+    val now = System.currentTimeMillis()
+    val all = if (isCurrent) quotas else serverQuotas[serverId].orEmpty()
+    effectiveReadings(serverId, all, now)[profile.agents.first()]?.reading?.let { return it }
+    return QuotaReading(now, emptyList()).takeIf {
+        (isCurrent && quotasAsked != serverId) || all.any { (key, r) -> QuotaProfiles.forAgent(key)?.reportOnly == true && r.current(now) != null }
+    }
+}
+
+// A linked server may run the only pane for an account in this server's report.
+internal fun AppViewModel.linkedReportDue(id: String, now: Long, backgroundTry: MutableMap<String, Long>): Boolean = synchronized(backgroundTry) {
+    if (!showQuotas || servers.none { it.id != id && it.sameAccountsAs == id }) return@synchronized false
+    val key = "$id/linked-report"
+    if (now - (backgroundTry[key] ?: 0L) < 2 * 60_000L) return@synchronized false
+    backgroundTry[key] = now
+    true
+}
+
 internal data class SourcedQuota(val serverId: String, val reading: QuotaReading)
 
 /**
  * The readings that stand for [serverId]'s accounts, each still current at [now]: the server's
- * [own], plus, when it is set to share another saved server's accounts, the newer of the two per
+ * [own], plus, when it is set to share another saved server's accounts, the newest usable plan per
  * agent kind. Only the linked server's own readings are read, never a server it shares with, so a
  * chain or a loop cannot pass a figure on; a link to a server that is gone is treated as none.
  */
@@ -1004,15 +1030,7 @@ internal fun AppViewModel.effectiveReadings(
     val linkedId = servers.accountLink(serverId, target) ?: return readings
     val linked = if (linkedId == current?.id) quotas else serverQuotas[linkedId].orEmpty()
     for ((key, reading) in linked.current(now)) {
-        val local = readings[key]?.reading
-        // A newer context gauge or session row cannot replace a usable account window.
-        val preferLinked = when {
-            local == null -> true
-            local.plan == null && reading.plan != null -> true
-            local.plan != null && reading.plan == null -> false
-            else -> reading.at > local.at
-        }
-        if (preferLinked) {
+        if (reading.supersedes(readings[key]?.reading, now)) {
             readings[key] = SourcedQuota(linkedId, reading)
         }
     }

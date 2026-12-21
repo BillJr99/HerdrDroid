@@ -74,9 +74,16 @@ private const val READING_MAX_AGE_MS = 48 * 3_600_000L
 internal fun Map<String, QuotaReading>.current(nowMs: Long): Map<String, QuotaReading> =
     mapNotNull { (key, r) -> r.current(nowMs)?.let { key to it } }.toMap()
 
-/** These readings with each of [new] that was read later than the one here; one dated in the future is never kept for that. */
+/** A session or context gauge cannot supersede a usable plan window, even if read later. */
+internal fun QuotaReading.supersedes(previous: QuotaReading?, nowMs: Long): Boolean {
+    if (previous == null || previous.at > nowMs + 5 * 60_000L) return true
+    val hasPlan = current(nowMs)?.plan != null
+    val hadPlan = previous.current(nowMs)?.plan != null
+    return if (hasPlan != hadPlan) hasPlan else at > previous.at
+}
+
 internal fun Map<String, QuotaReading>.withNewest(new: Map<String, QuotaReading>, nowMs: Long): Map<String, QuotaReading> =
-    this + new.filter { (key, r) -> this[key].let { it == null || it.at < r.at || it.at > nowMs + 5 * 60_000L } }
+    this + new.filter { (key, r) -> r.supersedes(this[key], nowMs) }
 
 /**
  * The same reading with the computer's zone ([offsetMinutes] east of UTC, null when not known) added to a reset that

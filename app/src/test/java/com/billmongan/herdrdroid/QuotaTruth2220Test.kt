@@ -34,6 +34,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -229,6 +230,26 @@ class QuotaTruth2220Test {
     }
 
     @Test fun aPhoneWithNothingSavedShowsTheSame() { round(saved = emptyMap()); assertTruth("title, nothing saved", ::title) }
+
+    @Test fun aNewerContextReadingDoesNotDisplaceTheSavedPlan() {
+        val plan = mapOf("claude" to QuotaReading(start - 60_000, listOf(QuotaItem("Weekly", 96.0, null))))
+        val context = mapOf("claude" to QuotaReading(start, listOf(QuotaItem("Context", 8.0, null))))
+        assertEquals(plan, plan.withNewest(context, start))
+        assertEquals(plan, context.withNewest(plan, start))
+        val expired = mapOf("claude" to old(96.0))
+        assertEquals(context, expired.withNewest(context, start))
+    }
+
+    @Test fun linkedRefreshIsLimitedToTheSourceAndSharesThePollingInterval() {
+        val other = server.copy(id = "other", sameAccountsAs = server.id)
+        state("servers", listOf(server, other))
+        state("showQuotas", true)
+        val attempts = mutableMapOf<String, Long>()
+        assertFalse(vm.linkedReportDue(other.id, start, attempts))
+        assertTrue(vm.linkedReportDue(server.id, start, attempts))
+        assertFalse(vm.linkedReportDue(server.id, start + 119_999, attempts))
+        assertTrue(vm.linkedReportDue(server.id, start + 120_000, attempts))
+    }
 
     @Test fun linkedAccountsDoNotRequireALocalPaneOfTheSameKind() {
         val other = server.copy(id = "other", sameAccountsAs = server.id)

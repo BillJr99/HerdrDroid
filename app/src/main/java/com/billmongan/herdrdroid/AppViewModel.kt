@@ -203,6 +203,7 @@ import com.billmongan.herdrdroid.herdr.QuotaProfiles
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.resetsInZone
 import com.billmongan.herdrdroid.herdr.current
+import com.billmongan.herdrdroid.herdr.supersedes
 import com.billmongan.herdrdroid.herdr.withNewest
 import com.billmongan.herdrdroid.herdr.UsageOverlay
 import com.billmongan.herdrdroid.herdr.dismissUsageOverlay
@@ -1580,21 +1581,16 @@ class AppViewModel internal constructor(
         try { startupQuotasRun(s, h, fresh) } finally { startupQuotasDone.remove(s.id) }
     }
 
-    // A linked server may run the only pane for an account in this server's report.
-    private fun linkedReportDue(id: String, now: Long): Boolean {
-        if (!showQuotas || servers.none { it.id != id && it.sameAccountsAs == id }) return false
-        val key = "$id/linked-report"
-        if (now - (backgroundTry[key] ?: 0L) < 2 * 60_000L) return false
-        backgroundTry[key] = now
-        return true
-    }
-
     private suspend fun startupQuotasRun(s: Server, h: Herdr, fresh: List<Pane>) {
         val stored = prefs.quotas(s.id).toMutableMap()
         val now = System.currentTimeMillis()
-        if (linkedReportDue(s.id, now)) {
+        if (linkedReportDue(s.id, now, backgroundTry)) {
             val report = h.readQuotaReport().readings.mapValues { (_, r) -> r.resetsInZone(hostTzs[s.id]) }
-            stored.putAll(stored.withNewest(report, now))
+            for ((key, reading) in report) {
+                if (!reading.supersedes(stored[key], now)) continue
+                stored[key] = reading
+                recordQuota(s.id, key, reading)
+            }
         }
         val byAgent = fresh.mapNotNull { p -> QuotaProfiles.key(p.agent)?.let { it to p } }.groupBy({ it.first }, { it.second })
         for ((agentKey, list) in byAgent) {
@@ -10755,7 +10751,7 @@ class AppViewModel internal constructor(
         if (still != quotas) quotas = still
         val client = herdr ?: return
         val now = System.currentTimeMillis()
-        if (ask.only == null && canPoll && linkedReportDue(serverId, now)) {
+        if (ask.only == null && canPoll && linkedReportDue(serverId, now, backgroundTry)) {
             savedQuotaReport()
             if (herdr !== client || current?.id != serverId) return
         }
@@ -10802,21 +10798,8 @@ class AppViewModel internal constructor(
 
     fun quotaFor(pane: Pane?): QuotaReading? = quotaFor(current?.id.orEmpty(), pane, isCurrent = true)
 
-    /**
-     * What is known now of the account [pane]'s agent uses on [serverId]: the live reading when that server is the
-     * open one, else its stored copy. Null when the agent has no profile. 2.2.20: on a server with the saved quota
-     * report, an agent nobody could read has an empty reading, so no other figure stands in for it; and none does
-     * before the first check of the open server is done, so a figure never changes its meaning on screen.
-     */
-    internal fun quotaFor(serverId: String, pane: Pane?, isCurrent: Boolean): QuotaReading? {
-        val profile = QuotaProfiles.forAgent(pane?.agent)?.takeIf { showQuotas } ?: return null
-        val now = System.currentTimeMillis()
-        val all = if (isCurrent) quotas else serverQuotas[serverId].orEmpty()
-        effectiveReadings(serverId, all, now)[profile.agents.first()]?.reading?.let { return it }
-        return QuotaReading(now, emptyList()).takeIf {
-            (isCurrent && quotasAsked != serverId) || all.any { (key, r) -> QuotaProfiles.forAgent(key)?.reportOnly == true && r.current(now) != null }
-        }
-    }
+    internal fun quotaFor(serverId: String, pane: Pane?, isCurrent: Boolean): QuotaReading? =
+        accountQuota(serverId, pane, isCurrent, quotasAsked)
 
     // ---- 0.4.0: alerts, other servers, queue, files ------------------
 
