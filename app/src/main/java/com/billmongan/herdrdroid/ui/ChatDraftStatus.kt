@@ -79,10 +79,11 @@ internal fun AppViewModel.serverHasWorkingPane(serverId: String): Boolean {
 }
 
 /** One ordering for pane badges, lists, and their summaries. */
-internal enum class PaneAttention { BLOCKED, QUESTION, PENDING, WORKING, DONE, IDLE, UNKNOWN }
+internal enum class PaneAttention { BLOCKED, DRAFT, QUESTION, PENDING, WORKING, DONE, IDLE, UNKNOWN }
 
-internal fun paneAttention(status: Status, pending: Boolean = false, blocked: Boolean = false, command: Boolean = false): PaneAttention = when {
+internal fun paneAttention(status: Status, pending: Boolean = false, blocked: Boolean = false, command: Boolean = false, draft: Boolean = false): PaneAttention = when {
     blocked -> PaneAttention.BLOCKED
+    draft -> PaneAttention.DRAFT
     status == Status.NEEDS_YOU -> PaneAttention.QUESTION
     command -> PaneAttention.QUESTION
     pending -> PaneAttention.PENDING

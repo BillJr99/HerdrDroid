@@ -1033,6 +1033,8 @@ To keep a new test class safe:
 
 ### 2.2.27
 
+- The Agents list and drawer show errors first, then terminal drafts, questions or approvals, active work and completed work. Only panes with a waiting command card get a command alert.
+
 - An idle Kiro pane no longer shows a running shell for the Bun and Node processes bundled with the CLI. Commands started under those processes still count as work.
 - Vibe keeps the percentage from its live gauge and shows **Held until** when a recent quota report supplies the reset time. Without a time it shows **Held**.
 

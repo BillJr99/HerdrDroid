@@ -20,10 +20,6 @@ internal fun hasUnsentDraft(styled: String, agent: String?): Boolean {
 internal fun draftPanes(peeks: Map<String, Peek>, agentOf: (String) -> String?): Set<String> =
     peeks.filter { (id, peek) -> hasUnsentDraft(peek.styled, agentOf(id)) }.keys
 
-/** The status a list row shows: Draft, for an idle or finished agent with text waiting in its box; else the agent's own. */
-internal fun showsDraft(status: Status, draft: Boolean): Boolean =
-    draft && (status == Status.IDLE || status == Status.DONE)
-
 /**
  * 2.2.17: a pane's Draft flag is dropped when its status changes (a working pane has no unsent
  * draft, and a stale flag from before the submit would otherwise show again when the pane returns

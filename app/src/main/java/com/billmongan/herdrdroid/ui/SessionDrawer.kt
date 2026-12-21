@@ -140,13 +140,14 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("session-drawer-list"), state = listState) {
             val groups = listOf(
                 "Unavailable" to setOf(PaneAttention.BLOCKED),
+                "Draft in pane" to setOf(PaneAttention.DRAFT),
                 "Needs you" to setOf(PaneAttention.QUESTION),
                 "Messages waiting" to setOf(PaneAttention.PENDING),
                 "Working" to setOf(PaneAttention.WORKING),
                 "Done and idle" to setOf(PaneAttention.DONE, PaneAttention.IDLE, PaneAttention.UNKNOWN),
             )
             for ((title, statuses) in groups) {
-                val rows = shown.filter { paneAttention(it.status, it.pending, it.blocked, it.commandPending) in statuses }
+                val rows = shown.filter { paneAttention(it.status, it.pending, it.blocked, it.commandPending, it.paneDraft) in statuses }
                 if (rows.isEmpty()) continue
                 item(key = "h:$title") { GroupLabel(title) }
                 items(rows, key = { it.server.id + "|" + it.pane.id }) { s ->
@@ -154,7 +155,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                         vm, s, marked = coordinators[s.server.id] == s.pane.id, open = s.current && s.pane.id == openId, model = vm.modelFor(s.server.id, s.pane.id),
                         quota = vm.quotaFor(s.server.id, s.pane, s.current),
                         lastActivity = vm.lastActivityText(s.server.id, s.pane, activityNowMs, shownStatus = s.status),
-                        warningCount = vm.warningFor(s.pane, s.server.id), draft = s.current && s.pane.id in vm.paneDrafts,
+                        warningCount = vm.warningFor(s.pane, s.server.id), draft = s.paneDraft,
                         chatDraft = s.pending,
                         commandPending = s.commandPending,
                         onOpen = { vm.drawerOpen = false; vm.switchTo(s.server.id, s.pane.id) },
@@ -316,7 +317,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolea
     }
     val paneName = (if (marked) "◆ " else "") + sessionName(s.pane)
     val status = look(s.status, draft = draft, chatDraft = chatDraft, blocked = s.blocked, command = commandPending)
-    val pink = paneAttention(s.status, chatDraft, s.blocked, commandPending) == PaneAttention.PENDING
+    val pink = paneAttention(s.status, chatDraft, s.blocked, commandPending, draft) == PaneAttention.PENDING
     val statusDot = if (pink) Palette.DraftPink else status.ink
     val statusDesc = if (pink) "$paneName: message waiting" else status.label
     Box {

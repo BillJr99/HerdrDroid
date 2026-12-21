@@ -264,12 +264,7 @@ class VibeDraftRewrap2215Test {
         assertFalse(hasUnsentDraft(a.replace(Regex("\u001B\\[[0-9;?]*[ -/]*[@-~]"), ""), "vibe"))
     }
 
-    @Test fun `Draft shows only for an idle or finished agent`() {
-        assertTrue(showsDraft(Status.IDLE, true))
-        assertTrue(showsDraft(Status.DONE, true))
-        assertFalse(showsDraft(Status.WORKING, true))
-        assertFalse(showsDraft(Status.NEEDS_YOU, true))
-        assertFalse(showsDraft(Status.IDLE, false))
+    @Test fun `draft panes exclude empty composers`() {
         val peeks = mapOf("p1" to Peek("", "", a), "p2" to Peek("", "", res("vibe/live-2026-12-04-2215/vibe-idle-empty.ansi")))
         assertEquals(setOf("p1"), draftPanes(peeks) { "vibe" })
     }

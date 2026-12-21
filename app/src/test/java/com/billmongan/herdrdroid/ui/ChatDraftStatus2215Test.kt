@@ -144,6 +144,26 @@ class ChatDraftStatus2215Test {
         assertEquals(Palette.Purple, look(Status.IDLE, draft = true, chatDraft = false).ink)
     }
 
+    @Test fun onlyWaitingCommandsOverrideLiveWorkAndPaneDraftsLeadQuestions() {
+        val busy = Pane("busy", "t1", "w1", "pi", Status.WORKING, "", "/fixture")
+        val done = busy.copy(id = "done", status = Status.DONE)
+        val commands = commandPaneIds(listOf(busy, done)) { it.id == "done" }
+        assertEquals(setOf("done"), commands)
+        val order = listOf(
+            paneAttention(Status.DONE, blocked = true, draft = true),
+            paneAttention(Status.NEEDS_YOU, pending = true, command = true, draft = true),
+            paneAttention(done.status, command = done.id in commands),
+            paneAttention(busy.status, command = busy.id in commands),
+            paneAttention(done.status),
+        )
+        assertEquals(listOf(PaneAttention.BLOCKED, PaneAttention.DRAFT, PaneAttention.QUESTION,
+            PaneAttention.WORKING, PaneAttention.DONE), order)
+        assertEquals(order, order.sorted())
+        assertEquals("Unavailable", look(Status.DONE, draft = true, blocked = true).label)
+        assertEquals("Draft", look(Status.NEEDS_YOU, draft = true, command = true).label)
+        assertEquals("Draft", look(Status.WORKING, draft = true).label)
+    }
+
     @Test fun attentionOrdersEveryHigherAndLowerPairAndPicksTheMatchingColor() {
         val cases = listOf(
             Triple(Status.NEEDS_YOU, true, true) to Palette.Red,

@@ -169,6 +169,7 @@ import com.billmongan.herdrdroid.notify.WatchService
 import com.billmongan.herdrdroid.ui.DarkPalette
 import com.billmongan.herdrdroid.ui.paneAttention
 import com.billmongan.herdrdroid.ui.pendingMessagePaneIds
+import com.billmongan.herdrdroid.ui.stuckPaneDraftIds
 import androidx.compose.runtime.mutableStateMapOf
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.Transcript
@@ -12015,7 +12016,7 @@ class AppViewModel internal constructor(
 
     /** One agent in the drawer: the server it is on, and the status the drawer shows. */
     data class Session(val server: Server, val pane: Pane, val status: Status, val pinned: Boolean, val current: Boolean,
-                       val pending: Boolean = false, val blocked: Boolean = false, val commandPending: Boolean = false)
+                       val pending: Boolean = false, val blocked: Boolean = false, val commandPending: Boolean = false, val paneDraft: Boolean = false)
 
     /** Back to the agent last open on this server, or its tab list when there is none. */
     fun goHome() {
@@ -12090,12 +12091,14 @@ class AppViewModel internal constructor(
             } ?: serverPanes[s.id].orEmpty().map { it.copy(quotaReading = null) }
             list.filter(::listed).forEach { p -> out += Session(s, p, shownStatus(p, s.id), Pins.isPinned(pins, s.id, p), false) }
         }
-        val pending = out.map { it.server.id }.distinct().associateWith { pendingMessagePaneIds(it) }
+        val ids = out.map { it.server.id }.distinct()
+        val pending = ids.associateWith { pendingMessagePaneIds(it) }
+        val drafts = ids.associateWith { stuckPaneDraftIds(it) }
         return out.map { session ->
             val serverId = session.server.id
             session.copy(pending = session.pane.id in pending[serverId].orEmpty(), blocked = paneBadgesBlocked(serverId),
-                commandPending = waitingBangCard(serverId, session.pane))
-        }.sortedWith(compareBy({ paneAttention(it.status, it.pending, it.blocked, it.commandPending) }, { !it.pinned },
+                commandPending = waitingBangCard(serverId, session.pane), paneDraft = session.pane.id in drafts.getValue(serverId))
+        }.sortedWith(compareBy({ paneAttention(it.status, it.pending, it.blocked, it.commandPending, it.paneDraft) }, { !it.pinned },
             { it.server.label.lowercase() }, { it.pane.tabLabel.lowercase() }))
     }
 

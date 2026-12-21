@@ -103,10 +103,11 @@ fun TabsScreen(vm: AppViewModel) {
     // Done turns idle once opened here or after 30 minutes.
     val serverId = vm.current?.id
     val pending = serverId?.let { vm.pendingMessagePaneIds(it) }.orEmpty()
-    val commandPending = serverId?.let { sid -> vm.panes.associate { it.id to vm.waitingBangCard(sid, it) } }.orEmpty()
+    val drafts = serverId?.let { vm.stuckPaneDraftIds(it) }.orEmpty()
+    val commandPending = serverId?.let { sid -> commandPaneIds(vm.panes) { vm.waitingBangCard(sid, it) } }.orEmpty()
     val blocked = serverId?.let(vm::paneBadgesBlocked) == true
     val panes = vm.panes.map { p -> vm.shownStatus(p).let { s -> (if (s != p.status) p.copy(status = s) else p).copy(stale = "${vm.current?.id}|${p.id}" in vm.stalePanes) } }
-        .sortedWith(compareBy({ paneAttention(it.status, it.id in pending, blocked, it.id in commandPending) }, { it.id }))
+        .sortedWith(compareBy({ paneAttention(it.status, it.id in pending, blocked, it.id in commandPending, it.id in drafts) }, { it.id }))
     // 2.2.20: the agents "Stop everything…" listed when it was tapped, for this server; null while it is closed.
     var stopAll by remember(serverId) { mutableStateOf<List<Pane>?>(null) }
     var boardSetupConfirmation by remember { mutableStateOf<AppViewModel.BoardSetupTarget?>(null) }
@@ -273,7 +274,7 @@ fun TabsScreen(vm: AppViewModel) {
                         val urgent = list.first()
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                             Text("Workspace $ws  ", color = Palette.Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            StatusPill(urgent.status, chatDraft = urgent.id in pending, blocked = blocked, command = urgent.id in commandPending)
+                            StatusPill(urgent.status, draft = urgent.id in drafts, chatDraft = urgent.id in pending, blocked = blocked, command = urgent.id in commandPending)
                         }
                     }
                 }
@@ -285,7 +286,7 @@ fun TabsScreen(vm: AppViewModel) {
                         paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(p), p, vm.modelLine(p.id))?.takeIf { vm.link == Link.CONNECTED },
                         checking = false, warningCount = vm.warningFor(p),
                         underneath = vm.workCounts[p.id] ?: 0,
-                        git = vm.gitInfo[p.cwd], draft = p.id in vm.paneDrafts,
+                        git = vm.gitInfo[p.cwd], draft = p.id in drafts,
                         chatDraft = p.id in pending, blocked = blocked, commandPending = p.id in commandPending,
                         answer = vm.heldAnswers[vm.current?.id.orEmpty() to p.id],
                     ) { vm.openPane(p.id) }
@@ -375,7 +376,7 @@ internal fun PaneCard(
     showQuotas: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val attention = paneAttention(p.status, chatDraft, blocked, commandPending)
+    val attention = paneAttention(p.status, chatDraft, blocked, commandPending, draft)
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = Palette.Card,
@@ -390,7 +391,7 @@ internal fun PaneCard(
         // model and reasoning (blue), and its usage limits, one per line.
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.Top) {
             Box {
-                AgentTile(p.initial, p.status, size = 40, chatDraft = chatDraft, blocked = blocked, command = commandPending)
+                AgentTile(p.initial, p.status, size = 40, draft = draft, chatDraft = chatDraft, blocked = blocked, command = commandPending)
                 HeldAnswerMark(answer, p.id, at = Alignment.TopEnd)
             }
             Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -408,7 +409,7 @@ internal fun PaneCard(
                             modifier = Modifier.testTag("pane-draft-badge-${p.id}"),
                         )
                     }
-                    if (attention != PaneAttention.PENDING) StatusPill(p.status, p.backgroundBusy, p.updatePrompt, draft, blocked = blocked, command = commandPending)
+                    if (attention != PaneAttention.PENDING && attention != PaneAttention.DRAFT) StatusPill(p.status, p.backgroundBusy, p.updatePrompt, draft, blocked = blocked, command = commandPending)
                     if (p.stale) StaleBadge(Modifier.testTag("pane-stale-${p.id}"))
                     if (onClose != null && p.status != Status.WORKING) {
                         Text("✕", color = Palette.Muted, fontSize = 15.sp, modifier = Modifier.clickable { onClose() }.padding(start = 2.dp))
@@ -460,3 +461,6 @@ fun cardLine(preview: String): String {
     if (inner.isEmpty()) return ""
     return if (chrome.any { it.containsMatchIn(inner) } || inner.count { it.isLetterOrDigit() } < 3) "" else inner
 }
+
+internal fun commandPaneIds(panes: List<Pane>, waiting: (Pane) -> Boolean): Set<String> =
+    panes.filter(waiting).map { it.id }.toSet()

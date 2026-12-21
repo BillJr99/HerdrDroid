@@ -281,9 +281,10 @@ data class StatusLook(val label: String, val ink: Color, val bg: Color, val tile
 
 fun look(status: Status, backgroundBusy: Boolean = false, updatePrompt: Boolean = false, draft: Boolean = false, chatDraft: Boolean = false, blocked: Boolean = false, command: Boolean = false) = when {
     blocked -> StatusLook("Unavailable", Palette.Red, Palette.Gray, Palette.Gray)
+    draft && chatDraft -> StatusLook("Draft", Palette.DraftPinkInk, Palette.DraftPinkSoft, Palette.DraftPinkTile)
+    draft -> StatusLook("Draft", Palette.Purple, Palette.PurpleSoft, Palette.PurpleTile)
     command -> StatusLook("Needs you", Palette.OrangeInk, Palette.OrangeSoft, Palette.OrangeTile)
     showsChatDraft(status, chatDraft) -> StatusLook("Draft", Palette.DraftPinkInk, Palette.DraftPinkSoft, Palette.DraftPinkTile)
-    com.billmongan.herdrdroid.herdr.showsDraft(status, draft) -> StatusLook("Draft", Palette.Purple, Palette.PurpleSoft, Palette.PurpleTile)
     else -> lookOf(status, backgroundBusy, updatePrompt)
 }
 
@@ -314,8 +315,8 @@ fun StatusPill(status: Status, backgroundBusy: Boolean = false, updatePrompt: Bo
 }
 
 @Composable
-fun AgentTile(initial: String, status: Status, size: Int = 44, chatDraft: Boolean = false, blocked: Boolean = false, command: Boolean = false) {
-    val l = look(status, chatDraft = chatDraft, blocked = blocked, command = command)
+fun AgentTile(initial: String, status: Status, size: Int = 44, chatDraft: Boolean = false, blocked: Boolean = false, command: Boolean = false, draft: Boolean = false) {
+    val l = look(status, draft = draft, chatDraft = chatDraft, blocked = blocked, command = command)
     Box(
         Modifier
             .size(size.dp)
