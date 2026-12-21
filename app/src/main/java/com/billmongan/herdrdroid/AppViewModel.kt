@@ -12936,8 +12936,8 @@ class AppViewModel internal constructor(
                     else {
                         val card = bangCards.endRow(q.id, ran = true)
                         leaveQueue(q.id)
-                        if (why == Herdr.BangSend.SUBMITTED) flashNote("Command sent to ${p.agentName}. Check the chat for the result.")
-                        else if (card != null) flashNote("Command sent to ${card.agentName}. Check the chat for the result.")
+                        if (card != null || why == Herdr.BangSend.SUBMITTED)
+                            flashNote("Command sent to ${p.agentName}. Check the chat for the result.")
                     }
                 }
                 // A write that broke off says nothing about whether the command went: never run again without a tap.
@@ -12961,10 +12961,7 @@ class AppViewModel internal constructor(
         }
     }
 
-    /**
-     * Run on a card whose row [id] failed or may have run (2.2.20). The card has said so, so the tap is the answer: the row
-     * goes back to waiting, and is tried at once when it is its pane's next one. Not typed into a running turn.
-     */
+    /** An explicit tap retries the same row in queue order. Never retry an uncertain write automatically. */
     internal fun runRowAgain(id: Long) {
         val item = queuedById(id)?.takeIf { !it.inFlight() && it.serverId == current?.id } ?: return
         updateQueued(id) { it.copy(mayHaveSent = false, needsTap = false, note = null, askedAt = android.os.SystemClock.elapsedRealtime(), tries = 0) }

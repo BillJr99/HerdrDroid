@@ -1246,20 +1246,10 @@ class Herdr internal constructor(
     }
 
     /**
-     * 2.2.15: a "!" command an agent asked you to run ([BangCommands]): [text] ("! " and one line) typed into [pane]
-     * only when a fresh read shows an agent whose composer runs "!" in the shell, idle, with its input box
-     * positively empty and no question open, and the occupant and screen are byte for byte what that read saw (the
-     * checks of an update's quit command). 2.2.19: "!" goes first and alone; the command, with Enter, only once a
-     * fresh read shows the agent's shell mode ([NO_SHELL_MODE][BangSend.NO_SHELL_MODE] otherwise); [SENT][BangSend.SENT]
-     * only once a read shows it ran. [BangSend.SUBMITTED] records delivery without claiming a result. [DeliveryUncertain] when the
-     * command may have gone. [typing] is called right before the first key: until then nothing can have gone.
-     *
-     * 2.2.20: Claude Code is judged by its screen, not by herdr's status: herdr calls it working while background
-     * agents run, with the turn over and the box free. With [force], the command is typed while a turn runs too:
-     * Claude Code keeps it in its own queue and runs it in the shell after the current step (seen in 2.1.352).
-     *
-     * A "!" already in the box is someone's typing, unless [ownBang] says that an earlier try of this same command
-     * typed it; [onBang] reports when that becomes true or stops being true. Text behind the "!" always stops it.
+     * Verify the occupant and empty composer before sending ! alone. Only type a command after
+     * a fresh read shows empty shell mode. Resume only the bang this row owns. [typing] marks
+     * the first possible write. [BangSend.SENT] has a visible receipt. [BangSend.SUBMITTED]
+     * confirms submission without claiming a result. Never replay a write of uncertain outcome.
      */
     internal suspend fun submitBangCommand(pane: Pane, text: String, connection: Any, force: Boolean = false,
                                            ownBang: Boolean = false, onBang: (Boolean) -> Unit = {}, typing: () -> Unit = {},
