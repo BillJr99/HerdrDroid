@@ -1031,6 +1031,10 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.2.29
+
+- The Agents list and chat recognize Oh My Pi’s status row as its icons, action label and context meter change. A message with extra text or another line still appears as a draft. New status variants cannot authorize Send or Clear.
+
 ### 2.2.28
 
 - The Agents list and chat no longer show Oh My Pi’s shake and context footer as an unsent draft when OMP uses the typing color. Additional text and continuation lines still appear as drafts. Send and Clear keep their existing checks.

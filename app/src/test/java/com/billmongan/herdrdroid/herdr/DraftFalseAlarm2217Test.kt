@@ -45,6 +45,20 @@ class DraftFalseAlarm2217Test {
         assertTrue(paneDraftOf("$screen\n   second line", "omp")?.text == "$hint\nsecond line")
     }
 
+    @Test fun ompStatusUsesTheWholeRowAndKeepsWritesConservative() {
+        for (name in listOf("omp-visible.txt", "omp-ansi.txt")) {
+            fun box(text: String) = res(name).replace("🫨 Shake ❄ <64k", text)
+            for (status in listOf("🫨 Shake ❄️ ≥128K", "⚡ Switch mode 🔥 1.5M", "💡 Tip 🧊 42%")) {
+                assertNull(status, paneDraftOf(box(status), "omp"))
+                assertTrue(status, !paneBoxEmpty(box(status), "omp"))
+            }
+            for (draft in listOf("🫨 Shake this up", "🫨 Shake ❄ <64k please", "⚡ Switch mode", "look 🔥 42%")) {
+                assertTrue(draft, paneDraftOf(box(draft), "omp")?.text == draft)
+                assertTrue(draft, !paneBoxEmpty(box(draft), "omp"))
+            }
+        }
+    }
+
     @Test fun piWorkingBoxIsNotADraft() {
         for (name in listOf("pi-visible.txt", "pi-ansi.txt")) {
             assertNull("$name: pi's working box must not be a draft", paneDraftOf(res(name), "pi"))

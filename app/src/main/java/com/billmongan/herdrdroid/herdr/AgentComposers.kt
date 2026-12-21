@@ -139,8 +139,10 @@ internal object AgentComposers {
 
     private val OMP_HINT = Regex("""^\s{2,}(?:\S+ to change thinking effort|\S+ to see \d+ running agents?)$""")
 
-    /** Oh My Pi's empty-box status hint (2.2.17): the shake gesture and the context meter, "🫨 Shake ❄ <64k". */
-    private val OMP_SHAKE_HINT = Regex("""^\s*🫨 Shake\b.*$""")
+    // The footer pairs an icon and short action label with a second icon and a numeric context meter.
+    private val OMP_STATUS = Regex(
+        """\p{So}\uFE0F?\s+\p{L}+(?:\s+\p{L}+){0,2}\s+\p{So}\uFE0F?\s*[<>≤≥~]?\s*\d+(?:\.\d+)?[kKmM%]"""
+    )
 
     /**
      * Oh My Pi 19.0.1's "band" composer: its status row (" π > ⬢ model > 📁 dir ▶───…") right above a
@@ -162,14 +164,16 @@ internal object AgentComposers {
         // A completion list can use the same indentation as editor continuations. Unknown
         // ownership of those rows leaves the composer unavailable to Send and Clear.
         if (more.any(::completionRow)) return null
-        // OMP can draw this footer in the typing colour. Hide only the complete hint in the UI.
-        // Send and Clear still need the original style evidence.
-        if (display && more.all { it.isBlank() } && first.trim() == "🫨 Shake ❄ <64k") return ""
-        val styledHint = raw[prompt].contains('\u001B') && first.isNotBlank() && hintStyled(raw[prompt])
-        val shakeHint = OMP_SHAKE_HINT.matches(first.trimEnd())
-        val text = if (more.all { it.isBlank() } && ((OMP_HINT.matches(first) || shakeHint) && !raw[prompt].contains('\u001B') || styledHint)) ""
-            else draftText(raw.subList(prompt, last + 1), listOf(first) + more, display)
-        return text
+        if (more.isEmpty()) {
+            val status = OMP_STATUS.matches(first.trim())
+            // Only display reads may infer a new status from shape alone. Never widen write permissions.
+            if (display && status) return ""
+            val knownHint = status && first.trimStart().startsWith("🫨 Shake ")
+            if (knownHint || OMP_HINT.matches(first)) {
+                if (!raw[prompt].contains('\u001B') || hintStyled(raw[prompt], knownHint)) return ""
+            }
+        }
+        return draftText(raw.subList(prompt, last + 1), listOf(first) + more, display)
     }
 
     /** Oh My Pi's suggestion colour, 38;2;141;148;163 (typed text there is 229,229,231), as seen on its real panes. */
@@ -215,16 +219,14 @@ internal object AgentComposers {
     }
 
     /** The hint's label is faint or italic; the key before it can use another style. */
-    private fun hintStyled(row: String): Boolean {
+    private fun hintStyled(row: String, status: Boolean): Boolean {
         val chars = styledChars(row)
         val plain = chars.joinToString("") { it.ch.toString() }
-        val hint = plain.removePrefix("╰─")
-        if (OMP_SHAKE_HINT.matches(hint.trimEnd())) {
+        if (status) {
             // The shake/context hint is drawn in omp's accent colour, not faint or italic like its other hints.
             val label = chars.drop(2).filterNot { it.ch.isWhitespace() }
             return label.isNotEmpty() && label.all { it.rgb == OMP_ACCENT_RGB }
         }
-        if (!OMP_HINT.matches(hint.trimEnd())) return false
         val labelStart = plain.indexOf(" to ") + 1
         val label = chars.drop(labelStart).filterNot { it.ch.isWhitespace() }
         return label.isNotEmpty() && label.all { it.faint || it.italic }
