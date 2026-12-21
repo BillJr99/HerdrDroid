@@ -57,14 +57,14 @@ class RunCard2220UiTest {
 
     @Test fun eachStateIsSaidOnTheCardAndNoButtonMoves() {
         var run by mutableStateOf(BangRun(BangState.READY))
-        rule.setContent { BangCommandCard(card("make test"), run, {}, {}, {}, output = "12 passed") }
+        rule.setContent { BangCommandCard(card("make test"), run, {}, {}, {}) }
         val place = rule.onNodeWithTag("bang-run").getUnclippedBoundsInRoot().let { it.top to it.left }
         val dismiss = rule.onNodeWithTag("bang-dismiss").getUnclippedBoundsInRoot().let { it.top to it.left }
         rule.onNodeWithTag("bang-where").assertTextEquals("Folder /work/app · runs in Claude's own shell (! in its input box)")
         for ((state, says) in listOf(
             BangRun(BangState.QUEUED, rowId = 1) to "Queued. It runs as soon as Claude can take it.",
             BangRun(BangState.SENDING, rowId = 1) to "Sending…",
-            BangRun(BangState.RAN) to "Ran. 12 passed",
+            BangRun(BangState.RAN, tab = CommandTab("s", "w1:t2", "w1:p2", Any())) to "Running in Command tab w1:t2.",
             BangRun(BangState.FAILED, note = "Not run: no shell.") to "Not run: no shell.",
             BangRun(BangState.MAYBE, note = "It may have run.") to "It may have run.",
         )) {
@@ -75,6 +75,11 @@ class RunCard2220UiTest {
             if (state.state == BangState.FAILED || state.state == BangState.MAYBE) rule.onNodeWithTag("bang-run").assertIsEnabled()
             else rule.onNodeWithTag("bang-run").assertIsNotEnabled()
         }
+    }
+
+    @Test fun aDeliveredPaneCommandLeavesNoRunButton() {
+        rule.setContent { BangCommandCard(card("make test"), BangRun(BangState.RAN), {}, {}, {}) }
+        rule.onNodeWithTag("bang-run").assertDoesNotExist()
     }
 
     /** What stands behind a run of spaces is in view, and the run is marked. Only native graphics wrap text. */

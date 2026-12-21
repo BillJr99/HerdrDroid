@@ -31,19 +31,18 @@ Open the pane menu and choose **Run a command** beside **Send a secret**. Type o
 
 ## Where the command runs
 
-Claude Code, OpenCode, Codex, Grok, Antigravity and Muse run a single line in their own `!` shell mode. The app types it when the agent's input box is empty and no question is open. It types `!` first, waits until the box shows the shell mode with nothing else in it, and then types the command. If you type in the box meanwhile, or a `!` of your own stands there, the command waits and your text stays as it is. A message never goes behind a `!` either: it waits, and the chat's **Draft in the pane** card shows the `!` with **Clear draft**. Until then the command waits as a row in the app's queue. There is no notice, and it runs once, by itself. Long-press the row to send it immediately or to remove it. Look in the same pane for the result.
+Claude Code, OpenCode, Codex, Grok, Antigravity and Muse run a single line in their own `!` shell mode. The app types it when the agent's input box is empty and no question is open. It types `!` first, waits until the box shows the shell mode with nothing else in it, and then types the command. If you type in the box meanwhile, or a `!` of your own stands there, the command waits and your text stays as it is. A message never goes behind a `!` either: it waits, and the chat's **Draft in the pane** card shows the `!` with **Clear draft**. Until then the command waits as a row in the app's queue. When the pane is ready, the app sends the command once. Long-press the row to send it immediately or to remove it. Look in the same pane for the result.
 
 Claude Code can take a command while its background agents or shells run, so there it goes at once. During a turn it waits; **Send immediately** types it anyway, and Claude Code runs it after its current step.
 
 For other agents, and for scripts that need line breaks, **Run** opens a new **Command** tab in the pane's folder. Nothing is typed into the agent's pane, so this also works while the agent is busy. The tab runs the script with `/bin/sh`. Shell aliases and settings from an interactive session might differ. Tap **View output** on the card to read the output, and **Refresh** to read it again. **Run now in a new tab** on a card runs any command this way.
 
-## What the card says after you tap Run
+## After you tap Run
 
-| The card says | Meaning |
+The card closes while the command waits in the queue or travels to the pane. Once the pane accepts it, a notice confirms delivery. Look in the chat for the result. The shell can still refuse the command, so check the output before trying again.
+
+| If the card returns | What to do |
 |---|---|
-| Queued | It waits for the agent or the connection, and goes by itself. |
-| Sending | It is on its way. |
-| Ran | The agent's shell took it. The card shows the first line of the output when the agent's log has it. |
 | Running in Command tab | Tap **View output**. |
 | Not sent, or Not run | Nothing ran. The card gives the reason, and **Run** tries again. |
 | May have run | The connection or the app stopped before the answer came. Check the chat or the new tab. Only another tap on **Run again** runs it again, with no second question. The long-press menu and the Run editor show the same warning. |

@@ -16,8 +16,6 @@ import com.billmongan.herdrdroid.herdr.sha256Hex
 import com.billmongan.herdrdroid.diag.DiagLog
 import com.billmongan.herdrdroid.diag.Redact
 import com.billmongan.herdrdroid.transcript.Item
-import com.billmongan.herdrdroid.transcript.NoteItem
-import com.billmongan.herdrdroid.transcript.UserItem
 import kotlinx.coroutines.launch
 
 /*
@@ -67,7 +65,9 @@ internal data class BangCard(
 internal enum class BangState { READY, QUEUED, SENDING, RAN, MAYBE, FAILED }
 
 /** [rowId] is the command's row in the app's queue, which says how it stands until it left; [tab] is where a script runs. */
-internal data class BangRun(val state: BangState, val rowId: Long? = null, val note: String? = null, val tab: CommandTab? = null)
+internal data class BangRun(val state: BangState, val rowId: Long? = null, val note: String? = null, val tab: CommandTab? = null) {
+    val deliveredToPane: Boolean get() = state == BangState.RAN && tab == null
+}
 
 /** [load] and [save] keep the answered requests on the phone: one "<kind> <hash>" a line, no command. */
 internal class BangCardStore(load: () -> String? = { null }, private val save: (String) -> Unit = {}) {
@@ -175,7 +175,7 @@ internal fun AppViewModel.bangCardDismissed(card: BangCard): Boolean {
     return when (run.state) {
         BangState.QUEUED, BangState.SENDING -> true
         // Composer output appears in chat. A separate Command tab needs its View output button.
-        BangState.RAN -> run.tab == null
+        BangState.RAN -> run.deliveredToPane
         else -> false
     }
 }
@@ -336,12 +336,6 @@ private fun AppViewModel.runInNewTab(card: BangCard, onDone: (CommandTab?, Boole
             onDone(null, null, "The command may have started. Look for a new Command tab before you run it again.")
         }
     }
-}
-
-/** The output of the last "[sent]" in the chat, as its log has it, or null while there is none. */
-internal fun bangOutput(items: List<Item>, sent: String): String? {
-    val at = items.indexOfLast { it is UserItem && it.text.trim() == sent.trim() }
-    return if (at < 0) null else items.drop(at + 1).takeWhile { it !is UserItem }.firstNotNullOfOrNull { (it as? NoteItem)?.text }
 }
 
 /** Execute on a typed "! <cmd>" draft, and long-press Execute in Chat: one queue row that goes at once when it can (2.2.20). */

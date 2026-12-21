@@ -42,12 +42,10 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Pane
-import com.billmongan.herdrdroid.diag.Redact
 import com.billmongan.herdrdroid.questions.BangCard
 import com.billmongan.herdrdroid.questions.BangRun
 import com.billmongan.herdrdroid.questions.BangState
 import com.billmongan.herdrdroid.questions.bangCardsInPane
-import com.billmongan.herdrdroid.questions.bangOutput
 import com.billmongan.herdrdroid.questions.bangRun
 import com.billmongan.herdrdroid.questions.dismissBangCard
 import com.billmongan.herdrdroid.questions.readBangCards
@@ -66,16 +64,12 @@ internal fun bangCopyOnlyWhy(card: BangCard): String? = when {
 }
 
 /** The card's one line about how its run stands. */
-internal fun bangStateText(card: BangCard, run: BangRun, output: String?): String = when (run.state) {
+internal fun bangStateText(card: BangCard, run: BangRun): String = when (run.state) {
     BangState.READY -> run.note ?: if (card.composer) "Run sends it to ${card.agentName}, at once or as soon as ${card.agentName} can take it."
         else "Run opens a new Command tab for it."
     BangState.QUEUED -> "Queued. " + (run.note ?: "It runs as soon as ${card.agentName} can take it.")
     BangState.SENDING -> "Sending…"
-    BangState.RAN -> when {
-        run.tab != null -> "Running in Command tab ${run.tab.tab}."
-        output != null -> "Ran. ${Redact.text(output)}"
-        else -> "Ran in ${card.agentName}'s shell. Its output is in the chat."
-    }
+    BangState.RAN -> "Running in Command tab ${run.tab?.tab}."
     BangState.MAYBE, BangState.FAILED -> run.note ?: "Not run."
 }
 
@@ -130,10 +124,10 @@ internal fun BangCommandCard(
     onCopy: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    output: String? = null,
     onNewTab: () -> Unit = {},
     onOutput: () -> Unit = {},
 ) {
+    if (run.deliveredToPane) return
     val copyOnly = bangCopyOnlyWhy(card)
     var opened by remember(card.displayed) { mutableStateOf(false) }
     /** Lines below the edge of the box; null until it is laid out. */
@@ -164,7 +158,7 @@ internal fun BangCommandCard(
                 Text(it, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("bang-warning"))
             }
             if (copyOnly != null) Text(copyOnly, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("bang-copy-why"))
-            else Text(bangStateText(card, run, output), fontSize = 13.sp, minLines = 2,
+            else Text(bangStateText(card, run), fontSize = 13.sp, minLines = 2,
                 color = if (run.note != null && offersRun) Palette.OrangeInk else Palette.Muted, modifier = Modifier.testTag("bang-state"))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (copyOnly == null) {
@@ -174,7 +168,7 @@ internal fun BangCommandCard(
                             BangState.MAYBE -> "Run again"
                             BangState.QUEUED -> "Queued"
                             BangState.SENDING -> "Sending…"
-                            BangState.RAN -> if (run.tab != null) "Running" else "Ran"
+                            BangState.RAN -> "Running"
                         }, maxLines = 1)
                     }
                 }
@@ -206,14 +200,11 @@ internal fun copyBangCommand(context: android.content.Context, card: BangCard) {
 internal fun BangCommandCardFor(vm: AppViewModel, card: BangCard, modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val run = vm.bangRun(card)
-    val items = vm.transcriptItems
-    val output = if (run.state != BangState.RAN || run.tab != null || vm.transcriptPaneId != card.paneId) null
-        else remember(items, card) { bangOutput(items, card.displayed) }
     BangCommandCard(card, run,
         onRun = { vm.runBangCommand(card) },
         onCopy = { copyBangCommand(context, card); vm.flashNote("Copied the command.") },
         onDismiss = { vm.dismissBangCard(card) },
-        modifier = modifier, output = output,
+        modifier = modifier,
         onNewTab = { vm.runBangCommand(card, newTab = true) },
         onOutput = { vm.bangCards.output = null; vm.bangCards.showOutput = true; vm.bangCards.output = run.tab })
 }
