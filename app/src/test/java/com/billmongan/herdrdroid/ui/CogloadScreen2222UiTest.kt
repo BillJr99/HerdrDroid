@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -158,6 +159,24 @@ class CogloadScreen2222UiTest {
 
     @Test fun statusAndNeedsYouAreNotSectionsOnTheCoordinatorScreen() {
         assertEquals(listOf("Health", "Queue", "Decisions", "To coordinator"), cogloadSections)
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp")
+    fun allSectionsFitInTwoRowsOnAPhone() = checkSectionRows(2)
+
+    @Test @Config(qualifiers = "w900dp-h600dp-land")
+    fun allSectionsFitInOneRowOnATablet() = checkSectionRows(1)
+
+    private fun checkSectionRows(rows: Int) {
+        var selected by mutableStateOf("To coordinator")
+        rule.setContent { CoordinatorSections(selected) { selected = it } }
+        val buttons = cogloadSections.map { rule.onNodeWithTag("coordinator-section-$it") }
+        val bounds = buttons.map { it.assertIsDisplayed().getUnclippedBoundsInRoot() }
+        assertEquals(rows, bounds.map { it.top }.distinct().size)
+        buttons.forEachIndexed { i, button ->
+            button.performClick()
+            rule.runOnIdle { assertEquals(cogloadSections[i], selected) }
+        }
     }
 
     @Test fun namesHaveTheirOwnLineOnWideScreensToo() {

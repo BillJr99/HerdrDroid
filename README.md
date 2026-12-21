@@ -1034,6 +1034,7 @@ To keep a new test class safe:
 ### 2.2.25
 
 - Tap the menu in Coordinator to open the navigation drawer, including after switching servers. Back closes the drawer and keeps you in Coordinator.
+- Health, Queue, Decisions and To coordinator fit in two rows on phones and one row on wider screens. You can reach all four without swiping sideways.
 
 ### 2.2.24
 

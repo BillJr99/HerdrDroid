@@ -3,10 +3,11 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -390,6 +391,28 @@ internal fun CogloadScreen(vm: AppViewModel) {
 }
 
 @Composable
+internal fun CoordinatorSections(selected: String, onSection: (String) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth >= 520.dp) 4 else 2
+        val padding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (names in cogloadSections.chunked(columns)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (name in names) {
+                        val cell = Modifier.weight(1f).testTag("coordinator-section-$name")
+                        if (name == selected) {
+                            Button(onClick = { onSection(name) }, modifier = cell, contentPadding = padding) { Text(name) }
+                        } else {
+                            OutlinedButton(onClick = { onSection(name) }, modifier = cell, contentPadding = padding) { Text(name) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun CogloadBody(
     coordinator: String,
     servers: List<Server> = emptyList(),
@@ -459,12 +482,7 @@ internal fun CogloadBody(
                 onInstall = onInstallPlugin,
                 onRetry = onRetryInstall,
             )
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                cogloadSections.forEach { name ->
-                    if (name == section) Button(onClick = { onSection(name) }) { Text(name) }
-                    else OutlinedButton(onClick = { onSection(name) }) { Text(name) }
-                }
-            }
+            CoordinatorSections(section, onSection)
             Text(
                 cogloadSectionSubtitle(section),
                 color = Palette.Muted, fontSize = 12.5.sp,
