@@ -471,7 +471,7 @@ class AppViewModel internal constructor(
         /** 2.2.7: how long after a network change the server lights are checked again (a VPN takes a moment to come up). */
         const val NETWORK_RECHECK_MS = 4_000L
     }
-    // 2.2.7 (the user: "have it kick in anytime we are disconnected"): no window after sign-in; any
+    // 2.2.7 ("have it kick in anytime we are disconnected"): no window after sign-in; any
     // unexpected drop or stall of the session's direct TCP link falls back, once per session.
     internal val smallPacketFallback = com.billmongan.herdrdroid.ssh.SmallPacketFallback(windowMs = Long.MAX_VALUE)
     internal var smallPacketClock: () -> Long = System::currentTimeMillis
@@ -858,7 +858,7 @@ class AppViewModel internal constructor(
 
     var themeMode by mutableStateOf(runCatching { ThemeMode.valueOf(prefs.theme) }.getOrDefault(ThemeMode.SYSTEM))
         private set
-    // Usage limits always show on the cards (the user, 2026-11-12); the old switch is gone.
+    // Usage limits always show on the cards (2026-11-12); the old switch is gone.
     var showQuotas by mutableStateOf(true)
         private set
     var readingFont by mutableStateOf(runCatching { ReadingFont.valueOf(prefs.readingFont) }.getOrDefault(ReadingFont.SANS))
@@ -951,7 +951,7 @@ class AppViewModel internal constructor(
 
     /**
      * Where Back leaves the server list for: the screen it was opened from, or the main screen.
-     * 2.2.7 (the user: "when I hit the back button on my phone it's still exits the app back to the
+     * 2.2.7 ("when I hit the back button on my phone it's still exits the app back to the
      * desktop rather than going back to the app main screen"): never out of the app. With no
      * origin (the list shown at startup, after a disconnect or a failed connect, or for a locked
      * server) it is [mainScreen]: the open server's last agent, else [Screen.Home].
@@ -976,7 +976,7 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * The machine menu's "All servers…" (2.2.5, the user: Back from the list left the app). It used to
+     * The machine menu's "All servers…" (2.2.5, Back from the list left the app). It used to
      * disconnect, which made the list the app's main screen, so Back closed the app. It now opens
      * the list over the open server, like the drawer's "Servers…": Back returns to this screen.
      */
@@ -1410,7 +1410,7 @@ class AppViewModel internal constructor(
             return
         }
         serverQuotas = serverQuotas + (s.id to prefs.quotas(s.id))
-        // 2.2.8 (the user: "I'm surprised by how many SSH connections HerdrDroid creates"): a server the
+        // 2.2.8 ("I'm surprised by how many SSH connections HerdrDroid creates"): a server the
         // watcher already holds a live connection to is checked on that one, not on a new one.
         val watched = if (s.id == current?.id) null else fleet?.herdr(s.id)?.takeIf { it.connectionIdentity != null }
         if (s.id == current?.id && herdr != null && link != Link.CONNECTED) {
@@ -2638,7 +2638,7 @@ class AppViewModel internal constructor(
     private val lastModelFooter = mutableMapOf<Pair<String, String>, Pair<Pane, Long>>()
 
     /**
-     * 2.2.15 (the user: a drawer row kept a model the pane no longer runs): a label read from a pane's footer
+     * 2.2.15 (a drawer row kept a model the pane no longer runs): a label read from a pane's footer
      * belongs to that occupant only. When another agent or session is in the pane now, the old label goes
      * at once, so the row shows nothing until this occupant's own footer names its model.
      */
@@ -2820,7 +2820,7 @@ class AppViewModel internal constructor(
         val target = reviewed.target
         if (target.pane.id != paneId || reviewed.review.warnings.none { it.text == warning && it.canSubmitAction }) return
         val key = target.server to paneId
-        // 2.2.13 (the user: never refused): while the pane is busy, the action waits, shown as queued with Cancel, and
+        // 2.2.13 (never refused): while the pane is busy, the action waits, shown as queued with Cancel, and
         // goes once the pane is idle, through the same checks (the warning and an empty composer, read fresh).
         val queued = reviewed.copy(review = reviewed.review.copy(queuedAction = warning, waitingForIdle = true, issue = null))
         val dispatching = reviewed.copy(review = reviewed.review.copy(dispatchingAction = true, issue = null))
@@ -2919,7 +2919,7 @@ class AppViewModel internal constructor(
         if (!allowed()) return onResult(LoginResult.NOT_SENT)
         val immediate = paneDispatch.tryAcquire(key)
         viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-            // 2.2.19 (the user: Execute said the lane was busy, "but it wasn't", while Terminal view sent fine): a
+            // 2.2.19 (Execute said the lane was busy, "but it wasn't", while Terminal view sent fine): a
             // background read or scan holds the lane for a moment. Like Terminal view's send and a card tap
             // (2.2.14), wait for it, bounded, then check again; only a lane that stays busy refuses.
             val release = immediate ?: kotlinx.coroutines.withTimeoutOrNull(answerLaneWaitMs) { paneDispatch.acquire(key) }
@@ -2941,7 +2941,7 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * 2.2.15 (the user: "handles all agent updates robustly by asking the user and executing the update and restarting
+     * 2.2.15 ("handles all agent updates robustly by asking the user and executing the update and restarting
      * when approved"): every update approved on a card, by server and pane, followed until the agent is back. One
      * approval starts exactly one follow; Retry is its own tap. The follow reads the pane every [updatePollMs], types
      * nothing while the update runs, and sends only the harness's documented resume launch, through
@@ -4319,7 +4319,7 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * Force send immediately on a held message. 2.2.19 (the user, 2026-12-17: "Force send immediately is still greyed out
+     * Force send immediately on a held message. 2.2.19 (2026-12-17: "Force send immediately is still greyed out
      * please fix in 2.2.19"): the button is never grey, so every refusal here says why and keeps the message; a blocked
      * status is judged once more by a read made at the tap, since Chat's status or screen can be old.
      */
@@ -4698,7 +4698,7 @@ class AppViewModel internal constructor(
     }
 
     // ---- 2.2.7: Send a secret ([SecretDrop]) -------------------
-    // A separate path from the attach above (the user: "I still like the regular file upload"). The
+    // A separate path from the attach above ("I still like the regular file upload"). The
     // secret lives only in the dialog and the one send; never queued for a lost link, never in a
     // draft, a log or the clipboard. 2.2.17: only its path is sent to the chosen pane, as one message.
 
@@ -4957,7 +4957,7 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * 2.2.12 (the user, 2026-11-28: a Telegram conversation's approval showed nowhere in the app): the prompts
+     * 2.2.12 (2026-11-28: a Telegram conversation's approval showed nowhere in the app): the prompts
      * Hermes's messaging conversations wait on, read with every gateway poll while one of them waits
      * ([com.billmongan.herdrdroid.hermes.readGatewayPrompts]). The Hermes pane's chat and terminal views
      * show each as its own card; the pane itself stays as herdr and its screen say (2.1.5).
@@ -6629,7 +6629,7 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * 2.2.19 (the user: "Make sure I can scroll up in terminal view as far as I want"): the Terminal view's
+     * 2.2.19 ("Make sure I can scroll up in terminal view as far as I want"): the Terminal view's
      * rows above its live tail, read from herdr's scrollback a page at a time
      * ([com.billmongan.herdrdroid.herdr.TerminalScrollback]). [prepended] rows were just added above
      * (the view keeps its place by that much); [seq] counts loads.
@@ -6940,7 +6940,7 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * 2.2.15 (the user, 2026-12-04: "I can't hit down arrow with any effect"): the key buttons of a card the app shows
+     * 2.2.15 (2026-12-04: "I can't hit down arrow with any effect"): the key buttons of a card the app shows
      * for reading (its arrows, Space, Enter and digits under the dialog's rows) are terminal keys. Before, they went
      * the card-answer way, which takes no keys for such a card, so they did nothing (Hermes) or were refused (the
      * others). Now each goes as Terminal's keys go: after a fresh read of the pane shows the very dialog [card]
@@ -6965,7 +6965,7 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * 2.2.14 (the user: "terminal view also refused" while a card showed): text from the message box typed into the
+     * 2.2.14 ("terminal view also refused" while a card showed): text from the message box typed into the
      * pane as at the keyboard (no Enter), under the same verified-terminal and occupant checks as a key.
      */
     internal fun sendTerminalText(paneId: String, frame: TerminalFrame?, text: String) = pasteTerminalText(paneId, frame, text)
@@ -6974,7 +6974,7 @@ class AppViewModel internal constructor(
     @Volatile internal var terminalScanWaitMs = 8_000L
 
     /**
-     * 2.2.14 (the user: keys failed with "wait for a verified read" during and after a tall-Ask scan): when the
+     * 2.2.14 (keys failed with "wait for a verified read" during and after a tall-Ask scan): when the
      * shown frame is stale (a scan ran or is running, or none is painted yet), wait for the scan to end,
      * read the terminal again, and use that frame if it is the same occupant. Null when it can't be verified.
      */
@@ -6989,7 +6989,7 @@ class AppViewModel internal constructor(
         val fresh = terminalFrame(paneId)?.takeIf { terminalFrameMatches(paneId, it, it.source.client) } ?: return null
         val agent = fresh.live.agent
         fun dialog(f: TerminalFrame) = detectPrompt(f.text, blocked = false, agent, versionOf(paneId))?.forCard()
-        // 2.2.19 (the user: "I couldn't down arrow in terminal view for that question"): arrows, Space and Tab only move
+        // 2.2.19 ("I couldn't down arrow in terminal view for that question"): arrows, Space and Tab only move
         // the highlight or tick a box, which the next key can undo, and the highlight a dialog shows changes with
         // every one of them (a multi-select's ticks too). So they need only the same occupant on a fresh read, never
         // the exact dialog the stale frame or card showed. Enter, digits, Esc and text keep the dialog checks below.
@@ -7247,7 +7247,7 @@ class AppViewModel internal constructor(
     //
     // The 2.1.4 "Listen for agent proposal" menu, its one-time code and its copied instructions are
     // gone. An agent asked in chat for a cross-server send renders a frame with a code it picks
-    // (CrossServerFrame); the open pane's read finds it and shows a card. 2.2.0 (the user: "have it send
+    // (CrossServerFrame); the open pane's read finds it and shows a card. 2.2.0 ("have it send
     // a code and then have HerdrDroid pop up a yes/no menu to approve and then if approved it sends
     // that code synthetically to proceed"): the card also opens a Yes/No dialog, and Yes (or Approve
     // on the card) hands the frame's own code to the confirm path (approveCrossServer), bound to the
@@ -8406,7 +8406,7 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * 2.2.18 (the user: "I can't always respond to question cards"): [freshAnswerGuarded], read once more when the
+     * 2.2.18 ("I can't always respond to question cards"): [freshAnswerGuarded], read once more when the
      * first fresh read doesn't fit the card (a read taken mid-redraw, or with no dialog at all), so a tap is not
      * lost to one unlucky read. The second read gets every check the first did; keys still go only when a read
      * fits the question the card shows. [onGone] is told only when the last read found no dialog; no second
@@ -8447,7 +8447,7 @@ class AppViewModel internal constructor(
             // Locked while it was read: the question may match, but nothing goes to it.
             ?.takeIf { !locked }
         read()?.let { return it }
-        // hd2219 (the user: "it says it can't verify the question instead it should just verify the question and send
+        // hd2219 ("it says it can't verify the question instead it should just verify the question and send
         // automatically"): a read that could not be checked at all (blank mid-redraw, a dialog still drawing) is
         // read again too, a little later, up to [answerRereads] times. Another occupant is never read again.
         // A read that didn't fit (or found no dialog) still gets its one more read, as in 2.2.18.
@@ -8539,7 +8539,7 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * 2.2.7 (the user: "implement a fallback/pure shell version for when python3 is missing ... and
+     * 2.2.7 ("implement a fallback/pure shell version for when python3 is missing ... and
      * silently auto fail over to it with a notification toast"): the servers found this app session
      * to have no python3. Their card answers go straight to the shell check; each is told once.
      */
@@ -8556,7 +8556,7 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * 2.2.7 (the user: "not get stuck"): Submit on Oh My Pi's Ask dialog. Down, one step at a time,
+     * 2.2.7 ("not get stuck"): Submit on Oh My Pi's Ask dialog. Down, one step at a time,
      * each sent under the check of the read before it, until a fresh read shows the highlight on
      * Submit (the same dialog, every question answered); then Enter there. Down only moves the
      * highlight; nothing is answered or sent before Enter on Submit.
@@ -8629,7 +8629,7 @@ class AppViewModel internal constructor(
     private val pillHeadings = LinkedHashMap<List<Any?>, MutableMap<Int, String>>()
 
     /**
-     * 2.2.0 (the user: "let me click on the pill buttons for multi question menus to go back to prior
+     * 2.2.0 ("let me click on the pill buttons for multi question menus to go back to prior
      * questions or forth to other questions to revise before submitting"): moves the dialog the
      * card [shown] was read from to its question [index] with the dialog's own keys
      * ([QuestionPills]), bound to the card's pane, server,
@@ -9051,7 +9051,7 @@ class AppViewModel internal constructor(
     @Volatile internal var answerLaneWaitMs = 8_000L
 
     /**
-     * 2.2.15 (the user: answer every question on every server from the Questions screen): the pane's own server,
+     * 2.2.15 (answer every question on every server from the Questions screen): the pane's own server,
      * the open one by default or [serverId] for a Questions entry on another connected server, with that server's
      * own client; every later check compares against that client, never the open server's.
      */
@@ -9072,7 +9072,7 @@ class AppViewModel internal constructor(
         val immediate = paneDispatch.tryAcquire(key)
         val attempt = answerAttempt.get()
         val job = viewModelScope.launch(attempt?.let { answerAttempt.asContextElement(it) } ?: kotlin.coroutines.EmptyCoroutineContext) {
-            // 2.2.14 (the user: card taps refused with "Another input is already being sent" while a held-send
+            // 2.2.14 (card taps refused with "Another input is already being sent" while a held-send
             // check or a tall-Ask scan held the pane's lane): wait for the lane, bounded, instead of refusing.
             val release = immediate ?: run {
                 DiagLog.log("answer", "$paneId: the pane's lane is busy; waiting for it")
@@ -9089,7 +9089,7 @@ class AppViewModel internal constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: CardChanged) {
-                // 2.2.7 (the user, "check right before send"): nothing was typed. 2.2.8 (the user: "I don't like
+                // 2.2.7 (the user, "check right before send"): nothing was typed. 2.2.8 ("I don't like
                 // the 'question changed, won't send'"): the card shows what is on screen now, with its buttons.
                 DiagLog.log("answer", "$paneId: the dialog's rows differed at the send; nothing typed, card updated")
                 if (same()) {
@@ -9309,7 +9309,7 @@ class AppViewModel internal constructor(
     private fun vibeRevealOpen(ep: VibeEpisode) = !ep.running && !ep.busy && (!ep.tried || ep.leftSent && ep.escTries < 3)
 
     /**
-     * 2.2.15 (the user: a Vibe question card he could not see): a blocked Vibe pane whose main view shows only "Waiting for N
+     * 2.2.15 (a Vibe question card he could not see): a blocked Vibe pane whose main view shows only "Waiting for N
      * subagent" has its prompt behind the subagent view. Left (navigation only, never an answer, never Enter) is pressed
      * once per blocked episode, only after every guard passed and under a fresh read that shows exactly that wait. The
      * result is read for up to 2 s. A "Permission for ..." box is a normal approval card. The session browser Left may
@@ -9504,7 +9504,7 @@ class AppViewModel internal constructor(
                 fresh.clipped || com.billmongan.herdrdroid.herdr.blockedChoiceReason(liveChoice) != null) {
                 // 2.2.8: the dialog on screen isn't the one the card shows: the card shows it now instead.
                 // 2.2.13: with the tapped answer carried over, one tap on it sends it to this question.
-                // 2.2.18 (the user: "I can't always respond to question cards"): never silent. A pane with another
+                // 2.2.18 ("I can't always respond to question cards"): never silent. A pane with another
                 // occupant, an unavailable or missing question, and a changed question each give the reason.
                 // A carried answer explains the change on the card. Voice still needs a spoken result.
                 if (otherOccupant) {
@@ -9581,7 +9581,7 @@ class AppViewModel internal constructor(
                 return@answerOnce
             }
             if (voiceAllowed != null && (!voiceAllowed() || keys == null)) {
-                // 2.2.13 (the user: "it shouldn't be rejecting my commands"; 2.2.8: never "question changed, won't send"):
+                // 2.2.13 ("it shouldn't be rejecting my commands"; 2.2.8: never "question changed, won't send"):
                 // the voice answer no longer fits this screen, so nothing goes; the card shows the question as it is now.
                 feedback?.invoke("Use the current card to answer this question.")
                 cardUpdated(target.server, paneId, replacement)
@@ -9651,7 +9651,7 @@ class AppViewModel internal constructor(
                 } catch (e: CardChanged) {
                     // The atomic guard refused before any keys. Only a second complete read of
                     // the same question can authorize one fresh key sequence.
-                    // hd2219 (the user: "it should just verify the question and send automatically"): for every
+                    // hd2219 ("it should just verify the question and send automatically"): for every
                     // keyed answer, not only Claude's chat answer: the screen redrew between the app's read and
                     // the computer's check (a resize, a status row), and the same question still shows.
                     if (!nativeChat && keys == null) throw e
@@ -9711,7 +9711,7 @@ class AppViewModel internal constructor(
     fun flashNote(text: String) = flash(text)
 
     /**
-     * 2.2.8 (the user: "never show 'question changed, won't send'"): the pane's card as it is on screen now,
+     * 2.2.8 ("never show 'question changed, won't send'"): the pane's card as it is on screen now,
      * [cardUpdatedAt] marking it for a moment; a dialog that is gone takes its card with it. Nothing is sent.
      */
     var cardUpdatedAt by mutableStateOf<Pair<String, String>?>(null)
@@ -9925,7 +9925,7 @@ class AppViewModel internal constructor(
             val why = "Not sent. Use the Type to deny and steer row to type into this approval."
             flash(why); feedback?.invoke(why); return
         }
-        // 2.2.12 (the user: omp's form Ask showed as an odd "Ask" card): its one text field, or a reply instead.
+        // 2.2.12 (omp's form Ask showed as an odd "Ask" card): its one text field, or a reply instead.
         if (prompt.ompForm != null) { answerOmpForm(target, prompt, choice, text, feedback, delivered); return }
         // 2.2.12 (Codex's review): Oh My Pi's Ask takes typed text only in its Other row's empty field.
         // Unbound, the text would go in wherever the highlight is and Enter would submit that row; in a
@@ -10426,7 +10426,7 @@ class AppViewModel internal constructor(
                 return cardAnswerStillFits(old, new) || claudeChatAnswerFits(old, new)
             }
             suspend fun verify(value: String?): Boolean {
-                // hd2219 (the user: "it says it can't verify the question"): Claude may not have redrawn 300 ms after a key,
+                // hd2219 ("it says it can't verify the question"): Claude may not have redrawn 300 ms after a key,
                 // so the field is read again, a little later, before the answer is refused.
                 var read: Pair<Prompt, CardGuard?>? = null
                 for (attempt in 0..answerRereads) {
@@ -11131,7 +11131,7 @@ class AppViewModel internal constructor(
     private val staleStatus = com.billmongan.herdrdroid.herdr.StaleStatus { staleClock() }
 
     /**
-     * 2.1.4 (the user: "maybe you can pull in the background a little more often or something like that
+     * 2.1.4 ("maybe you can pull in the background a little more often or something like that
      * or even do a push thing"): while the app is in front, one herdr wait on the open server ends
      * when any agent's state changes or a Claude or OpenCode screen shows a dialog, and the list is
      * read at once. The screens' own list polls stay as the safety net. One loop per app, idle
@@ -11236,7 +11236,7 @@ class AppViewModel internal constructor(
     ).maxByOrNull { it.second }
 
     /**
-     * 2.2.20 (the user: "don't say xxx is waiting for your question when I'm in that agents terminal view"): the pane
+     * 2.2.20 ("don't say xxx is waiting for your question when I'm in that agents terminal view"): the pane
      * on screen has no alert beside it, and one left with its question still open is announced then. Everything
      * that puts a pane on screen or takes it off (navigation, the app's place, the lock, the open server) is
      * state, so this one watcher sees every way in and out. The Questions view shows the question too, so a pane
@@ -11598,7 +11598,7 @@ class AppViewModel internal constructor(
                         reply = com.billmongan.herdrdroid.notify.notificationOffersReply(asked), prompt = asked,
                         quietUpdate = neutralFirst || unreadShown, origin = origin.orEmpty())
                 })
-                // Only agents that need you notify (the user, 2026-11-13); finishing doesn't.
+                // Only agents that need you notify (2026-11-13); finishing doesn't.
                 before == Status.NEEDS_YOU -> {
                     Notify.clear(app, serverId, p.id)
                     // The question was answered (or dropped) away from this screen: settle its record.
@@ -12026,7 +12026,7 @@ class AppViewModel internal constructor(
 
     /** Whether the drawer is pulled out ([drawerOpen]). */
     /**
-     * 2.1.4 (the user: the drawer's yellow badge lit late): opening the drawer reads the open server's
+     * 2.1.4 (the drawer's yellow badge lit late): opening the drawer reads the open server's
      * list and pokes the other servers' watcher at once, and both are read more often while it is out.
      */
     var drawerOpen: Boolean
@@ -12424,7 +12424,7 @@ class AppViewModel internal constructor(
     private var queueJob: Job? = null
 
     /**
-     * 2.2.14 (the user: "HerdrDroid still says 'updated' and refuses input even though no question is active"):
+     * 2.2.14 ("HerdrDroid still says 'updated' and refuses input even though no question is active"):
      * herdr's blocked status can outlast the question. A screen read just now that shows no dialog the
      * app knows, no menu row, and the agent's own input line drawn and empty is the agent at its composer,
      * not a question, so the stale status alone no longer holds a message. Anything unsure still holds.
@@ -13163,7 +13163,7 @@ class AppViewModel internal constructor(
     fun sendImmediatelyBlock(paneId: String): String? {
         val p = pane(paneId) ?: return "That pane isn't open on the computer just now."
         // 2.2.17: Claude never presses Ctrl+B here ([backgroundSupport] says so), but its own
-        // Ctrl+Enter send-now takes queued messages at once. 2.2.18 (the user, 2026-12-15: "Yes, send
+        // Ctrl+Enter send-now takes queued messages at once. 2.2.18 (2026-12-15: "Yes, send
         // it now"): also while Claude runs a task, from the screen the chat reads ([claudeSendNowOffer]),
         // and when it is off the reason is Claude's own, not the Background button's.
         if (p.agent.equals("claude", true)) {
@@ -13470,7 +13470,7 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * 2.2.13 (the user, 2026-12-01): the foreground commands Claude's latest screen shows that no listed shell runs (the
+     * 2.2.13 (2026-12-01): the foreground commands Claude's latest screen shows that no listed shell runs (the
      * process read lags the screen, or its command was cut or masked differently), so the page lists them from the screen.
      */
     internal fun screenOnlyForeground(paneId: String): List<com.billmongan.herdrdroid.herdr.ScreenCommand> {
@@ -13496,7 +13496,7 @@ class AppViewModel internal constructor(
             flash("Wait for a verified read of this pane before moving its task.")
             return
         }
-        // 2.2.17 (the user, 2026-12-10: Ctrl+B from the subshell screen "says the screen changed"): a key the user
+        // 2.2.17 (2026-12-10: Ctrl+B from the subshell screen "says the screen changed"): a key the user
         // asks for on the terminal screen he is looking at is a raw terminal key, like the keypad's Ctrl+B:
         // the verified frame and occupant checks above and in sendTerminalKeys, never the chat page's guarded
         // task move (claudeTaskKey / BACKGROUND_CHECK), whose one-running-task, empty-box and no-panel rules a
@@ -13595,7 +13595,7 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * 2.2.13 (the user, 2026-12-01: "force send"): a Send now (interrupt) confirmation, bound to what raised it (review
+     * 2.2.13 (2026-12-01: "force send"): a Send now (interrupt) confirmation, bound to what raised it (review
      * round 2): the server, the connection, the pane's occupant and the exact queued messages ([queue], as
      * [com.billmongan.herdrdroid.herdr.claudeQueuedIdentity] names them). Confirm sends only while all of those are the
      * same on a fresh read; a finished turn with a new queue, a restarted Claude or another server refuses.
@@ -13628,7 +13628,7 @@ class AppViewModel internal constructor(
     fun askClaudeSendNow(paneId: String) = raiseClaudeSendNow(paneId, claudeSendNowScreen(paneId), claudeSendNowOffer(paneId))
 
     /**
-     * 2.2.19 (the user, 2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19"): Send immediately on a
+     * 2.2.19 (2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19"): Send immediately on a
      * greyed Claude message reads the pane at the tap, so an old or missing screen or a stale blocked status never
      * keeps it off. A refusal says Claude's reason; the message stays in Claude's queue.
      */
@@ -13649,7 +13649,7 @@ class AppViewModel internal constructor(
             if (locked) return@launch say(LOCKED_KEPT)
             workScreens = workScreens + (paneId to s)
             val p = pane(paneId) ?: return@launch say(PANE_NOT_LISTED)
-            // 2.2.19 (the user, 2026-12-17: "Claude shows no queued message but it won't send my queued message when I do
+            // 2.2.19 (2026-12-17: "Claude shows no queued message but it won't send my queued message when I do
             // send immediately fix in 2.2.19"): with no queued copy, no draft and no dialog on the fresh screen, the
             // message is not waiting in Claude. It is sent again, unless the log or the screen shows Claude has it.
             if (greyed != null && com.billmongan.herdrdroid.herdr.claudeQueuedMessages(s).isEmpty() &&
@@ -13794,7 +13794,7 @@ class AppViewModel internal constructor(
                             Triple(s, BackgroundStep.CLAUDE, o.composerRegion)
                         }
                         is ClaudeOffer.QueuedOnly -> {
-                            // 2.2.13 (the user, 2026-12-01): nothing to background, but messages are queued: offer the forced send.
+                            // 2.2.13 (2026-12-01): nothing to background, but messages are queued: offer the forced send.
                             val queue = com.billmongan.herdrdroid.herdr.claudeQueuedIdentity(s)
                                 ?: run { say("Not sent: Claude's queued messages couldn't be read whole."); return null }
                             if (!queuedOnly) {
@@ -13817,7 +13817,7 @@ class AppViewModel internal constructor(
                 var queuedBefore = com.billmongan.herdrdroid.herdr.claudeQueuedMessages(before).size
                 var shellsBefore = com.billmongan.herdrdroid.herdr.claudeBackgroundShellCountShown(before)
                 val lane = (server ?: return@launch) to paneId
-                // 2.2.13 (the user: "it shouldn't be rejecting my commands"): another action on this pane first; this one
+                // 2.2.13 ("it shouldn't be rejecting my commands"): another action on this pane first; this one
                 // waits its turn (up to 30 s, while the view is the same) instead of being refused.
                 var acquired = paneDispatch.tryAcquire(lane)
                 var waited = false
@@ -14332,7 +14332,7 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * The pane for a menu action, or null. 2.2.15 (the user: "no refusals allowed, always fix and proceed"): with
+     * The pane for a menu action, or null. 2.2.15 ("no refusals allowed, always fix and proceed"): with
      * [retry], a pane that is working, waiting on a question, mid-change or briefly unconnected doesn't turn
      * the action away; it waits ([waitThenRun]) and runs [retry] once the pane is ready, under every check again.
      */
@@ -14384,7 +14384,7 @@ class AppViewModel internal constructor(
     internal fun menuActionWaiting(paneId: String): Boolean = menuWaits[ck(paneId)]?.isActive == true
 
     /**
-     * 2.2.15 (the user: "no refusals allowed, always fix and proceed"): instead of turning a menu action away,
+     * 2.2.15 ("no refusals allowed, always fix and proceed"): instead of turning a menu action away,
      * shows it as a queued row that says why it waits (2.2.20: no note over the chat), then runs [action] again once the pane is ready ([paneReady]: connected, idle by
      * [com.billmongan.herdrdroid.herdr.inputStatus], no question, no other change running, no older queued row), still on this
      * server and with the same occupant. [action] runs every guard again (a fresh read, no draft, no
@@ -14978,7 +14978,7 @@ class AppViewModel internal constructor(
         if (p.agent != "hermes") return false
         val shown = hermesPendingSession(paneId)
         if (shown != null && shown != p.sessionId) return true
-        // 2.2.15 (the user: Hermes would not take card answers): the rebind hold guards what the open CHAT shows after a
+        // 2.2.15 (Hermes would not take card answers): the rebind hold guards what the open CHAT shows after a
         // session change and ends only when that chat reads the transcript, which the Questions screen never does. A
         // card answer goes to the pane's own screen under its digest check, so only an app /resume still waiting for
         // herdr's report holds it. Typed terminal keys and chat messages are still held (2.2.12 rule).
@@ -15229,7 +15229,7 @@ class AppViewModel internal constructor(
     // ---- Unsent drafts in the message box (2.2.7) ------------------------------------------------
 
     /**
-     * 2.2.7 (the user: "unsent text typed into the message box can disappear when switching screens
+     * 2.2.7 ("unsent text typed into the message box can disappear when switching screens
      * briefly and returning"): each pane's unsent text, by server and pane, kept here rather than
      * in the screen, so it outlives Settings, the server list, another pane and a configuration
      * change; sealed on the phone for a few hours so a brief app switch that ends the process
@@ -15323,7 +15323,7 @@ class AppViewModel internal constructor(
     internal enum class ComposerRoute { SENT, QUEUED, ANSWERING, TERMINAL, NONE }
 
     /**
-     * 2.2.14 (the user: "HerdrDroid still says 'updated' and refuses input even though no question is active";
+     * 2.2.14 ("HerdrDroid still says 'updated' and refuses input even though no question is active";
      * the Terminal view refused him too): the message box's Send. Only a question card the reads confirmed
      * ([liveQuestion], never the "Reading it..." or couldn't-read card) changes where the text goes:
      * - Terminal view: sent as an ordinary message (typed, Enter, read-back) when no question shows; a question
@@ -15354,7 +15354,7 @@ class AppViewModel internal constructor(
         }
         val question = confirmedComposerQuestion(liveQuestion, preview)
         if (terminalView) {
-            // 2.2.15 (the user: "I seem to have to hit enter myself on the virtual keyboard after hitting the blue
+            // 2.2.15 ("I seem to have to hit enter myself on the virtual keyboard after hitting the blue
             // send button which just queues into the window"): with no confirmed question, Terminal view's Send is
             // the Chat view's send, the same per-agent typing, Enter and read-back ([sendMessage]); its own fresh
             // read still holds it for a dialog found there. The Terminal view keeps its own draft, so the Chat
@@ -15371,7 +15371,7 @@ class AppViewModel internal constructor(
             // answer is the user's to submit), and the note says so. An approval or a question without such a row
             // (or a Hermes pane not ready yet): never typed into, where a letter could pick an option; it waits
             // behind the question, as in Chat.
-            // 2.2.15 (the user, 2026-12-04: "I seem to have to hit enter myself on the virtual keyboard after hitting
+            // 2.2.15 (2026-12-04: "I seem to have to hit enter myself on the virtual keyboard after hitting
             // the blue send button"; "make questions robust and answerable"): a confirmed question with a typed-answer
             // row is answered through the same guarded typed-answer path as the Chat view ([answerTyped]: each
             // harness's own write-in or Other sequence, the text read back, then one Enter), never typed without Enter.
@@ -15611,7 +15611,7 @@ class AppViewModel internal constructor(
      * listeners (left alone when a newer view model already holds them).
      */
     override fun onCleared() {
-        // 2.2.8 (the user: "be more robust about managing and closing stale connections"): every
+        // 2.2.8 ("be more robust about managing and closing stale connections"): every
         // connection the app holds is closed when it goes: the open server's, the one kept from a
         // moment ago, one still signing in, and the watcher's (whose loop stops too). The groundwork
         // lane adds the reconnect, the network recheck, Hermes's chat, the updater and the listener.
