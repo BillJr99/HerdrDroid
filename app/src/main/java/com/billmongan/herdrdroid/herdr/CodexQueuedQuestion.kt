@@ -109,10 +109,14 @@ internal object CodexQueuedQuestion {
     // A narrow terminal can wrap the footer. Include each physical row in the write guard.
     private fun pickerFooter(rows: List<String>, title: Int): IntRange? {
         for (start in title + 1..rows.lastIndex) {
-            if (!rows[start].trimStart().startsWith("enter submit")) continue
+            if (!rows[start].trimStart().startsWith("enter")) continue
+            var candidates = listOf(rows[start])
             for (end in start..minOf(start + 2, rows.lastIndex)) {
-                if (rows[end].isBlank() || !rows[end].startsWith(" ")) break
-                if (PICKER_FOOTER.matches(rows.subList(start, end + 1).joinToString(" "))) return start..end
+                val row = rows[end]
+                if (row.isBlank()) break
+                // A hard wrap can split a word or consume the space at the right edge.
+                if (end > start) candidates = candidates.flatMap { listOf(it + row, it + " " + row) }
+                if (candidates.any(PICKER_FOOTER::matches)) return start..end
             }
         }
         return null
