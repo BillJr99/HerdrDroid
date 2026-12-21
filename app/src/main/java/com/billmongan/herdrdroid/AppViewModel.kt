@@ -9677,7 +9677,8 @@ class AppViewModel internal constructor(
                 readAfter(target?.server, paneId)
                 return@answerOnce
             }
-            // A receipt that still shows the same choice must precede history and dismissal.
+            // A dispatched tap consumes the carried choice even if the agent still shows the question.
+            clearCarry(target.server, paneId)
             if (voiceAllowed == null && !readClaudeStep && dispatchedKeys != null) {
                 val refusal = target.submitReceiptAfter(h, fresh, choice, dispatchedKeys, priorViewport, agentName)
                 if (refusal != null) {
@@ -9695,8 +9696,6 @@ class AppViewModel internal constructor(
             }
             // Next and Submit here only advance the dialog, not answer or confirm it.
             if (!expandOnly && choice != fresh.claudeCheckboxAction) noteAnswer(paneId, prompt, choice.label, serverId = target.server)
-            // Show the sent keys on screen.
-            clearCarry(target.server, paneId)
             if (voiceAllowed != null) report("Sent $sent to $agentName: ${choice.label.take(40)}") else flash("Sent $sent to $agentName: ${choice.label.take(40)}")
             if (updateOffer != null) beginUpdateFollow(target, updateOffer)
             refreshAnsweredModel(target, fresh)
