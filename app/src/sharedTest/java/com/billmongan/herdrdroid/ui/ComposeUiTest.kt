@@ -534,7 +534,7 @@ class ComposeUiTest {
             }, onKey = {}, onTypeAnswer = {}, sending = sending.value)
         }
         rule.onNodeWithText("Blue").performClick()
-        rule.onNodeWithText("Which color?").assertIsDisplayed()
+        rule.onNodeWithText("Checking").assertIsDisplayed()
         rule.onNodeWithText("Blue").assertIsNotEnabled()
         rule.onNodeWithText("Green").assertIsNotEnabled()
         rule.runOnIdle {
