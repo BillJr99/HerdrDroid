@@ -523,7 +523,7 @@ class ComposeUiTest {
         assertTrue(vm.blocksNormalSend(pane(Status.IDLE, "opencode"), openChoice))
     }
 
-    @Test fun questionChoiceHidesTheCardUntilSendingEnds() {
+    @Test fun questionChoiceDisablesAnswersUntilSendingEnds() {
         val sending = androidx.compose.runtime.mutableStateOf(false)
         var sent = 0
         val question = Prompt("Which color?", listOf(Choice("Blue", "1", true), Choice("Green", "2", true)))
@@ -534,9 +534,9 @@ class ComposeUiTest {
             }, onKey = {}, onTypeAnswer = {}, sending = sending.value)
         }
         rule.onNodeWithText("Blue").performClick()
-        rule.onNodeWithText("Which color?").assertDoesNotExist()
-        rule.onNodeWithText("Blue").assertDoesNotExist()
-        rule.onNodeWithText("Green").assertDoesNotExist()
+        rule.onNodeWithText("Which color?").assertIsDisplayed()
+        rule.onNodeWithText("Blue").assertIsNotEnabled()
+        rule.onNodeWithText("Green").assertIsNotEnabled()
         rule.runOnIdle {
             assertEquals(1, sent)
             sending.value = false
