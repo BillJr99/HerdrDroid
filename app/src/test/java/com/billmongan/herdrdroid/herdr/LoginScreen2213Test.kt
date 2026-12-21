@@ -294,3 +294,43 @@ class LoginScreen2213Test {
         assertNull(detectLogin("codex", "$a\n\n$b\n\n› next"))
     }
 }
+
+class DeviceCard2231Test {
+    private val device = """
+        Welcome to Codex
+        Follow these steps to sign in with ChatGPT using
+        device code authorization:
+        1. Open this link in your browser and sign
+        in to your account
+        https://auth.openai.com/codex/device
+        2. Enter this one-time code
+        TEST-12345
+        Continue only if you started this login in Codex.
+    """.trimIndent()
+
+    @Test fun workingDeviceCardsFollowTheCurrentScreenWithoutEnablingTerminalActions() {
+        for (name in listOf("codex", "codex-tmp42", null)) {
+            val prompt = checkNotNull(loginForCard(name, device, true))
+            assertEquals(LoginFlow.DEVICE_CODE, prompt.flow)
+            assertEquals("TEST-12345", prompt.deviceCode)
+            assertEquals("https://auth.openai.com/codex/device", prompt.url)
+            assertNull(prompt.cancelKey)
+            assertNull(prompt.loginCommand)
+            assertFalse(prompt.toString().contains("TEST-12345"))
+            assertNull(loginForCard(name, device + "\nSuccessfully logged in", true))
+            assertNull(loginForCard(name, device + "\nCode expired", true))
+            assertNull(loginForCard(name, device + "\n^C", true))
+            assertNull(loginForCard(name, "", true))
+        }
+        assertNull(loginForCard("claude", device, true))
+        assertNull(loginForCard(null, device.replace("auth.openai.com","example.org"), true))
+    }
+
+    @Test fun workingCannotEnableLoginCommandsAndAdjacentCodeIsNotPartOfLink() {
+        val screen = "Open this page to sign in:\nhttps://example.org/test\nTEST-1234"
+        val card = checkNotNull(loginForCard("muse-tmp2", screen, true))
+        assertEquals("https://example.org/test",card.url)
+        assertEquals("TEST-1234",card.deviceCode)
+        assertNull(loginForCard("claude","Login expired · Please run /login",true))
+    }
+}
