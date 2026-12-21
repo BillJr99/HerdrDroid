@@ -234,6 +234,19 @@ class SameAccountsTest {
         assertEquals(live, vm.quotaFor(s2.id, pane("p1", "claude"), false))
     }
 
+    @Test fun savedServerListRestoresOnlyValidAccountLinks() {
+        val store = com.billmongan.herdrdroid.store.ServerStore(app)
+        val source = server("a", "Source")
+        val target = server("b", "Target", same = "a")
+        store.save(source)
+        store.save(target)
+        val restored = com.billmongan.herdrdroid.store.ServerStore(app).all()
+        assertEquals("a", restored.accountLink("b", restored.single { it.id == "b" }.sameAccountsAs))
+        assertNull(restored.accountLink("b", "b"))
+        store.delete("a")
+        assertNull(store.all().accountLink("b", "a"))
+    }
+
     @Test fun theUsageScreenUsesTheLinkedServersReading() {
         val s1 = server("s1", "One")
         val s2 = server("s2", "Two", same = "s1")
@@ -243,6 +256,9 @@ class SameAccountsTest {
         val own = reading(12.0)
         state("quotas", mapOf("codex" to own))
         state("serverQuotas", mapOf(s1.id to mapOf("claude" to linked)))
+        vm.prefs.quotaHistory = """{"s1|claude":[{"at":1,"used":{"Weekly":80}}],"s2|claude":[{"at":2,"used":{"Weekly":7}}],"s2|codex":[{"at":3,"used":{"Weekly":12}}]}"""
+        val times = vm.usageOverview().associate { (agent, _, history) -> agent to history.single().at }
+        assertEquals(mapOf("claude" to 1L, "codex" to 3L), times)
         val overview = vm.usageOverview().associate { (agent, r, _) -> agent to r.plan?.usedPercent }
         assertEquals(97.3, overview.getValue("claude")!!, 0.0)
         assertEquals(12.0, overview.getValue("codex")!!, 0.0)
