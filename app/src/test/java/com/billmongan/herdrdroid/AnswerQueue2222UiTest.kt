@@ -5,6 +5,8 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.questions.EntryState
@@ -82,6 +84,17 @@ class AnswerQueue2222UiTest {
         val end = System.nanoTime() + ms * 1_000_000
         drainWithTime { System.nanoTime() > end }
         rule.waitForIdle()
+    }
+
+    @Test fun maximizeTerminalThenRestoreKeyEntry() = run {
+        chat()
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithText("Terminal view").performClick()
+        assertTrue(shown("key-space"))
+        rule.onNodeWithText("Maximize").performClick()
+        assertTrue(!shown("key-space") && !shown("terminal-entry"))
+        rule.onNodeWithText("Key entry").performClick()
+        assertTrue(shown("key-space") && shown("terminal-entry"))
     }
 
     // ---- Chat ----

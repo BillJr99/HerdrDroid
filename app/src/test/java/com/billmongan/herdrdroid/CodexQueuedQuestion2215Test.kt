@@ -61,6 +61,15 @@ class CodexQueuedQuestion2215Test {
         assertEquals(listOf("Small (Recommended)", "Large", "Other", "Skip"), card.choices.map { it.label })
     }
 
+    @Test fun wrappedPickerFooterStillShowsTheNextQuestion() {
+        val narrow = res("probe-picker.txt").replace(Regex(""" +shift\+→ main prompt"""), "\n  shift+→ main prompt")
+        assertNotEquals(res("probe-picker.txt"), narrow)
+        val card = checkNotNull(detectPrompt(narrow, true, "codex"))
+        assertTrue(card.codexPickerOpen)
+        assertEquals("Pick a size?", card.question)
+        assertNull(CodexQueuedQuestion.picker(narrow.substringBefore("shift+→ main prompt")))
+    }
+
     @Test fun openPickerHasGuardedChoices() {
         for (f in listOf("picker.txt", "picker-row2.txt", "probe-picker.txt")) {
             val card = checkNotNull(detectPrompt(res(f), true, "codex"))
