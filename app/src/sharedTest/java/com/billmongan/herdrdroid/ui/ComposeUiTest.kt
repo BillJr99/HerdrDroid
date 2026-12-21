@@ -25,6 +25,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -522,7 +523,7 @@ class ComposeUiTest {
         assertTrue(vm.blocksNormalSend(pane(Status.IDLE, "opencode"), openChoice))
     }
 
-    @Test fun questionChoiceShowsSendingAndDisablesChoices() {
+    @Test fun questionChoiceHidesTheCardUntilSendingEnds() {
         val sending = androidx.compose.runtime.mutableStateOf(false)
         var sent = 0
         val question = Prompt("Which color?", listOf(Choice("Blue", "1", true), Choice("Green", "2", true)))
@@ -533,8 +534,14 @@ class ComposeUiTest {
             }, onKey = {}, onTypeAnswer = {}, sending = sending.value)
         }
         rule.onNodeWithText("Blue").performClick()
-        rule.onNodeWithText("Sending").assertIsDisplayed()
-        rule.onNodeWithText("Green").assertIsNotEnabled()
+        rule.onNodeWithText("Which color?").assertDoesNotExist()
+        rule.onNodeWithText("Blue").assertDoesNotExist()
+        rule.onNodeWithText("Green").assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals(1, sent)
+            sending.value = false
+        }
+        rule.onNodeWithText("Green").assertIsDisplayed().assertIsEnabled()
         rule.runOnIdle { assertEquals(1, sent) }
     }
 
