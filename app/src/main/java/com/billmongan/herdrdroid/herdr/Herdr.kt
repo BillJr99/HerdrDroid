@@ -337,7 +337,10 @@ class Herdr internal constructor(
         val panes = (0 until arr.length()).mapNotNull { i ->
             runCatching {
                 val p = arr.getJSONObject(i)
-                tuiPane(p, (if (p.isNull("label")) "" else p.optString("label")).ifBlank { labels[p.optString("tab_id")].orEmpty() })
+                val tab = labels[p.optString("tab_id")].orEmpty()
+                val nickname = if (p.isNull("label")) "" else p.optString("label")
+                val pane = tuiPane(p, nickname.ifBlank { tab })
+                if (tab.isNotBlank() && tab != pane.tabLabel) pane.copy(serverTabLabel = tab) else pane
             }.getOrNull()
         }
         if (holds.isEmpty() || arr.length() != panes.size) return TuiPaneList(panes, arr.length())

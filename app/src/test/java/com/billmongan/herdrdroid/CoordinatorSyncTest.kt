@@ -73,9 +73,14 @@ class CoordinatorSyncTest {
     @Test fun eachServerMarksItsOwnCoordinatorWithoutSendingOrMigrating() {
         connect()
         val peer = "peer"
-        val primary = vm.panes.single().copy(agent = "claude", tabLabel = "CLAUDE")
-        val second = primary.copy(id = "p1", tabLabel = "CLAUDE2")
-        val panes = listOf(second, primary)
+        val rows = """{"result":{"panes":[
+            {"pane_id":"p1","tab_id":"t1","label":"Lab CLAUDE2","agent":"claude"},
+            {"pane_id":"p2","tab_id":"t2","label":"Lab CLAUDE","agent":"claude"}]}}"""
+        val tabs = """{"result":{"tabs":[{"tab_id":"t1","label":"CLAUDE2"},{"tab_id":"t2","label":"CLAUDE"}]}}"""
+        val panes = checkNotNull(vm.herdr).parseTuiPaneList("$rows\n@@herdrdroid-tabs@@ 0\n$tabs").panes
+        val (second, primary) = panes
+        assertEquals("Lab CLAUDE", primary.tabLabel)
+        assertEquals("CLAUDE", primary.serverTabLabel)
         CogloadPrefs.setCoordinator(app, peer, "claude")
         assertEquals(primary.id, sync.markedPane(peer, panes))
         assertNull(sync.markedPane(peer, panes + primary.copy(id = "p3")))

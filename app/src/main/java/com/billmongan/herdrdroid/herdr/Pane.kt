@@ -45,6 +45,8 @@ data class Pane(
      */
     val stale: Boolean = false,
     val quotaHold: PaneQuotaHold? = null,
+    /** The server tab name when a pane nickname replaces it in the display. */
+    val serverTabLabel: String? = null,
 ) {
     /** Disposable probes use a reserved tab label, independent of pane titles and agent output. */
     val isProbe: Boolean get() = tabLabel.startsWith("probe-")

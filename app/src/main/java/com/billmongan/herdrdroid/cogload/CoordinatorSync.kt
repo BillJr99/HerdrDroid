@@ -36,10 +36,11 @@ internal class CoordinatorSync(private val vm: AppViewModel) {
     }
 
     fun markedPane(id: String, panes: List<Pane>): String? {
+        val tabs = panes.map { p -> p.serverTabLabel?.let { p.copy(tabLabel = it) } ?: p }
         val file = files[id]
-        if (file != null) return file.target(panes)?.id
+        if (file != null) return file.target(tabs)?.id
         val name = CogloadPrefs.coordinator(context, id)
-        val labels = coordinatorCandidates(panes).filter { it.tabLabel.equals(name, ignoreCase = true) }
+        val labels = coordinatorCandidates(tabs).filter { it.tabLabel.equals(name, ignoreCase = true) }
         return if (labels.isEmpty()) coordinatorTarget(panes, name)?.id else labels.singleOrNull()?.id
     }
 
