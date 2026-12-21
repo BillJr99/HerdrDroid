@@ -2198,7 +2198,7 @@ private fun ArrowKeys(onKey: (String) -> Unit, modifier: Modifier) {
         modifier = modifier.height(KEY_HEIGHT),
     ) {
         Row {
-            listOf("←" to "left", "↑" to "up", "↓" to "down", "→" to "right").forEachIndexed { i, (label, key) ->
+            ChatFallback.ARROWS.forEachIndexed { i, (label, key) ->
                 if (i > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(Palette.KeyEdge))
                 Box(
                     Modifier.weight(1f).fillMaxHeight().clickable { onKey(key) },
@@ -2707,8 +2707,11 @@ internal fun PromptCard(
                                 KeyButton(n, Modifier.pressSpot(guard, "key $n"), selected = n == view.focusedKey) { onKey(n) }
                             }
                         }
-                        KeyButton("↑", Modifier.pressSpot(guard, "↑")) { onKey("up") }
-                        KeyButton("↓", Modifier.pressSpot(guard, "↓")) { onKey("down") }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ChatFallback.ARROWS.forEach { (label, key) ->
+                                KeyButton(label, Modifier.weight(1f).pressSpot(guard, label)) { onKey(key) }
+                            }
+                        }
                         KeyButton("Space", Modifier.pressSpot(guard, "Space")) { onKey("space") }
                         KeyButton("Enter", Modifier.pressSpot(guard, "Enter")) { onKey("enter") }
                     }

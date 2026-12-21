@@ -59,7 +59,6 @@ class CogloadScreen2222UiTest {
                 onCoordinator = {},
                 onDraft = {},
                 onSend = {},
-                onDictate = {},
                 onRefresh = {},
                 onMark = {},
                 onCancel = {},
@@ -71,6 +70,8 @@ class CogloadScreen2222UiTest {
         rule.onNodeWithTag("cogload-server-picker").performClick()
         rule.onNodeWithTag("cogload-server-option-s2").performClick()
         rule.runOnIdle { assertEquals("s2", selected) }
+        rule.onNodeWithText("Coordinator").assertIsDisplayed()
+        rule.onNodeWithText("Dictate").assertDoesNotExist()
     }
 
     @Test fun theCoordinatorToolbarHasNoBackArrow() {
@@ -89,7 +90,6 @@ class CogloadScreen2222UiTest {
                 onCoordinator = {},
                 onDraft = {},
                 onSend = {},
-                onDictate = {},
                 onRefresh = {},
                 onMark = {},
                 onCancel = {},
@@ -102,6 +102,15 @@ class CogloadScreen2222UiTest {
 
     @Test fun statusAndNeedsYouAreNotSectionsOnTheCoordinatorScreen() {
         assertEquals(listOf("Health", "Queue", "Decisions", "To coordinator"), cogloadSections)
+    }
+
+    @Test fun namesHaveTheirOwnLineOnWideScreensToo() {
+        rule.setContent { CoordinatorFallbackChain(listOf("claude", "codex"), { _, _ -> }, {}) }
+        listOf("claude", "codex").forEachIndexed { i, name ->
+            val label = rule.onNodeWithText(name).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val up = rule.onAllNodesWithText("Up")[i].fetchSemanticsNode().boundsInRoot
+            org.junit.Assert.assertTrue(label.bottom <= up.top)
+        }
     }
 
     @Test @Config(qualifiers = "w320dp-h800dp")

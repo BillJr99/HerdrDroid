@@ -83,7 +83,6 @@ import kotlinx.coroutines.delay
 @Composable
 fun ServersScreen(vm: AppViewModel) {
     var finding by remember { mutableStateOf(false) }
-    var askPasswordFor by remember { mutableStateOf<Server?>(null) }
 
     // Reset times move with the clock, so a held badge is re-read every half minute while the list
     // shows. The ticker runs only while some agent is held: below the hold there is no reset time to
@@ -104,24 +103,7 @@ fun ServersScreen(vm: AppViewModel) {
     // The view model checks every server in the background; this only asks for a check now.
     LaunchedEffect(Unit) { vm.startBackgroundChecks() }
 
-    fun start(server: Server) {
-        // A WebSocket server signs in with its key only; there is never a password to ask for.
-        if (server.overWebSocket && !(server.useKey && server.hasKey)) {
-            vm.error = "This server connects over a WebSocket and signs in with a key only. Edit it, turn on " +
-                "\"Use an SSH key\" and make a key."
-            return
-        }
-        if (!vm.canSignInSilently(server)) {
-            askPasswordFor = server
-            return
-        }
-        val go = {
-            val pw = vm.savedPassword(server)
-            if (pw == null && !(server.useKey && server.hasKey)) askPasswordFor = server
-            else vm.connect(server, pw, remember = pw != null)
-        }
-        go()
-    }
+
 
     // 2.1.3: Back (and the arrow) returns to where the list was opened from. 2.2.7: always, with
     // or without a server open: with no origin it goes to the main screen, never out of the app.
@@ -180,7 +162,7 @@ fun ServersScreen(vm: AppViewModel) {
                         shape = RoundedCornerShape(16.dp),
                         color = Palette.Card,
                         border = BorderStroke(1.dp, Palette.Line),
-                        modifier = Modifier.fillMaxWidth().clickable(enabled = !vm.connecting) { start(s) },
+                        modifier = Modifier.fillMaxWidth().clickable(enabled = !vm.connecting) { vm.startServer(s) },
                     ) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             // Use the highest-priority known server state for the light.
@@ -305,12 +287,28 @@ fun ServersScreen(vm: AppViewModel) {
 
     if (finding) LanFinderDialog(vm) { finding = false }
 
-    (askPasswordFor ?: vm.needPasswordFor)?.let { s ->
+    ServerSignInDialogs(vm)
+}
+
+internal fun AppViewModel.startServer(server: Server) {
+    val hasKey = server.useKey && server.hasKey
+    if (server.overWebSocket && !hasKey) {
+        error = "This server connects over a WebSocket and signs in with a key only. Edit it, turn on " +
+            "\"Use an SSH key\" and make a key."
+        return
+    }
+    val pw = if (canSignInSilently(server)) savedPassword(server) else null
+    if (pw == null && !hasKey) needPasswordFor = server
+    else connect(server, pw, remember = pw != null)
+}
+
+@Composable
+internal fun ServerSignInDialogs(vm: AppViewModel) {
+    vm.needPasswordFor?.let { s ->
         PasswordDialog(
             server = s,
-            onDismiss = { askPasswordFor = null; vm.needPasswordFor = null },
+            onDismiss = { vm.needPasswordFor = null },
             onConnect = { pw, rememberIt ->
-                askPasswordFor = null
                 vm.needPasswordFor = null
                 vm.connect(s, pw, rememberIt)
             },

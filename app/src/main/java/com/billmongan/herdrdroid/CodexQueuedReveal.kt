@@ -22,8 +22,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * 2.2.17 (the user: "Please fix herdrdroid so it renders those hidden questions"): one guarded
  * `shift+left`, once per occupant and indicator, for a Codex queue indicator whose question block
- * cannot be read whole. It only reveals the picker; the ordinary read then renders the open picker
- * read-only. No move, no text, no Enter, and no second key after an uncertain delivery.
+ * cannot be read whole. It only reveals the picker; the ordinary read then renders choices from a complete picker. No move, no text, no Enter, and no second key after an uncertain delivery.
  */
 /** A guarded reveal plus the question fingerprint that tells successive questions apart (2.2.20). */
 private data class GuardedReveal(

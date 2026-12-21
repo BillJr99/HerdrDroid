@@ -2222,6 +2222,7 @@ data class Prompt(
     internal val codexQuestion: Boolean = false,
     /** 2.2.15: a Codex question queued under "Queued follow-up inputs" ([CodexQueuedQuestion]); answered by shift+Left, then the picker. */
     internal val codexQueued: Boolean = false,
+    internal val codexPickerOpen: Boolean = false,
     /**
      * 2.2.17: Codex's own resume-directory picker after an update ("Working directory · resume", four options,
      * the footer "enter continue · esc use session · ^c quit"). Its heading is no dialog edge and its header rows
@@ -8010,7 +8011,11 @@ internal fun cardRegionDigest(raw: String, r: CardRegion, agent: String? = null)
  * for the dialog's rows, or the whole screen's digest when they can't be found.
  */
 internal fun cardGuardScreen(raw: String, p: Prompt?, agent: String? = null): String {
-    val r = if (p?.codexQueued == true) CodexQueuedQuestion.queuedRegion(raw) else p?.let { cardRegion(raw, it) }
+    val r = when {
+        p?.codexPickerOpen == true -> CodexQueuedQuestion.pickerRegion(raw)
+        p?.codexQueued == true -> CodexQueuedQuestion.queuedRegion(raw)
+        else -> p?.let { cardRegion(raw, it) }
+    }
     return r?.let { cardGuardScreen(raw, it, agent) } ?: cardScreenDigest(raw, agent)
 }
 

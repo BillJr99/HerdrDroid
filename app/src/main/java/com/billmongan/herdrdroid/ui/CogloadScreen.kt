@@ -1,17 +1,11 @@
 package com.billmongan.herdrdroid.ui
 
-import android.app.Activity
-import android.content.Intent
-import android.speech.RecognizerIntent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -97,7 +91,7 @@ internal fun cogloadSectionSubtitle(section: String): String = when (section) {
     "Health" -> "Pane model, context use, quota, active skills and queued message counts."
     "Queue" -> "Messages waiting for panes (bodies hidden). Cancel drops one; Merge combines a tab's queue."
     "Decisions" -> "Recent rules and quotes recorded in this server's decisions log."
-    "To coordinator" -> "Type or dictate a message to send to this server's chosen coordinator pane."
+    "To coordinator" -> "Type a message to send to this server's chosen coordinator pane."
     else -> ""
 }
 
@@ -119,11 +113,11 @@ internal fun CogloadScreen(vm: AppViewModel) {
     val id = serverId.orEmpty()
     val file = sync.files[id]
     var draft by remember(serverId) { mutableStateOf("") }
-    var notice by remember { mutableStateOf<String?>(null) }
-    var pluginNote by remember { mutableStateOf<String?>(null) }
-    var lines by remember { mutableStateOf<List<String>>(emptyList()) }
-    var actions by remember { mutableStateOf<List<CogloadAction>>(emptyList()) }
-    var sinceMarker by remember { mutableStateOf("") }
+    var notice by remember(serverId) { mutableStateOf<String?>(null) }
+    var pluginNote by remember(serverId) { mutableStateOf<String?>(null) }
+    var lines by remember(serverId) { mutableStateOf<List<String>>(emptyList()) }
+    var actions by remember(serverId) { mutableStateOf<List<CogloadAction>>(emptyList()) }
+    var sinceMarker by remember(serverId) { mutableStateOf("") }
     var pluginInfo by remember(serverId) { mutableStateOf<CogloadPluginInfo?>(null) }
     var installing by remember(serverId) { mutableStateOf(false) }
     var installProgress by remember(serverId) { mutableStateOf<String?>(null) }
@@ -147,15 +141,6 @@ internal fun CogloadScreen(vm: AppViewModel) {
     val board by vm.boardStore.state.collectAsState()
     val summary = summarizeBoard(cardsForSummary(board, serverId))
     val generation = remember { intArrayOf(0) }
-    val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
-        val said = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim().orEmpty()
-        if (said.isNotEmpty()) {
-            TypingHold.pulse()
-            draft = if (draft.isBlank()) said else draft.trimEnd() + " " + said
-        }
-    }
-
     fun viewOf(which: String) = if (which == "Needs" || which == "Since") "Needs you" else which
 
     fun show(reply: JSONObject?, error: String?, which: String) {
@@ -297,6 +282,7 @@ internal fun CogloadScreen(vm: AppViewModel) {
         CogloadHelpDialog(onDismiss = { showHelp = false })
     }
 
+    ServerSignInDialogs(vm)
     CogloadBody(
         coordinator = coordinator,
         candidates = coordinatorCandidates(vm.panes),
@@ -310,13 +296,15 @@ internal fun CogloadScreen(vm: AppViewModel) {
         serverLabel = serverLabel,
         servers = vm.servers,
         selectedServerId = serverId,
-        onServer = { id -> vm.switchTo(id, null) },
+        onServer = { target ->
+            if (!vm.connecting && target != serverId) vm.servers.firstOrNull { it.id == target }?.let { vm.startServer(it) }
+        },
         section = section,
         summary = summary,
         lines = lines,
         actions = actions,
         draft = draft,
-        notice = notice,
+        notice = if (vm.connecting) "Connecting..." else vm.error ?: notice,
         pluginNote = pluginNote,
         sendEnabled = id !in sync.queue && draft.isNotBlank() &&
             (file != null || coordinatorSend(vm.panes, coordinator, draft) != null),
@@ -363,12 +351,6 @@ internal fun CogloadScreen(vm: AppViewModel) {
                 })
                 if (!settled) notice = coordinatorOutcome(draft, name, null, false).notice
             }
-        },
-        onDictate = {
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say your message")
-            runCatching { speech.launch(intent) }
         },
         onRefresh = {
             vm.cogloadSession.forgetRoot()
@@ -429,7 +411,6 @@ internal fun CogloadBody(
     onCoordinator: (String) -> Unit,
     onDraft: (String) -> Unit,
     onSend: () -> Unit,
-    onDictate: () -> Unit,
     onRefresh: () -> Unit,
     onMark: () -> Unit,
     onCancel: (String) -> Unit,
@@ -498,13 +479,12 @@ internal fun CogloadBody(
                         minLines = 3,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onDictate) { Text("Dictate") }
                         Button(onClick = onSend, enabled = sendEnabled, modifier = Modifier.testTag("cogload-send")) {
                             Text("Send")
                         }
                     }
                     Text(
-                        "Dictate captures voice into the draft; Send runs chat delivery checks and keeps the draft until delivered.",
+                        "Send checks delivery and keeps the draft until the message arrives.",
                         color = Palette.Muted, fontSize = 12.5.sp,
                     )
                 }
@@ -769,7 +749,7 @@ internal fun CogloadHelpDialog(onDismiss: () -> Unit) {
         "Health" to "Shows pane model, reasoning, context use, quota, skills, queued messages and quota holds from the server's health tool.",
         "Queue, Cancel & Merge" to "Lists pending inter-pane messages without their text. Cancel removes one queued entry; Merge folds everything queued for a tab into one send.",
         "Decisions" to "Shows recent entries from the server's decisions log (time, quoted words, rule, section and card).",
-        "To coordinator, Dictate & Send" to "Draft a message or use speech recognition (Dictate) to send to the selected coordinator pane using normal chat delivery checks.",
+        "To coordinator & Send" to "Type a message and tap Send to reach the selected coordinator pane.",
     )
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -791,10 +771,6 @@ internal fun CogloadHelpDialog(onDismiss: () -> Unit) {
     )
 }
 
-/**
- * The fallback order. On a narrow screen each agent name gets its own line above the Up/Down and
- * Remove buttons, so no name is clipped.
- */
 @Composable
 internal fun CoordinatorFallbackChain(
     order: List<String>,
@@ -804,24 +780,12 @@ internal fun CoordinatorFallbackChain(
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         order.forEachIndexed { index, label ->
             key(label) {
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val narrow = maxWidth < 340.dp
-                    if (narrow) {
-                        Column {
-                            Text(label, color = Palette.Ink)
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                TextButton(enabled = index > 0, onClick = { onMove(index, index - 1) }) { Text("Up") }
-                                TextButton(enabled = index < order.lastIndex, onClick = { onMove(index, index + 1) }) { Text("Down") }
-                                TextButton(enabled = order.size > 1, onClick = { onRemove(label) }) { Text("Remove") }
-                            }
-                        }
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(label, Modifier.weight(1f))
-                            TextButton(enabled = index > 0, onClick = { onMove(index, index - 1) }) { Text("Up") }
-                            TextButton(enabled = index < order.lastIndex, onClick = { onMove(index, index + 1) }) { Text("Down") }
-                            TextButton(enabled = order.size > 1, onClick = { onRemove(label) }) { Text("Remove") }
-                        }
+                Column(Modifier.fillMaxWidth()) {
+                    Text(label, color = Palette.Ink, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(enabled = index > 0, onClick = { onMove(index, index - 1) }) { Text("Up") }
+                        TextButton(enabled = index < order.lastIndex, onClick = { onMove(index, index + 1) }) { Text("Down") }
+                        TextButton(enabled = order.size > 1, onClick = { onRemove(label) }) { Text("Remove") }
                     }
                 }
             }

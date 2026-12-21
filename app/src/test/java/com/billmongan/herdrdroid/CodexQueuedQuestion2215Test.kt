@@ -61,12 +61,12 @@ class CodexQueuedQuestion2215Test {
         assertEquals(listOf("Small (Recommended)", "Large", "Other", "Skip"), card.choices.map { it.label })
     }
 
-    @Test fun openPickerIsReadOnlyNeverGenericKeys() {
+    @Test fun openPickerHasGuardedChoices() {
         for (f in listOf("picker.txt", "picker-row2.txt", "probe-picker.txt")) {
             val card = checkNotNull(detectPrompt(res(f), true, "codex"))
-            assertTrue(f, card.terminalReview)
-            assertFalse(f, card.codexQueued)
-            assertTrue(f, card.choices.isEmpty())
+            assertFalse(f, card.terminalReview)
+            assertTrue(f, card.codexQueued && card.codexPickerOpen)
+            assertEquals(listOf("1", "2", CodexQueuedQuestion.OTHER_KEYS, CodexQueuedQuestion.SKIP_KEYS), card.choices.map { it.keys })
         }
     }
 
@@ -109,6 +109,18 @@ class CodexQueuedQuestion2215Test {
 
     private fun SuccessiveCardAnswerTest.Fixture.chat(): Prompt =
         checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Codex")) { "no chat card" }
+
+    @Test fun answerAnOpenPickerWithoutReopeningIt() = autoFixture(res("picker.txt")) {
+        val card = chat()
+        afterKeys = { keys -> when (keys) {
+            "down" -> res("picker-row2.txt")
+            "enter" -> res("after.txt")
+            else -> null
+        } }
+        vm.answerChoice("p1", card, card.choices[1], target = checkNotNull(vm.paneTextTarget))
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down", "enter"), sent)
+    }
 
     @Test fun chatShowsTheQueuedQuestionAsAMenu() = withFixture {
         val card = chat()
@@ -353,7 +365,7 @@ class CodexQueuedQuestion2215Test {
             repeat(3) { f.readSelectedPane() }
             val card = checkNotNull(f.vm.questionCardFor("p1", f.vm.cardParse("p1", f.vm.paneText), "Codex"))
             val occ = checkNotNull(f.vm.paneTextTarget?.pane)
-            assertTrue(card.terminalReview)
+            assertTrue(card.codexPickerOpen)
             // Replaced modal: sends nothing.
             f.frame = res("probe-picker.txt")
             f.vm.sendCardReviewKey("p1", card, "esc", occ)
@@ -391,7 +403,7 @@ class CodexQueuedQuestion2215Test {
                 repeat(3) { readSelectedPane() }
                 val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Codex"))
                 val occ = checkNotNull(vm.paneTextTarget?.pane)
-                assertTrue(card.terminalReview)
+                assertTrue(card.codexPickerOpen)
                 // Verified match: same occupant, picker still on screen. Esc dismisses it.
                 afterKeys = { keys -> if (keys == "esc") res("after.txt") else null }
                 vm.sendCardReviewKey("p1", card, "esc", occ)
@@ -613,9 +625,9 @@ class CodexQueuedQuestion2215Test {
 
     /**
      * M1 fresh-rendered-picker: after the one reveal key the picker opens and the ordinary read
-     * renders it read-only (terminalReview, no choices), with no second key ever sent.
+     * renders choices without selecting one.
      */
-    @Test fun revealedPickerRendersReadOnlyWithNoSecondKey() = autoFixture(hidden()) {
+    @Test fun revealedPickerOffersChoicesWithoutSendingASecondKey() = autoFixture(hidden()) {
         afterKeys = { keys -> if (keys == "shift+left") res("picker.txt") else null }
         drainWithTime { sent.isNotEmpty() }
         assertEquals(listOf("shift+left"), sent)
@@ -623,8 +635,8 @@ class CodexQueuedQuestion2215Test {
         repeat(2) { readSelectedPane() }
         drainWithTime { !vm.answerInFlight("p1") }
         val rendered = checkNotNull(detectPrompt(vm.paneText, blocked = true, agent = "codex"))
-        assertTrue(rendered.terminalReview)
-        assertTrue(rendered.choices.isEmpty())
+        assertTrue(rendered.codexPickerOpen)
+        assertEquals(options + listOf("Other", "Skip"), rendered.choices.map { it.label })
         assertEquals(listOf("shift+left"), sent)
     }
 

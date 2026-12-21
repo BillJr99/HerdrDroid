@@ -140,6 +140,20 @@ class SameAccountsTest {
         assertEquals(codex, vm.quotaFor(s2.id, codex2, false))
     }
 
+    @Test fun temporaryClaudeCodeSessionsUseTheKnownAccountAndHold() {
+        val server = server("s1", "One")
+        val plan = reading(97.3)
+        state("servers", listOf(server))
+        state("current", server)
+        state("quotas", mapOf("claude" to plan))
+        for (name in listOf("claude", "Claude Code", "claude-code-tmp2", "claude_code_tmp4", "/usr/bin/claude")) {
+            val resolved = vm.quotaFor(pane("p1", name))
+            assertEquals(name, plan, resolved)
+            assertTrue(name, quotaHeldLabel(resolved, java.time.ZonedDateTime.now()) != null)
+        }
+        assertNull(vm.quotaFor(pane("p1", "other-claude")))
+    }
+
     @Test fun aServerWithNoLinkNeverBorrowsAnotherServersFigure() {
         val s1 = server("s1", "One")
         val s2 = server("s2", "Two")

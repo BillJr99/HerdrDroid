@@ -130,7 +130,8 @@ internal object ChatFallback {
         rows.mapNotNull { NUMBERED.find(it)?.groupValues?.get(1) }.distinct().take(9)
 
     /** The fixed keys after the numbers: as Terminal's key bar names them. */
-    val FIXED_KEYS = listOf("↑" to "up", "↓" to "down", "←" to "left", "→" to "right",
+    val ARROWS = listOf("←" to "left", "↑" to "up", "↓" to "down", "→" to "right")
+    val FIXED_KEYS = listOf(
         "Enter" to "enter", "Esc" to "esc", "Tab" to "tab", "Space" to "space", "y" to "y", "n" to "n")
 
     const val HOW = "Answer it here with the keys or text below; they go to the terminal as typed there."
@@ -267,6 +268,11 @@ internal fun RawAnswerPanel(
                 )
             }
             FlowRow(Modifier.optionsPlace(guard, held = false), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ChatFallback.ARROWS.forEach { (label, key) ->
+                        RawKey(label, ready, Modifier.weight(1f)) { onKey(key) }
+                    }
+                }
                 (rows?.let(ChatFallback::numberKeys).orEmpty().map { it to it } + ChatFallback.FIXED_KEYS).forEach { (label, key) ->
                     androidx.compose.runtime.key(label) { RawKey(label, enabled = ready) { onKey(key) } }
                 }
@@ -289,12 +295,12 @@ internal fun RawAnswerPanel(
 }
 
 @Composable
-private fun RawKey(label: String, enabled: Boolean, onClick: () -> Unit) {
+private fun RawKey(label: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = Palette.Key,
         border = BorderStroke(1.dp, Palette.KeyEdge),
-        modifier = Modifier.height(40.dp).widthIn(min = 44.dp).clickable(enabled = enabled, onClick = onClick).testTag("raw-key-$label"),
+        modifier = modifier.height(40.dp).widthIn(min = 44.dp).clickable(enabled = enabled, onClick = onClick).testTag("raw-key-$label"),
     ) {
         Box(Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
             Text(label, color = if (enabled) Palette.Ink else Palette.Muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)

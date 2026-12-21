@@ -577,7 +577,10 @@ object QuotaProfiles {
         val kind = canonicalAgent(a)
         builtIn.firstOrNull { kind in it.agents }?.let { return it }
         // A temporary herdr tab reports "claude-tmp2"; the program behind it is still claude.
-        val base = TEMP_SUFFIX.replace(kind, "")
+        val base = canonicalAgent(TEMP_SUFFIX.replace(kind, ""))
+        if (base == "claude code" || base.substringAfterLast('/') in setOf("claude", "claude-code", "claude_code", "claudecode")) {
+            return builtIn.first { "claude" in it.agents }
+        }
         if (base != kind) builtIn.firstOrNull { base in it.agents }?.let { return it }
         return null
     }

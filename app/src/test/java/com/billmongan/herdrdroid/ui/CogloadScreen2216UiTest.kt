@@ -54,7 +54,6 @@ class CogloadScreen2216UiTest {
                 onCoordinator = { coordinator = it },
                 onDraft = {},
                 onSend = {},
-                onDictate = {},
                 onRefresh = {},
                 onMark = {},
                 onCancel = {},
@@ -90,7 +89,6 @@ class CogloadScreen2216UiTest {
                 onCoordinator = {},
                 onDraft = {},
                 onSend = {},
-                onDictate = {},
                 onRefresh = {},
                 onMark = {},
                 onCancel = {},
@@ -131,7 +129,6 @@ class CogloadScreen2216UiTest {
                 onCoordinator = {},
                 onDraft = {},
                 onSend = {},
-                onDictate = {},
                 onRefresh = {},
                 onMark = {},
                 onCancel = {},
@@ -182,7 +179,6 @@ class CogloadScreen2216UiTest {
                 onCoordinator = {},
                 onDraft = {},
                 onSend = {},
-                onDictate = {},
                 onRefresh = {},
                 onMark = {},
                 onCancel = {},
@@ -198,7 +194,7 @@ class CogloadScreen2216UiTest {
         section = "Queue"
         rule.onNodeWithText("Cancel drops one waiting message; Merge combines everything queued for a tab into one send.").assertExists()
         section = "To coordinator"
-        rule.onNodeWithText("Dictate captures voice into the draft; Send runs chat delivery checks and keeps the draft until delivered.").assertExists()
+        rule.onNodeWithText("Send checks delivery and keeps the draft until the message arrives.").assertExists()
 
         rule.onNodeWithTag("cogload-help-button").performClick()
         rule.runOnIdle {
@@ -236,7 +232,7 @@ class CogloadScreen2216UiTest {
         rule.onNodeWithText("Queue, Cancel & Merge").assertExists()
         rule.onNodeWithText("Decisions").assertExists()
         rule.onNodeWithText("Health").assertExists()
-        rule.onNodeWithText("To coordinator, Dictate & Send").assertExists()
+        rule.onNodeWithText("To coordinator & Send").assertExists()
         rule.onNodeWithText("Close").performClick()
         rule.runOnIdle { assertEquals(false, openHelp) }
     }

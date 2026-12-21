@@ -1281,7 +1281,7 @@ class AppViewModel internal constructor(
                 viewModelScope.launch { quietly { it.agentVersions() }?.let { v -> if (current?.id == saved.id) agentVersions = v } }
                 lastStatus.clear()
                 // From the drawer or at startup the agent opens directly, with no stop on the tab list.
-                if (!openAgent) screen = Screen.Tabs
+                if (!openAgent && screen != Screen.Cogload) screen = Screen.Tabs
                 transcriptPane = null
                 refreshPanes(allowBackground = voice)
                 prefetchChats()
@@ -1626,7 +1626,7 @@ class AppViewModel internal constructor(
             forgetReplacedModels(s.id, withAgent)
             withAgent.forEach { p -> footers[p.id]?.let { recordModelFooter(s.id, p, it.tail, sequence) } }
         }
-        serverQuotas = serverQuotas + (s.id to stored.toMap())
+        serverQuotas = serverQuotas + (s.id to serverQuotas[s.id].orEmpty().withNewest(stored, now))
         // The open server's cards take the new readings at once.
         if (s.id == current?.id) quotas = quotas.withNewest(stored, now)
     }
@@ -10037,7 +10037,7 @@ class AppViewModel internal constructor(
         answerCardInput(target, shown, text ?: choice.label, { delivered?.invoke() }, onGuard = { guard = it },
             feedback = feedback, refusal = { note }) { h, t, fresh ->
             val id = t.pane.id
-            if (!fresh.codexQueued || choice !in fresh.choices) return@answerCardInput false
+            if (!fresh.codexQueued || shown.codexPickerOpen != fresh.codexPickerOpen || choice !in fresh.choices) return@answerCardInput false
             val first = guard?.takeIf { it.screen.startsWith("r:") }
                 ?: run { note = FREE_TEXT_NO_CHECK; return@answerCardInput false }
             fun current() = foreground && t.isCurrent(h)
@@ -10697,6 +10697,7 @@ class AppViewModel internal constructor(
         val next = before.withNewest(new, System.currentTimeMillis())
         if (next == before) return
         quotas = next
+        serverQuotas = serverQuotas + (serverId to serverQuotas[serverId].orEmpty().withNewest(next, System.currentTimeMillis()))
         prefs.saveQuotas(serverId, next)
         new.forEach { (key, r) -> if (next[key] == r && before[key] != r) recordQuota(serverId, key, r) }
     }

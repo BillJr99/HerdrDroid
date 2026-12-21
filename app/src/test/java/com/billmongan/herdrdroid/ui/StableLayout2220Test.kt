@@ -239,7 +239,7 @@ class StableLayout2220Test {
     private fun coordinator(section: String) = rule.setContent {
         CogloadBody(coordinator = "claude", section = section, summary = "", lines = emptyList(), actions = actions,
             draft = "", notice = null, pluginNote = null, sendEnabled = false, candidates = candidates, onSection = {},
-            onCoordinator = { fired += "coordinator:$it" }, onDraft = {}, onSend = {}, onDictate = {}, onRefresh = {}, onMark = {},
+            onCoordinator = { fired += "coordinator:$it" }, onDraft = {}, onSend = {}, onRefresh = {}, onMark = {},
             onCancel = { fired += "cancel:$it" }, onMerge = {}, onMenu = {})
     }
 

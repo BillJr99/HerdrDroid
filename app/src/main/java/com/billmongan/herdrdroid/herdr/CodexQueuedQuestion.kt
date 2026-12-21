@@ -75,8 +75,15 @@ internal object CodexQueuedQuestion {
         val rows = plain.lines().map { it.trimEnd() }
         val title = rows.indexOfLast { it == TITLE }
         if (title < 0) return null
-        // The picker, opened in the terminal: shown for reading only, never given the generic menu's keys.
+        // A complete picker can use the same guarded answer path without opening it again.
         pickerAt(rows, title)?.let { p ->
+            if (p.options.last() == OTHER_LABEL && p.options.none { it.isBlank() }) {
+                val choices = p.options.dropLast(1).mapIndexed { i, label -> Choice(label, "${i + 1}", false) } +
+                    Choice(OTHER_LABEL, OTHER_KEYS, false) + Choice(SKIP_LABEL, SKIP_KEYS, false)
+                return Prompt(p.question, choices, selected = choices[p.cursor - 1].keys,
+                    parts = questionParts(listOf(QLine(p.question))), codexQuestion = true,
+                    codexQueued = true, codexPickerOpen = true)
+            }
             return Prompt(p.question, emptyList(), terminalReview = true, codexQuestion = true,
                 parts = questionParts(listOf(QLine(p.question))).let { q ->
                     q.copy(blocks = q.blocks + p.options.mapIndexed { n, o -> QBlock(QKind.TEXT, "${n + 1}. $o") })
@@ -258,13 +265,15 @@ internal object CodexQueuedQuestion {
      *  3. Enter; for Other the typed [text] first, a fresh read showing it on the Other row, then Enter; Skip is ctrl+].
      */
     suspend fun answer(fresh: Prompt, choice: Choice, text: String?, first: CardGuard, io: Io): String? {
-        io.send(CardInput.Keys(listOf("shift+left")), first)
-        kotlinx.coroutines.delay(400)
+        if (!fresh.codexPickerOpen) {
+            io.send(CardInput.Keys(listOf("shift+left")), first)
+            kotlinx.coroutines.delay(400)
+        }
         suspend fun look(accept: (Picker) -> Boolean): Pair<Picker, CardGuard>? {
             val (plain, g) = io.look() ?: return null
             return picker(plain)?.takeIf(accept)?.let { it to g }
         }
-        var (pk, g) = look { matches(fresh, it) } ?: return STALE
+        var (pk, g) = look { matches(fresh, it) && (!fresh.codexPickerOpen || it.options.last() == OTHER_LABEL) } ?: return STALE
         if (choice.keys == SKIP_KEYS) { io.send(CardInput.Keys(listOf("ctrl+]")), g); return null }
         val row = if (choice.keys == OTHER_KEYS) {
             if (pk.options.size != fresh.choices.size - 1 || pk.options.last() != OTHER_LABEL) return STALE
