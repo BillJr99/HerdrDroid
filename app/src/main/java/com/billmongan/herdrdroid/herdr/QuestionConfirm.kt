@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /*
- * When a question card is trusted (2.2.2, Bill: "sometimes it shows the text from the chat as the
+ * When a question card is trusted (2.2.2, the user: "sometimes it shows the text from the chat as the
  * question rather than the actual question itself and then it updates to be the actual question
  * ... my messages actually show up as answers in the question card ... it'd be nice if it just
  * rendered properly and ... took its time to render").
@@ -518,7 +518,7 @@ internal fun isClaudeLabelContinuation(
     if (inDescription) return false
     val t = plainRow.trim()
     val firstWord = t.substringBefore(' ')
-    // 2.2.15 (Bill: a long question "didn't render in chat view"): a row with no style at all in a styled read is
+    // 2.2.15 (the user: a long question "didn't render in chat view"): a row with no style at all in a styled read is
     // either a wrapped label (drawn in the default colour) or a row the plain history read added above the styled
     // screen ([mergeHistoryReads]), whose grey is lost. A label wraps only when its next word did not fit on the
     // row above, so such a row continues the label only then; a description row taken for one swallowed half of
@@ -928,7 +928,7 @@ private val CLAUDE_SMALL_CLIP_COUNT = Regex("""^↑ [1-3] more lines?$""")
 internal val CLAUDE_COMPACT_ASK_INDICATOR = Regex("""^(?:[↑↓] ([1-9][0-9]*) more lines?\s*·\s*)?\+[1-9][0-9]* more options?(?:\s*·\s*Options? .+ selected)?$""")
 
 /**
- * 2.2.19 (Bill, 2026-12-17: "ClAude says it can't read the pane screen and isn't rendering the question"): an Ask in
+ * 2.2.19 (the user, 2026-12-17: "ClAude says it can't read the pane screen and isn't rendering the question"): an Ask in
  * Claude's compact view (or its list with "↓ 4 more"), as a review card with the rows shown and the question's top marked as off screen. Its
  * [Prompt.topOffScreen] sends it to the tall-question recovery and the session-log question; it is never misread as
  * a numbered list and never ends as "couldn't read". Null when the screen is not that view.
@@ -1388,7 +1388,7 @@ private val CLAUDE_PLAIN_REVIEW_ROW = Regex("""^(\S[^:]*):\s{2,}(\S.*)$""")
 internal const val CLAUDE_NOT_ANSWERED = "Not answered"
 
 /**
- * 2.2.19 (Bill, 2026-12-17: "The submit answers slide of a multi question card in Claude didn't render"):
+ * 2.2.19 (the user, 2026-12-17: "The submit answers slide of a multi question card in Claude didn't render"):
  * the review step under the plain bar, as Claude Code 2.1.351 draws it (captured at 60 and 134 columns):
  *
  *     Ask  Offload A ✔   Disk v4 ✔   Tooling ✔   Submit
@@ -1756,7 +1756,7 @@ internal fun claudeClippedAskReview(text: String): Prompt? {
 
 /** Keep an identifiable Claude dialog readable without making unconfirmed choices actionable. */
 /**
- * [claudeReviewPreviewDrawn], and 2.2.15 (Bill: "It still doesn't render all questions"): a review with no options of
+ * [claudeReviewPreviewDrawn], and 2.2.15 (the user: "It still doesn't render all questions"): a review with no options of
  * its own lists the numbered rows Claude draws under the question, so the question reads whole in the chat.
  */
 internal fun claudeReviewPreview(text: String, parsed: Prompt?, maxRows: Int = 80): Prompt? =

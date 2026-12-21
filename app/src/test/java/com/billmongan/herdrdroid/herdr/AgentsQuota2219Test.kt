@@ -8,7 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * 2.2.19 (Bill, 2026-12-17: "the agents list still shows context for quota I believe because each Claude
+ * 2.2.19 (the user, 2026-12-17: "the agents list still shows context for quota I believe because each Claude
  * shows a different quota"). Panes of one agent on one server share one account, so the agents list,
  * the drawer and the chat header must show the same usage figure on every one of them, even when the
  * pane quota command reports a different, per-pane number (such as each session's context use) for each.
@@ -82,7 +82,7 @@ class AgentsQuota2219Test {
         assertNull(savedReportReading("not json", "claude"))
     }
 
-    // Bill, 2026-12-17: "Remember you have usage info already via the usage window, you can refer to that for the
+    // the user, 2026-12-17: "Remember you have usage info already via the usage window, you can refer to that for the
     // quick quota view in the agents left menu". The drawer's figure is the usage window's account figure for
     // the agent; a pane's own figure (here, each session's context use) is only for agents with no usage data.
     @Test fun twoClaudePanesWithDifferentContextShowTheUsageWindowFigureOnBothRows() {

@@ -113,7 +113,7 @@ internal fun agySubagentQuestion(screen: String): Prompt? {
         return review("Review the AGY question", emptyList(), listOf(QUESTION_PICKER_HINT))
     }
 
-    // 2.2.13 (Bill: "antigravity doesn't show blocked ... when it has a question"): with its Write-in row
+    // 2.2.13 (the user: "antigravity doesn't show blocked ... when it has a question"): with its Write-in row
     // open ("Your answer:" over "enter Submit · esc Back") herdr calls agy done, though the question still
     // waits. The same picker, its rows unchanged above the answer box, is a question to answer in Terminal.
     // Its hint sits on the last row, or over agy's own status row ("esc to cancel   Orchestrator · …").
@@ -299,7 +299,7 @@ internal fun agyFileAccess(screen: String): Prompt? {
 private val AGY_QUESTION_HEAD = Regex("""^Question [1-9]\d*/[1-9]\d*: \S""")
 
 /**
- * 2.2.15 (Bill: "It still doesn't render all questions"): agy's question picker always opens its question with
+ * 2.2.15 (the user: "It still doesn't render all questions"): agy's question picker always opens its question with
  * "Question N/M: ". A picker at the bottom whose "Question N/M:" row is not on the screen has its start above
  * it (a long question on a short pane): its rows, read only, never a card with the question's tail as its text.
  */

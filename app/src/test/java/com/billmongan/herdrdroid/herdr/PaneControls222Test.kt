@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.2 (Bill, 2026-11-22: "make sure that I can switch sessions for any agent that supports it and also
+ * 2.2.2 (the user, 2026-11-22: "make sure that I can switch sessions for any agent that supports it and also
  * make sure that I can set thinking mode and general mode meaning Auto versus plan versus accept edits
  * for all agents that support it"). Screens are from live panes on 2026-11-22 (live-2026-11-22-menus,
  * conversation text taken out); "typed" and "hint" variants are derived from them.

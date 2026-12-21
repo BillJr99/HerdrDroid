@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.1.1 leftovers (Bill: "do the pending work in 2.1.1 all of it so that nothing is deferred to
+ * 2.1.1 leftovers (the user: "do the pending work in 2.1.1 all of it so that nothing is deferred to
  * 2.1.2").
  *
  * - Claude's question bar marks the current tab only by colour. The styled screens are real

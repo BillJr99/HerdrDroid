@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.1.2 (Bill, 2026-11-21: "herdrdroid did not render the question card for OpenCode"). OpenCode
+ * 2.1.2 (the user, 2026-11-21: "herdrdroid did not render the question card for OpenCode"). OpenCode
  * v2.3.2 draws "ctrl+f fullscreen" between its Reject button and "⇆ select", so the button row no
  * longer ended in "Reject" and the card fell back to the terminal-only review. herdr skips screen
  * detection for OpenCode and reports the pane done or idle, so the screen alone has to carry it.

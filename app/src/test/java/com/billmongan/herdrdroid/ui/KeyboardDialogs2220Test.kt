@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
 /**
- * 2.2.20 (Bill, 2026-12-18: "I have to hide my keyboard to scroll the secret window"): a dialog is given only the room
+ * 2.2.20 (the user, 2026-12-18: "I have to hide my keyboard to scroll the secret window"): a dialog is given only the room
  * above the keyboard, and what does not fit there scrolls between its title and its buttons. Robolectric has no
  * keyboard, so one half checks what the app asks Android for, and the other half gives the dialog a window as high as
  * the room a keyboard leaves on a 320 x 640 dp phone.

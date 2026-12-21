@@ -3,7 +3,7 @@ package com.billmongan.herdrdroid.herdr
 import java.io.File
 
 /**
- * 2.2.15 (Bill: "It still doesn't render all questions"): every captured native question or dialog in the test
+ * 2.2.15 (the user: "It still doesn't render all questions"): every captured native question or dialog in the test
  * resources (captures/ and claudecorpus/), with its history read where the capture has one, run through the same
  * steps the app runs for a card: detect, then the history recoveries, then the card.
  */

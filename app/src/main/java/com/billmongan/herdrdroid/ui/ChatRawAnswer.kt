@@ -48,7 +48,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
 /*
- * 2.2.19 (Bill, 2026-12-17: "Terminal view often works when chat view doesn't make this really robust make it
+ * 2.2.19 (the user, 2026-12-17: "Terminal view often works when chat view doesn't make this really robust make it
  * work"; "Question rendering has to be faster more reliable and more robust in 2.2.19 no refusals no failed
  * renders"). The Terminal view works whenever the pane can be read, because it shows the raw screen and sends
  * raw keys. The Chat view depends on parsers, and a parser miss used to leave a card that only said the app
@@ -303,7 +303,7 @@ private fun RawKey(label: String, enabled: Boolean, onClick: () -> Unit) {
 }
 
 /**
- * 2.2.19 (Bill: a long Bash permission was unreadable in Chat and Terminal): whether Terminal view shows [p] itself
+ * 2.2.19 (the user: a long Bash permission was unreadable in Chat and Terminal): whether Terminal view shows [p] itself
  * over its keys. Claude Code cuts the top off a permission taller than its pane and never draws it, so the terminal
  * has no rows to scroll back to.
  */

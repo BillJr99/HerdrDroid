@@ -37,7 +37,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "Background task gets refused too please fix in 2.2.15 no refusals a allowed
+ * 2.2.15 (the user, 2026-12-04: "Background task gets refused too please fix in 2.2.15 no refusals a allowed
  * always fix and proceed"). Captured live from Claude Code 2.1.337 in a throwaway pane: `! sleep 300`, then
  * Ctrl+B moved it to the background. herdr then reports the pane "done" and Claude's footer reads
  * "⏵⏵ auto mode on · 1 shell · ↓ to manage" over an empty composer; the app's work sweep made the pane

@@ -19,7 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 2.2.7, Bill: "when I hit the back button on my phone it's still exits the app back to the desktop
+ * 2.2.7, the user: "when I hit the back button on my phone it's still exits the app back to the desktop
  * rather than going back to the app main screen". Every way the server list opens, system Back and
  * the list's back arrow land on the main screen (the open server's last agent, else Home with its
  * drawer), and the activity is never finished.

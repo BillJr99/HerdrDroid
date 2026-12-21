@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "it won't let me answer questions in the question card I can click approve but
+ * 2.2.15 (the user, 2026-12-04: "it won't let me answer questions in the question card I can click approve but
  * it just comes back up again with the same question ... I have to go to terminal View and hit enter there";
  * "Vibe shows Idle even though it has a question card open and should be Yellow Blocked"). Real Vibe 3.2.1
  * captures (captures/hd2215-submit/vibe): two reads of a live permission dialog a second apart (only the
@@ -72,7 +72,7 @@ class CardSubmit2215Test {
         assertEquals(SubmitReceipt.GONE, submitReceipt(dBefore, dAfter, d, card(dAfter), d.choice("Deny"), listOf("esc")))
     }
 
-    // Bill's case: the keys went in but the very same dialog still shows, its highlight on the chosen row,
+    // the user's case: the keys went in but the very same dialog still shows, its highlight on the chosen row,
     // nothing else changed (the spinner may tick): the Enter was lost and may be pressed once more.
     @Test fun lostEnterIsTheSameDialogStillHighlightedWithNothingElseChanged() {
         val before = screen("live-dialog-1")

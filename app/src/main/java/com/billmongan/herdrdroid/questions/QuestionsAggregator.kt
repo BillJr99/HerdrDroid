@@ -4,7 +4,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 
 /*
- * 2.2.8 (Bill, 2026-11-24: "in the left menu that lists the agents in chat mode, another menu item
+ * 2.2.8 (the user, 2026-11-24: "in the left menu that lists the agents in chat mode, another menu item
  * at the bottom called Questions ... it shows me all the open question cards in a compact view from
  * all the agents it can see, with the appropriate buttons, so I can resolve all the permissions and
  * see what's being asked and what the choices are"; and "have the Questions view auto-refresh so as

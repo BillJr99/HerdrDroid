@@ -18,7 +18,7 @@ internal fun codexFooterWarningText(count: Int): String =
 internal sealed interface PaneWarningResult {
     data class Ready(val warnings: List<String>) : PaneWarningResult
     data class Unavailable(val reason: String) : PaneWarningResult
-    /** 2.2.13 (Bill: a warning tap said "The pane is busy"): the pane is working; read again once it is idle, never a refusal. */
+    /** 2.2.13 (the user: a warning tap said "The pane is busy"): the pane is working; read again once it is idle, never a refusal. */
     data object Busy : PaneWarningResult
 }
 

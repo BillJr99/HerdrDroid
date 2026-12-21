@@ -5,7 +5,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * The screen library (1.4.1, Bill: "A screen library that catches regressions when agents
+ * The screen library (1.4.1, the user: "A screen library that catches regressions when agents
  * update"): real screens captured from each agent, stored by agent and version under
  * app/src/test/resources/screens/<agent>/<version>/<name>.txt, run through the parsers.
  *

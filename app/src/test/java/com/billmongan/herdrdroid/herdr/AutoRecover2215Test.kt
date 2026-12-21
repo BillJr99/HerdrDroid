@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.15 (card hd2215-auto-recover, Bill 2026-12-04: "able to recover when panes are stuck automatically").
+ * 2.2.15 (card hd2215-auto-recover, the user 2026-12-04: "able to recover when panes are stuck automatically").
  * The decisions behind the automatic recoveries, on real screens: when a lost Enter may be pressed (only
  * on exactly the sent text, idle, with nothing open), when it never is, how a held message waits on, and
  * the Hermes reconnect schedule.

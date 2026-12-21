@@ -84,7 +84,7 @@ internal fun hermesClarifyFrame(plain: String): HermesClarifyFrame? {
 }
 
 /*
- * 2.2.8 (Bill, 2026-11-24: "Hermes will ask a question occasionally that does not render in chat for
+ * 2.2.8 (the user, 2026-11-24: "Hermes will ask a question occasionally that does not render in chat for
  * you, so please fix that"): the clarify panel of Hermes's classic CLI, the one its pane runs. Read
  * from hermes_cli/cli_tui_mixin.py (_get_clarify_display_fragments, _tui_hint_text,
  * _tui_make_clarify_number_handler), cli_modal_mixin.py (_clarify_callback, _clarify_batch_lock) and
@@ -164,7 +164,7 @@ internal fun hermesClassicClarify(plain: String, verifiedCompactInput: Boolean =
     // Review 4 (Codex): Hermes's own hint sentence must sit right above the input row, whatever the input
     // row shows; any other row there (a stale panel above other output) is no card at all.
     val typingHint = CLASSIC_TYPING_HINT.matches(hintRow)
-    // 2.2.15 (Bill: "It still doesn't render all questions"): a pane narrower than the hint cuts it at its
+    // 2.2.15 (the user: "It still doesn't render all questions"): a pane narrower than the hint cuts it at its
     // right edge ("↑/↓ to select, Enter to lock, Tab next q"); a long enough start of Hermes's own hint is it.
     val cutHint = narrowChoosing && hintRow.length >= 30 && CLASSIC_HINT_TEXT.startsWith(hintRow)
     if (!typingHint && !CLASSIC_CHOICE_HINT.matches(hintRow) &&
@@ -275,7 +275,7 @@ internal fun hermesStaleClassicPanel(plain: String): Boolean {
 }
 
 /*
- * 2.2.18 (Bill, 2026-12-16: "Hermes had a message that herdrdroid couldnt parse please fix in 2.2.18"): a clarify
+ * 2.2.18 (the user, 2026-12-16: "Hermes had a message that herdrdroid couldnt parse please fix in 2.2.18"): a clarify
  * question and an approval can wait at the same time (a subagent's command needs approval while the main agent asks).
  * Hermes's classic CLI then stacks both panels, the approval box first and the clarify box right under it, with the
  * approval's own hint under both: the approval owns the arrows and Enter (cli_tui_mixin.py binds the approval's keys

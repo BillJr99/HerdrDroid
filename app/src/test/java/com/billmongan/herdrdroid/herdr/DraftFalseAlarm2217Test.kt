@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.17 (hd2217-draft-false-alarm, Bill 2026-12-14: "when panes get drafts in them that look unsent
+ * 2.2.17 (hd2217-draft-false-alarm, the user 2026-12-14: "when panes get drafts in them that look unsent
  * like freehand and omp check if it is a false alarm"): a pane whose input box is empty must not be
  * shown as holding a draft. Freehand's idle placeholder and Oh My Pi's shake/context hint are the
  * agent's own empty-box text, not typing. A real typed line in the same box still is a draft.

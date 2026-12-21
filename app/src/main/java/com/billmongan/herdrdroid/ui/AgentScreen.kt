@@ -485,7 +485,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     }.takeIf { parsedPrompt == null && vm.paneReadProblem == null }
     val agentError: String? = errorNotice?.summary
     val shownError = errorNotice?.takeUnless { pane != null && vm.errorAcknowledged(vm.current?.id, pane, it) }
-    // 2.1.4 (Bill: "it showed the orange ... waiting on you icon but didn't actually render the
+    // 2.1.4 (the user: "it showed the orange ... waiting on you icon but didn't actually render the
     // question in chat"): while the pane shows as needing you, a card is always there, the parsed
     // one or a card that says the question couldn't be read and offers a fresh read in Chat.
     val visibleDraft = vm.paneDraft?.takeIf { vm.paneTextPane == paneId && it.target.pane.id == paneId }
@@ -496,7 +496,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         suppressed = usageBlocksInput || backgroundDrawer || agentError != null || stuckDraftOnScreen,
         agent = pane?.agentName ?: "The agent", codexActivityViewport = vm.codexActivityViewport(paneId),
         visibleScreen = screenText.takeIf { vm.paneReadProblem == null }, agentId = pane?.agent)
-    // 2.2.19 (Bill: "Terminal view often works when chat view doesn't"): with no confident card, or after a refused
+    // 2.2.19 (the user: "Terminal view often works when chat view doesn't"): with no confident card, or after a refused
     // send, Chat offers the live terminal's keys and a text field ([ChatRawAnswer]), Terminal's own send path.
     val promptOnScreen = remember(screenText, pane?.agent) {
         vm.paneReadProblem == null && ChatFallback.promptLike(screenText, pane?.agent)
@@ -505,7 +505,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val logItems = if (vm.transcriptPane == paneId) vm.transcriptItems else emptyList()
     val promptLike = promptOnScreen || remember(logItems, status) { TextQuestion.dialogOpenInLog(logItems, status) }
     val rawArmed = vm.rawAnswerNote(paneId) != null
-    // 2.2.20 (Bill: the fallback "comes up when not needed just the card hasn't finished rendering yet"): only once
+    // 2.2.20 (the user: the fallback "comes up when not needed just the card hasn't finished rendering yet"): only once
     // the question is proven unreadable; until then the card's place says that it is being read ([QuestionState]).
     // Kept rows say nothing about a question that can't be read: the panel waits for this visit's own read.
     val fallbackInUse = remember(paneId) { FallbackInUse() }
@@ -530,7 +530,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         if (fullTerminal) {
             val text = terminalDraft
             if (text.isBlank() || pane == null || pastingTerminal) return
-            // 2.2.15 (Bill: "I seem to have to hit enter myself on the virtual keyboard after hitting the blue
+            // 2.2.15 (the user: "I seem to have to hit enter myself on the virtual keyboard after hitting the blue
             // send button which just queues into the window"): Send in the Terminal view submits the message
             // through the Chat view's own route ([AppViewModel.sendComposerText]: the agent's typing, Enter and
             // read-back, held for a dialog on its fresh read). Only a usage panel or OpenCode's background
@@ -590,7 +590,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 }
                 return
             }
-            // 2.2.14 (Bill: "refuses input even though no question is active"; Terminal view refused him too):
+            // 2.2.14 (the user: "refuses input even though no question is active"; Terminal view refused him too):
             // only a confirmed question card changes where the text goes (see [AppViewModel.sendComposerText]):
             // in Chat it answers a typed row, or waits behind the question. The "Reading it..." and couldn't-read
             // cards and a stale blocked status no longer hold it: the send reads the pane first and holds only
@@ -647,7 +647,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val cardPlace = rememberCardPlace(scroll)
     TerminalFollowEffects(scroll, follow, scrollingScreenText, enabled = !structured, focusedLine = terminalFocusedLine, place = cardPlace)
     TerminalDialogFollowEffect(fullTerminal, dialogState.identity, follow)
-    // 2.2.19 (Bill: "Make sure I can scroll up in terminal view as far as I want"): reaching the top of
+    // 2.2.19 (the user: "Make sure I can scroll up in terminal view as far as I want"): reaching the top of
     // the Terminal view reads the next older page of herdr's scrollback, and the view keeps its place.
     val terminalHistory = if (fullTerminal) vm.terminalHistory(paneId) else null
     val readingText = place.terminalText((terminalFrame?.text ?: heldRows).orEmpty(), dialogState.identity)
@@ -703,7 +703,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             if (zoomed) onZoomEnd()
         }
     }
-    // 1.2.8 (Bill: "show the question and text in the chat area ... so I can scroll to read it,
+    // 1.2.8 (the user: "show the question and text in the chat area ... so I can scroll to read it,
     // and just the answer buttons in the card"): the question, and what the agent said before it,
     // sit in the chat or terminal as the agent's message; the orange card below holds the answers.
     val sendNotice = vm.sendNoticeFor(paneId)
@@ -732,7 +732,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             TerminalQuestionText(fullTerminal) { PromptQuestion(p, agent = pane?.agentName ?: "The agent", screen = cardScreen, onStep = stepHandler) }
             Spacer(Modifier.height(10.dp))
             val canRescan = pane != null && openingPreview == null
-            // 2.2.15 (Bill: "No need to prompt me to see the entire question or to refresh a question just do it"):
+            // 2.2.15 (the user: "No need to prompt me to see the entire question or to refresh a question just do it"):
             // a card that is not yet the whole, answerable question (a review card, "Reading it...", the couldn't-read
             // card) is read again by itself, a fresh live read with no keys, on a bounded backoff ([QuestionAutoRead]:
             // 1, 2, 4, 8, 15, 30, 30, 30 s). A read that confirms the question changes the card, which ends the reads.
@@ -887,12 +887,12 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             dismissButton = { TextButton(onClick = { vm.cancelSendNow() }) { Text("Cancel") } },
         )
     }
-    // 2.2.13 (Bill, 2026-12-01): Background found no task, but Claude holds queued messages: Send now (interrupt)?
+    // 2.2.13 (the user, 2026-12-01): Background found no task, but Claude holds queued messages: Send now (interrupt)?
     ForcePasteLossHost(vm, paneId, pane?.agentName ?: "The agent")
     ClaudeSendNowDialog(vm, paneId, pane?.agentName ?: "Claude")
     ClaudeRemoveDialog(vm, paneId, pane?.agentName ?: "Claude")
 
-    // Bill (2026-11-25): an approve-from-now-on option is confirmed here first, with its full label;
+    // the user (2026-11-25): an approve-from-now-on option is confirmed here first, with its full label;
     // one the app can't show whole or reach only says why, and has no Confirm.
     vm.approveAllPending?.takeIf {
         it.paneId == paneId && it.serverId == vm.current?.id && !it.inQuestions
@@ -941,7 +941,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     Modifier.size(38.dp).semantics { contentDescription = "Loading the pane" },
                     color = Palette.Muted, strokeWidth = 2.dp)
             }
-            // 2.1.4: three lines (Bill, 2026-11-21): the pane's name, the server in a smaller style,
+            // 2.1.4: three lines (the user, 2026-11-21): the pane's name, the server in a smaller style,
             // and the model in use smaller still (left off when it is unknown). Tap the name to switch
             // agents (or, on Hermes, for the Hermes menu); tap the model to choose another one.
             val headerModelText = com.billmongan.herdrdroid.herdr.headerModel(
@@ -1021,7 +1021,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // 2.2.7: the agent is still unknown after the wait: the terminal is the honest view.
             if (identity.kind == PaneIdentity.Kind.FALLBACK && !fullTerminal)
                 TextButton(onClick = { hermesLive = false; fullTerminal = true; termFollow = true }) { Text("Show terminal") }
-            // Everything else lives in one menu, so the header stays readable on a phone. 2.2.15 (Bill, 2026-12-04):
+            // Everything else lives in one menu, so the header stays readable on a phone. 2.2.15 (the user, 2026-12-04):
             // short and grouped (ChatOverflowMenu.kt); the debug tools are in Settings, Diagnostics, Background and
             // Ctrl+Enter in the running pill's view, and Close session on the session's long-press menu in the drawer.
             Box {
@@ -1247,7 +1247,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
         }
 
-        // Every message shows a time (2.1.4, Bill: "make sure all panes do in chat"): its own, Grok's on
+        // Every message shows a time (2.1.4, the user: "make sure all panes do in chat"): its own, Grok's on
         // its screen, or when the app first saw it.
         val chatTimes = remember(vm.transcriptLogTimes, vm.transcriptShown) { vm.chatTimes }
         val chatAgentName = canonicalAgent(pane?.agent.orEmpty())
@@ -1264,7 +1264,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         val (connecting, heldSends) = unsent.partition { inChat && it.awaitingLink }
         val pendingRow: @Composable (AppViewModel.PendingSend) -> Unit = { p ->
             androidx.compose.runtime.key(p.id) {
-                // 2.2.19 (Bill, 2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19"):
+                // 2.2.19 (the user, 2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19"):
                 // never grey. A tap that cannot send says why (a flash) and keeps the message.
                 val forceWhy = when {
                     usageBlocksInput -> "Close the usage panel before sending."
@@ -1446,7 +1446,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     val antigravity = chatAgent == "agy"
                     val grok = chatAgent == "grok"
                     val telegram = terminalFrame?.live?.let(com.billmongan.herdrdroid.herdr.HermesTelegramScreen::identified) == true
-                    // The pane's history (1.4.3, Bill): each earlier screen, then the question asked under
+                    // The pane's history (1.4.3, the user): each earlier screen, then the question asked under
                     // it, oldest first, so anything newer is below a question; the live screen comes last.
                     com.billmongan.herdrdroid.transcript.QuestionLog.screenHistory(
                         vm.questionsFor(paneId).filter { questionCard == null || it.state != com.billmongan.herdrdroid.transcript.QState.OPEN },
@@ -1617,7 +1617,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 else if (questionCard != null) "Send after answer"
                 else if (pane != null && vm.sendWaits(pane)) "Send when ${pane.agentName} is ready"
                 else "Message ${pane?.agentName ?: "this tab"}",
-                // 2.2.8 (Bill: "I can't send a message while a question card is open ... let me send it
+                // 2.2.8 (the user: "I can't send a message while a question card is open ... let me send it
                 // from the app at least"): Send stays on while a question is open; the message waits in
                 // the app's queue (see [send]) and goes once the question is answered or gone.
                 canSend = if (fullTerminal) message.isNotBlank() && pane != null && !pastingTerminal
@@ -1835,7 +1835,7 @@ private fun AgentModelDialog(vm: AppViewModel, paneId: String, pane: com.billmon
     val seen = if (ModelPresets.takesName(pane.agent)) vm.knownModels(pane.agent) else emptyList()
     val efforts = ModelPresets.efforts(pane.agent)
     val now = vm.models[paneId]
-    // 2.2.15 (Bill: "no refusals allowed"): a Claude pane with only a background task running is idle here,
+    // 2.2.15 (the user: "no refusals allowed"): a Claude pane with only a background task running is idle here,
     // and a choice made while the agent works waits for it and goes by itself (AppViewModel.runCommand).
     val idle = status == Status.IDLE || status == Status.DONE || com.billmongan.herdrdroid.herdr.idleForInput(pane)
     FieldDialog(
@@ -2328,7 +2328,7 @@ private fun QuestionSteps(parts: com.billmongan.herdrdroid.herdr.QuestionParts,
 /**
  * The pane's terminal (1.4.8): the last screen read, in its own font, with a note when the latest
  * read failed; with nothing read yet, a heading that says it is the terminal view and why it is empty.
- * 2.2.19: above it, [history] read from herdr's scrollback as Bill scrolls up ([onOlder]), with a
+ * 2.2.19: above it, [history] read from herdr's scrollback as the user scrolls up ([onOlder]), with a
  * button to read the rows between when newer output or the page bound left a gap ([onNewer]).
  */
 @Composable
@@ -2570,7 +2570,7 @@ internal fun PromptCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!p.readingQuestion) Icon(Icons.Filled.Warning, contentDescription = null, tint = Palette.OrangeInk, modifier = Modifier.size(18.dp))
                 // One line only; the question itself is just above the card, in the chat (1.2.8).
-                // 2.2.13 (Bill: show agents' update prompts as their own card type): an update prompt says so.
+                // 2.2.13 (the user: show agents' update prompts as their own card type): an update prompt says so.
                 Text(if (readOnlyPreview) "Preview" else if (sending) "Sending" else if (held?.title != null) held.title
                     else if (p.updateAvailable) "Update available"
                     else if (p.readingQuestion) "Reading the question"
@@ -2591,7 +2591,7 @@ internal fun PromptCard(
             }
             // 2.2.20: a card without answers (below) still says what became of the one he gave.
             if (p.terminalReview || p.clipped || p.claudeBackground) held?.let { HeldAnswerLine(it) }
-            // 2.2.13 (Bill: no dead ends): the question changed under a tap; its answer is ready on this card for one tap.
+            // 2.2.13 (the user: no dead ends): the question changed under a tap; its answer is ready on this card for one tap.
             // 2.2.15: what Update now does, on the agent's own update card.
             if (p.updateAvailable && p.choices.any { it.label.startsWith("Update now") })
                 Text("Update now runs $agent's update, follows it to the end and restarts $agent on its own session. Any other choice changes nothing.",
@@ -2726,7 +2726,7 @@ internal fun PromptCard(
                 // send with no held card (a direct answer path), so its rows never wait on the screen.
                 if (!sending) com.billmongan.herdrdroid.herdr.shownChoices(allRows, p.copilotAsk || p.codexQueued).forEach { c ->
                     // 2.2.8: shown, but never sent (cut off, or a row no key reaches), with the reason; a tap
-                    // says why in the approve-everything dialog (Bill, 2026-11-25).
+                    // says why in the approve-everything dialog (the user, 2026-11-25).
                     // 2.2.15: also an option row while Copilot's or Grok's typed box holds the keys ([cardChoiceBlockedReason]).
                     val blocked = com.billmongan.herdrdroid.herdr.cardChoiceBlockedReason(p, c)
                     if (blocked != null) {

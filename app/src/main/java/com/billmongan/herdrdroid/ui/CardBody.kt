@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.herdr.QuestionParts
 
 /**
- * 2.2.8 (Bill: "make sure all the question text is visible and well formatted especially code"):
+ * 2.2.8 (the user: "make sure all the question text is visible and well formatted especially code"):
  * the most a question's body takes of the window's height before it scrolls inside the card, so a
  * long question never pushes its answers off the screen and nothing of it is folded away.
  */
@@ -112,7 +112,7 @@ private fun diffKind(line: String): DiffKind {
 }
 
 /**
- * A command, path or diff: monospace on the code background. 2.2.8 (Bill: "make sure all the
+ * A command, path or diff: monospace on the code background. 2.2.8 (the user: "make sure all the
  * question text is visible and well formatted especially code"): every line shows, none folded
  * away, and no line wraps: each keeps its indentation and the box scrolls sideways, a one-line
  * command or path as well as a script.
@@ -165,7 +165,7 @@ internal fun optionLabel(label: String, quiet: Color, keys: String? = null): Ann
 /**
  * 2.2.2: prose with its inline code ("run `make test` first") in monospace on the code
  * background, without the backticks; text with no code is returned as it is.
- * 2.2.18 (Bill: the Codex "Update now" command "renders as black on black"): on a button, pass its
+ * 2.2.18 (the user: the Codex "Update now" command "renders as black on black"): on a button, pass its
  * [ink]; the code then sits on a light tint of that ink instead of the page's code background, so
  * it reads on the highlighted button in either theme.
  */

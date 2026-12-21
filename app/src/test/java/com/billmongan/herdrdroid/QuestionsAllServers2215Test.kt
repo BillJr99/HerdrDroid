@@ -41,7 +41,7 @@ import org.robolectric.Shadows.shadowOf
 import java.io.File
 
 /**
- * 2.2.15 (Bill, 2026-12-05: "make it easy to answer all questions across all providers and all servers via the
+ * 2.2.15 (the user, 2026-12-05: "make it easy to answer all questions across all providers and all servers via the
  * questions screen"): an entry on a server that is not the open one is answered in place through that server's own
  * client and connection, under the same checks as the open server's. Two servers show the very same pane id ("p1"),
  * so a send that went to the wrong server would show at once. For every harness and each kind of question the
@@ -330,7 +330,7 @@ class QuestionsAllServers2215Test {
         } finally { rig.close() }
     }
 
-    // ---- Vibe's hidden subagent prompt (Bill, 2026-12-05) ----
+    // ---- Vibe's hidden subagent prompt (the user, 2026-12-05) ----
 
     private fun vibe(name: String) = checkNotNull(javaClass.getResource("/screens/vibe/$name")) { name }.readText()
     private val vibeWait get() = vibe("live-2026-12-05-subagent/main-wait.ansi")
@@ -502,7 +502,7 @@ class QuestionsAllServers2215Test {
         } finally { rig.close() }
     }
 
-    // ---- Hermes forms and keys (Bill, 2026-12-06: arrow keys and card buttons did nothing on Hermes) ----
+    // ---- Hermes forms and keys (the user, 2026-12-06: arrow keys and card buttons did nothing on Hermes) ----
 
     private fun hermesForm(name: String) = checkNotNull(javaClass.getResource("/hermes-form-2215/$name")).readText()
 
@@ -516,7 +516,7 @@ class QuestionsAllServers2215Test {
         assertTrue(rig.vm.hermesUnconfirmed("p1"))
     }
 
-    // Bill 2026-12-06: navigation and answer keys always reach the pane; only typed text waits for the session to confirm.
+    // the user 2026-12-06: navigation and answer keys always reach the pane; only typed text waits for the session to confirm.
     @Test fun h1_Bill20261206_everyNavigationAndAnswerKeyReachesAnUnconfirmedHermesPaneButTypedTextIsHeld() {
         val rig = Rig("hermes", hermesForm("form-detection.txt"))
         try {
@@ -674,7 +674,7 @@ class QuestionsAllServers2215Test {
         } finally { rig.close() }
     }
 
-    // Bill, 2.2.14: a question answered elsewhere must not leave a card, a badge or an entry behind.
+    // the user, 2.2.14: a question answered elsewhere must not leave a card, a badge or an entry behind.
     @Test fun aPromptThatIsGoneClearsTheCardTheBadgeAndTheEntryOnTheNextRefresh() {
         val rig = Rig("vibe", vibePermission)
         try {

@@ -5,7 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "Clicking background says not sent the pane changed ... that is a made up blocker"):
+ * 2.2.15 (the user, 2026-12-04: "Clicking background says not sent the pane changed ... that is a made up blocker"):
  * who one key (Background's Ctrl+B, Claude's Ctrl+Enter) is for. One rule with the refusal policy's A-guard (2)
  * ([sameHarness]): the same pane with the same agent program. What moves while that same agent works is not a new
  * occupant: the folder herdr reports (its `foreground_cwd` follows a foreground job into the job's own directory),

@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.20 (Bill, 2026-12-19): a provider with several shared model groups is not full while one group has room. Every
+ * 2.2.20 (the user, 2026-12-19): a provider with several shared model groups is not full while one group has room. Every
  * window is still listed; a single figure is the fullest window of the group with the most room.
  */
 class QuotaGroups2220Test {

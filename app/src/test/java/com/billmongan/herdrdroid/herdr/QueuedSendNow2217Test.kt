@@ -9,7 +9,7 @@ import org.junit.Test
  * connected, no question is pending, and the latest read offers [ClaudeOffer.QueuedOnly], and
  * [com.billmongan.herdrdroid.AppViewModel.sendPendingImmediately] must route Claude to
  * askClaudeSendNow (the Ctrl+Enter confirmation) instead of pushUntilTaken (the Ctrl+B loop,
- * which never runs for Claude). 2.2.18 (Bill, 2026-12-15: "Yes, send it now"): a movable
+ * which never runs for Claude). 2.2.18 (the user, 2026-12-15: "Yes, send it now"): a movable
  * foreground task ([ClaudeOffer.Ready] for Background) no longer keeps Send immediately off;
  * [claudeSendNowOffer] offers the queue then too (see SendNowGreyed2218Test).
  *
@@ -32,7 +32,7 @@ class QueuedSendNow2217Test {
     @Test fun readyOfferAlsoOffersSendNowForTheQueue() {
         val offer = claudeKeyOffer(behindTask, draftHold = null, dialogOpen = false)
         assertTrue(offer.toString(), offer is ClaudeOffer.Ready)
-        // 2.2.18: was pinned off ("stays on the Background button"); Bill chose to send it now.
+        // 2.2.18: was pinned off ("stays on the Background button"); the user chose to send it now.
         assertTrue(claudeSendNowOffer(behindTask, null, false) is ClaudeOffer.QueuedOnly)
     }
 

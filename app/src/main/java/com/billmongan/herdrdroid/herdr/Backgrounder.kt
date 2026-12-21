@@ -3,7 +3,7 @@ package com.billmongan.herdrdroid.herdr
 import kotlinx.coroutines.CancellationException
 
 /**
- * 2.2.8 (Bill, 2026-11-25: "long pressing it allows me to copy it or other things like share, add
+ * 2.2.8 (the user, 2026-11-25: "long pressing it allows me to copy it or other things like share, add
  * send immediately to that menu which would background all foreground tasks until it sends"; and
  * "could it indicate what is currently in the foreground vs background ... and refresh as I click
  * background"): moving an agent's foreground command to the background with the agent's own key,
@@ -112,7 +112,7 @@ internal enum class BackgroundStep(val check: String) {
     /** Claude Code's "(ctrl+b to run in background)" under a running command. */
     CLAUDE("claude"),
     /**
-     * 2.2.13 (Bill, 2026-12-01): Claude Code's own send-now key (Ctrl+Enter) for messages it shows as queued while a
+     * 2.2.13 (the user, 2026-12-01): Claude Code's own send-now key (Ctrl+Enter) for messages it shows as queued while a
      * turn runs and no task can move. Never pressed by [Backgrounder]; only by Send now (interrupt), after a confirmation.
      */
     CLAUDE_QUEUED("claude-queued"),
@@ -498,7 +498,7 @@ private val CLAUDE_DOLLAR_ROW = Regex("""^⎿\s+\$ (.+)$""")
  *    "     (ctrl+b to run in background)").
  *  - 2.2.13 (2.1.332, 2.1.334): the command on the running row, "  ⎿  $ git status (12s · 9 lines)", wrapped onto
  *    rows indented under it when long, the timer on its last row, the hint under that; the row above is Claude's
- *    title for it, not the command (Bill, 2026-12-01: the chat showed a `git` command the shell list didn't mark).
+ *    title for it, not the command (the user, 2026-12-01: the chat showed a `git` command the shell list didn't mark).
  * A cut command ends in "…". Every hint must give a command, or none is returned (the screen isn't understood).
  */
 internal fun claudeForegroundCommands(screen: String): List<String> = foregroundRows(screen).map { it.command }
@@ -556,7 +556,7 @@ private fun sameCommand(shown: ForegroundRow, shell: String): Boolean =
     !shown.wrapped && shown.command == shell && "•••" !in shell && '…' !in shell
 
 /**
- * Where each running shell [procs] runs, by pid, only where it is certain (Bill, 2026-11-25: "figure
+ * Where each running shell [procs] runs, by pid, only where it is certain (the user, 2026-11-25: "figure
  * out which shell is the foreground shell and be certain, and then mark that"). Claude Code starts
  * every shell the same way (its own session, no terminal; a capture showed no process-group or
  * session difference between a foreground and a background one), so the process tree alone can't

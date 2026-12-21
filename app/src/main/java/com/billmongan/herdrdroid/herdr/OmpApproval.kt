@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.12 (Bill, 2026-11-28: approving Oh My Pi's tool approval from the card "says question updated or
+ * 2.2.12 (the user, 2026-11-28: approving Oh My Pi's tool approval from the card "says question updated or
  * already sent" and goes through only after several tries): the approval box read whole, by its own rows.
  *
  *   ╭─ Allow tool: bash ─────────────╮

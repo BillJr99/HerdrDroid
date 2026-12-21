@@ -25,7 +25,7 @@ import org.robolectric.Shadows.shadowOf
 import java.time.Duration
 
 /**
- * 2.2.7, Bill: "make sure larger pastes become file attachments automatically at the appropriate
+ * 2.2.7, the user: "make sure larger pastes become file attachments automatically at the appropriate
  * size so we never actually truncate anything". Every send path (the message box, the idle queue,
  * Send now; voice uses the same send) delivers all of it: as one message up to 20 KB quoted, or as
  * a file whose SHA-256 the computer confirms.

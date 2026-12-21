@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.17 (hd2217, Bill: a pane stuck on a question while herdr calls it idle): one shared rule in
+ * 2.2.17 (hd2217, the user: a pane stuck on a question while herdr calls it idle): one shared rule in
  * [markScreenNeedsYou]. After every per-agent reason, any pane with an agent, not a probe, scroll
  * offset 0 and status DONE, IDLE or WORKING whose tail holds a real choice prompt (two or more
  * choices, no fallback region, not a picker the user opened from the agent's own input) is shown

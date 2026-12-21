@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.19 (Bill: "Question rendering has to be faster"): the time from a dialog settling on the pane to its card
+ * 2.2.19 (the user: "Question rendering has to be faster"): the time from a dialog settling on the pane to its card
  * in Chat, on a fake clock. The Chat view's own screen-read loop is replayed against the real [QuestionConfirm]:
  * before 2.2.19 with [ChatCadence.baseGapMs] alone, now with [ChatCadence]. The dialog starts drawing at 1 s and
  * settles [DRAW_MS] later; every start phase of the loop within its gap is tried, 10 ms apart.

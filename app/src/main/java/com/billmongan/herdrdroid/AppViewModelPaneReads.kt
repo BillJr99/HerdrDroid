@@ -194,7 +194,7 @@ internal fun AppViewModel.panelHold(server: String?, p: Pane, screen: String): S
     return "its ${panel.kind.label} may be open ($why); close it at the computer"
 }
 
-/** Bill opened the pane (2.2.1): a panel left open in it is closed once per visit. */
+/** the user opened the pane (2.2.1): a panel left open in it is closed once per visit. */
 private fun AppViewModel.closePanelOnOpen(u: OpenUsage) {
     if (openedUsageOf(u.server, u.pane) != null) return // the app's own: its own flow closes it
     if (com.billmongan.herdrdroid.herdr.claudeBtwOverlay(u.overlay.visible) != null) return
@@ -469,7 +469,7 @@ internal suspend fun AppViewModel.readPaneImpl(paneId: String, forceLive: Boolea
         val verifyVibeRelease = agent == "vibe" && (preview?.vibeRelease == true || blocked || preview?.choices?.isNotEmpty() == true)
         val verifyHermesUsage = agent == "hermes"
         val verifyPi = paneNow != null && requiresLivePiQuestion(paneNow)
-        // 2.2.8 (Bill: "the remote Claude session failed to render a question ... make that more robust"): a
+        // 2.2.8 (the user: "the remote Claude session failed to render a question ... make that more robust"): a
         // question the recent read shows but whose dialog that read can't prove (its top, or rows above it,
         // in the scrollback) is read again from the live screen, which shows the dialog alone.
         val unprovenPreview = blocked && preview != null && preview.choices.isNotEmpty() && !preview.terminalReview &&

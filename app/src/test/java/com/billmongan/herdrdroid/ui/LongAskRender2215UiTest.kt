@@ -28,7 +28,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.15 (Bill: "That last question didn't render in chat view"): the two long Claude questions from that night
+ * 2.2.15 (the user: "That last question didn't render in chat view"): the two long Claude questions from that night
  * ("Hermes 47": about 900 characters with "(! bash ...)", and "Pre-auth": "!" and long option descriptions), captured
  * live at the pane's own size and at phone sizes, drawn by the chat's card on a phone-sized screen. Every word of the
  * question as Claude's log recorded it, to its last sentence, and every option's label and description must be drawn,

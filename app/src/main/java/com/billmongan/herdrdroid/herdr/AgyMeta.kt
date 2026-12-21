@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * Antigravity's meta output on its screen (2.1.1, Bill: "continue to improve chat view for
+ * Antigravity's meta output on its screen (2.1.1, the user: "continue to improve chat view for
  * antigravity especially when rendering its meta output"). Its TUI prints thinking and tool-call
  * headers, an "… N more actions …" tally, spinners, a notice box, warnings and a status line
  * between the replies. Chat showed them as prose, glyphs and all. This sorts them out so Chat

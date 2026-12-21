@@ -79,7 +79,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
 /*
- * 2.2.8 (Bill, 2026-11-24): the Questions view, opened from the drawer's Questions item. Every open
+ * 2.2.8 (the user, 2026-11-24): the Questions view, opened from the drawer's Questions item. Every open
  * question or approval on the servers the app can see, oldest waiting first, grouped by server, each
  * with the answers its pane's own card shows ([PromptCard]), sent through the same checks.
  */
@@ -109,7 +109,7 @@ internal fun waitedText(since: Long, now: Long): String = "first seen " + com.bi
 /** Why an entry with a question can't be answered from here, or null when it can. */
 internal fun cannotAnswerWhy(e: QuestionEntry): String? = when {
     e.state != EntryState.READY -> null
-    // 2.2.15 (Bill: answer every question on every server here): any connected server answers in place.
+    // 2.2.15 (the user: answer every question on every server here): any connected server answers in place.
     e.target == null && e.source.connection == null -> "${e.source.serverLabel} isn't connected right now, so this can't be answered yet. Reconnect to answer it here."
     e.target == null && e.prompt?.terminalReview == true -> READ_ONLY_WHY
     e.target == null -> "The app couldn't verify which agent is in this pane, so it won't type into it. Open the pane to answer it."
@@ -345,7 +345,7 @@ internal fun QuestionsList(
     onBack: ((QuestionEntry) -> Unit)? = null,
     onSwipeRejected: (QuestionEntry, String) -> Unit = { _, _ -> },
     /**
-     * 2.2.12 (Bill: every agent's questions here too): the prompts Hermes's messaging conversations wait
+     * 2.2.12 (the user: every agent's questions here too): the prompts Hermes's messaging conversations wait
      * on, one card each, answered as on the Hermes pane ([HermesGatewayCard]); gone once the gateway
      * settles them.
      */

@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.1.5 (Bill: the app could not send an OpenCode pane the cross-server notice 5 times). OpenCode
+ * 2.1.5 (the user: the app could not send an OpenCode pane the cross-server notice 5 times). OpenCode
  * draws no prompt glyph, and inside a session its empty box shows no "Ask anything…" placeholder:
  * only three bare "┃" rows above its "Build · <model>" row. [inputLineOf] read that as "no input
  * line" (null), so the cross-server notice, the voice send and the relay refused every time. The

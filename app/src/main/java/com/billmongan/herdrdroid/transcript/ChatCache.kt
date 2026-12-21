@@ -8,7 +8,7 @@ import java.io.File
 /**
  * One agent's chat kept on the phone: what it showed, where its log was read up to ([cursor]),
  * where the shown part begins ([start] in [file]) and which agent it belongs to. Going back to the
- * agent shows these items at once, then reads only what was added after [cursor] (1.2.9, Bill:
+ * agent shows these items at once, then reads only what was added after [cursor] (1.2.9, the user:
  * "Let's cache better so that we don't have to re-pull so much").
  */
 data class CachedChat(

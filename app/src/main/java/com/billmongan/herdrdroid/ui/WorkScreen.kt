@@ -175,7 +175,7 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
             item { Spacer(Modifier.height(6.dp)) }
             // Three groups, matching the header's "N sh / K ag": shells, subagents, then finished.
             val claude = pane?.agent.equals("claude", true)
-            // 2.2.13 (Bill, 2026-12-01): a working Claude with queued messages and no shell still gets Send now (interrupt).
+            // 2.2.13 (the user, 2026-12-01): a working Claude with queued messages and no shell still gets Send now (interrupt).
             val queuedOnly = claude && vm.claudeSendNowOffer(paneId) is com.billmongan.herdrdroid.herdr.ClaudeOffer.QueuedOnly
             if (w.activeCount(pane?.agent) == 0 && w.subagentCount(pane?.agent) != null && !queuedOnly) item {
                 Text("Nothing is running underneath right now.", color = Palette.Muted, fontSize = 13.sp)
@@ -185,7 +185,7 @@ private fun WorkList(vm: AppViewModel, paneId: String) {
             }
             // ---- Shells ----------------------------------------------------------------------
             val runningTasks = w.tasks.filter { it.running }
-            // 2.2.13 (Bill, 2026-12-01): foreground commands Claude's screen shows that no listed shell runs.
+            // 2.2.13 (the user, 2026-12-01): foreground commands Claude's screen shows that no listed shell runs.
             val screenOnly = vm.screenOnlyForeground(paneId)
             val shellCount = maxOf(w.shellCount(pane?.agent), screenOnly.size)
             // 2.2.20: the same heading and buttons with a shell and without one, so the last shell's end moves neither button.
@@ -376,7 +376,7 @@ private fun BackgroundButton(vm: AppViewModel, paneId: String, agentName: String
  * Claude Code (2.2.13, best effort and honest): Background (Ctrl+B) is offered only while Claude's
  * latest screen shows exactly one running task, an empty input box and no dialog; otherwise the reason is shown.
  * Send now (interrupt), Claude's own Ctrl+Enter behind a confirmation, is offered whenever Claude holds queued
- * messages behind a running turn, with or without a running task (2.2.18, Bill: "Yes, send it now").
+ * messages behind a running turn, with or without a running task (2.2.18, the user: "Yes, send it now").
  * One key per tap. The result is never called a move: the pane says what it shows.
  */
 @Composable
@@ -416,7 +416,7 @@ private fun ClaudeKeyButtons(vm: AppViewModel, paneId: String, agentName: String
 }
 
 /**
- * 2.2.13 (Bill, 2026-12-01): the confirmation for Send now (interrupt), asked when Background finds no task but
+ * 2.2.13 (the user, 2026-12-01): the confirmation for Send now (interrupt), asked when Background finds no task but
  * Claude holds queued messages. Only Send now sends (one Ctrl+Enter, behind the computer's check).
  */
 @Composable

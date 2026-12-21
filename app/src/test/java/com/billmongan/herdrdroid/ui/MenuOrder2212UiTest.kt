@@ -22,7 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** 2.2.12 (Bill): in the drawer and in the card list's menu, Board and Questions sit above Settings, which is last. */
+/** 2.2.12 (the user): in the drawer and in the card list's menu, Board and Questions sit above Settings, which is last. */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w420dp-h2000dp")
 class MenuOrder2212UiTest {

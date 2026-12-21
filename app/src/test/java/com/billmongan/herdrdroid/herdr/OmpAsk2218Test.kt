@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.18 (card hd2218-omp-ask-render, Bill: "Omp still can't render the question in 2.2.17"):
+ * 2.2.18 (card hd2218-omp-ask-render, the user: "Omp still can't render the question in 2.2.17"):
  * oh-my-pi 19.4's single-question Ask box. Its question sits at the margin, its options ("○"/"◉")
  * are margin rows with no "❯" focus marker and there is no "Submit" row. The "◉" row is checked,
  * but focus is not shown, so the parser keeps it separate from focus and uses terminal review.

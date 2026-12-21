@@ -26,7 +26,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "in the provider menu on the left ... it doesn't say what model oh my pi is
+ * 2.2.15 (the user, 2026-12-04: "in the provider menu on the left ... it doesn't say what model oh my pi is
  * using like it does for the others"; the Vibe row kept another model): each drawer row shows the model
  * its own pane's footer names, read from live captures, and a label goes when another occupant is in the pane.
  */

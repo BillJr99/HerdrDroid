@@ -31,7 +31,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.15 (card hd2215-terminal-send; Bill: "I seem to have to hit enter myself on the virtual keyboard after
+ * 2.2.15 (card hd2215-terminal-send; the user: "I seem to have to hit enter myself on the virtual keyboard after
  * hitting the blue send button which just queues into the window"): the exact flow. Terminal view, type in the
  * message box, one tap of the blue Send: the message is typed and submitted (Enter), not left in the composer.
  */

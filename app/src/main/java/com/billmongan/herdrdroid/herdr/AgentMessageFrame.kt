@@ -10,7 +10,7 @@ import java.util.Base64
 import org.json.JSONObject
 
 /**
- * 2.1.5 (Bill: "we will get rid of the listen for agent proposal menu and just replace it with
+ * 2.1.5 (the user: "we will get rid of the listen for agent proposal menu and just replace it with
  * when I ask you to do a cross server send then you reply with a code that I will reply with right
  * there in the chat and that's how we'll confirm"). The agent picks a short code itself and
  * renders this frame in its chat:

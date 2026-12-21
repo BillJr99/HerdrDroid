@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.7 (Bill: "fix herdrdroid 2.2.7 omp question parsing to not get stuck and to show the whole
+ * 2.2.7 (the user: "fix herdrdroid 2.2.7 omp question parsing to not get stuck and to show the whole
  * question"): Oh My Pi's (and pi's) multi-question Ask dialog, a box headed "Ask · N of M answered".
  * Under a lead paragraph each question is numbered. The one being answered is drawn in full, its
  * options as "◉"/"○" rows ending with "Other:  type your own", the highlight "❯" on one of them;
@@ -162,7 +162,7 @@ object OmpAsk {
             questions += Question(num, clean(text.toString()), answered, options.map(::clean), chosenText?.let(::clean), radios, cursor, chosenAt)
             open = false
         }
-        // 2.2.8 (Bill: "make sure all the question text is visible and well formatted especially
+        // 2.2.8 (the user: "make sure all the question text is visible and well formatted especially
         // code"): a fenced block in the lead keeps its rows, indentation and blank rows, joined by
         // newlines, so the card shows it as code instead of one line of words.
         var fence: StringBuilder? = null
@@ -256,7 +256,7 @@ object OmpAsk {
     }
 
     /**
-     * 2.2.12 (Bill: the omp Ask card showed only the last line of the question): omp 19.1.1's
+     * 2.2.12 (the user: the omp Ask card showed only the last line of the question): omp 19.1.1's
      * html-form dialog. A question is its legend at the margin, wrapped over as many rows as it
      * takes, then its options ("❯ ◉ …" / "  ○ …", a wrapped option going on four columns in), the
      * last one "Other: type your own" (drawn "Other:  type your own", with its empty field's cursor,
@@ -359,7 +359,7 @@ object OmpAsk {
     }
 
     /**
-     * 2.2.18 (card hd2218-omp-ask-render, Bill: "Omp still can't render the question in 2.2.17"):
+     * 2.2.18 (card hd2218-omp-ask-render, the user: "Omp still can't render the question in 2.2.17"):
      * oh-my-pi 19.4's single-question Ask box. Its question sits at the margin, then a blank row,
      * then margin-less "○"/"◉" option rows with no "❯" focus marker and no "Submit" row. The "◉"
      * row records the checked choice, but does not prove which row receives the next key; the
@@ -490,7 +490,7 @@ object OmpAsk {
                 others.map { QBlock(QKind.TEXT, it) } + d.notes.map { QBlock(QKind.TEXT, it) }), ompAsk = state)
     }
 
-    // ---- 2.2.12 (Bill: omp's form Ask showed as an odd card labelled "Ask"): a form with one text field.
+    // ---- 2.2.12 (the user: omp's form Ask showed as an odd card labelled "Ask"): a form with one text field.
 
     /**
      * Oh My Pi 19.1.1's html-form Ask with one single-line text field, as dialog.ts draws it: a title,

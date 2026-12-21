@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.17 (card hd2217-send-guard, Bill 2026-12-10: "never type over a draft"). A message held because
+ * 2.2.17 (card hd2217-send-guard, the user 2026-12-10: "never type over a draft"). A message held because
  * a draft sits in the pane's box is sent around it once the draft has been unchanged for
  * [DraftStash.STABLE_MS]: the text is saved, the box cleared with the agent's own clear keys, the
  * message sent, and the draft typed back and read back. A draft still changing, a box that reads as
@@ -218,7 +218,7 @@ class DraftStash2217Test {
 
     @Test fun aBoxThatChangesWhileClearingIsLeftForTheComputer() = runBlocking {
         val port = FakePort("alpha beta gamma")
-        // Bill types over the draft before the clear lands: the box reads as a different text.
+        // the user types over the draft before the clear lands: the box reads as a different text.
         val changing = object : DraftStash.Port by port {
             private var reads = 0
             override suspend fun text(): String? {

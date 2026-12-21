@@ -7,7 +7,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /**
- * 2.1.4 (Bill: "Herdrdroid should tell the panes about the instructions and other panes and
+ * 2.1.4 (the user: "Herdrdroid should tell the panes about the instructions and other panes and
  * servers when the cross server feature is enabled"). One short, informational notice per agent:
  * how to propose a message, which agents on other servers the phone can reach (by name and
  * server label only), and that the phone user approves every delivery. 2.1.5: the agent proposes

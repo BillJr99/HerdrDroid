@@ -34,7 +34,7 @@ import org.robolectric.Shadows.shadowOf
 import kotlin.math.abs
 
 /**
- * 2.2.15 (Bill, 2026-12-05: "Herdrdroid should have a status color in the server list for when a
+ * 2.2.15 (the user, 2026-12-05: "Herdrdroid should have a status color in the server list for when a
  * message draft is in the chat pane maybe a neon pink"): unit tests for status precedence,
  * neon pink hue and WCAG AA contrast across light and dark palettes, and AppViewModel draft queries.
  */

@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.20 (Bill: "OpenCode blocked approval did not render in Chat"): sanitized plain layout (gutters,
+ * 2.2.20 (the user: "OpenCode blocked approval did not render in Chat"): sanitized plain layout (gutters,
  * no ANSI styles) of a real OpenCode 2.5.x "△ Permission required" dialog for a BLOCKED long chain
  * (`set -e`, then `mkdir`/`cp` wrapped over several rows). The buttons and the
  * "ctrl+f fullscreen ⇆ select enter confirm" hints share one row. The pane-to-card path

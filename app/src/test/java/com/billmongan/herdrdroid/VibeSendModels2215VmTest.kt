@@ -25,7 +25,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.15 (Bill, 2026-12-04: Vibe's sends and its model picker "couldn't verify"): herdr refuses `agent
+ * 2.2.15 (the user, 2026-12-04: Vibe's sends and its model picker "couldn't verify"): herdr refuses `agent
  * prompt` for Vibe ("agent_not_ready", seen live on Vibe 3.2.1), so a menu command, a bound send or a
  * message to Vibe goes in one command that types it with `pane run` only after that refusal. Screens are
  * live captures from a throwaway pane.

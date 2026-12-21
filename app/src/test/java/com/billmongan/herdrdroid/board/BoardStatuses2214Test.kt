@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
-// Bill, 2026-12-04: the board has no todo column and one waiting-on-user status. The
+// the user, 2026-12-04: the board has no todo column and one waiting-on-user status. The
 // app's list must equal the plugin's board states, in column order.
 class BoardStatuses2214Test {
     @Test fun boardStatusesAreTheBoardStatesInColumnOrder() {
