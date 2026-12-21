@@ -2199,12 +2199,14 @@ private fun ArrowKeys(onKey: (String) -> Unit, modifier: Modifier) {
     ) {
         Row {
             ChatFallback.ARROWS.forEachIndexed { i, (label, key) ->
-                if (i > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(Palette.KeyEdge))
-                Box(
-                    Modifier.weight(1f).fillMaxHeight().clickable { onKey(key) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(label, color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                androidx.compose.runtime.key(key) {
+                    if (i > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(Palette.KeyEdge))
+                    Box(
+                        Modifier.weight(1f).fillMaxHeight().clickable { onKey(key) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(label, color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }
@@ -2709,7 +2711,9 @@ internal fun PromptCard(
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             ChatFallback.ARROWS.forEach { (label, key) ->
-                                KeyButton(label, Modifier.weight(1f).pressSpot(guard, label)) { onKey(key) }
+                                androidx.compose.runtime.key(key) {
+                                    KeyButton(label, Modifier.weight(1f).pressSpot(guard, label)) { onKey(key) }
+                                }
                             }
                         }
                         KeyButton("Space", Modifier.pressSpot(guard, "Space")) { onKey("space") }

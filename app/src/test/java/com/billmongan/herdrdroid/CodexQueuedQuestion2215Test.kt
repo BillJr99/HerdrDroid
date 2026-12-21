@@ -98,6 +98,8 @@ class CodexQueuedQuestion2215Test {
         assertEquals(1, picker.cursor)
         assertEquals(options + "Other", picker.options)
         assertTrue(CodexQueuedQuestion.matches(card, picker))
+        val open = checkNotNull(detectPrompt(res("picker.txt"), true, "codex"))
+        assertFalse(CodexQueuedQuestion.matches(open, picker.copy(options = options)))
         assertFalse(CodexQueuedQuestion.matches(card, picker.copy(question = "Another question?")))
         assertFalse(CodexQueuedQuestion.matches(card, picker.copy(options = listOf("Yes", "No", "Other"))))
         assertEquals(2, checkNotNull(CodexQueuedQuestion.picker(res("picker-row2.txt"))).cursor)

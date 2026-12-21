@@ -2220,7 +2220,7 @@ data class Prompt(
     internal val hermesTelegram: Boolean = false,
     /** Codex request_user_input overlay, not a numbered approval menu. */
     internal val codexQuestion: Boolean = false,
-    /** 2.2.15: a Codex question queued under "Queued follow-up inputs" ([CodexQueuedQuestion]); answered by shift+Left, then the picker. */
+    /** Codex queued question. Only a collapsed picker needs Shift+Left. */
     internal val codexQueued: Boolean = false,
     internal val codexPickerOpen: Boolean = false,
     /**
@@ -8006,10 +8006,7 @@ internal fun cardRegionDigest(raw: String, r: CardRegion, agent: String? = null)
     return sha256Hex(t.toByteArray(Charsets.UTF_8))
 }
 
-/**
- * The screen argument of a card's guard for [raw] read as [p]: "r:<rows under>:<rows>:<digest>"
- * for the dialog's rows, or the whole screen's digest when they can't be found.
- */
+/** Guard the dialog rows when known, otherwise the whole screen. */
 internal fun cardGuardScreen(raw: String, p: Prompt?, agent: String? = null): String {
     val r = when {
         p?.codexPickerOpen == true -> CodexQueuedQuestion.pickerRegion(raw)

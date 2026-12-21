@@ -143,7 +143,7 @@ internal object CodexQueuedQuestion {
      */
     fun matches(shown: Prompt, p: Picker): Boolean {
         val options = shown.choices.filter { it.keys != SKIP_KEYS && it.keys != OTHER_KEYS }.map { it.label }
-        return norm(shown.question) == norm(p.question) && (p.options == options || p.options == options + OTHER_LABEL)
+        return norm(shown.question) == norm(p.question) && (p.options == options + OTHER_LABEL || (!shown.codexPickerOpen && p.options == options))
     }
 
     private fun viewportRows(raw: String): List<String> =
@@ -273,7 +273,7 @@ internal object CodexQueuedQuestion {
             val (plain, g) = io.look() ?: return null
             return picker(plain)?.takeIf(accept)?.let { it to g }
         }
-        var (pk, g) = look { matches(fresh, it) && (!fresh.codexPickerOpen || it.options.last() == OTHER_LABEL) } ?: return STALE
+        var (pk, g) = look { matches(fresh, it) } ?: return STALE
         if (choice.keys == SKIP_KEYS) { io.send(CardInput.Keys(listOf("ctrl+]")), g); return null }
         val row = if (choice.keys == OTHER_KEYS) {
             if (pk.options.size != fresh.choices.size - 1 || pk.options.last() != OTHER_LABEL) return STALE

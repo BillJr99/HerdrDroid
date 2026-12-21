@@ -270,7 +270,9 @@ internal fun RawAnswerPanel(
             FlowRow(Modifier.optionsPlace(guard, held = false), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ChatFallback.ARROWS.forEach { (label, key) ->
-                        RawKey(label, ready, Modifier.weight(1f)) { onKey(key) }
+                        androidx.compose.runtime.key(key) {
+                            RawKey(label, ready, Modifier.weight(1f)) { onKey(key) }
+                        }
                     }
                 }
                 (rows?.let(ChatFallback::numberKeys).orEmpty().map { it to it } + ChatFallback.FIXED_KEYS).forEach { (label, key) ->

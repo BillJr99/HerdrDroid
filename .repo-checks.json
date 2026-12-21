@@ -251,7 +251,6 @@
   "loop_key_exceptions": [
     {"file": "AgentScreen.kt", "loop": "efforts.forEach", "reason": "a fixed list: no row ever goes or moves"},
     {"file": "AgentScreen.kt", "loop": "shown.forEach { m", "reason": "changes only when the user types in the search box above it"},
-    {"file": "AgentScreen.kt", "loop": "listOf(\"←\" to \"left\"", "reason": "a fixed list: no row ever goes or moves"},
     {"file": "AgentScreen.kt", "loop": "parts.tabs.forEachIndexed", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
     {"file": "AgentScreen.kt", "loop": "shownChoices(allRows", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
     {"file": "AgentScreen.kt", "loop": "segs.forEachIndexed", "reason": "a fixed list: no row ever goes or moves"},
