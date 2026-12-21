@@ -204,6 +204,52 @@ class SendNowVm227Test {
         fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
     }
 
+    @Test fun resumeWithoutWatchingDrainsTwoRowsAcrossTurns() = fixture("claude", working) {
+        vm.foreground = false
+        queue("First")
+        queue("Second")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4))
+        assertEquals(0, lists)
+        assertTrue(writes.isEmpty())
+        vm.foreground = true
+        frame = working.replace("esc to interrupt", "")
+        status(Status.IDLE)
+        drainUntil { writes.isNotEmpty() }
+        assertEquals(listOf("prompt:First"), writes)
+        status(Status.WORKING)
+        frame = working
+        drain(200)
+        assertEquals(listOf("prompt:First"), writes)
+        frame = working.replace("esc to interrupt", "")
+        status(Status.DONE)
+        drainUntil { vm.queued.isEmpty() && writes.size >= 2 }
+        drain(200)
+        assertEquals(listOf("prompt:First", "prompt:Second"), writes)
+    }
+
+    @Test fun immediateBusyCodexRechecksWithoutCachedProof() = fixture("codex", codexBusy) {
+        val first = queue("First")
+        val second = queue("Second")
+        vm.sendQueuedNow(second)
+        assertNull(vm.sendNowConfirm)
+        vm.sendQueuedNow(first)
+        assertNotNull(vm.sendNowConfirm)
+        vm.confirmSendNow()
+        vm.confirmSendNow()
+        drainUntil { vm.queued.size == 1 }
+        assertEquals(listOf("submit:First"), writes)
+        assertEquals(second.id, vm.queued.single().id)
+    }
+
+    @Test fun immediateBusyCodexRefusesLiveDraftWithoutCachedProof() = fixture("codex", codexDraft) {
+        vm.sendQueuedNow(queue("First"))
+        assertNotNull(vm.sendNowConfirm)
+        vm.confirmSendNow()
+        drainUntil { vm.queued.single().note != null }
+        assertTrue(writes.isEmpty())
+        assertFalse(vm.queued.single().mayHaveSent)
+    }
+
     @Test fun regularQueuePassChecksBusyCodexWithoutATapAndKeepsOrder() = fixture("codex", codexDraft) {
         vm.screen = Screen.Agent("other")
         queue("First")
@@ -574,7 +620,7 @@ class SendNowVm227Test {
         assertEquals(listOf("prompt:next step"), writes)
     }
 
-    @Test fun anAgentThatTakesNoInputWhileWorkingKeepsItQueuedAndSaysWhy() = fixture("codex", "• Working (12s • esc to interrupt)\n\n› ") {
+    @Test fun anAgentThatTakesNoInputWhileWorkingKeepsItQueuedAndSaysWhy() = fixture("pi", "• Working (12s • esc to interrupt)\n\n› ") {
         shown()
         val q = queue("when you can")
         vm.sendQueuedNow(q)
