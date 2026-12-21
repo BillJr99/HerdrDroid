@@ -87,7 +87,12 @@ class AnswerQueue2222UiTest {
     }
 
     @Test fun maximizeTerminalThenRestoreKeyEntry() = run {
-        chat()
+        lateinit var back: androidx.activity.OnBackPressedDispatcher
+        rule.setContent {
+            back = checkNotNull(androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+            AgentScreen(vm, "p1", readScreen = {})
+        }
+        rule.runOnIdle { reconnected() }
         rule.onNodeWithContentDescription("More").performClick()
         rule.onNodeWithText("Terminal view").performClick()
         assertTrue(shown("key-space"))
@@ -95,6 +100,10 @@ class AnswerQueue2222UiTest {
         assertTrue(!shown("key-space") && !shown("terminal-entry"))
         rule.onNodeWithText("Key entry").performClick()
         assertTrue(shown("key-space") && shown("terminal-entry"))
+        rule.onNodeWithText("Maximize").performClick()
+        rule.runOnIdle { back.onBackPressed() }
+        assertTrue(shown("key-space") && shown("terminal-entry"))
+        assertTrue(sent.isEmpty())
     }
 
     // ---- Chat ----
