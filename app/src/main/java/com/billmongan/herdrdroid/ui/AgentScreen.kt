@@ -1312,8 +1312,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         typingAnswer -> "Finish or clear your answer before sending."
                         else -> null
                     }
-                    val immediate = vm.queuedSendAvailable(pane, status, liveScreenText)
-                    val wait = inChat && pane?.agent == "codex" && !q.command && !q.mayHaveSent &&
+                    val steerNow = pane != null && vm.canRequestSteering(q, pane)
+                    val immediate = steerNow || vm.queuedSendAvailable(pane, status, liveScreenText)
+                    val wait = !steerNow && inChat && pane?.agent == "codex" && !q.command && !q.mayHaveSent &&
                         (q.steerWhenReady || !immediate || status == Status.WORKING &&
                             !com.billmongan.herdrdroid.herdr.codexSteeringText(q.text))
                     val label = if (wait) "Send when ready" else "Send immediately"

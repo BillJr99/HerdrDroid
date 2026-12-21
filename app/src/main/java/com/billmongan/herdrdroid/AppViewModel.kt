@@ -12616,7 +12616,8 @@ class AppViewModel internal constructor(
             while (isActive && queueMoves()) {
                 val seen = paneListRead.value
                 delay(3_000)
-                if (!foreground) paneListRead.first { it != seen }
+                // Without Watching there may never be another list until this loop reads it.
+                if (!foreground && paneListRead.value == seen) continue
                 if (link != Link.CONNECTED || !queueMoves(current?.id)) continue
                 if (foreground) refreshPanes()
                 if (link == Link.CONNECTED) queuePass()
@@ -12972,13 +12973,26 @@ class AppViewModel internal constructor(
         if (next && !linkDown) pane(item.paneId)?.let { runQueuedCommand(item, it) }
     }
 
+    /** The tap offers a fresh guarded check. Cached chat text never authorizes a write. */
+    internal fun canRequestSteering(item: QueuedPrompt, target: Pane): Boolean =
+        target.agent == "codex" && target.status == Status.WORKING && herdr?.backend == Backend.TUI &&
+            !item.command && com.billmongan.herdrdroid.herdr.codexSteeringText(item.text)
+
     private fun routeQueuedNow(item: QueuedPrompt, target: Pane, screen: String) {
         if (item.command) {
             updateQueued(item.id) { it.copy(askedAt = android.os.SystemClock.elapsedRealtime(), tries = 0) }
             return runQueuedCommand(item, target, force = true)
         }
+        val steer = canRequestSteering(item, target)
+        if (steer) {
+            if (queued.firstOrNull { it.serverId == item.serverId && it.paneId == item.paneId }?.id != item.id ||
+                menuAhead(target.id, item.id) || heldNeedsTap(target.id))
+                return sayOnRow(item.id, "Waiting for an earlier message or action.")
+            if ((item.occupant ?: item.writtenFor)?.sameCardOccupant(target) != true || !Occupant.of(target).stable)
+                return sayOnRow(item.id, "Could not verify the Codex session.")
+        }
         val route = com.billmongan.herdrdroid.herdr.sendNowRoute(target.agent, queueStatus(target), screen,
-            codexSteeringProven = codexSteeringIsCurrent(target))
+            codexSteeringProven = steer || codexSteeringIsCurrent(target))
         DiagLog.log("send", "to ${target.id}: send now, route ${route.name.lowercase()}")
         when (route) {
             com.billmongan.herdrdroid.herdr.SendNowRoute.NORMAL -> dispatchQueued(item, target, automatic = true)
@@ -13009,8 +13023,10 @@ class AppViewModel internal constructor(
         if (hasPendingQuestion(target)) { sayOnRow(item.id, "Answer the pending question before sending."); return }
         val confirmedPane = confirmed?.occupant
         if (confirmedPane?.agent == "codex") {
-            if (connection == null) return sayOnRow(item.id, "Not sent: not connected.")
-            if (confirmedPane.otherHarness(target)) return agentGone(item)
+            if (connection == null || herdr?.connectionIdentity !== connection)
+                return sayOnRow(item.id, "Not sent: connection changed. Check the pane again.")
+            if (!confirmedPane.sameCardOccupant(target)) return sayOnRow(item.id, "Not sent: the Codex session changed.")
+
             steerQueuedCodex(item, target)
         } else dispatchQueued(item, target)
     }
@@ -13072,7 +13088,7 @@ class AppViewModel internal constructor(
                 LocalPromptSend.Outcome.UNCERTAIN -> updateQueued(item.id) {
                     it.copy(sending = false, leaving = false, steerWhenReady = false, mayHaveSent = true, note = "Delivery unconfirmed. Check Codex before sending again.")
                 }
-                else -> refused("the live Codex composer or its occupant could not be verified")
+                else -> refused("check for a draft, approval or a changed Codex session")
             }
         }
     }

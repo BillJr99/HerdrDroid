@@ -57,7 +57,7 @@ internal class LoginPrompt(
 
     /**
      * Two prompts are the same step when the harness, flow, device code, authorization link (by digest, paste-back
-     * and device screens), cancel key and shell state agree. A second paste-back prompt with a new link is a
+     * and device screens), cancel key, display-only state and shell state agree. A second paste-back prompt with a new link is a
      * different step: the card for the first can no longer send.
      */
     fun sameAs(other: LoginPrompt?) = other != null && displayOnly == other.displayOnly && harness == other.harness && flow == other.flow &&

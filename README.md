@@ -1033,6 +1033,9 @@ To keep a new test class safe:
 
 ### 2.2.31
 
+- Queued messages resume in order when you return to the app, even with Watching off. An unconfirmed send still needs your review.
+- For a short chat message, tap Send immediately while Codex works. After you confirm, the app checks the live session and composer before sending. Drafts and approvals still block the send.
+
 - When a sign-in command waits for you, its card keeps the link and device code visible even if the pane reports that it is working. Tap Open sign-in link and enter the code only if you started the sign-in. A busy pane offers no terminal actions.
 - The card follows the current screen, including temporary agent panes and wrapped Codex device instructions. A replacement code supersedes the old one. Completion, cancellation or a failed screen read removes the card.
 

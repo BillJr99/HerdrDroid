@@ -146,16 +146,16 @@ class QueueDefault2220Test {
         listOf("Send immediately", "Send when ready", "Remove").forEach { rule.onNodeWithText(it).assertDoesNotExist() }
     }
 
-    @Test fun busyCodexWithoutSteeringOffersOneInlineWaitAction() = screen(agent = "codex", frame = "Codex is working") {
+    @Test fun busyCodexOffersFreshCheckBeforeAnyWrite() = screen(agent = "codex", frame = "Codex is working") {
         send("later on codex")
         assertInlineOnly("later on codex")
         hold("later on codex")
-        menu("Send immediately").assertDoesNotExist()
-        menu("Send when ready").performClick()
+        menu("Send when ready").assertDoesNotExist()
+        menu("Send immediately").performClick()
         rule.onAllNodesWithText("later on codex").assertCountEquals(1)
-        assertTrue(vm.queued.single().steerWhenReady)
+        assertFalse(vm.queued.single().steerWhenReady)
         assertNull(vm.notice)
-        assertNull(vm.sendNowConfirm)
+        assertNotNull(vm.sendNowConfirm)
         assertTrue(writes.isEmpty())
     }
 
