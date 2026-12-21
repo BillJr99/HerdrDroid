@@ -112,6 +112,25 @@ class CodexQueuedQuestion2215Test {
     private fun SuccessiveCardAnswerTest.Fixture.chat(): Prompt =
         checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Codex")) { "no chat card" }
 
+    private fun checkReceipt(after: String, expected: Boolean, reappears: Boolean = false) = autoFixture(res("picker.txt")) {
+        val card = chat()
+        var delivered = false
+        var pauses = 0
+        vm.submitReceiptPause = { if (++pauses == 2 && reappears) frame = res("queued.txt") }
+        afterKeys = { if (it == "enter") after else null }
+        vm.answerChoice("p1", card, card.choices.first(), target = checkNotNull(vm.paneTextTarget),
+            onDelivered = { delivered = true })
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("enter"), sent)
+        assertEquals(expected, delivered)
+    }
+
+    @Test fun unchangedPickerIsNotDelivered() = checkReceipt(res("picker.txt"), false)
+    @Test fun collapsedQuestionIsNotDelivered() = checkReceipt(res("queued.txt"), false)
+    @Test fun blankReadIsNotDelivery() = checkReceipt(" ", false)
+    @Test fun questionReturnsAfterRedraw() = checkReceipt(res("after.txt"), false, true)
+    @Test fun clearedPickerConfirmsDelivery() = checkReceipt(res("after.txt"), true)
+
     @Test fun answerAnOpenPickerWithoutReopeningIt() = autoFixture(res("picker.txt")) {
         val card = chat()
         afterKeys = { keys -> when (keys) {

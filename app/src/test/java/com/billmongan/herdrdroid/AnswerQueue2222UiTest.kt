@@ -19,12 +19,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowTrace
 
 /**
- * 2.2.22 (answer queue): a tapped card is dismissed at once, in Chat and in Questions, while its answer is still
- * being verified; it comes back when the answer cannot be sent; a second tap never sends twice; and an approval
- * that waited on a verification is never sent to another agent that took the pane.
- *
- * Answer rows disappear before the live read and key confirmation. If delivery fails while the question is
- * still on screen, the card returns in Chat and Questions.
+ * Keep the answer visible but disabled until verification finishes in Chat and Questions.
+ * A second tap must never send twice or approve a command on a replacement pane.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w420dp-h2000dp")
@@ -89,21 +85,22 @@ class AnswerQueue2222UiTest {
 
     // ---- Chat ----
 
-    @Test fun aTappedCardIsGoneAtOnceInChat() = run {
+    @Test fun aTappedCardStaysVisibleInChat() = run {
         chat()
         assertTrue("the card is on screen first", answerRows().isNotEmpty())
+        delayKeysMs = 5_000
         option("Yes").performClick()
         rule.waitForIdle()
-        assertTrue("the tapped card is dismissed at once", answerRows().isEmpty())
+        assertTrue("the card stays visible", answerRows().isNotEmpty())
     }
 
-    @Test fun aTappedCardStaysGoneWhileItsAnswerIsBeingVerified() = run {
+    @Test fun aTappedCardStaysVisibleWhileItsAnswerIsBeingVerified() = run {
         chat()
         // The keys' acknowledgement is held, so the fresh read has not confirmed anything yet.
         delayKeysMs = 5_000
         option("Yes").performClick()
         rule.waitForIdle()
-        assertTrue("the card is dismissed while the keys are unconfirmed", answerRows().isEmpty())
+        assertTrue("the card stays visible while unconfirmed", answerRows().isNotEmpty())
         drainWithTime { sent.isNotEmpty() && !vm.answerInFlight("p1") }
         assertEquals(listOf("enter"), sent)
     }
@@ -139,14 +136,15 @@ class AnswerQueue2222UiTest {
 
     // ---- Questions ----
 
-    @Test fun aTappedCommandRequestIsGoneAtOnceInQuestions() = run {
+    @Test fun aTappedCommandRequestStaysVisibleInQuestions() = run {
         questions()
         val entry = vm.questionsFeed.entries.single { it.state == EntryState.READY }
         assertTrue("the entry is the command request", entry.prompt?.choices?.isNotEmpty() == true)
         assertTrue("the entry's answers are on screen", answerRows().isNotEmpty())
+        delayKeysMs = 5_000
         option("Yes").performClick()
         rule.waitForIdle()
-        assertEquals("the tapped entry's answers are dismissed", 0, answerRows().size)
+        assertTrue("choices stay visible", answerRows().isNotEmpty())
     }
 
     @Test fun aQuestionComesBackWhenItsAnswerFailsInQuestions() = run {
