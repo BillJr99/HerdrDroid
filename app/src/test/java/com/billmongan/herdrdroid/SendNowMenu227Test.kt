@@ -11,9 +11,7 @@ import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.viewModelScope
@@ -132,12 +130,11 @@ class SendNowMenu227Test {
         withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "a queued hello") }) { vm, commands, link ->
             link(Link.CONNECTED)
             rule.onNodeWithText("Queued").assertExists()
-            // 2.2.19: the row's own button is always enabled. 2.2.20: it has the menu's name.
-            rule.onNodeWithText("Send immediately").assertExists()
+            rule.onNodeWithText("Send immediately").assertDoesNotExist()
             rule.onNodeWithText("Send now").assertDoesNotExist()
             rule.onNodeWithText("a queued hello").performTouchInput { longClick() }
             // 2.2.8: 2.2.13: Claude's Send now never presses a key; with Share.
-            rule.onAllNodesWithText("Send immediately").assertCountEquals(2)
+            rule.onAllNodesWithText("Send immediately").assertCountEquals(1)
             rule.onNodeWithText("Share").assertExists()
             rule.onNodeWithText("Copy").assertExists()
             // Some reads (agent versions, quotas) still go past the fake to a connection that is
@@ -165,13 +162,12 @@ class SendNowMenu227Test {
             agent = "omp",
         ) { vm, commands, _ ->
                 rule.onNodeWithText("Queued").assertExists()
-                rule.onNodeWithText("Send immediately").assertExists()
+                rule.onNodeWithText("Send immediately").assertDoesNotExist()
                 rule.onNodeWithText("omp queued hello").performTouchInput { longClick() }
-                // Both the button and the menu use the same guarded attempt.
                 rule.onNodeWithText("Copy").assertExists()
                 rule.onNodeWithText("Share").assertExists()
                 rule.onNodeWithText("Send immediately (background running tasks)").assertDoesNotExist()
-                rule.onAllNodesWithText("Send immediately").assertCountEquals(2)
+                rule.onAllNodesWithText("Send immediately").assertCountEquals(1)
                 rule.runOnIdle {
                     assertEquals("stays queued, no Force Send dialog", listOf("omp queued hello"), vm.queued.map { it.text })
                     assertNull(vm.sendNowConfirm)
@@ -180,16 +176,17 @@ class SendNowMenu227Test {
         }
 
 
-    /** 2.2.19: a queued row never shows a grey, dead button. It always reads Send immediately (2.2.20) and is enabled. */
     @Test fun queuedRowSendNowIsEnabledWhileTheLinkIsDown() =
         withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "queued while offline") }) { vm, commands, link ->
             link(Link.OFFLINE)
+            forceSendIsEnabledAndExplains("queued while offline", "Send immediately")
             rule.onNodeWithText("Send immediately").assertIsEnabled()
             rule.runOnIdle { assertEquals(listOf("queued while offline"), vm.queued.map { it.text }) }
         }
 
     @Test fun queuedRowSendNowIsEnabledWhenThePaneNeedsYou() =
         withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "queued at a prompt") }, status = Status.NEEDS_YOU, jsonStatus = "blocked") { vm, commands, _ ->
+            forceSendIsEnabledAndExplains("queued at a prompt", "Send immediately")
             rule.onNodeWithText("Send immediately").assertIsEnabled()
             rule.onNodeWithText("Send immediately").performClick()
             // Tapping explains why it did not go; it never just stays grey, and nothing is typed.
@@ -206,6 +203,7 @@ class SendNowMenu227Test {
         val idle = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/ordinary-after-cancel.txt")).readText().trimEnd()
         withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "stale blocked hello") }, status = Status.NEEDS_YOU, jsonStatus = "blocked") { vm, commands, _ ->
             commands.screen = idle
+            forceSendIsEnabledAndExplains("stale blocked hello", "Send immediately")
             rule.onNodeWithText("Send immediately").performClick()
             rule.waitUntil(5000) { commands.writes.isNotEmpty() }
             rule.runOnIdle { assertTrue(commands.writes.any { "stale blocked hello" in it }) }
@@ -299,11 +297,14 @@ class SendNowMenu227Test {
     /** Rows move when one leaves: a press held on a row is that row's or nobody's, never the one now under the finger. */
     @Test fun aPressHeldWhileItsRowLeavesActsOnNoOtherRow() =
         withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "first row"); vm.enqueue("p1", "second row") }) { vm, commands, _ ->
-            val first = rule.onAllNodesWithText("Remove").onFirst().fetchSemanticsNode().boundsInRoot.center
-            rule.onRoot().performTouchInput { down(first) }
+            rule.onNodeWithText("first row").performTouchInput { longClick() }
+            val remove = rule.onNode(hasText("Remove") and hasAnyAncestor(isPopup()))
+            remove.performTouchInput { down(center) }
             rule.runOnUiThread { vm.cancelQueued(vm.queued.first()) }
             rule.waitForIdle()
-            rule.onRoot().performTouchInput { up() }
+            // Removing the row disposes its popup window and cancels the touch before finger-up.
+            remove.assertDoesNotExist()
+            rule.onNodeWithText("second row").assertExists()
             rule.runOnIdle {
                 assertEquals(listOf("second row"), vm.queued.map { it.text })
                 assertTrue(commands.writes.toString(), commands.writes.isEmpty())

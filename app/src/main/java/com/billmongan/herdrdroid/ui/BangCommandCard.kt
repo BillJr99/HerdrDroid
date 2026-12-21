@@ -46,6 +46,7 @@ import com.billmongan.herdrdroid.diag.Redact
 import com.billmongan.herdrdroid.questions.BangCard
 import com.billmongan.herdrdroid.questions.BangRun
 import com.billmongan.herdrdroid.questions.BangState
+import com.billmongan.herdrdroid.questions.bangCardsInPane
 import com.billmongan.herdrdroid.questions.bangOutput
 import com.billmongan.herdrdroid.questions.bangRun
 import com.billmongan.herdrdroid.questions.dismissBangCard
@@ -236,7 +237,7 @@ internal fun PaneBangCards(vm: AppViewModel, paneId: String, pane: Pane?, questi
     if (!below && vm.transcriptPaneId == paneId) LaunchedEffect(server, paneId, items, pane.sessionId, pane.terminalId, pane.cwd, pane.agent) {
         vm.readBangCards(server, pane, items)
     }
-    val cards = vm.bangCards.cards.filter { it.serverId == server && it.paneId == paneId && it.sameOccupant(pane) }
+    val cards = vm.bangCardsInPane(pane)
     val shown = cards.filter { !questionOpen || it.key in places.below }
         .filter { places.below.getOrPut(it.key) { places.scrolledUp() } == below }
     if (!below) LaunchedEffect(cards) { places.below.keys.retainAll(cards.map { it.key }.toSet()) }

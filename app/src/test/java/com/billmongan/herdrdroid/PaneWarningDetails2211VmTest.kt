@@ -536,19 +536,17 @@ class PaneWarningDetails2211VmTest {
         assertEquals(1, vm.warningFor(pane))
     }
 
-    @Test fun busyCodexReadsOnlyTemporaryPaneAndDismissHidesThisOccupant() = fixture {
+    /** 2.2.22 (Bill: a busy pane's warnings must come from the busy pane, not a temporary one): a busy
+     * codex pane is read in place, with no temporary pane, and its warning is dismissed per occupant. */
+    @Test fun busyCodexReadsTheMainPaneInPlaceAndDismissHidesThisOccupant() = fixture {
         busy()
         seedCount(1)
-        var probes = 0
-        vm.openPaneWarnings(pane.id, probe = { _, current ->
-            assertTrue(current())
-            probes++
-            PaneWarningResult.Ready(listOf(diagnostic))
-        }) { _, _, _ -> error("Must not open the original") }
-        assertEquals(1, probes)
+        var reads = 0
+        vm.openPaneWarnings(pane.id) { target, _, _ -> assertEquals(pane.id, target.pane.id); reads++; PaneWarningResult.Ready(listOf(diagnostic)) }
+        assertEquals(1, reads)
         val review = checkNotNull(vm.paneWarningReview)
-        assertTrue(review.temporary)
-        assertFalse(review.warnings.single().canDiagnose)
+        assertEquals(pane.id, review.paneId)
+        assertEquals(listOf(diagnostic), review.warnings.map { it.text })
         vm.dismissPaneWarning(pane.id, diagnostic)
         assertNull(vm.paneWarningReview)
         assertTrue(vm.warningsHidden(pane))
@@ -556,14 +554,13 @@ class PaneWarningDetails2211VmTest {
         assertFalse(vm.warningsHidden(pane))
     }
 
-    @Test fun busyDuringReadUsesProbeAndReportsFailureInline() = fixture {
+    /** 2.2.22: a busy read is retried inline in the same card; no toast, no temporary pane. */
+    @Test fun busyDuringReadRetriesTheMainPaneInline() = fixture {
         seedCount(1)
-        vm.openPaneWarnings(pane.id, probe = { _, _ ->
-            PaneWarningResult.Unavailable("Could not open temporary pane.")
-        }) { _, _, _ -> PaneWarningResult.Busy }
-        val review = checkNotNull(vm.paneWarningReview)
-        assertTrue(review.retry)
-        assertEquals("Could not open temporary pane.", review.issue)
+        var reads = 0
+        vm.openPaneWarnings(pane.id) { _, _, _ -> reads++; PaneWarningResult.Busy }
+        assertTrue(checkNotNull(vm.paneWarningReview).waitingForIdle)
+        assertTrue(reads >= 1)
     }
 
     private class Fixture : Herdr.Commands {

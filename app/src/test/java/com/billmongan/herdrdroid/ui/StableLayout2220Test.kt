@@ -237,10 +237,10 @@ class StableLayout2220Test {
     private var candidates by mutableStateOf(listOf(pane("p1", "claude"), pane("p2", "codex"), pane("p3", "pi")))
 
     private fun coordinator(section: String) = rule.setContent {
-        CogloadBody(coordinator = "claude", quiet = false, section = section, summary = "", lines = emptyList(), actions = actions,
-            draft = "", notice = null, pluginNote = null, sendEnabled = false, candidates = candidates, onSection = {}, onQuiet = {},
+        CogloadBody(coordinator = "claude", section = section, summary = "", lines = emptyList(), actions = actions,
+            draft = "", notice = null, pluginNote = null, sendEnabled = false, candidates = candidates, onSection = {},
             onCoordinator = { fired += "coordinator:$it" }, onDraft = {}, onSend = {}, onDictate = {}, onRefresh = {}, onMark = {},
-            onCancel = { fired += "cancel:$it" }, onMerge = {}, onMenu = {}, onBack = {})
+            onCancel = { fired += "cancel:$it" }, onMerge = {}, onMenu = {})
     }
 
     @Test fun aHeldCancelInTheCoordinatorQueueNeverDropsTheNextMessage() {

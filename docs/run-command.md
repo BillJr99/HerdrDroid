@@ -15,6 +15,8 @@ The card shows the command, which pane asked, the folder, and where it will run.
 
 The card stays until you run or dismiss it, or until the agent takes the request back or replaces it. It stays while the agent works and while a question is open. Messages that arrive by themselves, such as a line from another agent or the end of a background task, leave it alone. If a question is open when a new request arrives, the card waits for the question in Chat, so that nothing moves under your finger; the Questions view shows it at once.
 
+While a card waits, the pane that asked also shows the same **Needs you** state as a question in the agent list and the drawer, not only in the Questions count. It clears when the card is run, dismissed, taken back, or the pane's agent session changes. A card belongs to one server, so it never marks a pane on another server.
+
 A request you ran or dismissed does not come back, also after a restart. To remember it, the app stores a fingerprint of the request and not the command. When the agent asks for the same command again later, that is a new request with a new card.
 
 ## With a long press

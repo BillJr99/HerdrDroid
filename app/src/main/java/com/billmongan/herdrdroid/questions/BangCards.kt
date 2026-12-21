@@ -166,8 +166,18 @@ internal fun AppViewModel.readBangCards(serverId: String, pane: Pane, items: Lis
 }
 
 /**
+ * 2.2.22 (run dismiss): a card you tapped Run on is queued or on its way, so the views dismiss it at once. The store
+ * keeps it, so a run that fails brings it back; one that may have run stays ([BangState.MAYBE]), and the guards in
+ * [runBangCommand] are unchanged.
+ */
+internal fun AppViewModel.bangCardDismissed(card: BangCard): Boolean = when (bangRun(card).state) {
+    BangState.QUEUED, BangState.SENDING -> true
+    else -> false
+}
+
+/**
  * The cards the Questions view and the drawer badge count: on the open server, for a pane that is still there with the
- * same agent session, whatever it is doing (2.2.20).
+ * same agent session, whatever it is doing (2.2.20), without the ones already queued or on their way (2.2.22).
  */
 internal fun AppViewModel.bangCardsShown(): List<BangCard> {
     val server = current?.id ?: return emptyList()
@@ -175,10 +185,30 @@ internal fun AppViewModel.bangCardsShown(): List<BangCard> {
     if (cards.isEmpty()) return emptyList()
     val panes = sessions().filter { it.server.id == server }.associateBy { it.pane.id }
     return cards.filter { c -> panes[c.paneId]?.let { s -> !s.pane.isProbe && c.sameOccupant(s.pane) } == true }
+        .filterNot { bangCardDismissed(it) }
 }
 
-/** The cards that still wait for you: not the ones that ran. */
+/** The open cards of [pane] in the Chat: its cards, without the ones already queued or on their way (2.2.22). */
+internal fun AppViewModel.bangCardsInPane(pane: Pane): List<BangCard> {
+    val server = current?.id ?: return emptyList()
+    return bangCards.cards.filter { it.serverId == server && it.paneId == pane.id && it.sameOccupant(pane) }
+        .filterNot { bangCardDismissed(it) }
+}
+
+/** The cards that still wait for you: not the ones that ran, nor the ones already queued or sending (2.2.22). */
 internal fun AppViewModel.bangCardsWaiting(): Int = bangCardsShown().count { bangRun(it).state != BangState.RAN }
+
+/**
+ * 2.2.22: whether [pane] on [serverId] still has a command card waiting for you, whatever its own status. The Agents
+ * menu shows this as the same "needs you" state as a question, so a Pi command request is not only a Questions count.
+ */
+internal fun AppViewModel.waitingBangCard(serverId: String, pane: Pane): Boolean {
+    if (pane.isProbe) return false
+    return bangCards.cards.any { c ->
+        c.serverId == serverId && c.paneId == pane.id && c.sameOccupant(pane) &&
+            !bangCardDismissed(c) && bangRun(c).state != BangState.RAN
+    }
+}
 
 /** How [card] stands now. While its row is in the queue, the row says it. */
 internal fun AppViewModel.bangRun(card: BangCard): BangRun {
@@ -293,7 +323,7 @@ private fun AppViewModel.runInNewTab(card: BangCard, onDone: (CommandTab?, Boole
         try {
             val tab = client.runInCommandTab(card.serverId, card.pane, card.request.command, connection, tmpScriptBytes(), ::current)
             DiagLog.log("command", "${if (tab != null) "submitted" else "refused"} ${card.paneId} terminal")
-            if (tab != null) onDone(tab, true, null) else onDone(null, false, "Not run: the computer was busy, or the pane or its folder changed. Check the card and tap Run again.")
+            if (tab != null) onDone(tab, true, null) else onDone(null, false, "Not run: the pane or its folder changed, or the computer had no free channel. Check the card and tap Run again.")
         } catch (c: kotlinx.coroutines.CancellationException) {
             throw c
         } catch (_: Exception) {

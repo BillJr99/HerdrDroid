@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
@@ -35,7 +35,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -87,9 +86,10 @@ import com.billmongan.herdrdroid.cogload.summarizeBoard
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.sameOccupant
+import com.billmongan.herdrdroid.store.Server
 import org.json.JSONObject
 
-internal val cogloadSections = listOf("Status", "Needs you", "Health", "Queue", "Decisions", "To coordinator")
+internal val cogloadSections = listOf("Health", "Queue", "Decisions", "To coordinator")
 
 internal fun cogloadSectionSubtitle(section: String): String = when (section) {
     "Status" -> "Counts board cards cached on this phone; no model call and no plugin needed."
@@ -114,8 +114,7 @@ internal fun CogloadScreen(vm: AppViewModel) {
     }
 
     var coordinator by remember(serverId) { mutableStateOf(CogloadPrefs.coordinator(context, serverId)) }
-    var quiet by remember { mutableStateOf(CogloadPrefs.quiet(context)) }
-    var section by remember { mutableStateOf("Status") }
+    var section by remember { mutableStateOf("To coordinator") }
     val sync = vm.coordinatorSync
     val id = serverId.orEmpty()
     val file = sync.files[id]
@@ -309,7 +308,9 @@ internal fun CogloadScreen(vm: AppViewModel) {
             }
         },
         serverLabel = serverLabel,
-        quiet = quiet,
+        servers = vm.servers,
+        selectedServerId = serverId,
+        onServer = { id -> vm.switchTo(id, null) },
         section = section,
         summary = summary,
         lines = lines,
@@ -326,11 +327,6 @@ internal fun CogloadScreen(vm: AppViewModel) {
         installProgress = installProgress,
         installError = installError,
         onSection = { section = it },
-        onQuiet = {
-            quiet = it
-            CogloadPrefs.setQuiet(context, it)
-            vm.cogloadSession.syncTypingHold()
-        },
         onCoordinator = {
             TypingHold.pulse()
             coordinator = it
@@ -404,14 +400,15 @@ internal fun CogloadScreen(vm: AppViewModel) {
         onRetryInstall = ::runInstall,
         onHelp = { showHelp = true },
         onMenu = { vm.drawerOpen = true },
-        onBack = vm::goHome,
     )
 }
 
 @Composable
 internal fun CogloadBody(
     coordinator: String,
-    quiet: Boolean,
+    servers: List<Server> = emptyList(),
+    selectedServerId: String? = null,
+    onServer: (String) -> Unit = {},
     section: String,
     summary: String,
     lines: List<String>,
@@ -429,7 +426,6 @@ internal fun CogloadBody(
     installProgress: String? = null,
     installError: String? = null,
     onSection: (String) -> Unit,
-    onQuiet: (Boolean) -> Unit,
     onCoordinator: (String) -> Unit,
     onDraft: (String) -> Unit,
     onSend: () -> Unit,
@@ -442,7 +438,6 @@ internal fun CogloadBody(
     onRetryInstall: () -> Unit = {},
     onHelp: () -> Unit = {},
     onMenu: () -> Unit,
-    onBack: () -> Unit,
     settings: (@Composable () -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
@@ -454,23 +449,15 @@ internal fun CogloadBody(
                     Icon(Icons.Filled.Info, contentDescription = "Coordinator help", tint = Palette.Ink)
                 }
                 TextButton(onClick = onRefresh) { Text("Refresh") }
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Palette.Ink)
-                }
             }
         }
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().testTag("cogload-quiet")) {
-                Text("Hold automatic messages for 15 minutes", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                Switch(checked = quiet, onCheckedChange = onQuiet, modifier = Modifier.testTag("cogload-quiet-switch"))
+            if (servers.isNotEmpty()) {
+                ServerPicker(servers, selectedServerId, onServer)
             }
-            Text(
-                "Server nudges and automatic kickoffs wait 15 minutes from switch-on; typing anywhere also holds them about 20 s after the last key.",
-                color = Palette.Muted, fontSize = 13.sp,
-            )
             if (settings != null) settings() else CoordinatorPanePicker(
                 coordinator = coordinator,
                 candidates = candidates,
@@ -546,6 +533,52 @@ internal fun CogloadBody(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ServerPicker(servers: List<Server>, selectedServerId: String?, onServer: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val selected = servers.firstOrNull { it.id == selectedServerId }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Server", color = Palette.Muted, fontSize = 12.5.sp)
+        Box(Modifier.fillMaxWidth()) {
+            Surface(
+                color = Palette.Card,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, Palette.Line),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = true }
+                    .testTag("cogload-server-picker"),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        selected?.name?.ifBlank { selected.id } ?: "No server",
+                        color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.weight(1f),
+                    )
+                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Choose server", tint = Palette.Muted)
+                }
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                servers.forEach { s ->
+                    key(s.id) {
+                        DropdownMenuItem(
+                            text = { Text(s.name.ifBlank { s.id }) },
+                            onClick = { expanded = false; onServer(s.id) },
+                            modifier = Modifier.testTag("cogload-server-option-${s.id}"),
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            "This screen reads and acts on the selected server only.",
+            color = Palette.Muted, fontSize = 12.5.sp,
+        )
     }
 }
 
@@ -732,10 +765,7 @@ internal fun CogloadHelpDialog(onDismiss: () -> Unit) {
     val entries = listOf(
         "Coordinator pane" to "Choose Automatic or an agent on this server. Set the fallback order and handoff percentage here.",
         "Install / Update plugin" to "Uploads the bundled coordinator plugin to $COGLOAD_INSTALL_DIR over SSH, links and enables it in Herdr, and verifies with plugin list. Requires confirmation first; never uses sudo or deletes files.",
-        "Hold automatic messages for 15 minutes" to "When switched on, server nudges and automatic kickoffs pause for 15 minutes from switch-on. Typing anywhere in the app also pauses them for about 20 seconds after your last keypress.",
         "Refresh" to "Re-checks whether the coordinator plugin is installed and reloads the open section.",
-        "Status" to "Summarizes board card counts cached on this phone (Needs you, Doing, Blocked, Waiting, Review, Done) without calling a model.",
-        "Needs you & Mark seen" to "Lists cards waiting on you and items finished since you last looked. Mark seen moves that mark to now so finished items clear.",
         "Health" to "Shows pane model, reasoning, context use, quota, skills, queued messages and quota holds from the server's health tool.",
         "Queue, Cancel & Merge" to "Lists pending inter-pane messages without their text. Cancel removes one queued entry; Merge folds everything queued for a tab into one send.",
         "Decisions" to "Shows recent entries from the server's decisions log (time, quoted words, rule, section and card).",
@@ -759,6 +789,44 @@ internal fun CogloadHelpDialog(onDismiss: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
+}
+
+/**
+ * The fallback order. On a narrow screen each agent name gets its own line above the Up/Down and
+ * Remove buttons, so no name is clipped.
+ */
+@Composable
+internal fun CoordinatorFallbackChain(
+    order: List<String>,
+    onMove: (Int, Int) -> Unit,
+    onRemove: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        order.forEachIndexed { index, label ->
+            key(label) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val narrow = maxWidth < 340.dp
+                    if (narrow) {
+                        Column {
+                            Text(label, color = Palette.Ink)
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                TextButton(enabled = index > 0, onClick = { onMove(index, index - 1) }) { Text("Up") }
+                                TextButton(enabled = index < order.lastIndex, onClick = { onMove(index, index + 1) }) { Text("Down") }
+                                TextButton(enabled = order.size > 1, onClick = { onRemove(label) }) { Text("Remove") }
+                            }
+                        }
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(label, Modifier.weight(1f))
+                            TextButton(enabled = index > 0, onClick = { onMove(index, index - 1) }) { Text("Up") }
+                            TextButton(enabled = index < order.lastIndex, onClick = { onMove(index, index + 1) }) { Text("Down") }
+                            TextButton(enabled = order.size > 1, onClick = { onRemove(label) }) { Text("Remove") }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -794,22 +862,16 @@ private fun CoordinatorSettings(
         picker(if (file == null) legacy else current.selected ?: "Automatic", "select", agents) { edit("selected", it) }
         Text("Your choice hands off at the limit and returns when its quota resets.", fontSize = 13.sp)
         Text("Fallback chain")
-        order.forEachIndexed { index, label ->
-            key(label) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, Modifier.weight(1f))
-                    fun move(to: Int) {
-                        val updated = order.toMutableList()
-                        updated.removeAt(index)
-                        updated.add(to, label)
-                        edit("order", org.json.JSONArray(updated))
-                    }
-                    TextButton(enabled = index > 0, onClick = { move(index - 1) }) { Text("Up") }
-                    TextButton(enabled = index < order.lastIndex, onClick = { move(index + 1) }) { Text("Down") }
-                    TextButton(enabled = order.size > 1, onClick = { edit("order", org.json.JSONArray(order - label)) }) { Text("Remove") }
-                }
-            }
-        }
+        CoordinatorFallbackChain(
+            order = order,
+            onMove = { from, to ->
+                val updated = order.toMutableList()
+                val label = updated.removeAt(from)
+                updated.add(to, label)
+                edit("order", org.json.JSONArray(updated))
+            },
+            onRemove = { edit("order", org.json.JSONArray(order - it)) },
+        )
         picker("Add agent", "add", agents - order.toSet()) { if (it != null) edit("order", org.json.JSONArray(order + it)) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(percent, { percent = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f),

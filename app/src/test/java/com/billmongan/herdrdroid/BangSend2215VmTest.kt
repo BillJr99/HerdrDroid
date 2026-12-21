@@ -13,8 +13,10 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.BangCard
 import com.billmongan.herdrdroid.questions.BangState
+import com.billmongan.herdrdroid.questions.bangCardsInPane
 import com.billmongan.herdrdroid.questions.bangCardsShown
 import com.billmongan.herdrdroid.questions.bangCardsWaiting
+import com.billmongan.herdrdroid.questions.waitingBangCard
 import com.billmongan.herdrdroid.questions.bangRun
 import com.billmongan.herdrdroid.questions.dismissBangCard
 import com.billmongan.herdrdroid.questions.runBangCommand
@@ -124,21 +126,40 @@ class BangSend2215VmTest {
         assertNull("no warning", vm.bangRun(card).note)
         assertNull("no toast", vm.notice)
         setPaneStatus(Status.WORKING)
-        assertEquals("the Questions view keeps it", listOf(card), vm.bangCardsShown())
-        // A second tap does not queue it twice, and Dismiss takes it out of the queue.
+        // 2.2.22 run dismiss: the queued card leaves the Questions view, the badge and the Chat at once, while the
+        // backing registry and the queue keep it, and a second tap neither queues nor writes it again.
+        assertTrue("dismissed from the Questions view: ${vm.bangCardsShown()}", vm.bangCardsShown().isEmpty())
+        assertEquals("the badge drops it", 0, vm.bangCardsWaiting())
+        assertFalse("Agents clears the queued request", vm.waitingBangCard("bang", pane))
+        assertTrue("dismissed from the Chat: ${vm.bangCardsInPane(pane)}", vm.bangCardsInPane(pane).isEmpty())
+        assertEquals("the store keeps it", listOf(card), vm.bangCards.cards)
+        assertEquals("the queue keeps its row", 1, vm.queued.size)
         run(card)
-        assertEquals(1, vm.queued.size)
+        assertEquals("no second row", 1, vm.queued.size)
+        assertTrue("no duplicate write: ${writes()}", writes().isEmpty())
         vm.dismissBangCard(card)
-        assertTrue(vm.queued.isEmpty() && vm.bangCards.cards.isEmpty())
+        assertTrue("Dismiss takes the row", vm.queued.isEmpty())
+        assertTrue("and the card", vm.bangCards.cards.isEmpty())
+    }
+
+    /** 2.2.22: a card whose run failed is shown again, so it can be tried again. */
+    @Test fun aFailedRunShowsTheCardAgain() = fixture("pi", "idle") {
+        val card = card("Please run `pwd`")
+        inputExit = -3
+        assertEquals(BangState.FAILED, run(card))
+        assertEquals("the card returns, to try again", listOf(card), vm.bangCardsShown())
+        assertTrue("Agents flags a failed request again", vm.waitingBangCard("bang", pane))
+        assertEquals("and in the Chat", listOf(card), vm.bangCardsInPane(pane))
+        assertEquals("the store kept it", listOf(card), vm.bangCards.cards)
     }
 
     @Test fun aCommandTabThatGotNoChannelDidNotRun() = fixture("pi", "idle") {
         val card = card("Run:\n```sh\npwd\n```")
         inputExit = -3
         assertEquals(BangState.FAILED, run(card))
-        assertEquals(1, inputs.size)
+        assertEquals("the pre-write refusal is retried, then gives up", 1 + 3, inputs.size)
         val note = vm.bangRun(card).note.orEmpty()
-        assertTrue(note, note.startsWith("Not run: the computer was busy"))
+        assertTrue(note, note.contains("no free channel"))
         assertEquals("the card stays, to try again", listOf(card), vm.bangCards.cards)
     }
 
@@ -190,6 +211,25 @@ class BangSend2215VmTest {
         }
     }
 
+    /**
+     * 2.2.22: a temporary Pi pane has no shell mode of its own, so an explicit "! make test" card runs in a new
+     * Command tab in the pane's own folder even while the agent works, and no key reaches the busy agent.
+     */
+    @Test fun aBusyPiGetsAnExplicitCommandInANewTabInItsOwnFolder() = fixture("pi", "idle") {
+        setPane(pane.copy(tabLabel = "pi-tmp1"))
+        agentStatus = "working"
+        setPaneStatus(Status.WORKING)
+        val card = card("Run `! make test`")
+        assertEquals(BangState.RAN, run(card))
+        val (launch, data) = inputs.single()
+        val json = org.json.JSONObject(data)
+        assertEquals("make test", json.getString("command"))
+        assertEquals("the pane's own folder", pane.cwd, json.getString("cwd"))
+        assertTrue("the pinned occupant check runs first: $launch", launch.contains("&& HERDR_BIN_PATH="))
+        assertTrue("no key into the busy agent: ${writes()} ${bangs()}", writes().isEmpty() && bangs().isEmpty())
+        assertEquals("w1:t2", vm.bangRun(card).tab?.tab)
+    }
+
     @Test fun runNowInANewTabTakesAQueuedCommandOutOfTheQueue() = fixture("claude", claudeScreen()) {
         agentStatus = "working"
         viewport = claudeScreen() + " · esc to interrupt"
@@ -210,6 +250,19 @@ class BangSend2215VmTest {
         assertEquals(BangState.FAILED, run(card))
         assertTrue(vm.bangRun(card).note.orEmpty().startsWith("Not run"))
         assertEquals(2, inputs.size)
+    }
+
+    /** A command tab whose submission is uncertain (the write broke after it began) is never started again by itself. */
+    @Test fun aCommandTabWhoseSubmissionIsUncertainIsNeverStartedAgainByItself() = fixture("pi", "idle") {
+        val card = card("Run `! make test`")
+        inputResult = { throw java.io.IOException("broken pipe") }
+        assertEquals(BangState.MAYBE, run(card))
+        assertTrue(vm.bangRun(card).note.orEmpty(), vm.bangRun(card).note.orEmpty().contains("may have started"))
+        // The queue's passes and a fresh read of the same turn never start it again.
+        connected(6)
+        vm.bangCards.seen("bang", pane, BangCommands.find("Run `! make test`"), 2)
+        assertEquals(1, inputs.size)
+        assertEquals(BangState.MAYBE, vm.bangRun(card).state)
     }
 
     @Test fun aCommandThatChangedAfterTheCardWasDrawnDoesNotRun() = fixture("claude", claudeScreen()) {
@@ -279,6 +332,22 @@ class BangSend2215VmTest {
         setPane(pane.copy(sessionId = "changed"))
         assertEquals(BangState.READY, run(c))
         assertTrue(inputs.isEmpty())
+    }
+
+    /** The card belongs to the folder it was read in: another folder in the pane refuses the Command tab. */
+    @Test fun aChangedFolderRefusesTheCommandTab() = fixture("pi", "idle") {
+        val c = card("Please run `make test`")
+        setPane(pane.copy(cwd = "/elsewhere"))
+        assertEquals(BangState.READY, run(c))
+        assertTrue("nothing ran: ${inputs}", inputs.isEmpty())
+    }
+
+    /** A card from another server never runs in this pane's Command tab. */
+    @Test fun aPiCommandTabFromAnotherServerTypesNothing() = fixture("pi", "idle") {
+        vm.bangCards.seen("elsewhere", pane, BangCommands.find("Please run `make test`"), 1)
+        run(vm.bangCards.cards.single())
+        assertTrue("nothing ran: ${inputs}", commands.isEmpty() && vm.queued.isEmpty() && inputs.isEmpty())
+        assertTrue(vm.bangCardsShown().isEmpty())
     }
 
     /**
@@ -603,6 +672,24 @@ class BangSend2215VmTest {
         assertTrue(vm.queued.isEmpty())
     }
 
+    /**
+     * A NO_CHANNEL on the command's own write is a refusal before any key: nothing was typed, so the row knows the
+     * command never went and tries again by itself once a channel is free, with no second tap.
+     */
+    @Test fun aCommandRefusedWithNoChannelGoesByItselfOnceAChannelIsFree() = fixture("claude", claudeScreen()) {
+        vm.holdReconnectForTest()
+        runExit = -3
+        assertFalse("it waits, it does not need a tap", runTyped("! make test"))
+        assertEquals("the refused write is recorded, nothing ran", 1, writes().size)
+        assertTrue("no note, no tap needed", vm.queued.single().note == null && !vm.queued.single().needsTap)
+        runExit = 0
+        connected(6)
+        assertEquals("the row tried again by itself", 2, writes().size)
+        assertTrue("the command went", writes().last().contains("'pane' 'run' 'p1' 'make test'"))
+        assertTrue("the row is gone", vm.queued.isEmpty())
+        assertNull(vm.notice)
+    }
+
     /** The same when the link breaks in the middle of that write: the command was never on its way, so nothing says it may have run. */
     @Test fun aLinkLostWhileTheBangIsWrittenGoesOnByItself() = fixture("claude", claudeScreen()) {
         vm.holdReconnectForTest()
@@ -861,10 +948,11 @@ class BangSend2215VmTest {
         /** Taps Run on [card] and waits until it is no longer on its way. */
         fun run(card: BangCard): BangState {
             vm.runBangCommand(card)
+            // Advance the virtual clock: a command-tab retry waits on a real delay, which
+            // idle() alone never reaches (AWS86 aCommandTabThatGotNoChannelDidNotRun).
             repeat(50) {
-                shadowOf(Looper.getMainLooper()).idle()
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
                 if (vm.bangRun(card).state != BangState.SENDING) return vm.bangRun(card).state
-                Thread.sleep(20)
             }
             error("still sending")
         }

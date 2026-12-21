@@ -140,8 +140,15 @@ class QueueDefault2220Test {
     private fun SendNowVm227Test.Fixture.becomes(status: Status, frame: String = idle) = rule.runOnUiThread { this.frame = frame; status(status); shown() }
     private fun SendNowVm227Test.Fixture.prompts() = writes.filter { it.startsWith("prompt:") || it.startsWith("text:") || it.startsWith("submit:") }
 
+    private fun assertInlineOnly(text: String) {
+        rule.onAllNodesWithText(text).assertCountEquals(1)
+        rule.onNode(hasText(text) and hasAnyAncestor(hasTestTag("chat-queue"))).assertExists()
+        listOf("Send immediately", "Send when ready", "Remove").forEach { rule.onNodeWithText(it).assertDoesNotExist() }
+    }
+
     @Test fun busyCodexWithoutSteeringOffersOneInlineWaitAction() = screen(agent = "codex", frame = "Codex is working") {
         send("later on codex")
+        assertInlineOnly("later on codex")
         hold("later on codex")
         menu("Send immediately").assertDoesNotExist()
         menu("Send when ready").performClick()
@@ -175,6 +182,7 @@ class QueueDefault2220Test {
         rule.onNodeWithText("No messages in this session yet.").assertExists()
         send("first bubble")
         send("second bubble")
+        assertInlineOnly("second bubble")
         rule.onNodeWithText("No messages in this session yet.").assertDoesNotExist()
         rule.onNode(hasText("second bubble") and hasAnyAncestor(hasTestTag("chat-queue"))).assertExists()
         hold("first bubble")
@@ -188,6 +196,7 @@ class QueueDefault2220Test {
 
     @Test fun sendToABusyAgentQueuesWithNoDialogAndNoNoteThenGoesOnce() = screen {
         send("look at this next")
+        assertInlineOnly("look at this next")
         assertEquals(listOf("look at this next"), vm.queued.map { it.text })
         assertTrue("nothing typed while it works: $writes", writes.isEmpty())
         assertNull("no toast", vm.notice)
@@ -298,8 +307,9 @@ class QueueDefault2220Test {
         passes()
         assertTrue("never typed into the prompt: $writes", writes.isEmpty())
         // The queued bubble now scrolls with Chat. Bring it back above the open question before tapping.
-        rule.onNode(hasText("Send immediately") and hasAnyAncestor(hasTestTag("chat-queue")))
-            .performScrollTo().assertIsDisplayed().performClick()
+        row("not into the dialog").performScrollTo().assertIsDisplayed()
+        hold("not into the dialog")
+        menu("Send immediately").performClick()
         passes(1)
         assertTrue(writes.isEmpty())
         assertNull("no passing note", vm.notice)
@@ -479,7 +489,8 @@ class QueueDefault2220Test {
         sendOffline("tapped offline")
         rule.runOnUiThread { state("queued", vm.queued.map { it.copy(needsTap = true, note = "Not sent: refused. Still queued.") }) }
         rule.waitForIdle()
-        rule.onNodeWithText("Send immediately").performClick()
+        hold("tapped offline")
+        menu("Send immediately").performClick()
         rule.waitForIdle()
         assertNull(vm.queued.single().note)
         waitsThenGoes("tapped offline")
@@ -488,7 +499,8 @@ class QueueDefault2220Test {
     /** The Force send question was open when the link went: its answer sends once connected. */
     @Test fun theForceSendAnswerOfflineKeepsTheRowQuiet() = screen {
         send("force me")
-        rule.onNodeWithText("Send immediately").performClick()
+        hold("force me")
+        menu("Send immediately").performClick()
         rule.waitForIdle()
         assertNotNull(vm.sendNowConfirm)
         down()
@@ -507,7 +519,9 @@ class QueueDefault2220Test {
         shadowOf(Looper.getMainLooper()).idle()
         down()
         rule.onNodeWithText(WAITING).assertExists()
-        rule.onNodeWithText("Send immediately").performClick()
+        assertInlineOnly("from a retry")
+        hold("from a retry")
+        menu("Send immediately").performClick()
         rule.waitForIdle()
         assertNull("not refused", vm.pendingSends.single().said)
         hold("from a retry")
@@ -547,10 +561,11 @@ class QueueDefault2220Test {
         }
     }
 
-    /** pi, Oh My Pi and OpenCode take no input while they work: the row's button types nothing and the row says so. */
+    /** pi, Oh My Pi and OpenCode take no input while they work: the menu action types nothing and the row says so. */
     @Test fun sendImmediatelyOnAWorkingAgentThatTakesNoInputSaysSoOnTheRow() = screen(agent = "pi", frame = "pi is working") {
         send("after this step")
-        rule.onNodeWithText("Send immediately").performClick()
+        hold("after this step")
+        menu("Send immediately").performClick()
         passes(2)
         assertTrue("nothing typed: $writes", writes.isEmpty())
         rule.onNodeWithText("can't take a message while it works", substring = true).assertExists()
@@ -568,6 +583,7 @@ class QueueDefault2220Test {
         }
         rule.waitForIdle()
         rule.onNodeWithText(TITLE).assertExists()
+        rule.onNodeWithText("Send immediately").assertExists()
         hold("from terminal")
         listOf("Send immediately", "Edit", "Copy", "Remove").forEach { menu(it).assertExists() }
         menu("Edit").performClick()

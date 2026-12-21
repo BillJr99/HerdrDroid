@@ -146,7 +146,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                 "Done and idle" to setOf(PaneAttention.DONE, PaneAttention.IDLE, PaneAttention.UNKNOWN),
             )
             for ((title, statuses) in groups) {
-                val rows = shown.filter { paneAttention(it.status, it.pending, it.blocked) in statuses }
+                val rows = shown.filter { paneAttention(it.status, it.pending, it.blocked, it.commandPending) in statuses }
                 if (rows.isEmpty()) continue
                 item(key = "h:$title") { GroupLabel(title) }
                 items(rows, key = { it.server.id + "|" + it.pane.id }) { s ->
@@ -156,6 +156,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                         lastActivity = vm.lastActivityText(s.server.id, s.pane, activityNowMs, shownStatus = s.status),
                         warningCount = vm.warningFor(s.pane, s.server.id), draft = s.current && s.pane.id in vm.paneDrafts,
                         chatDraft = s.pending,
+                        commandPending = s.commandPending,
                         onOpen = { vm.drawerOpen = false; vm.switchTo(s.server.id, s.pane.id) },
                         onRelay = if (!s.current) ({ relaying = s }) else null,
                         onRename = if (vm.canRename(s.server.id)) ({ renaming = s }) else null, onPin = { vm.togglePin(s.server, s.pane) }, onClose = { closing = s },
@@ -302,7 +303,7 @@ internal fun sessionName(p: Pane): String {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 // Keeps both release-base lastActivity and guarded tmp-pane close (vm + onCloseTmp).
-private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolean, open: Boolean, model: String?, quota: QuotaReading? = null, warningCount: Int?, draft: Boolean, chatDraft: Boolean = false, lastActivity: String? = null, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit, onCloseTmp: (() -> Unit)?, onCapture: () -> Unit) {
+private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolean, open: Boolean, model: String?, quota: QuotaReading? = null, warningCount: Int?, draft: Boolean, chatDraft: Boolean = false, commandPending: Boolean = false, lastActivity: String? = null, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit, onCloseTmp: (() -> Unit)?, onCapture: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     // The temporary close is offered only after a fresh pinned status match on this row's exact
     // label and tab id; anything less (unknown registry, unregistered pair) offers nothing.
@@ -314,8 +315,8 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolea
         }
     }
     val paneName = (if (marked) "◆ " else "") + sessionName(s.pane)
-    val status = look(s.status, draft = draft, chatDraft = chatDraft, blocked = s.blocked)
-    val pink = paneAttention(s.status, chatDraft, s.blocked) == PaneAttention.PENDING
+    val status = look(s.status, draft = draft, chatDraft = chatDraft, blocked = s.blocked, command = commandPending)
+    val pink = paneAttention(s.status, chatDraft, s.blocked, commandPending) == PaneAttention.PENDING
     val statusDot = if (pink) Palette.DraftPink else status.ink
     val statusDesc = if (pink) "$paneName: message waiting" else status.label
     Box {

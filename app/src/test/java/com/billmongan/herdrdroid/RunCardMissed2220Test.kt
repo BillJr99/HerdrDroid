@@ -9,11 +9,17 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.BangCard
 import com.billmongan.herdrdroid.questions.BangCardStore
 import com.billmongan.herdrdroid.questions.bangCardsShown
+import com.billmongan.herdrdroid.questions.dismissBangCard
+import com.billmongan.herdrdroid.questions.waitingBangCard
 import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.ui.PaneAttention
+import com.billmongan.herdrdroid.ui.look
+import com.billmongan.herdrdroid.ui.paneAttention
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.TextItem
 import com.billmongan.herdrdroid.transcript.UserItem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -25,8 +31,8 @@ import org.robolectric.RobolectricTestRunner
 class RunCardMissed2220Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
 
-    private fun pane(agent: String = "claude", status: Status = Status.IDLE) =
-        Pane("p1", "tab", "w1", agent, status, "", "/work", sessionId = "s1", terminalId = "t1")
+    private fun pane(agent: String = "claude", status: Status = Status.IDLE, id: String = "p1", sessionId: String = "s1") =
+        Pane(id, "tab", "w1", agent, status, "", "/work", sessionId = sessionId, terminalId = "t1")
     private val ask = TextItem("a1", "Please run this yourself:\n\n```\n! make install\n```")
     private fun commands(items: List<Item>) = BangCommands.inNewestTurn(items).map { it.command }
 
@@ -51,6 +57,73 @@ class RunCardMissed2220Test {
                 assertEquals("$status", 1, vm.openQuestionCount() - if (status == Status.NEEDS_YOU) 1 else 0)
             } finally { vm.clearForTest() }
         }
+    }
+
+    @Test fun aWaitingCommandCardMakesTheAgentsMenuShowThePaneAsNeedingYou() {
+        for (status in listOf(Status.IDLE, Status.WORKING, Status.DONE)) {
+            val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+            try {
+                state(vm, "current", Server(id = "s", name = "S", host = "127.0.0.1", port = 1, user = "u", herdrPath = "herdr"))
+                state(vm, "link", Link.CONNECTED)
+                state(vm, "panes", listOf(pane(agent = "pi", status = status)))
+                vm.bangCards.seen("s", pane(agent = "pi"), BangCommands.inNewestTurn(listOf(ask)), 1)
+                val session = vm.sessions().single()
+                assertTrue("$status", session.commandPending)
+                assertEquals("$status", PaneAttention.QUESTION, paneAttention(session.status, command = session.commandPending))
+                assertEquals("$status", "Needs you", look(session.status, command = session.commandPending).label)
+            } finally { vm.clearForTest() }
+        }
+    }
+
+    @Test fun clearingTheCommandCardClearsTheAgentsMenuState() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        try {
+            state(vm, "current", Server(id = "s", name = "S", host = "127.0.0.1", port = 1, user = "u", herdrPath = "herdr"))
+            state(vm, "link", Link.CONNECTED)
+            state(vm, "panes", listOf(pane(agent = "pi", status = Status.IDLE)))
+            vm.bangCards.seen("s", pane(agent = "pi"), BangCommands.inNewestTurn(listOf(ask)), 1)
+            assertTrue(vm.sessions().single().commandPending)
+            vm.dismissBangCard(vm.bangCards.cards.single())
+            val cleared = vm.sessions().single()
+            assertFalse(cleared.commandPending)
+            assertEquals(Status.IDLE, cleared.status)
+        } finally { vm.clearForTest() }
+    }
+
+    @Test fun onlyThePaneWithTheCommandCardNeedsYou() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        try {
+            state(vm, "current", Server(id = "s", name = "S", host = "127.0.0.1", port = 1, user = "u", herdrPath = "herdr"))
+            state(vm, "link", Link.CONNECTED)
+            state(vm, "panes", listOf(pane(agent = "pi"), pane(agent = "claude", id = "p2")))
+            vm.bangCards.seen("s", pane(agent = "pi"), BangCommands.inNewestTurn(listOf(ask)), 1)
+            val sessions = vm.sessions().associateBy { it.pane.id }
+            assertTrue(sessions.getValue("p1").commandPending)
+            assertFalse(sessions.getValue("p2").commandPending)
+        } finally { vm.clearForTest() }
+    }
+
+    @Test fun aCommandCardOnAnotherServerDoesNotMarkThisPane() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        try {
+            state(vm, "current", Server(id = "s", name = "S", host = "127.0.0.1", port = 1, user = "u", herdrPath = "herdr"))
+            state(vm, "link", Link.CONNECTED)
+            state(vm, "panes", listOf(pane(agent = "pi", status = Status.IDLE)))
+            vm.bangCards.seen("other", pane(agent = "pi"), BangCommands.inNewestTurn(listOf(ask)), 1)
+            assertFalse(vm.waitingBangCard("s", checkNotNull(vm.pane("p1"))))
+        } finally { vm.clearForTest() }
+    }
+
+    @Test fun aCardForAnOlderOccupantDoesNotMarkThePane() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        try {
+            state(vm, "current", Server(id = "s", name = "S", host = "127.0.0.1", port = 1, user = "u", herdrPath = "herdr"))
+            state(vm, "link", Link.CONNECTED)
+            state(vm, "panes", listOf(pane(agent = "pi", status = Status.IDLE)))
+            vm.bangCards.seen("s", pane(agent = "pi"), BangCommands.inNewestTurn(listOf(ask)), 1)
+            state(vm, "panes", listOf(pane(agent = "pi", status = Status.IDLE, sessionId = "s2")))
+            assertFalse(vm.waitingBangCard("s", checkNotNull(vm.pane("p1"))))
+        } finally { vm.clearForTest() }
     }
 
     @Test fun plainWaysToAskAreFound() {

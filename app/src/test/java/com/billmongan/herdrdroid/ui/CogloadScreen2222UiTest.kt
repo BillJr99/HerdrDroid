@@ -1,0 +1,127 @@
+package com.billmongan.herdrdroid.ui
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.store.Server
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/**
+ * 2.2.22: the Coordinator screen names the server it acts on, keeps data and actions on that server,
+ * shows fallback names on a narrow screen, and leaves the unrelated Status and Needs you sections to
+ * the screens that own them.
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w420dp-h1100dp")
+class CogloadScreen2222UiTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    private val one = Server(id = "s1", name = "One", host = "127.0.0.1", port = 22, user = "u", herdrPath = "herdr")
+    private val two = Server(id = "s2", name = "Two", host = "two.example.invalid", port = 22, user = "v", herdrPath = "herdr")
+
+    @Test fun anExplicitServerPickerSwitchesTheSelectedServer() {
+        var selected by mutableStateOf("s1")
+        rule.setContent {
+            CogloadBody(
+                coordinator = "claude",
+                candidates = emptyList(),
+                servers = listOf(one, two),
+                selectedServerId = selected,
+                onServer = { selected = it },
+                serverLabel = if (selected == "s1") "One" else "Two",
+                section = "To coordinator",
+                summary = "",
+                lines = emptyList(),
+                actions = emptyList(),
+                draft = "",
+                notice = null,
+                pluginNote = null,
+                sendEnabled = false,
+                onSection = {},
+                onCoordinator = {},
+                onDraft = {},
+                onSend = {},
+                onDictate = {},
+                onRefresh = {},
+                onMark = {},
+                onCancel = {},
+                onMerge = {},
+                onMenu = {},
+            )
+        }
+        rule.onNodeWithText("One").assertExists()
+        rule.onNodeWithTag("cogload-server-picker").performClick()
+        rule.onNodeWithTag("cogload-server-option-s2").performClick()
+        rule.runOnIdle { assertEquals("s2", selected) }
+    }
+
+    @Test fun theCoordinatorToolbarHasNoBackArrow() {
+        rule.setContent {
+            CogloadBody(
+                coordinator = "claude",
+                section = "To coordinator",
+                summary = "",
+                lines = emptyList(),
+                actions = emptyList(),
+                draft = "",
+                notice = null,
+                pluginNote = null,
+                sendEnabled = false,
+                onSection = {},
+                onCoordinator = {},
+                onDraft = {},
+                onSend = {},
+                onDictate = {},
+                onRefresh = {},
+                onMark = {},
+                onCancel = {},
+                onMerge = {},
+                onMenu = {},
+            )
+        }
+        rule.onNodeWithContentDescription("Back").assertDoesNotExist()
+    }
+
+    @Test fun statusAndNeedsYouAreNotSectionsOnTheCoordinatorScreen() {
+        assertEquals(listOf("Health", "Queue", "Decisions", "To coordinator"), cogloadSections)
+    }
+
+    @Test @Config(qualifiers = "w320dp-h800dp")
+    fun fallbackNamesStayVisibleAboveTheButtonsOnANarrowScreen() {
+        rule.setContent {
+            CoordinatorFallbackChain(
+                order = listOf("claude", "codex"),
+                onMove = { _, _ -> },
+                onRemove = {},
+            )
+        }
+        rule.onNodeWithText("claude").assertIsDisplayed()
+        rule.onNodeWithText("codex").assertIsDisplayed()
+        val up = rule.onAllNodesWithText("Up")
+        up.assertCountEquals(2)
+        up[0].assertIsNotEnabled()
+        up[1].assertIsEnabled()
+        val down = rule.onAllNodesWithText("Down")
+        down.assertCountEquals(2)
+        down[0].assertIsEnabled()
+        down[1].assertIsNotEnabled()
+    }
+}

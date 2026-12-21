@@ -95,6 +95,8 @@ internal class PaneQuotaSource(
         val own = panes.associateWith { pane -> sample.readings[Occupant.of(pane)]?.takeUnless { pane.isProbe } }
         val shared = accountReadings(own)
         panes.map { pane ->
+            // The shared figure comes from the same per-pane payload, so it is still a per-pane
+            // reading: only the saved quota report can prove an account-wide one.
             val quota = own[pane]?.let { shared[QuotaProfiles.key(pane.agent)] ?: it }
             if (quota == null) pane else pane.copy(quotaReading = quota)
         }
@@ -118,11 +120,18 @@ internal fun accountReadings(own: Map<Pane, PaneQuotaReading?>): Map<String, Pan
  * the same [usage], the Usage screen and the Held badge. [usage] is what is known of the account now
  * ([com.billmongan.herdrdroid.AppViewModel.quotaFor]); its highest plan window shows, and nothing when it has none.
  * A provider with several model groups (Antigravity) shows the figure of the group the pane's [model] is in, so it
- * changes when the pane switches model; with no readable model it shows none, never another group's figure.
+ * changes when the pane switches model; with no readable model it shows none, never another group's figure. Any
+ * other account keeps its whole-account plan when the model is unknown or names something outside its groups.
  * A missing account report must not turn a pane context reading into a plan percentage.
  */
 internal fun shownPaneQuota(usage: QuotaReading?, pane: Pane, model: String? = null): PaneQuotaReading? = when {
-    usage != null -> usage.planForModel(model)?.let { PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(usage.at), quotaWindowName(it.label)) }
+    // An ungrouped account keeps its plan when the model is unknown; a grouped one stays silent,
+    // because another group's figure would not be this pane's.
+    usage != null -> {
+        val item = usage.planForModel(model)
+            ?: if (QuotaProfiles.forAgent(pane.agent)?.groupedModels == true) null else usage.plan
+        item?.let { PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(usage.at), quotaWindowName(it.label)) }
+    }
     ruleAgent(pane.agent?.trim()) in QuotaProfiles.NO_PLAN -> null
     QuotaProfiles.forAgent(pane.agent)?.reportOnly == true -> null
     else -> pane.quotaReading

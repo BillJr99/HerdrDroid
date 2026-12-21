@@ -27,14 +27,14 @@ class PaneWarningCards2211UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
 
-    @Test fun startupWarningDoesNotOfferTheOriginalTerminal() {
+    @Test fun mainPaneWarningOffersItsOwnTerminal() {
         rule.setContent {
             PaneWarningCards(AppViewModel.PaneWarningReview("pane",
-                listOf(AppViewModel.PaneWarningDetail("Sample warning", false)), temporary = true),
+                listOf(AppViewModel.PaneWarningDetail("Sample warning", false))),
                 {}, {}, {}, {}, {}, {})
         }
-        rule.onNodeWithText("Startup warnings from a temporary Codex pane", substring = true).assertExists()
-        rule.onNodeWithText("Show in terminal").assertDoesNotExist()
+        rule.onNodeWithText("Startup warnings from a temporary Codex pane", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Show in terminal").assertExists()
         rule.onNodeWithText("Dismiss").assertExists()
     }
 

@@ -9,8 +9,6 @@ import com.billmongan.herdrdroid.AppViewModel.PaneWarningReview
 import com.billmongan.herdrdroid.AppViewModel.WarningReading
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PaneWarningResult
-import com.billmongan.herdrdroid.herdr.Status
-import com.billmongan.herdrdroid.herdr.readWarningProbe
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import com.billmongan.herdrdroid.herdr.paneWarningCommand
@@ -44,7 +42,9 @@ internal class PaneWarningState {
     }
 
     fun show(target: CardTarget) {
-        warningHidden = warningHidden - (target.server to target.pane.id)
+        val key = target.server to target.pane.id
+        warningHidden = warningHidden - key
+        warningDismissals = warningDismissals - key
     }
 
     fun knownDetails(target: CardTarget): List<PaneWarningDetail> {
@@ -115,11 +115,7 @@ internal class PaneWarningState {
     }
 }
 
-internal typealias WarningProbe = suspend (CardTarget, () -> Boolean) -> PaneWarningResult
 internal typealias WarningReader = suspend (CardTarget, () -> Boolean, () -> Boolean) -> PaneWarningResult
-
-internal suspend fun AppViewModel.probeWarnings(target: CardTarget, current: () -> Boolean) =
-    target.client.readWarningProbe(target.pane, target.connection, tmpScriptBytes(), current)
 
 internal val directWarningRead: WarningReader = { target, allowed, current ->
     target.client.readPaneWarnings(target.pane, target.connection, allowed, current)
@@ -130,14 +126,12 @@ internal suspend fun PaneWarningState.reviewWarnings(
     target: CardTarget, initial: PaneWarningReview, timeout: Long, poll: Long,
     current: () -> Boolean, active: () -> Boolean, allowed: () -> Boolean,
     acquire: () -> (() -> Unit)?, waiting: (Boolean) -> Unit,
-    probe: WarningProbe?, read: WarningReader,
+    read: WarningReader,
 ): PaneWarningReview? {
     val id = target.pane.id
     var started: Long? = null
-    val temporary = probe?.takeIf { target.pane.agent == "codex" }
     while (current() && active()) {
-        val busy = temporary != null && target.pane.status == Status.WORKING
-        val release = if (!busy && allowed()) acquire() else null
+        val release = if (allowed()) acquire() else null
         val result = if (release == null) PaneWarningResult.Busy else try {
             waiting(false)
             read(target, allowed, current)
@@ -150,22 +144,9 @@ internal suspend fun PaneWarningState.reviewWarnings(
         }
         when (result) {
             PaneWarningResult.Busy -> {
+                // Bill (2.2.22): a busy pane is read in place, retried inline for a short bound;
+                // no temporary pane, and the wait is inline in this card, never a toast.
                 if (!current() || !active()) return null
-                if (temporary != null) {
-                    val found = try {
-                        temporary(target) { current() && active() }
-                    } catch (c: CancellationException) {
-                        throw c
-                    } catch (_: Exception) {
-                        PaneWarningResult.Unavailable("Could not read the temporary Codex pane.")
-                    }
-                    return when (found) {
-                        is PaneWarningResult.Ready -> PaneWarningReview(id,
-                            found.warnings.distinct().map { PaneWarningDetail(it, false) }, temporary = true)
-                        else -> PaneWarningReview(id, retry = true, summary = initial.summary,
-                            issue = (found as? PaneWarningResult.Unavailable)?.reason ?: "Temporary pane unavailable.")
-                    }
-                }
                 val now = android.os.SystemClock.elapsedRealtime()
                 val start = started
                 if (start == null) started = now

@@ -110,7 +110,7 @@ val benchChecks: List<BenchCheck> = listOf(
     ),
     BenchCheck(
         "B10", "Warning hide/show under load", "Chat / Warnings",
-        "Choose Show warnings while Codex is working. Check the report identifies a temporary pane and the pane closes. " +
+        "Choose Show warnings while Codex is working. Check the warning matches that session and no new pane opens. " +
             "Dismiss the last warning or hide the badge, refresh, then restart the app.",
         "The original session keeps working without a toast. The badge stays hidden until restart and returns only if still present.",
         pendingPreloaded = true,

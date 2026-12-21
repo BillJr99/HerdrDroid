@@ -60,8 +60,6 @@ internal fun PaneWarningCards(
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // 2.2.13: what the footer says shows at once, even while the full text waits for the pane to be idle.
-            if (review.temporary) Text("Startup warnings from a temporary Codex pane. The busy session may have different warnings.",
-                color = Palette.Muted, modifier = Modifier.testTag("warning-temporary"))
             review.summary?.takeIf { review.loading || review.retry }?.let { Text(it, fontSize = 14.sp, color = Palette.Ink, modifier = Modifier.testTag("warning-summary")) }
             if (review.loading) Text(if (review.waitingForIdle) "The pane is working. The warning details open when it is idle."
                 else "Reading warnings…", color = Palette.Muted, modifier = Modifier.testTag("warning-loading"))
@@ -90,7 +88,7 @@ internal fun PaneWarningCards(
                         border = BorderStroke(1.dp, Palette.OrangeEdge)) {
                         Column(Modifier.fillMaxWidth().padding(10.dp)) {
                             Text(warning.text, fontSize = 14.sp, color = Palette.Ink)
-                            if (!warning.canSubmitAction && !review.temporary)
+                            if (!warning.canSubmitAction)
                                 TextButton(onClick = onTerminal) { Text("Show in terminal") }
                             Row {
                                 TextButton(onClick = { onCopy(warning.text) }) { Text("Copy text") }

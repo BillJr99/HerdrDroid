@@ -45,6 +45,9 @@ internal class CardCache(private val clock: () -> Long = android.os.SystemClock:
 
     fun drop(server: String, pane: String) { cards.remove(key(server, pane)) }
 
+    /** Drops the card kept under a `server|pane` [key], as the Questions feed's explicit re-read asks. */
+    fun dropKey(key: String) { cards.remove(key) }
+
     fun dropServer(server: String) { cards.keys.filter { it.startsWith("$server|") }.forEach(cards::remove) }
 
     fun clear() = cards.clear()

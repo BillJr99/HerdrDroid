@@ -81,9 +81,10 @@ internal fun AppViewModel.serverHasWorkingPane(serverId: String): Boolean {
 /** One ordering for pane badges, lists, and their summaries. */
 internal enum class PaneAttention { BLOCKED, QUESTION, PENDING, WORKING, DONE, IDLE, UNKNOWN }
 
-internal fun paneAttention(status: Status, pending: Boolean = false, blocked: Boolean = false): PaneAttention = when {
+internal fun paneAttention(status: Status, pending: Boolean = false, blocked: Boolean = false, command: Boolean = false): PaneAttention = when {
     blocked -> PaneAttention.BLOCKED
     status == Status.NEEDS_YOU -> PaneAttention.QUESTION
+    command -> PaneAttention.QUESTION
     pending -> PaneAttention.PENDING
     status == Status.WORKING -> PaneAttention.WORKING
     status == Status.DONE -> PaneAttention.DONE
@@ -91,8 +92,8 @@ internal fun paneAttention(status: Status, pending: Boolean = false, blocked: Bo
     else -> PaneAttention.UNKNOWN
 }
 
-internal fun showsChatDraft(status: Status, chatDraft: Boolean): Boolean =
-    paneAttention(status, chatDraft) == PaneAttention.PENDING
+internal fun showsChatDraft(status: Status, chatDraft: Boolean, command: Boolean = false): Boolean =
+    !command && paneAttention(status, chatDraft) == PaneAttention.PENDING
 
 internal fun serverDraftBadgeLabel(draftCount: Int): String =
     if (draftCount <= 1) "Draft" else "$draftCount drafts"

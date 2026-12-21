@@ -103,7 +103,7 @@ private val PASSING = setOf(ANSWER_NO_LINK, ANSWER_LANE_BUSY, ANSWER_LINK_CHANGE
 /** Reasons that can pass, but not for ever: the screen could not be read in full. */
 private val UNREADABLE = setOf(QUESTION_UNVERIFIED_NOTE, ANSWER_PANE_UNCHECKED)
 /** Reasons that mean the question is over for this answer. */
-private val OVER = setOf(CURRENT_CARD_NOTE, QUESTION_GONE_NOTE, OCCUPANT_REFUSAL, OMP_ANSWERED_NOTE, ANSWER_ASK_IS_NEW, ANSWER_NEEDS_LINK)
+internal val OVER = setOf(CURRENT_CARD_NOTE, QUESTION_GONE_NOTE, OCCUPANT_REFUSAL, OMP_ANSWERED_NOTE, ANSWER_ASK_IS_NEW, ANSWER_NEEDS_LINK)
 private const val UNREADABLE_TRIES = 3
 private const val HOLD_MS = 10 * 60_000L
 /** The same question is still up after so short a wait. */

@@ -149,6 +149,7 @@ import com.billmongan.herdrdroid.hermes.HermesSession
 import com.billmongan.herdrdroid.hermes.hermesSessionSourceLabel
 import com.billmongan.herdrdroid.hermes.readOnly
 import com.billmongan.herdrdroid.questions.bangCardsWaiting
+import com.billmongan.herdrdroid.questions.waitingBangCard
 import com.billmongan.herdrdroid.questions.readBangCards
 import com.billmongan.herdrdroid.questions.GatewayPrompt
 import com.billmongan.herdrdroid.questions.HERMES_PROMPT_ACTIVITY_MAX
@@ -2468,7 +2469,7 @@ class AppViewModel internal constructor(
     /** Speculative only. Never go through the selected read, notification or input paths. */
     private fun schedulePanePrefetch(pollConnection: Any?) {
         val now = android.os.SystemClock.elapsedRealtime()
-        panePreviews.values.removeAll { !it.matches(now) }
+        prunePanePreviews(panePreviews, PANE_PREVIEW_MAX) { _, preview -> preview.matches(now) }
         if (openingPanePreview?.matches(now) == false) openingPanePreview = null
         if (panePrefetchOwner?.matches(now) == false) panePrefetchJob?.cancel()
         if (!foreground || locked || !canPoll || panePrefetchJob?.isCompleted == false) return
@@ -2505,9 +2506,8 @@ class AppViewModel internal constructor(
             if (text.isBlank() || text.length > 8_192 || paneVisit != visit || !owner.matches(android.os.SystemClock.elapsedRealtime())) return@launch
             recordModelFooter(sid, p, text, modelSequence)
             onPaneText(sid, p, com.billmongan.herdrdroid.herdr.Occupant.of(p), text, now)
-            panePreviews.remove(p.id)
-            panePreviews[p.id] = owner.copy(text = text)
-            if (panePreviews.size > 8) panePreviews.remove(panePreviews.keys.first())
+            panePreviews.remove(panePreviewKey(sid, p.id))
+            panePreviews[panePreviewKey(sid, p.id)] = owner.copy(text = text)
         }
     }
 
@@ -2519,7 +2519,7 @@ class AppViewModel internal constructor(
 
     private fun takePanePreview(paneId: String) {
         val now = android.os.SystemClock.elapsedRealtime()
-        val read = panePreviews.remove(paneId)?.takeIf { it.matches(now) }
+        val read = panePreviews.remove(panePreviewKey(current?.id.orEmpty(), paneId))?.takeIf { it.matches(now) }
         val preview = read ?: streamedPreview(paneId, now)
         openingPanePreview = preview
         if (preview == null) return
@@ -2551,6 +2551,9 @@ class AppViewModel internal constructor(
     }
 
     private val PANE_PREVIEW_TTL_MS = 15_000L
+
+    /** Well past the eight panes the prefetch used to cap at; only age and the live list trim it. */
+    private val PANE_PREVIEW_MAX = 64
 
     private var widgetSig = ""
 
@@ -2718,7 +2721,6 @@ class AppViewModel internal constructor(
         val dispatchingAction: Boolean = false,
         /** 2.2.20: the bounded wait gave up; the card offers Try again. */
         val retry: Boolean = false,
-        val temporary: Boolean = false,
     )
 
     /** How often a warning waiting for an idle pane checks again (2.2.13). */
@@ -2754,7 +2756,7 @@ class AppViewModel internal constructor(
 
     internal fun warningFor(pane: Pane, server: String? = current?.id): Int? {
         val serverId = server ?: return null
-        if (warningsHidden(pane, serverId)) return null
+        if (warningState.hidden(serverId, pane)) return null
         val reading = warningReading(pane, serverId) ?: return null
         return warningState.count(serverId, pane, reading)
     }
@@ -2762,12 +2764,14 @@ class AppViewModel internal constructor(
     /** 2.2.20: true while [pane]'s warnings are hidden by hand; Show warnings brings them back. */
     fun warningsHidden(pane: Pane, server: String? = current?.id): Boolean {
         val serverId = server ?: return false
-        return warningState.hidden(serverId, pane)
+        if (warningState.hidden(serverId, pane)) return true
+        val reading = warningReading(pane, serverId) ?: return false
+        return reading.count > 0 && warningState.count(serverId, pane, reading) == null
     }
 
-    fun openPaneWarnings(paneId: String) = openPaneWarnings(paneId, this::probeWarnings, directWarningRead)
+    fun openPaneWarnings(paneId: String) = openPaneWarnings(paneId, directWarningRead)
 
-    internal fun openPaneWarnings(paneId: String, probe: WarningProbe? = null, read: WarningReader) {
+    internal fun openPaneWarnings(paneId: String, read: WarningReader) {
         if (warningPanelRead?.isActive == true) return
         val target = cardTarget(paneId) ?: return
         val key = target.server to paneId
@@ -2798,7 +2802,7 @@ class AppViewModel internal constructor(
             warningState.reviewWarnings(target, loading.review, warningIdleTimeoutMs, warningIdlePollMs,
                 ::current, { foreground && target.isCurrent(target.client) && !writeGate.isClosing(key) },
                 ::allowed, { paneDispatch.tryAcquire(key) }, { warningReview = if (it) waiting else loading },
-                probe, read)?.let(::show)
+                read)?.let(::show)
         }
     }
 
@@ -3154,13 +3158,13 @@ class AppViewModel internal constructor(
     }
 
     /** 2.2.20: bring a hidden warning back and read it again, ASAP. */
-    fun showPaneWarnings(paneId: String) = showPaneWarnings(paneId, this::probeWarnings, directWarningRead)
+    fun showPaneWarnings(paneId: String) = showPaneWarnings(paneId, directWarningRead)
 
-    internal fun showPaneWarnings(paneId: String, probe: WarningProbe? = null, read: WarningReader) {
+    internal fun showPaneWarnings(paneId: String, read: WarningReader) {
         val target = cardTarget(paneId) ?: return
         warningState.show(target)
         warningRestart = null
-        openPaneWarnings(paneId, probe, read)
+        openPaneWarnings(paneId, read)
     }
 
     fun dismissPaneWarning(paneId: String, text: String) {
@@ -3169,17 +3173,10 @@ class AppViewModel internal constructor(
         val current = paneWarningReview?.takeIf { it.paneId == paneId } ?: return
         if (current.dispatchingAction || current.queuedAction != null) return
         if (current.warnings.none { it.text == text }) return
-        if (current.temporary) {
-            val left = current.warnings.filterNot { it.text == text }
-            if (left.isEmpty()) hidePaneWarnings(paneId)
-            else warningReview = reviewed.copy(review = current.copy(warnings = left))
-            return
-        }
         warningState.dismiss(target, text, rawWarningFor(target.pane), current.warnings.size)
         val remaining = current.warnings.filterNot { it.text == text }
-        warningReview = reviewed.copy(review = current.copy(
-            warnings = remaining, issue = "No undismissed warnings.".takeIf { remaining.isEmpty() },
-        ))
+        warningReview = if (remaining.isEmpty()) null else
+            reviewed.copy(review = current.copy(warnings = remaining, issue = null))
         if (warningRestart?.second?.text == text) warningRestart = null
     }
 
@@ -5852,6 +5849,10 @@ class AppViewModel internal constructor(
                 if (failed != null && e !is CancellationException && bound?.restoreDraft != false) {
                     // Removed first, so a replay of this action after a reconnect finds nothing to send.
                     pendingSends = pendingSends.filterNot { it.id == pendingId }
+                    if (busy && onHeld != null && kotlin.coroutines.coroutineContext[SendTrace]?.started != true) {
+                        onHeld()
+                        return@act
+                    }
                     failed(DiagLog.describe(e), e is DeliveryUncertain ||
                         kotlin.coroutines.coroutineContext[SendTrace]?.started == true)
                 }
@@ -7129,6 +7130,9 @@ class AppViewModel internal constructor(
 
     internal var answeringCards by mutableStateOf<Set<Pair<String, String>>>(emptySet())
 
+    // A refused repeat tap cancels the pending Enter retry for this pane.
+    private val answerLaneRefusals = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Boolean>()
+
     fun answerInFlight(paneId: String): Boolean = answerInFlightImpl(paneId)
 
     fun answerInFlight(serverId: String, paneId: String): Boolean = answerInFlightImpl(serverId, paneId)
@@ -7668,10 +7672,23 @@ class AppViewModel internal constructor(
         }
     }
 
+    /**
+     * 2.2.22: the card kept for [src]'s pane, drawn without reading the pane again. Null when the pane's
+     * occupant or status changed (the cache's own check) or the server is not live. The answer path still
+     * reads the live screen before it sends ([answerChoice]), so a kept card never authorizes a stale action.
+     */
+    private fun cachedQuestionRead(src: com.billmongan.herdrdroid.questions.QuestionSource): QuestionRead? {
+        if (locked || !serverLive(src.serverId)) return null
+        val card = cardCache.get(src.serverId, src.pane.id, src.pane) ?: return null
+        return QuestionRead(card.prompt, if (card.prompt.historyReviewOnly) null else questionTargetFor(src))
+    }
+
     internal val questionsFeed by lazy { com.billmongan.herdrdroid.questions.QuestionsFeed(
         viewModelScope,
         sources = ::questionSources,
         read = ::readQuestionSource,
+        cached = ::cachedQuestionRead,
+        dropCached = { key -> cardCache.dropKey(key) },
         inFlight = { answerInFlight(it.serverId, it.pane.id) },
         onPublished = { previous, next ->
             invalidateQuestionsCarry(previous, next)
@@ -9045,7 +9062,10 @@ class AppViewModel internal constructor(
         fun same() = clientFor(server) === client && serverLive(server)
         val key = server to paneId
         // The same card's answer already on its way: a second tap is never a second send.
-        if (!beginAnswer(key)) { return say(ANSWER_LANE_BUSY) }
+        if (!beginAnswer(key)) {
+            answerLaneRefusals[key] = true
+            return say(ANSWER_LANE_BUSY)
+        }
         val immediate = paneDispatch.tryAcquire(key)
         val attempt = answerAttempt.get()
         val job = viewModelScope.launch(attempt?.let { answerAttempt.asContextElement(it) } ?: kotlin.coroutines.EmptyCoroutineContext) {
@@ -9105,6 +9125,7 @@ class AppViewModel internal constructor(
             } finally {
                 typedNoEnter.remove(key)
                 answeringCards = answeringCards - key
+                answerLaneRefusals.remove(key)
                 release()
             }
         }
@@ -9209,16 +9230,7 @@ class AppViewModel internal constructor(
         return false
     }
 
-    /**
-     * 2.2.15 (Bill, 2026-12-04: "I can click approve but it just comes back up again with the same question
-     * ... I have to go to terminal View and hit enter there"): the receipt of a card's answer. After the
-     * keys, the screen is read again ([com.billmongan.herdrdroid.herdr.submitReceipt]). Gone: answered,
-     * nothing more. The very same dialog with the chosen option highlighted and nothing else changed, read
-     * twice the same: its Enter was lost, so Enter goes once more, under the occupant and exact-screen check
-     * of that read ([sendCheckedCardInput]); never twice, never another option. Anything else, or anything
-     * uncertain, sends nothing more. Returns what to tell the user when the dialog is still waiting.
-     */
-    /** 2.2.15: the receipt's waits, on a background clock (the main thread's clock stands still in tests). */
+    // The main clock stands still in tests.
     @Volatile internal var submitReceiptPause: suspend (Long) -> Unit = { ms -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(ms) } }
 
     private suspend fun CardTarget.submitReceiptAfter(h: Herdr, shown: Prompt, choice: com.billmongan.herdrdroid.herdr.Choice,
@@ -9251,6 +9263,11 @@ class AppViewModel internal constructor(
         if (guard == null || second.third != first.third ||
             com.billmongan.herdrdroid.herdr.submitReceipt(before, second.third, shown, second.first, choice, sentKeys) != com.billmongan.herdrdroid.herdr.SubmitReceipt.LOST_ENTER) {
             DiagLog.log("answer", "${pane.id}: the answered dialog is still showing but not settled; nothing more sent")
+            return waiting
+        }
+        // A second tap can arrive during either receipt pause. Check just before retrying.
+        if (held || answerLaneRefusals[server to pane.id] == true) {
+            DiagLog.log("answer", "${pane.id}: held answer or repeat tap, no extra Enter")
             return waiting
         }
         DiagLog.log("answer", "${pane.id}: Enter did not land on \"${choice.label.take(40)}\" (still highlighted, nothing else changed); pressing Enter once more")
@@ -9635,9 +9652,13 @@ class AppViewModel internal constructor(
                     // keyed answer, not only Claude's chat answer: the screen redrew between the app's read and
                     // the computer's check (a resize, a status row), and the same question still shows.
                     if (!nativeChat && keys == null) throw e
-                    val (redrawn, newGuard) = target.freshAnswerRetried(h, prompt, onViewport = { priorViewport = it },
-                        fits = { shown, candidate -> if (nativeChat) claudeChatAnswerFits(shown, candidate) else cardAnswerStillFits(shown, candidate) })
-                        ?: throw e
+                    val retried = target.freshAnswerRetried(h, prompt, onViewport = { priorViewport = it }, onOccupant = { otherOccupant = true },
+                        fits = { shown, candidate -> if (nativeChat) claudeChatAnswerFits(shown, candidate) else cardAnswerStillFits(shown, candidate) }) ?: run {
+                        // 2.2.22: another agent took the pane during the check: say that, not "the question changed".
+                        if (otherOccupant) throw OccupantChanged()
+                        throw e
+                    }
+                    val (redrawn, newGuard) = retried
                     DiagLog.log("answer", "$paneId: the screen redrew before the check; the same question is still there, sending to it")
                     val row = (if (nativeChat) redrawn.answerRows().singleOrNull { it.keys == choice.keys }
                         else choice.takeIf { it in redrawn.answerRows() }) ?: throw e
@@ -9674,8 +9695,7 @@ class AppViewModel internal constructor(
             if (updateOffer != null) beginUpdateFollow(target, updateOffer)
             refreshAnsweredModel(target, fresh)
             if (onDelivered != null && target.isCurrent(h)) onDelivered()
-            // 2.2.15 (Bill: "I can click approve but it just comes back up again"): read the screen after
-            // the keys; a lost Enter on the very same dialog is pressed once more, under the same checks.
+            // Only retry a lost Enter once, after two stable reads and an occupant check.
             if (voiceAllowed == null && !readClaudeStep && dispatchedKeys != null) {
                 target.submitReceiptAfter(h, fresh, choice, dispatchedKeys, priorViewport, agentName)?.let { report(it) }
             }
@@ -9789,13 +9809,17 @@ class AppViewModel internal constructor(
     }
 
     internal fun flash(text: String) {
-        // 2.2.20: what a held answer's try has to say goes on its card, not in a notice ([HeldAnswer]).
-        answerAttempt.get()?.let { it.said = text; return }
+        val held = answerAttempt.get()
+        if (held != null) {
+            held.said = text
+            if (text !in OVER) return
+        }
         flashCount++
         // 2.2.19: a refused or unconfirmed send never ends there: Chat offers the terminal's keys ([ChatRawAnswer]).
         armRawAnswerIfRefusal(text)
         notice = text
-        viewModelScope.launch { delay(5_000); if (notice == text) notice = null }
+        // Keep a final refusal visible while the card is hidden.
+        if (held == null) viewModelScope.launch { delay(5_000); if (notice == text) notice = null }
     }
 
     /** A key as the card names it: "↓", "Enter", "Esc". */
@@ -11984,7 +12008,7 @@ class AppViewModel internal constructor(
 
     /** One agent in the drawer: the server it is on, and the status the drawer shows. */
     data class Session(val server: Server, val pane: Pane, val status: Status, val pinned: Boolean, val current: Boolean,
-                       val pending: Boolean = false, val blocked: Boolean = false)
+                       val pending: Boolean = false, val blocked: Boolean = false, val commandPending: Boolean = false)
 
     /** Back to the agent last open on this server, or its tab list when there is none. */
     fun goHome() {
@@ -12062,8 +12086,9 @@ class AppViewModel internal constructor(
         val pending = out.map { it.server.id }.distinct().associateWith { pendingMessagePaneIds(it) }
         return out.map { session ->
             val serverId = session.server.id
-            session.copy(pending = session.pane.id in pending[serverId].orEmpty(), blocked = paneBadgesBlocked(serverId))
-        }.sortedWith(compareBy({ paneAttention(it.status, it.pending, it.blocked) }, { !it.pinned },
+            session.copy(pending = session.pane.id in pending[serverId].orEmpty(), blocked = paneBadgesBlocked(serverId),
+                commandPending = waitingBangCard(serverId, session.pane))
+        }.sortedWith(compareBy({ paneAttention(it.status, it.pending, it.blocked, it.commandPending) }, { !it.pinned },
             { it.server.label.lowercase() }, { it.pane.tabLabel.lowercase() }))
     }
 
@@ -12942,7 +12967,7 @@ class AppViewModel internal constructor(
             codexSteeringProven = codexSteeringIsCurrent(target))
         DiagLog.log("send", "to ${target.id}: send now, route ${route.name.lowercase()}")
         when (route) {
-            com.billmongan.herdrdroid.herdr.SendNowRoute.NORMAL -> dispatchQueued(item, target)
+            com.billmongan.herdrdroid.herdr.SendNowRoute.NORMAL -> dispatchQueued(item, target, automatic = true)
             com.billmongan.herdrdroid.herdr.SendNowRoute.FORCE_CONFIRM -> {
                 if (target.agent == "codex") {
                     sendNowConfirmConnection = herdr?.connectionIdentity

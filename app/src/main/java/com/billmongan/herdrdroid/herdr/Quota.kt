@@ -236,6 +236,11 @@ data class QuotaProfile(
      */
     val reportProvider: String? = null,
     /**
+     * The account has several model groups whose figures differ (Antigravity). With no known model
+     * such an account shows nothing rather than another group's figure.
+     */
+    val groupedModels: Boolean = false,
+    /**
      * Usage the agent always shows on its own screen (Mistral Vibe's footer gauge). When set, the
      * pane's screen is only read, nothing is typed, and the agent's status doesn't matter.
      */
@@ -535,7 +540,7 @@ object QuotaProfiles {
         QuotaProfile(
             setOf("agy", "antigravity"), "/usage", listOf("esc"), 3_500,
             bareMeansLeft = true, openMarker = Regex("esc Close", RegexOption.IGNORE_CASE), everyMinutes = 10,
-            reportProvider = "gemini",
+            reportProvider = "gemini", groupedModels = true,
         ),
         QuotaProfile(
             setOf("omp"), "", emptyList(), 0,
@@ -568,10 +573,17 @@ object QuotaProfiles {
     fun key(agent: String?): String? = forAgent(agent)?.agents?.first()
 
     fun forAgent(agent: String?): QuotaProfile? {
-        val a = agent?.lowercase()?.trim() ?: return null
-        return builtIn.firstOrNull { a in it.agents }
+        val a = agent?.trim()?.lowercase() ?: return null
+        val kind = canonicalAgent(a)
+        builtIn.firstOrNull { kind in it.agents }?.let { return it }
+        // A temporary herdr tab reports "claude-tmp2"; the program behind it is still claude.
+        val base = TEMP_SUFFIX.replace(kind, "")
+        if (base != kind) builtIn.firstOrNull { base in it.agents }?.let { return it }
+        return null
     }
 }
+
+private val TEMP_SUFFIX = Regex("[-_]tmp\\d+$")
 
 private const val SEP = "│┃"
 private val BOX = "│┃|┌┐└┘╭╮╰╯├┤═║"
@@ -788,13 +800,27 @@ fun footerModel(agent: String?, screen: String): String? {
         "muse" -> lastMatch(Regex("""^\s*(\S+\s+·\s+(?:none|minimal|low|medium|high|xhigh|max|ultra))\s+·\s+[~/]"""))
             ?: lastMatch(Regex("""^\s*(muse-[\w.-]+)\s+·"""))
         // Freehand 0.1.5: "  llmproxy/flagship__free · high   ? for shortcuts".
+        // 2.2.22: "  longcat__LongCat-2.5 · high   ? for shortcuts".
         "freehand" -> lastMatch(Regex("""^\s*(\S+\s+·\s+(?:none|low|medium|high|xhigh|max))\s+\?\s+for shortcuts"""))
+            ?.let(::freehandConcrete)
         // Junie 26.12.1: "~ junie   ⚑ Brave auto ctrl + b   ⌘ Junie Lite JetBrains AI   3% context used".
         // The chip is the text after the ⌘ glyph, without the context gauge.
         "junie" -> lastMatch(Regex("""⌘\s+(.+?)(?:\s+\d+% context used)?\s*$"""))
         else -> null
     }
     return found?.takeIf { it.length in 2..48 }
+}
+
+/**
+ * 2.2.22 (hd2222-model-label): a Freehand footer joins the provider alias and the concrete
+ * model with "__" ("longcat__LongCat-2.5 · high"). Show the concrete version when the part
+ * after the last "__" carries a version digit; otherwise keep the whole alias
+ * ("llmproxy/flagship__free · high" names a profile, not a version, and "llmproxy/longcat"
+ * has no concrete version, so both stay as the unknown version).
+ */
+internal fun freehandConcrete(found: String): String {
+    val tail = found.substringAfterLast("__", found)
+    return if (tail != found && tail.substringBefore(" · ").any(Char::isDigit)) tail.trim() else found
 }
 
 

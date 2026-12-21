@@ -56,7 +56,7 @@ internal fun paneHolds(text: String, now: Instant): Map<String, PaneQuotaHold> {
 internal fun shareAgentHolds(matched: List<Pane>): List<Pane> {
     // A sticky limit on any tab holds the same agent on this server. Antigravity's
     // independent model groups need the selected model's usage to establish a shared hold.
-    fun sharedKey(p: Pane) = ruleAgent(p.agent)?.takeUnless { p.isProbe || it == "agy" || it == "gemini" }
+    fun sharedKey(p: Pane) = QuotaProfiles.key(p.agent)?.takeUnless { p.isProbe || it == "agy" || it == "gemini" }
     val shared = matched.filter { it.quotaHold != null }.groupBy(::sharedKey).mapValues { (_, rows) ->
         rows.maxBy { it.quotaHold?.until ?: java.time.Instant.MAX }.quotaHold
     }

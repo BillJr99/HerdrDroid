@@ -266,6 +266,24 @@ GEMINI 4 ARGON
         assertEquals(null, footerModel("opencode", "I used Build · model today"))
     }
 
+    /**
+     * 2.2.22 (hd2222-model-label): a Freehand footer joins the provider alias and the concrete
+     * model with "__" ("longcat__LongCat-2.5 · high", live row). The drawer's Agents row must
+     * show the concrete version, so the 2.5 pane reads differently from the alias-only panes.
+     * The 2.6 row is SYNTHETIC (exact model ID LongCat-2.6-Flash-Preview; no live example yet).
+     * A "__" that names a profile, not a version ("llmproxy/flagship__free"), stays whole.
+     */
+    @Test fun drawerModelFromFreehandAliasConcreteRow() {
+        assertEquals("LongCat-2.5 · high", footerModel("freehand",
+            "  longcat__LongCat-2.5 · high   ? for shortcuts"))
+        assertEquals("LongCat-2.6-Flash-Preview · high", footerModel("freehand",
+            "  longcat__LongCat-2.6-Flash-Preview · high   ? for shortcuts"))
+        assertEquals("llmproxy/flagship__free · high", footerModel("freehand",
+            "  llmproxy/flagship__free · high   ? for shortcuts"))
+        assertEquals("llmproxy/longcat · high", footerModel("freehand",
+            "  llmproxy/longcat · high   ? for shortcuts"))
+    }
+
     @Test fun claudeModelPicker() {
         val screen = """
    Select model

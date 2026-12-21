@@ -42,7 +42,6 @@ class CogloadScreen2216UiTest {
                 coordinator = coordinator,
                 candidates = panes,
                 serverLabel = "server-a",
-                quiet = false,
                 section = "Status",
                 summary = "Needs you: 0.",
                 lines = emptyList(),
@@ -52,7 +51,6 @@ class CogloadScreen2216UiTest {
                 pluginNote = null,
                 sendEnabled = false,
                 onSection = {},
-                onQuiet = {},
                 onCoordinator = { coordinator = it },
                 onDraft = {},
                 onSend = {},
@@ -62,12 +60,10 @@ class CogloadScreen2216UiTest {
                 onCancel = {},
                 onMerge = {},
                 onMenu = {},
-                onBack = {},
             )
         }
 
         rule.onNodeWithText("Coordinator pane (server-a)").assertExists()
-        rule.onNodeWithText("Hold automatic messages for 15 minutes").assertExists()
         rule.onNodeWithText("Quiet while I type").assertDoesNotExist()
         rule.onNodeWithTag("cogload-coordinator-dropdown").performClick()
         rule.onNodeWithTag("cogload-coordinator-option-p1").assertExists()
@@ -82,7 +78,6 @@ class CogloadScreen2216UiTest {
                 coordinator = "claude",
                 candidates = emptyList(),
                 serverLabel = "workbox",
-                quiet = false,
                 section = "Status",
                 summary = "Empty.",
                 lines = emptyList(),
@@ -92,7 +87,6 @@ class CogloadScreen2216UiTest {
                 pluginNote = null,
                 sendEnabled = false,
                 onSection = {},
-                onQuiet = {},
                 onCoordinator = {},
                 onDraft = {},
                 onSend = {},
@@ -102,7 +96,6 @@ class CogloadScreen2216UiTest {
                 onCancel = {},
                 onMerge = {},
                 onMenu = {},
-                onBack = {},
             )
         }
         rule.onNodeWithTag("cogload-coordinator-dropdown").performClick()
@@ -121,7 +114,6 @@ class CogloadScreen2216UiTest {
                 coordinator = "claude",
                 candidates = emptyList(),
                 serverLabel = "server-a",
-                quiet = false,
                 section = "Status",
                 summary = "Summary.",
                 lines = emptyList(),
@@ -136,7 +128,6 @@ class CogloadScreen2216UiTest {
                 installProgress = progress,
                 installError = error,
                 onSection = {},
-                onQuiet = {},
                 onCoordinator = {},
                 onDraft = {},
                 onSend = {},
@@ -148,7 +139,6 @@ class CogloadScreen2216UiTest {
                 onInstallPlugin = { installs += 1 },
                 onRetryInstall = { retries += 1 },
                 onMenu = {},
-                onBack = {},
             )
         }
 
@@ -180,7 +170,6 @@ class CogloadScreen2216UiTest {
                 coordinator = "claude",
                 candidates = emptyList(),
                 serverLabel = "server-a",
-                quiet = false,
                 section = section,
                 summary = "Summary.",
                 lines = listOf("Row 1"),
@@ -190,7 +179,6 @@ class CogloadScreen2216UiTest {
                 pluginNote = null,
                 sendEnabled = false,
                 onSection = { section = it },
-                onQuiet = {},
                 onCoordinator = {},
                 onDraft = {},
                 onSend = {},
@@ -201,7 +189,6 @@ class CogloadScreen2216UiTest {
                 onMerge = {},
                 onHelp = { helpOpen = true },
                 onMenu = {},
-                onBack = {},
             )
         }
 
@@ -246,12 +233,10 @@ class CogloadScreen2216UiTest {
 
         rule.onNodeWithText("Coordinator help").assertExists()
         rule.onNodeWithText("Install / Update plugin").assertExists()
-        rule.onNodeWithText("Needs you & Mark seen").assertExists()
         rule.onNodeWithText("Queue, Cancel & Merge").assertExists()
         rule.onNodeWithText("Decisions").assertExists()
         rule.onNodeWithText("Health").assertExists()
         rule.onNodeWithText("To coordinator, Dictate & Send").assertExists()
-        rule.onNodeWithText("Hold automatic messages for 15 minutes").assertExists()
         rule.onNodeWithText("Close").performClick()
         rule.runOnIdle { assertEquals(false, openHelp) }
     }

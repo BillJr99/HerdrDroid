@@ -1261,11 +1261,49 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         }
 
         val inChat = !fullTerminal && !live
+        val (connecting, heldSends) = unsent.partition { inChat && it.awaitingLink }
+        val pendingRow: @Composable (AppViewModel.PendingSend) -> Unit = { p ->
+            androidx.compose.runtime.key(p.id) {
+                // 2.2.19 (Bill, 2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19"):
+                // never grey. A tap that cannot send says why (a flash) and keeps the message.
+                val forceWhy = when {
+                    usageBlocksInput -> "Close the usage panel before sending."
+                    waitingForHermes -> "Waiting for Hermes to return to its composer after Usage."
+                    typingAnswer -> "Finish or clear your answer before sending."
+                    else -> null
+                }
+                PendingMessageRow(
+                    title = when {
+                        p.awaitingLink || p.waiting && vm.linkDown -> WAITING_TO_CONNECT
+                        p.waiting -> "Waiting for the input line"
+                        else -> "Delivery not confirmed"
+                    },
+                    text = p.text,
+                    chatBubble = inChat && p.awaitingLink,
+                    note = p.said ?: p.held?.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
+                    onRemove = { vm.removeHeld(p.id) },
+                    onEdit = if (p.canResend || p.bound?.restoreDraft == false || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(p.text)) null
+                        else ({ vm.editHeld(p.id)?.let(::backToBox) }),
+                    sendLabel = when {
+                        p.canResend -> "Resend"
+                        p.awaitingLink -> "Send immediately"
+                        p.waiting -> "Force send immediately"
+                        else -> null
+                    },
+                    onSend = when {
+                        p.canResend -> ({ forceWhy?.let { vm.flashNote(it) } ?: vm.askPendingResend(p.id) })
+                        else -> ({ forceWhy?.let { vm.sayOnRow(p.id, it) } ?: vm.forceSendPending(p.id) })
+                    },
+                    menuSendLabel = if (p.canResend) "Resend" else if (p.awaitingLink) "Send immediately" else "Force send immediately",
+                    sendEnabled = true,
+                    forceSendMenu = true,
+                )
+            }
+        }
         val queuedMessages: @Composable () -> Unit = {
             idleQueue.forEachIndexed { i, q ->
                 androidx.compose.runtime.key(q.id) {
-                    // 2.2.19: the row's button is always enabled. A tap that cannot send says why
-                    // on the row and keeps the message queued. 2.2.20: it has the menu's name, Send immediately.
+                    // Chat and Terminal view use the same guards and explain a blocked send on the row.
                     val blockedWhy = when {
                         q.inFlight() -> "Already sending this message."
                         usageBlocksInput -> "Close the usage panel before sending."
@@ -1312,9 +1350,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 }
             }
         }
-        val chatQueue: (@Composable () -> Unit)? = if (inChat && idleQueue.isNotEmpty()) ({
+        val lastQueuedId = listOfNotNull(idleQueue.lastOrNull()?.id, connecting.lastOrNull()?.id).maxOrNull()
+        val chatQueue: (@Composable () -> Unit)? = if (inChat && lastQueuedId != null) ({
             Column(Modifier.fillMaxWidth().testTag("chat-queue"), horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(8.dp)) { queuedMessages() }
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                connecting.forEach { pendingRow(it) }
+                queuedMessages()
+            }
         }) else null
 
         // ---- The conversation ---------------------------------------------------------------
@@ -1330,7 +1372,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 agentName = pane?.agentName ?: "The agent",
                 pending = vm.pendingFor(paneId),
                 chatQueue = chatQueue,
-                lastQueuedId = idleQueue.lastOrNull()?.id,
+                lastQueuedId = lastQueuedId,
                 itemTimes = chatTimes,
                 more = vm.transcriptMore,
                 size = liveSize,
@@ -1467,50 +1509,14 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 )
             }
             val linkWait = vm.linkWaitFor(paneId)
-            if ((!inChat && idleQueue.isNotEmpty()) || unsent.isNotEmpty() || linkWait != null) {
+            if ((!inChat && idleQueue.isNotEmpty()) || heldSends.isNotEmpty() || linkWait != null) {
                 val rows = rememberScrollState()
                 Column(
                     Modifier.heightIn(max = 160.dp).scrollMark(rows).verticalScroll(rows),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (!inChat) queuedMessages()
-                    unsent.forEach { p ->
-                        androidx.compose.runtime.key(p.id) {
-                            // 2.2.19 (Bill, 2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19"):
-                            // never grey. A tap that cannot send says why (a flash) and keeps the message.
-                            val forceWhy = when {
-                                usageBlocksInput -> "Close the usage panel before sending."
-                                waitingForHermes -> "Waiting for Hermes to return to its composer after Usage."
-                                typingAnswer -> "Finish or clear your answer before sending."
-                                else -> null
-                            }
-                            PendingMessageRow(
-                                title = when {
-                                    p.awaitingLink || p.waiting && vm.linkDown -> WAITING_TO_CONNECT
-                                    p.waiting -> "Waiting for the input line"
-                                    else -> "Delivery not confirmed"
-                                },
-                                text = p.text,
-                                note = p.said ?: p.held?.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
-                                onRemove = { vm.removeHeld(p.id) },
-                                onEdit = if (p.canResend || p.bound?.restoreDraft == false || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(p.text)) null
-                                    else ({ vm.editHeld(p.id)?.let(::backToBox) }),
-                                sendLabel = when {
-                                    p.canResend -> "Resend"
-                                    p.awaitingLink -> "Send immediately"
-                                    p.waiting -> "Force send immediately"
-                                    else -> null
-                                },
-                                onSend = when {
-                                    p.canResend -> ({ forceWhy?.let { vm.flashNote(it) } ?: vm.askPendingResend(p.id) })
-                                    else -> ({ forceWhy?.let { vm.sayOnRow(p.id, it) } ?: vm.forceSendPending(p.id) })
-                                },
-                                menuSendLabel = if (p.canResend) "Resend" else if (p.awaitingLink) "Send immediately" else "Force send immediately",
-                                sendEnabled = true,
-                                forceSendMenu = true,
-                            )
-                        }
-                    }
+                    heldSends.forEach { pendingRow(it) }
                     // 2.2.20: a menu action (a model change, a new session) that waits for its pane.
                     linkWait?.let {
                         androidx.compose.runtime.key(it) {
@@ -2141,7 +2147,7 @@ internal fun PendingMessageRow(
             }
         }
         // 2.2.20: on a narrow phone with large text, Remove goes to a second line and no label is cut.
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        if (!chatBubble) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             if (sendLabel != null && onSend != null) {
                 TextButton(onClick = onSend, enabled = sendEnabled) { Text(sendLabel, fontSize = 12.sp) }
             }
@@ -2537,6 +2543,12 @@ internal fun PromptCard(
     /** 2.2.20: the terminal card is never held in place ([PressGuard]); only the wait after a move applies. */
     hold: Boolean = true,
 ) {
+    // 2.2.22: a tapped card is dismissed at once, in Chat and in Questions, while its answer is verified and
+    // delivered, and comes back only if the answer cannot be sent (the question is still on the pane). Nothing
+    // else changes: the approve-everything confirmation happens before the answer is stored, and the fresh read
+    // that must show this very question still runs ([HeldAnswer]); the card is pinned to its server and pane.
+    // Any answer in flight for this pane stands in for its card: dismissed at once, back only if it fails.
+    if (sending || held?.answer?.phase == AnswerPhase.SENDING) return
     @Suppress("NAME_SHADOWING") val p = p.forCard()
     val identity = pressIdentity(p)
     val guard = rememberPressGuard(identity, LocalKeptGuard.current)
@@ -2710,7 +2722,9 @@ internal fun PromptCard(
                 val allRows = p.answerRows()
                 val primary = com.billmongan.herdrdroid.herdr.cardPrimaryChoice(p, com.billmongan.herdrdroid.herdr.shownChoices(allRows, p.copilotAsk || p.codexQueued))
                 // 2.2.15 (PR #31 re-review 3): merged only where the dialog has the native pair (never on Copilot).
-                com.billmongan.herdrdroid.herdr.shownChoices(allRows, p.copilotAsk || p.codexQueued).forEach { c ->
+                // 2.2.22: the whole card is already gone while its answer is pending (above); this also covers a
+                // send with no held card (a direct answer path), so its rows never wait on the screen.
+                if (!sending) com.billmongan.herdrdroid.herdr.shownChoices(allRows, p.copilotAsk || p.codexQueued).forEach { c ->
                     // 2.2.8: shown, but never sent (cut off, or a row no key reaches), with the reason; a tap
                     // says why in the approve-everything dialog (Bill, 2026-11-25).
                     // 2.2.15: also an option row while Copilot's or Grok's typed box holds the keys ([cardChoiceBlockedReason]).
