@@ -12892,9 +12892,8 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * A "! command" for [pane] (2.2.20):
-     * a row in the queue, for this same agent session only, tried at once unless something sent before it still has to go ([goesBehind]).
-     * What can't go now waits there like any message. Null when it could not be queued; else the row's id.
+     * Queues a shell command for this session. Returns the row ID or null on refusal.
+     * Sends immediately unless [goesBehind] finds an earlier message.
      */
     internal fun executeCommand(pane: Pane, text: String, onRow: (Long) -> Unit = {}): Long? {
         val ahead = goesBehind(pane)
@@ -12907,8 +12906,8 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * Types a queued "! command" through the guarded write. A busy agent or a draft keeps it waiting; a write that may
-     * have gone in is never repeated by itself. [force] is Send immediately: Claude Code takes it while a turn runs.
+     * Wait for drafts and busy agents. Never retry uncertain writes automatically.
+     * [force] requests immediate delivery where supported.
      */
     private fun runQueuedCommand(q: QueuedPrompt, p: Pane, force: Boolean = false) {
         val h = herdr ?: return
