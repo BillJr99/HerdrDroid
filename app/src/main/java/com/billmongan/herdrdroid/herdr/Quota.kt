@@ -796,7 +796,7 @@ fun footerModel(agent: String?, screen: String): String? {
     // 2.2.15: Vibe's model is on the rule above its input box, which a long draft pushes up past the last 12 rows.
     val lines = screen.lines().map { it.trimEnd() }.filter { it.isNotBlank() }.takeLast(if (ruleAgent(agent) == "vibe") 48 else 12)
     fun lastMatch(r: Regex) = lines.asReversed().firstNotNullOfOrNull { r.find(it)?.groupValues?.get(1)?.trim() }
-    val found = when (footerAgent(agent)) {
+    val found = when (if (isPiFooterAgent(agent)) "pi" else footerAgent(agent)) {
         // Explicit Claude model status or the completed switch acknowledgement, never the picker's highlight.
         "claude" -> lastMatch(Regex("""^\s*(?:(?:⏵{1,2}|⏸)[^·]*·\s*)?Model:\s*((?:Opus|Sonnet|Haiku|Fable)\s+\d+(?:\.\d+)?(?:\s+\(1M(?: context)?\))?)\s*(?:·.*)?$""", RegexOption.IGNORE_CASE))
             ?: lastMatch(Regex("""^\s*⎿[\s\p{Zs}]+Set model to\s+((?:Opus|Sonnet|Haiku|Fable)\s+\d+(?:\.\d+)?(?:\s+\(1M(?: context)?\))?)(?:\s+for this session only)?(?:\s+with (?:low|medium|high|xhigh|max) effort)?\s*[.!]?\s*$""", RegexOption.IGNORE_CASE))
@@ -827,7 +827,7 @@ fun footerModel(agent: String?, screen: String): String? {
             ?: lastMatch(Regex("""(?:^|\s)>\s+(?:\S\s+)?([A-Za-z0-9][\w.:@+/-]*)\s+>\s+📁"""))
         // "0.0%/128k (auto)          (compat-llmproxy) llmproxy/flagship__free"; 2.2.15 (pi 1.7):
         // "0.0%/128k (auto)          llmproxy/flagship__free • medium" (the model, then its thinking level).
-        "pi" -> lines.asReversed().firstNotNullOfOrNull { PI_FOOTER_MODEL.find(it) }
+        "pi" -> lines.asReversed().firstNotNullOfOrNull { PI_FOOTER_MODEL.find(stripAnsi(it).trimEnd()) }
             ?.let { m -> m.groupValues[1] + (m.groupValues[2].takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "") }
             ?: lastMatch(Regex("""\)\s+(\S+/\S+)\s*$""")) ?: lastMatch(Regex("""%/\S+.*\s{3,}(\S+)\s*$"""))
         // Kiro shows the selected model (or Auto) next to the agent name and context usage.
@@ -859,7 +859,12 @@ private fun concreteModel(found: String): String {
 }
 
 /** pi's footer row: the context use, then the model (after an optional "(provider)") and its thinking level. */
-private val PI_FOOTER_MODEL = Regex("""%/\S+.*?\s{3,}(?:\([^)]*\)\s+)?(\S+(?:/|__)\S+?)(?:\s+•\s+(none|off|minimal|low|medium|high|xhigh|max))?\s*$""")
+private val PI_FOOTER_MODEL = Regex("""%/\S+\s+(?:\(auto\)\s+)?(?:\([^)]*\)\s+)?([\w.:@+-]+(?:/|__)[\w.:@+/-]+)(?:\s+[•·]\s+(none|off|minimal|low|medium|high|xhigh|max))?\s*$""")
+
+// Temporary tab labels are display hints only. They never grant Pi's input controls.
+private val PI_TEMP_LABEL = Regex("""pi-tmp[0-9]+""", RegexOption.IGNORE_CASE)
+internal fun isPiFooterAgent(agent: String?) =
+    agent != null && (canonicalAgent(agent) == "pi" || PI_TEMP_LABEL.matches(agent))
 
 private val LIMIT_WORDS = Regex("""(?i)week|session|day|hour|month|limit|model|opus|sonnet|fable|haiku|token|request|credit|premium|quota|usage|context|plan|all models""")
 

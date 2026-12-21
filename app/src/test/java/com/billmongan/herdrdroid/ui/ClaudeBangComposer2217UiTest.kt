@@ -120,6 +120,9 @@ class ClaudeBangComposer2217UiTest {
             message = "! ls",
         )
         assertEquals("Execute", label)
+        for (draft in listOf("!", "!p", "!pwd", "! pwd")) {
+            assertEquals("Execute", composerBangSendLabel(false, false, null, "codex", draft))
+        }
         assertNull(composerBangSendLabel(false, false, null, "claude", "hello"))
         assertNull(composerBangSendLabel(true, false, null, "claude", "! ls"))
         assertNull(composerBangSendLabel(false, true, null, "claude", "! ls"))

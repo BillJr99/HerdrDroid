@@ -340,5 +340,6 @@ private fun AppViewModel.runInNewTab(card: BangCard, onDone: (CommandTab?, Boole
 
 /** Execute on a typed "! <cmd>" draft, and long-press Execute in Chat: one queue row that goes at once when it can (2.2.20). */
 internal fun runTypedBangCommand(vm: AppViewModel, pane: Pane, text: String, onSent: () -> Unit = {}) {
-    if (vm.executeCommand(pane, text) != null) onSent()
+    val command = com.billmongan.herdrdroid.herdr.typedBangText(text) ?: return
+    if (vm.executeCommand(pane, command) != null) onSent()
 }

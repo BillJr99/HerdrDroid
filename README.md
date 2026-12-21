@@ -1033,6 +1033,9 @@ To keep a new test class safe:
 
 ### 2.2.29
 
+- In chats that support shell commands, typing `!` switches the button to Execute. Both `!pwd` and `! pwd` use the same command queue. Execute stays disabled until the command is complete enough to send.
+- The Agents list and title bar read the model and effort from temporary Pi panes, including compact footers.
+
 - The Agents list and chat recognize Oh My Pi’s status row as its icons, action label and context meter change. A message with extra text or another line still appears as a draft. New status variants cannot authorize Send or Clear.
 
 ### 2.2.28

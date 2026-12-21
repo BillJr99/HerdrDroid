@@ -458,9 +458,16 @@ internal object BangCommands {
             text.substring(2).isNotBlank() && !hidden(text)
 }
 
-/** 2.2.17: true when a composer draft for [agent] is a single-line "! <cmd>" shell command. */
+/** Only a hand-typed draft may omit the space. Command cards and the wire format still require it. */
+internal fun typedBangText(text: String): String? {
+    val draft = text.trim(' ')
+    if (!draft.startsWith("!") || draft.startsWith("!!")) return null
+    val line = if (draft.startsWith("! ")) draft else "! " + draft.drop(1)
+    return line.takeIf { BangCommands.sendable(it) }
+}
+
 internal fun isTypedBangCommand(agent: String?, text: String): Boolean =
-    BangCommands.runsInComposer(agent) && BangCommands.sendable(text.trim())
+    BangCommands.runsInComposer(agent) && typedBangText(text) != null
 
 private val BOX_EDGE = Regex("""^[\s\u00A0]*[╭╰├└┌]?[─━═]{4,}""")
 

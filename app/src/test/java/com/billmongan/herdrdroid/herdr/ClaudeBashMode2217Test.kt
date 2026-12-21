@@ -70,6 +70,9 @@ class ClaudeBashMode2217Test {
         assertFalse(isTypedBangCommand("claude", "! "))
         assertFalse(isTypedBangCommand("claude", "! ls\npwd"))
         assertTrue(isTypedBangCommand("codex", "! ls"))
+        assertTrue(isTypedBangCommand("codex", "!ls"))
+        assertTrue(typedBangText("!ssh -t host") == "! ssh -t host")
+        for (bad in listOf("!!ls", "!ls\npwd", "!\tls", "!ls\u200b", "!ls\n")) assertFalse(isTypedBangCommand("codex", bad))
         assertFalse(isTypedBangCommand("hermes", "! ls"))
     }
 

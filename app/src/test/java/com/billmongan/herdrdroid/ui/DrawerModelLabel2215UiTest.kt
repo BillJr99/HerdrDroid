@@ -46,6 +46,23 @@ class DrawerModelLabel2215UiTest {
         rule.onNodeWithText(label).assertIsDisplayed()
     }
 
+    @Test fun temporaryPiLabelUsesItsOwnCompactFooter() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        try {
+            val pi = pane("3", "pi", "s3").copy(tabLabel = "pi-tmp3")
+            state(vm, "servers", listOf(server))
+            state(vm, "current", server)
+            state(vm, "link", Link.CONNECTED)
+            state(vm, "panes", listOf(pi))
+            record(vm, pi, "\u001b[2m↑330k ↓202k R48M CH99.9% 46.8%/1.0M (auto) longcat__LongCat-2.6-Flash-Preview • medium\u001b[0m", 1)
+            assertEquals("LongCat-2.6-Flash-Preview · medium", vm.modelLine(pi.id))
+            rule.setContent { SessionDrawer(vm) }
+            checkRow("Lab · LongCat-2.6-Flash-Preview · medium · pi")
+        } finally {
+            vm.clearForTest()
+        }
+    }
+
     @Test fun everyRowShowsItsOwnPanesModelAndAReplacedOccupantLosesIt() {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         try {

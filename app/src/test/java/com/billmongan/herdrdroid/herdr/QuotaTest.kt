@@ -458,6 +458,17 @@ GEMINI 4 ARGON
         assertEquals("next week", shortReset("next week", now))
     }
 
+    @Test fun temporaryPiPanesReportTheirActualModels() {
+        val model = "LongCat-2.6-Flash-Preview · medium"
+        val row = "↑330k ↓202k R48M CH99.9% 46.8%/1.0M (auto)         longcat__LongCat-2.6-Flash-Preview • medium"
+        for (agent in listOf("pi", "pi-tmp12", "pi-coding-agent")) {
+            assertEquals(model, footerModel(agent, row))
+            assertEquals(model, headerModel(agent, "pi", "\u001b[2m" + row.replace("         ", " ") + "\u001b[0m", "π - pi"))
+        }
+        assertEquals(null, footerModel("pi-tmp2", "longcat__LongCat-2.5 • medium"))
+        assertEquals(null, footerModel("not-pi-tmp2", row))
+    }
+
     @Test fun concreteProxyNamesKeepTheFullVersionAndEffortAcrossAgents() {
         val model = "LongCat-2.6-Flash-Preview"
         val direct = "longcat__$model"

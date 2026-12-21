@@ -279,6 +279,14 @@ class BangSend2215VmTest {
         assertTrue(writes().single().contains("'make new'"))
     }
 
+    @Test fun compactBangUsesTheSameCommandRoute() = fixture("claude", claudeScreen()) {
+        assertFalse(runTyped("!"))
+        assertFalse(runTyped("!!ls"))
+        assertTrue(writes().isEmpty())
+        assertTrue(runTyped("!pwd"))
+        assertTrue(writes().single().contains("'pane' 'run' 'p1' 'pwd'"))
+    }
+
     @Test fun typedBangCommandRoutesThroughSubmitBangCommandAndRefusesHelperView() {
         val helperScreen = checkNotNull(javaClass.getResource("/screens/claude/subagent-view-2.1.341/subagent-view.txt")) { "fixture" }.readText()
         fixture("claude", helperScreen) {

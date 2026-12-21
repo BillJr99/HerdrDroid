@@ -557,7 +557,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         if (usageBlocksInput || backgroundDrawer) {
             // 2.2.20: a panel over the agent's input box: the message waits here until the panel is closed.
             // Not a "! command", which only Execute may type.
-            if (answerDraft == null && pane != null && !com.billmongan.herdrdroid.herdr.isTypedBangCommand(pane.agent, normalMessage.trim())) vm.queueComposerWhenIdle(pane, normalMessage, questionCard,
+            if (answerDraft == null && pane != null && composerBangSendLabel(false, false, questionCard, pane.agent, normalMessage) == null) vm.queueComposerWhenIdle(pane, normalMessage, questionCard,
                 preview = openingPreview != null, displayedServer = draftServer)
             return
         }
@@ -597,7 +597,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // for a dialog really on screen.
             // 2.2.15: the opening preview no longer holds it (up to 15 s): a card read from the preview is not
             // confirmed, and the ordinary send reads the pane first and holds only for a live dialog.
-            if (!fullTerminal && questionCard == null && com.billmongan.herdrdroid.herdr.isTypedBangCommand(pane.agent, text)) {
+            if (composerBangSendLabel(fullTerminal, false, questionCard, pane.agent, normalMessage) != null) {
+                if (!com.billmongan.herdrdroid.herdr.isTypedBangCommand(pane.agent, normalMessage)) return
                 val snapshot = normalMessage
                 if (vm.composerDraft(paneId) != snapshot) return // A second tap: the first one took it.
                 com.billmongan.herdrdroid.questions.runTypedBangCommand(vm, pane, text) {
@@ -1622,7 +1623,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 // the app's queue (see [send]) and goes once the question is answered or gone.
                 canSend = if (fullTerminal) message.isNotBlank() && pane != null && !pastingTerminal
                 else message.isNotBlank() && pane != null && !(typingAnswer && vm.answerInFlight(paneId)) &&
-                    !((usageBlocksInput || backgroundDrawer) && (typingAnswer || com.billmongan.herdrdroid.herdr.isTypedBangCommand(pane.agent, normalMessage.trim()))),
+                    !((usageBlocksInput || backgroundDrawer) && typingAnswer) &&
+                    (composerBangSendLabel(false, typingAnswer, questionCard, pane.agent, normalMessage) == null ||
+                        (!usageBlocksInput && !backgroundDrawer && com.billmongan.herdrdroid.herdr.isTypedBangCommand(pane.agent, normalMessage))),
                 onSend = { send() },
                 working = status == Status.WORKING,
                 onStop = pane?.let { p -> { vm.stopPane(p) } },
@@ -2503,7 +2506,7 @@ internal fun composerBangSendLabel(
     agent: String?,
     message: String,
 ): String? = if (!fullTerminal && !typingAnswer && questionCard == null &&
-    com.billmongan.herdrdroid.herdr.isTypedBangCommand(agent, message)
+    com.billmongan.herdrdroid.herdr.BangCommands.runsInComposer(agent) && message.trimStart(' ').startsWith("!")
 ) "Execute" else null
 
 @OptIn(ExperimentalLayoutApi::class)
