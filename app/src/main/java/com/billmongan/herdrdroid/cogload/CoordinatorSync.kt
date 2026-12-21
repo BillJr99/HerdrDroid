@@ -43,11 +43,13 @@ internal class CoordinatorSync(private val vm: AppViewModel) {
     fun markedPane(id: String, panes: List<Pane>): String? {
         val file = files[id]
         if (file != null) return file.target(panes)?.id
-        return savedPane(panes, CogloadPrefs.coordinator(context, id))?.id
+        val name = prefs.getString("coordinator_server_$id", null) ?: return null
+        return savedPane(panes, name)?.id
     }
 
     // Only a saved choice may seed a missing file. Never assign the app's default by guesswork.
     private fun request(id: String, panes: List<Pane>, patch: JSONObject): JSONObject {
+        CogloadPrefs.migratePerServer(context, vm.servers.map { it.id })
         if (patch.has("selected")) return patch
         val name = prefs.getString("coordinator_server_$id", null) ?: return patch
         val pane = savedPane(panes, name) ?: return patch
@@ -87,8 +89,7 @@ internal class CoordinatorSync(private val vm: AppViewModel) {
                 var file = client.coordinatorFile(connection, request(id, vm.panes, patch))
                 if (!live()) return@launch
                 if (file != null && !prefs.getBoolean(migration, false)) {
-                    CogloadPrefs.migratePerServer(context, vm.servers.map { it.id })
-                    val old = prefs.getString("coordinator_server_$id", null) ?: prefs.getString("coordinator", null)
+                    val old = prefs.getString("coordinator_server_$id", null)
                     if (file.selected == null && !patch.has("selected") && old != null) {
                         val pane = savedPane(vm.panes, old)
                         val label = pane?.coordinatorTab ?: old

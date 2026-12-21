@@ -83,6 +83,7 @@ class CoordinatorSyncTest {
         val (second, primary) = panes
         assertEquals("Lab CLAUDE", primary.tabLabel)
         assertEquals("CLAUDE", primary.serverTabLabel)
+        assertNull(sync.markedPane(peer, panes))
         CogloadPrefs.setCoordinator(app, peer, "claude")
         assertEquals(primary.id, sync.markedPane(peer, panes))
         assertNull(sync.markedPane(peer, panes + primary.copy(id = "p3")))
