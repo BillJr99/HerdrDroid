@@ -188,7 +188,7 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     "Each server chooses its own coordinator pane and installs or updates the coordinator plugin from the Coordinator screen.",
                     color = Palette.Muted, fontSize = 13.sp,
                 )
-                OutlinedButton(onClick = { vm.screen = Screen.Cogload }) {
+                OutlinedButton(onClick = { vm.drawerOpen = false; vm.screen = Screen.Cogload }) {
                     Text("Open Coordinator")
                 }
             }

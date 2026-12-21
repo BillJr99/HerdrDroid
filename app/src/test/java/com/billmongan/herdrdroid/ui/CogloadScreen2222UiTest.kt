@@ -1,11 +1,16 @@
 package com.billmongan.herdrdroid.ui
 
 import android.app.Application
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
@@ -16,17 +21,20 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
-import com.billmongan.herdrdroid.SessionDrawerScreen
+import com.billmongan.herdrdroid.AppScreens
 import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.store.Server
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -95,23 +103,24 @@ class CogloadScreen2222UiTest {
 
     @Test
     @Config(qualifiers = "w900dp-h600dp-land")
-    fun menuWorksOnATabletAfterChangingServers() = checkDrawer()
+    fun menuWorksOnATabletWithAChangedServerSelection() = checkDrawer()
 
     private fun checkDrawer() {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         try {
             vm.current = one
-            vm.screen = Screen.Cogload
+            vm.screen = Screen.Settings(Screen.Home)
             lateinit var back: androidx.activity.OnBackPressedDispatcher
             rule.setContent {
                 back = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
-                if (vm.screen == Screen.Cogload) SessionDrawerScreen(vm, vm.screen)
+                AppScreens(vm)
             }
             fun openDrawer() {
                 rule.onNodeWithContentDescription("Menu").performClick()
                 rule.onNodeWithTag("session-drawer-list").performScrollToKey("settings")
                 rule.onNodeWithText("Settings").assertIsDisplayed()
             }
+            rule.onNodeWithText("Open Coordinator").performScrollTo().performClick()
             openDrawer()
             rule.runOnIdle { back.onBackPressed() }
             rule.runOnIdle {
@@ -126,6 +135,9 @@ class CogloadScreen2222UiTest {
                 assertEquals(two.id, vm.current?.id)
                 assertEquals(false, vm.drawerOpen)
             }
+            rule.runOnIdle { back.onBackPressed() }
+            rule.onNodeWithContentDescription("Menu").assertIsDisplayed()
+            rule.runOnIdle { assertEquals(Screen.Cogload, vm.screen) }
         } finally {
             vm.clearForTest()
         }
@@ -167,14 +179,31 @@ class CogloadScreen2222UiTest {
     @Test @Config(qualifiers = "w900dp-h600dp-land")
     fun allSectionsFitInOneRowOnATablet() = checkSectionRows(1)
 
+    @Test @Config(qualifiers = "w320dp-h640dp")
+    fun allSectionsFitAtDoubleTextSize() {
+        org.robolectric.RuntimeEnvironment.setFontScale(2f)
+        checkSectionRows(2)
+    }
+
     private fun checkSectionRows(rows: Int) {
         var selected by mutableStateOf("To coordinator")
-        rule.setContent { CoordinatorSections(selected) { selected = it } }
+        rule.setContent {
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(16.dp)) {
+                CoordinatorSections(selected) { selected = it }
+            }
+        }
+        val area = rule.onNodeWithTag("coordinator-sections").getUnclippedBoundsInRoot()
         val buttons = cogloadSections.map { rule.onNodeWithTag("coordinator-section-$it") }
         val bounds = buttons.map { it.assertIsDisplayed().getUnclippedBoundsInRoot() }
         assertEquals(rows, bounds.map { it.top }.distinct().size)
         buttons.forEachIndexed { i, button ->
+            assertTrue(bounds[i].left >= area.left && bounds[i].right <= area.right)
+            val layouts = mutableListOf<TextLayoutResult>()
+            button.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            val label = layouts.single()
+            for (line in 0 until label.lineCount) assertFalse(label.isLineEllipsized(line))
             button.performClick()
+            button.assertIsSelected()
             rule.runOnIdle { assertEquals(cogloadSections[i], selected) }
         }
     }

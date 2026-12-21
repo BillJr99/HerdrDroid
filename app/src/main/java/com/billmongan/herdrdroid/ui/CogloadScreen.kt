@@ -45,6 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
@@ -391,8 +393,8 @@ internal fun CogloadScreen(vm: AppViewModel) {
 }
 
 @Composable
-internal fun CoordinatorSections(selected: String, onSection: (String) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
+internal fun CoordinatorSections(active: String, onSection: (String) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag("coordinator-sections")) {
         val columns = if (maxWidth >= 520.dp) 4 else 2
         val padding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -400,7 +402,8 @@ internal fun CoordinatorSections(selected: String, onSection: (String) -> Unit) 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (name in names) {
                         val cell = Modifier.weight(1f).testTag("coordinator-section-$name")
-                        if (name == selected) {
+                            .semantics { selected = name == active }
+                        if (name == active) {
                             Button(onClick = { onSection(name) }, modifier = cell, contentPadding = padding) { Text(name) }
                         } else {
                             OutlinedButton(onClick = { onSection(name) }, modifier = cell, contentPadding = padding) { Text(name) }
