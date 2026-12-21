@@ -525,12 +525,13 @@ class CodexQueuedQuestion2215Test {
     /** The whole indicator with its "? " question block removed: the one screen a reveal may open. */
     private fun hidden() = res("queued.txt").lines().filterNot { it.startsWith("? ") }.joinToString("\n")
 
-    private fun autoFixture(screen: String, failAfterSend: Boolean = false, body: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+    private fun autoFixture(screen: String, failAfterSend: Boolean = false, revealed: String? = null, body: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
         val f = SuccessiveCardAnswerTest.Fixture("codex", screen)
         try {
             f.status(Status.NEEDS_YOU)
             // The initial reads can send the reveal before the test body starts.
             f.failAfterSend = failAfterSend
+            if (revealed != null) f.afterKeys = { keys -> if (keys == "shift+left") revealed else null }
             repeat(3) { f.readSelectedPane() }
             f.body()
         } finally {
@@ -629,8 +630,7 @@ class CodexQueuedQuestion2215Test {
      * M1 fresh-rendered-picker: after the one reveal key the picker opens and the ordinary read
      * renders choices without selecting one.
      */
-    @Test fun revealedPickerOffersChoicesWithoutSendingASecondKey() = autoFixture(hidden()) {
-        afterKeys = { keys -> if (keys == "shift+left") res("picker.txt") else null }
+    @Test fun revealedPickerOffersChoicesWithoutSendingASecondKey() = autoFixture(hidden(), revealed = res("picker.txt")) {
         drainWithTime { sent.isNotEmpty() }
         assertEquals(listOf("shift+left"), sent)
         drainWithTime { !vm.answerInFlight("p1") }

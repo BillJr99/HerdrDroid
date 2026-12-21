@@ -472,8 +472,8 @@ captures/hd2217-junie/fixture-working-tool	NONE			not a live question on this sc
 captures/hd2217-codex-update/dir-picker	NONE			a Codex resume-directory picker, not a Claude dialog: the Codex parser reads it in CodexUpdate2217Test, and this generic card path shows no question
 captures/hd2217-stale/claude-a	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-stale/claude-b	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
-captures/hd2217-stale/codex-a	REVIEW	Pick a size?		
-captures/hd2217-stale/codex-b	REVIEW	Pick a size?		
+captures/hd2217-stale/codex-a	CARD	Pick a size?	Small (Recommended) | Large | Other | Skip	Complete open Codex picker with verified cursor and choices
+captures/hd2217-stale/codex-b	CARD	Pick a size?	Small (Recommended) | Large | Other | Skip	Complete open Codex picker with verified cursor and choices
 captures/hd2217-stale/opencode-a	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-stale/opencode-b	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-stale/reworded-hint	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
