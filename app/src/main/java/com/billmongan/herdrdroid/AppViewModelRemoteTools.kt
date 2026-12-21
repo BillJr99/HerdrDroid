@@ -983,6 +983,11 @@ private fun AppViewModel.noticeRecipients(): List<Session> =
 private fun AppViewModel.noticeQuota(s: Session): QuotaReading? =
     quotaFor(s.server.id, s.pane, s.current)
 
+internal fun List<Server>.accountLink(owner: String, target: String?): String? =
+    target?.takeIf { id -> id != owner && any { it.id == id } }
+
+internal data class SourcedQuota(val serverId: String, val reading: QuotaReading)
+
 /**
  * The readings that stand for [serverId]'s accounts, each still current at [now]: the server's
  * [own], plus, when it is set to share another saved server's accounts, the newer of the two per
@@ -993,13 +998,17 @@ internal fun AppViewModel.effectiveReadings(
     serverId: String,
     own: Map<String, QuotaReading>,
     now: Long,
-): Map<String, QuotaReading> {
-    val ownNow = own.current(now)
-    val linkedId = servers.firstOrNull { it.id == serverId }?.sameAccountsAs?.takeIf { id ->
-        id != serverId && servers.any { it.id == id }
-    } ?: return ownNow
-    val linked = (if (linkedId == current?.id) quotas else serverQuotas[linkedId].orEmpty()).current(now)
-    return ownNow + linked.filter { (key, r) -> (ownNow[key]?.at ?: Long.MIN_VALUE) < r.at }
+): Map<String, SourcedQuota> {
+    val readings = own.current(now).mapValuesTo(mutableMapOf()) { SourcedQuota(serverId, it.value) }
+    val target = servers.firstOrNull { it.id == serverId }?.sameAccountsAs
+    val linkedId = servers.accountLink(serverId, target) ?: return readings
+    val linked = if (linkedId == current?.id) quotas else serverQuotas[linkedId].orEmpty()
+    for ((key, reading) in linked.current(now)) {
+        if ((readings[key]?.reading?.at ?: Long.MIN_VALUE) < reading.at) {
+            readings[key] = SourcedQuota(linkedId, reading)
+        }
+    }
+    return readings
 }
 
 internal fun AppViewModel.agentFacingNameImpl(s: Session): String =

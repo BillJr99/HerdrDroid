@@ -83,12 +83,11 @@ private fun postUsageAlerts(
 
 /** Every agent with readings on the open server: its latest reading and its history. */
 internal fun buildUsageOverview(
-    serverId: String?,
-    quotas: Map<String, QuotaReading>,
+    quotas: Map<String, SourcedQuota>,
     quotaHistory: String,
 ): List<Triple<String, QuotaReading, List<AppViewModel.QuotaPoint>>> {
-    val sid = serverId ?: return emptyList()
-    return quotas.entries.sortedBy { it.key }.map { (k, r) ->
+    return quotas.entries.sortedBy { it.key }.map { (k, source) ->
+        val (sid, r) = source
         val hist = runCatching {
             val arr = JSONObject(quotaHistory).optJSONArray("$sid|$k") ?: JSONArray()
             (0 until arr.length()).map { n ->
