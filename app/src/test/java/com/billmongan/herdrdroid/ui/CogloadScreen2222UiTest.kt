@@ -103,10 +103,13 @@ class CogloadScreen2222UiTest {
         rule.onNodeWithText("Dictate").assertDoesNotExist()
     }
 
+    // Legacy graphics sends taps on the translated drawer to the scrim. Use Android hit testing.
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun menuOpensTheDrawerAndBackKeepsCoordinator() = checkDrawer()
 
     @Test
     @Config(qualifiers = "w900dp-h600dp-land")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun menuWorksOnATabletWithAChangedServerSelection() = checkDrawer()
 
     private fun checkDrawer() {
@@ -121,8 +124,6 @@ class CogloadScreen2222UiTest {
             }
             fun openDrawer() {
                 rule.onNodeWithContentDescription("Menu").performClick()
-                // Let the modal sheet finish sliding before scrolling its list or tapping a row.
-                rule.mainClock.advanceTimeBy(600)
                 rule.runOnIdle { assertTrue(vm.drawerOpen) }
                 rule.onNodeWithTag("session-drawer-list").performScrollToKey("settings")
                 rule.onNodeWithText("Settings").assertIsDisplayed()
