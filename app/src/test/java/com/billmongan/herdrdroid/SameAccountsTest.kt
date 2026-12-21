@@ -29,7 +29,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 2.2.23 follow-up (after 2.2.22): a server can be set to share another saved server's agent
+ * A server can be set to share another saved server's agent
  * accounts ("Same accounts as"). With it set, every pane of an agent kind shows the newer of the
  * two servers' own readings; without it, no other server's figure is ever borrowed.
  */
@@ -197,7 +197,7 @@ class SameAccountsTest {
         state("current", c)
         val cOwn = reading(97.0)
         state("quotas", mapOf("claude" to cOwn))
-        state("serverQuotas", mapOf("a" to emptyMap(), "b" to emptyMap(), "c" to emptyMap()))
+        state("serverQuotas", mapOf("a" to emptyMap<String, QuotaReading>(), "b" to emptyMap<String, QuotaReading>(), "c" to emptyMap<String, QuotaReading>()))
         // A reads B's own readings (nothing), never C's through B; B reads C's own.
         assertNull("a chain must not pass a figure on", vm.quotaFor("a", pane("p1", "claude"), false))
         assertEquals(cOwn, vm.quotaFor("b", pane("p2", "claude"), false))
@@ -219,7 +219,7 @@ class SameAccountsTest {
         val s = server("s", "Self", same = "s")
         state("servers", listOf(s))
         state("current", s)
-        state("serverQuotas", mapOf("s" to emptyMap()))
+        state("serverQuotas", mapOf("s" to emptyMap<String, QuotaReading>()))
         assertNull(vm.quotaFor("s", pane("p1", "claude"), false))
     }
 
@@ -230,7 +230,7 @@ class SameAccountsTest {
         state("current", s1)
         val live = reading(98.0)
         state("quotas", mapOf("claude" to live))
-        state("serverQuotas", mapOf(s2.id to emptyMap()))
+        state("serverQuotas", mapOf(s2.id to emptyMap<String, QuotaReading>()))
         assertEquals(live, vm.quotaFor(s2.id, pane("p1", "claude"), false))
     }
 
