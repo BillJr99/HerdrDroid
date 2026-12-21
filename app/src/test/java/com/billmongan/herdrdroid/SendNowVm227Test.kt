@@ -204,6 +204,22 @@ class SendNowVm227Test {
         fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
     }
 
+    @Test fun reconnectInBackgroundWaitsForForegroundOrWatching() = fixture("claude", working) {
+        vm.foreground = false
+        state("link", Link.OFFLINE)
+        queue("After reconnect")
+        drain(200)
+        frame = working.replace("esc to interrupt", "")
+        status(Status.IDLE)
+        state("link", Link.CONNECTED)
+        drain(200)
+        assertEquals(0, lists)
+        assertTrue(writes.isEmpty())
+        vm.foreground = true
+        drainUntil { vm.queued.isEmpty() && writes.isNotEmpty() }
+        assertEquals(listOf("prompt:After reconnect"), writes)
+    }
+
     @Test fun resumeWithoutWatchingDrainsTwoRowsAcrossTurns() = fixture("claude", working) {
         vm.foreground = false
         queue("First")
