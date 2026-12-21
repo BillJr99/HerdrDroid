@@ -10794,7 +10794,6 @@ class AppViewModel internal constructor(
         val profile = QuotaProfiles.forAgent(pane?.agent)?.takeIf { showQuotas } ?: return null
         val now = System.currentTimeMillis()
         val all = if (isCurrent) quotas else serverQuotas[serverId].orEmpty()
-        // 2.2.23: a server that shares another's accounts shows the newer of the two readings.
         effectiveReadings(serverId, all, now)[profile.agents.first()]?.let { return it }
         return QuotaReading(now, emptyList()).takeIf {
             (isCurrent && quotasAsked != serverId) || all.any { (key, r) -> QuotaProfiles.forAgent(key)?.reportOnly == true && r.current(now) != null }
