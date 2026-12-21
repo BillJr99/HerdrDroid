@@ -258,6 +258,18 @@ data class QuotaProfile(
     internal val hasPassiveSource: Boolean get() = (cliCommand != null && parseCli != null) || screenUsage != null || reportProvider != null
 }
 
+internal suspend fun Herdr.withReportFallback(profile: QuotaProfile, live: QuotaReading?): QuotaReading? {
+    val provider = profile.reportProvider ?: return live
+    if (live != null && provider != "vibe") return live
+    val saved = try {
+        savedReport()?.let { com.billmongan.herdrdroid.quota.savedReportReading(it, provider) }
+    } catch (e: HerdrError) {
+        if (live == null) throw e
+        null
+    }
+    return live?.withVibeReset(saved) ?: saved
+}
+
 /** Vibe's live gauge has no clock. Use only a recent reset for the same plan. */
 internal fun QuotaReading.withVibeReset(saved: QuotaReading?): QuotaReading {
     val gauge = items.singleOrNull() ?: return this
