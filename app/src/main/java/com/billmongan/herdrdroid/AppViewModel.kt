@@ -5729,7 +5729,7 @@ class AppViewModel internal constructor(
                     // Not held for the quiet retry: a held usage command would open its dialog later, unwatched.
                     DiagLog.log("send", "to ${pane.id}: usage command not sent yet, $why")
                     pendingSends = pendingSends.map { if (it.id == pendingId) it.copy(held = why, waiting = false, undelivered = true, awaitingLink = false) else it }
-                    // 2.2.15 (Bill: "no refusals allowed, always fix and proceed"): it is sent again, through this
+                    // 2.2.15 (the user: "no refusals allowed, always fix and proceed"): it is sent again, through this
                     // same send and every check, once the agent is idle with nothing ahead of it ([retryUsageWhenIdle]).
                     val waits = serverId != null && retryUsageWhenIdle(serverId, pane, text, pendingId)
                     val opens = (if (btwAsked != null) "a side-question panel" else "its usage screen") +
@@ -5740,7 +5740,7 @@ class AppViewModel internal constructor(
                     return@act
                 }
                 if (why != null) {
-                    // Held, then retried quietly (1.4.4, Bill: "have the app do that seamlessly and only
+                    // Held, then retried quietly (1.4.4, the user: "have the app do that seamlessly and only
                     // report if it fails"); reported with Resend only if it still can't go in 2 minutes.
                     DiagLog.log("send", "to ${pane.id}: held, $why; retrying every 2 s for up to 2 min")
                     if (pendingSends.none { it.id == pendingId }) return@act
@@ -6374,7 +6374,7 @@ class AppViewModel internal constructor(
     }
 
     // ---- 2.2.15: automatic recovery (card hd2215-auto-recover) ---------------------------------
-    // the user, 2026-12-04: "able to recover when panes are stuck automatically preferably by auto detecting
+    // The user, 2026-12-04: "able to recover when panes are stuck automatically preferably by auto detecting
     // and responding automatically". What the app recovers by itself is shown as one quiet line in the
     // pane's chat ([recoveryNoteFor]), never a dialog; the user is asked only when recovery runs out, with why.
 
@@ -6593,7 +6593,7 @@ class AppViewModel internal constructor(
 
     /** Explicit terminal input, not an answer to a rendered card. */
     fun sendKeys(paneId: String, vararg keys: String) {
-        // the user 2026-12-06: navigation and answer keys always reach the pane; only typed text is held while unconfirmed.
+        // The user 2026-12-06: navigation and answer keys always reach the pane; only typed text is held while unconfirmed.
         if (refuseUnconfirmedSend(paneId, pureKey = true)) return
         act(paneId, "Couldn't send the key", input = true) { h ->
             val answers = pane(paneId)?.let { shownStatus(it) } == Status.NEEDS_YOU && !com.billmongan.herdrdroid.ui.ChatFallback.navigationOnly(keys.toList())
@@ -9439,7 +9439,7 @@ class AppViewModel internal constructor(
             return
         }
         fun report(message: String) { flash(message); feedback?.invoke(message) }
-        // the user (2026-11-25): an approve-from-now-on option asks "Approve everything from now on?" first;
+        // The user (2026-11-25): an approve-from-now-on option asks "Approve everything from now on?" first;
         // voice never answers one. One the app can't show whole or reach is never sent.
         val ask = com.billmongan.herdrdroid.herdr.approveAllAsk(prompt, choice)
         if (ask != null && (!confirmed || voiceAllowed != null)) {

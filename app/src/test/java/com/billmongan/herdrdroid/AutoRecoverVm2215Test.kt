@@ -95,7 +95,7 @@ class AutoRecoverVm2215Test {
         acceptAgentPrompt = true
         status(Status.IDLE)
         readSelectedPane()
-        // the user typed something else at the computer before the app looked.
+        // The user typed something else at the computer before the app looked.
         afterSend = left("something Bill is typing")
         vm.sendMessage(checkNotNull(vm.pane("p1")), "please run the tests")
         drainWithTime { sent.isNotEmpty() && !vm.lostEnterWatching("p1") }

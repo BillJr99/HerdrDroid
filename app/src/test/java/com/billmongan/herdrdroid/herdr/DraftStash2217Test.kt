@@ -218,7 +218,7 @@ class DraftStash2217Test {
 
     @Test fun aBoxThatChangesWhileClearingIsLeftForTheComputer() = runBlocking {
         val port = FakePort("alpha beta gamma")
-        // the user types over the draft before the clear lands: the box reads as a different text.
+        // The user types over the draft before the clear lands: the box reads as a different text.
         val changing = object : DraftStash.Port by port {
             private var reads = 0
             override suspend fun text(): String? {

@@ -375,7 +375,7 @@ class SuccessiveCardAnswerTest {
         answer(card, index = 0)
         assertEquals(CLIPPED_NOTE, vm.notice)
         answer(card, index = 2)
-        // the user (2026-11-25): the tap asks first; Grok's unnumbered row is one no key reaches, so the
+        // The user (2026-11-25): the tap asks first; Grok's unnumbered row is one no key reaches, so the
         // dialog only says why, and its Confirm (were it pressed) sends nothing.
         val ask = checkNotNull(vm.approveAllPending).ask
         assertEquals(com.billmongan.herdrdroid.herdr.blockedChoiceReason(card.choices[2]), ask.reason)
@@ -628,7 +628,7 @@ class SuccessiveCardAnswerTest {
         }
     }
 
-    /** the user (2026-11-25): the label changed between the card and Confirm: the card is redrawn, nothing sent. */
+    /** The user (2026-11-25): the label changed between the card and Confirm: the card is redrawn, nothing sent. */
     @Test fun aChangedLabelAtConfirmRedrawsInsteadOfSending() = fixture("grok", grokScan) {
         readSelectedPane()
         val card = displayed()
@@ -641,7 +641,7 @@ class SuccessiveCardAnswerTest {
         assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
     }
 
-    /** the user (2026-11-25): a cut-off label is never sent from the dialog, which says why. */
+    /** The user (2026-11-25): a cut-off label is never sent from the dialog, which says why. */
     @Test fun aCutOffAlwaysApproveLabelOnlyExplains() = fixture("grok", grokScan.replace(grokAlways, "Yes, and don't ask again f…")) {
         readSelectedPane()
         val card = displayed()

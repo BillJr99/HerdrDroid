@@ -82,7 +82,7 @@ class AgentsQuota2219Test {
         assertNull(savedReportReading("not json", "claude"))
     }
 
-    // the user, 2026-12-17: "Remember you have usage info already via the usage window, you can refer to that for the
+    // The user, 2026-12-17: "Remember you have usage info already via the usage window, you can refer to that for the
     // quick quota view in the agents left menu". The drawer's figure is the usage window's account figure for
     // the agent; a pane's own figure (here, each session's context use) is only for agents with no usage data.
     @Test fun twoClaudePanesWithDifferentContextShowTheUsageWindowFigureOnBothRows() {

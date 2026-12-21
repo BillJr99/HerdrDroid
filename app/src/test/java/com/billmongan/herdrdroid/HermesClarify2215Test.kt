@@ -73,7 +73,7 @@ class HermesClarify2215Test {
         assertNull(card("long-other-after"))
     }
 
-    /** the user's case: the long question, its rule ticking between the card's read and the check on the computer. */
+    /** The user's case: the long question, its rule ticking between the card's read and the check on the computer. */
     @Test fun aLongQuestionsCardSendsArrowsAndEnterOnceAndTheDialogCloses() = fixture("long-1") {
         status(Status.DONE)
         readSelectedPane()

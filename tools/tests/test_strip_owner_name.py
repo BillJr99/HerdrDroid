@@ -67,12 +67,36 @@ class StripOwnerName(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         out = (self.root / "a.kt").read_text()
         self.assertIn("The user asked for the reload", out)
-        self.assertIn("the user's plan", out)
+        self.assertIn("The user's plan", out)
         self.assertIn("the user saw the settings list blank", out)
         # the name is gone from the prose; the two string literals keep it on purpose (see below)
         prose = [l for l in out.splitlines() if l.strip().startswith(("//", "*", "/*", "*/"))]
         self.assertTrue(prose)
         self.assertFalse(any("Alex" in l for l in prose), prose)
+
+    def test_raw_string_and_nested_comments(self):
+        raw = 'val x = Regex(""""([^"]+)"""")'
+        p = self.write("a.kt", raw + "\n/** Alex saw /* a marker */ by Alex. */")
+        run(["Alex", str(self.root), "--comments-only", "--write"])
+        self.assertEqual(p.read_text(), raw + "\n/** The user saw /* a marker */ by the user. */")
+
+    def test_apostrophe_inside_backticks_does_not_hide_the_next_comment(self):
+        code = "fun `the pane's title`() {}"
+        p = self.write("a.kt", code + "\n// Alex saw it")
+        run(["Alex", str(self.root), "--comments-only", "--write"])
+        self.assertEqual(p.read_text(), code + "\n// The user saw it")
+
+    def test_paths_credits_and_identifiers_are_preserved(self):
+        original = "// AlexJr99/repo /src/Alex/file AlexCode\n/** @author Alex Example */"
+        p = self.write("a.kt", original)
+        run(["Alex", str(self.root), "--write"])
+        self.assertEqual(p.read_text(), original)
+
+    def test_only_test_declarations_are_renamed(self):
+        original = '// Alex saw it\nfun showAlexInfo() = "fun showAlexStatus()"'
+        p = self.write("a.kt", original)
+        run(["Alex", str(self.root), "--write"])
+        self.assertEqual(p.read_text(), original.replace("Alex saw", "The user saw"))
 
     def test_a_string_literal_is_left_alone(self):
         self.write("a.kt", KT)

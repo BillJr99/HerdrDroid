@@ -10,7 +10,7 @@ import org.junit.Test
 class Release144Test {
     private val rule = "─".repeat(100)
 
-    /** the user's screen: Claude Code with messages queued shows its hint in the empty input line. */
+    /** The user's screen: Claude Code with messages queued shows its hint in the empty input line. */
     private val claudeQueued = """
         ● Reading the 1.4.3 section of the vault page.
           ⎿  Read 140 lines

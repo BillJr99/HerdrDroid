@@ -131,7 +131,7 @@ class OpenCodePermission2219Test {
         assertFalse(shown, shown.contains("sample-project-demo1:main"))
     }
 
-    // the user, 2026-12-17: "Also test the 3 guesses" and "try to simulate the types of permissions we're having trouble
+    // The user, 2026-12-17: "Also test the 3 guesses" and "try to simulate the types of permissions we're having trouble
     // rendering like opencode command approvals". Real OpenCode 2.5.1 dialogs raised by a policy-checker plugin
     // (a plugin that turns a shell call into an ask), as a stock OpenCode pane with that plugin runs it.
 

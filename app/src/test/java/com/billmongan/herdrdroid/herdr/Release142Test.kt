@@ -184,7 +184,7 @@ class Release142Test {
         assertEquals(null, detectAgentError("Traceback (most recent call last):\nuser@host:~$\n│ a boxed line │"))
     }
     @Test fun grokPythonApprovalCardAnswers() {
-        // the user (1.4.3): "Herdrdroid isn't letting me click your button" on this card.
+        // The user (1.4.3): "Herdrdroid isn't letting me click your button" on this card.
         val screen = screen("grok/captured-2026-11-15/python-approval.txt")
         for (blocked in listOf(true, false)) {
             val p = detectPrompt(screen, blocked = blocked, agent = "grok")

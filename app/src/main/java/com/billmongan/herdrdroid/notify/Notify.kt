@@ -682,7 +682,7 @@ object Notify {
             val c = button.choice
             when {
                 button.typed && c != null -> b.addAction(typedReplyAction(ctx, serverId, paneId, agent, agentKind, question, c, options, identity, origin))
-                // the user (2026-11-25): an approve-from-now-on option is confirmed in the app first: its
+                // The user (2026-11-25): an approve-from-now-on option is confirmed in the app first: its
                 // button opens the question card, where tapping it asks "Approve everything from now on?".
                 c != null && (c in inAppOnly || com.billmongan.herdrdroid.herdr.approvesFromNowOn(c)) -> b.addAction(0, button.title, openIntent(ctx, serverId, paneId))
                 c != null -> {

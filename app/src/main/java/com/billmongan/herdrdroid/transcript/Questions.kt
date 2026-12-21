@@ -322,7 +322,7 @@ object QuestionLog {
 
     /**
      * Claude's AskUserQuestion tool call as a question item, with the answers its result recorded; null if it isn't one.
-     * 2.2.13 (Bill: OpenCode's question "doesn't render in chat view"): OpenCode's own "question" tool has the same
+     * 2.2.13 (the user: OpenCode's question "doesn't render in chat view"): OpenCode's own "question" tool has the same
      * input ({"questions":[{question, header, options:[{label, description}]}]}) and records its answers the same
      * way ("User has answered your questions: "Q"="A""), so it is the same kind of item, named for OpenCode.
      */

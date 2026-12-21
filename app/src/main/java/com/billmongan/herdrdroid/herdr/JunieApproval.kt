@@ -220,7 +220,7 @@ private val JUNIE_QUESTION_OPTION = Regex("""^(?: {3}→| {4}) ○ (\S.*)$""")
  * Junie's own ask_user question: the question, "○ Label" rows with their description under them, ">  Or type your own
  * answer…", a rule, "Chat about this" and the key hints. "Chat about this" is not offered.
  *
- * 2.2.18 (Bill, 2026-12-15: "Junie had a phantom question card"): the key hints must be the last rows of the screen, so an
+ * 2.2.18 (the user, 2026-12-15: "Junie had a phantom question card"): the key hints must be the last rows of the screen, so an
  * answered picker in the scrollback is no card. 2.2.20: the question is the text block right over the options, never an
  * older chat row; several answers ("[ ]" rows) and the review step are left to the terminal.
  */

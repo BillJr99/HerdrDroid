@@ -516,7 +516,7 @@ class QuestionsAllServers2215Test {
         assertTrue(rig.vm.hermesUnconfirmed("p1"))
     }
 
-    // the user 2026-12-06: navigation and answer keys always reach the pane; only typed text waits for the session to confirm.
+    // The user 2026-12-06: navigation and answer keys always reach the pane; only typed text waits for the session to confirm.
     @Test fun h1_Bill20261206_everyNavigationAndAnswerKeyReachesAnUnconfirmedHermesPaneButTypedTextIsHeld() {
         val rig = Rig("hermes", hermesForm("form-detection.txt"))
         try {
@@ -674,7 +674,7 @@ class QuestionsAllServers2215Test {
         } finally { rig.close() }
     }
 
-    // the user, 2.2.14: a question answered elsewhere must not leave a card, a badge or an entry behind.
+    // The user, 2.2.14: a question answered elsewhere must not leave a card, a badge or an entry behind.
     @Test fun aPromptThatIsGoneClearsTheCardTheBadgeAndTheEntryOnTheNextRefresh() {
         val rig = Rig("vibe", vibePermission)
         try {

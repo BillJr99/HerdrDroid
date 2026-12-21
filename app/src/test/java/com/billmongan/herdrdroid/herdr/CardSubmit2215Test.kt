@@ -72,7 +72,7 @@ class CardSubmit2215Test {
         assertEquals(SubmitReceipt.GONE, submitReceipt(dBefore, dAfter, d, card(dAfter), d.choice("Deny"), listOf("esc")))
     }
 
-    // the user's case: the keys went in but the very same dialog still shows, its highlight on the chosen row,
+    // The user's case: the keys went in but the very same dialog still shows, its highlight on the chosen row,
     // nothing else changed (the spinner may tick): the Enter was lost and may be pressed once more.
     @Test fun lostEnterIsTheSameDialogStillHighlightedWithNothingElseChanged() {
         val before = screen("live-dialog-1")

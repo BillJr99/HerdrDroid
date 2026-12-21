@@ -250,7 +250,7 @@ class HermesGatewayPrompts2212Test {
         assertEquals("answer", gw.requests.first { it.first == BRIDGE_MARK }.second.getString("choice"))
     }
 
-    // the user (2.2.12: "Yes, in 2.2.12"): multi-select questions are answered from the card too. Hermes
+    // The user (2.2.12: "Yes, in 2.2.12"): multi-select questions are answered from the card too. Hermes
     // decodes a multi-select answer as a JSON array of the chosen labels (tools/clarify_tool.py
     // _clean_answer); typed text is one item, wrapped so text that looks like an array stays one answer.
     private fun multiClarify() = JSONObject().put("kind", "clarify").put("prompt_id", "q-2").put("execution_generation", 7)

@@ -209,7 +209,7 @@ class Corpus228Test {
      */
     @Test fun aCutOffAlwaysApproveLabelIsBlockedAtEveryPoint() {
         val full = "Yes, and don't ask again for anything (always-approve mode)"
-        // the user (2026-11-25): the whole label is confirmed first, never blocked; every cut-off start is.
+        // The user (2026-11-25): the whole label is confirmed first, never blocked; every cut-off start is.
         assertNull(blockedChoiceReason(Choice(full, "1", false)))
         assertTrue(approvesFromNowOn(Choice(full, "1", false)))
         for (n in "Yes, and".length until full.length) {

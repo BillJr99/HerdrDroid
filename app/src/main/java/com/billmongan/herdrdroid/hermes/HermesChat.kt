@@ -249,7 +249,7 @@ class HermesChat internal constructor(
     )
 
     // ---- 2.2.15: automatic reconnect ----------------------------------------------------------
-    // the user, 2026-12-04: recover "automatically preferably by auto detecting and responding automatically".
+    // The user, 2026-12-04: recover "automatically preferably by auto detecting and responding automatically".
     // A dropped gateway is tried again by itself, with growing waits; the Reconnect button stays for
     // when every automatic try has failed. A reconnect only signs in, lists and resumes: it never
     // submits a message or answers a prompt.
@@ -271,7 +271,7 @@ class HermesChat internal constructor(
                 problem = listOfNotNull(offlineWhy, com.billmongan.herdrdroid.herdr.AutoReconnect.trying(autoTries, reconnectDelays.size))
                     .joinToString(" ")
                 delay(wait)
-                // the user tapped Reconnect meanwhile, or the chat closed: that one stands.
+                // The user tapped Reconnect meanwhile, or the chat closed: that one stands.
                 if (closed || phase != HermesPhase.OFFLINE || connectJob?.isActive == true) return@launch
                 val client = gw
                 val job = scope.launch { connectAndList(client) }

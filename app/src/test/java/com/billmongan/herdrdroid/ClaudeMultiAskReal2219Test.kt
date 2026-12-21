@@ -323,7 +323,7 @@ class ClaudeMultiAskReal2219Test {
         assertEquals("Stage approvals follow-ups, Stage rm-wrapper lane check", tooling())
     }
 
-    /** the user's two menus, replayed: all three tooling boxes ticked, and the 4-question one with Q4 left empty. */
+    /** The user's two menus, replayed: all three tooling boxes ticked, and the 4-question one with Q4 left empty. */
     @Test fun billsMenusReplayed() {
         val a = ClaudeAskSim(q3, 60)
         answerThroughCards(a, listOf(Want.Pick(q3[0].labels[0]), Want.Pick(q3[1].labels[0]), Want.Boxes(q3[2].labels)), "q3")

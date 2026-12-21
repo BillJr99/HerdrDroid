@@ -19,7 +19,7 @@ class QuotaPercent2218Test {
         QuotaReading(at = 0L, items = items.map { QuotaItem(it.first, it.second, null) })
 
     @Test fun claudeShowsTheHighestRealWindowNotTheSession() {
-        // the user's case: a session at 92% and a weekly all-models at 70% showed 92 on one pane.
+        // The user's case: a session at 92% and a weekly all-models at 70% showed 92 on one pane.
         val r = reading(
             "Current session" to 92.0,
             "Current week (all models)" to 70.0,

@@ -463,7 +463,7 @@ class ClaudeTallAskScanVm2212Test {
         assertTrue("pressed mid-scan", pressed)
         assertNull("not refused while the scan ran", vm.error)
         assertTrue("no Enter during the scan: $sent", sent.none { it.contains("enter") })
-        // the user is on the pane's Terminal view, where the KeyPad is.
+        // The user is on the pane's Terminal view, where the KeyPad is.
         vm.screen = Screen.Agent("p1")
         drainUntil { sent.any { it.contains("enter") } || vm.error != null }
         assertNull(vm.error)

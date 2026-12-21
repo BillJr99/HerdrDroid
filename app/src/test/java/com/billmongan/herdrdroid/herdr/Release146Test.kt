@@ -26,7 +26,7 @@ class Release146Test {
     @Test fun dimPlaceholdersAreAnEmptyLine() {
         assertEquals("", inputLineOf(boxed(claudeHint), "claude"))
         assertEquals("", inputLineOf(boxed(codexRow("Ask Codex to do anything")), "codex"))
-        // the user's 1.4.6 report: any of Codex's suggestions, not only the ones the app knows by name.
+        // The user's 1.4.6 report: any of Codex's suggestions, not only the ones the app knows by name.
         assertEquals("", inputLineOf(boxed(codexRow("Explain this codebase")), "codex"))
         assertEquals("", inputLineOf(boxed(codexRow("Find and fix a bug in @filename")), "codex"))
         assertEquals("", inputLineOf("$rule\nwork_profile · auto · ◔ 2%   ~/agents/kiro\n$kiroHint", "kiro"))

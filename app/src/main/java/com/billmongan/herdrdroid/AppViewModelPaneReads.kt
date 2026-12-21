@@ -194,7 +194,7 @@ internal fun AppViewModel.panelHold(server: String?, p: Pane, screen: String): S
     return "its ${panel.kind.label} may be open ($why); close it at the computer"
 }
 
-/** the user opened the pane (2.2.1): a panel left open in it is closed once per visit. */
+/** The user opened the pane (2.2.1): a panel left open in it is closed once per visit. */
 private fun AppViewModel.closePanelOnOpen(u: OpenUsage) {
     if (openedUsageOf(u.server, u.pane) != null) return // the app's own: its own flow closes it
     if (com.billmongan.herdrdroid.herdr.claudeBtwOverlay(u.overlay.visible) != null) return

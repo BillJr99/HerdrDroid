@@ -90,7 +90,7 @@ class ComposerUnblock2214Test {
         assertEquals("still one Enter", listOf("enter"), sent)
     }
 
-    // the user, 2026-12-04: "Even yes no questions are failing". A Yes or No tap on a real Claude approval is never
+    // The user, 2026-12-04: "Even yes no questions are failing". A Yes or No tap on a real Claude approval is never
     // refused by a busy lane (a held-send check, or a tall-Ask scan, which holds the same lane); it waits,
     // then goes exactly once. And a tap after the lane frees goes at once.
     @Test fun yesOnAnApprovalWaitsForABusyLaneAndGoesOnce() = yesNo(0)

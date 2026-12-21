@@ -711,7 +711,7 @@ internal suspend fun Herdr.tmpStatusGone(label: String, tabId: String, connectio
 /** A command tab is an ordinary shell, never a registered temporary agent. */
 internal data class CommandTab(val server: String, val tab: String, val pane: String, val connection: Any)
 
-/** the user (2.2.22): a NO_CHANNEL refusal is proven pre-write contention, so the command tab retries by itself. */
+/** The user (2.2.22): a NO_CHANNEL refusal is proven pre-write contention, so the command tab retries by itself. */
 private const val COMMAND_TAB_RETRIES = 3
 private const val COMMAND_TAB_RETRY_MS = 200L
 

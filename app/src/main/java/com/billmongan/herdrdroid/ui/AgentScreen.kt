@@ -892,7 +892,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     ClaudeSendNowDialog(vm, paneId, pane?.agentName ?: "Claude")
     ClaudeRemoveDialog(vm, paneId, pane?.agentName ?: "Claude")
 
-    // the user (2026-11-25): an approve-from-now-on option is confirmed here first, with its full label;
+    // The user (2026-11-25): an approve-from-now-on option is confirmed here first, with its full label;
     // one the app can't show whole or reach only says why, and has no Confirm.
     vm.approveAllPending?.takeIf {
         it.paneId == paneId && it.serverId == vm.current?.id && !it.inQuestions
