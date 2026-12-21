@@ -320,7 +320,7 @@ fun ChatComposer(
             placeholder = { Text(placeholder, color = Palette.Muted, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             textStyle = TextStyle(fontFamily = Fonts.Sans, fontSize = 16.sp, color = Palette.Ink, lineHeight = 22.sp),
             maxLines = lines,
-            // 2.2.18 (Bill: "I want the keyboard enter to be a line break"): the keyboard's Enter key
+            // 2.2.18 (the user: "I want the keyboard enter to be a line break"): the keyboard's Enter key
             // inserts a newline in this multi-line box; only the Send button sends.
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences,
                 imeAction = androidx.compose.ui.text.input.ImeAction.Default),
@@ -508,7 +508,7 @@ object ModelPresets {
     }
 
     /**
-     * 2.2.15 (Bill: "make sure that's good for all the agents"): why the app does not open [agent]'s own model
+     * 2.2.15 (the user: "make sure that's good for all the agents"): why the app does not open [agent]'s own model
      * picker, or null where it reads and drives it (Claude, Codex, OpenCode, pi, Vibe, Agy, Kiro, Hermes, Muse,
      * each captured live). Grok's /model is a chain of completions in its input box, Oh My Pi's a two-column
      * browser of every provider, and Copilot's a grouped list that opens on Copilot Fusion rather than the

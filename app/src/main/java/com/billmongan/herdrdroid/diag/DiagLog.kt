@@ -28,7 +28,7 @@ object DiagLog {
     fun text(): String = synchronized(lines) { lines.joinToString("\n") }
 
     /**
-     * 2.2.7 (Bill pasted a copy that stopped mid-line): what Copy puts on the clipboard. At most
+     * 2.2.7 (the user pasted a copy that stopped mid-line): what Copy puts on the clipboard. At most
      * [COPY_MAX_CHARS] characters, of the NEWEST whole lines; when lines are left out it starts
      * with a note saying how many of the oldest were omitted. Save always writes the whole log.
      */
@@ -54,7 +54,7 @@ object DiagLog {
 
     /**
      * 2.2.7: a clipboard copy larger than this is trimmed to its newest lines (Save has no limit).
-     * Bill's two pastes of a 55,710-character log both ended at character 19,888, so the paste
+     * the user's two pastes of a 55,710-character log both ended at character 19,888, so the paste
      * target held about 20,000; a copy stays under that and keeps the newest lines.
      */
     const val COPY_MAX_CHARS = 18_000

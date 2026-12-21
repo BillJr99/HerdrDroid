@@ -24,7 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.15 (Bill, 2026-12-05: "Herdrdroid thinks there is a question on codex but there is not ... please fix herdrdroid
+ * 2.2.15 (the user, 2026-12-05: "Herdrdroid thinks there is a question on codex but there is not ... please fix herdrdroid
  * so it renders those hidden questions"): Codex asks while a task runs and shows only "? 1 question / shift+← to
  * answer" under "• Queued follow-up inputs". Fixtures: screens/codex/derived-2.2.15-queued-question (queued.txt is
  * the live pane, picker*.txt the picker shift+Left opens, probe-* a throwaway Codex 0.174.0 run).
@@ -531,7 +531,7 @@ class CodexQueuedQuestion2215Test {
     }
 
     /**
-     * 2.2.20 (Bill: plural queues are inaccessible on the phone): a valid
+     * 2.2.20 (the user: plural queues are inaccessible on the phone): a valid
      * plural indicator opens the current picker by itself, exactly once, and
      * sends no answer keys. Overrides the old "plural sends nothing" rule.
      */
@@ -692,7 +692,7 @@ class CodexQueuedQuestion2215Test {
 
     /** A write refused before any input forgets the shot, so the next read of the same indicator can send the key. */
     /**
-     * 2.2.20 (Bill: plural queues are inaccessible on the phone): a valid
+     * 2.2.20 (the user: plural queues are inaccessible on the phone): a valid
      * plural indicator reveals the current picker like a single one does.
      * Ambiguous screens (no count, no hint, picker already open) still reveal nothing.
      */

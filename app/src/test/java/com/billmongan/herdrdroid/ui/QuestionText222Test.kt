@@ -17,7 +17,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 2.2.2 (Bill: "Claude is still showing like the greater than sign that it shows as the little
+ * 2.2.2 (the user: "Claude is still showing like the greater than sign that it shows as the little
  * arrow for choices and questions ... the rendering could be a little bit nicer on question text"):
  * question text as it is shown, everywhere it is shown.
  */

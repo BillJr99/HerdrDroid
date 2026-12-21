@@ -5,7 +5,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 2.2.12 Claude question corpus (Bill: "Claude is still having a hard time parsing question cards").
+ * 2.2.12 Claude question corpus (the user: "Claude is still having a hard time parsing question cards").
  * Every capture under resources/claudecorpus/<case>/<name>.* (Claude Code 2.1.332, AskUserQuestion in 1 to 4
  * questions, single and multiSelect, long questions and labels, previews, header chips, focus on Other and Chat,
  * the Submit review, plan approval, a Bash permission, folder trust, and live captures of the claude pane) goes

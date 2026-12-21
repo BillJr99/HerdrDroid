@@ -72,7 +72,7 @@ internal enum class RelayResult(val feedback: String) {
 }
 
 /**
- * 2.2.1: why a relayed message was not sent, so the card can say which check failed (Bill: "it pops
+ * 2.2.1: why a relayed message was not sent, so the card can say which check failed (the user: "it pops
  * up a card saying that the message was not sent and nothing happens"). Nothing was typed in any of
  * these cases. [transient] refusals can pass on a later try (the destination busy, a link down);
  * the others cannot pass for this proposal (a different session in a pane, a bad message).
@@ -143,7 +143,7 @@ internal fun idleForRelay(p: Pane): Boolean =
     else p.status == Status.IDLE || p.status == Status.DONE
 
 /**
- * 2.2.15 (Bill: "Background task gets refused too ... no refusals allowed, always fix and proceed"): the
+ * 2.2.15 (the user: "Background task gets refused too ... no refusals allowed, always fix and proceed"): the
  * status a send, a menu action or a queued message is judged by. herdr calls the pane idle and only the
  * app's work sweep ([withBusy]) made it Working because a background task, shell or helper runs; in an
  * agent whose composer stays live meanwhile ([takesInputDuringBackgroundWork], Claude Code) that pane is

@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.8 (Bill: "improve the parsing of question boxes in agy and all panes, make sure all the
+ * 2.2.8 (the user: "improve the parsing of question boxes in agy and all panes, make sure all the
  * question text is visible and well formatted especially code"): one long question per harness,
  * with paragraphs, a shell block and a Python block (fenced, or drawn as Markdown with the code
  * indented), from screens/<agent>/derived-2.2.8-format/. The card must show all of it: the

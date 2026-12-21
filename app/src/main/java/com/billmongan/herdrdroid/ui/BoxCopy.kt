@@ -22,7 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 
 /**
- * Copying a chat message or one of its boxes (2.2.0, Bill: "let me long press on a chat bubble and
+ * Copying a chat message or one of its boxes (2.2.0, the user: "let me long press on a chat bubble and
  * do a copy for text that is boxed in chat view"). Long-press a message for a menu with Copy (the
  * whole message) and Copy for each box in it; long-press a box to copy just that box. What is copied
  * is the text the box shows, without the terminal's gutters, wrap marks or colour codes.
@@ -67,7 +67,7 @@ internal object BoxCopy {
     private val ROW_FOCUS = Regex("""^(\s*)[❯›▶](\s+)(?=\S)""")
 
     /**
-     * 2.2.2 (Bill: "strip the glyphs from question blocks too"): a question card's code block as it
+     * 2.2.2 (the user: "strip the glyphs from question blocks too"): a question card's code block as it
      * shows and copies, by [clean]'s rules: the frame rows above and below it (corners and rules)
      * dropped, then [clean] (colour codes, a gutter only when every row has one at that edge, Grok's
      * "·" wrap marks joined), then a terminal focus marker at a row's start taken off. A real "|" pipe,

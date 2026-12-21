@@ -7,7 +7,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 2.1.1 (Bill: "continue to improve chat view for antigravity especially when rendering its meta
+ * 2.1.1 (the user: "continue to improve chat view for antigravity especially when rendering its meta
  * output (which lets its glyphs through to chat view currently)"). The fixture is the agy pane's
  * own screen, read with `herdr pane read --source recent --lines 200` on 2026-11-20 (paths and
  * IDs sanitized). Before this change its tool-call headers, "… N more actions …" tallies, the

@@ -3,7 +3,7 @@ package com.billmongan.herdrdroid.herdr
 import org.json.JSONObject
 
 /*
- * 2.2.15 (Bill: "It still says the beginning of the question is too tall to render in 2.2.14 please fix and
+ * 2.2.15 (the user: "It still says the beginning of the question is too tall to render in 2.2.14 please fix and
  * automate rendering in 2.2.15"). Claude Code (2.1.336) draws a tall AskUserQuestion inside its own frame:
  * the question's top is cut off with "↑ N more lines" and is never drawn anywhere, and the pane's
  * history usually holds no copy of it (Claude redraws the whole screen; herdr keeps the screen only).

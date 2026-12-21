@@ -37,7 +37,7 @@ import org.robolectric.annotation.Config
 /**
  * hd2218-chat-send-silent, UI half. In a CHAT phase whose conversation has no reply target (the
  * socket is not attached to this conversation), Send used to be disabled with no explanation:
- * Bill saw nothing happen and had to fall back to the terminal. Tapping Send must either send or
+ * the user saw nothing happen and had to fall back to the terminal. Tapping Send must either send or
  * leave a visible cause with a way forward, and must never drop the draft.
  */
 @RunWith(AndroidJUnit4::class)

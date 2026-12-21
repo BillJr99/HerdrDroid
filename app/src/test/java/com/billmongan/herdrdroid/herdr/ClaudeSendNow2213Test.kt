@@ -32,7 +32,7 @@ class ClaudeSendNow2213Test {
     @Test fun aMovableTaskKeepsTheBackgroundOfferAndTheInterrupt() {
         assertEquals(1, claudeQueuedMessages(behindTask).size)
         assertTrue(claudeKeyOffer(behindTask, null, false) is ClaudeOffer.Ready)
-        // 2.2.18 (Bill: "Yes, send it now"): the computer's check no longer refuses the queue behind a running task.
+        // 2.2.18 (the user: "Yes, send it now"): the computer's check no longer refuses the queue behind a running task.
         assertTrue(backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, behindTask))
     }
 

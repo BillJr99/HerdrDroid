@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.12 (Bill, G8): Recover a tall Claude AskUserQuestion at narrow/short sizes (60x21) when deeper
+ * 2.2.12 (the user, G8): Recover a tall Claude AskUserQuestion at narrow/short sizes (60x21) when deeper
  * history does not reach its top by gently scanning inside Claude's own frame with arrow keys only.
  *
  * Safety invariants:

@@ -25,7 +25,7 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "Debug bundle menus can go to settings screen with diagnostics instead"): the per-agent
+ * 2.2.15 (the user, 2026-12-04: "Debug bundle menus can go to settings screen with diagnostics instead"): the per-agent
  * debug tools that were in the Chat view's top-right menu, now in Settings, Diagnostics. The agent is the one Settings
  * was opened from (any other on this server can be picked). Each tool works as before:
  *  - Copy debug bundle: [AppViewModel.debugBundle] (secrets redacted) to this phone's clipboard only;

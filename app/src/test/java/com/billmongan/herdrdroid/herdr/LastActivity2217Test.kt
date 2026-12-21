@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.17 drawer last activity (Bill, 2026-12-10): each drawer row says when its pane last
+ * 2.2.17 drawer last activity (the user, 2026-12-10): each drawer row says when its pane last
  * changed ("active 4m ago", "idle 2h"). The tracker is client-side per server session with an
  * injected clock: the first poll only takes the baseline (unknown, nothing shown), and a
  * later status or screen-hash change stamps the time. The formatter is pinned at every unit

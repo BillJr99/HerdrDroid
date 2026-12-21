@@ -118,7 +118,7 @@ class ChatDraftFixes2215Test {
         assertTrue(sent.isEmpty())
     }
 
-    /** 2.2.18 (Bill, 2026-12-15: "No need for a queued yellow banner"): the send still queues, but no note shows. */
+    /** 2.2.18 (the user, 2026-12-15: "No need for a queued yellow banner"): the send still queues, but no note shows. */
     @Test fun aQueuedDraftShowsNoQueuedNote() = fixture(claude("second")) {
         val (draft, target) = draftFor()
         var delivered = false

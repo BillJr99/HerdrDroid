@@ -225,7 +225,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                     vm.screen = Screen.Cogload
                 }
             }
-            // 2.2.12 (Bill): Board and Questions above Settings, which is last.
+            // 2.2.12 (the user): Board and Questions above Settings, which is last.
             if (vm.boardPageAvailable) item(key = "board") {
                 BoardDrawerItem(selected = vm.screen == Screen.Board, onClick = vm::openBoard)
             }
@@ -358,7 +358,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolea
                 )
             }
             warningCount?.let { PaneWarningBadge(it, Modifier.padding(end = 6.dp)) }
-            // The session on screen now (Bill asked what the old blue check meant: it read as "done").
+            // The session on screen now (the user asked what the old blue check meant: it read as "done").
             if (open) Text("open", color = Palette.Blue, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

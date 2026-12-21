@@ -20,7 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.11 palette tokens, retained after the separate red Stop chip was removed at Bill's request
+ * 2.2.11 palette tokens, retained after the separate red Stop chip was removed at the user's request
  * (HD2217 composer-stop slice): stopping now lives only in the composer (square when the draft is
  * blank, the blue Send menu's Stop when a draft is present). The token values are pinned here so
  * the palette remapping stays honest even though no surface draws them; the question cards keep

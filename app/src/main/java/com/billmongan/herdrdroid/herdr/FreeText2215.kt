@@ -265,7 +265,7 @@ internal fun grokAskQuestion(plain: String): Prompt? {
 }
 
 /**
- * 2.2.15 (Bill: "It still doesn't render all questions"): Grok's ask dialog that [grokAskQuestion] can't key
+ * 2.2.15 (the user: "It still doesn't render all questions"): Grok's ask dialog that [grokAskQuestion] can't key
  * (a narrow pane wraps option descriptions and Grok then shows only a window of the options, a multi-select
  * "[ ]" list, a second highlight): its question and every row it shows, to read, answered in Terminal. Never
  * a card read from the rows above the dialog (before this, such a screen fell to the generic parser, which

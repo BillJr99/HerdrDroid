@@ -17,7 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 2.2.18 (card hd2218-hermes-leftover-draft, Bill 2026-12-15: "Hermes left a draft in pane after
+ * 2.2.18 (card hd2218-hermes-leftover-draft, the user 2026-12-15: "Hermes left a draft in pane after
  * sending a message"): after a confirmed send the composer must end empty. The fixture is the
  * observed end state: send-text then Enter while Hermes was still finishing a turn, and the full
  * sent text still sitting in the composer once Hermes looks idle.
@@ -222,7 +222,7 @@ class HermesLeftoverDraft2218Test {
         readSelectedPane()
         vm.sendMessage(checkNotNull(vm.pane("p1")), sentText)
         drainWithTime { sent.isNotEmpty() }
-        // Hermes stays busy the whole watch: nothing is pressed or cleared, Bill is told why.
+        // Hermes stays busy the whole watch: nothing is pressed or cleared, the user is told why.
         frame = leftoverWith(sentText)
         status(Status.WORKING)
         drainWithTime { !vm.lostEnterWatching("p1") }

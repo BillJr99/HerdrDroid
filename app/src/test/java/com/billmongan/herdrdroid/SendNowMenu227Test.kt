@@ -198,7 +198,7 @@ class SendNowMenu227Test {
             }
         }
 
-    /** 2.2.19 (Bill): Terminal view sent it; Chat held a blocked status on an idle pane. A fresh read shows an empty composer, so Send now goes. */
+    /** 2.2.19 (the user): Terminal view sent it; Chat held a blocked status on an idle pane. A fresh read shows an empty composer, so Send now goes. */
     @Test fun sendNowGoesWhenTheBlockedStatusIsStaleOnAnIdleComposer() {
         val idle = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/ordinary-after-cancel.txt")).readText().trimEnd()
         withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "stale blocked hello") }, status = Status.NEEDS_YOU, jsonStatus = "blocked") { vm, commands, _ ->
@@ -322,7 +322,7 @@ class SendNowMenu227Test {
         rule.onNodeWithText("Send now").assertDoesNotExist()
     }
 
-    // -- 2.2.19 (Bill, 2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19") --
+    // -- 2.2.19 (the user, 2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19") --
     // "Force send immediately" on a held message ("Waiting for the input line") is never grey:
     // a tap that cannot send says why and keeps the message.
 

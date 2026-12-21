@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.herdr.isPasteLabelOnly
 
 /**
- * A draft typed in the pane's input box at the computer (2.1.0, Bill: "show it in chat view and
+ * A draft typed in the pane's input box at the computer (2.1.0, the user: "show it in chat view and
  * give me the option to send or clear it there in the app"). Send draft presses Enter once; Clear
  * draft asks first, then presses only Backspace. Neither runs without a tap.
  *

@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowTrace
 
 /**
- * 2.2.19 (Bill, 2026-12-17: "didn't render fully in chat view and didn't respond to arrow keys in terminal view and
+ * 2.2.19 (the user, 2026-12-17: "didn't render fully in chat view and didn't respond to arrow keys in terminal view and
  * didn't show my answers in chat history afterward"): Chat view, Terminal view and the chat history on the screens
  * Claude Code 2.1.351 really draws (captures/hd2219/claude-ask): the multi-select step, its Next button, the
  * Submit review, the four-question bar that wraps at phone width, and the answers afterwards.

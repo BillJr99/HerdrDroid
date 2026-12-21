@@ -62,10 +62,10 @@ object Palette {
     /** A server that can't be reached. */
     val Red get() = pick(0xFFC0392B, 0xFFF2766B)
     /**
-     * 2.2.11 (Bill: "have the stop button be some other color besides the same yellow as the
+     * 2.2.11 (the user: "have the stop button be some other color besides the same yellow as the
      * question cards, maybe a light red"): the chat Stop button's own light red, an
      * errorContainer / onErrorContainer pair. Ink on soft is 7.4:1 light, 8.2:1 dark (WCAG AA).
-     * 2.2.15 (Bill: "Could you make the red stop button more red in 2.2.15 so it doesn't look so
+     * 2.2.15 (the user: "Could you make the red stop button more red in 2.2.15 so it doesn't look so
      * much like the blocked / question card yellow? Maybe like a pink color"): now a pink red, hue
      * about 340 degrees against the question cards' orange at about 26. Ink on soft is 6.5:1 light,
      * 7.6:1 dark (WCAG AA).
@@ -95,7 +95,7 @@ object Palette {
     val PurpleSoft get() = pick(0xFFF1EBFE, 0xFF261C3D)
     val PurpleTile get() = pick(0xFFE7DDFD, 0xFF2E2249)
     /**
-     * 2.2.15 (Bill: "status color in the server list for when a message draft is in the chat pane
+     * 2.2.15 (the user: "status color in the server list for when a message draft is in the chat pane
      * maybe a neon pink"): neon pink for an unsent chat draft, distinct from orange (needs you),
      * red (unreachable), purple (remote terminal draft) and Stop pink-red.
      * Dot contrast vs every card: >= 4.1:1 light, >= 3.1:1 dark (WCAG AA non-text).

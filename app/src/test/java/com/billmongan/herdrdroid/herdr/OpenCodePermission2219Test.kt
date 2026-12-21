@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.19 (Bill: "Opencode permission didn't render in chat view please fix in 2.2.19"): a real OpenCode 2.5.1
+ * 2.2.19 (the user: "Opencode permission didn't render in chat view please fix in 2.2.19"): a real OpenCode 2.5.1
  * "△ Permission required" dialog, read from a pane with `herdr pane read --source recent --format ansi`
  * (user name replaced). The buttons and the "ctrl+f fullscreen ⇆ select enter confirm" hints share one row,
  * and a gutter-only row closes the dialog at the bottom of the screen.
@@ -131,7 +131,7 @@ class OpenCodePermission2219Test {
         assertFalse(shown, shown.contains("sample-project-demo1:main"))
     }
 
-    // Bill, 2026-12-17: "Also test the 3 guesses" and "try to simulate the types of permissions we're having trouble
+    // The user, 2026-12-17: "Also test the 3 guesses" and "try to simulate the types of permissions we're having trouble
     // rendering like opencode command approvals". Real OpenCode 2.5.1 dialogs raised by a policy-checker plugin
     // (a plugin that turns a shell call into an ask), as a stock OpenCode pane with that plugin runs it.
 

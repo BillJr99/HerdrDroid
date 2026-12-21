@@ -3,7 +3,7 @@ package com.billmongan.herdrdroid.herdr
 import java.io.File
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "Herdrdroid is doing a terrible job letting me hit question card buttons and rendering
+ * 2.2.15 (the user, 2026-12-04: "Herdrdroid is doing a terrible job letting me hit question card buttons and rendering
  * them properly in chat view please fix for all agents"): the cross-harness card matrix. Every captured dialog in the
  * test resources (captures/, claudecorpus/, qcorpus/ through [QuestionCaptures], and screens/) is read as the app
  * reads it for the Chat card, and every button the card shows is followed to what it sends:

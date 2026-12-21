@@ -6,7 +6,7 @@ import com.billmongan.herdrdroid.Link
 
 /**
  * 2.2.18 connection health banner: ordinary reconnect attempts stay quiet; after a failed try,
- * show its error only (no queued-send count, Bill 2026-12-15). The banner clears when the link is
+ * show its error only (no queued-send count, the user 2026-12-15). The banner clears when the link is
  * back. This file changes no send logic, and the automatic reconnect with its backoff stays in the view model's reconnect loop.
  */
 data class ConnHealth(val text: String?)

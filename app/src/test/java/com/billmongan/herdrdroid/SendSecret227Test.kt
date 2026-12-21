@@ -137,7 +137,7 @@ class SendSecret227Test {
     // menu and drive the send through the view model the dialog calls; the dialog itself is tried on the phone.
 
     /**
-     * 2.2.17 (Bill, 2026-12-08: a secret went out once as Hermes's "User attached file" message and its path was
+     * 2.2.17 (the user, 2026-12-08: a secret went out once as Hermes's "User attached file" message and its path was
      * also left in the input line as a draft): one delivery is exactly one sent message holding only the path, and
      * the message box keeps only what was typed in it.
      */

@@ -38,7 +38,7 @@ import com.billmongan.herdrdroid.herdr.DetectorReport
 import com.billmongan.herdrdroid.herdr.runDetectors
 
 /**
- * 2.2.17 (Bill: "a hidden parser self-check page"): opened by tapping the version row seven times
+ * 2.2.17 (the user: "a hidden parser self-check page"): opened by tapping the version row seven times
  * in Settings. It picks a pane and shows, read-only, which detectors matched the screen the app
  * last read for it: the composer, the prompt and its options, the model chip, the status reason,
  * the draft and its region, and quota. Each row names the detector, the line or region it read
