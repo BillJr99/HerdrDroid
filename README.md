@@ -1031,6 +1031,11 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.2.31
+
+- When a sign-in command waits for you, its card keeps the link and device code visible even if the pane reports that it is working. Tap Open sign-in link and enter the code only if you started the sign-in. A busy pane offers no terminal actions.
+- The card follows the current screen, including temporary agent panes and wrapped Codex device instructions. A replacement code supersedes the old one. Completion, cancellation or a failed screen read removes the card.
+
 ### 2.2.30
 
 - In Terminal view, tap Maximize to hide the message box, keypad and phone keyboard. Tap Key entry or press Back to restore the controls. The draft stays in place.

@@ -43,6 +43,22 @@ class LoginScreen2213Test {
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
+    @Test fun busyPanesKeepLinksAcrossSupportedHarnessesWithoutOfferingInput() {
+        for (shot in screens()) {
+            val screen = shot.readText()
+            val agent = harnessOf(shot)
+            val idle = detectLogin(agent, screen) ?: continue
+            if (idle.url == null) continue
+            val busy = checkNotNull(loginForCard(agent, screen, true))
+            assertEquals(idle.url, busy.url)
+            assertEquals(idle.deviceCode, busy.deviceCode)
+            assertTrue(busy.displayOnly)
+            assertFalse(idle.sameAs(busy))
+            assertNull(busy.cancelKey)
+            assertNull(busy.loginCommand)
+        }
+    }
+
     @Test fun fixtureCountAndEveryParsedHarnessHasAFlowFixture() {
         val shots = screens()
         assertEquals(20, shots.size)
