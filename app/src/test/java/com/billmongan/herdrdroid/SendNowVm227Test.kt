@@ -205,16 +205,31 @@ class SendNowVm227Test {
     }
 
     @Test fun regularQueuePassChecksBusyCodexWithoutATapAndKeepsOrder() = fixture("codex", codexDraft) {
+        vm.screen = Screen.Agent("other")
         queue("First")
         queue("Second")
         vm.queuePass()
         drainUntil { vm.queued.none { it.sending } }
         assertTrue(writes.isEmpty())
+        assertFalse(vm.queued.first().needsTap)
         frame = codexBusy
         vm.queuePass()
         drainUntil { vm.queued.size == 1 }
         assertEquals("Second", vm.queued.single().text)
         assertEquals(listOf("submit:First"), writes)
+    }
+
+    @Test fun periodicPassLeavesCommandsAndMultilineChatWaiting() = fixture("codex", codexBusy) {
+        vm.enqueue("p1", "status", command = true)
+        vm.queuePass()
+        drain()
+        assertTrue(writes.isEmpty())
+        vm.cancelQueued(vm.queued.single())
+        queue("First line\nSecond line")
+        vm.queuePass()
+        drain()
+        assertTrue(writes.isEmpty())
+        assertEquals("First line\nSecond line", vm.queued.single().text)
     }
 
     @Test fun periodicPassCannotReplayAnUnconfirmedBusySend() = fixture("codex", codexBusy) {

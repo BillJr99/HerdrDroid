@@ -13020,8 +13020,8 @@ class AppViewModel internal constructor(
         val server = current?.id ?: return
         if (occupantChanged(item, target)) return
         fun refused(why: String) {
-            updateQueued(item.id) { it.copy(sending = false, leaving = false, needsTap = it.needsTap && !it.steerWhenReady,
-                note = if (it.steerWhenReady) null else "Not sent: $why. Still queued.") }
+            updateQueued(item.id) { it.copy(sending = false, leaving = false, needsTap = it.needsTap && !item.steerWhenReady,
+                note = if (item.steerWhenReady) null else "Not sent: $why. Still queued.") }
         }
         if (h.backend != Backend.TUI || !com.billmongan.herdrdroid.herdr.codexSteeringText(item.text)) {
             refused("Codex steering requires a short chat message and a live composer")
