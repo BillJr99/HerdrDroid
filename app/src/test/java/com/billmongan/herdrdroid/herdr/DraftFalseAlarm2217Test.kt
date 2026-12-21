@@ -40,6 +40,12 @@ class DraftFalseAlarm2217Test {
         assertTrue(paneBoxEmpty(screen, "omp", display = true))
         assertTrue(AgentComposers.omp(screen) == hint)
         assertTrue(!paneBoxEmpty(screen, "omp"))
+        for (meter in listOf("🫨 Shake ❄ <128k", "⚡ Switch mode 🔥 1,024 K", "💡 Tip 🧊 42%")) {
+            val variant = screen.replace(hint, meter)
+            assertNull(meter, paneDraftOf(variant, "omp"))
+            assertTrue(meter, AgentComposers.omp(variant) == meter)
+            assertTrue(meter, !paneBoxEmpty(variant, "omp"))
+        }
         val typed = screen.replace(hint, "$hint please check")
         assertTrue(paneDraftOf(typed, "omp")?.text == "$hint please check")
         assertTrue(paneDraftOf("$screen\n   second line", "omp")?.text == "$hint\nsecond line")

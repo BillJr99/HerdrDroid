@@ -139,9 +139,12 @@ internal object AgentComposers {
 
     private val OMP_HINT = Regex("""^\s{2,}(?:\S+ to change thinking effort|\S+ to see \d+ running agents?)$""")
 
+    // Write checks only recognize the previously observed lower-than context meter family.
+    private val OMP_LEGACY_METER = Regex("""🫨 Shake ❄ <\d+k""")
+
     // The footer pairs an icon and short action label with a second icon and a numeric context meter.
     private val OMP_STATUS = Regex(
-        """\p{So}\uFE0F?\s+\p{L}+(?:\s+\p{L}+){0,2}\s+\p{So}\uFE0F?\s*[<>≤≥~]?\s*\d+(?:\.\d+)?[kKmM%]"""
+        """\p{So}\uFE0F?\s+\p{L}+(?:\s+\p{L}+){0,2}\s+\p{So}\uFE0F?\s*[<>≤≥~]?\s*\d+(?:,\d{3})*(?:\.\d+)?\s*[kKmM%]"""
     )
 
     /**
@@ -168,7 +171,7 @@ internal object AgentComposers {
             val status = OMP_STATUS.matches(first.trim())
             // Only display reads may infer a new status from shape alone. Never widen write permissions.
             if (display && status) return ""
-            val knownHint = status && first.trimStart().startsWith("🫨 Shake ")
+            val knownHint = status && OMP_LEGACY_METER.matches(first.trim())
             if (knownHint || OMP_HINT.matches(first)) {
                 if (!raw[prompt].contains('\u001B') || hintStyled(raw[prompt], knownHint)) return ""
             }
