@@ -24,7 +24,8 @@ class CodexTemplate2221Test {
     @Test fun nativeRuledBoxAllowsSteeringAndLeavesNoDraft() {
         for (phrase in listOf(hint, "Ask a follow-up question")) {
             val screen = frame("$e[2m$phrase")
-            for (view in listOf(screen, screen.replace(tip, ""))) {
+            for (view in listOf(screen, screen.replace(tip, ""),
+                screen.replace("interrupt)", "interrupt) · 1 background terminal running · /ps to view · /stop t…"))) {
                 assertEquals("", inputLineOf(view, "codex"))
                 assertNull(paneDraftOf(view, "codex"))
                 assertTrue(paneBoxEmpty(view, "codex"))

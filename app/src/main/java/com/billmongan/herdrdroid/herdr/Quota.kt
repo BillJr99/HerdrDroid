@@ -817,7 +817,7 @@ fun footerModel(agent: String?, screen: String): String? {
             ?.let { Regex("""\s{3,}(\S.*?)\s*$""").find(it)?.groupValues?.get(1) }
         // OpenCode appends the provider and configuration after the selected model.
         "opencode" -> lastMatch(Regex("""^\s*[┃│]\s+[^·│]+?\s+·\s+([^│]+?)\s*$"""))
-            ?.substringBefore(" (default)")?.trim()?.take(48)
+            ?.substringBefore(" (default)")?.trim()
         // " π > ⬢ llmproxy/flagship > 📁 ~/agents/omp ▶───41%───"
         // 2.2.15 (the user: the drawer said only "omp"): Oh My Pi 19.4 draws a context gauge before the model, not
         // "⬢": " π > ◑ llmproxy/flagship__free > 📁 ~/panes/omp ▶───49%───", and while it works the spinner
@@ -842,30 +842,24 @@ fun footerModel(agent: String?, screen: String): String? {
         // Freehand 0.1.5: "  llmproxy/flagship__free · high   ? for shortcuts".
         // 2.2.22: "  longcat__LongCat-2.5 · high   ? for shortcuts".
         "freehand" -> lastMatch(Regex("""^\s*(\S+\s+·\s+(?:none|low|medium|high|xhigh|max))\s+\?\s+for shortcuts"""))
-            ?.let(::freehandConcrete)
         // Junie 26.12.1: "~ junie   ⚑ Brave auto ctrl + b   ⌘ Junie Lite JetBrains AI   3% context used".
         // The chip is the text after the ⌘ glyph, without the context gauge.
         "junie" -> lastMatch(Regex("""⌘\s+(.+?)(?:\s+\d+% context used)?\s*$"""))
         else -> null
     }
-    return found?.takeIf { it.length in 2..48 }
+    return found?.let(::concreteModel)?.takeIf { it.length in 2..128 }
 }
 
-/**
- * 2.2.22 (hd2222-model-label): a Freehand footer joins the provider alias and the concrete
- * model with "__" ("longcat__LongCat-2.5 · high"). Show the concrete version when the part
- * after the last "__" carries a version digit; otherwise keep the whole alias
- * ("llmproxy/flagship__free · high" names a profile, not a version, and "llmproxy/longcat"
- * has no concrete version, so both stay as the unknown version).
- */
-internal fun freehandConcrete(found: String): String {
-    val tail = found.substringAfterLast("__", found)
-    return if (tail != found && tail.substringBefore(" · ").any(Char::isDigit)) tail.trim() else found
+/** A versioned upstream ID may follow the proxy prefix in any agent's footer. */
+private fun concreteModel(found: String): String {
+    val model = found.substringBefore(' ')
+    val upstream = model.substringAfterLast("__", "")
+    if (upstream.none(Char::isDigit)) return found
+    return upstream + found.removePrefix(model)
 }
-
 
 /** pi's footer row: the context use, then the model (after an optional "(provider)") and its thinking level. */
-private val PI_FOOTER_MODEL = Regex("""%/\S+.*?\s{3,}(?:\([^)]*\)\s+)?(\S+/\S+?)(?:\s+•\s+(none|off|minimal|low|medium|high|xhigh|max))?\s*$""")
+private val PI_FOOTER_MODEL = Regex("""%/\S+.*?\s{3,}(?:\([^)]*\)\s+)?(\S+(?:/|__)\S+?)(?:\s+•\s+(none|off|minimal|low|medium|high|xhigh|max))?\s*$""")
 
 private val LIMIT_WORDS = Regex("""(?i)week|session|day|hour|month|limit|model|opus|sonnet|fable|haiku|token|request|credit|premium|quota|usage|context|plan|all models""")
 

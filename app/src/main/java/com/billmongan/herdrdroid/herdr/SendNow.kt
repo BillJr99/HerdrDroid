@@ -99,7 +99,25 @@ internal fun sendNowRoute(agent: String?, status: Status, screen: String,
 internal fun sendNowWaitText(agentName: String) =
     "$agentName can't take a message while it works, so this one stays queued and goes when it is ready."
 
-internal val CODEX_WORKING_ROW = Regex("""^[•◦] Working \(([0-9]+h )?([0-9]+m )?[0-9]+s • esc to interrupt\)$""")
+private val CODEX_WORKING_ROW = Regex("""^[•◦] Working \(([0-9]+h )?([0-9]+m )?[0-9]+s • esc to interrupt\)(?: · [1-9][0-9]* background terminals? running(.*))?$""")
+
+private fun workingClock(row: String): Boolean {
+    val hint = CODEX_WORKING_ROW.matchEntire(row)?.groupValues?.get(3) ?: return false
+    val full = " · /ps to view · /stop to close"
+    return hint.isEmpty() || hint == full || hint == " · /ps to view" ||
+        (hint.endsWith("…") && full.startsWith(hint.dropLast(1)))
+}
+
+/** Compare everything except the verified Codex working clock and its spinner. */
+internal fun codexSteeringGuard(raw: String): String? {
+    if ('\u0000' in raw || !codexSteeringReady(raw)) return null
+    val rows = cardRows(raw)
+    val at = rows.indexOfLast { workingClock(stripAnsi(it).trimEnd()) }
+    if (at < 0) return null
+    val payload = rows.mapIndexed { i, row -> if (i == at) "<codex-working>" + stripAnsi(row).trimEnd().substringAfter("interrupt)") else row }
+        .joinToString("\n", postfix = "\n")
+    return "c:${rows.lastIndex - at}:${sha256Hex(payload.toByteArray(Charsets.UTF_8))}"
+}
 
 /** Installed Codex 0.172.0 uses Enter to steer and Tab to queue during this working composer view. */
 internal fun codexSteeringReady(screen: String): Boolean {
@@ -114,7 +132,7 @@ internal fun codexSteeringReady(screen: String): Boolean {
     val above = rows.take(if (ruled) input - 1 else input).filter { it.isNotBlank() }
     val clock = if (ruled && above.lastOrNull()?.startsWith("  └ Tip: ") == true)
         above.getOrNull(above.lastIndex - 1) else above.lastOrNull()
-    if (clock == null || !CODEX_WORKING_ROW.matches(clock)) return false
+    if (clock == null || !workingClock(clock)) return false
     val footer = rows.drop(input + 2).filter { it.isNotBlank() }
     if (footer.size !in 1..3 || footer.any { !it.startsWith("  ") } ||
         !footer.last().trimStart().startsWith("← for agents")) return false

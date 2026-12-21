@@ -174,6 +174,23 @@ class CardSendCheck227Test {
         }
     }
 
+    @Test fun codexBackgroundHintAllowsTicksButStillChecksTheComposerAndSession() {
+        val raw = checkNotNull(javaClass.getResource("/screens/codex/live-2026-11-26-busy/empty.ansi")).readText()
+        val json = getJson.replace("hermes", "codex")
+        for (suffix in listOf("1 background terminal running · /ps to view · /stop t…",
+                "2 background terminals running · /ps to view · /stop to close")) {
+            val view = raw.replace("to interrupt)", "to interrupt) · $suffix")
+            val g = CardGuard(guard(json).occupant, checkNotNull(codexSteeringGuard(view)))
+            val tick = view.replace("0s", "12s")
+            bothChecks { mode ->
+                assertEquals(0, runReal(g, json, tick, mode = mode).exit)
+                assertEquals(3, runReal(g, json, raw, mode = mode).exit)
+                assertEquals(3, runReal(g, json, tick.replace("Ask Codex to do anything", "draft"), mode = mode).exit)
+                assertEquals(3, runReal(g, json.replace("term-1", "term-2"), tick, mode = mode).exit)
+            }
+        }
+    }
+
     private fun bothChecks(block: (Mode) -> Unit) {
         block(Mode.SHELL)
         if (hasPython) block(Mode.PYTHON)
