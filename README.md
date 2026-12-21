@@ -152,7 +152,7 @@ Taken on an Android emulator against a demo computer ("demo-box") running herdr 
   - **What counts as a request.** A `! command` on its own line, in a code block or in backticks, and plain requests such as "Run this command:", "run it yourself:" or "Install with:" before a shell block. Words without backticks count only after a colon ("Run this: make test"). The agent's own plan ("Next steps for me:"), its offer to run something itself, examples, quotes, reports of what ran, command output and the contents of files are not requests; a long press can still run them.
   - **How long it stays.** Until you run or dismiss it, or the agent takes it back or replaces it. It stays while the agent works, while a question is open, and when messages from other agents or finished tasks arrive. A dismissed or finished request does not come back after a restart. The app remembers that with a fingerprint, not with the command.
   - **Where it runs.** In the agent's own `!` shell mode (Claude Code, OpenCode, Codex, Grok, Antigravity and Muse). If the agent can't take it yet, it waits in the app's queue and goes by itself. Scripts of several lines, and commands for other agents, run in a new **Command** tab in the agent's folder, even while the agent works. **Run now in a new tab** does the same for any command.
-  - **What the card says then.** Queued, sending, ran with the first line of its output, or running in a Command tab with **View output**. If it did not run, the card says why. If the connection broke and it may have run, the card says so, and only another tap runs it again.
+  - **After you tap Run.** The card closes while the command waits or sends. Once the pane accepts it, a notice confirms delivery. Check the chat for the command’s result. A command opened in a separate tab keeps its **View output** button. Failed or uncertain sends bring the card back. Check the chat before trying again.
   - **Safety.** The command that runs is the one you saw when your finger went down. If it changes or the card moves under your finger, the tap does nothing. The card belongs to one server, pane and agent session. Web addresses, e-mail addresses and IPs are shown in full, with the host in bold. A command with a key, token or password in it, or with look-alike letters, can only be copied. A command that deletes data, runs as root or runs a downloaded script has one warning line. Alerts never contain the command and can't run it.
 - **Long Claude questions render whole in the chat (2.2.15).** A Claude question of any length now shows in the Chat view with every word of its text and every option and description, and stays answerable from the card. Before, the computer-side log reader cut each tool call's input at 4000 characters, so a longer question (several thousand characters, or two to four questions with long option descriptions) no longer read as a question and dropped out of the chat; question calls are now kept whole. On a narrow pane, an option's first description row is no longer read as part of its label. The two long questions that did not render are kept as test cases, at the pane's own size and at phone sizes, and each card is drawn in a test to check the whole question and every option.
 - **Antigravity upgrade cards (2.2.20).** Only a complete action title on one or two lines counts as a choice. A description such as “Switch model to continue without upgrading” stays with the preceding option. If the highlighted title is unclear, review the menu in Terminal.
@@ -1030,6 +1030,10 @@ To keep a new test class safe:
 - **The APK won't install over the old app.** It was signed with a different key. See [Installing](#installing).
 
 ## Version history
+
+### 2.2.24
+
+- A command card stays closed after the pane accepts the command. A notice confirms delivery and points you to the chat for the result. If delivery is uncertain, the card returns so you can check before trying again.
 
 ### 2.2.23
 

@@ -12931,7 +12931,11 @@ class AppViewModel internal constructor(
                 result == LoginResult.SENT -> {
                     DiagLog.log("command", "submitted ${p.id} composer")
                     if (why == Herdr.BangSend.UNCONFIRMED) back(com.billmongan.herdrdroid.questions.bangUnconfirmed(p.agentName), tap = true, maybe = true)
-                    else { bangCards.endRow(q.id, ran = true); leaveQueue(q.id) }
+                    else {
+                        val card = bangCards.endRow(q.id, ran = true)
+                        leaveQueue(q.id)
+                        if (card != null) flashNote("Command sent to ${card.agentName}. Check the chat for the result.")
+                    }
                 }
                 // A write that broke off says nothing about whether the command went: never run again without a tap.
                 unknown ->

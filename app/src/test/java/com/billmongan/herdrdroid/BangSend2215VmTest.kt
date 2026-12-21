@@ -74,10 +74,15 @@ class BangSend2215VmTest {
         assertFalse("the whole screen is not compared, and herdr's working is not a refusal", b.contains("screenidle"))
         assertTrue(w.indexOf("&& echo") < w.indexOf("'pane' 'run'"))
         assertTrue(w, w.contains(" bottom"))
-        // Sent: the card says so, no longer counts as waiting, and a read of the same turn does not offer it again.
+        // Delivery is not proof of a successful exit. The transcript has the shell result.
+        assertEquals("Command sent to Claude. Check the chat for the result.", vm.notice)
+        assertTrue(vm.bangCardsShown().isEmpty())
+        assertTrue(vm.bangCardsInPane(pane).isEmpty())
         assertEquals(0, vm.bangCardsWaiting())
         vm.bangCards.seen("bang", pane, BangCommands.find(example), 2)
         assertEquals(BangState.RAN, vm.bangRun(vm.bangCards.cards.single()).state)
+        assertTrue(vm.bangCardsShown().isEmpty())
+        assertTrue(vm.bangCardsInPane(pane).isEmpty())
         // A second tap on the card types nothing more.
         assertEquals(BangState.RAN, run(card))
         assertEquals(1, writes().size)
@@ -325,6 +330,7 @@ class BangSend2215VmTest {
         assertEquals(script, org.json.JSONObject(data).getString("command"))
         assertNull(vm.notice)
         assertEquals("w1:t2", vm.bangRun(c).tab?.tab)
+        assertEquals("Keep View output for a Command tab", listOf(c), vm.bangCardsInPane(pane))
     }
 
     @Test fun aChangedTerminalSourceRefuses() = fixture("pi", "idle") {
@@ -501,6 +507,8 @@ class BangSend2215VmTest {
         val card = card(example)
         runExit = -2
         assertEquals(BangState.MAYBE, run(card))
+        assertEquals(listOf(card), vm.bangCardsShown())
+        assertEquals(listOf(card), vm.bangCardsInPane(pane))
         assertEquals(1, writes().size)
         assertTrue(vm.bangRun(card).note.orEmpty().contains("may have gone"))
         assertNull(vm.notice)
@@ -862,6 +870,8 @@ class BangSend2215VmTest {
         val card = card(example)
         runExit = -2
         assertEquals(BangState.MAYBE, run(card))
+        assertEquals(listOf(card), vm.bangCardsShown())
+        assertEquals(listOf(card), vm.bangCardsInPane(pane))
         runExit = 0
         viewport = claudeScreen()
         vm.screen = Screen.Questions
@@ -874,6 +884,8 @@ class BangSend2215VmTest {
         val card = card(example)
         runExit = -2
         assertEquals(BangState.MAYBE, run(card))
+        assertEquals(listOf(card), vm.bangCardsShown())
+        assertEquals(listOf(card), vm.bangCardsInPane(pane))
         val before = commands.size
         agentStatus = "working"
         viewport = claudeScreen() + " · esc to interrupt"

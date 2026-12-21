@@ -149,7 +149,7 @@ internal class BangCardStore(load: () -> String? = { null }, private val save: (
     fun beginRow(id: Long) { ofRow(id)?.let(::begin) }
     fun begin(card: BangCard) = mark(card, Kind.BEGUN)
     /** The row [id] went in ([ran]), or provably nothing of it was typed. */
-    fun endRow(id: Long, ran: Boolean) { ofRow(id)?.let { end(it, ran) } }
+    fun endRow(id: Long, ran: Boolean): BangCard? = ofRow(id)?.also { end(it, ran) }
     fun end(card: BangCard, ran: Boolean, tab: CommandTab? = null) {
         mark(card, if (ran) Kind.SETTLED else Kind.OPEN)
         if (ran) put(card, BangRun(BangState.RAN, tab = tab))
@@ -170,9 +170,14 @@ internal fun AppViewModel.readBangCards(serverId: String, pane: Pane, items: Lis
  * keeps it, so a run that fails brings it back; one that may have run stays ([BangState.MAYBE]), and the guards in
  * [runBangCommand] are unchanged.
  */
-internal fun AppViewModel.bangCardDismissed(card: BangCard): Boolean = when (bangRun(card).state) {
-    BangState.QUEUED, BangState.SENDING -> true
-    else -> false
+internal fun AppViewModel.bangCardDismissed(card: BangCard): Boolean {
+    val run = bangRun(card)
+    return when (run.state) {
+        BangState.QUEUED, BangState.SENDING -> true
+        // Composer output appears in chat. A separate Command tab needs its View output button.
+        BangState.RAN -> run.tab == null
+        else -> false
+    }
 }
 
 /**
