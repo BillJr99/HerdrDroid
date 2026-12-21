@@ -1031,6 +1031,11 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.2.27
+
+- An idle Kiro pane no longer shows a running shell for the Bun and Node processes bundled with the CLI. Commands started under those processes still count as work.
+- Vibe keeps the percentage from its live gauge and shows **Held until** when a recent quota report supplies the reset time. Without a time it shows **Held**.
+
 ### 2.2.26
 
 - The Agents list checks the linked server's quota report even when that server has no local pane for the agent. A newer session or context reading no longer hides a valid plan percentage or hold.

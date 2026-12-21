@@ -258,6 +258,19 @@ data class QuotaProfile(
     internal val hasPassiveSource: Boolean get() = (cliCommand != null && parseCli != null) || screenUsage != null || reportProvider != null
 }
 
+/** Vibe's live gauge has no clock. Use only a recent reset for the same plan. */
+internal fun QuotaReading.withVibeReset(saved: QuotaReading?): QuotaReading {
+    val gauge = items.singleOrNull() ?: return this
+    if (gauge.label != "Vibe usage" || gauge.resets != null || saved == null ||
+        at - saved.at !in 0L..com.billmongan.herdrdroid.quota.QUOTA_REPORT_MAX_AGE_MS) return this
+    val window = saved.items.singleOrNull() ?: return this
+    if (!window.label.startsWith("Vibe ") || gauge.usedPercent < window.usedPercent) return this
+    val reset = window.resets ?: return this
+    val until = runCatching { java.time.Instant.parse(reset) }.getOrNull() ?: return this
+    if (!until.isAfter(java.time.Instant.ofEpochMilli(at))) return this
+    return copy(items = listOf(gauge.copy(resets = reset)))
+}
+
 /**
  * Mistral Vibe's footer: "~/agents/vibe      usage ▏      0% · ctx ▎   9.81k/202k". The gauge is
  * the plan's usage; the context gauge after it is not a limit.

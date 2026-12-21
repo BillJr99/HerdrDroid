@@ -3238,13 +3238,17 @@ def active_shells(procs, agent):
     if agent == "opencode":
         runtime.update(p["pid"] for p in procs if p["ppid"] == root and detached(p, "opencode"))
     elif agent == "kiro":
+        def bundled(p, name):
+            cmd = p.get("cmd", "").partition(" ")[0]
+            return p["name"] == name and re.fullmatch(
+                r"(?:.*/)?kiro-cli/(?:runtime/[^/]+/)?" + name, cmd)
         bun = {p["pid"] for p in procs if p["ppid"] == root and p["name"] == "bun"}
         for p in procs:
             if p["ppid"] in bun and detached(p, "kiro-cli"):
                 runtime.update((p["ppid"], p["pid"]))
-            elif p["pid"] in bun and "/kiro-cli/bun" in p.get("cmd", ""):
+            elif p["pid"] in bun and bundled(p, "bun"):
                 runtime.add(p["pid"])
-            elif p["ppid"] in bun and p["name"] == "node" and "/kiro-cli/node" in p.get("cmd", ""):
+            elif p["ppid"] in bun and bundled(p, "node"):
                 runtime.update((p["ppid"], p["pid"]))
     out = []
     for p in procs:  # tree order: a parent comes before its children

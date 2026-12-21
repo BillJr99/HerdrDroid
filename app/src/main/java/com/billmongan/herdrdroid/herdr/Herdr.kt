@@ -1658,9 +1658,18 @@ class Herdr internal constructor(
     internal fun endSecretSend() = ssh.endSend()
 
     /** Automatic usage collection must never write to a pane. No inline-command fallback. */
-    internal suspend fun readQuota(paneIds: List<String>, profile: QuotaProfile): QuotaReading? =
-        (if (profile.cliCommand != null) cliQuota(profile) else screenQuota(paneIds, profile))
-            ?: profile.reportProvider?.let { provider -> savedReport()?.let { com.billmongan.herdrdroid.quota.savedReportReading(it, provider) } }
+    internal suspend fun readQuota(paneIds: List<String>, profile: QuotaProfile): QuotaReading? {
+        val live = if (profile.cliCommand != null) cliQuota(profile) else screenQuota(paneIds, profile)
+        val provider = profile.reportProvider ?: return live
+        if (live != null && provider != "vibe") return live
+        val saved = try {
+            savedReport()?.let { com.billmongan.herdrdroid.quota.savedReportReading(it, provider) }
+        } catch (e: HerdrError) {
+            if (live == null) throw e
+            null
+        }
+        return live?.withVibeReset(saved) ?: saved
+    }
 
     private suspend fun screenQuota(paneIds: List<String>, profile: QuotaProfile): QuotaReading? {
         val parse = profile.screenUsage ?: return null
