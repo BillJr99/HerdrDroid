@@ -584,6 +584,13 @@ class CodexQueuedQuestion2215Test {
             assertEquals(listOf("shift+left"), sent)
         }
 
+    @Test fun pluralQueueWithOneVisibleBlockRevealsTheLivePickerOnly() =
+        autoFixture(res("queued.txt").replace("? 1 question", "? 2 questions")) {
+            drainWithTime { sent.isNotEmpty() }
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("shift+left"), sent)
+        }
+
     @Test fun queuedInputsAndItsClippedFormSendNoAutoKey() {
         autoFixture(codexQueuedInputViewport) {
             drainWithTime { !vm.answerInFlight("p1") }

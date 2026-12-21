@@ -1033,6 +1033,9 @@ To keep a new test class safe:
 
 ### 2.2.30
 
+- In Terminal view, tap Maximize to hide the message box, keypad and phone keyboard. Tap Key entry or press Back to restore the controls. The draft stays in place.
+- Codex question cards recognize a complete picker footer across multiple rows on narrow terminals.
+
 - Chat and Questions keep the answer buttons visible and disabled while HerdrDroid checks your tap. If Codex still shows the same queued question, the app warns you before you try again. It checks twice and never repeats Enter for that picker.
 
 ### 2.2.29

@@ -1494,9 +1494,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
         }
 
-        // ---- Keys and the message box -------------------------------------------------------
-        if (!live) Column(
-            Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = if (keyboardUp) 2.dp else 6.dp, bottom = if (keyboardUp) 4.dp else 10.dp),
+        val maximized = remember(draftServer, paneId, fullTerminal) { mutableStateOf(false) }
+        if (!live && fullTerminal) TerminalSizeButton(maximized.value) { maximized.value = it }
+        if (!live && !maximized.value) Column(
+            Modifier.testTag("terminal-entry").fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = if (keyboardUp) 2.dp else 6.dp, bottom = if (keyboardUp) 4.dp else 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (modifiersOn) {
@@ -1816,6 +1817,20 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
 // ---- Keys -------------------------------------------------------------------------------------
 
 private val KEY_HEIGHT = 42.dp
+
+@Composable
+private fun TerminalSizeButton(maximized: Boolean, resize: (Boolean) -> Unit) {
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    androidx.activity.compose.BackHandler(enabled = maximized) { resize(false) }
+    TextButton(onClick = {
+        if (!maximized) {
+            focus.clearFocus(force = true)
+            keyboard?.hide()
+        }
+        resize(!maximized)
+    }) { Text(if (maximized) "Key entry" else "Maximize") }
+}
 
 /** 2.2.12: [Column] with its content in a lambda of its own, not inlined into the caller's dex method. */
 @Composable

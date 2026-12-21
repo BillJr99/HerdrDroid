@@ -106,8 +106,20 @@ internal object CodexQueuedQuestion {
             codexQuestion = true, codexQueued = true)
     }
 
+    // A narrow terminal can wrap the footer. Include each physical row in the write guard.
+    private fun pickerFooter(rows: List<String>, title: Int): IntRange? {
+        for (start in title + 1..rows.lastIndex) {
+            if (!rows[start].trimStart().startsWith("enter submit")) continue
+            for (end in start..minOf(start + 2, rows.lastIndex)) {
+                if (rows[end].isBlank() || !rows[end].startsWith(" ")) break
+                if (PICKER_FOOTER.matches(rows.subList(start, end + 1).joinToString(" "))) return start..end
+            }
+        }
+        return null
+    }
+
     private fun pickerAt(rows: List<String>, title: Int): Picker? {
-        val footer = (title + 1 until rows.size).firstOrNull { PICKER_FOOTER.matches(rows[it]) } ?: return null
+        val footer = pickerFooter(rows, title)?.first ?: return null
         val body = rows.subList(title + 1, footer)
         val firstOpt = body.indexOfFirst { PICKER_OPTION.matches(it) }
         if (firstOpt < 0) return null
@@ -174,10 +186,12 @@ internal object CodexQueuedQuestion {
         val count = (title + 1 until rows.size).firstOrNull { rows[it].isNotBlank() } ?: return null
         val m = COUNT.matchEntire(rows[count]) ?: return null
         if (count + 1 >= rows.size || !HINT.matches(rows[count + 1])) return null
-        if ((m.groupValues[1].toIntOrNull() ?: 0) < 1) return null
+        val size = m.groupValues[1].toIntOrNull() ?: return null
+        if (size < 1) return null
         if (pickerAt(rows, title) != null) return null
         val block = blockAbove(rows, title)
-        if (block != null && block.text.isNotBlank() && block.options.isNotEmpty() &&
+        // A visible block identifies a single question only. A plural queue needs the live picker.
+        if (size == 1 && block != null && block.text.isNotBlank() && block.options.isNotEmpty() &&
             block.options.none { it.isBlank() }) return null
         return CardRegion(rows.lastIndex - (count + 1), count + 2 - title)
     }
@@ -238,7 +252,7 @@ internal object CodexQueuedQuestion {
         val rows = viewportRows(raw)
         val title = rows.indexOfLast { it == TITLE }
         if (title < 0 || pickerAt(rows, title) == null) return null
-        val footer = (title + 1 until rows.size).first { PICKER_FOOTER.matches(rows[it]) }
+        val footer = pickerFooter(rows, title)?.last ?: return null
         return CardRegion(rows.lastIndex - footer, footer - title + 1)
     }
 
