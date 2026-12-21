@@ -32,6 +32,19 @@ class DraftFalseAlarm2217Test {
         }
     }
 
+    @Test fun ompStatusInTypingColourIsHiddenOnlyForDisplay() {
+        val band = " π > ◑ longcat__LongCat-2.5 > 📁 ~/agents/omp ▶──28%────1M ×6─"
+        val hint = "🫨 Shake ❄ <64k"
+        val screen = "$band\n\u001b[38;2;136;247;102m╰─ \u001b[0m\u001b[38;2;229;229;231m$hint\u001b[0m"
+        assertNull(paneDraftOf(screen, "omp"))
+        assertTrue(paneBoxEmpty(screen, "omp", display = true))
+        assertTrue(AgentComposers.omp(screen) == hint)
+        assertTrue(!paneBoxEmpty(screen, "omp"))
+        val typed = screen.replace(hint, "$hint please check")
+        assertTrue(paneDraftOf(typed, "omp")?.text == "$hint please check")
+        assertTrue(paneDraftOf("$screen\n   second line", "omp")?.text == "$hint\nsecond line")
+    }
+
     @Test fun piWorkingBoxIsNotADraft() {
         for (name in listOf("pi-visible.txt", "pi-ansi.txt")) {
             assertNull("$name: pi's working box must not be a draft", paneDraftOf(res(name), "pi"))

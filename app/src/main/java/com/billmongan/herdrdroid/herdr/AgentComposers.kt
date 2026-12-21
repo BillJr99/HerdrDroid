@@ -162,6 +162,9 @@ internal object AgentComposers {
         // A completion list can use the same indentation as editor continuations. Unknown
         // ownership of those rows leaves the composer unavailable to Send and Clear.
         if (more.any(::completionRow)) return null
+        // OMP can draw this footer in the typing colour. Hide only the complete hint in the UI.
+        // Send and Clear still need the original style evidence.
+        if (display && more.all { it.isBlank() } && first.trim() == "🫨 Shake ❄ <64k") return ""
         val styledHint = raw[prompt].contains('\u001B') && first.isNotBlank() && hintStyled(raw[prompt])
         val shakeHint = OMP_SHAKE_HINT.matches(first.trimEnd())
         val text = if (more.all { it.isBlank() } && ((OMP_HINT.matches(first) || shakeHint) && !raw[prompt].contains('\u001B') || styledHint)) ""

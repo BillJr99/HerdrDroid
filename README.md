@@ -1031,6 +1031,10 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.2.28
+
+- The Agents list and chat no longer show Oh My Pi’s shake and context footer as an unsent draft when OMP uses the typing color. Additional text and continuation lines still appear as drafts. Send and Clear keep their existing checks.
+
 ### 2.2.27
 
 - While the app is in front, the queue checks every three seconds whether busy Codex can take the oldest chat message on each pane of the connected server. It checks the live composer and original session. Commands and multiline messages wait for idle. A send with uncertain delivery still needs your review.
