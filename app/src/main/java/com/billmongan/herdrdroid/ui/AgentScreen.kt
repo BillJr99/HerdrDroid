@@ -1208,9 +1208,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         // 2.2.19: nor while the raw-key panel shows that question's own rows.
         val cardUp = questionCard != null && !questionCard.claudeBackground || rawAnswerWanted && promptOnScreen
         // Placed again when item times or the clock offset change, not only the items (1.4.3, from review).
-        val chatItems = remember(vm.transcriptItems, questionsNow, cardUp, vm.transcriptTimes, vm.transcriptSeen, vm.hostOffsets) {
+        val chatItems = remember(vm.transcriptItems, questionsNow, cardUp, questionCard, vm.transcriptTimes, vm.transcriptSeen, vm.hostOffsets) {
             com.billmongan.herdrdroid.transcript.QuestionLog.withQuestions(vm.transcriptItems, questionsNow, vm.transcriptTimes, vm.hostOffsetMs(), vm.transcriptSeen)
-                .filter { !cardUp || (it as? com.billmongan.herdrdroid.transcript.QuestionItem)?.state != com.billmongan.herdrdroid.transcript.QState.OPEN }
+                .filterNot { cardUp && com.billmongan.herdrdroid.transcript.QuestionLog.coveredByCard(it, questionCard, questionsNow.lastOrNull()) }
         }
         val rowsNow = remember(chatItems) { rowsOf(chatItems) }
         val matches = remember(rowsNow, findText, finding) {

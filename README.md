@@ -1033,6 +1033,8 @@ To keep a new test class safe:
 
 ### 2.2.31
 
+- Returning to a chat no longer shows the last answered question again from the cache. A live question takes precedence over its matching history row. A repeated question on a new turn starts with a blank answer.
+
 - Queued messages resume in order when you return to the app, even with Watching off. An unconfirmed send still needs your review.
 - For a short chat message, tap Send immediately while Codex works. After you confirm, the app checks the live session and composer before sending. Drafts and approvals still block the send.
 

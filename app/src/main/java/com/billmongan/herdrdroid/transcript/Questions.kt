@@ -249,13 +249,24 @@ object QuestionLog {
         }
     }
 
+    /** Keep older answers in chat when a new turn asks the same question. */
+    fun coveredByCard(item: Item, prompt: Prompt?, latest: QuestionItem?): Boolean =
+        item is QuestionItem && (item.state == QState.OPEN ||
+            item.state == QState.ANSWERED && item.key == latest?.key && prompt != null &&
+                sameCard(item.sig, signature(prompt)))
+
     /** The log after a question card was seen on screen. */
     fun seen(log: List<QuestionItem>, p: Prompt, agent: String?, anchor: String?, now: Long, screen: String? = null): List<QuestionItem> {
         val sig = signature(p)
         val last = log.lastOrNull()
         if (last != null && sameCard(last.sig, sig) && (last.state == QState.OPEN || now - last.doneAt < SAME_WINDOW_MS)) {
-            val upd = last.copy(parts = partsOf(p, last.parts), state = QState.OPEN, doneAt = 0L, sig = if (sig.startsWith("c:")) sig else last.sig)
-            return if (upd == last) log else log.dropLast(1) + upd
+            if (last.state == QState.ANSWERED) {
+                // A redraw cannot undo a receipt. A later turn needs its own blank answer.
+                if (anchor == last.after) return log
+            } else {
+                val upd = last.copy(parts = partsOf(p, last.parts), state = QState.OPEN, doneAt = 0L, sig = if (sig.startsWith("c:")) sig else last.sig)
+                return if (upd == last) log else log.dropLast(1) + upd
+            }
         }
         // A different question while one is still open: the open one went without an answer from here.
         val settled = if (last != null && last.state == QState.OPEN) log.dropLast(1) + settle(last, working = true, now) else log

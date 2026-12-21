@@ -122,5 +122,9 @@ internal fun AppViewModel.instantCard(paneId: String): CachedCard? {
     if (paneTextPane == paneId && paneText.isNotEmpty() && paneReadProblem == null &&
         cardDecisions["$server|$paneId"]?.verdict?.shows != CardShows.READING) return null
     val now = paneOn(server, paneId)
-    return if (now == null && serverLive(server)) null else cardCache.get(server, paneId, now)
+    return if (now == null && serverLive(server)) null else cardCache.get(server, paneId, now)?.takeUnless { cached ->
+        val last = questionsFor(paneId).lastOrNull()
+        last?.state == com.billmongan.herdrdroid.transcript.QState.ANSWERED &&
+            com.billmongan.herdrdroid.transcript.QuestionLog.coveredByCard(last, cached.prompt, last)
+    }
 }
