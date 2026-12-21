@@ -275,6 +275,22 @@ Ready to submit your answers?
         assertTrue(QuestionLog.plain(q).contains("Your answer: make it sub2 instead"))
     }
 
+    @Test fun anAnsweredCardDoesNotReopenOnRedrawOrSupplyTheNextAnswer() {
+        val p = prompt(codex)
+        val open = QuestionLog.seen(emptyList(), p, "Codex", "t1", 1_000)
+        val settled = QuestionLog.gone(QuestionLog.answered(open, p, "First"), true, 2_000)
+        val redraw = QuestionLog.seen(settled, p, "Codex", "t1", 3_000)
+        assertEquals(settled, redraw)
+        assertTrue(QuestionLog.coveredByCard(redraw.single(), p, redraw.last()))
+        assertFalse(QuestionLog.coveredByCard(redraw.single(), prompt(claudeBash), redraw.last()))
+        val again = QuestionLog.seen(redraw, p, "Codex", "t2", 4_000)
+        assertEquals(2, again.size)
+        assertEquals("First", again.first().parts.single().answer)
+        assertFalse(QuestionLog.coveredByCard(again.first(), p, again.last()))
+        assertEquals(QState.OPEN, again.last().state)
+        assertNull(again.last().parts.single().answer)
+    }
+
     @Test fun theSameCardSeenAgainIsOneRecord() {
         val p = prompt(codex)
         var log = QuestionLog.seen(emptyList(), p, "Codex", "t1", 1_000)
