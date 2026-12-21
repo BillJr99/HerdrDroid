@@ -210,11 +210,12 @@ internal object CogloadPrefs {
     fun quietUntil(context: Context): Long =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getLong(QUIET_UNTIL, 0L)
 
+    fun legacyQuiet(context: Context): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(QUIET, false)
+
     /** A pause is on while its 15 minutes have not passed. The old switch stays honored until the next tap. */
-    fun quietAt(context: Context, now: Long): Boolean {
-        val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-        return prefs.getBoolean(QUIET, false) || quietUntil(context) > now
-    }
+    fun quietAt(context: Context, now: Long): Boolean =
+        legacyQuiet(context) || quietUntil(context) > now
 
     fun quiet(context: Context): Boolean = quietAt(context, System.currentTimeMillis())
 

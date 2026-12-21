@@ -147,19 +147,27 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
             Section("Coordinator") {
                 val context = androidx.compose.ui.platform.LocalContext.current
                 var pausedUntil by remember { mutableStateOf(com.billmongan.herdrdroid.cogload.CogloadPrefs.quietUntil(context)) }
-                val paused = pausedUntil > System.currentTimeMillis()
+                var legacyQuiet by remember { mutableStateOf(com.billmongan.herdrdroid.cogload.CogloadPrefs.legacyQuiet(context)) }
+                val paused = legacyQuiet || pausedUntil > System.currentTimeMillis()
                 if (paused) {
+                    // Refresh the button once at expiry, even if Settings stays open.
+                    val deadline = pausedUntil
+                    if (!legacyQuiet) androidx.compose.runtime.LaunchedEffect(deadline) {
+                        kotlinx.coroutines.delay(deadline - System.currentTimeMillis())
+                        if (pausedUntil == deadline) pausedUntil = 0L
+                    }
                     Button(
                         onClick = {
                             com.billmongan.herdrdroid.cogload.CogloadPrefs.setQuiet(context, false)
+                            legacyQuiet = false
                             pausedUntil = 0L
-                            com.billmongan.herdrdroid.cogload.TypingHold.pulse()
                             vm.cogloadSession.syncTypingHold()
                         },
                         modifier = Modifier.testTag("settings-resume-messages"),
                     ) { Text("Resume messages now") }
                     Text(
-                        "Automatic messages are paused until ${pauseClock(pausedUntil)}. Tap Resume to let them through again.",
+                        if (legacyQuiet) "Automatic messages are paused until you tap Resume."
+                        else "Automatic messages are paused until ${pauseClock(pausedUntil)}. Tap Resume to let them through again.",
                         color = Palette.Muted, fontSize = 13.sp,
                     )
                 } else {
@@ -167,7 +175,6 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                         onClick = {
                             com.billmongan.herdrdroid.cogload.CogloadPrefs.setQuiet(context, true)
                             pausedUntil = com.billmongan.herdrdroid.cogload.CogloadPrefs.quietUntil(context)
-                            com.billmongan.herdrdroid.cogload.TypingHold.pulse()
                             vm.cogloadSession.syncTypingHold()
                         },
                         modifier = Modifier.testTag("settings-pause-messages"),
