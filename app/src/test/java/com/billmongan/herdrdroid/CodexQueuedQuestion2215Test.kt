@@ -70,6 +70,19 @@ class CodexQueuedQuestion2215Test {
         assertNull(CodexQueuedQuestion.picker(narrow.substringBefore("shift+→ main prompt")))
     }
 
+    @Test fun hardWrappedFooterKeepsTheCompleteGuard() {
+        val frame = res("probe-picker.txt")
+        val guard = checkNotNull(CodexQueuedQuestion.pickerRegion(frame))
+        for (wrap in listOf("shif\nt+→ main prompt", "shift+→\nmain prompt", "shif\nt+→ ma\nin prompt")) {
+            val narrow = frame.replace("shift+→ main prompt", wrap)
+            assertNotEquals(frame, narrow)
+            val region = checkNotNull(CodexQueuedQuestion.pickerRegion(narrow))
+            assertEquals(guard.below, region.below)
+            assertEquals(guard.count + wrap.count { it == '\n' }, region.count)
+            assertNull(CodexQueuedQuestion.pickerRegion(narrow.replace("prompt", "broken")))
+        }
+    }
+
     @Test fun openPickerHasGuardedChoices() {
         for (f in listOf("picker.txt", "picker-row2.txt", "probe-picker.txt")) {
             val card = checkNotNull(detectPrompt(res(f), true, "codex"))
