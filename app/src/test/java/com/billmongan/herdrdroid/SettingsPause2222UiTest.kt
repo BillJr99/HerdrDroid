@@ -12,6 +12,8 @@ import com.billmongan.herdrdroid.cogload.CogloadPrefs
 import com.billmongan.herdrdroid.ui.SettingsScreen
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,19 +49,24 @@ class SettingsPause2222UiTest {
         assertEquals(stored, CogloadPrefs.quietUntil(app))
     }
 
-    @Test fun oldQuietFlagDoesNotStartAnIndefinitePause() {
+    @Test fun oldQuietFlagOffersResumeAndStaysQuietUntilTapped() {
         app.getSharedPreferences("cogload", android.content.Context.MODE_PRIVATE).edit()
             .remove("quiet_until").putBoolean("quiet", true).apply()
         openSettings()
+        assertTrue(CogloadPrefs.quiet(app))
+        rule.onNodeWithTag("settings-resume-messages").performScrollTo().performClick()
+        assertFalse(CogloadPrefs.quiet(app))
         rule.onNodeWithTag("settings-pause-messages").performScrollTo().assertExists()
     }
 
-    @Test fun aManualResumeClearsThePauseAndItStaysCleared() {
+    @Test fun aNewPauseSurvivesTheCancelledDeadline() {
         CogloadPrefs.setQuietAt(app, true, System.currentTimeMillis() - CogloadPrefs.PAUSE_MS + 30_000)
         openSettings()
         rule.onNodeWithTag("settings-resume-messages").performScrollTo().performClick()
         assertEquals(0L, CogloadPrefs.quietUntil(app))
+        rule.onNodeWithTag("settings-pause-messages").performScrollTo().performClick()
         rule.mainClock.advanceTimeBy(31_000L)
-        rule.onNodeWithText("Pause messages for 15 minutes").performScrollTo().assertExists()
+        rule.onNodeWithTag("settings-resume-messages").performScrollTo().assertExists()
+        assertTrue(CogloadPrefs.quiet(app))
     }
 }
