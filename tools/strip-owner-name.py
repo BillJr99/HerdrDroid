@@ -19,8 +19,8 @@ import sys
 SUFFIXES = (".kt", ".kts", ".md")
 USER = "the user"
 
-# A Kotlin test function's name is prose, so it is rewritten whole.
-TEST_NAME = re.compile(r"\bfun\s+(?P<name>[A-Za-z0-9_]*[A-Za-z0-9])")
+# Only rename declarations directly annotated with @Test. Helpers can have callers.
+TEST_NAME = re.compile(r"@Test(?:\([\w., =:]*\))?\s+fun\s+(?P<name>[A-Za-z_]\w*)\s*\(")
 
 
 def name_pattern(name):
@@ -95,7 +95,7 @@ def prose_spans(text, functions=None):
                 else:
                     i += 1
             spans.append((start, i))
-        elif functions is not None and c == "f" and (m := TEST_NAME.match(text, i)):
+        elif functions is not None and c == "@" and (m := TEST_NAME.match(text, i)):
             functions.append(m.span("name"))
             i = m.end()
         else:
@@ -106,9 +106,9 @@ def prose_spans(text, functions=None):
 
 
 def strip_kotlin(text, name, rename_tests=True):
-    """Rewrite the prose of one Kotlin file; string literals and code are never touched."""
+    """Rewrite Kotlin comments and optionally the names of annotated tests."""
     pattern = name_pattern(name)
-    functions = [] if rename_tests and re.search(r"@Test\b|\bclass\s+\w+Test\b", text) else None
+    functions = [] if rename_tests else None
     changes = []
     for start, end in prose_spans(text, functions):
         rows = text[start:end].split("\n")
@@ -168,9 +168,9 @@ def candidates(root, name, comments_only=False):
     for path in sorted(root.rglob("*")):
         if not path.is_file() or path.suffix not in suffixes:
             continue
-        if "LICENSE" in path.name.upper() or "license" in path.parts:
+        if "LICENSE" in path.name.upper() or "license" in path.relative_to(root).parts:
             continue
-        if "release" in path.parts:
+        if "release" in path.relative_to(root).parts:
             continue
         try:
             text = path.read_text(encoding="utf-8")
@@ -219,7 +219,7 @@ def main():
             total_lines += changed
             total_files += 1
     if args.check:
-        if total_lines:
+        if total_files:
             print(f"strip-owner-name: {total_lines} lines name {args.name} in {total_files} files")
             return 1
         print(f"strip-owner-name: no line names {args.name}")

@@ -26,6 +26,7 @@ object Reload {
 
 // 2.2.7 (Alex: "have it kick in anytime") and the log (Alex's log: 2026-12-04).
 class ReloadTest {
+    @Test
     fun reloadHappensWhileAlexTypes() { }
 }
 """
@@ -91,6 +92,19 @@ class StripOwnerName(unittest.TestCase):
         p = self.write("a.kt", original)
         run(["Alex", str(self.root), "--write"])
         self.assertEqual(p.read_text(), original)
+
+    def test_helper_in_test_class_keeps_its_name(self):
+        code = ("class ExampleTest {\n"
+                "    @Test fun checkAlexView() { AlexHelper() }\n"
+                "    fun AlexHelper() = 1\n"
+                "    override fun AlexOverride() {}\n}")
+        p = self.write("a.kt", code)
+        run(["Alex", str(self.root), "--write"])
+        self.assertEqual(p.read_text(), code.replace("checkAlexView", "checkTheUserView"))
+
+    def test_release_ancestor_is_outside_the_checkout(self):
+        p = self.write("release/license/project/a.kt", "// Alex saw it")
+        self.assertEqual(run(["Alex", str(p.parent), "--check"]).returncode, 1)
 
     def test_only_test_declarations_are_renamed(self):
         original = '// Alex saw it\nfun showAlexInfo() = "fun showAlexStatus()"'
