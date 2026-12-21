@@ -2548,12 +2548,7 @@ internal fun PromptCard(
     /** 2.2.20: the terminal card is never held in place ([PressGuard]); only the wait after a move applies. */
     hold: Boolean = true,
 ) {
-    // 2.2.22: a tapped card is dismissed at once, in Chat and in Questions, while its answer is verified and
-    // delivered, and comes back only if the answer cannot be sent (the question is still on the pane). Nothing
-    // else changes: the approve-everything confirmation happens before the answer is stored, and the fresh read
-    // that must show this very question still runs ([HeldAnswer]); the card is pinned to its server and pane.
-    // Any answer in flight for this pane stands in for its card: dismissed at once, back only if it fails.
-    if (sending || held?.answer?.phase == AnswerPhase.SENDING) return
+    // Keep the question visible while checking delivery. Sending disables its controls.
     @Suppress("NAME_SHADOWING") val p = p.forCard()
     val identity = pressIdentity(p)
     val guard = rememberPressGuard(identity, LocalKeptGuard.current)
@@ -2732,9 +2727,7 @@ internal fun PromptCard(
                 val allRows = p.answerRows()
                 val primary = com.billmongan.herdrdroid.herdr.cardPrimaryChoice(p, com.billmongan.herdrdroid.herdr.shownChoices(allRows, p.copilotAsk || p.codexQueued))
                 // 2.2.15 (PR #31 re-review 3): merged only where the dialog has the native pair (never on Copilot).
-                // 2.2.22: the whole card is already gone while its answer is pending (above); this also covers a
-                // send with no held card (a direct answer path), so its rows never wait on the screen.
-                if (!sending) com.billmongan.herdrdroid.herdr.shownChoices(allRows, p.copilotAsk || p.codexQueued).forEach { c ->
+                com.billmongan.herdrdroid.herdr.shownChoices(allRows, p.copilotAsk || p.codexQueued).forEach { c ->
                     // 2.2.8: shown, but never sent (cut off, or a row no key reaches), with the reason; a tap
                     // says why in the approve-everything dialog (the user, 2026-11-25).
                     // 2.2.15: also an option row while Copilot's or Grok's typed box holds the keys ([cardChoiceBlockedReason]).

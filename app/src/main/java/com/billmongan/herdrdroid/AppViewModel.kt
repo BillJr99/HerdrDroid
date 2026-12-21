@@ -9692,6 +9692,16 @@ class AppViewModel internal constructor(
                 readAfter(target?.server, paneId)
                 return@answerOnce
             }
+            // A receipt that still shows the same choice must precede history and dismissal.
+            if (voiceAllowed == null && !readClaudeStep && dispatchedKeys != null && !expandOnly) {
+                val refusal = target.submitReceiptAfter(h, fresh, choice, dispatchedKeys, priorViewport, agentName)
+                if (refusal != null) {
+                    report(refusal)
+                    readAfter(target.server, paneId)
+                    if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$paneId")
+                    return@answerOnce
+                }
+            }
             val sent = dispatchedKeys?.joinToString(" ") { keyName(it) } ?: choice.keys
             DiagLog.log("answer", "$paneId: sent $sent")
             if (voiceAllowed != null && target.isCurrent(h)) {
@@ -9707,10 +9717,6 @@ class AppViewModel internal constructor(
             if (updateOffer != null) beginUpdateFollow(target, updateOffer)
             refreshAnsweredModel(target, fresh)
             if (onDelivered != null && target.isCurrent(h)) onDelivered()
-            // Only retry a lost Enter once, after two stable reads and an occupant check.
-            if (voiceAllowed == null && !readClaudeStep && dispatchedKeys != null) {
-                target.submitReceiptAfter(h, fresh, choice, dispatchedKeys, priorViewport, agentName)?.let { report(it) }
-            }
             readAfter(target?.server, paneId)
             viewModelScope.launch { refreshPanes() }
         }
@@ -10054,7 +10060,22 @@ class AppViewModel internal constructor(
                 send = { input, g -> sendCheckedCardInput(h, t.server, id, fresh, input, g, t.connection, WritePermit(::current), false) },
                 look = { if (current()) queued.look(h, id, t.connection) { t.pane.sameCardOccupant(it) } else null })
             note = queued.answer(fresh, choice, text, first, io)
-            note == null
+            if (note != null) return@answerCardInput false
+            // A key acknowledgement alone cannot distinguish a dismissed picker from a
+            // collapsed or redrawn question. Never replay Enter into the next prompt.
+            repeat(2) { pass ->
+                submitReceiptPause(if (pass == 0) SUBMIT_RECEIPT_MS else SUBMIT_STABLE_MS)
+                var gone = false
+                val next = if (current()) t.freshAnswerGuarded(h, fresh,
+                    onGone = { gone = true }, fits = { _, _ -> true })?.first else null
+                if (!current() || !gone && (next == null || next.question.trim() == fresh.question.trim())) {
+                    note = "Answer unconfirmed. Check the live question before trying again."
+                    readAfter(t.server, id)
+                    if (t.questionsVisit >= 0) questionsFeed.reread("${t.server}|$id")
+                    return@answerCardInput false
+                }
+            }
+            true
         }
     }
 
