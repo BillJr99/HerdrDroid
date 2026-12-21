@@ -22,8 +22,8 @@ package com.billmongan.herdrdroid.herdr
  *
  *       enter submit   ^] skip   shift+→ main prompt
  *
- * Captures: screens/codex/derived-2.2.15-queued-question. The card is built from the "? " block (the picker is
- * only read after shift+Left, and the answer goes only when it shows the same question and options).
+ * Captures: screens/codex/derived-2.2.15-queued-question. The card uses the "? " block or a complete open picker.
+ * Before answering, read the live picker again and check the question and options.
  */
 internal object CodexQueuedQuestion {
     const val SKIP_KEYS = "queued-skip"
@@ -70,7 +70,7 @@ internal object CodexQueuedQuestion {
         return Block(norm(text.joinToString(" ")), options, start, i - 1)
     }
 
-    /** The card for a queued entry (or a terminal-only card for a picker or an entry that can't be read whole), else null. */
+    /** Offer choices for a complete question and terminal review for an incomplete one. */
     fun detect(plain: String): Prompt? {
         val rows = plain.lines().map { it.trimEnd() }
         val title = rows.indexOfLast { it == TITLE }
@@ -260,7 +260,7 @@ internal object CodexQueuedQuestion {
     /**
      * The answer sequence, each step under the check of the read before it; the refusal text when it stopped
      * (the picker may then still be open in the terminal), null when Enter went:
-     *  1. shift+Left opens the picker; a fresh read must show the same question and options as [fresh];
+     *  1. Open a collapsed picker with Shift+Left. Verify the same question and options as [fresh].
      *  2. down or up from the cursor's row to the chosen row; a fresh read must show the cursor on it;
      *  3. Enter; for Other the typed [text] first, a fresh read showing it on the Other row, then Enter; Skip is ctrl+].
      */
