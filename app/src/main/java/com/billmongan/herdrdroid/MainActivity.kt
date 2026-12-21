@@ -278,39 +278,8 @@ class MainActivity : FragmentActivity() {
                         BackHandler { vm.disconnect() }
                         TabsScreen(vm)
                     }
-                    is Screen.Agent, Screen.Home, Screen.Questions, Screen.Board -> {
-                        // The drawer is the way around: Back closes it, or opens it.
-                        val drawer = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
-                        LaunchedEffect(vm.drawerOpen) { if (vm.drawerOpen) drawer.open() else drawer.close() }
-                        LaunchedEffect(drawer) {
-                            androidx.compose.runtime.snapshotFlow { drawer.currentValue }.collect { vm.drawerOpen = it == androidx.compose.material3.DrawerValue.Open }
-                        }
-                        BackHandler { vm.drawerOpen = !vm.drawerOpen }
-                        androidx.compose.material3.ModalNavigationDrawer(
-                            drawerState = drawer,
-                            drawerContent = {
-                                androidx.compose.material3.ModalDrawerSheet(drawerContainerColor = Palette.Ground) {
-                                    com.billmongan.herdrdroid.ui.SessionDrawer(
-                                        vm,
-                                        opening = drawer.targetValue == androidx.compose.material3.DrawerValue.Open,
-                                    )
-                                }
-                            },
-                        ) {
-                            // Keyed by server (2.1.1): the same pane id on another server is another chat, so
-                            // its composer text (saved per pane id) never carries over.
-                            if (s is Screen.Agent) androidx.compose.runtime.key(vm.chatServerId) { com.billmongan.herdrdroid.ui.WithRunOffer(vm, s.paneId) { AgentScreen(vm, s.paneId) } }
-                            // 2.2.8: the Questions view, the drawer still there.
-                            else if (s == Screen.Board) com.billmongan.herdrdroid.ui.ConnectedBoardScreen(vm)
-                            else if (s == Screen.Questions) com.billmongan.herdrdroid.ui.QuestionsScreen(vm)
-                            // 2.2.7: the main screen with no agent open, the drawer still there.
-                            else com.billmongan.herdrdroid.ui.HomeScreen(vm)
-                        }
-                    }
-                    Screen.Cogload -> {
-                        BackHandler { vm.goHome() }
-                        com.billmongan.herdrdroid.ui.CogloadScreen(vm)
-                    }
+                    is Screen.Agent, Screen.Home, Screen.Questions, Screen.Board, Screen.Cogload ->
+                        SessionDrawerScreen(vm, s)
                     Screen.Usage -> {
                         BackHandler { vm.goHome() }
                         com.billmongan.herdrdroid.ui.UsageScreen(vm)
@@ -427,6 +396,41 @@ class MainActivity : FragmentActivity() {
             .setAllowedAuthenticators(kinds)
             .build()
         prompt.authenticate(info)
+    }
+}
+
+/** Coordinator keeps its full width until the user opens the menu, even on a tablet. */
+@androidx.compose.runtime.Composable
+internal fun SessionDrawerScreen(vm: AppViewModel, s: Screen) {
+    val drawer = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
+    LaunchedEffect(vm.drawerOpen) { if (vm.drawerOpen) drawer.open() else drawer.close() }
+    LaunchedEffect(drawer) {
+        androidx.compose.runtime.snapshotFlow { drawer.currentValue }.collect { vm.drawerOpen = it == androidx.compose.material3.DrawerValue.Open }
+    }
+    BackHandler {
+        if (s == Screen.Cogload && !vm.drawerOpen) vm.goHome()
+        else vm.drawerOpen = !vm.drawerOpen
+    }
+    androidx.compose.material3.ModalNavigationDrawer(
+        drawerState = drawer,
+        drawerContent = {
+            androidx.compose.material3.ModalDrawerSheet(drawerContainerColor = Palette.Ground) {
+                com.billmongan.herdrdroid.ui.SessionDrawer(
+                    vm,
+                    opening = drawer.targetValue == androidx.compose.material3.DrawerValue.Open,
+                )
+            }
+        },
+    ) {
+        // Keyed by server (2.1.1): the same pane id on another server is another chat, so
+        // its composer text (saved per pane id) never carries over.
+        if (s is Screen.Agent) androidx.compose.runtime.key(vm.chatServerId) { com.billmongan.herdrdroid.ui.WithRunOffer(vm, s.paneId) { AgentScreen(vm, s.paneId) } }
+        // 2.2.8: the Questions view, the drawer still there.
+        else if (s == Screen.Board) com.billmongan.herdrdroid.ui.ConnectedBoardScreen(vm)
+        else if (s == Screen.Questions) com.billmongan.herdrdroid.ui.QuestionsScreen(vm)
+        else if (s == Screen.Cogload) com.billmongan.herdrdroid.ui.CogloadScreen(vm)
+        // 2.2.7: the main screen with no agent open, the drawer still there.
+        else com.billmongan.herdrdroid.ui.HomeScreen(vm)
     }
 }
 

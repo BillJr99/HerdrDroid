@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
+import android.app.Application
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,7 +15,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.SessionDrawerScreen
+import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.store.Server
@@ -80,6 +88,46 @@ class CogloadScreen2222UiTest {
         rule.runOnIdle { assertEquals("s2", selected) }
         rule.onNodeWithText("Coordinator").assertIsDisplayed()
         rule.onNodeWithText("Dictate").assertDoesNotExist()
+    }
+
+    @Test fun menuOpensTheDrawerAndBackKeepsCoordinator() = checkDrawer()
+
+    @Test
+    @Config(qualifiers = "w900dp-h600dp-land")
+    fun menuWorksOnATabletAfterChangingServers() = checkDrawer()
+
+    private fun checkDrawer() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        try {
+            vm.current = one
+            vm.screen = Screen.Cogload
+            lateinit var back: androidx.activity.OnBackPressedDispatcher
+            rule.setContent {
+                back = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+                if (vm.screen == Screen.Cogload) SessionDrawerScreen(vm, vm.screen)
+            }
+            fun openDrawer() {
+                rule.onNodeWithContentDescription("Menu").performClick()
+                rule.onNodeWithTag("session-drawer-list").performScrollToKey("settings")
+                rule.onNodeWithText("Settings").assertIsDisplayed()
+            }
+            openDrawer()
+            rule.runOnIdle { back.onBackPressed() }
+            rule.runOnIdle {
+                assertEquals(false, vm.drawerOpen)
+                assertEquals(Screen.Cogload, vm.screen)
+                vm.current = two
+            }
+            openDrawer()
+            rule.onNodeWithText("Settings").performClick()
+            rule.runOnIdle {
+                assertEquals(Screen.Cogload, (vm.screen as Screen.Settings).back)
+                assertEquals(two.id, vm.current?.id)
+                assertEquals(false, vm.drawerOpen)
+            }
+        } finally {
+            vm.clearForTest()
+        }
     }
 
     @Test fun theCoordinatorToolbarHasNoBackArrow() {

@@ -1031,6 +1031,10 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.2.25
+
+- Tap the menu in Coordinator to open the navigation drawer, including after switching servers. Back closes the drawer and keeps you in Coordinator.
+
 ### 2.2.24
 
 - A command card stays closed after the pane accepts the command. A notice confirms delivery and points you to the chat for the result. If delivery is uncertain, the card returns so you can check before trying again.
