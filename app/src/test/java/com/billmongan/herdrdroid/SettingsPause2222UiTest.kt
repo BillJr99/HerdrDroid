@@ -9,6 +9,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.cogload.CogloadPrefs
+import com.billmongan.herdrdroid.cogload.TypingHold
+import com.billmongan.herdrdroid.cogload.quietPost
 import com.billmongan.herdrdroid.ui.SettingsScreen
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -57,6 +59,27 @@ class SettingsPause2222UiTest {
         rule.onNodeWithTag("settings-resume-messages").performScrollTo().performClick()
         assertFalse(CogloadPrefs.quiet(app))
         rule.onNodeWithTag("settings-pause-messages").performScrollTo().assertExists()
+    }
+
+    @Test fun pauseAndResumeAreNotKeystrokes() {
+        CogloadPrefs.setQuiet(app, false)
+        openSettings()
+        TypingHold.reset()
+        rule.onNodeWithTag("settings-pause-messages").performScrollTo().performClick()
+        assertEquals(0L, TypingHold.lastPulseMs)
+        rule.onNodeWithTag("settings-resume-messages").performScrollTo().performClick()
+        val post = quietPost(CogloadPrefs.quiet(app), TypingHold.held(System.currentTimeMillis()))
+        assertFalse(post.typing)
+        assertFalse(post.forced)
+    }
+
+    @Test fun resumeKeepsTheLastRealKeystroke() {
+        CogloadPrefs.setQuiet(app, true)
+        openSettings()
+        val typed = System.currentTimeMillis() - 5000L
+        TypingHold.pulse(typed)
+        rule.onNodeWithTag("settings-resume-messages").performScrollTo().performClick()
+        assertEquals(typed, TypingHold.lastPulseMs)
     }
 
     @Test fun aNewPauseSurvivesTheCancelledDeadline() {
