@@ -149,6 +149,12 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                 var pausedUntil by remember { mutableStateOf(com.billmongan.herdrdroid.cogload.CogloadPrefs.quietUntil(context)) }
                 val paused = pausedUntil > System.currentTimeMillis()
                 if (paused) {
+                    // Refresh the button once at expiry, even if Settings stays open.
+                    val deadline = pausedUntil
+                    androidx.compose.runtime.LaunchedEffect(deadline) {
+                        kotlinx.coroutines.delay(deadline - System.currentTimeMillis())
+                        if (pausedUntil == deadline) pausedUntil = 0L
+                    }
                     Button(
                         onClick = {
                             com.billmongan.herdrdroid.cogload.CogloadPrefs.setQuiet(context, false)
