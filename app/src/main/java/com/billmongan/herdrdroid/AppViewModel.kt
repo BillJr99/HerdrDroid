@@ -7680,6 +7680,9 @@ class AppViewModel internal constructor(
     private fun cachedQuestionRead(src: com.billmongan.herdrdroid.questions.QuestionSource): QuestionRead? {
         if (locked || !serverLive(src.serverId)) return null
         val card = cardCache.get(src.serverId, src.pane.id, src.pane) ?: return null
+        // Claude can change tabs or finish a step without changing pane status.
+        if (card.prompt.claudeAsk || card.prompt.recoveredClaudeAsk ||
+            com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(card.prompt)) return null
         return QuestionRead(card.prompt, if (card.prompt.historyReviewOnly) null else questionTargetFor(src))
     }
 

@@ -1032,7 +1032,7 @@ To keep a new test class safe:
 
 - In Chat and Questions, the card disappears as soon as you answer. Tapping again while the answer is on its way no longer triggers an extra Enter.
 - The Agents list shows Pi commands that need your attention. The indicator clears when you queue or send the command and returns if delivery fails.
-- Questions can display a saved card while the pane refreshes. The app checks the live question before sending an answer. It keeps up to 64 pane previews in memory and separates them by server.
+- Questions can display a saved card while the pane refreshes. The app rereads Claude’s multi-step questions when you reopen Questions. The app checks the live question before sending an answer. It keeps up to 64 pane previews in memory and separates them by server.
 - Claude panes on the same server share the quota and hold for their account, including temporary and renamed panes. A pane's context percentage never substitutes for an account reading.
 
 - Show warnings reads the selected pane. You can dismiss its warnings until the app restarts.
