@@ -43,6 +43,17 @@ class CodexQueuedQuestion2215Test {
 
     // ---- detection ----
 
+    @Test fun answerEchoCannotSupplyChoicesForTheNextQueuedQuestion() {
+        val after = res("probe-after.txt")
+        val footer = "\n• Queued follow-up inputs\n  ? 1 question · 1s\n    shift+← to answer"
+        val pending = checkNotNull(CodexQueuedQuestion.detect(after + footer))
+        assertTrue(pending.terminalReview)
+        assertTrue(pending.choices.isEmpty())
+        val fresh = checkNotNull(CodexQueuedQuestion.detect(after + "\n? Again?\n  • Yes\n  • No" + footer))
+        assertEquals("Again?", fresh.question)
+        assertEquals("Yes", fresh.choices.first().label)
+    }
+
     @Test fun queuedQuestionRendersWholeWithEveryOptionOtherAndSkip() {
         for (blocked in listOf(true, false)) {
             val card = checkNotNull(detectPrompt(res("queued.txt"), blocked, "codex"))
