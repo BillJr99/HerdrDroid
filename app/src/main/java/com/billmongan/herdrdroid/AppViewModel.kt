@@ -10794,7 +10794,8 @@ class AppViewModel internal constructor(
         val profile = QuotaProfiles.forAgent(pane?.agent)?.takeIf { showQuotas } ?: return null
         val now = System.currentTimeMillis()
         val all = if (isCurrent) quotas else serverQuotas[serverId].orEmpty()
-        return all[profile.agents.first()]?.current(now) ?: QuotaReading(now, emptyList()).takeIf {
+        effectiveReadings(serverId, all, now)[profile.agents.first()]?.reading?.let { return it }
+        return QuotaReading(now, emptyList()).takeIf {
             (isCurrent && quotasAsked != serverId) || all.any { (key, r) -> QuotaProfiles.forAgent(key)?.reportOnly == true && r.current(now) != null }
         }
     }
@@ -10927,8 +10928,10 @@ class AppViewModel internal constructor(
     }
 
     /** Every agent with readings on the open server: its latest reading and its history. */
-    fun usageOverview(): List<Triple<String, QuotaReading, List<QuotaPoint>>> =
-        buildUsageOverview(current?.id, quotas.current(System.currentTimeMillis()), prefs.quotaHistory)
+    fun usageOverview(): List<Triple<String, QuotaReading, List<QuotaPoint>>> {
+        val id = current?.id ?: return emptyList()
+        return buildUsageOverview(effectiveReadings(id, quotas, System.currentTimeMillis()), prefs.quotaHistory)
+    }
 
     // -- Shared from other apps ----------------------------------------------------------------------
 

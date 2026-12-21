@@ -57,6 +57,12 @@ data class Server(
     /** The MSS for [smallPackets], kept within [com.billmongan.herdrdroid.ssh.SmallPackets.MIN]..MAX. */
     val mss: Int = com.billmongan.herdrdroid.ssh.SmallPackets.DEFAULT,
     val paneQuotaCommand: String? = null,
+    /**
+     * The id of another saved server whose agent accounts this one shares ("Same accounts as"),
+     * or null for this server's own accounts. Only the linked server's own readings are used,
+     * never a server it shares with, and a link to a server that is gone is treated as none.
+     */
+    val sameAccountsAs: String? = null,
 ) {
     val overWebSocket: Boolean get() = !wsUrl.isNullOrBlank()
     /** Legacy explicit MSS for migration. WebSocket connections have no TCP MSS choice here. */
@@ -82,6 +88,7 @@ data class Server(
         .put("smallPackets", smallPackets)
         .put("mss", mss)
         .put("paneQuotaCommand", paneQuotaCommand ?: JSONObject.NULL)
+        .put("sameAccountsAs", sameAccountsAs ?: JSONObject.NULL)
 
     companion object {
         private fun JSONObject.str(k: String) = optString(k).takeIf { !isNull(k) && it.isNotBlank() }
@@ -105,6 +112,7 @@ data class Server(
             backend = o.str("backend"),
             smallPackets = o.optBoolean("smallPackets", false),
             paneQuotaCommand = (o.opt("paneQuotaCommand") as? String)?.takeUnless(String::isBlank),
+            sameAccountsAs = (o.opt("sameAccountsAs") as? String)?.takeUnless(String::isBlank),
             mss = com.billmongan.herdrdroid.ssh.SmallPackets.clamp(o.optInt("mss", com.billmongan.herdrdroid.ssh.SmallPackets.DEFAULT)),
         )
     }
