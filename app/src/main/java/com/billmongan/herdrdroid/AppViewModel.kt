@@ -2317,7 +2317,7 @@ class AppViewModel internal constructor(
 
     /** 2.2.20: the newest pane list, by its number and when its read began (the send queue waits for a new one). */
     private data class PaneListRead(val sequence: Long, val begun: Long)
-    private val paneListRead = kotlinx.coroutines.flow.MutableStateFlow(PaneListRead(0L, 0L))
+    private val paneListRead = mutableStateOf(PaneListRead(0L, 0L))
 
     private fun publishForegroundInventory(seenServer: String?, fresh0: List<Pane>, complete: Boolean): List<Pane> {
         val before = panes.associateBy { it.id }
@@ -12612,8 +12612,11 @@ class AppViewModel internal constructor(
             while (isActive && queueMoves()) {
                 val seen = paneListRead.value
                 delay(3_000)
-                // Without Watching there may never be another list until this loop reads it.
-                if (!foreground && paneListRead.value == seen) continue
+                // Watching may be off. A return to the app must also wake the queue.
+                snapshotFlow {
+                    !queueMoves() || link == Link.CONNECTED && (foreground || paneListRead.value != seen)
+                }.first { it }
+                if (!queueMoves()) break
                 if (link != Link.CONNECTED || !queueMoves(current?.id)) continue
                 if (foreground) refreshPanes()
                 if (link == Link.CONNECTED) queuePass()
