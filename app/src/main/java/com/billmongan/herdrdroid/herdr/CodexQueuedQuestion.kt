@@ -50,6 +50,8 @@ internal object CodexQueuedQuestion {
 
     private fun blockAbove(rows: List<String>, title: Int): Block? {
         val start = (title - 1 downTo 0).firstOrNull { rows[it].startsWith("? ") } ?: return null
+        // A reply marks the end of the previous question, even if its options remain visible.
+        if ((start + 1 until title).any { rows[it].startsWith("↪ Re: ") }) return null
         val text = mutableListOf(rows[start].removePrefix("? ").trim())
         var i = start + 1
         while (i < rows.size && rows[i].isNotBlank() && rows[i].startsWith("  ") && !rows[i].trimStart().startsWith("•")) {

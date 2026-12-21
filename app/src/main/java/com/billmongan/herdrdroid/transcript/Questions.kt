@@ -252,8 +252,9 @@ object QuestionLog {
     /** Keep older answers in chat when a new turn asks the same question. */
     fun coveredByCard(item: Item, prompt: Prompt?, latest: QuestionItem?): Boolean =
         item is QuestionItem && (item.state == QState.OPEN ||
-            item.state == QState.ANSWERED && item.key == latest?.key && prompt != null &&
-                sameCard(item.sig, signature(prompt)))
+            item.state == QState.ANSWERED && latest != null && prompt != null &&
+                (item.key == latest.key || item.at > 0 && item.at == latest.at && item.doneAt == latest.doneAt) &&
+                sameCard(latest.sig, signature(prompt)))
 
     /** The log after a question card was seen on screen. */
     fun seen(log: List<QuestionItem>, p: Prompt, agent: String?, anchor: String?, now: Long, screen: String? = null): List<QuestionItem> {
@@ -301,7 +302,12 @@ object QuestionLog {
      */
     fun answered(log: List<QuestionItem>, p: Prompt?, answer: String): List<QuestionItem> {
         val i = log.indexOfLast { it.state == QState.OPEN && (p == null || sameCard(it.sig, signature(p))) }
-        if (i < 0) return log
+        if (i < 0) {
+            val last = log.lastOrNull() ?: return log
+            if (p == null || last.state != QState.ANSWERED || !sameCard(last.sig, signature(p))) return log
+            // A confirmed answer can arrive after the screen has already settled.
+            return gone(answered(log.dropLast(1) + last.copy(state = QState.OPEN), p, answer), true, last.doneAt)
+        }
         val q = log[i]
         val qp = p?.shownParts()
         val current = qp?.tabs?.firstOrNull { it.current }

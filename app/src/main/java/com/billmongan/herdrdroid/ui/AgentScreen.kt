@@ -1450,8 +1450,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     val telegram = terminalFrame?.live?.let(com.billmongan.herdrdroid.herdr.HermesTelegramScreen::identified) == true
                     // The pane's history (1.4.3, the user): each earlier screen, then the question asked under
                     // it, oldest first, so anything newer is below a question; the live screen comes last.
+                    val history = questionsNow.filterNot {
+                        cardUp && com.billmongan.herdrdroid.transcript.QuestionLog.coveredByCard(it, questionCard, questionsNow.lastOrNull())
+                    }
                     com.billmongan.herdrdroid.transcript.QuestionLog.screenHistory(
-                        vm.questionsFor(paneId).filter { questionCard == null || it.state != com.billmongan.herdrdroid.transcript.QState.OPEN },
+                        history,
                     ).forEach { entry ->
                         when (entry) {
                             is com.billmongan.herdrdroid.transcript.ScreenSnapshot -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1468,7 +1471,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     }?.second
                     // Under a saved history, only the part of the screen not already shown above (1.4.3, from review).
                     // The same questions the history shows (from review): an open one's screen stays live.
-                    val history = vm.questionsFor(paneId).filter { questionCard == null || it.state != com.billmongan.herdrdroid.transcript.QState.OPEN }
                     val visibleTail = com.billmongan.herdrdroid.transcript.QuestionLog.liveTail(text, history)
                     // Saved card snapshots are physical rows. If they overlap the raw frame but
                     // cannot be matched against logical rows, keep the correctly cut raw tail.

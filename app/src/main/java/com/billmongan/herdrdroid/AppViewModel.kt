@@ -12605,11 +12605,7 @@ class AppViewModel internal constructor(
     private fun queueMoves(server: String? = null): Boolean =
         queued.groupBy { it.serverId to it.paneId }.any { (key, rows) -> (server == null || key.first == server) && !rows.first().stuck }
 
-    /**
-     * 2.2.20: the loop behind the queue, running only while some row can go by itself; every change to a row starts it
-     * again. In front it reads the pane list every 3 s. Behind, it has no reads of its own: it looks when Watching's
-     * own read brings a new list, and not at all without Watching.
-     */
+    /** Poll every three seconds in front. In back only consume lists from Watching. */
     private fun startQueue() {
         if (queueJob?.isActive == true || !queueMoves()) return
         queueJob = viewModelScope.launch {
@@ -12625,23 +12621,14 @@ class AppViewModel internal constructor(
         }
     }
 
-    /**
-     * 2.2.20: what the queue takes [p] to be doing. The only place that decides it, for Send ([sendWaits]), the queue's
-     * own pass, Send immediately and the menu actions that wait in the same line.
-     * herdr calls Claude Code working while only its background agents run; its title's idle mark
-     * ([com.billmongan.herdrdroid.herdr.inputStatus]) or, for the pane on screen, its free input box says otherwise.
-     */
+    /** Use the title or live composer to distinguish background tasks from a busy turn. */
     internal fun queueStatus(p: Pane): Status {
         val listed = inputStatus(p)
         if (listed != Status.WORKING || !takesInputDuringBackgroundWork(p.agent) || paneTextPane != p.id || paneReadProblem != null) return listed
         return inputStatus(p, paneText)
     }
 
-    /**
-     * One pass (2.2.20): a pane's messages, "! commands" and menu actions ([menuPlace]) go strictly in the order asked
-     * for, one a pass, and the next only when a list read after the last one went shows the agent ready again. The
-     * oldest row that has to wait holds the later ones of its pane, never another pane's.
-     */
+    /** Consider each pane’s oldest row once per pass, respecting menu order and prior writes. */
     internal fun queuePass(steerPane: String? = null) {
         val server = current?.id ?: return
         val looked = HashSet<String>()
@@ -12839,13 +12826,7 @@ class AppViewModel internal constructor(
         }
     }
 
-    /**
-     * "Send immediately" on a queued message: its button and its long-press entry. Every send guard still applies (a question, a
-     * panel, a draft, the link); then the route ([com.billmongan.herdrdroid.herdr.sendNowRoute]):
-     * an idle agent gets it at once; a Claude Code command showing its background hint is moved to
-     * the background with Ctrl+B first; a working Claude Code asks first (Force Send); any other
-     * working agent keeps it queued and says why. It leaves the queue only once delivered.
-     */
+    /** Check the current row, occupant and question before routing an explicit send. */
     fun sendQueuedNow(q: QueuedPrompt) {
         val item = queuedById(q.id) ?: return
         if (item.inFlight() || item.serverId != current?.id) return
