@@ -9693,7 +9693,7 @@ class AppViewModel internal constructor(
                 return@answerOnce
             }
             // A receipt that still shows the same choice must precede history and dismissal.
-            if (voiceAllowed == null && !readClaudeStep && dispatchedKeys != null && !expandOnly) {
+            if (voiceAllowed == null && !readClaudeStep && dispatchedKeys != null) {
                 val refusal = target.submitReceiptAfter(h, fresh, choice, dispatchedKeys, priorViewport, agentName)
                 if (refusal != null) {
                     report(refusal)

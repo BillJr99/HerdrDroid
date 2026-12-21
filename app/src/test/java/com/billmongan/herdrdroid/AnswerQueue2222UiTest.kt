@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -91,6 +92,7 @@ class AnswerQueue2222UiTest {
         delayKeysMs = 5_000
         option("Yes").performClick()
         rule.waitForIdle()
+        option("Yes").assertIsNotEnabled()
         assertTrue("the card stays visible", answerRows().isNotEmpty())
     }
 
@@ -100,6 +102,7 @@ class AnswerQueue2222UiTest {
         delayKeysMs = 5_000
         option("Yes").performClick()
         rule.waitForIdle()
+        option("Yes").assertIsNotEnabled()
         assertTrue("the card stays visible while unconfirmed", answerRows().isNotEmpty())
         drainWithTime { sent.isNotEmpty() && !vm.answerInFlight("p1") }
         assertEquals(listOf("enter"), sent)
@@ -144,6 +147,7 @@ class AnswerQueue2222UiTest {
         delayKeysMs = 5_000
         option("Yes").performClick()
         rule.waitForIdle()
+        option("Yes").assertIsNotEnabled()
         assertTrue("choices stay visible", answerRows().isNotEmpty())
     }
 
