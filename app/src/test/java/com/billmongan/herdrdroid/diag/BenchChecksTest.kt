@@ -38,7 +38,7 @@ class BenchChecksTest {
         val steps = benchChecks.associate { it.id to it.steps }
         for (word in listOf("Send when ready", "restart", "draft", "Held"))
             assertTrue(steps.getValue("B01").contains(word))
-        for (word in listOf("temporary", "closes", "Dismiss", "restart"))
+        for (word in listOf("matches that session", "no new pane opens", "Dismiss", "restart"))
             assertTrue(steps.getValue("B10").contains(word))
     }
 

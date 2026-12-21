@@ -23,10 +23,8 @@ import org.robolectric.shadows.ShadowTrace
  * being verified; it comes back when the answer cannot be sent; a second tap never sends twice; and an approval
  * that waited on a verification is never sent to another agent that took the pane.
  *
- * Assumptions (the requested behaviour, not yet in the source): the dismissal is user-visible, so the card's answer
- * rows leave the screen on the tap itself, before the fresh read and the keys are confirmed. A failure restores the
- * card (the question is still on the pane). The tests use the existing [SuccessiveCardAnswerTest.Fixture] and the
- * existing Chat/Questions screens; no new production API is invented.
+ * Answer rows disappear before the live read and key confirmation. If delivery fails while the question is
+ * still on screen, the card returns in Chat and Questions.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w420dp-h2000dp")

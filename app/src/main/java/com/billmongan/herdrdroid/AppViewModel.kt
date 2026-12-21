@@ -7678,7 +7678,7 @@ class AppViewModel internal constructor(
      * reads the live screen before it sends ([answerChoice]), so a kept card never authorizes a stale action.
      */
     private fun cachedQuestionRead(src: com.billmongan.herdrdroid.questions.QuestionSource): QuestionRead? {
-        if (locked || !serverLive(src.serverId)) return null
+        if (timedDefaultEnabled || locked || !serverLive(src.serverId)) return null
         val card = cardCache.get(src.serverId, src.pane.id, src.pane) ?: return null
         // Claude can change tabs or finish a step without changing pane status.
         if (card.prompt.claudeAsk || card.prompt.recoveredClaudeAsk ||
@@ -9815,13 +9815,13 @@ class AppViewModel internal constructor(
         val held = answerAttempt.get()
         if (held != null) {
             held.said = text
-            if (text !in OVER) return
+            if (text != OCCUPANT_REFUSAL) return
         }
         flashCount++
         // 2.2.19: a refused or unconfirmed send never ends there: Chat offers the terminal's keys ([ChatRawAnswer]).
         armRawAnswerIfRefusal(text)
         notice = text
-        // Keep a final refusal visible while the card is hidden.
+        // Only a changed occupant loses the card that would show the refusal.
         if (held == null) viewModelScope.launch { delay(5_000); if (notice == text) notice = null }
     }
 
