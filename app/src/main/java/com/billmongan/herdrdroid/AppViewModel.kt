@@ -9448,8 +9448,7 @@ class AppViewModel internal constructor(
             return
         }
         fun report(message: String) { flash(message); feedback?.invoke(message) }
-        // The user (2026-11-25): an approve-from-now-on option asks "Approve everything from now on?" first;
-        // voice never answers one. One the app can't show whole or reach is never sent.
+        // Require explicit confirmation for standing permissions. Never grant them by voice.
         val ask = com.billmongan.herdrdroid.herdr.approveAllAsk(prompt, choice)
         if (ask != null && (!confirmed || voiceAllowed != null)) {
             if (voiceAllowed != null) { report(ask.reason ?: if (choice.changes) "Not sent by voice: it changes or deletes something. Use the card." else "Not sent by voice: it approves from now on. Use the card."); return }
@@ -9488,9 +9487,7 @@ class AppViewModel internal constructor(
             var otherOccupant = false
             var unavailable = false
             var priorViewport = ""
-            // 2.2.18: a first read that doesn't fit is read once more before the tap is refused.
-            // A tap on an old card must not answer a new question with the same words: when the final read
-            // still doesn't fit the tapped card, the tapped answer is carried instead, never sent.
+            // Retry a mismatch once. Carry a stale tap for confirmation, never send it to a new question.
             val fitsRule: (Prompt, Prompt) -> Boolean =
                 { shown, candidate -> if (nativeChat) claudeChatAnswerFits(shown, candidate) else cardAnswerStillFits(shown, candidate) }
             val checked = target?.freshAnswerRetried(h, prompt, onGone = { gone = true }, onViewport = { priorViewport = it },
@@ -9511,11 +9508,7 @@ class AppViewModel internal constructor(
             }
             if (fresh == null || !fitsRule(prompt, fresh) || liveChoice == null || liveChoice !in fresh.answerRows() ||
                 fresh.clipped || com.billmongan.herdrdroid.herdr.blockedChoiceReason(liveChoice) != null) {
-                // 2.2.8: the dialog on screen isn't the one the card shows: the card shows it now instead.
-                // 2.2.13: with the tapped answer carried over, one tap on it sends it to this question.
-                // 2.2.18 ("I can't always respond to question cards"): never silent. A pane with another
-                // occupant, an unavailable or missing question, and a changed question each give the reason.
-                // A carried answer explains the change on the card. Voice still needs a spoken result.
+                // Explain each refusal on the card or by voice.
                 if (otherOccupant) {
                     report(OCCUPANT_REFUSAL)
                     readAfter(target.server, paneId)
@@ -9571,9 +9564,7 @@ class AppViewModel internal constructor(
                 reread("The selected permission button was not visible. Try the current card.")
                 return@answerOnce
             }
-            // 2.2.15 (Codex's review 2): Copilot's and Grok's ask dialogs take keys only under a screen check; the
-            // Hermes Telegram pane's command and Enter only as one checked request, and only in that pane (final review:
-            // codex finding 7, agy finding 6).
+            // Guard Copilot and Grok keys. Send a Telegram command and Enter atomically.
             if ((fresh.copilotAsk || fresh.grokAsk || fresh.hermesTelegram) && guard == null ||
                 com.billmongan.herdrdroid.herdr.HermesTelegramPrompt.forPane(fresh, target.pane) == null) {
                 reread(FREE_TEXT_NO_CHECK)
@@ -9583,15 +9574,13 @@ class AppViewModel internal constructor(
                 reread("The highlighted choice was not visible. Try the current card.")
                 return@answerOnce
             }
-            // 2.2.12: Oh My Pi's Ask and tool approval take only arrows and Enter: typed text in the
-            // approval box denies the tool, and the Ask's Other row is answered by typing.
+            // Use arrows and Enter. Typing denies an OMP approval.
             if (keys == null && (fresh.ompAsk != null || fresh.ompForm != null || !com.billmongan.herdrdroid.herdr.cardMayTypeChoice(fresh, choice))) {
                 report(if (fresh.ompAsk != null || fresh.ompForm != null || fresh.copilotAsk || fresh.grokAsk) "Not sent. Type your answer for this choice." else "The highlighted choice was not visible. Try the current card.")
                 return@answerOnce
             }
             if (voiceAllowed != null && (!voiceAllowed() || keys == null)) {
-                // 2.2.13 ("it shouldn't be rejecting my commands"; 2.2.8: never "question changed, won't send"):
-                // the voice answer no longer fits this screen, so nothing goes; the card shows the question as it is now.
+                // Refuse a voice answer that no longer fits.
                 feedback?.invoke("Use the current card to answer this question.")
                 cardUpdated(target.server, paneId, replacement)
                 return@answerOnce
@@ -9658,11 +9647,7 @@ class AppViewModel internal constructor(
                         else if (fresh.hermesTelegram && choice.pressEnter) CardInput.Submit(choice.keys)
                         else CardInput.Text(choice.keys, choice.pressEnter), guard, connection)
                 } catch (e: CardChanged) {
-                    // The atomic guard refused before any keys. Only a second complete read of
-                    // the same question can authorize one fresh key sequence.
-                    // hd2219 ("it should just verify the question and send automatically"): for every
-                    // keyed answer, not only Claude's chat answer: the screen redrew between the app's read and
-                    // the computer's check (a resize, a status row), and the same question still shows.
+                    // No keys went through. Only retry after verifying the same question on the redrawn screen.
                     if (!nativeChat && keys == null) throw e
                     val retried = target.freshAnswerRetried(h, prompt, onViewport = { priorViewport = it }, onOccupant = { otherOccupant = true },
                         fits = { shown, candidate -> if (nativeChat) claudeChatAnswerFits(shown, candidate) else cardAnswerStillFits(shown, candidate) }) ?: run {
@@ -9710,8 +9695,7 @@ class AppViewModel internal constructor(
             }
             // Next and Submit here only advance the dialog, not answer or confirm it.
             if (!expandOnly && choice != fresh.claudeCheckboxAction) noteAnswer(paneId, prompt, choice.label, serverId = target.server)
-            // Say what went (1.4.3): a tap that answers shows it at once.
-            // A sent answer is a note on the screen, not a reason on the Questions view's entry.
+            // Show the sent keys on screen.
             clearCarry(target.server, paneId)
             if (voiceAllowed != null) report("Sent $sent to $agentName: ${choice.label.take(40)}") else flash("Sent $sent to $agentName: ${choice.label.take(40)}")
             if (updateOffer != null) beginUpdateFollow(target, updateOffer)

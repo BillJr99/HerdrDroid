@@ -1031,6 +1031,10 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.2.30
+
+- Chat and Questions keep the answer buttons visible and disabled while HerdrDroid checks your tap. If Codex still shows the same queued question, the app warns you before you try again. It checks twice and never repeats Enter for that picker.
+
 ### 2.2.29
 
 - In the Agents drawer, ◆ marks each server’s coordinator. A server without a coordinator file uses its saved choice. When several panes run the same agent, a unique matching tab label identifies the coordinator. Paused assignments stay unmarked.
