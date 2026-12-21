@@ -37,6 +37,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.recoverPaneRead
 import com.billmongan.herdrdroid.herdr.QuotaProfiles
 import com.billmongan.herdrdroid.herdr.QuotaReading
+import com.billmongan.herdrdroid.herdr.current
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.RelayResult
 import com.billmongan.herdrdroid.herdr.RelayRefusal
@@ -981,6 +982,25 @@ private fun AppViewModel.noticeRecipients(): List<Session> =
 
 private fun AppViewModel.noticeQuota(s: Session): QuotaReading? =
     quotaFor(s.server.id, s.pane, s.current)
+
+/**
+ * The readings that stand for [serverId]'s accounts, each still current at [now]: the server's
+ * [own], plus, when it is set to share another saved server's accounts, the newer of the two per
+ * agent kind. Only the linked server's own readings are read, never a server it shares with, so a
+ * chain or a loop cannot pass a figure on; a link to a server that is gone is treated as none.
+ */
+internal fun AppViewModel.effectiveReadings(
+    serverId: String,
+    own: Map<String, QuotaReading>,
+    now: Long,
+): Map<String, QuotaReading> {
+    val ownNow = own.current(now)
+    val linkedId = servers.firstOrNull { it.id == serverId }?.sameAccountsAs?.takeIf { id ->
+        id != serverId && servers.any { it.id == id }
+    } ?: return ownNow
+    val linked = (if (linkedId == current?.id) quotas else serverQuotas[linkedId].orEmpty()).current(now)
+    return ownNow + linked.filter { (key, r) -> (ownNow[key]?.at ?: Long.MIN_VALUE) < r.at }
+}
 
 internal fun AppViewModel.agentFacingNameImpl(s: Session): String =
     "${com.billmongan.herdrdroid.ui.sessionName(s.pane)} on ${com.billmongan.herdrdroid.store.agentServerLabel(s.server, servers)}"
