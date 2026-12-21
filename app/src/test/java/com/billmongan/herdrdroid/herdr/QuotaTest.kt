@@ -6,17 +6,6 @@ import org.junit.Test
 
 /** Screens captured from each agent's usage command, trimmed to the parts that matter. */
 class QuotaTest {
-    @Test fun concreteProxyNamesKeepTheFullVersionAndEffortAcrossAgents() {
-        val model = "LongCat-2.6-Flash-Preview"
-        val direct = "longcat__$model"
-        assertEquals(model, footerModel("omp", " π > ◑ llmproxy/$direct > 📁 ~/work ▶───"))
-        assertEquals(model, footerModel("omp", " ⠸ 2m > ◑ $direct > 📁 ~/work ▶───"))
-        assertEquals("llmproxy/longcat", footerModel("omp", " π > ◑ llmproxy/longcat > 📁 ~/work ▶───"))
-        assertEquals("$model · medium", footerModel("pi", "2%/128k (auto)    (llmproxy) $direct • medium"))
-        assertEquals(model, footerModel("opencode", "  ┃  Build · llmproxy/$direct (default) llmproxy (local)"))
-        assertEquals("$model · high", footerModel("freehand", "  $direct · high   ? for shortcuts"))
-    }
-
     private fun one(items: List<QuotaItem>, label: String) = items.single { it.label == label }
 
     @Test fun claude() {
@@ -468,5 +457,15 @@ GEMINI 4 ARGON
         assertEquals("8:00a", shortReset("8am", now.withHour(20)))
         assertEquals("next week", shortReset("next week", now))
     }
-}
 
+    @Test fun concreteProxyNamesKeepTheFullVersionAndEffortAcrossAgents() {
+        val model = "LongCat-2.6-Flash-Preview"
+        val direct = "longcat__$model"
+        assertEquals(model, footerModel("omp", " π > ◑ llmproxy/$direct > 📁 ~/work ▶───"))
+        assertEquals(model, footerModel("omp", " ⠸ 2m > ◑ $direct > 📁 ~/work ▶───"))
+        assertEquals("llmproxy/longcat", footerModel("omp", " π > ◑ llmproxy/longcat > 📁 ~/work ▶───"))
+        assertEquals("$model · medium", footerModel("pi", "2%/128k (auto)    (llmproxy) $direct • medium"))
+        assertEquals(model, footerModel("opencode", "  ┃  Build · llmproxy/$direct (default) llmproxy (local)"))
+        assertEquals("$model · high", footerModel("freehand", "  $direct · high   ? for shortcuts"))
+    }
+}

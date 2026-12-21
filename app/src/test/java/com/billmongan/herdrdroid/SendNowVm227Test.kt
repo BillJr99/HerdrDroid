@@ -204,6 +204,29 @@ class SendNowVm227Test {
         fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
     }
 
+    @Test fun regularQueuePassChecksBusyCodexWithoutATapAndKeepsOrder() = fixture("codex", codexDraft) {
+        queue("First")
+        queue("Second")
+        vm.queuePass()
+        drainUntil { vm.queued.none { it.sending } }
+        assertTrue(writes.isEmpty())
+        frame = codexBusy
+        vm.queuePass()
+        drainUntil { vm.queued.size == 1 }
+        assertEquals("Second", vm.queued.single().text)
+        assertEquals(listOf("submit:First"), writes)
+    }
+
+    @Test fun periodicPassCannotReplayAnUnconfirmedBusySend() = fixture("codex", codexBusy) {
+        promptExit = 1
+        queue("Only once")
+        vm.queuePass()
+        drainUntil { vm.queued.singleOrNull()?.mayHaveSent == true }
+        vm.queuePass()
+        drain()
+        assertEquals(listOf("submit:Only once"), writes)
+    }
+
     @Test fun sendWhenReadyWaitsForAProvenComposerAndSubmitsOnlyOnce() = fixture("codex", codexDraft) {
         val row = queue("Use this example.")
         vm.sendWhenReady(row)

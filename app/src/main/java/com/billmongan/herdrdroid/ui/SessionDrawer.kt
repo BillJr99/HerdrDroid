@@ -338,10 +338,9 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolea
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    listOfNotNull(s.server.label, s.pane.folder).filter { it.isNotBlank() }.joinToString(" · "),
-                    color = Palette.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    listOfNotNull(s.server.label, model, s.pane.folder).filter { it.isNotBlank() }.joinToString(" · "),
+                    color = Palette.Muted, fontSize = 12.sp,
                 )
-                model?.let { Text(it, color = Palette.Blue, fontSize = 12.sp) }
                 // Both lines read the app's usage reading, so the percent and the badge cannot
                 // disagree about the same pane; the pane's own reading is the fallback when the
                 // app has none.

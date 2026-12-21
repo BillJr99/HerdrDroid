@@ -12676,9 +12676,9 @@ class AppViewModel internal constructor(
                 p.status == Status.NEEDS_YOU && (currentHermesUsage(p)?.composerReady == true || p.openCodeStaleBlock ||
                     // 2.2.14: herdr still says blocked, but the open pane's latest read shows its empty composer and no dialog.
                     paneTextPane == p.id && paneReadProblem == null && staleNeedsYouScreen(p.agent, paneText, p.id))
-            if (q.steerWhenReady && p.status == Status.WORKING && codexSteeringIsCurrent(p) &&
+            if (p.status == Status.WORKING && foreground && herdr?.backend == Backend.TUI && q.canSteer(p) &&
                 link == Link.CONNECTED && !locked && !hasPendingQuestion(p) && sendNowConfirm?.id != q.id) {
-                steerQueuedCodex(q, p)
+                steerQueuedCodex(q.copy(steerWhenReady = true), p)
                 continue
             }
             if (steerPane != null || !ready || hasPendingQuestion(p) || waitingForHermesComposer(p.id)) continue
@@ -13033,7 +13033,7 @@ class AppViewModel internal constructor(
         }
         fun ownsRow() = queuedById(item.id)?.sendToken == token
         fun allowed() = ownsRow() && !locked && foreground && current?.id == server && herdr === h &&
-            h.connectionIdentity === connection && link == Link.CONNECTED && screen == Screen.Agent(target.id)
+            h.connectionIdentity === connection && link == Link.CONNECTED && (item.steerWhenReady || screen == Screen.Agent(target.id))
         viewModelScope.launch {
             var verifiedViewport: String? = null
             var occupant: String? = null

@@ -159,7 +159,7 @@ class VibeModels2215Test {
     @Test fun `Oh My Pi's model is read whatever glyph is before it, also while it works`() {
         assertEquals("llmproxy/flagship__free",
             footerModel("omp", " ⠸ 2m > ◑ llmproxy/flagship__free > 📁 ~/panes/omp ▶────49%─────╎───┃────128K─\n╰─"))
-        assertEquals("llmproxy/anthropic__claude-opus-5-5",
+        assertEquals("claude-opus-5-5",
             footerModel("omp", " π > ◕ llmproxy/anthropic__claude-opus-5-5 > 📁 ~/panes/omp ▶──12%──128K─"))
         // The old "⬢" form still reads.
         assertEquals("llmproxy/flagship", footerModel("omp", " π > ⬢ llmproxy/flagship > 📁 ~/panes/omp ▶───41%───"))

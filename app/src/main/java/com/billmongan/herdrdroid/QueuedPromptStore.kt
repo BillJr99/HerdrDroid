@@ -9,6 +9,13 @@ import com.billmongan.herdrdroid.herdr.Status
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** Ordinary queued chat may steer only the original, identifiable Codex session. */
+internal fun QueuedPrompt.canSteer(pane: Pane): Boolean =
+    !command && pane.agent == "codex" && (steerWhenReady || occupant == null) &&
+        (occupant ?: writtenFor)?.sameCardOccupant(pane) == true &&
+        com.billmongan.herdrdroid.herdr.Occupant.of(pane).stable &&
+        com.billmongan.herdrdroid.herdr.codexSteeringText(text)
+
 /** The queue has no draft expiry. Commit each change before a write can start or a removal returns. */
 internal class QueuedPromptStore(private val store: SharedPreferences) {
     private val key = "sealed-queue"

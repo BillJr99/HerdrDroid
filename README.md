@@ -1033,6 +1033,7 @@ To keep a new test class safe:
 
 ### 2.2.27
 
+- While the app is in front, the queue checks every three seconds whether busy Codex can take the oldest chat message on each pane of the connected server. It checks the live composer and original session. Commands and multiline messages wait for idle. A send with uncertain delivery still needs your review.
 - Send immediately recognizes the Codex working line when it includes a background terminal count and a shortened command hint. The composer must still be empty and the session must match.
 - The Agents list and drawer wrap long model names. When a footer includes a versioned model ID, the app shows it without the proxy prefix. A route alone cannot identify which model handled a request.
 - The Agents list and drawer show errors first, then terminal drafts, questions or approvals, waiting messages, active work and completed work. Only panes with a waiting command card get a command alert.
