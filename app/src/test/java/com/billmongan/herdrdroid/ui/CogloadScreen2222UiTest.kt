@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -138,6 +141,8 @@ class CogloadScreen2222UiTest {
             rule.runOnIdle { back.onBackPressed() }
             rule.onNodeWithContentDescription("Menu").assertIsDisplayed()
             rule.runOnIdle { assertEquals(Screen.Cogload, vm.screen) }
+            rule.runOnIdle { back.onBackPressed() }
+            rule.runOnIdle { assertEquals(Screen.Tabs, vm.screen) }
         } finally {
             vm.clearForTest()
         }
@@ -181,15 +186,16 @@ class CogloadScreen2222UiTest {
 
     @Test @Config(qualifiers = "w320dp-h640dp")
     fun allSectionsFitAtDoubleTextSize() {
-        org.robolectric.RuntimeEnvironment.setFontScale(2f)
-        checkSectionRows(2)
+        checkSectionRows(2, 2f)
     }
 
-    private fun checkSectionRows(rows: Int) {
+    private fun checkSectionRows(rows: Int, scale: Float = 1f) {
         var selected by mutableStateOf("To coordinator")
         rule.setContent {
-            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(16.dp)) {
-                CoordinatorSections(selected) { selected = it }
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(16.dp)) {
+                    CoordinatorSections(selected) { selected = it }
+                }
             }
         }
         val area = rule.onNodeWithTag("coordinator-sections").getUnclippedBoundsInRoot()
@@ -201,6 +207,11 @@ class CogloadScreen2222UiTest {
             val layouts = mutableListOf<TextLayoutResult>()
             button.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
             val label = layouts.single()
+            val text = rule.onNodeWithText(cogloadSections[i], useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val cell = bounds[i]
+            assertTrue("label outside button: $text in $cell", text.left >= cell.left && text.right <= cell.right &&
+                text.top >= cell.top && text.bottom <= cell.bottom)
+            assertFalse(label.didOverflowHeight)
             for (line in 0 until label.lineCount) assertFalse(label.isLineEllipsized(line))
             button.performClick()
             button.assertIsSelected()

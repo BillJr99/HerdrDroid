@@ -399,14 +399,18 @@ internal fun CoordinatorSections(active: String, onSection: (String) -> Unit) {
         val padding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             for (names in cogloadSections.chunked(columns)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (name in names) {
-                        val cell = Modifier.weight(1f).testTag("coordinator-section-$name")
-                            .semantics { selected = name == active }
-                        if (name == active) {
-                            Button(onClick = { onSection(name) }, modifier = cell, contentPadding = padding) { Text(name) }
-                        } else {
-                            OutlinedButton(onClick = { onSection(name) }, modifier = cell, contentPadding = padding) { Text(name) }
+                key(names) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (name in names) {
+                            key(name) {
+                                val cell = Modifier.weight(1f).testTag("coordinator-section-$name")
+                                    .semantics { selected = name == active }
+                                if (name == active) {
+                                    Button(onClick = { onSection(name) }, modifier = cell, contentPadding = padding) { Text(name) }
+                                } else {
+                                    OutlinedButton(onClick = { onSection(name) }, modifier = cell, contentPadding = padding) { Text(name) }
+                                }
+                            }
                         }
                     }
                 }
