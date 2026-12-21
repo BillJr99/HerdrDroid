@@ -142,9 +142,12 @@ internal object AgentComposers {
     // Write checks only recognize the previously observed lower-than context meter family.
     private val OMP_LEGACY_METER = Regex("""🫨 Shake ❄ <\d+k""")
 
+    // Java 17 and older Android releases predate some symbols in the extended pictographs block.
+    private const val OMP_ICON = """[\p{So}\x{1FA70}-\x{1FAFF}]\uFE0F?"""
+
     // The footer pairs an icon and short action label with a second icon and a numeric context meter.
     private val OMP_STATUS = Regex(
-        """\p{So}\uFE0F?\s+\p{L}+(?:\s+\p{L}+){0,2}\s+\p{So}\uFE0F?\s*[<>≤≥~]?\s*\d+(?:,\d{3})*(?:\.\d+)?\s*[kKmM%]"""
+        """$OMP_ICON\s+\p{L}+(?:\s+\p{L}+){0,2}\s+$OMP_ICON\s*[<>≤≥~]?\s*\d+(?:,\d{3})*(?:\.\d+)?\s*[kKmM%]"""
     )
 
     /**

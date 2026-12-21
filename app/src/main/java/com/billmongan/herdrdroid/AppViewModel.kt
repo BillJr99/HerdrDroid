@@ -12936,7 +12936,8 @@ class AppViewModel internal constructor(
                     else {
                         val card = bangCards.endRow(q.id, ran = true)
                         leaveQueue(q.id)
-                        if (card != null) flashNote("Command sent to ${card.agentName}. Check the chat for the result.")
+                        if (why == Herdr.BangSend.SUBMITTED) flashNote("Command sent to ${p.agentName}. Check the chat for the result.")
+                        else if (card != null) flashNote("Command sent to ${card.agentName}. Check the chat for the result.")
                     }
                 }
                 // A write that broke off says nothing about whether the command went: never run again without a tap.
@@ -12956,7 +12957,7 @@ class AppViewModel internal constructor(
             why = t.client.submitBangCommand(t.pane, q.text, t.connection, force, ownBang = q.ownBang,
                 onBang = { own -> updateQueued(q.id) { it.copy(ownBang = own) } },
                 typing = { started = true }, allowed = allowed)
-            why == Herdr.BangSend.SENT || why == Herdr.BangSend.UNCONFIRMED
+            why == Herdr.BangSend.SENT || why == Herdr.BangSend.SUBMITTED || why == Herdr.BangSend.UNCONFIRMED
         }
     }
 

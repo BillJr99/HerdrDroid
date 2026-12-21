@@ -817,6 +817,24 @@ class BangSend2215VmTest {
         assertNull(vm.notice)
     }
 
+    @Test fun codexSuccessfulSubmitWithoutVisibleEchoDoesNotOfferResend() = fixture("codex", captured("idle")) {
+        bangScreen = captured("bang")
+        afterScreen = "output already scrolled\n" + captured("idle")
+        assertTrue(runTyped("!pwd"))
+        assertTrue(vm.queued.isEmpty())
+        assertNull(vm.resendConfirm)
+        assertTrue(vm.notice.orEmpty().contains("Check the chat for the result"))
+        assertEquals(1, writes().size)
+    }
+
+    @Test fun codexStillInShellModeDoesNotProveDelivery() = fixture("codex", captured("idle")) {
+        bangScreen = captured("bang")
+        afterScreen = captured("bang")
+        assertFalse(runTyped("!pwd"))
+        assertTrue(vm.queued.single().mayHaveSent)
+        assertEquals(1, writes().size)
+    }
+
     @Test fun codexConfirmsOnlyTheNewestCompleteShellCommand() {
         val cmd = "echo one"
         assertFalse(bangCommandShown(codexRun("• You ran echo one\n  └ one\n• You ran pwd"), cmd, "codex"))

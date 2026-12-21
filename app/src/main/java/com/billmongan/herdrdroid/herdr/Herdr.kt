@@ -1219,6 +1219,8 @@ class Herdr internal constructor(
     /** 2.2.15: why a "!" command card typed nothing, or that it went ([submitBangCommand]). */
     internal enum class BangSend {
         SENT, DRAFT, NOT_IDLE, NOT_CHECKED, HELPER_VIEW, NO_SHELL_MODE, UNCONFIRMED,
+        /** Herdr accepted the command and Codex left shell mode. Output may have scrolled away. */
+        SUBMITTED,
         /** 2.2.20: the "!" is (or may be) in the box, but the link or the screen went before the command could follow. */
         BANG_LEFT,
     }
@@ -1249,7 +1251,7 @@ class Herdr internal constructor(
      * positively empty and no question open, and the occupant and screen are byte for byte what that read saw (the
      * checks of an update's quit command). 2.2.19: "!" goes first and alone; the command, with Enter, only once a
      * fresh read shows the agent's shell mode ([NO_SHELL_MODE][BangSend.NO_SHELL_MODE] otherwise); [SENT][BangSend.SENT]
-     * only once a read shows it ran ([UNCONFIRMED][BangSend.UNCONFIRMED] otherwise). [DeliveryUncertain] when the
+     * only once a read shows it ran. [BangSend.SUBMITTED] records delivery without claiming a result. [DeliveryUncertain] when the
      * command may have gone. [typing] is called right before the first key: until then nothing can have gone.
      *
      * 2.2.20: Claude Code is judged by its screen, not by herdr's status: herdr calls it working while background
@@ -1356,7 +1358,20 @@ class Herdr internal constructor(
                     throw DeliveryUncertain("The command may have gone through.")
                 return BangSend.BANG_LEFT
             }
-            return if (readUntil(pane.id, connection) { bangCommandShown(it, command, agent) } != null) BangSend.SENT else BangSend.UNCONFIRMED
+            // A fast command can scroll its own receipt out of the viewport. Only after a successful
+            // guarded run can a return from shell mode to the same Codex session confirm submission.
+            var returned = false
+            val receipt = readUntil(pane.id, connection) { screen ->
+                returned = canonicalAgent(agent) == "codex" && inputLineOf(screen, agent) == "" &&
+                    shellModeText(screen, agent) == null
+                bangCommandShown(screen, command, agent)
+            }
+            if (receipt != null) return BangSend.SENT
+            if (returned && allowed()) {
+                val current = try { cardPaneGuarded(pane.id, connection) } catch (_: HerdrError) { null }
+                if (current != null && current.second == occupant && sameOccupant(after, current.first)) return BangSend.SUBMITTED
+            }
+            return BangSend.UNCONFIRMED
         }
         return BangSend.BANG_LEFT
     }
