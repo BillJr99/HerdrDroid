@@ -121,6 +121,9 @@ class CogloadScreen2222UiTest {
             }
             fun openDrawer() {
                 rule.onNodeWithContentDescription("Menu").performClick()
+                // Let the modal sheet finish sliding before scrolling its list or tapping a row.
+                rule.mainClock.advanceTimeBy(600)
+                rule.runOnIdle { assertTrue(vm.drawerOpen) }
                 rule.onNodeWithTag("session-drawer-list").performScrollToKey("settings")
                 rule.onNodeWithText("Settings").assertIsDisplayed()
             }
@@ -135,7 +138,7 @@ class CogloadScreen2222UiTest {
             openDrawer()
             rule.onNodeWithText("Settings").performClick()
             rule.runOnIdle {
-                assertEquals(Screen.Cogload, (vm.screen as Screen.Settings).back)
+                assertEquals(Screen.Settings(Screen.Cogload), vm.screen)
                 assertEquals(two.id, vm.current?.id)
                 assertEquals(false, vm.drawerOpen)
             }
