@@ -42,6 +42,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * 2.2.22: the Coordinator screen names the server it acts on, keeps data and actions on that server,
@@ -179,12 +180,15 @@ class CogloadScreen2222UiTest {
     }
 
     @Test @Config(qualifiers = "w320dp-h640dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun allSectionsFitInTwoRowsOnAPhone() = checkSectionRows(2)
 
     @Test @Config(qualifiers = "w900dp-h600dp-land")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun allSectionsFitInOneRowOnATablet() = checkSectionRows(1)
 
     @Test @Config(qualifiers = "w320dp-h640dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun allSectionsFitAtDoubleTextSize() {
         checkSectionRows(2, 2f)
     }
@@ -212,7 +216,11 @@ class CogloadScreen2222UiTest {
             assertTrue("label outside button: $text in $cell", text.left >= cell.left && text.right <= cell.right &&
                 text.top >= cell.top && text.bottom <= cell.bottom)
             assertFalse(label.didOverflowHeight)
-            for (line in 0 until label.lineCount) assertFalse(label.isLineEllipsized(line))
+            for (line in 0 until label.lineCount) {
+                assertFalse(label.isLineEllipsized(line))
+                assertTrue("${cogloadSections[i]} line $line overflows at $scale",
+                    label.getLineLeft(line) >= -1f && label.getLineRight(line) <= label.size.width + 1f)
+            }
             button.performClick()
             button.assertIsSelected()
             rule.runOnIdle { assertEquals(cogloadSections[i], selected) }
