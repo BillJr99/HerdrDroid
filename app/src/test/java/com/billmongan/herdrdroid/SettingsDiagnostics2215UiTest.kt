@@ -28,7 +28,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "Debug bundle menus can go to settings screen with diagnostics instead"): Settings,
+ * 2.2.15 (the user, 2026-12-04: "Debug bundle menus can go to settings screen with diagnostics instead"): Settings,
  * Diagnostics holds the debug bundle (copy and share), Export pane screen and Pane reads, for the agent Settings was
  * opened from or another one picked there. Copy and Share give the same text, clip label and chooser as the old menu.
  */

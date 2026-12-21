@@ -26,7 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * hd2219-opencode-perm (Bill, 2026-12-17: "Opencode permission didn't render in chat view"): in a long chat that
+ * hd2219-opencode-perm (the user, 2026-12-17: "Opencode permission didn't render in chat view"): in a long chat that
  * you have scrolled up, the question card (an OpenCode permission, a Claude question) appears in the chat's last
  * item, below the fold. Before 2.2.19 nothing moved and the "Latest" pill gave no hint, so the card looked
  * missing. A new card now brings the chat down to it once.
@@ -92,7 +92,7 @@ class ChatCardBelowFold2219UiTest {
     }
 
     /**
-     * 2.2.20 (Bill: "OpenCode blocked approval did not render in Chat"): two real OpenCode approvals
+     * 2.2.20 (the user: "OpenCode blocked approval did not render in Chat"): two real OpenCode approvals
      * for distinct commands share the "Permission required" heading, with no null frame between them.
      * The footer key is the Chat's production key (chatFooterKey): the two approvals share a heading
      * but carry distinct dialog identities, so the second is a new card and the chat must come down to it.

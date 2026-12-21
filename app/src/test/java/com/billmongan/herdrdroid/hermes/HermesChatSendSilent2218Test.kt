@@ -23,7 +23,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /**
- * hd2218-chat-send-silent (Bill 2026-12-15: "I couldn't send from chat view just now had to go to
+ * hd2218-chat-send-silent (the user 2026-12-15: "I couldn't send from chat view just now had to go to
  * terminal no reason given it just didn't do anything"): a chat-view Send never returns without
  * either going out or leaving a reason the composer can show. These tests drive the model layer,
  * where every refusal is decided.

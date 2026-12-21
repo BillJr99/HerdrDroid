@@ -8,7 +8,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 2.1.2 (Bill: "touch up the rendering view for grok, it's not bad but the occasional glyph").
+ * 2.1.2 (the user: "touch up the rendering view for grok, it's not bad but the occasional glyph").
  * The live fixture is the grok pane's own screen, read with `herdr pane read --source recent
  * --lines 200` (text and ANSI) on 2026-11-20 after a review (home path sanitized). Before this
  * change its header bar came through as a code strip, its "◈" tool rows as prose with the glyph
@@ -156,7 +156,7 @@ class GrokChatTest {
         }
     }
 
-    // ---- 2.1.3: wrapped command rows (Bill: "grok pane still parses a little awkwardly in chat",
+    // ---- 2.1.3: wrapped command rows (the user: "grok pane still parses a little awkwardly in chat",
     // "Notice the vertical pipe glyphs coming through"). Grok draws a long command on rows with a
     // "┆" gutter and a "·" at the end of each row it wrapped; chat showed each row as prose, glyphs
     // and all. user-example.txt is his phone example in the approval box layout; multirow-approval.txt
@@ -265,7 +265,7 @@ class GrokChatTest {
         assertTrue(Reflow.parse(userExample).filterIsInstance<Seg.Para>().any { "┆" in it.text })
     }
 
-    // The question card for the same screens: Bill's example is how its card read before 2.1.3, the
+    // The question card for the same screens: the user's example is how its card read before 2.1.3, the
     // title with every gutter row joined on ("Retry removal of temporary CI files ┆ rm -f ...· ┆ ...").
 
     @Test fun billsExampleCardIsTitleThenOneCommand() {

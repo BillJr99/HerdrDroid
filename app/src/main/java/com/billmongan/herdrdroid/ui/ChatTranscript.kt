@@ -150,7 +150,7 @@ class ChatActions(
 /**
  * Whether the chat follows the bottom, kept with the pane rather than inside the chat view, so that
  * switching to the terminal view and back, or leaving the app and returning, leaves the chat where
- * you put it (Bill, 2026-11-13: "don't always auto scroll [to] the bottom ... leave it where I put it").
+ * you put it (the user, 2026-11-13: "don't always auto scroll [to] the bottom ... leave it where I put it").
  */
 class ChatFollow {
     val stick = androidx.compose.runtime.mutableStateOf(true)
@@ -219,7 +219,7 @@ fun TranscriptChat(
             val last = info.visibleItemsInfo.lastOrNull() ?: return@derivedStateOf true
             // 1.2.8: only the true end counts. Before, seeing either of the last two items counted
             // as the bottom, so reading a tall question card (or the message above it) and then any
-            // update snapped the chat down (Bill: "it snap scrolls when I try to scroll up").
+            // update snapped the chat down (the user: "it snap scrolls when I try to scroll up").
             last.index == info.totalItemsCount - 1 &&
                 last.offset + last.size <= info.viewportEndOffset - info.afterContentPadding + slackPx
         }
@@ -684,7 +684,7 @@ private fun MessageMenu(
                     Text(sendNowOff ?: sendNowNote ?: com.billmongan.herdrdroid.herdr.sendImmediatelyNote(null), fontSize = 12.sp, color = Palette.Muted)
                 }
             },
-            // 2.2.19 (Bill, 2026-12-17): never grey. The reason shows under it, and a tap reads the pane and says why if it can't go.
+            // 2.2.19 (the user, 2026-12-17): never grey. The reason shows under it, and a tap reads the pane and says why if it can't go.
             onClick = { sendNow(); onDismiss() },
         )
         DropdownMenuItem(text = { Text("Copy") }, onClick = { copy(text, "Copied"); onDismiss() })
@@ -990,7 +990,7 @@ private fun WorkingLine(label: String, agentName: String) {
     }
 }
 
-// The separate red Stop chip (2.2.11) is gone at Bill's request: stopping now lives only in the
+// The separate red Stop chip (2.2.11) is gone at the user's request: stopping now lives only in the
 // composer, where the square shows while working with a blank draft and the blue Send menu offers
 // Stop while working with a draft (Composer.kt). Both invoke the same guarded onStop.
 

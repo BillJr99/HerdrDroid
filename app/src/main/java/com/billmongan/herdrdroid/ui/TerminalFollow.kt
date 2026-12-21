@@ -55,7 +55,7 @@ import kotlin.math.abs
 internal const val TERMINAL_BOTTOM_SLOP = 24
 
 /**
- * 2.2.12 (Bill: a question dialog at the bottom of a pane could not be seen or answered in the
+ * 2.2.12 (the user: a question dialog at the bottom of a pane could not be seen or answered in the
  * Terminal view): whether the terminal view is following the live bottom of the pane. It starts
  * following, [reopen] turns it back on (the view opening, a question or approval dialog appearing,
  * a key sent), and only the user dragging the view away from the bottom turns it off.

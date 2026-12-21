@@ -15,7 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.4 (Bill: "herdrDroid failed to render that yes no question and Claude just now please fix in
+ * 2.2.4 (the user: "herdrDroid failed to render that yes no question and Claude just now please fix in
  * 2.2.4"). Claude Code 2.1.330's permission prompt for a helper agent's tall heredoc command that a
  * PreToolUse hook sent to the user, captured live (captured-2.1.330-tall, plain and ansi): the title
  * and description, 28 command rows in the dashed frame's "│" gutter (with "$ id", quote rows and bare

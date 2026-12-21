@@ -111,7 +111,7 @@ fun ThinkingDialog(agentName: String, spec: PaneControls.ThinkingSpec, current: 
 }
 
 /**
- * 2.2.0 (Bill: "a list of sessions for that pane and let me switch between them", "a button to create
+ * 2.2.0 (the user: "a list of sessions for that pane and let me switch between them", "a button to create
  * a new session for that agent"): the pane's sessions, newest first, the one its terminal is in
  * marked, and New session. [canSwitch]: the agent can resume that session by id, or its picker opens.
  */

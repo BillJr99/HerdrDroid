@@ -6,7 +6,7 @@ import com.billmongan.herdrdroid.transcript.TextItem
 import com.billmongan.herdrdroid.transcript.UserItem
 
 /*
- * 2.2.15 (Bill, 2026-12-04: "Update 2.2.15 so that when an agent asks to run a command with ! Herdrdroid catches it
+ * 2.2.15 (the user, 2026-12-04: "Update 2.2.15 so that when an agent asks to run a command with ! Herdrdroid catches it
  * and asks for approval via a question card and sends it into chat").
  *
  * Agents often ask you to run a shell command yourself by typing it in their composer with a "!" prefix (Claude

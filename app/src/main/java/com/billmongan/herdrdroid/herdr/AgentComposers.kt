@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.2 (Bill, 2026-11-22: "make sure that I can switch sessions for any agent that supports it"): the
+ * 2.2.2 (the user, 2026-11-22: "make sure that I can switch sessions for any agent that supports it"): the
  * input boxes of agents that draw no prompt glyph, found by their shape from live captures, so a menu
  * write (and a normal send) can see that nothing is typed there. Each reader returns "" only for a box
  * it positively finds empty, the text when it finds the box with text in it, and null when the bottom
@@ -176,7 +176,7 @@ internal object AgentComposers {
     private const val OMP_ACCENT_RGB = (0 shl 16) or (180 shl 8) or 255
 
     /**
-     * 2.2.13 (Bill, 2026-11-30: omp's "what are the 3 gaps and which can we fix without the radio?" is its own
+     * 2.2.13 (the user, 2026-11-30: omp's "what are the 3 gaps and which can we fix without the radio?" is its own
      * prompt suggestion, drawn after the gutter in the muted blue-grey [OMP_SUGGESTION_RGB]): on a styled read
      * the draft is the text after the gutter, minus a suggestion. A character is suggestion-styled only when it
      * is faint (SGR 2) or in exactly that colour; no other grey is. The suggestion is either the whole content

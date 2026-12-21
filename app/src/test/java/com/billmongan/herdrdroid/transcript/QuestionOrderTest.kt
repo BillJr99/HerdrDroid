@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * 1.4.3 (Bill: "the questions from Claude answered are appearing at the bottom of the chat but they
+ * 1.4.3 (the user: "the questions from Claude answered are appearing at the bottom of the chat but they
  * should appear in proper temporal order so that new messages appear below them"): each recorded
  * question sits where it happened, by the times in the agent's log.
  */
@@ -90,7 +90,7 @@ class QuestionOrderTest {
         assertEquals(T + 30_000, back.withRead(more).times["t3"])
         assertEquals(T + 20_000, Transcript.parseRead("""{"ok":true,"items":[],"cur":{},"now":${T + 20_000}}""").hostNow)
     }
-    // ---- Logs without times (Grok): the app's own clock (1.4.3, Bill) ----
+    // ---- Logs without times (Grok): the app's own clock (1.4.3, the user) ----
 
     private fun raw(vararg ks: String) = ks.map { JSONObject().put("k", it).put("t", "text").put("text", it) }
     private fun read(reset: Boolean, vararg ks: String) = TranscriptRead(true, null, "{}", reset, false, null, raw(*ks))
@@ -125,7 +125,7 @@ class QuestionOrderTest {
         val shown = QuestionLog.withQuestions(c.items, listOf(q("q1", T + 60_000), q("q0", T + 1_000)), c.times)
         assertEquals(listOf("a", "q0", "b", "q1", "c"), keys(shown))
     }
-    // ---- Bill's rule, for every agent: a message the app first sees after a question was answered
+    // ---- the user's rule, for every agent: a message the app first sees after a question was answered
     // goes below it, with or without log times, across reloads and reopens (1.4.3). ----
 
     /** Each agent's item keys, and whether its log gives times (Grok's doesn't). */

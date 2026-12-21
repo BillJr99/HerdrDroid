@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.12 (Bill, 2026-11-28: "make sure the Hermes tabs all render properly in chat and terminal
+ * 2.2.12 (the user, 2026-11-28: "make sure the Hermes tabs all render properly in chat and terminal
  * view"). The Hermes agent pane's chat view, built from its screen as the app reads it (a recent
  * read, styles stripped). Screens: screens/hermes/captured-2.2.12-render, a throwaway Hermes CLI in
  * a herdr pane on the lab's fake model (lab text only), and two rows derived from them.

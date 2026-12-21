@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.13, best effort and honest (Bill, 2026-11-30). Two keys the app can send to a Claude Code pane that is
+ * 2.2.13, best effort and honest (the user, 2026-11-30). Two keys the app can send to a Claude Code pane that is
  * running a task it can move to the background:
  *  - Ctrl+B ("Background running tasks", Claude Code docs, `task:background`).
  *  - Ctrl+Enter (`chat:sendNow`, Claude Code 2.1.275 or later): "Running shell commands, subagents, or other work
@@ -25,7 +25,7 @@ internal sealed interface ClaudeOffer {
     /** The key may be sent: [shellsBefore] is the footer's background count on this read, null when it shows none. */
     data class Ready(val task: String, val composerRegion: String, val shellsBefore: Int?) : ClaudeOffer
     /**
-     * 2.2.13 (Bill, 2026-12-01: force send): no task Claude can move, but Claude is working and holds [queued]
+     * 2.2.13 (the user, 2026-12-01: force send): no task Claude can move, but Claude is working and holds [queued]
      * messages under its own "Queued · ctrl+enter to send now" rows. Only "Send now (interrupt)", after a confirmation.
      */
     data class QueuedOnly(val queued: List<String>, val composerRegion: String,
@@ -163,7 +163,7 @@ internal fun claudeKeyOffer(screen: String, draftHold: String?, dialogOpen: Bool
     if (draftHold != null) return ClaudeOffer.Refused("Claude's input box has text in it. Clear it first")
     val tasks = claudeRunningTasks(screen)
     if (tasks.isEmpty()) {
-        // 2.2.13 (Bill, 2026-12-01): nothing to background, but Claude works with messages queued: offer its own send-now key.
+        // 2.2.13 (the user, 2026-12-01): nothing to background, but Claude works with messages queued: offer its own send-now key.
         val queued = claudeQueuedMessages(screen)
         if (queued.isNotEmpty() && claudeTurnRunning(screen)) {
             val key = claudeQueuedHint(screen)?.let(::claudeSendNowKey) ?: return noSendNowKey(screen)
@@ -177,7 +177,7 @@ internal fun claudeKeyOffer(screen: String, draftHold: String?, dialogOpen: Bool
 }
 
 /**
- * 2.2.18 (Bill, 2026-12-15: "Yes, send it now"): whether Send now (Claude's own Ctrl+Enter, `chat:sendNow`) is offered
+ * 2.2.18 (the user, 2026-12-15: "Yes, send it now"): whether Send now (Claude's own Ctrl+Enter, `chat:sendNow`) is offered
  * for the messages Claude holds on [screen]: queued messages shown whole, a running turn ("esc to interrupt"), the
  * input box on screen, no draft and no dialog. Running tasks do not matter: the key is not bound to a task, it sends
  * the queue into the running turn (and Claude moves running work that can go to the background there). Kept in step

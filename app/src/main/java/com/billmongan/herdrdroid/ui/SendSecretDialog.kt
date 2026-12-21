@@ -53,7 +53,7 @@ const val SEND_SECRET_ITEM = "Send a secret…"
 /** 2.2.7 Send a secret, wired to the view model: the open pane is the default target. */
 @Composable
 fun SendSecretDialog(vm: AppViewModel, paneId: String, onDismiss: () -> Unit) {
-    // 2.2.17 (Bill, 2026-12-08: "one secret upload went to Claude instead of hermes even though I was on hermes"):
+    // 2.2.17 (the user, 2026-12-08: "one secret upload went to Claude instead of hermes even though I was on hermes"):
     // the dialog belongs to the pane and server it was opened on; a different pane or server starts a fresh dialog.
     val serverId = vm.current?.id
     androidx.compose.runtime.key(serverId, paneId) {
@@ -148,7 +148,7 @@ fun SendSecretDialog(
         }
     }
     val close = { secret = ""; onDismiss() }
-    // 2.2.17 (Bill, 2026-12-08: scroll the window behind while the sheet is open): Hide folds the dialog into a small
+    // 2.2.17 (the user, 2026-12-08: scroll the window behind while the sheet is open): Hide folds the dialog into a small
     // bar that does not take touches outside it, so the chat or terminal behind scrolls; Show brings the dialog back
     // with everything entered kept. The screen stays FLAG_SECURE while hidden; the bar shows nothing entered.
     var hidden by remember { mutableStateOf(false) }

@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.7 (Bill: "the top of this command is off screen that's what the card question says when it
+ * 2.2.7 (the user: "the top of this command is off screen that's what the card question says when it
  * can't render the whole thing ... I guess it could scroll or something to read the entire relevant
  * text"). A Claude permission dialog taller than the screen ([claudeFramedDialog] with its top off)
  * is completed from the pane's history: the app reads herdr's recent output, [TALL_DIALOG_READS]

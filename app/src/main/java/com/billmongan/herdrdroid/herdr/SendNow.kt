@@ -47,7 +47,7 @@ private val TITLE_TIMER_TAIL = Regex("""\s*·\s*(?:\d+h )?(?:\d+m )?\d+(?:\.\d+)
 internal fun claudeBackgroundHint(screen: String): Boolean = claudeRunningTask(screen) != null
 
 /**
- * 2.2.13 (Bill: "backgrounding a task in Claude didn't move it ... running view changed"): the identity of
+ * 2.2.13 (the user: "backgrounding a task in Claude didn't move it ... running view changed"): the identity of
  * the foreground task the hint belongs to, with every ticking number removed (the row's "(13s · 8 lines)"
  * and the title row's "· 12s"), or null when no hint shows. The key is allowed while this is unchanged,
  * however the task's own output scrolls; the check on the computer ([BACKGROUND_CHECK]) mirrors it.

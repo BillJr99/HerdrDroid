@@ -97,7 +97,7 @@ internal fun alertText(p: com.billmongan.herdrdroid.herdr.Prompt): String {
     if (command.isNullOrBlank()) return p.question
     // hd2218-lows-4 round 4: masked before it is cut, as in alertBody, so a token across the cut never shows.
     val cmd = redactCommandText(command.trim())
-    // 2.1.4 (Bill: "parse them nicely maybe as newlines?"): a question that is its heading and then
+    // 2.1.4 (the user: "parse them nicely maybe as newlines?"): a question that is its heading and then
     // its command ("Confirm the line: git -C … | awk …") shows the heading, then the command on
     // lines of its own, one per command line, since the alert's big text keeps real newlines.
     fun squash(s: String) = s.filterNot(Char::isWhitespace)
@@ -240,7 +240,7 @@ internal data class AlertButton(val title: String, val choice: Choice? = null, v
     val typed: Boolean = false)
 
 /**
- * What a "needs you" alert offers (2.1.2, Bill: "The alert should offer whatever options the
+ * What a "needs you" alert offers (2.1.2, the user: "The alert should offer whatever options the
  * question does"): [buttons] in the order they show, and [inApp], the options left for the app's
  * question card, which tapping the alert opens.
  */
@@ -349,7 +349,7 @@ internal fun notificationOffersReply(prompt: com.billmongan.herdrdroid.herdr.Pro
 /**
  * The keys an alert button sends to an OpenCode permission (2.1.2), from [now], the strict styled
  * read taken at the tap; null when nothing may be sent. Esc and Reject are Esc, which rejects
- * wherever the highlight is. Allow once and Always allow (offered since 2.1.2, Bill: "The alert
+ * wherever the highlight is. Allow once and Always allow (offered since 2.1.2, the user: "The alert
  * should offer whatever options the question does") move from the highlight the read shows, so a
  * read with no highlight (plain text, or an ambiguous frame) sends nothing. No digit is ever typed
  * into the dialog.
@@ -542,7 +542,7 @@ object Notify {
     }
 
     /**
-     * 2.2.20 (Bill, 2026-12-18: "a yes turns into a no"): another question's buttons are at this alert's place, or
+     * 2.2.20 (the user, 2026-12-18: "a yes turns into a no"): another question's buttons are at this alert's place, or
      * were a moment ago, so a finger may still be on its way to them. No later question in the same alert then gets an
      * answer button, whatever the alert shows in between, until the alert has gone: buttons that come late would only
      * move the same slip to a later moment.
@@ -670,7 +670,7 @@ object Notify {
             runCatching { post(ctx, alert, b.build()) }
             return
         }
-        // One set of answer buttons (1.4.2, Bill: the pill-shaped quick replies above the buttons
+        // One set of answer buttons (1.4.2, the user: the pill-shaped quick replies above the buttons
         // didn't answer, and the buttons then said the question had changed), all through the same
         // checked path, each carrying the alert's whole option set (2.1.2).
         val options = alertOptionsSig(card.choices)
@@ -682,7 +682,7 @@ object Notify {
             val c = button.choice
             when {
                 button.typed && c != null -> b.addAction(typedReplyAction(ctx, serverId, paneId, agent, agentKind, question, c, options, identity, origin))
-                // Bill (2026-11-25): an approve-from-now-on option is confirmed in the app first: its
+                // The user (2026-11-25): an approve-from-now-on option is confirmed in the app first: its
                 // button opens the question card, where tapping it asks "Approve everything from now on?".
                 c != null && (c in inAppOnly || com.billmongan.herdrdroid.herdr.approvesFromNowOn(c)) -> b.addAction(0, button.title, openIntent(ctx, serverId, paneId))
                 c != null -> {

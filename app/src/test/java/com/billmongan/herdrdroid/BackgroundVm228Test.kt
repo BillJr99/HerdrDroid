@@ -393,7 +393,7 @@ class BackgroundVm228Test {
         assertTrue(read.isCompleted)
         val shown = checkNotNull(vm.terminalFrame("p1"))
         // 2.2.17: the terminal Ctrl+B route is the raw key route, which reads no screen before
-        // the key, so the clear lands before the press, as it does when Bill leaves Terminal
+        // the key, so the clear lands before the press, as it does when the user leaves Terminal
         // (DisposableEffect) before any key can be pressed. The verified-frame gate refuses.
         vm.clearTerminalFrame()
         vm.backgroundTerminalTask("p1", shown)
@@ -575,7 +575,7 @@ class BackgroundVm228Test {
         assertEquals(emptyList<String>(), keys)
     }
 
-    // -- 2.2.13: Claude's keys, best effort and honest (Bill, 2026-11-30) ------------------------------------------
+    // -- 2.2.13: Claude's keys, best effort and honest (the user, 2026-11-30) ------------------------------------------
 
     private fun cap(n: String) = res("/screens/claude/captured-2.1.332-background/$n.txt")
     private val tickA get() = cap("foreground-tick-a")
@@ -910,7 +910,7 @@ class BackgroundVm228Test {
         val behindTask = res("/screens/claude/captured-2.1.334-queued/queued-behind-foreground-task.ansi")
         fixture("claude", behindTask) {
             refreshWorkScreen()
-            // 2.2.18 (Bill: "Yes, send it now"): a running task no longer keeps it off.
+            // 2.2.18 (the user: "Yes, send it now"): a running task no longer keeps it off.
             assertNull(vm.sendImmediatelyBlock("p1"))
         }
     }
@@ -955,7 +955,7 @@ class BackgroundVm228Test {
         assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("different command"))
     }
 
-    // -- 2.2.15 (Bill, 2026-12-04: "Clicking background says not sent the pane changed ... that is a made up blocker") --
+    // -- 2.2.15 (the user, 2026-12-04: "Clicking background says not sent the pane changed ... that is a made up blocker") --
 
     @Test fun backgroundGoesWhenTheSameClaudeReportsAnotherFolderOrSession() {
         // The app's list knows the pane without herdr's foreground folder or session; the fresh read has both
@@ -1138,7 +1138,7 @@ class BackgroundVm228Test {
 
     private val readyBehindTask get() = res("/screens/claude/captured-2.1.334-queued/queued-behind-foreground-task.ansi")
 
-    // -- 2.2.18 (hd2218-sendnow-greyed, Bill: "Yes, send it now"): these two pinned the old QueuedOnly-only rule --
+    // -- 2.2.18 (hd2218-sendnow-greyed, the user: "Yes, send it now"): these two pinned the old QueuedOnly-only rule --
 
     @Test fun readyOfferEnablesSendImmediatelyForClaude() = fixture("claude", readyBehindTask) {
         refreshWorkScreen()
@@ -1327,7 +1327,7 @@ class BackgroundVm228Test {
         assertEquals(emptyList<String>(), keys)
     }
 
-    // -- 2.2.19 (Bill, 2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19") --
+    // -- 2.2.19 (the user, 2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19") --
     // A greyed message (queued by a script on the computer or by the app into Claude's own queue) is judged by a read made at the
     // tap, never by an old or missing screen or a stale blocked status.
 
@@ -1385,7 +1385,7 @@ class BackgroundVm228Test {
         assertTrue(said("pick this up"), said("pick this up").contains("Not connected"))
     }
 
-    // -- 2.2.19 (Bill, 2026-12-17: "Claude shows no queued message but it won't send my queued message when I do send
+    // -- 2.2.19 (the user, 2026-12-17: "Claude shows no queued message but it won't send my queued message when I do send
     // immediately fix in 2.2.19"): a greyed message that Claude's screen shows neither queued nor delivered is sent again.
 
     private val idleClaude get() = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/ordinary-after-cancel.txt")).readText().trimEnd()

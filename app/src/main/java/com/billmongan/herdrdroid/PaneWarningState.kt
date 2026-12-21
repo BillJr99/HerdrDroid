@@ -144,7 +144,7 @@ internal suspend fun PaneWarningState.reviewWarnings(
         }
         when (result) {
             PaneWarningResult.Busy -> {
-                // Bill (2.2.22): a busy pane is read in place, retried inline for a short bound;
+                // The user (2.2.22): a busy pane is read in place, retried inline for a short bound;
                 // no temporary pane, and the wait is inline in this card, never a toast.
                 if (!current() || !active()) return null
                 val now = android.os.SystemClock.elapsedRealtime()

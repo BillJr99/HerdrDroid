@@ -18,7 +18,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.17 (Bill, 2026-12-08, on 2.2.16: "said a secret delivery could not be confirmed even though it was delivered").
+ * 2.2.17 (the user, 2026-12-08, on 2.2.16: "said a secret delivery could not be confirmed even though it was delivered").
  * Hermes's terminal turns a typed path to an existing file (a Send a secret path) into "[User attached file: <path>]"
  * and logs that, so the phone never found its own message in the log: after ten idle seconds the delivered path was
  * marked "Delivery not confirmed". The fixture is the captured Hermes screen (2026-12-08), with the path redacted.

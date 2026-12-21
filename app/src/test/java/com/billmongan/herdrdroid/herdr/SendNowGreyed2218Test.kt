@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.18, card hd2218-sendnow-greyed (Bill: "Send immediately is greyed out please fix in 2.2.18"; menu answer
+ * 2.2.18, card hd2218-sendnow-greyed (the user: "Send immediately is greyed out please fix in 2.2.18"; menu answer
  * "Yes, send it now"). Send now, Claude's own Ctrl+Enter, takes Claude's queued messages into the running turn,
  * also while Claude runs a task; queue detection survives a long or blank-row message; agents with no key that
  * sends a queued message sooner do not show the item at all. Real Claude Code 2.1.334 captures.

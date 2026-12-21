@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "able to recover when panes are stuck automatically preferably by auto
+ * 2.2.15 (the user, 2026-12-04: "able to recover when panes are stuck automatically preferably by auto
  * detecting and responding automatically"). The decisions behind the app's automatic recoveries, kept
  * free of Android and the connection so each one is tested on its own against real screens.
  *

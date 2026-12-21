@@ -9,7 +9,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 /**
- * 2.2.15 refusal policy (Bill, 2026-12-04: "Really make 2.2.15 robust against these silly refusals I hate
+ * 2.2.15 refusal policy (the user, 2026-12-04: "Really make 2.2.15 robust against these silly refusals I hate
  * them"; "no refusals allowed always fix and proceed"). The registry of every refusal message, with its
  * class and reason, is docs/refusals.md, checked by tools/refusal-registry in CI.
  *

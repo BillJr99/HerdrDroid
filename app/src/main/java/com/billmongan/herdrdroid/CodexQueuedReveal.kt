@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * 2.2.17 (Bill: "Please fix herdrdroid so it renders those hidden questions"): one guarded
+ * 2.2.17 (the user: "Please fix herdrdroid so it renders those hidden questions"): one guarded
  * `shift+left`, once per occupant and indicator, for a Codex queue indicator whose question block
  * cannot be read whole. It only reveals the picker; the ordinary read then renders the open picker
  * read-only. No move, no text, no Enter, and no second key after an uncertain delivery.

@@ -16,7 +16,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 
 /**
- * 2.2.7 (Bill: "a cross server request to read a pane ... that might help you see and troubleshoot
+ * 2.2.7 (the user: "a cross server request to read a pane ... that might help you see and troubleshoot
  * other panes"; then "I'd rather it save on the phone and then I can relay it kind of like with the
  * diagnostic logs"). An agent asks to read a pane on another server by rendering this frame in its
  * chat, as it renders a cross-server message (HDMSG2):
@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
  *
  * The frame is inert: it only puts a card on the phone, with a Yes/No dialog. Yes reads the target
  * pane once, over the app's own connection to that server, and keeps the capture on the phone (see
- * [PaneReadStore]), where Pane reads can open, copy or share it. Bill: "for a cross pane read that
+ * [PaneReadStore]), where Pane reads can open, copy or share it. The user: "for a cross pane read that
  * should get sent as a message in the agent's pane. As an attachment is fine": the same approval
  * then sends the requesting agent a short message with the capture attached, the way the message
  * box attaches a file (copied to ~/.herdrdroid/inbox on that server, its path in the message),
@@ -76,7 +76,7 @@ private val NOT_REPLY_ROW = Regex("""^\s*[⎿└│┃╭╰>]""")
  * [PaneReadLimits.MAX_LINES] is capped to it.
  */
 /**
- * 2.2.7 (Bill: "make sure herdrdroid can tell omp about the cross server session"): Oh My Pi and pi
+ * 2.2.7 (the user: "make sure herdrdroid can tell omp about the cross server session"): Oh My Pi and pi
  * mark no reply's first row; they draw a fenced block as its fence rows ("```", under the message's
  * one-column padding) with the code indented below. For them a frame counts as the agent's own when
  * it is the whole of such a block: the fence row right above it and right below its end, nothing

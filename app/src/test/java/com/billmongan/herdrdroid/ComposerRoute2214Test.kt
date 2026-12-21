@@ -17,7 +17,7 @@ import org.robolectric.Shadows.shadowOf
 /**
  * 2.2.14 (card hd2214-question-card-render): where the message box's Send goes ([AppViewModel.sendComposerText]).
  * Only a question card the reads confirmed changes it; the "Reading it..." and couldn't-read cards and a stale
- * blocked status never hold Bill's text, and the Terminal view types into the pane.
+ * blocked status never hold the user's text, and the Terminal view types into the pane.
  */
 @RunWith(AndroidJUnit4::class)
 class ComposerRoute2214Test {
