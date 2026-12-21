@@ -28,6 +28,7 @@ class CoordinatorSyncTest {
     private val vm = AppViewModel(app)
     private val sync = vm.coordinatorSync
     private val id = "fixture"
+    private val seeds = mutableListOf<JSONObject>()
     private val patches = mutableListOf<JSONObject>()
     private var doc = JSONObject("""{"version":1,"coordinator":"agent-a","paused":true}""")
     private val writes = mutableListOf<String>()
@@ -47,6 +48,7 @@ class CoordinatorSyncTest {
             override val connection = Any()
             override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
                 val patch = JSONObject(String(input))
+                patch.optJSONObject("initial")?.let { seeds += it; patch.remove("initial") }
                 if (patch.length() != 0) {
                     patches += patch
                     doc.put("settings", patch)
@@ -84,10 +86,13 @@ class CoordinatorSyncTest {
         CogloadPrefs.setCoordinator(app, peer, "claude")
         assertEquals(primary.id, sync.markedPane(peer, panes))
         assertNull(sync.markedPane(peer, panes + primary.copy(id = "p3")))
-        fun readPeer() = kotlinx.coroutines.runBlocking { sync.readPeer(peer, checkNotNull(vm.herdr)) }
+        fun readPeer() = kotlinx.coroutines.runBlocking { sync.readPeer(peer, checkNotNull(vm.herdr), panes) }
         doc = JSONObject("""{"version":1,"coordinator":"CLAUDE2","pane_id":"p1"}""")
         readPeer()
         assertEquals(second.id, sync.markedPane(peer, panes))
+        assertEquals("CLAUDE", seeds.single().getString("selected"))
+        assertEquals(primary.id, seeds.single().getString("pane_id"))
+        assertEquals(second, sync.files[peer]?.target(panes))
         assertNull(sync.files[id])
         doc.put("paused", true)
         readPeer()

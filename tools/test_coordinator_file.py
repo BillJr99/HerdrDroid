@@ -28,7 +28,8 @@ class CoordinatorFileTest(unittest.TestCase):
             return json.loads(p.stdout.read())
 
     def test_create_select_read_and_merge_after_lock(self):
-        self.assertIsNone(self.result(self.start()))
+        self.assertEqual(dict(version=1, settings={}), self.result(self.start()))
+        self.assertEqual(0o600, self.file.stat().st_mode & 0o777)
         names = ['agent-' + c for c in 'abcde']
         self.assertEqual(names, self.result(self.start(order=names))['settings']['order'])
         with self.file.with_suffix('.json.lock').open('a') as lock:
@@ -44,6 +45,15 @@ class CoordinatorFileTest(unittest.TestCase):
         self.assertEqual(dict(order=names, x=3, selected='agent-b'), saved['settings'])
         self.assertEqual(names[::-1], self.result(self.start(order=names[::-1]))['settings']['order'])
         self.assertIsNone(self.result(self.start(selected=None))['settings']['selected'])
+
+    def test_initialize_once_and_recreate_after_removal(self):
+        first = dict(selected='field-7', pane_id='p7')
+        saved = self.result(self.start(initial=first))
+        self.assertEqual('field-7', saved['coordinator'])
+        self.assertEqual('p7', saved['pane_id'])
+        self.assertEqual(saved, self.result(self.start(initial=dict(selected='other'))))
+        self.file.rename(self.file.with_suffix('.old'))
+        self.assertEqual(dict(version=1, settings={}), self.result(self.start()))
 
     def test_migration_preserves_pause_and_current_assignment(self):
         self.file.parent.mkdir()

@@ -20,12 +20,12 @@ internal class CoordinatorSync(private val vm: AppViewModel) {
     private val busy = mutableSetOf<String>()
 
     /** The drawer never sends a message or applies edits when checking another server. */
-    suspend fun readPeer(id: String, client: Herdr) {
+    suspend fun readPeer(id: String, client: Herdr, panes: List<Pane>) {
         val connection = client.connectionIdentity ?: return
         fun live() = vm.current?.id != id && !vm.locked && client.connectionIdentity === connection
         if (!live()) return
         val file = try {
-            client.coordinatorFile(connection, JSONObject())
+            client.coordinatorFile(connection, request(id, panes, JSONObject()))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -35,18 +35,30 @@ internal class CoordinatorSync(private val vm: AppViewModel) {
         if (file == null) files.remove(id) else files[id] = file
     }
 
+    private fun savedPane(panes: List<Pane>, name: String): Pane? {
+        val labels = coordinatorCandidates(panes).filter { it.coordinatorTab.equals(name, ignoreCase = true) }
+        return if (labels.isEmpty()) coordinatorTarget(panes, name) else labels.singleOrNull()
+    }
+
     fun markedPane(id: String, panes: List<Pane>): String? {
-        val tabs = panes.map { p -> p.serverTabLabel?.let { p.copy(tabLabel = it) } ?: p }
         val file = files[id]
-        if (file != null) return file.target(tabs)?.id
-        val name = CogloadPrefs.coordinator(context, id)
-        val labels = coordinatorCandidates(tabs).filter { it.tabLabel.equals(name, ignoreCase = true) }
-        return if (labels.isEmpty()) coordinatorTarget(panes, name)?.id else labels.singleOrNull()?.id
+        if (file != null) return file.target(panes)?.id
+        return savedPane(panes, CogloadPrefs.coordinator(context, id))?.id
+    }
+
+    // Only a saved choice may seed a missing file. Never assign the app's default by guesswork.
+    private fun request(id: String, panes: List<Pane>, patch: JSONObject): JSONObject {
+        if (patch.has("selected")) return patch
+        val name = prefs.getString("coordinator_server_$id", null) ?: return patch
+        val pane = savedPane(panes, name) ?: return patch
+        if (!coordinatorLabel.matches(pane.coordinatorTab)) return patch
+        val initial = JSONObject().put("selected", pane.coordinatorTab).put("pane_id", pane.id)
+        return JSONObject(patch.toString()).put("initial", initial)
     }
 
     fun edit(id: String, key: String, value: Any?) {
         val patch = pending(id).put(key, value ?: JSONObject.NULL)
-        if (key == "selected") patch.put("pane_id", vm.panes.singleOrNull { it.tabLabel == value }?.id)
+        if (key == "selected") patch.put("pane_id", vm.panes.singleOrNull { it.coordinatorTab == value }?.id)
         prefs.edit().putString("pending_$id", patch.toString()).apply()
         notes[id] = "Waiting to save coordinator settings."
         refresh(id)
@@ -72,14 +84,14 @@ internal class CoordinatorSync(private val vm: AppViewModel) {
             val original = patch.toString()
             val migration = "file_migrated_$id"
             try {
-                var file = client.coordinatorFile(connection, patch)
+                var file = client.coordinatorFile(connection, request(id, vm.panes, patch))
                 if (!live()) return@launch
                 if (file != null && !prefs.getBoolean(migration, false)) {
                     CogloadPrefs.migratePerServer(context, vm.servers.map { it.id })
                     val old = prefs.getString("coordinator_server_$id", null) ?: prefs.getString("coordinator", null)
-                    if (!patch.has("selected") && old != null) {
-                        val pane = coordinatorTarget(vm.panes, old)
-                        val label = pane?.tabLabel ?: old
+                    if (file.selected == null && !patch.has("selected") && old != null) {
+                        val pane = savedPane(vm.panes, old)
+                        val label = pane?.coordinatorTab ?: old
                         if (coordinatorLabel.matches(label)) {
                             file = client.coordinatorFile(connection, JSONObject().put("selected", label).put("migrate", true))
                             if (!live()) return@launch

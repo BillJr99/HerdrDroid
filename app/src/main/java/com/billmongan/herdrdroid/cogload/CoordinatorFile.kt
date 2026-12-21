@@ -5,6 +5,8 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.shq
 import org.json.JSONObject
 
+internal val Pane.coordinatorTab get() = serverTabLabel ?: tabLabel
+
 internal val coordinatorLabel = Regex("[A-Za-z0-9._-]{1,40}")
 
 internal data class CoordinatorFile(
@@ -17,7 +19,7 @@ internal data class CoordinatorFile(
 ) {
     fun target(panes: List<Pane>): Pane? {
         if (paused || name == null) return null
-        val matches = panes.filter { !it.isProbe && !it.agent.isNullOrBlank() && it.tabLabel == name }
+        val matches = panes.filter { !it.isProbe && !it.agent.isNullOrBlank() && it.coordinatorTab == name }
         return matches.singleOrNull { it.id == paneId } ?: matches.singleOrNull()
     }
 }
@@ -51,12 +53,19 @@ def valid(settings):
             and type(pct) is int and 50 <= pct <= 99
             and (settings.get('selected') is None or label(settings['selected'])))
 def update(patch):
-    if not patch:
-        return json.loads(path.read_text()) if path.exists() else None
+    initial = patch.pop('initial', {})
+    if not patch and path.exists():
+        return json.loads(path.read_text())
     path.parent.mkdir(mode=0o700,exist_ok=True)
     with path.with_suffix('.json.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
-        doc = json.loads(path.read_text()) if path.exists() else {'version':1}
+        if os.path.lexists(path):
+            doc = json.loads(path.read_text())
+            if not patch:
+                return doc
+        else:
+            doc = {'version':1}
+            patch = {**initial, **patch}
         if type(doc.get('version')) is not int or doc['version'] != 1:
             return None
         settings = doc.setdefault('settings',{})

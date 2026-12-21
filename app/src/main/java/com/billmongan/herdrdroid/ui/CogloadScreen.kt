@@ -67,6 +67,7 @@ import com.billmongan.herdrdroid.cogload.cogloadInstallConfirmation
 import com.billmongan.herdrdroid.cogload.cogloadSession
 import com.billmongan.herdrdroid.cogload.CoordinatorFile
 import com.billmongan.herdrdroid.cogload.coordinatorLabel
+import com.billmongan.herdrdroid.cogload.coordinatorTab
 import com.billmongan.herdrdroid.cogload.coordinatorCandidates
 import com.billmongan.herdrdroid.cogload.coordinatorChoiceValue
 import com.billmongan.herdrdroid.cogload.coordinatorOptionLabel
@@ -204,6 +205,7 @@ internal fun CogloadScreen(vm: AppViewModel) {
     fun checkPlugin() {
         val askedServer = vm.current?.id
         if (!connected || isCore) return
+        vm.cogloadSession.forgetRoot()
         vm.cogloadSession.inspectPlugin { info, error ->
             if (askedServer != vm.current?.id) return@inspectPlugin
             if (info != null) {
@@ -260,7 +262,7 @@ internal fun CogloadScreen(vm: AppViewModel) {
         load("Queue", keepNotice = cogloadFailure(reply, error))
     }
 
-    LaunchedEffect(serverId, vm.link) {
+    LaunchedEffect(serverId, vm.link, herdr) {
         coordinator = CogloadPrefs.coordinator(context, serverId)
         checkPlugin()
     }
@@ -360,7 +362,6 @@ internal fun CogloadScreen(vm: AppViewModel) {
             }
         },
         onRefresh = {
-            vm.cogloadSession.forgetRoot()
             checkPlugin()
             if (section == "Status") notice = null else load(section)
         },
@@ -473,12 +474,6 @@ internal fun CogloadBody(
             if (servers.isNotEmpty()) {
                 ServerPicker(servers, selectedServerId, onServer)
             }
-            if (settings != null) settings() else CoordinatorPanePicker(
-                coordinator = coordinator,
-                candidates = candidates,
-                serverLabel = serverLabel,
-                onSelect = onCoordinator,
-            )
             CogloadPluginCard(
                 status = pluginStatus,
                 installedVersion = installedVersion,
@@ -488,6 +483,12 @@ internal fun CogloadBody(
                 error = installError,
                 onInstall = onInstallPlugin,
                 onRetry = onRetryInstall,
+            )
+            if (settings != null) settings() else CoordinatorPanePicker(
+                coordinator = coordinator,
+                candidates = candidates,
+                serverLabel = serverLabel,
+                onSelect = onCoordinator,
             )
             CoordinatorSections(section, onSection)
             Text(
@@ -828,8 +829,8 @@ private fun CoordinatorSettings(
     edit: (String, Any?) -> Unit,
 ) {
     val current = file ?: CoordinatorFile()
-    val agents = panes.filter { !it.isProbe && !it.agent.isNullOrBlank() && coordinatorLabel.matches(it.tabLabel) }
-        .groupBy { it.tabLabel }.filterValues { it.size == 1 }.keys.toList()
+    val agents = panes.filter { !it.isProbe && !it.agent.isNullOrBlank() && coordinatorLabel.matches(it.coordinatorTab) }
+        .groupBy { it.coordinatorTab }.filterValues { it.size == 1 }.keys.toList()
     var menu by remember { mutableStateOf("") }
     var percent by remember(current.percent) { mutableStateOf(current.percent.toString()) }
     val order = current.order
