@@ -161,7 +161,6 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                             com.billmongan.herdrdroid.cogload.CogloadPrefs.setQuiet(context, false)
                             legacyQuiet = false
                             pausedUntil = 0L
-                            com.billmongan.herdrdroid.cogload.TypingHold.pulse()
                             vm.cogloadSession.syncTypingHold()
                         },
                         modifier = Modifier.testTag("settings-resume-messages"),
@@ -176,7 +175,6 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                         onClick = {
                             com.billmongan.herdrdroid.cogload.CogloadPrefs.setQuiet(context, true)
                             pausedUntil = com.billmongan.herdrdroid.cogload.CogloadPrefs.quietUntil(context)
-                            com.billmongan.herdrdroid.cogload.TypingHold.pulse()
                             vm.cogloadSession.syncTypingHold()
                         },
                         modifier = Modifier.testTag("settings-pause-messages"),
