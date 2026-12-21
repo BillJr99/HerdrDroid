@@ -948,11 +948,11 @@ class BangSend2215VmTest {
         /** Taps Run on [card] and waits until it is no longer on its way. */
         fun run(card: BangCard): BangState {
             vm.runBangCommand(card)
-            // Advance the virtual clock: a command-tab retry waits on a real delay, which
-            // idle() alone never reaches (AWS86 aCommandTabThatGotNoChannelDidNotRun).
+            // Advance the retry timer and give tmpScriptBytes time to finish on Dispatchers.IO.
             repeat(50) {
                 shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
                 if (vm.bangRun(card).state != BangState.SENDING) return vm.bangRun(card).state
+                Thread.sleep(20)
             }
             error("still sending")
         }
