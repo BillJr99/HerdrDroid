@@ -175,8 +175,12 @@ class PaneStreamTest(unittest.TestCase):
                     c, _ = s.accept()
                 except OSError:
                     return
-                with c:
-                    m = json.loads(c.makefile().readline())["method"]
+                with c, c.makefile() as stream:
+                    # A quiet reader can exit between connecting and sending its first request.
+                    line = stream.readline()
+                    if not line:
+                        continue
+                    m = json.loads(line)["method"]
                     n[0] += not quiet
                     c.sendall((json.dumps({"result": {"panes": [{"pane_id": "p", "agent_status": "blocked"}]} if m == "pane.list" else
                                            {"read": {"text": "\n".join("\u00e9%d %d %s" % (n[0], i, "x" * 900) for i in range(200))}}}) + "\n").encode())
@@ -205,6 +209,18 @@ class PaneStreamTest(unittest.TestCase):
             self.assertTrue(self.start(path, 60, me).stdout.readline())
             self.assertEqual(0, old.wait(timeout=10))
             self.assertIsNone(other.poll())
+
+    def test_a_reader_can_disconnect_before_its_first_request(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = self.serve(d, quiet=True)
+            with socket.socket(socket.AF_UNIX) as early:
+                early.connect(path)
+            with socket.socket(socket.AF_UNIX) as reader:
+                reader.settimeout(2)
+                reader.connect(path)
+                reader.sendall(b'{"method":"pane.list"}\n')
+                with reader.makefile() as stream:
+                    self.assertEqual("p", json.loads(stream.readline())["result"]["panes"][0]["pane_id"])
 
     def test_nothing_is_left_after_20_quick_rounds_with_quiet_panes(self):
         # sshd frees a session's place only when its program exits, and a quiet pane gives nothing to write.
