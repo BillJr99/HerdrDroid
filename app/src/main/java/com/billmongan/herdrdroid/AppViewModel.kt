@@ -1580,9 +1580,22 @@ class AppViewModel internal constructor(
         try { startupQuotasRun(s, h, fresh) } finally { startupQuotasDone.remove(s.id) }
     }
 
+    // A linked server may run the only pane for an account in this server's report.
+    private fun linkedReportDue(id: String, now: Long): Boolean {
+        if (!showQuotas || servers.none { it.id != id && it.sameAccountsAs == id }) return false
+        val key = "$id/linked-report"
+        if (now - (backgroundTry[key] ?: 0L) < 2 * 60_000L) return false
+        backgroundTry[key] = now
+        return true
+    }
+
     private suspend fun startupQuotasRun(s: Server, h: Herdr, fresh: List<Pane>) {
         val stored = prefs.quotas(s.id).toMutableMap()
         val now = System.currentTimeMillis()
+        if (linkedReportDue(s.id, now)) {
+            val report = h.readQuotaReport().readings.mapValues { (_, r) -> r.resetsInZone(hostTzs[s.id]) }
+            stored.putAll(stored.withNewest(report, now))
+        }
         val byAgent = fresh.mapNotNull { p -> QuotaProfiles.key(p.agent)?.let { it to p } }.groupBy({ it.first }, { it.second })
         for ((agentKey, list) in byAgent) {
             val profile = QuotaProfiles.forAgent(list.first().agent) ?: continue
@@ -10742,6 +10755,10 @@ class AppViewModel internal constructor(
         if (still != quotas) quotas = still
         val client = herdr ?: return
         val now = System.currentTimeMillis()
+        if (ask.only == null && canPoll && linkedReportDue(serverId, now)) {
+            savedQuotaReport()
+            if (herdr !== client || current?.id != serverId) return
+        }
         // The panes in memory say whether anything is due, before any read. A round for an opened agent goes by them
         // alone; the others read the list again first.
         val due = panes.isEmpty() || panes.any { p -> QuotaProfiles.key(p.agent)?.let { quotaDue(it, p.agent, ask, now) } == true }

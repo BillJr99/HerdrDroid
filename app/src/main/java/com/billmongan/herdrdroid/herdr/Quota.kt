@@ -503,6 +503,11 @@ object QuotaProfiles {
     /** Agents on free model routes: they have no plan of their own, so a pane's figure is never their quota (2.2.20). */
     internal val NO_PLAN = setOf("pi", "omp", "opencode", "freehand")
 
+    internal fun noPlan(agent: String?): Boolean {
+        val base = agent?.let { canonicalAgent(TEMP_SUFFIX.replace(it.trim().lowercase(), "")) } ?: return false
+        return ruleAgent(base) in NO_PLAN
+    }
+
     /**
      * Agents checked on the computer this was built against. pi and OpenCode have no usage limit
      * to read (OpenCode's /stats is a token history), so they have no profile and are skipped.

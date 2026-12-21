@@ -1031,6 +1031,11 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.2.26
+
+- The Agents list checks the linked server's quota report even when that server has no local pane for the agent. A newer session or context reading no longer hides a valid plan percentage or hold.
+- Free routes without a plan show **No plan quota**. A reported hold still appears. When a subscription reading is missing, the app keeps its status unknown.
+
 ### 2.2.25
 
 - Tap the menu in Coordinator to open the navigation drawer, including after switching servers. Back closes the drawer and keeps you in Coordinator.

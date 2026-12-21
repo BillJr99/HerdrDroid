@@ -257,7 +257,7 @@ fun TabsScreen(vm: AppViewModel) {
                                 if (vm.showQuotas && saved?.paneQuotaCommand == server.paneQuotaCommand && saved != null) {
                                     val usage = vm.quotaFor(server.id, p, false)
                                     val model = vm.modelFor(server.id, p.id)
-                                    AgentQuota(com.billmongan.herdrdroid.herdr.shownPaneQuota(usage, p, model), usage, model, vm.holdFor(server.id, p))
+                                    AgentQuota(com.billmongan.herdrdroid.herdr.shownPaneQuota(usage, p, model), usage, model, vm.holdFor(server.id, p), p.agent)
                                 }
                             }
                         }
@@ -417,7 +417,7 @@ internal fun PaneCard(
                 model?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 quota?.let { QuotaChips(it, Modifier.padding(top = 2.dp)) }
                 if (showQuotas && p.agent != null) {
-                    AgentQuota(paneQuota, quota, model, p.quotaHold)
+                    AgentQuota(paneQuota, quota, model, p.quotaHold, p.agent)
                 } else if (showQuotas) paneQuota?.let { PaneQuotaText(it) }
             }
         }

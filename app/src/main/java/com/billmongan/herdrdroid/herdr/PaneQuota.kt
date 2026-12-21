@@ -132,7 +132,7 @@ internal fun shownPaneQuota(usage: QuotaReading?, pane: Pane, model: String? = n
             ?: if (QuotaProfiles.forAgent(pane.agent)?.groupedModels == true) null else usage.plan
         item?.let { PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(usage.at), quotaWindowName(it.label)) }
     }
-    ruleAgent(pane.agent?.trim()) in QuotaProfiles.NO_PLAN -> null
+    QuotaProfiles.noPlan(pane.agent) -> null
     QuotaProfiles.forAgent(pane.agent)?.reportOnly == true -> null
     else -> pane.quotaReading
 }

@@ -140,6 +140,24 @@ class SameAccountsTest {
         assertEquals(codex, vm.quotaFor(s2.id, codex2, false))
     }
 
+    @Test fun aNewerSessionRowCannotHideAPlanFromEitherLinkedServer() {
+        val source = server("source", "One")
+        val other = server("other", "Two", same = source.id)
+        val agent = pane("p", "claude-tmp2")
+        val now = System.currentTimeMillis()
+        val plan = reading(97.0, at = now - 60_000)
+        val session = QuotaReading(now, listOf(QuotaItem("Current session", 10.0, null)))
+        state("servers", listOf(source, other))
+        state("current", source)
+        for ((live, saved) in listOf(plan to session, session to plan)) {
+            state("quotas", mapOf("claude" to live))
+            state("serverQuotas", mapOf(other.id to mapOf("claude" to saved)))
+            val result = vm.quotaFor(other.id, agent, false)
+            assertEquals(plan, result)
+            assertTrue(quotaHeldLabel(result, java.time.ZonedDateTime.now()) != null)
+        }
+    }
+
     @Test fun temporaryClaudeCodeSessionsUseTheKnownAccountAndHold() {
         val server = server("s1", "One")
         val plan = reading(97.3)

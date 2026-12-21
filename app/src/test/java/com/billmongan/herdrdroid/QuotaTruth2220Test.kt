@@ -114,7 +114,7 @@ class QuotaTruth2220Test {
         return root.toString()
     }
 
-    private inner class Fake(val report: String) : Herdr.Commands {
+    private inner class Fake(val report: String, val local: List<Pane> = panes) : Herdr.Commands {
         val client = Herdr(HerdrSsh("127.0.0.1", 3, "fake", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, this)
         var reportReads = 0
         /** Every command in order: "list" (the panes), "check" (their questions), "log", "muse", "omp", "report", "screen" or "other". */
@@ -131,7 +131,7 @@ class QuotaTruth2220Test {
             return ExecResult(0, """{"ok":false,"why":"no log"}""", "")
         }
         override suspend fun follow(command: String, input: ByteArray, onLine: suspend (String) -> Unit): Int = 0
-        override suspend fun bulk(command: String) = ExecResult(0, """{"result":{"panes":[""" + panes.joinToString(",") {
+        override suspend fun bulk(command: String) = ExecResult(0, """{"result":{"panes":[""" + local.joinToString(",") {
             """{"pane_id":"${it.id}","tab_id":"${it.tabId}","workspace_id":"w1","agent":"${it.agent}","agent_status":"idle","cwd":"${it.cwd}","terminal_id":"${it.terminalId}"}"""
         } + """]}}
 @@herdrdroid-tabs@@ 0
@@ -229,6 +229,25 @@ class QuotaTruth2220Test {
     }
 
     @Test fun aPhoneWithNothingSavedShowsTheSame() { round(saved = emptyMap()); assertTruth("title, nothing saved", ::title) }
+
+    @Test fun linkedAccountsDoNotRequireALocalPaneOfTheSameKind() {
+        val other = server.copy(id = "other", sameAccountsAs = server.id)
+        val fake = Fake(report(), emptyList())
+        field("herdr").set(vm, fake.client)
+        state("servers", listOf(server, other))
+        state("current", server)
+        state("link", Link.CONNECTED)
+        state("showQuotas", true)
+        vm.refreshQuotasSoon()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline && vm.quotas["claude"] == null) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        val remote = panes.first { it.agent == "claude" }.copy(agent = "claude-tmp2")
+        assertEquals(55.0, vm.quotaFor(other.id, remote, false)?.plan?.usedPercent)
+        assertEquals(1, fake.reportReads)
+    }
 
     @Test fun everyAgentTogetherCostsOneReadOfTheReport() = assertEquals(1, round().reportReads)
 

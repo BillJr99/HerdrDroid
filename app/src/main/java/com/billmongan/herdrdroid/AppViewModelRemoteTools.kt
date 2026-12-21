@@ -1004,7 +1004,15 @@ internal fun AppViewModel.effectiveReadings(
     val linkedId = servers.accountLink(serverId, target) ?: return readings
     val linked = if (linkedId == current?.id) quotas else serverQuotas[linkedId].orEmpty()
     for ((key, reading) in linked.current(now)) {
-        if ((readings[key]?.reading?.at ?: Long.MIN_VALUE) < reading.at) {
+        val local = readings[key]?.reading
+        // A newer context gauge or session row cannot replace a usable account window.
+        val preferLinked = when {
+            local == null -> true
+            local.plan == null && reading.plan != null -> true
+            local.plan != null && reading.plan == null -> false
+            else -> reading.at > local.at
+        }
+        if (preferLinked) {
             readings[key] = SourcedQuota(linkedId, reading)
         }
     }

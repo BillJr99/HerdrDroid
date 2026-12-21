@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.billmongan.herdrdroid.herdr.QuotaProfiles
 import com.billmongan.herdrdroid.herdr.PaneQuotaHold
 import com.billmongan.herdrdroid.herdr.PaneQuotaReading
 import com.billmongan.herdrdroid.herdr.QuotaReading
@@ -15,7 +16,7 @@ import java.time.ZonedDateTime
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model: String?, hold: PaneQuotaHold?) {
+internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model: String?, hold: PaneQuotaHold?, agent: String? = null) {
     val now by produceState(java.time.Instant.now(), figure) {
         value = java.time.Instant.now()
         if (figure != null) {
@@ -27,16 +28,17 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
     figure?.let { PaneQuotaText(it) }
     val held = liveHold(reading, model, hold)
     if (held == null) {
-        Text(quotaStatus(figure, reading, held, now), color = Palette.Muted, fontSize = 12.sp)
+        Text(quotaStatus(figure, reading, held, now, agent), color = Palette.Muted, fontSize = 12.sp)
     } else {
-        if (figure == null) Text("Quota unknown", color = Palette.Muted, fontSize = 12.sp)
+        if (figure == null && !QuotaProfiles.noPlan(agent)) Text("Quota unknown", color = Palette.Muted, fontSize = 12.sp)
         HeldText(held)
     }
     quotaGroupNote(reading, model)?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
 }
 
-internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held: String?, now: java.time.Instant = java.time.Instant.now()): String = when {
+internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held: String?, now: java.time.Instant = java.time.Instant.now(), agent: String? = null): String = when {
     held != null -> held
+    figure == null && QuotaProfiles.noPlan(agent) -> "No plan quota"
     figure == null -> "Quota unknown · Hold unknown"
     reading?.plan == null || quotaAge(figure, now) != null -> "Hold unknown"
     else -> "Below limit"
