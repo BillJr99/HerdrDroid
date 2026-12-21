@@ -54,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -73,6 +74,7 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.quotaHeldLabel
 import com.billmongan.herdrdroid.store.PasswordVault
+import com.billmongan.herdrdroid.accountLink
 import com.billmongan.herdrdroid.store.Server
 import java.util.UUID
 import kotlinx.coroutines.delay
@@ -437,6 +439,10 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
     var user by remember { mutableStateOf(existing?.user ?: "") }
     var herdrPath by remember { mutableStateOf(existing?.herdrPath ?: "herdr") }
     var paneQuotaCommand by remember { mutableStateOf(existing?.paneQuotaCommand.orEmpty()) }
+    // A link to a server that is gone shows as none, and saving clears it.
+    var sameAccountsAs by remember {
+        mutableStateOf(vm.servers.accountLink(draftId, existing?.sameAccountsAs))
+    }
     var biometric by remember { mutableStateOf(existing?.biometric ?: false) }
     var useKey by remember { mutableStateOf(existing?.useKey ?: false) }
     var keyKind by remember { mutableStateOf(existing?.keyKind) }
@@ -559,6 +565,26 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
             modifier = Modifier.fillMaxWidth(),
         )
 
+        Text("Same accounts as", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Palette.Ink)
+        Text(
+            "Choose another saved server when this computer signs in to the same agent accounts. " +
+                "This server shows the newer reading for each agent and the chart from the same source. " +
+                "Only that server's own readings are used, never a server it shares with, and a server that is removed counts as none.",
+            color = Palette.Muted, fontSize = 13.sp,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            FilterChip(selected = sameAccountsAs == null, onClick = { sameAccountsAs = null }, label = { Text("None", softWrap = false) })
+            vm.servers.filter { it.id != draftId }.forEach { other ->
+                key(other.id) {
+                    FilterChip(
+                        selected = sameAccountsAs == other.id,
+                        onClick = { sameAccountsAs = other.id },
+                        label = { Text(other.label, softWrap = false) },
+                    )
+                }
+            }
+        }
+
         Text("Signing in", fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = Palette.Ink, modifier = Modifier.padding(top = 6.dp))
         if (viaWs) {
             Text("Over a WebSocket the app signs in with a key only; no password is ever sent.", color = Palette.Muted, fontSize = 13.sp)
@@ -642,6 +668,7 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
                     base.copy(
                         name = name.trim(), host = newHost, port = newPort, user = user, herdrPath = herdrPath.trim(),
                         paneQuotaCommand = paneQuotaCommand.trim().takeUnless(String::isBlank),
+                        sameAccountsAs = vm.servers.accountLink(draftId, sameAccountsAs),
                         biometric = false,
                         passwordCipher = if (viaWs || forgetPassword || (existing != null && existing.user != user)) null else base.passwordCipher,
                         fingerprint = fp,
