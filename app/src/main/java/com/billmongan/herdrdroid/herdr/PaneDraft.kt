@@ -240,7 +240,7 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
      * Send on the card (2.2.32): the tap does the checking and then sends. A read that is missing or still settling, or
      * a key the computer's own check turned down, is read again. A harness suggestion is accepted first and seen as
      * typed text before Enter; Enter goes once more only if the same text is still in the box. It stops only when
-     * sending would be wrong (another agent, a question, an empty box, other text), and then [lastChange] holds the one
+     * sending would be wrong (another agent, a question, an empty box, other text), and then [stopNote] holds the one
      * sentence that says so. [send] stays the single guarded Enter of the lost-Enter watch.
      */
     suspend fun sendOnTap(server: String, shown: Pane, shownText: String, allowed: () -> Boolean, port: Port): Outcome {
@@ -281,7 +281,7 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                     return@repeat
                 }
                 val status = effectiveStatus(pane, visible)
-                if (status == Status.NEEDS_YOU || hasRealDialogSignal(visible, pane.agent) || dismissibleUsageFrame(pane.agent, visible) != null ||
+                if (status == Status.NEEDS_YOU || dialogOpen(visible, pane.agent, shownText) || dismissibleUsageFrame(pane.agent, visible) != null ||
                     detectPrompt(forPhone(visible), false, pane.agent) != null
                 ) {
                     if (halt(Outcome.REFUSED, "Not sent: $name is asking a question, so answer it first.")) return stop(outcome, why)
@@ -311,7 +311,8 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                 val suggestion = harnessSuggestionShown(visible, pane.agent)
                 if (suggestion && accepted) return@repeat
                 val went = keyOnTap(key, shown, if (suggestion) "tab" else "enter", visible, allowed, port)
-                    ?: return Outcome.UNCERTAIN
+                    ?: return if (!suggestion) Outcome.UNCERTAIN
+                    else stop(Outcome.UNCERTAIN, "Tab may have gone to $name, so check its input box before trying again.")
                 if (!went) {
                     outcome = Outcome.REFUSED
                     why = "Not sent: the screen at the computer kept changing, so tap Send again."
@@ -330,6 +331,14 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
             release()
         }
     }
+
+    /**
+     * A dialog a key could answer. A Claude question held behind the very draft the card showed is none: it opens only
+     * once the draft goes.
+     */
+    private fun dialogOpen(screen: String, agent: String?, shownText: String): Boolean = hasRealDialogSignal(
+        screen, agent, countHeldQuestion = paneDraftOf(screen, agent)?.let { sameShownDraft(shownText, it.text) } != true,
+    )
 
     /** One checked key: true went, false nothing typed, null when it may have gone and can't be told. */
     private suspend fun keyOnTap(
@@ -364,7 +373,7 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                 still = after?.takeIf { screen ->
                     sameKeyOccupant(shown, pane) && (pane.scrollOffset ?: 0) == 0 &&
                         effectiveStatus(pane, screen).let { it == Status.IDLE || it == Status.DONE } &&
-                        detectPrompt(forPhone(screen), false, pane.agent) == null && !hasRealDialogSignal(screen, pane.agent) &&
+                        detectPrompt(forPhone(screen), false, pane.agent) == null && !dialogOpen(screen, pane.agent, shownText) &&
                         dismissibleUsageFrame(pane.agent, screen) == null &&
                         paneDraftOf(screen, pane.agent)?.let { it.bounded && !it.menu && sameShownDraft(shownText, it.text) } == true &&
                         !harnessSuggestionShown(screen, pane.agent)
@@ -571,7 +580,7 @@ internal fun draftOutcomeText(outcome: PaneDraftAction.Outcome, agent: String, c
         else "Not sent: Enter could pick a highlighted command or suggestion instead, or $agent isn't idle. Nothing was typed."
     PaneDraftAction.Outcome.UNCERTAIN ->
         if (clear) "Backspace was pressed, but the app couldn't confirm that $agent's input box is empty. Enter was not pressed. Check Terminal."
-        else "Enter was pressed once, but the app couldn't confirm the draft went. Check the chat before trying again."
+        else "The app pressed Enter but couldn't confirm the draft went. Check the chat before trying again."
 }
 
 /**

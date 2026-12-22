@@ -60,6 +60,8 @@ internal fun <T> PaneDraftCard(
     blockedNote: String? = null,
     lastVerified: Boolean = false,
     literalLabel: Boolean = false,
+    /** Whether two drafts are of the same pane, so an open Send question may send the newer one. */
+    sameTarget: (T, T) -> Boolean = { a, b -> a == b },
 ) {
     var confirmClear by remember { mutableStateOf<Pair<T, String>?>(null) }
     var confirmSend by remember { mutableStateOf<Pair<T, String>?>(null) }
@@ -70,7 +72,9 @@ internal fun <T> PaneDraftCard(
         if (!interact || !canClear || confirmClear?.let { it.first != draft || it.second != text } == true)
             confirmClear = null
         // A redraw that only wraps the same words again keeps the question open.
-        if (!canSend || sendNote != null || confirmSend?.let { !sameDraftText(it.second, text.orEmpty()) } == true)
+        if (!canSend || sendNote != null || confirmSend?.let {
+                !sameDraftText(it.second, text.orEmpty()) || draft == null || !sameTarget(it.first, draft)
+            } == true)
             confirmSend = null
     }
     Surface(
@@ -150,7 +154,9 @@ internal fun <T> PaneDraftCard(
             dismissButton = { TextButton(onClick = { confirmClear = null }) { Text("Keep it") } },
         )
     }
-    confirmSend?.takeIf { canSend && sendNote == null && sameDraftText(it.second, text.orEmpty()) }?.let { (captured, capturedText) ->
+    confirmSend?.takeIf {
+        canSend && sendNote == null && sameDraftText(it.second, text.orEmpty()) && draft != null && sameTarget(it.first, draft)
+    }?.let { (_, capturedText) ->
         AlertDialog(
             onDismissRequest = { confirmSend = null },
             title = { Text("Send the draft?") },
@@ -165,7 +171,7 @@ internal fun <T> PaneDraftCard(
                 }
             },
             confirmButton = {
-                Button(onClick = { confirmSend = null; onSend(captured) }, modifier = Modifier.testTag("pane-draft-confirm-send")) { Text("Send draft") }
+                Button(onClick = { confirmSend = null; draft?.let(onSend) }, modifier = Modifier.testTag("pane-draft-confirm-send")) { Text("Send draft") }
             },
             dismissButton = { TextButton(onClick = { confirmSend = null }) { Text("Cancel") } },
         )

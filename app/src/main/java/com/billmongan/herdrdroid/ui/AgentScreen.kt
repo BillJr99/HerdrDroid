@@ -865,6 +865,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 busy = vm.paneDraftBusy(paneId),
                 sendNote = checked?.sendNote,
                 onSend = vm::sendPaneDraft,
+                sameTarget = { a, b -> a.target.server == b.target.server && a.target.pane.id == b.target.pane.id },
                 onClear = vm::clearPaneDraft,
                 onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
                 holdNote = reason,

@@ -131,18 +131,12 @@ internal const val DRAFT_UNCHANGED = "unchanged"
 internal fun sameDraftText(a: String, b: String): Boolean = regionWords(a.lines()) == regionWords(b.lines())
 
 private val DRAFT_SPACING = Regex("[\\s\u00A0\u2588\u258C\u2590\u2595\u258F]+")
-private const val CLIPPED_STEM = 20
-
 /**
- * The text on screen is the text the card showed, apart from how it is drawn: wrapping, spacing, a cursor block, or one
- * of the two cut short with "…" (2.2.32).
+ * The text on screen is the text the card showed, apart from how it is drawn: wrapping, spacing or a cursor block
+ * (2.2.32). A "…" is a character like any other: someone can type it.
  */
-internal fun sameShownDraft(shown: String, now: String): Boolean {
-    val a = shown.replace(DRAFT_SPACING, "")
-    val b = now.replace(DRAFT_SPACING, "")
-    fun clipped(short: String, full: String) = short.endsWith("…") && short.length > CLIPPED_STEM && full.startsWith(short.dropLast(1))
-    return a == b || clipped(a, b) || clipped(b, a)
-}
+internal fun sameShownDraft(shown: String, now: String): Boolean =
+    shown.replace(DRAFT_SPACING, "") == now.replace(DRAFT_SPACING, "")
 
 /**
  * What changed between the draft shown and the one on screen now, in a few words, for the refusal: where the words
