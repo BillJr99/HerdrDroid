@@ -245,14 +245,11 @@ class MainActivity : FragmentActivity() {
             vm.openHermesPromptFromNotification(openKey)
             return
         }
-        if (intent?.getBooleanExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_QUESTIONS, false) == true) {
-            intent.removeExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_QUESTIONS)
+        // The waiting notification and the home-screen widget both open the waiting list.
+        val waitingList = listOf(com.billmongan.herdrdroid.notify.Notify.EXTRA_QUESTIONS, com.billmongan.herdrdroid.notify.Notify.EXTRA_AGENT_LIST)
+        if (waitingList.any { intent?.getBooleanExtra(it, false) == true }) {
+            waitingList.forEach { intent?.removeExtra(it) }
             vm.screen = Screen.Questions
-            return
-        }
-        if (intent?.getBooleanExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_AGENT_LIST, false) == true) {
-            intent.removeExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_AGENT_LIST)
-            vm.drawerOpen = true
             return
         }
         val server = intent?.getStringExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_SERVER) ?: return

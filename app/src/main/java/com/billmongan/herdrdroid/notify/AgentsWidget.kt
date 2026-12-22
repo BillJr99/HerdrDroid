@@ -102,7 +102,7 @@ class AgentsWidget : AppWidgetProvider() {
             // One sentence for a screen reader, in place of the pieces.
             v.setContentDescription(R.id.widget_root, (if (none) "HerdrDroid. $seen" else
                 listOf("HerdrDroid. $waiting waiting on you, ${state.working} working, ${state.held} held", rows.firstOrNull()?.let { "Longest: $it" }, seen.ifEmpty { null })
-                    .filterNotNull().joinToString(". ")) + ". Opens the agent list.")
+                    .filterNotNull().joinToString(". ")) + ". Opens the waiting list.")
             v.setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(
                 context, 11, Intent(context, MainActivity::class.java).putExtra(Notify.EXTRA_AGENT_LIST, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,

@@ -9,11 +9,14 @@ import android.content.res.Configuration
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.MainActivity
 import com.billmongan.herdrdroid.R
+import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
@@ -29,6 +32,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 
 /** 2.2.33: the home-screen widget over every server, in both sizes, locked and unread. */
@@ -119,7 +123,7 @@ class AgentsWidget2233Test {
         val v = shown(two(), at = now + 10 * min)
         val said = v.contentDescription.toString()
         assertTrue(said, said.startsWith("HerdrDroid. 2 waiting on you, 1 working, 1 held. Longest: "))
-        assertTrue(said, said.endsWith("Last seen 10 min ago. Opens the agent list."))
+        assertTrue(said, said.endsWith("Last seen 10 min ago. Opens the waiting list."))
     }
 
     @Test fun lightAndDarkHaveTheirOwnColours() {
@@ -180,6 +184,18 @@ class AgentsWidget2233Test {
         AgentsWidget.update(app)
         AgentsWidget().onDisabled(app)
         assertTrue(shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms.isEmpty())
+    }
+
+    @Test fun aTapOpensTheWaitingList() {
+        val tap = Intent(app, MainActivity::class.java).putExtra(Notify.EXTRA_AGENT_LIST, true)
+        val activity = Robolectric.buildActivity(MainActivity::class.java, tap).create()
+        try {
+            val vm = ViewModelProvider(activity.get())[AppViewModel::class.java]
+            assertEquals(Screen.Questions, vm.screen)
+            assertFalse(vm.drawerOpen)
+        } finally {
+            activity.destroy()
+        }
     }
 
     @Test fun theAppWritesWhatItReadAndForgetsARemovedServer() {
