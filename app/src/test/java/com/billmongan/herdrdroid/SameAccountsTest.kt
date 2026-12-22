@@ -31,7 +31,7 @@ import org.junit.runner.RunWith
 /**
  * A server can be set to share another saved server's agent
  * accounts ("Same accounts as"). With it set, every pane of an agent kind shows the newer of the
- * two servers' own readings; without it, no other server's figure is ever borrowed.
+ * two servers' own readings; without it, another server's figure is only shown under that server's name (2.2.32).
  */
 @RunWith(AndroidJUnit4::class)
 class SameAccountsTest {
@@ -178,7 +178,9 @@ class SameAccountsTest {
         state("servers", listOf(s1, s2))
         state("current", s1)
         state("serverQuotas", mapOf(s1.id to mapOf("claude" to reading(97.3)), s2.id to emptyMap()))
-        assertNull(vm.quotaFor(s2.id, pane("p1", "claude"), false))
+        assertNull(vm.accountQuota(s2.id, pane("p1", "claude"), false, null))
+        // 2.2.32: it is shown, but named after the server it was read on.
+        assertEquals(s1.label, vm.quotaFor(s2.id, pane("p1", "claude"), false)?.from)
     }
 
     @Test fun theNewerReadingWinsInEitherDirection() {
@@ -231,7 +233,7 @@ class SameAccountsTest {
         state("quotas", mapOf("claude" to cOwn))
         state("serverQuotas", mapOf("a" to emptyMap<String, QuotaReading>(), "b" to emptyMap<String, QuotaReading>(), "c" to emptyMap<String, QuotaReading>()))
         // A reads B's own readings (nothing), never C's through B; B reads C's own.
-        assertNull("a chain must not pass a figure on", vm.quotaFor("a", pane("p1", "claude"), false))
+        assertNull("a chain must not pass a figure on", vm.accountQuota("a", pane("p1", "claude"), false, null))
         assertEquals(cOwn, vm.quotaFor("b", pane("p2", "claude"), false))
     }
 

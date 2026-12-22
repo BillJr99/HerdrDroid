@@ -205,8 +205,7 @@ import com.billmongan.herdrdroid.herdr.QuotaProfile
 import com.billmongan.herdrdroid.herdr.QuotaProfiles
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.resetsInZone
-import com.billmongan.herdrdroid.herdr.current
-import com.billmongan.herdrdroid.herdr.supersedes
+import com.billmongan.herdrdroid.herdr.lastKnown
 import com.billmongan.herdrdroid.herdr.withNewest
 import com.billmongan.herdrdroid.herdr.UsageOverlay
 import com.billmongan.herdrdroid.herdr.dismissUsageOverlay
@@ -813,7 +812,7 @@ class AppViewModel internal constructor(
     /** The time each item of the open chat shows (2.1.4): its own where it has one, else the one the app gave it. */
     val chatTimes: Map<String, Long> get() = Transcript.shownTimes(transcriptLogTimes, transcriptShown)
     /** Each server's UTC offset in minutes, from its last read (2.1.4), for the times Grok draws on its screen. */
-    private val hostTzs = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    internal val hostTzs = java.util.concurrent.ConcurrentHashMap<String, Int>()
     /** The open server's UTC offset in minutes, or null before its first read. */
     fun hostTzMinutes(): Int? = current?.id?.let { hostTzs[it] }
     /**
@@ -895,7 +894,7 @@ class AppViewModel internal constructor(
 
     /** The latest usage reading for each kind of agent on the open server. */
     var quotas by mutableStateOf<Map<String, QuotaReading>>(emptyMap())
-        private set
+        internal set
 
     private var ssh: HerdrSsh? = null
     @Volatile internal var herdr: Herdr? = null
@@ -930,7 +929,7 @@ class AppViewModel internal constructor(
     /** Duplicate explicit dismissals must not enqueue another key. */
     internal val dismissingUsage = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     /** When a background check last tried each agent ("server/agent"), read or not, so a screen with no limits on it isn't asked again every round. */
-    private val backgroundTry = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    internal val backgroundTry = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private var textSizeJob: Job? = null
 
     // Reads go on in the background only while the user has alerts ("Watching") turned on.
@@ -1431,6 +1430,8 @@ class AppViewModel internal constructor(
             com.billmongan.herdrdroid.ssh.SshCounts.reused(s.id)
             val listed = watched.panes()
             coordinatorSync.readPeer(s.id, watched, listed)
+            // 2.2.32: a watched server's usage too, on the watcher's connection; before, it stayed as last saved.
+            if (showQuotas) viewModelScope.launch { runCatching { startupQuotas(s, watched, listed, models = false) } }
             // 2.2.17: a pane whose status changed loses its Draft flag; the previews below
             // re-peek the eligible panes, so a real draft comes back and an empty box stays cleared.
             val oldStatus = (serverPanes[s.id].orEmpty()).associate { it.id to it.status }
@@ -1578,51 +1579,17 @@ class AppViewModel internal constructor(
         private set
     /** The usage readings saved for each server, for the server list. */
     var serverQuotas by mutableStateOf<Map<String, Map<String, QuotaReading>>>(emptyMap())
-        private set
+        internal set
     private val startupQuotasDone = mutableSetOf<String>()
 
     /** Collect due CLI reports and footer readings on the background server round. */
-    private suspend fun startupQuotas(s: Server, h: Herdr, fresh: List<Pane>) {
+    private suspend fun startupQuotas(s: Server, h: Herdr, fresh: List<Pane>, models: Boolean = true) {
         // One check at a time per server; each reading is asked for again only when it is due.
         if (!startupQuotasDone.add(s.id)) return
-        try { startupQuotasRun(s, h, fresh) } finally { startupQuotasDone.remove(s.id) }
+        try { readServerQuotas(s, h, fresh); if (models) startupModels(s, h, fresh) } finally { startupQuotasDone.remove(s.id) }
     }
 
-    private suspend fun startupQuotasRun(s: Server, h: Herdr, fresh: List<Pane>) {
-        val stored = prefs.quotas(s.id).toMutableMap()
-        val now = System.currentTimeMillis()
-        if (linkedReportDue(s.id, now, backgroundTry)) {
-            val report = h.readQuotaReport().readings.mapValues { (_, r) -> r.resetsInZone(hostTzs[s.id]) }
-            for ((key, reading) in report) {
-                if (!reading.supersedes(stored[key], now)) continue
-                stored[key] = reading
-                recordQuota(s.id, key, reading)
-            }
-        }
-        val byAgent = fresh.mapNotNull { p -> QuotaProfiles.key(p.agent)?.let { it to p } }.groupBy({ it.first }, { it.second })
-        for ((agentKey, list) in byAgent) {
-            val profile = QuotaProfiles.forAgent(list.first().agent) ?: continue
-            val every = profile.everyMinutes * 60_000L
-            if (maxOf(stored[agentKey]?.at ?: 0L, backgroundTry["${s.id}/$agentKey"] ?: 0L) > now - every) continue
-            if (!profile.hasPassiveSource) continue
-            // Let the open server collect its own footer readings.
-            if (s.id == current?.id && profile.screenUsage != null) continue
-            backgroundTry["${s.id}/$agentKey"] = now
-            val r = try {
-                h.readQuota(list.map { it.id }, profile)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
-            if (r != null) {
-                if (stored.withNewest(mapOf(agentKey to r), now)[agentKey] != r) continue
-                stored[agentKey] = r
-                recordQuota(s.id, agentKey, r)
-            }
-        }
-        // The open server's own round may have saved newer readings meanwhile.
-        prefs.saveQuotas(s.id, prefs.quotas(s.id).withNewest(stored, now))
+    private suspend fun startupModels(s: Server, h: Herdr, fresh: List<Pane>) {
         // Models for the drawer, read only (nothing is typed): every agent's from the footer it
         // draws, and Claude's (whose footer has none) from its session log.
         val withAgent = fresh.filter { it.agent != null && (it.scrollOffset ?: 0) == 0 }
@@ -1642,9 +1609,6 @@ class AppViewModel internal constructor(
             forgetReplacedModels(s.id, withAgent)
             withAgent.forEach { p -> footers[p.id]?.let { recordModelFooter(s.id, p, it.tail, sequence) } }
         }
-        serverQuotas = serverQuotas + (s.id to serverQuotas[s.id].orEmpty().withNewest(stored, now))
-        // The open server's cards take the new readings at once.
-        if (s.id == current?.id) quotas = quotas.withNewest(stored, now)
     }
 
     /**
@@ -2367,7 +2331,7 @@ class AppViewModel internal constructor(
         val quotaCommand = current?.paneQuotaCommand
         quietly(allowBackground, LinkDiag.Stage.LIST_READ) { it.paneSnapshot(quotaCommand) }?.let { snapshot ->
             val fresh0 = if (quotaCommand == current?.paneQuotaCommand && client?.connectionIdentity === readConnection)
-                snapshot.panes else snapshot.panes.map { it.copy(quotaReading = null, quotaHold = null) }
+                snapshot.panes else snapshot.panes.map { it.copy(quotaReading = null) }
             // A list read on a connection that has since been replaced (a reconnect, another server)
             // is dropped: it must not land on whichever server is open now.
             if (herdr !== client || current?.id != readServer || sequence < appliedPaneInventorySequence) {
@@ -10717,17 +10681,17 @@ class AppViewModel internal constructor(
         // A source without an answer for this account is not asked again on every open.
         if (ask.soon && !ask.force && now - (lastQuotaEmpty["${current?.id}/$agentKey"] ?: 0L) < 30 * 60_000L) return false
         val last = maxOf(lastQuotaTry[agentKey] ?: 0L, quotas[agentKey]?.at ?: 0L)
-        return now - last > if (ask.force || ask.soon) 2 * 60_000L else profile.everyMinutes * 60_000L
+        return now - last > if (ask.force || ask.soon) 2 * 60_000L else profile.everyMs(foreground)
     }
 
     private suspend fun runQuotaRound(ask: QuotaAsk) {
         val serverId = current?.id ?: return
-        // A limit that has reset, or a reading too old to mean anything, leaves the screen at once.
-        val still = quotas.current(System.currentTimeMillis())
+        // A limit that has reset, or a reading over two days old, is from now on only the last known one.
+        val still = quotas.lastKnown(System.currentTimeMillis())
         if (still != quotas) quotas = still
         val client = herdr ?: return
         val now = System.currentTimeMillis()
-        if (ask.only == null && canPoll && linkedReportDue(serverId, now, backgroundTry)) {
+        if (ask.only == null && canPoll && reportDue(serverId, now, quotas)) {
             savedQuotaReport()
             if (herdr !== client || current?.id != serverId) return
         }
@@ -10759,6 +10723,7 @@ class AppViewModel internal constructor(
                 lastQuotaTry[agentKey] = now
                 if (reading != null) { lastQuotaEmpty.remove("$serverId/$agentKey"); takeQuotas(serverId, mapOf(agentKey to reading)) }
                 else if (client.pollsWithoutAnswer == unanswered) lastQuotaEmpty["$serverId/$agentKey"] = now
+                else lastQuotaTry[agentKey] = now - profile.everyMs(foreground) + 60_000L // no answer: again in a minute
             }
         }
         jobs.joinAll()
@@ -10775,7 +10740,7 @@ class AppViewModel internal constructor(
     fun quotaFor(pane: Pane?): QuotaReading? = quotaFor(current?.id.orEmpty(), pane, isCurrent = true)
 
     internal fun quotaFor(serverId: String, pane: Pane?, isCurrent: Boolean): QuotaReading? =
-        accountQuota(serverId, pane, isCurrent, quotasAsked)
+        shownQuota(serverId, pane, accountQuota(serverId, pane, isCurrent, quotasAsked))
 
     // ---- 0.4.0: alerts, other servers, queue, files ------------------
 
@@ -10810,7 +10775,7 @@ class AppViewModel internal constructor(
     data class QuotaPoint(val at: Long, val used: Map<String, Double>)
 
     /** Keeps each agent's readings for eight days (at most 400) for the usage charts. */
-    private fun recordQuota(serverId: String, agentKey: String, r: QuotaReading) =
+    internal fun recordQuota(serverId: String, agentKey: String, r: QuotaReading) =
         recordQuotaHistory(getApplication(), prefs, servers, alertUsage, serverId, agentKey, r)
 
 
@@ -12021,9 +11986,7 @@ class AppViewModel internal constructor(
             }
         }
 
-    internal fun holdFor(serverId: String, pane: Pane) = pane.quotaHold?.takeIf {
-        showQuotas && !paneBadgesBlocked(serverId) && (serverId != current?.id || link == Link.CONNECTED)
-    }
+    @Suppress("UNUSED_PARAMETER") internal fun holdFor(serverId: String, pane: Pane) = listedHold(pane).takeIf { showQuotas }
 
     internal fun paneBadgesBlocked(serverId: String): Boolean =
         healthFor(serverId)?.health == Health.DOWN ||
@@ -12054,7 +12017,7 @@ class AppViewModel internal constructor(
         val out = mutableListOf<Session>()
         val cur = current
         if (cur != null) panes.filter(::listed).forEach { p ->
-            val shown = (if (link == Link.CONNECTED) p else p.copy(quotaReading = null)).copy(stale = "${cur.id}|${p.id}" in stalePanes)
+            val shown = p.copy(stale = "${cur.id}|${p.id}" in stalePanes)
             out += Session(cur, shown, shownStatus(p), Pins.isPinned(pins, cur.id, p), true)
         }
         for (s in servers) {

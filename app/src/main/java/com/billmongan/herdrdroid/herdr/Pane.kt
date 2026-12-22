@@ -37,6 +37,8 @@ data class Pane(
      */
     val openCodeStaleBlock: Boolean = false,
     val quotaReading: PaneQuotaReading? = null,
+    /** 2.2.32: the server listed its holds with this pane, so no [quotaHold] means it has none. */
+    val holdsRead: Boolean = false,
     /** 2.2.13: the pane's screen shows the agent's own update prompt (Codex, Vibe); shown as "Update waiting". */
     val updatePrompt: Boolean = false,
     /**

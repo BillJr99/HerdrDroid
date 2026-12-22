@@ -85,7 +85,9 @@ class ClaudeQuotaRows2222Test {
     @Test fun anAliasDoesNotInventAGroupOrASecondAccount() {
         assertFalse("claude-code is an ungrouped Claude account", QuotaProfiles.forAgent("claude-code")!!.groupedModels)
         assertEquals("claude-tmp2 is the claude profile", "claude", QuotaProfiles.forAgent("claude-tmp2")!!.agents.first())
-        assertNull("an arbitrary suffix is not guessed into an agent", QuotaProfiles.forAgent("claude-7"))
+        // 2.2.32: a numbered pane is the same agent; any other suffix is still not guessed into one.
+        assertEquals("claude", QuotaProfiles.forAgent("claude-7")!!.agents.first())
+        assertNull("an arbitrary suffix is not guessed into an agent", QuotaProfiles.forAgent("claude-other"))
     }
 
     @Test fun anotherAccountsReadingNeverBecomesThisAccountsFigure() {

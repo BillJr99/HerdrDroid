@@ -39,7 +39,7 @@ class PaneQuota2210Test {
         assertEquals(1, calls)
     }
 
-    @Test fun cachesPerOccupantAndCommandAndHidesFailedSamples() = runBlocking {
+    @Test fun cachesPerOccupantAndCommandAndKeepsTheLastGoodSample() = runBlocking {
         val connection = Any()
         var nano = 0L
         var calls = 0
@@ -57,8 +57,9 @@ class PaneQuota2210Test {
 
         result = 1 to valid.toByteArray()
         nano = 30_000_000_000L
-        assertNull(shown())
-        assertNull(shown())
+        // 2.2.32: a failed read keeps the last figure, with its own time.
+        assertEquals(12.5, shown())
+        assertEquals(12.5, shown())
         assertEquals(2, calls)
 
         result = 0 to ByteArray(QUOTA_OUTPUT_LIMIT + 1)

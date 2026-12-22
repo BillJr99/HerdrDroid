@@ -967,7 +967,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 openingPreview == null && shownTarget != null -> liveScreenText to shownTarget.pane
                 else -> null
             })
-            val held = pane?.takeIf { identity.known && vm.link == Link.CONNECTED }?.let {
+            val held = pane?.takeIf { identity.known }?.let {
                 liveHold(vm.quotaFor(it), vm.modelLine(it.id), vm.holdFor(vm.current?.id.orEmpty(), it))
             }
             PaneTitleLines(
@@ -984,7 +984,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     if (held != null) "$label · Held" else label
                 } else held?.let { "Held" },
                 statusInk = look(status).ink,
-                quota = pane?.let { com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(it), it, vm.modelLine(it.id)) }?.takeIf { vm.link == Link.CONNECTED },
+                quota = pane?.let { com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(it), it, vm.modelLine(it.id)) },
+                quotaNote = pane?.takeIf { vm.showQuotas && identity.known && it.agent != null }?.let { quotaMissing(vm.quotaFor(it), it.agent) },
                 onName = { if (isHermes) { hermesMenu = true; vm.hermesChat()?.refreshSessions() } else vm.drawerOpen = true },
                 onModel = if (!live && pane?.agent != null) ({ choosingModel = true }) else null,
                 nameAnchor = {

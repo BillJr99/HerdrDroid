@@ -151,13 +151,14 @@ $holds""").panes.single()
         val now = observed.atZone(java.time.ZoneOffset.UTC)
         val holds = com.billmongan.herdrdroid.herdr.paneHolds(
             """{"agy":1798298280,"custom":null,"old":1798298200,"wrong":"unknown","millis":1798298280000}""", observed,
-        )
+        )!!
         org.junit.Assert.assertEquals(setOf("agy", "custom"), holds.keys)
         fun label(seconds: Long, tab: String) = com.billmongan.herdrdroid.herdr.quotaHeldLabel(groups, now.plusSeconds(seconds), holds[tab])
         org.junit.Assert.assertEquals("Held until " + com.billmongan.herdrdroid.herdr.shortReset(Instant.ofEpochSecond(1798298280).toString(), now), label(0, "agy"))
         org.junit.Assert.assertNull(label(80, "agy"))
         org.junit.Assert.assertEquals("Held", label(80, "custom"))
-        org.junit.Assert.assertNull(label(120, "custom"))
+        // 2.2.32: a hold not read again for two minutes stays, with its age.
+        org.junit.Assert.assertEquals("Held · 2m ago", label(120, "custom"))
         org.junit.Assert.assertNull(label(0, "agy-tmp1"))
     }
 
@@ -210,7 +211,8 @@ $holds""").panes.single()
         val reading = quotas(42.0, null).getValue("claude").copy(at = old.toEpochMilli())
         rule.setContent { AgentQuota(PaneQuotaReading(42.0, old), reading, null, null) }
         rule.onNodeWithText("Quota 42% · 3h ago").assertIsDisplayed()
-        rule.onNodeWithText("Hold unknown").assertIsDisplayed()
+        rule.onNodeWithText("Was below limit").assertIsDisplayed()
+        rule.onNodeWithText("Below limit").assertDoesNotExist()
     }
 
     @Test fun aFreeRouteNeedsNoPlanFigureButCanStillBeHeld() {

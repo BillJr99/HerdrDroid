@@ -60,7 +60,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
-import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Pane
@@ -281,10 +280,10 @@ fun TabsScreen(vm: AppViewModel) {
                 }
                 items(list, key = { it.id }) { p ->
                     PaneCard(
-                        if (vm.link == Link.CONNECTED && vm.showQuotas && !blocked) p else p.copy(quotaHold = null),
+                        p.copy(quotaHold = vm.holdFor(vm.current?.id.orEmpty(), p)),
                         vm.previews[p.id].orEmpty(), model = vm.modelLine(p.id), quota = vm.quotaFor(p),
                         showQuotas = vm.showQuotas,
-                        paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(p), p, vm.modelLine(p.id))?.takeIf { vm.link == Link.CONNECTED },
+                        paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(p), p, vm.modelLine(p.id)),
                         checking = false, warningCount = vm.warningFor(p),
                         underneath = vm.workCounts[p.id] ?: 0,
                         git = vm.gitInfo[p.cwd], draft = p.id in drafts,
@@ -418,7 +417,7 @@ internal fun PaneCard(
                     }
                 }
                 model?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
-                quota?.let { QuotaChips(it, Modifier.padding(top = 2.dp)) }
+                quota?.takeIf { it.own }?.let { QuotaChips(it, Modifier.padding(top = 2.dp)) }
                 if (showQuotas && p.agent != null) {
                     AgentQuota(paneQuota, quota, model, p.quotaHold, p.agent)
                 } else if (showQuotas) paneQuota?.let { PaneQuotaText(it) }

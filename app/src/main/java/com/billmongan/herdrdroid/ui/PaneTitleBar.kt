@@ -60,8 +60,8 @@ import com.billmongan.herdrdroid.herdr.sameOccupant
  * server's status part, for a link that is down.
  *
  * 2.2.20: the name has a line of its own between the menu and More buttons, so nothing pushes it
- * into an ellipsis. [chips] sit under it at the right; [chipFit] tells them how many words they have room for. [quota]
- * shares the name's line only when both fit whole, so it never adds a line. With [chips] the height is always the same
+ * into an ellipsis. [chips] sit under it at the right; [chipFit] tells them how many words they have room for. [quota],
+ * or [quotaNote] when there is none, shares the name's line only when both fit, so it never adds a line. With [chips] the height is always the same
  * for a font size, whatever is shown, so nothing on the screen shifts under a finger.
  */
 @Composable
@@ -77,6 +77,7 @@ internal fun PaneTitleLines(
     nameAnchor: @Composable () -> Unit = {},
     statusLine: (@Composable () -> Unit)? = null,
     quota: com.billmongan.herdrdroid.herdr.PaneQuotaReading? = null,
+    quotaNote: String? = null,
     chipTexts: List<String> = emptyList(),
     stale: Boolean = false,
     chips: (@Composable RowScope.(ChipFit) -> Unit)? = null,
@@ -116,18 +117,19 @@ internal fun PaneTitleLines(
                 )
                 nameAnchor()
             }
-            quota?.let { paneQuotaText(it) }?.takeIf { width(name, TITLE_NAME) + gap + width(it, TITLE_QUOTA) <= room }
+            // 2.2.32: the percent alone where the whole text has no room.
+            (quota?.let { listOf(paneQuotaText(it), quotaShort(it)) } ?: listOfNotNull(quotaNote))
+                .firstOrNull { width(name, TITLE_NAME) + gap + width(it, TITLE_QUOTA) <= room }
                 ?.let { Text(it, style = TITLE_QUOTA, color = Palette.Muted, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 8.dp)) }
         }
         val lines: @Composable () -> Unit = {
             val serverText = listOfNotNull(server?.trim()?.ifBlank { null }, status).joinToString(" · ")
-            if (statusLine != null) {
-                if (!server.isNullOrBlank()) ServerLine(server.trim(), null)
-                // The link's state takes the model line's place and height.
-                ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = 14.sp)) { statusLine() }
-            } else if (serverText.isNotEmpty()) {
-                ServerLine(serverText, if (staleHidden) Palette.Orange else statusInk, server?.trim()?.ifBlank { null }, status)
+            // With the link down [status] is only a hold, which still counts (2.2.32).
+            if (serverText.isNotEmpty()) {
+                ServerLine(serverText, (if (staleHidden) Palette.Orange else statusInk).takeIf { statusLine == null }, server?.trim()?.ifBlank { null }, status)
             }
+            // The link's state takes the model line's place and height.
+            if (statusLine != null) ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = 14.sp)) { statusLine() }
             if (statusLine == null && !model.isNullOrBlank()) {
                 Text(
                     model.trim(),

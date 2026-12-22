@@ -174,7 +174,7 @@ class Fleet(
                 }
             }.orEmpty()
             val panes = if (pair.second.connectionIdentity === connection) snapshot.panes
-                else snapshot.panes.map { it.copy(quotaReading = null, quotaHold = null) }
+                else snapshot.panes.map { it.copy(quotaReading = null) }
             FleetState(server, sweptPanes(panes, Result.success(busy)), null, System.currentTimeMillis(), busy,
                 complete = snapshot.complete && connection != null && pair.second.connectionIdentity === connection)
         } catch (c: CancellationException) {
@@ -185,7 +185,7 @@ class Fleet(
             val wait = ((retryStep[id] ?: 15_000L) * 2).coerceAtMost(10 * 60_000L)
             retryStep[id] = wait
             retryAt[id] = System.currentTimeMillis() + wait
-            FleetState(server, states[id]?.panes.orEmpty().map { it.copy(quotaReading = null, quotaHold = null) },
+            FleetState(server, states[id]?.panes.orEmpty(),
                 e.message ?: "unreachable", System.currentTimeMillis())
         }
         if (!stillWatching()) return

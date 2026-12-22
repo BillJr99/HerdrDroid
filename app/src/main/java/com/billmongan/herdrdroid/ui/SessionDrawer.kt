@@ -107,8 +107,13 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             (filter.isBlank() || listOf(s.pane.agentName, s.pane.tabLabel, s.pane.folder, s.server.label).any { it.contains(filter, ignoreCase = true) })
     }
     val openId = (vm.screen as? Screen.Agent)?.paneId
-    val quotaReport by produceState(QuotaReport(), opening, vm.link, vm.current?.id, vm.showQuotas) {
-        value = if (opening && vm.showQuotas && vm.link == Link.CONNECTED && vm.current != null) vm.savedQuotaReport() else QuotaReport()
+    // 2.2.32: read again every minute while the drawer is open and the app is in front; the app's own check shares the read.
+    val quotaReport by produceState(QuotaReport(), opening, vm.link, vm.current?.id, vm.showQuotas, vm.inFront) {
+        if (!opening || !vm.showQuotas || vm.link != Link.CONNECTED || vm.current == null) value = QuotaReport()
+        else while (vm.inFront) {
+            value = vm.savedQuotaReport()
+            kotlinx.coroutines.delay(60_000)
+        }
     }
     Column(Modifier.fillMaxHeight().width(320.dp).background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
