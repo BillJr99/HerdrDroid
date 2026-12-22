@@ -1,0 +1,42 @@
+{
+ "questions": [
+  {
+   "question": "Print shop credit: when you told the desk on March 14 that you have $240, was that the balance left at that point or the whole spring allotment? The ledger treats it as the whole allotment and counts $185.50 as already used, so it stops after another $30.50. The balance is on the shop's account page.",
+   "header": "Budget $240",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "$240 was left on Mar 14",
+     "description": "I raise the limit so the desks can use the full $240, still stopping just short of it so nothing is billed."
+    },
+    {
+     "label": "Whole spring allotment",
+     "description": "I leave the ledger as it is and use the last $30.50."
+    },
+    {
+     "label": "Not sure",
+     "description": "I use only the $30.50 for now, until you can check the balance."
+    }
+   ]
+  },
+  {
+   "question": "When does that print shop credit expire? I couldn't find a date in what you told the desk. The ledger currently says March 31, but the earlier allotment was due to expire on March 23.",
+   "header": "Expiry date",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "March 23",
+     "description": "The desks use the credit up by tomorrow night."
+    },
+    {
+     "label": "March 31",
+     "description": "The desks use it up by the end of the month."
+    },
+    {
+     "label": "Not sure",
+     "description": "I treat it as March 23, so nothing is lost if that turns out to be right."
+    }
+   ]
+  }
+ ]
+}
