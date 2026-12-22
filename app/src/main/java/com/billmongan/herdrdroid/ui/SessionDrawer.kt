@@ -150,7 +150,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                 item(key = "away") {
                     Box(Modifier.padding(horizontal = 12.dp)) {
                     AwayCard(away.against { e -> all.firstOrNull { it.server.id == e.serverId && it.pane.id == e.paneId }?.pane }, needs = { e -> all.any { it.server.id == e.serverId && it.pane.id == e.paneId && it.status == Status.NEEDS_YOU } },
-                        onOpen = { e -> vm.drawerOpen = false; vm.switchTo(e.serverId, e.paneId) }, onDismiss = vm.away::dismiss)
+                        onOpen = { e -> if (vm.away.open(e)) vm.drawerOpen = false }, onDismiss = vm.away::dismiss)
                     }
                 }
             }
