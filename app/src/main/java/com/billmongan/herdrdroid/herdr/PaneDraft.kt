@@ -146,6 +146,8 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
         const val MAX_KEYS_PER_ROUND = 2_000
         private const val SETTLE_MS = 600L
         private const val CONFIRM_READS = 4
+        /** Reads Send on the card makes before it gives up on a pane that won't settle. */
+        private const val SEND_READS = 6
     }
 
     /** A read after a key went: a failure is "can't see", never a reason to try again. */
@@ -230,6 +232,148 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
             }
             Outcome.UNCERTAIN
         }
+
+    /**
+     * Send on the card (2.2.32): the tap does the checking and then sends. A read that is missing or still settling, or
+     * a key the computer's own check turned down, is read again. A harness suggestion is accepted first and seen as
+     * typed text before Enter; Enter goes once more only if the same text is still in the box. It stops only when
+     * sending would be wrong (another agent, a question, an empty box, other text), and then [lastChange] holds the one
+     * sentence that says so. [send] stays the single guarded Enter of the lost-Enter watch.
+     */
+    suspend fun sendOnTap(server: String, shown: Pane, shownText: String, allowed: () -> Boolean, port: Port): Outcome {
+        val key = server to shown.id
+        val name = shown.agentName
+        fun stop(outcome: Outcome, why: String): Outcome {
+            lastChange[key] = "Not sent: $why"
+            return outcome
+        }
+        val release = dispatch.tryAcquire(key)
+            ?: return stop(Outcome.REFUSED, "another send to this pane is still running, so wait for it to finish.")
+        try {
+            lastChange.remove(key)
+            var outcome = Outcome.REFUSED
+            var why = "the pane didn't answer, so tap Send again."
+            var last = ""
+            var seen = 0
+            var accepted = false
+            // True once the same stopping reason was read twice running: one odd frame of a redraw never stops a send.
+            fun twice(reason: String): Boolean {
+                seen = if (reason == last) seen + 1 else 1
+                last = reason
+                return seen >= 2
+            }
+            repeat(SEND_READS) { read ->
+                if (read > 0) port.pause(SETTLE_MS)
+                if (!allowed() || gate.isClosing(key)) return stop(Outcome.REFUSED, "the app left this pane, so open it and tap Send again.")
+                val visible = readOrNull { port.viewport(shown.id) }
+                val pane = readOrNull { port.pane(shown.id) }
+                if (pane == null || visible.isNullOrBlank()) return@repeat
+                fun halt(to: Outcome, reason: String): Boolean {
+                    outcome = to
+                    why = reason
+                    return twice(reason)
+                }
+                if (!sameKeyOccupant(shown, pane)) {
+                    if (halt(Outcome.REFUSED, "another agent is in this pane now, so open its chat instead.")) return stop(outcome, why)
+                    return@repeat
+                }
+                if ((pane.scrollOffset ?: 0) != 0) {
+                    halt(Outcome.REFUSED, "the pane is scrolled back at the computer, so scroll it to the bottom.")
+                    return@repeat
+                }
+                val status = effectiveStatus(pane, visible)
+                if (status == Status.NEEDS_YOU || hasRealDialogSignal(visible, pane.agent) || dismissibleUsageFrame(pane.agent, visible) != null ||
+                    detectPrompt(forPhone(visible), false, pane.agent) != null
+                ) {
+                    if (halt(Outcome.REFUSED, "$name is asking a question, so answer it first.")) return stop(outcome, why)
+                    return@repeat
+                }
+                val draft = paneDraftOf(visible, pane.agent)
+                if (draft == null) {
+                    if (emptyBox(pane, visible) && halt(Outcome.CHANGED, "$name's input box is empty now, so there is nothing to send.")) return stop(outcome, why)
+                    return@repeat
+                }
+                if (!draft.bounded) {
+                    halt(Outcome.NOT_SENDABLE, "the box holds more than the screen shows, so send it at the computer.")
+                    return@repeat
+                }
+                if (!sameShownDraft(shownText, draft.text)) {
+                    val other = draft.text.lineSequence().joinToString(" ") { it.trim() }.take(60)
+                    if (halt(Outcome.CHANGED, "the box now says \"$other\", so check it and tap Send again.")) return stop(outcome, why)
+                    return@repeat
+                }
+                if (draftSendBlock(draft, Status.IDLE, name) != null) {
+                    return stop(Outcome.NOT_SENDABLE, "Enter would pick a command or list entry in $name, so finish it at the computer.")
+                }
+                if (status != Status.IDLE && status != Status.DONE) {
+                    halt(Outcome.NOT_SENDABLE, "$name is busy, so tap Send again when it is idle.")
+                    return@repeat
+                }
+                last = ""
+                val suggestion = harnessSuggestionShown(visible, pane.agent)
+                if (suggestion && accepted) return@repeat
+                val went = keyOnTap(key, shown, if (suggestion) "tab" else "enter", visible, allowed, port)
+                    ?: return Outcome.UNCERTAIN
+                if (!went) {
+                    outcome = Outcome.REFUSED
+                    why = "the screen at the computer kept changing, so tap Send again."
+                    return@repeat
+                }
+                if (suggestion) {
+                    accepted = true
+                    outcome = Outcome.REFUSED
+                    why = "$name did not take its own suggestion as text, so press Tab at the computer."
+                    return@repeat
+                }
+                return confirmSent(key, shown, shownText, allowed, port)
+            }
+            return stop(outcome, why)
+        } finally {
+            release()
+        }
+    }
+
+    /** One checked key: true went, false nothing typed, null when it may have gone and can't be told. */
+    private suspend fun keyOnTap(
+        key: Pair<String, String>, shown: Pane, name: String, visible: String, allowed: () -> Boolean, port: Port,
+    ): Boolean? {
+        val permit = gate.open(key, WritePermit(allowed)) ?: return false
+        return try {
+            port.checkedKeys(shown.id, listOf(name), visible, permit)
+        } catch (c: CancellationException) {
+            if (permit.submitted) null else throw c
+        } catch (e: Exception) {
+            if (e is LinkDown) port.linkLost(e)
+            if (permit.submitted) null else false
+        } finally {
+            gate.finish(key, permit)
+        }
+    }
+
+    /** SENT once the box reads empty. The same text still there gets Enter once more, never a third. */
+    private suspend fun confirmSent(
+        key: Pair<String, String>, shown: Pane, shownText: String, allowed: () -> Boolean, port: Port,
+    ): Outcome {
+        repeat(2) { attempt ->
+            var still: Pair<Pane, String>? = null
+            repeat(CONFIRM_READS) {
+                port.pause(SETTLE_MS)
+                val after = readOrNull { port.viewport(shown.id) }
+                val pane = readOrNull { port.pane(shown.id) } ?: shown
+                if (emptyBox(pane, after, display = true)) return Outcome.SENT
+                still = after?.takeIf { screen ->
+                    sameKeyOccupant(shown, pane) && (pane.scrollOffset ?: 0) == 0 &&
+                        effectiveStatus(pane, screen).let { it == Status.IDLE || it == Status.DONE } &&
+                        detectPrompt(forPhone(screen), false, pane.agent) == null && !hasRealDialogSignal(screen, pane.agent) &&
+                        paneDraftOf(screen, pane.agent)?.let { it.bounded && !it.menu && sameShownDraft(shownText, it.text) } == true &&
+                        !harnessSuggestionShown(screen, pane.agent)
+                }?.let { pane to it }
+            }
+            val again = still
+            if (attempt > 0 || again == null || keyOnTap(key, shown, "enter", again.second, allowed, port) != true) return Outcome.UNCERTAIN
+        }
+        return Outcome.UNCERTAIN
+    }
 
     /**
      * Presses a few Backspaces ([CLEAR_PROBE]) and reads the box again, then as many as are left; up to
@@ -393,8 +537,20 @@ internal fun isVibeStuckDraftStatusOverride(agent: String?, status: Status?, vis
         detectPrompt(forPhone(visible), true, agent) == null &&
         dismissibleUsageFrame(agent, visible) == null
 
+private val GROK_SUGGESTION_FOOTER = Regex("""^\s*Tab/→:accept suggestion\b""")
+
+/**
+ * The box shows the harness's own suggested message, which Enter would not send until Tab accepts it. Only Grok says so:
+ * its footer, the last row, reads "Tab/→:accept suggestion" (typed text gets "Enter:send").
+ */
+internal fun harnessSuggestionShown(screen: String, agent: String?): Boolean = agent.equals("grok", true) &&
+    GROK_SUGGESTION_FOOTER.containsMatchIn(stripAnsi(screen).lines().lastOrNull { it.isNotBlank() }.orEmpty())
+
 /** What the chat says after Send draft or Clear draft (2.1.0). */
-internal fun draftOutcomeText(outcome: PaneDraftAction.Outcome, agent: String, clear: Boolean, change: String? = null): String = when (outcome) {
+internal fun draftOutcomeText(outcome: PaneDraftAction.Outcome, agent: String, clear: Boolean, change: String? = null): String = if (
+    // Send on the card says for itself why it stopped ([PaneDraftAction.sendOnTap]).
+    change != null && change.startsWith("Not sent: ") && !clear
+) change else when (outcome) {
     PaneDraftAction.Outcome.SENT -> "Draft sent to $agent."
     PaneDraftAction.Outcome.CLEARED -> "Draft cleared from $agent's input box."
     // 2.2.15: says what changed; when the draft itself reads the same, says that nothing was typed and to try again.
