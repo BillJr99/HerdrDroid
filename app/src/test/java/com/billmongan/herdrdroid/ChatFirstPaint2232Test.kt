@@ -355,6 +355,41 @@ class ChatFirstPaint2232Test {
         assertEquals(emptyList<Any>(), vm.transcriptItems)
     }
 
+    /** One ok read of p1 whose report puts the terminal in [sid] with herdr behind at [herdr]. */
+    private fun readBehind(sid: String, herdr: String, vararg texts: String) {
+        computer.log = CompletableDeferred(answer(*texts).dropLast(1) +
+            ""","live":{"sid":"$sid","how":"codex-open","herdr_stale":true,"herdr":"$herdr"}}""")
+        rule.runOnUiThread { runBlocking { assertTrue(vm.readTranscript("p1")) } }
+    }
+
+    /** Fourth delta review: the terminal's own report confirms the shown chat while herdr is behind. */
+    @Test fun aChatTheTerminalConfirmsStaysWhileHerdrIsBehind() {
+        val a = pane("p1", session = "a")
+        start(listOf(a))
+        rule.runOnUiThread { vm.openPane("p1") }
+        readBehind("b", "a", "reply of b")
+        refresh(a, a)
+        // herdr names another session, still not the terminal's.
+        val c = a.copy(sessionId = "c")
+        listed(c)
+        readBehind("b", "c")
+        refresh(a, c)
+        assertEquals(1, vm.transcriptItems.size)
+    }
+
+    /** Fourth delta review: a read that changes nothing does not make the old chat the new session's. */
+    @Test fun anEmptyReadDoesNotStampTheShownChatWithANewSession() {
+        val a = pane("p1", session = "a")
+        start(listOf(a))
+        computer.log.complete(answer("reply of a"))
+        rule.runOnUiThread { vm.openPane("p1"); runBlocking { assertTrue(vm.readTranscript("p1")) } }
+        refresh(a, a)
+        readBehind("c", "a")
+        assertEquals(1, vm.transcriptItems.size)
+        refresh(a, a.copy(sessionId = "c"))
+        assertEquals(emptyList<Any>(), vm.transcriptItems)
+    }
+
     /** Delta review M2: the reader knew the session before herdr named it. */
     @Test fun aChatReadBeforeHerdrNamedItsSessionIsKeptForThatSessionOnly() {
         start(listOf(pane("p1"), pane("p2")))
