@@ -176,6 +176,8 @@ private val NUMBERED_ECHO_ROW = Regex("""^[❯›]\s+\d{1,2}[.)]\s""")
 
 private val NUMBERED_ROW = Regex("""^[\s│┃]*[❯›>]?\s*(\d{1,2})[.)]\s""")
 
+private val CHECKBOX_LABEL = Regex("""^\[[ xX✓✔]]\s+""")
+
 /** How many rows with text may sit between a dialog's last option and its footer. */
 private const val FOOTER_WITHIN = 8
 /** How far above its first option a dialog's top edge may be, and how many edges are tried. */
@@ -228,6 +230,10 @@ internal fun dialogRead(
         .take(FOOTER_WITHIN).firstOrNull { isDialogFooterRow(rows[it], agent) || claudeAskFooterAt(rows, it) }
     // The user's echoed message (numbered or not) as a menu with nothing of a dialog above or under it: the chat, never a card.
     val echoed = footer == null && (ECHO_ROW.containsMatchIn(rows[first]) || NUMBERED_ECHO_ROW.containsMatchIn(rows[first]))
+    // 2.2.33: Claude's question always has a row for a typed answer. With no footer and no such row, what was typed, or the
+    // border of a preview, stands as an option's label: the keys, not a card with a wrong option. Its review step has neither.
+    if (footer == null && agent.equals("claude", true) && rows.take(first).any(::claudeAskTab) &&
+        p.choices.none { isClaudeTypeSomethingLabel(it.label.replace(CHECKBOX_LABEL, "")) || it.label.startsWith("Submit answers") }) return unproven
     val width = widthOf(rows)
     val edges = (first - 1 downTo maxOf(0, first - TOP_WITHIN)).filter { topEdge(rows[it], width) }.take(EDGES_TRIED)
         // The title row over an edge (Kiro's tool), but not over a header row, which may be the chat's own prose.
@@ -435,6 +441,8 @@ private val CLAUDE_ASK_FOOTER_OPEN = Regex(
     RegexOption.IGNORE_CASE,
 )
 
+private val CLAUDE_EDIT_FOOTER_OPEN = Regex("""^enter to (?:submit|confirm) · ctrl\+g to edit[^·]*$""", RegexOption.IGNORE_CASE)
+
 internal fun claudeAskFooter(row: String): Boolean = row.trim().let { it ->
     if (it.length > 180 || !CLAUDE_ASK_FOOTER_OPEN.containsMatchIn(it)) return false
     val lower = it.lowercase()
@@ -450,7 +458,8 @@ internal fun claudeAskFooter(row: String): Boolean = row.trim().let { it ->
 internal fun claudeAskFooterSpan(rows: List<String>, index: Int): Int {
     if (index !in rows.indices) return 0
     val first = rows[index].trim()
-    if (!CLAUDE_ASK_FOOTER_OPEN.containsMatchIn(first)) return 0
+    // 2.2.33: at 40 columns the row ends inside "ctrl+g to edit in Vim", before the dot. The joined rows are still checked whole.
+    if (!CLAUDE_ASK_FOOTER_OPEN.containsMatchIn(first) && !CLAUDE_EDIT_FOOTER_OPEN.containsMatchIn(first)) return 0
     if (claudeAskFooter(first)) return 1
     var joined = first
     for (span in 2..3) {
