@@ -6,7 +6,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.PaneControls
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.agentListOn
+import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.forPhone
+import com.billmongan.herdrdroid.herdr.inputLineOf
 import com.billmongan.herdrdroid.herdr.stripAnsi
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
@@ -146,20 +148,26 @@ class ControlsReview2233Test {
     }
 
     @Test fun theAgentsRealListsAreStillKnown() {
-        for (a in listOf("claude", "codex", "muse", "agy", "kiro", "pi", "vibe", "hermes")) {
+        val known = listOf("claude", "codex", "muse", "agy", "kiro", "pi", "vibe", "hermes").filter { a ->
             val f = checkNotNull(javaClass.getResource("/screens/$a/live-2026-12-04-2215/$a-model-picker.ansi")).readText().replace("\r", "")
-            // Hermes's first page picks a provider and has no such heading.
-            assertEquals(a, a != "hermes", agentListOn(forPhone(stripAnsi(f)), a) != null)
+            agentListOn(forPhone(stripAnsi(f)), a) != null
         }
+        // Hermes's first page picks a provider and has no such heading.
+        assertEquals(listOf("claude", "codex", "muse", "agy", "kiro", "pi", "vibe"), known)
     }
 
-    /** The command still stands in the box when a permission opens over it: no Enter. */
-    @Test fun theSecondEnterNeverAnswersAQuestion() {
-        val typed = claudeFrame("⏵⏵ auto mode on", box = "/model sample")
-        rig.open("claude", Status.WORKING, claudeFrame("⏵⏵ auto mode on"))
-        rig.fake.onPrompt = { rig.fake.screen = typed; rig.fake.status = Status.NEEDS_YOU }
+    /** Codex keeps its box usable under a question: a command that still stands there gets no second Enter. */
+    @Test fun theSecondEnterNeverGoesWhileAQuestionIsOpen() {
+        val asks = checkNotNull(javaClass.getResource("/screens/codex/derived-2.2.15-queued-question/queued.txt")).readText().trimEnd().lines()
+        val at = asks.indexOfLast { it.startsWith("›") }
+        val typed = asks.toMutableList().also { it[at] = "› /model sample" }.joinToString("\n")
+        assertEquals("/model sample", inputLineOf(typed, "codex", menuWrite = true))
+        assertNotNull(detectPrompt(forPhone(typed), false, "codex"))
+        rig.open("codex", Status.WORKING, box("codex"))
+        rig.fake.onPrompt = { rig.fake.screen = typed }
         vm.runCommand(w, "/model sample")
         rig.settle(12)
+        assertEquals("${rig.writes()}", 1, rig.prompts().size)
         assertEquals("${rig.writes()}", 0, rig.keys())
     }
 

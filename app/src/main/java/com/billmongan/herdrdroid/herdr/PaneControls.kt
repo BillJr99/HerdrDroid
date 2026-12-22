@@ -362,12 +362,15 @@ object PaneControls {
         (current == null && spec.absolute) || current != null && (spec.crossesApproveAll || spec.options.none { it.approvesAll && it.name == current }) &&
             spec.options.any { it.name == current }
 
+    /** Claude's Shift+Tab order (its permission-modes page): Bypass and Auto come after Plan, each only where it is turned on. */
+    private val CLAUDE_ORDER = listOf("default", "accept edits", "plan", "bypass", "auto")
+
     /**
-     * 2.2.33: whether the key's way from [from] to [to] can pass a mode that approves everything. Claude's cycle has the
-     * order of its options, and the screen never says whether Bypass is in it. Leaving such a mode passes nothing new.
+     * 2.2.33: whether the key's way from [from] to [to] can pass a mode that approves everything. Which of
+     * [CLAUDE_ORDER] a session has, the screen never says, so Bypass is taken to be there. Leaving such a mode passes nothing new.
      */
     fun mayPassApproveAll(spec: ModeSpec, from: String, to: String): Boolean {
-        val order = spec.cycle ?: spec.options.map { it.name }.takeIf { spec.crossesApproveAll } ?: return false
+        val order = spec.cycle ?: CLAUDE_ORDER.takeIf { spec.agent == "claude" } ?: return false
         val all = spec.options.filter { it.approvesAll }.map { it.name }.toSet()
         return from !in all && from != to && all.any { it in order } && pressesOnCycle(order, from, to, all) == null
     }
