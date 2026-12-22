@@ -11,6 +11,8 @@ A clear request gets a card, in Chat and Terminal view above the message box and
 
 Examples, quoted text, reports of what already ran, command output and the contents of files get no card.
 
+A command the agent only offers for some other time gets no card either (2.2.33). The app goes by the sentence that introduces the command: "To undo it, run this:", "Optional:", "If you want more detail, run", "Only if the install fails:" or "For example:". Other commands in the same message keep their cards, and a long press still offers all of them. When the wording leaves doubt, the card shows.
+
 The card shows the command, which pane asked, the folder, and where it will run. Long lines wrap. A tall command shows its first lines and **Show more lines**, and **Run** works once you have opened the rest. Several spaces in a row, or a tab, are shaded, so that text behind a gap does not go unnoticed. Web addresses, e-mail addresses and IP addresses are shown in full, with the host of a web address in bold. Nothing is bold when the app can't be sure which host the command reaches, such as after a backslash or a quote inside the address. **Run** runs it with one tap. **Copy** puts it on the clipboard. **Dismiss** removes the card without running anything. A command that deletes data, runs as root, or runs a script it downloads has one warning line.
 
 The card stays until you run or dismiss it, or until the agent takes the request back or replaces it. It stays while the agent works and while a question is open. Messages that arrive by themselves, such as a line from another agent or the end of a background task, leave it alone. If a question is open when a new request arrives, the card waits for the question in Chat, so that nothing moves under your finger; the Questions view shows it at once.
@@ -39,13 +41,15 @@ For other agents, and for scripts that need line breaks, **Run** opens a new **C
 
 ## After you tap Run
 
+While Claude Code holds a command until its turn ends, the chat says "Waits for Claude to finish" with the command under the messages (2.2.33). It runs by itself, so there is nothing to tap. When Claude Code moves a long command to the background, the note under the command in the chat says so, with the task's ID.
+
 The card closes while the command waits in the queue or travels to the pane. Once the pane accepts it, a notice confirms delivery. Look in the chat for the result. The shell can still refuse the command, so check the output before trying again.
 
 | If the card returns | What to do |
 |---|---|
 | Running in Command tab | Tap **View output**. |
 | Not sent, or Not run | Nothing ran. The card gives the reason, and **Run** tries again. |
-| May have run | The connection or the app stopped before the answer came. Check the chat or the new tab. Only another tap on **Run again** runs it again, with no second question. The long-press menu and the Run editor show the same warning. |
+| May have run | The connection or the app stopped before the answer came. Check the chat or the new tab. Only another tap on **Run again** runs it again, with no second question. The long-press menu and the Run editor show the same warning. The card closes by itself when the chat shows that the command ran, or Claude Code's screen shows that it holds the command, also after the app restarted (2.2.33). |
 
 ## Limits
 

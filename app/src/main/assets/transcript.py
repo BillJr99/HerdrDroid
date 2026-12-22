@@ -425,6 +425,12 @@ def stamped(recs, items, key=None):
                 it.setdefault("ts", t)
 
 
+# 2.2.33: a "!" command that Claude Code moved to the background, by itself or with Ctrl+B. What the command printed
+# until then stands before it.
+BASH_MOVED = re.compile(r"^Command (?:did not complete within its \S+ timeout and was moved to the background \(ID: "
+                        r"|was manually backgrounded by user with ID: )([\w-]+)", re.M)
+
+
 def user_items(key, text, out, via=None):
     # A pasted block arrives wrapped in <pasted_content id="..."> tags; show only what was pasted.
     text = PASTED_TAG.sub("", text or "").strip()
@@ -454,6 +460,12 @@ def user_items(key, text, out, via=None):
         return
     if text.startswith("<bash-stdout>") or text.startswith("<bash-stderr>"):
         body = (re.sub(r"</?bash-std(out|err)>", "\n", text)).strip()
+        moved = BASH_MOVED.search(body)
+        if moved:
+            shown = first_line(body[:moved.start()].strip(), 200)
+            out.append({"k": key, "t": "note", "text": "Moved to the background (ID %s) and still running.%s"
+                        % (moved.group(1), " First output: " + shown if shown else "")})
+            return
         out.append({"k": key, "t": "note", "text": first_line(body, 200) if body else "(no output)"})
         return
     if text.startswith("[Request interrupted"):
