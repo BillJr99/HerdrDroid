@@ -1023,7 +1023,7 @@ class AppViewModel internal constructor(
         }
         paneReader.screens.dropServer(server.id)
         viewPlaces.dropServer(server.id)
-        prefs.terminalPanes = prefs.terminalPanes.filterNot { it.startsWith("${server.id}|") }.toSet()
+        forgetTerminalPicks(server.id)
         questionLogs.keys.filter { it.startsWith("${server.id}|") }.forEach { questionLogs.remove(it) }
         boardProbeJobs.remove(server.id)?.cancel()
         boardProbeRetry.remove(server.id)
@@ -1917,8 +1917,7 @@ class AppViewModel internal constructor(
         agentMessagingForeground = false
         updateAgentMessagingSession()
         foreground = false
-        // 2.2.32: the chat on screen is kept now, so it is there if Android ends the app while it is away.
-        stashOpenChat()
+        stashOpenChat() // Android may end the app while it is away
         // The vault can lock while the app is away (release audit L3): engage the app lock here too,
         // so the waiting summary is reposted with its public body instead of keeping the private one.
         refreshAppLock()
@@ -3571,20 +3570,11 @@ class AppViewModel internal constructor(
     internal var transcriptGaveUp by mutableStateOf(false)
         private set
     private var transcriptWaitReads = 0
-    /** 2.2.32: "no log" answers in a row for the open pane while it has no chat to show. */
     private var transcriptMisses = 0
-    /** 2.2.32: the open chat is the kept copy, not yet confirmed by a read of its log. */
+    private var unlistedPane: String? = null
+    /** The open chat is the kept copy, not yet confirmed by a read of its log (2.2.32). */
     internal var transcriptSaved by mutableStateOf(false)
         private set
-    /** The open chat's items that a card or a button may be made from: none of a kept, unconfirmed copy. */
-    internal val liveItems: List<Item> get() = if (transcriptSaved) emptyList() else transcriptItems
-
-    /** 2.2.32: the user picked the Terminal view for this pane, kept across restarts. */
-    fun terminalPicked(paneId: String): Boolean = current?.id?.let { "$it|$paneId" in prefs.terminalPanes } == true
-    fun pickTerminal(paneId: String, terminal: Boolean) {
-        val key = "${current?.id ?: return}|$paneId"
-        prefs.terminalPanes = if (terminal) prefs.terminalPanes + key else prefs.terminalPanes - key
-    }
 
     /** Each pane's last settled screen, "server|pane" to text; memory only, a few panes. */
     private val settledScreens = LinkedHashMap<String, String>()
@@ -3628,9 +3618,10 @@ class AppViewModel internal constructor(
             if (hermesRebindHold.containsKey(ck(paneId))) {
                 if (transcriptItems.isNotEmpty()) blankTranscript(paneId)
             }
-            // 2.2.32: opened before the pane list named it (a notification): its kept chat shows once it does.
-            else if (transcriptState != TranscriptMode.ON && transcriptCursor.isEmpty() && transcriptItems.isEmpty() &&
-                transcriptAnsweredVisit != paneVisit) cachedChat(paneId)?.let(::showKeptChat)
+            else if (unlistedPane == paneId && pane(paneId) != null) {
+                unlistedPane = null
+                if (transcriptItems.isEmpty()) cachedChat(paneId)?.let(::showKeptChat)
+            }
             return
         }
         // Keep the chat being left, so going back to it is instant.
@@ -3649,6 +3640,7 @@ class AppViewModel internal constructor(
             showKeptChat(c)
             return
         }
+        unlistedPane = paneId.takeIf { pane(it) == null }
         transcriptSaved = false
         transcriptCursor = ""
         transcriptItems = emptyList()
@@ -3664,7 +3656,6 @@ class AppViewModel internal constructor(
     }
 
     private fun showKeptChat(c: CachedChat) {
-        // Read ahead on connect (or kept from before): shown at once, then caught up from its cursor.
         transcriptCursor = c.cursor
         transcriptItems = c.items
         transcriptTimes = c.times
@@ -3726,13 +3717,7 @@ class AppViewModel internal constructor(
     private fun ck(paneId: String) = "${current?.id}|$paneId"
 
     /** The chats kept in the app's private storage, sealed with a Keystore key; null if that can't be set up. */
-    private val realChatStore: com.billmongan.herdrdroid.transcript.ChatStore? by lazy {
-        runCatching {
-            com.billmongan.herdrdroid.transcript.ChatStore(java.io.File(getApplication<Application>().noBackupFilesDir, "chats"),
-                { b, ad -> com.billmongan.herdrdroid.store.ChatVault.seal(b, ad) }, { b, ad -> com.billmongan.herdrdroid.store.ChatVault.open(b, ad) },
-                { com.billmongan.herdrdroid.store.ChatVault.isBound(it) })
-        }.getOrNull()
-    }
+    private val realChatStore by lazy { sealedChatStore(getApplication()) }
     internal var chatStoreForTest: com.billmongan.herdrdroid.transcript.ChatStore? = null
     private val chatStore: com.billmongan.herdrdroid.transcript.ChatStore? get() = chatStoreForTest ?: realChatStore
     private val persistedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -3848,7 +3833,6 @@ class AppViewModel internal constructor(
     private fun cachedChat(paneId: String): CachedChat? {
         val sid = current?.id ?: return null
         val ckKey = ck(paneId)
-        // 2.2.32: with the pane not listed yet there is nothing to check the copy against.
         val p = pane(paneId) ?: return null
         val agent = p.agent?.lowercase()
         val evictBefore = chatDiskEvictEpoch[ckKey]
@@ -3869,9 +3853,6 @@ class AppViewModel internal constructor(
         }
         return c
     }
-
-    /** 2.2.32: herdr named a session when [c] was kept, and names a different one now. */
-    private fun otherSession(c: CachedChat, p: Pane) = c.session != null && p.sessionId != null && c.session != p.sessionId
 
     private fun clearPersistedChat(serverId: String, paneId: String, questions: Boolean = true) {
         val ckKey = "$serverId|$paneId"
@@ -3934,8 +3915,7 @@ class AppViewModel internal constructor(
         }
         if (keptIds[sid] != ids) {
             keptIds[sid] = ids
-            prefs.terminalPanes.filter { it.startsWith("$sid|") && it.removePrefix("$sid|") !in ids }
-                .takeIf { it.isNotEmpty() }?.let { prefs.terminalPanes -= it.toSet() }
+            forgetTerminalPicks(sid, ids)
             // A pane's screen times (2.1.4) are kept beside its chat, and go with it.
             viewModelScope.launch(Dispatchers.IO) { chatStore?.keepOnly(sid, ids + ids.map(::screenPane)) }
         }
@@ -4072,7 +4052,6 @@ class AppViewModel internal constructor(
             settleHermesResume(paneId)
             // 2.2.2: a reader that keeps failing to run this visit shows the screen view instead (counted
             // in the reader's own answers, not in screen reads, which came in faster than a slow log).
-            // 2.2.32: a read that could not be tried (reconnecting, in the background) is not the reader failing.
             if (couldRead && canPoll && paneVisit == visit && herdr === client && (screen as? Screen.Agent)?.paneId == paneId &&
                 logBoundCurrent(paneId, bound) && transcriptAnsweredVisit != visit && !transcriptGaveUp &&
                 ++transcriptWaitReads >= com.billmongan.herdrdroid.herdr.TRANSCRIPT_READER_FAILURES) {
@@ -4153,8 +4132,7 @@ class AppViewModel internal constructor(
     private fun applyTranscript(paneId: String, r: TranscriptRead, bound: LogBound) {
         if (transcriptPane != paneId) return
         // 2.2.0: the log answered for this visit (with its chat or with none), so the view may settle.
-        // 2.2.32: "no log" counts only when said twice with no chat to show: a new log can be found a read late,
-        // and a kept copy stays marked Updating until a read of the log confirms it.
+        // 2.2.32: "no log" counts when said twice; a kept copy stays Updating until a read confirms it.
         val shownHere = (screen as? Screen.Agent)?.paneId == paneId
         if (shownHere && (r.ok || transcriptItems.isEmpty() && ++transcriptMisses >= com.billmongan.herdrdroid.herdr.TRANSCRIPT_MISSING_ANSWERS))
             transcriptAnsweredVisit = paneVisit

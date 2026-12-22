@@ -95,6 +95,9 @@ class ChatFirstPaint2232Test {
     private fun count(text: String) = rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size
     private fun tick(ms: Long) { rule.mainClock.advanceTimeBy(ms); Thread.sleep(5); rule.waitForIdle() }
 
+    /** The screen settles (two equal reads), so "Updating" is about the chat alone. */
+    private fun settle(id: String) { rule.runOnUiThread { runBlocking { repeat(2) { vm.readPane(id) } } }; rule.waitForIdle() }
+
     private var shown by mutableStateOf("")
     private fun open(id: String) {
         rule.runOnUiThread { vm.openPane(id); shown = id }
@@ -102,6 +105,13 @@ class ChatFirstPaint2232Test {
     }
     private fun content() = rule.setContent {
         if (shown.isNotEmpty()) androidx.compose.runtime.key(shown) { AgentScreen(vm, shown, readScreen = {}) }
+    }
+
+    /** The kept chat is removed, off the main thread. */
+    private fun gone(id: String) {
+        val end = System.currentTimeMillis() + 5_000
+        while (store.load("paint", id) != null && System.currentTimeMillis() < end) Thread.sleep(20)
+        assertNull(store.load("paint", id))
     }
 
     @Test fun everyHarnessWithNothingKeptShowsTheChatLoadingAndNoTerminal() {
@@ -153,6 +163,7 @@ class ChatFirstPaint2232Test {
         keep("p1")
         content()
         open("p1")
+        settle("p1")
         tick(2_000)
         assertEquals(1, count("Updating"))
         computer.log.complete(answer("live reply"))
@@ -168,6 +179,7 @@ class ChatFirstPaint2232Test {
         computer.log.complete(noLog)
         content()
         open("p1")
+        settle("p1")
         repeat(80) { tick(100) }
         assertEquals(1, count("kept reply p1"))
         assertEquals(1, count("Updating"))
@@ -198,7 +210,7 @@ class ChatFirstPaint2232Test {
         keep("p1", session = "session-a")
         rule.runOnUiThread { vm.openPane("p1") }
         assertEquals(emptyList<Any>(), vm.transcriptItems)
-        assertNull(store.load("paint", "p1"))
+        gone("p1")
     }
 
     @Test fun aPaneOpenedBeforeItIsListedShowsItsKeptChatOnceItIs() {
@@ -228,9 +240,7 @@ class ChatFirstPaint2232Test {
         }
         val maintain = AppViewModel::class.java.declaredMethods.single { it.name == "maintainChats" }.apply { isAccessible = true }
         rule.runOnUiThread { vm.pickTerminal("p1", true); maintain.invoke(vm, emptyMap<String, Pane>(), listOf(pane("p2"))) }
-        val end = System.currentTimeMillis() + 5_000
-        while (store.load("paint", "p1") != null && System.currentTimeMillis() < end) Thread.sleep(20)
-        assertNull(store.load("paint", "p1"))
+        gone("p1")
         assertFalse(vm.terminalPicked("p1"))
     }
 
