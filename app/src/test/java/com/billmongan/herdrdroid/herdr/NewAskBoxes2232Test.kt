@@ -92,6 +92,15 @@ class NewAskBoxes2232Test {
         assertEquals(listOf("Snack: Apples", "Games: Chess", "Submit answers", "Interrupt turn"), labels(card("muse/narrow-review")))
     }
 
+    /** At 40 columns the first word of the description has no room after Muse's own two rows either. */
+    @Test fun musesOwnRowsNeverTakeTheirDescriptionIntoTheLabel() {
+        val rule = "─".repeat(40)
+        val screen = "◆ Request user input Lamp\n\n  Which lamp?\n\n  ⟩ 1. [ ] None of the above\n           Optionally, add details\n" +
+            "    2. Tell Muse what to do instead\n       Type a direct instruction\n\n  Enter to toggle · Submit row to continue\n" +
+            "  · ↑/↓ to move · Esc to interrupt\n\n$rule\n❯\n$rule"
+        assertEquals(listOf("[ ] None of the above", "Tell Muse what to do instead"), detectMuseAsk(screen)!!.choices.map { it.label })
+    }
+
     @Test fun museReviewAndOpenNote() {
         val review = card("muse/two-review")!!
         assertEquals(listOf("Snack: Pretzels", "Games: Kites", "Submit answers", "Interrupt turn"), labels(review))
