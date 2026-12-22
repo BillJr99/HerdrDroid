@@ -2,4 +2,5 @@ Claude Code 2.1.354, captured live on 2026-12-22 in a throwaway project with inv
 
 q1..q4: one AskUserQuestion of four questions; the third title, "Tidal 1.7", has a full stop. 94 is a 94-column, 28-row
 pane, -narrow is 59 columns, -short is a pane too short for the menu. q4 is the multi-select question.
+review-94 is that menu's Submit step. marks-*: a second menu whose titles are "Ready?", "Tidal v0.1.0" and "Time: start".
 helper-wide, helper-tall: a background agent's Bash permission, one that fits the pane and one taller than it.

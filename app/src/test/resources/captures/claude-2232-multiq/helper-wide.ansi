@@ -5,11 +5,11 @@
 [0m[38;2;80;80;80m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌[0m
 [0m[38;2;80;80;80m [0m[2m│ [0mP=/tmp/QCARD; cd $P; K=~/.cache/sample/lib-8.9/lib
  [0m[2m│ [0msample-run --network none --memory 2g -v $K:/k:ro -v $P:/p:ro -v
- [0m[2m│  [0m/home/sample/work/app/src/test/resources:/r:ro sample-image:17 sample -cp
+ [0m[2m│  [0m/data/sample/work/app/src/test/resources:/r:ro sample-image:17 sample -cp
  [0m[2m│ [0m[38;2;168;168;168m [0m/p/out:/k/sample-stdlib-1.9.23.jar sample.prompts.M2 /r > r2.txt; grep -v ^HOLE r2.txt |
  [0m[2m│  [0mcut -c1-230
  [0m[2m│ [0mgrep "^HOLE" r2.txt | grep "→" | head
- [0m[2m│ [0mcd /home/sample/work; for f in $(git ls-files app/src/test/resources/screens | grep -E
+ [0m[2m│ [0mcd /data/sample/work; for f in $(git ls-files app/src/test/resources/screens | grep -E
  [0m[2m│  [0m'\.(txt|ansi)$'); do grep -qP '^(\e\[[0-9;]*m)*─{3,}' $f || echo "NORULE $f"; done |
  [0m[2m│  [0mhead -40
  [0m[2m│ [0mgrep -n "fun needsConfirmation" -A22 -r app/src/main/java | cut -c1-200

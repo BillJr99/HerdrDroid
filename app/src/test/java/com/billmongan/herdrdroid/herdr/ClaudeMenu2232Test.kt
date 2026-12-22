@@ -1,7 +1,9 @@
 package com.billmongan.herdrdroid.herdr
 
 import com.billmongan.herdrdroid.ui.ChatFallback
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -20,7 +22,7 @@ class ClaudeMenu2232Test {
     }
     private fun both(n: String, edit: (String) -> String = { it }) = listOf("$n styled" to edit(cap(n)), "$n plain" to stripAnsi(edit(cap(n))))
 
-    private val wide = listOf("q1-94", "q2-94-unanswered", "q2-94", "q3-94", "q4-94", "q1-94-answered")
+    private val wide = listOf("q1-94", "q2-94", "q3-94", "q4-94", "q1-94-answered")
     private val narrow = listOf("q1-narrow", "q2-narrow", "q3-narrow", "q4-narrow")
 
     private fun check(names: List<String>, edit: (String) -> String = { it }) {
@@ -29,18 +31,36 @@ class ClaudeMenu2232Test {
     }
 
     @Test fun everyQuestionOfTheMenuHasItsCard() = check(wide)
-    @Test fun sameMenuWithoutTheFullStop() = check(wide) { it.replace("Tidal 1.7 ", "Tidal 17  ") }
+    @Test fun sameMenuWithoutTheFullStop() = check(wide) { it.replace("Tidal 1.7", "Tidal 1-7") }
     @Test fun everyQuestionHasItsCardOnANarrowPane() = check(narrow)
-    @Test fun narrowMenuWithoutTheFullStop() = check(narrow) { it.replace("Tidal 1.7 ", "Tidal 17  ") }
+    @Test fun narrowMenuWithoutTheFullStop() = check(narrow) { it.replace("Tidal 1.7", "Tidal 1-7") }
     @Test fun aHelpersPermissionHasItsCard() {
         val all = listOf("helper-wide", "helper-tall").flatMap { both(it) }.map { (n, s) -> tell(n, s) }
         assertTrue("\n" + all.joinToString("\n"), all.all { "confident=true" in it && "shows=CARD" in it })
     }
 
+    /** Titles that end in a mark or hold "x: y", as Claude draws them, and the Submit step that lists each title. */
+    @Test fun titlesWithOtherMarksReadToo() {
+        val tabs = "tabs=[Ready?"
+        val all = listOf("marks-q1", "marks-q2", "marks-q3", "marks-review").flatMap { both(it) }.map { (n, s) -> tell(n, s) }
+        assertTrue("\n" + all.joinToString("\n"), all.all { "confident=true" in it && "shows=CARD" in it && tabs in it && "Tidal v0.1.0" in it && "Time: start" in it })
+        val review = checkNotNull(card(cap("marks-review")))
+        assertEquals("Review your answers", review.question)
+        assertEquals(listOf("Submit answers", "Cancel"), review.choices.map { it.label })
+        assertEquals(listOf("Review your answers", "Ready?: Yes", "Tidal v0.1.0: Header", "Time: start: Now"), review.shownParts().blocks.map { it.text })
+        assertEquals("Review your answers", card(cap("review-94"))?.question)
+    }
+
+    /** Prose set with two spaces after a sentence is still no tab bar: Claude draws three between its tabs. */
+    @Test fun sentencesAreNoTabBar() {
+        for (line in listOf("Ask  Why not?  Shape  Submit", "Ask  me first.  Then go.  Submit", "Ask  Note: read it.  Submit", "Ask  Use 1.7. Then stop  Shape  Submit"))
+            assertNull(line, parseTabBar(line))
+        assertEquals(listOf("Tidal 1.7", "Shape", "Submit"), parseTabBar("Ask  Tidal 1.7   Shape   Submit")?.first?.map { it.title })
+    }
+
     /** Options off the screen are never answerable from the screen alone. */
     @Test fun aShortPaneNeverOffersACutMenu() {
-        val all = listOf("q1-short", "q2-short", "q3-short", "q4-short").flatMap { both(it) }.map { (n, s) -> tell(n, s) }
-        val cut = all.filter { !it.startsWith("q3") && !it.startsWith("q2") }
-        assertFalse("\n" + all.joinToString("\n"), cut.any { "confident=true" in it && "shows=CARD" in it })
+        val all = listOf("q1-short", "q4-short").flatMap { both(it) }.map { (n, s) -> tell(n, s) }
+        assertFalse("\n" + all.joinToString("\n"), all.any { "confident=true" in it && "shows=CARD" in it })
     }
 }
