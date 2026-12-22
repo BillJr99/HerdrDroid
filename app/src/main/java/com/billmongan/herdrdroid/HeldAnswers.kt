@@ -303,13 +303,18 @@ private suspend fun AppViewModel.attempt(a: HeldAnswer, target: AppViewModel.Car
 }
 
 /** Something was typed, or may have been: the answer is spent, whatever came after. */
-private fun AppViewModel.sent(a: HeldAnswer, t: AnswerAttempt) {
+private suspend fun AppViewModel.sent(a: HeldAnswer, t: AnswerAttempt) {
     cardCache.drop(a.server, a.pane.id)
     val said = t.said
     if (said == null || said.startsWith("Sent ") || t.delivered) {
         forget(a)
         said?.let(::flash)
     } else {
+        // 2.2.32: this note asks for another tap, so it and the buttons come once a tap is taken again. Another question ends the wait.
+        if (said.startsWith(com.billmongan.herdrdroid.herdr.SUBMIT_UNSURE)) while (recentAnswerAge(a.server, a.pane.id) { true } != null) {
+            if (cardCache.get(a.server, a.pane.id, null) != null) return forget(a)
+            heldAnswerPause(HELD_LOOK_MS)
+        }
         a.mayHaveGone = true
         drop(a, if (said == ANSWER_UNCONFIRMED) CARD_MAY_HAVE_SENT else said)
     }

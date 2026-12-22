@@ -136,10 +136,7 @@ import com.billmongan.herdrdroid.herdr.openCodeSessionComposerEmpty
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
-import com.billmongan.herdrdroid.herdr.SubmitReceipt
-import com.billmongan.herdrdroid.herdr.submitReceipt
 import com.billmongan.herdrdroid.herdr.submitUnsureNote
-import com.billmongan.herdrdroid.herdr.submitWaitingNote
 import com.billmongan.herdrdroid.herdr.moveKeys
 import com.billmongan.herdrdroid.hermes.HermesChat
 import com.billmongan.herdrdroid.hermes.deliverTo
@@ -7143,9 +7140,6 @@ class AppViewModel internal constructor(
 
     internal var answeringCards by mutableStateOf<Set<Pair<String, String>>>(emptySet())
 
-    // A refused repeat tap cancels the pending Enter retry for this pane.
-    private val answerLaneRefusals = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Boolean>()
-
     fun answerInFlight(paneId: String): Boolean = answerInFlightImpl(paneId)
 
     fun answerInFlight(serverId: String, paneId: String): Boolean = answerInFlightImpl(serverId, paneId)
@@ -9078,10 +9072,7 @@ class AppViewModel internal constructor(
         fun same() = clientFor(server) === client && serverLive(server)
         val key = server to paneId
         // The same card's answer already on its way: a second tap is never a second send.
-        if (!beginAnswer(key)) {
-            answerLaneRefusals[key] = true
-            return say(ANSWER_LANE_BUSY)
-        }
+        if (!beginAnswer(key)) return say(ANSWER_LANE_BUSY)
         val immediate = paneDispatch.tryAcquire(key)
         val attempt = answerAttempt.get()
         val job = viewModelScope.launch(attempt?.let { answerAttempt.asContextElement(it) } ?: kotlin.coroutines.EmptyCoroutineContext) {
@@ -9141,7 +9132,6 @@ class AppViewModel internal constructor(
             } finally {
                 typedNoEnter.remove(key)
                 answeringCards = answeringCards - key
-                answerLaneRefusals.remove(key)
                 release()
             }
         }
@@ -9249,52 +9239,20 @@ class AppViewModel internal constructor(
     // The main clock stands still in tests.
     @Volatile internal var submitReceiptPause: suspend (Long) -> Unit = { ms -> withContext(Dispatchers.Default) { delay(ms) } }
 
-    private suspend fun CardTarget.submitReceiptAfter(h: Herdr, shown: Prompt, choice: Choice,
-        sentKeys: List<String>, before: String, agentName: String): String? {
-        if (before.isEmpty() || !isCurrent(h)) return null
-        val waiting = submitWaitingNote(agentName)
-        val unsure = submitUnsureNote(agentName)
+    /** Whether [shown] is still asked after its keys. One tap sends one set of keys (2.2.32): nothing more is pressed. */
+    private suspend fun CardTarget.stillAsked(h: Herdr, shown: Prompt): Boolean {
         var gone = false
-        suspend fun read(): Triple<Prompt, CardGuard?, String>? {
-            var raw = ""
-            val got = freshAnswerGuarded(h, shown, onGone = { gone = true }, onViewport = { raw = it }, fits = { _, _ -> true }) ?: return null
-            return Triple(got.first, got.second, raw)
-        }
-        fun Triple<Prompt, CardGuard?, String>.receipt() = submitReceipt(before, third, shown, first, choice, sentKeys)
+        suspend fun asked(): Boolean? = freshAnswerGuarded(h, shown, onGone = { gone = true }, fits = { _, _ -> true })
+            ?.let { cardAnswerStillFits(shown, it.first) } ?: false.takeIf { gone }
         // A look at once, one after a redraw's time, and one so nothing is still drawing.
-        val glance = read() ?: return null
-        if (glance.receipt() == SubmitReceipt.GONE) return null
-        submitReceiptPause(SUBMIT_RECEIPT_MS)
-        val first = (read() ?: return null).receipt()
-        if (first == SubmitReceipt.GONE) return null
-        submitReceiptPause(SUBMIT_STABLE_MS)
-        val second = read() ?: return null
-        val guard = second.second
-        val settled = second.receipt()
-        if (settled == SubmitReceipt.GONE) return null
-        if (guard == null || first != settled || settled != SubmitReceipt.LOST_ENTER) {
-            DiagLog.log("answer", "${pane.id}: still showing ($first, $settled); nothing more sent")
-            return if (first == SubmitReceipt.UNSURE || settled == SubmitReceipt.UNSURE) unsure else waiting
+        if (asked() != true) return false
+        for (pause in listOf(SUBMIT_RECEIPT_MS, SUBMIT_STABLE_MS)) {
+            submitReceiptPause(pause)
+            // No read (another agent in the pane) is no proof of delivery; a closed or other dialog is.
+            if (asked() == false) return false
         }
-        // A second tap can arrive during either receipt pause. Check just before retrying.
-        if (held || answerLaneRefusals[server to pane.id] == true) {
-            DiagLog.log("answer", "${pane.id}: held answer or repeat tap, no extra Enter")
-            return waiting
-        }
-        DiagLog.log("answer", "${pane.id}: Enter did not land on \"${choice.label.take(40)}\" (nothing else changed); pressing Enter once more")
-        try {
-            sendCheckedCardInput(h, server, pane.id, second.first, CardInput.Keys(listOf("enter")), guard, connection, remembered = false)
-        } catch (c: kotlinx.coroutines.CancellationException) {
-            throw c
-        } catch (e: Exception) {
-            // The read below tells whether another question took its place.
-            DiagLog.log("answer", "${pane.id}: the extra Enter was not sent (${e.javaClass.simpleName})")
-        }
-        submitReceiptPause(SUBMIT_RECEIPT_MS)
-        // No read (another agent in the pane, a lost link) is no proof of delivery; a closed dialog is.
-        val third = read()?.receipt() ?: return unsure.takeUnless { gone }
-        DiagLog.log("answer", "${pane.id}: after the extra Enter: $third; nothing more sent")
-        return if (third == SubmitReceipt.GONE) null else if (third == SubmitReceipt.UNSURE) unsure else waiting
+        DiagLog.log("answer", "${pane.id}: still showing; nothing more sent")
+        return true
     }
 
     /** One blocked episode of a Vibe pane (until herdr stops calling it blocked): whether Left was pressed, and what it showed. */
@@ -9677,16 +9635,11 @@ class AppViewModel internal constructor(
             }
             // A dispatched tap consumes the carried choice even if the agent still shows the question.
             clearCarry(target.server, paneId)
-            if (voiceAllowed == null && !readClaudeStep && dispatchedKeys != null) {
-                val refusal = target.submitReceiptAfter(h, fresh, choice, dispatchedKeys, priorViewport, agentName)
-                if (refusal != null) {
-                    // This note asks for the answer again, so a tap soon after it goes.
-                    if (refusal == submitWaitingNote(agentName)) answeredCards.computeIfPresent(target.server to paneId) { _, was -> was.first to was.second - ANSWER_HOLD_MS + 3_000 }
-                    report(refusal)
-                    readAfter(target.server, paneId)
-                    if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$paneId")
-                    return@answerOnce
-                }
+            if (voiceAllowed == null && !readClaudeStep && dispatchedKeys != null && target.stillAsked(h, fresh)) {
+                report(submitUnsureNote(agentName))
+                readAfter(target.server, paneId)
+                if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$paneId")
+                return@answerOnce
             }
             val sent = dispatchedKeys?.joinToString(" ") { keyName(it) } ?: choice.keys
             DiagLog.log("answer", "$paneId: sent $sent")
