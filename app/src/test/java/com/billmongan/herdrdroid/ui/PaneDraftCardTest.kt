@@ -80,6 +80,35 @@ class PaneDraftCardTest {
         rule.onAllNodesWithText("Send the draft?").assertCountEquals(0)
     }
 
+    @Test fun theOpenSendQuestionClosesWhenAnotherAgentTakesThePane() {
+        val claude = com.billmongan.herdrdroid.herdr.Pane("p1", "t1", "w1", "claude", com.billmongan.herdrdroid.herdr.Status.IDLE, "demo", "/tmp/demo")
+        val held = androidx.compose.runtime.mutableStateOf("srv" to claude)
+        var sent = 0
+        rule.setContent {
+            PaneDraftCard("Claude", draft = held.value, text = "continue", canAct = true, canClear = true, busy = null, sendNote = null,
+                onSend = { sent++ }, onClear = {}, onShowTerminal = {},
+                sameTarget = { a, b -> sameDraftPane(a.first, a.second, b.first, b.second) })
+        }
+        rule.onNodeWithTag("pane-draft-send").performClick()
+        held.value = "srv" to claude.copy(agent = "codex")
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Send the draft?").assertCountEquals(0)
+        assertEquals(0, sent)
+    }
+
+    @Test fun theOpenSendQuestionClosesWhenATypedRuleGrowsButNotForARedraw() {
+        text.value = "draw A─B"
+        show()
+        rule.onNodeWithTag("pane-draft-send").performClick()
+        text.value = "draw\nA─B"
+        rule.waitForIdle()
+        rule.onNodeWithText("Send the draft?").assertIsDisplayed()
+        text.value = "draw A──B"
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Send the draft?").assertCountEquals(0)
+        assertEquals(0, sends)
+    }
+
     @Test fun aSendNoteDisablesSendDraft() {
         show(sendNote = "Send draft is off: Enter could pick a highlighted command or suggestion instead.")
         rule.onNodeWithTag("pane-draft-send").assertIsNotEnabled()

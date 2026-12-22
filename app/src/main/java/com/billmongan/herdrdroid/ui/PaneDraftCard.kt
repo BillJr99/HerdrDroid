@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
+import com.billmongan.herdrdroid.herdr.Pane
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -177,6 +178,9 @@ internal fun <T> PaneDraftCard(
         )
     }
 }
+
+/** Whether a draft now on the card is of the pane, and the agent in it, that an open Send question was asked about. */
+internal fun sameDraftPane(serverA: String, a: Pane, serverB: String, b: Pane): Boolean = serverA == serverB && a.id == b.id
 
 /**
  * 2.2.20: Force send on Oh My Pi or Copilot presses Ctrl+U first, which would delete a folded paste in the box. This asks
