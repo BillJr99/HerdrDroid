@@ -450,11 +450,16 @@ class AppViewModel internal constructor(
     private var linkSince = System.currentTimeMillis()
 
     /** Changes [link] and logs why (2.2.5): opaque server tag, the states, a fixed reason word, timing. */
+    /** Since the link or the unlock: a pane list read before this may name a session that has ended ([panesStale]). */
+    private var panesFreshFrom = 0L
+    internal fun panesStale(): Boolean = paneListRead.value.begun < panesFreshFrom && android.os.SystemClock.elapsedRealtime() - panesFreshFrom < 15_000L
+
     internal fun linkTo(to: Link, reason: String) {
         val now = System.currentTimeMillis()
         if (to != link) {
             LinkDiag.transition(current?.id, link.name, to.name, reason, now - linkSince)
             linkSince = now
+            if (to == Link.CONNECTED) panesFreshFrom = android.os.SystemClock.elapsedRealtime()
             warningRefresh?.cancel()
             warningBatch = null
             carriedAnswer = null
@@ -1551,6 +1556,8 @@ class AppViewModel internal constructor(
             withContext(Dispatchers.Main) { reloadServers() }
         }
         locked = false
+        panesFreshFrom = android.os.SystemClock.elapsedRealtime()
+        if (queue.isNotEmpty()) viewModelScope.launch { flushQueue() }
         updateAgentMessagingSession()
         startBackgroundChecks()
         autoOpen()
@@ -2263,7 +2270,8 @@ class AppViewModel internal constructor(
     }
 
     internal suspend fun flushQueue() {
-        while (queue.isNotEmpty() && link == Link.CONNECTED) {
+        // Behind the lock nothing goes; [unlocked] takes it up again.
+        while (queue.isNotEmpty() && link == Link.CONNECTED && !locked) {
             val q = queue.removeFirst()
             queuedCount = queue.size
             perform(q)
@@ -5690,6 +5698,10 @@ class AppViewModel internal constructor(
                 keepRetry("The original recipient cannot be verified on this backend.")
                 return@act
             }
+            // Tapped with the link down: it goes as a held message does, once the panes are listed again.
+            if (failed == null && bound == null && retryOf == null && !ephemeral && pendingSends.any { it.id == pendingId && it.awaitingLink } &&
+                !com.billmongan.herdrdroid.herdr.opensUsageDialog(pane.agent, text) && com.billmongan.herdrdroid.herdr.btwQuestion(pane.agent, text) == null)
+                return@act holdRow(LINK_HOLD)
             val verifyOpenCode = isOpenCode(pane.agent) && h.backend == Backend.TUI
             val verifyHermes = pane.agent == "hermes" && h.backend == Backend.TUI
             var openCodeRead: OpenCodeSendRead? = null
@@ -6091,6 +6103,7 @@ class AppViewModel internal constructor(
                 when {
                     link != Link.CONNECTED || h == null -> LINK_HOLD
                     quiet != null -> quiet
+                    p.bound == null && panesStale() -> LINK_HOLD
                     p.bound?.keepRow == true && !p.bound.admit() -> LOCK_HOLD
                     pn == null -> UNLISTED_HOLD
                     // A question that came up since is answered first, never typed into (1.4.4); 2.2.14: judged after the

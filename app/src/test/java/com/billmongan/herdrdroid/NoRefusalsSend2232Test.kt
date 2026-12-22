@@ -1,12 +1,14 @@
 package com.billmongan.herdrdroid
 
 import android.os.Looper
+import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.CardChanged
 import com.billmongan.herdrdroid.herdr.CardCheckFailed
 import com.billmongan.herdrdroid.herdr.HerdrError
 import com.billmongan.herdrdroid.herdr.NO_CHANNEL
 import com.billmongan.herdrdroid.herdr.Status
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -133,6 +135,45 @@ class NoRefusalsSend2232Test {
         seconds(5)
         terminal = "restarted"
         frame = idle
+        status(Status.IDLE)
+        seconds(60)
+        assertTrue("$writes", writes.isEmpty())
+        assertTrue("back in the message box", vm.pendingSends.isEmpty())
+    }
+
+    private fun SendNowVm227Test.Fixture.tappedOffline(text: String) {
+        state("link", Link.OFFLINE)
+        vm.sendMessage(checkNotNull(vm.pane("p1")), text)
+        drain()
+        assertTrue(vm.pendingSends.single().awaitingLink)
+        assertTrue(writes.isEmpty())
+    }
+
+    private fun flush(vm: AppViewModel) = vm.viewModelScope.launch { vm.flushQueue() }
+
+    @Test fun aMessageTappedOfflineWaitsForTheUnlockToo() = fixture {
+        tappedOffline("typed on the train")
+        state("locked", true)
+        state("link", Link.CONNECTED)
+        flush(vm)
+        seconds(60)
+        assertTrue("nothing goes behind the lock: $writes", writes.isEmpty())
+        assertEquals(1, vm.queuedCount)
+        state("locked", false)
+        flush(vm)
+        seconds(60) { writes.isNotEmpty() }
+        seconds(20)
+        assertEquals(listOf("prompt:typed on the train"), writes)
+    }
+
+    @Test fun aMessageTappedOfflineNeverReachesANewSession() = fixture {
+        tappedOffline("for the old session")
+        // The app still has the old list when the link comes back; the computer already runs another session.
+        vm.linkTo(Link.CONNECTED, "test")
+        flush(vm)
+        seconds(5)
+        assertTrue("not on the old list: $writes", writes.isEmpty())
+        terminal = "restarted"
         status(Status.IDLE)
         seconds(60)
         assertTrue("$writes", writes.isEmpty())

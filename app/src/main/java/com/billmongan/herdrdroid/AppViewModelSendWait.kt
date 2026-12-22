@@ -71,7 +71,7 @@ internal fun AppViewModel.heldAdmission(p: AppViewModel.PendingSend): () -> Bool
  */
 internal fun AppViewModel.sessionReplaced(p: AppViewModel.PendingSend, now: Pane): Boolean {
     val was = p.recipient ?: return false
-    val changed = if (was.sessionId != null && now.sessionId != null) was.sessionId != now.sessionId
+    val changed = if (was.namedSession != null && now.namedSession != null) was.namedSession != now.namedSession
         else was.terminalId != null && now.terminalId != null && was.terminalId != now.terminalId
     return changed && (ownCommandAt[p.serverId to p.paneId] ?: 0L) < p.at - 120_000L
 }
