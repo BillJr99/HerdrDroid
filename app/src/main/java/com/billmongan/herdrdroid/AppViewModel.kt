@@ -13542,8 +13542,7 @@ class AppViewModel internal constructor(
         if (occupant.id != paneId) return flash(PANE_NOT_LISTED)
         if (!occupant.agent.equals("claude", true)) return
         // 2.2.15: the list is not the judge (a missing or other-agent row there was refused at once); the key's fresh reads are.
-        if (pane(paneId)?.let(::hasPendingQuestion) == true) return flash("Not sent: ${occupant.agentName} has a question open. Answer it first.")
-        claudeTaskKey(paneId, ClaudeTaskKey.CTRL_B, { true }, expectTask = task, expect = occupant)
+        backgroundWhenAble(paneId, occupant, task)
     }
 
     /** The task identity and occupant a row for [command] is bound to, from the latest screen; null when not exactly one. */
@@ -13882,7 +13881,7 @@ class AppViewModel internal constructor(
                     }
                     DiagLog.log("send", "to $paneId: ${sent.label} for Claude ${if (went) "went" else "refused by the check"}")
                     if (!went) return@launch say(if (queuedOnly) KEY_QUEUE_MOVED
-                        else "Not sent: Claude's screen changed (a different or second task, text in the input box, or a dialog).")
+                        else KEY_TASK_MOVED)
                 } finally {
                     release()
                 }

@@ -101,7 +101,8 @@ internal class ModelPicker(
         val before = vm.models[paneId]
         vm.viewModelScope.launch {
             suspend fun frame(): TerminalFrame? { vm.readTerminalPane(paneId); return vm.terminalFrame(paneId) }
-            val open = frame()
+            var open = frame()
+            for (i in 0 until 5) if (open == null) { delay(400); open = frame() }
             if (open == null) {
                 modelResult(paneId, "Not sent: OpenCode's screen could not be read, so the model list's state is unknown. Nothing was selected."); return@launch
             }

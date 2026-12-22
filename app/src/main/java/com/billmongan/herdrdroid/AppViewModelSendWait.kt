@@ -126,6 +126,8 @@ internal const val KEY_CHECK_FAILED = "Not sent: the check on the computer faile
 internal const val KEY_STILL_CHECKING = "Not sent: an earlier key is still being checked."
 internal const val KEY_QUEUE_MOVED = "Not sent: Claude's screen changed (its queued messages, a task, text in the input box, or a dialog)."
 
+internal const val KEY_TASK_MOVED = "Not sent: Claude's screen changed (a different or second task, text in the input box, or a dialog)."
+
 private val PASSING_KEYS = setOf(KEY_VIEW_CHANGED, KEY_RELINKED, KEY_NOT_CONNECTED, KEY_LANE_BUSY, KEY_CHECK_FAILED, KEY_STILL_CHECKING, KEY_QUEUE_MOVED,
     com.billmongan.herdrdroid.herdr.KEY_UNREAD, com.billmongan.herdrdroid.herdr.KEY_SCROLLED, "Not sent: Claude's screen couldn't be read.")
 
@@ -151,6 +153,35 @@ internal fun AppViewModel.pressClaudeSendNow(asked: AppViewModel.ClaudeSendNowAs
             }
             if (android.os.SystemClock.elapsedRealtime() >= until)
                 return@launch paneFlash(asked.serverId, asked.paneId, "$why The messages stay in Claude's queue, and Claude reads them after its current step.", null)
+            delay(2_000)
+        }
+    }
+}
+
+/**
+ * 2.2.33: Background on one named command. What passes by itself (an open question, a moving screen, another action on the
+ * pane, a lost link) is tried again for up to two minutes. Each try reads the pane afresh and needs the same agent and that
+ * very command. Any other answer, or the last one, is said the usual way, with its dialog.
+ */
+internal fun AppViewModel.backgroundWhenAble(paneId: String, occupant: Pane, task: String) {
+    val until = android.os.SystemClock.elapsedRealtime() + typingWaitMs
+    val server = current?.id
+    val key = com.billmongan.herdrdroid.herdr.ClaudeTaskKey.CTRL_B
+    viewModelScope.launch {
+        while (current?.id == server) {
+            val asks = pane(paneId)?.let(::hasPendingQuestion) == true
+            val last = android.os.SystemClock.elapsedRealtime() >= until
+            if (asks && last) return@launch flash("Not sent: ${occupant.agentName} has a question open. Answer it first.")
+            if (!asks && !linkDown) {
+                val first = CompletableDeferred<String>()
+                claudeTaskKey(paneId, key, { true }, expectTask = task, expect = occupant) { said ->
+                    if (!said.startsWith("Not sent")) flash(said)
+                    first.complete(said)
+                }
+                val why = first.await()
+                if (!why.startsWith("Not sent")) return@launch
+                if (last || why !in PASSING_KEYS && why != KEY_TASK_MOVED) return@launch claudeTaskKey(paneId, key, { true }, expectTask = task, expect = occupant)
+            }
             delay(2_000)
         }
     }
