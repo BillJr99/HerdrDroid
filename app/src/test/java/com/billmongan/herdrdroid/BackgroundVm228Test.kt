@@ -1194,6 +1194,41 @@ class BackgroundVm228Test {
             }
     }
 
+    /** Confirms Send now on two queued messages; the screen turns to [after] once the key went. */
+    private fun Fixture.confirmSendNow(after: String?) {
+        vm.backgroundCheckMs = 10
+        afterCtrlB = after
+        refreshWorkScreen()
+        vm.askClaudeSendNow("p1")
+        vm.confirmClaudeSendNow("p1")
+    }
+
+    @Test fun aQueueStillHeldAfterTheKeyIsSaidWithNoSecondKey() = fixture("claude", cap355("helpers-two-queued")) {
+        confirmSendNow(after = null)
+        drain(ms = 30, rounds = 200)
+        assertEquals(inPane(), listOf("ctrl+enter"), keys)
+        assertTrue(inPane(), inPane().contains("Claude still holds 2 queued messages"))
+    }
+
+    // A helper asks for permission right after the key: its dialog replaces the input box and hides the queue.
+    @Test fun aDialogAfterTheKeyIsNotReadAsDelivered() = fixture("claude", cap355("helpers-two-queued")) {
+        confirmSendNow(after = res("/screens/claude/captured-2.1.332-approval-with-helper/screen.ansi"))
+        drain(ms = 30, rounds = 200)
+        assertEquals(inPane(), listOf("ctrl+enter"), keys)
+        assertFalse(inPane(), inPane().contains("no longer shows"))
+        assertTrue(inPane(), inPane().contains("could not confirm"))
+    }
+
+    @Test fun theQueueIsReadOnAfterTheDialogCloses() = fixture("claude", cap355("helpers-two-queued")) {
+        var after = 0
+        beforeNthRead = { if (keys.isNotEmpty() && ++after == 4) frame = cap355("helpers-after-ctrl-enter") }
+        confirmSendNow(after = res("/screens/claude/captured-2.1.332-approval-with-helper/screen.ansi"))
+        drain(ms = 30, rounds = 200)
+        assertEquals(inPane(), listOf("ctrl+enter"), keys)
+        assertTrue("read $after times: ${inPane()}", after >= 4)
+        assertTrue(inPane(), inPane().contains("Claude no longer shows 2 of the queued messages"))
+    }
+
     @Test fun anUnknownSendNowKeyHidesTheItem() = fixture("claude", queued346.replace("ctrl+x ctrl+s to send now", "ctrl+q to send now")) {
         refreshWorkScreen()
         assertTrue(vm.sendImmediatelyHidden("p1"))

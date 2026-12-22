@@ -101,14 +101,69 @@ class SendNowHelpers2232Test {
         assertEquals(BACKGROUND_REFUSED_EXIT, guard(prose, saw = under))
     }
 
+    // -- Review round 1. "Simulated" screens are edited copies of a capture, not captures. --
+
+    /** Simulated: the last message of helper-message-under-queue.ansi with a second paragraph after a blank row. */
+    private val paragraphs = under.replace("reply only IOTA", "reply only IOTA\r\n\r\n  second paragraph")
+
+    @Test fun aMessageWithABlankRowIsReadUnderAHelpersMessage() {
+        assertNotEquals(under, paragraphs)
+        assertEquals(listOf("❯ fifth test, one: reply only THETA", "❯ fifth test, two: reply only IOTA\n\n  second paragraph"),
+            claudeQueuedMessages(paragraphs).map { q -> q.lines().joinToString("\n") { it.trimEnd() } })
+        assertTrue(backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, paragraphs))
+        assertEquals(0, guard(paragraphs))
+        assertEquals("another second paragraph", BACKGROUND_REFUSED_EXIT, guard(paragraphs.replace("second paragraph", "other paragraph"), saw = paragraphs))
+        // The same message higher in the stack, and two blank rows, which still end the message.
+        val first = two.replace("reply only BETA", "reply only BETA\r\n\r\n  second paragraph")
+        assertEquals(2, queue(first)?.size)
+        assertEquals(0, guard(first))
+        val gap = under.replace("reply only IOTA", "reply only IOTA\r\n\r\n\r\n  second paragraph")
+        assertNull(queue(gap))
+        assertEquals(BACKGROUND_REFUSED_EXIT, guard(gap, saw = under))
+    }
+
+    /** Simulated: the helper's row wrapped, as a narrow pane would draw it. */
+    @Test fun aWrappedHelperRowKeepsTheQueue() {
+        val at = under.lastIndexOf("(ctrl+o to expand)")
+        val wrapped = under.substring(0, at) + "(ctrl+o to\r\n  expand)" + under.substring(at + "(ctrl+o to expand)".length)
+        assertEquals(queue(under), queue(wrapped))
+        assertTrue(backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, wrapped))
+        assertEquals(0, guard(wrapped))
+        // Other indented words between the helper's row and the key are not a wrapped helper row.
+        val prose = under.substring(0, at) + "(ctrl+o to expand)\r\n  some words" + under.substring(at + "(ctrl+o to expand)".length)
+        assertNull(queue(prose))
+        assertEquals(BACKGROUND_REFUSED_EXIT, guard(prose, saw = under))
+    }
+
+    /** Simulated: a panel under the box whose rows only begin like the helper list. */
+    @Test fun aPanelThatLooksLikeTheHelperListIsStillAPanel() {
+        val list = two.substring(two.lastIndexOf("to manage")).substringAfter("\n")
+        for (rows in listOf("  ● main\n  ◯ develop\n  ◯ release\n  ◯ feature-x\n  ◯ hotfix",
+            "  ● maintenance mode\n  ◯ other  one\n  ◯ other  two\n  ◯ other  three")) {
+            val panel = two.replace(list, rows)
+            assertNotEquals(two, panel)
+            assertEquals(rows, BACKGROUND_REFUSED_EXIT, guard(panel, saw = two))
+            assertFalse(rows, backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, panel))
+        }
+    }
+
     @Test fun afterTheKeyTheQueueIsReadAgainNotAssumed() {
         assertEquals(2, claudeQueueHeld(two))
         assertEquals(0, claudeQueueHeld(taken))
-        // The key landed and the Queued row went, but Claude's box still offers to edit the message it holds.
-        assertEquals(1, claudeQueueHeld(held))
         assertEquals("Claude no longer shows 2 of the queued messages as queued.", claudeSendNowAfterText(2, 0))
         assertEquals("Claude still holds the queued message. Open Terminal to send it there.", claudeSendNowAfterText(1, 1))
         assertEquals("Claude still holds 2 queued messages. Open Terminal to send them there.", claudeSendNowAfterText(2, 2))
-        assertEquals("No change seen yet.", claudeSendNowAfterText(1, null))
+    }
+
+    @Test fun aHeldQueueWithNoRowsHasNoCount() {
+        // The key landed and the Queued row went, but Claude's box still offers to edit what it holds: how many is not known.
+        assertEquals("Claude still holds queued messages. Open Terminal to send them there.", claudeSendNowAfterText(2, claudeQueueHeld(held)))
+    }
+
+    @Test fun aDialogOverTheBoxHidesTheQueue() {
+        fun screen(n: String) = checkNotNull(javaClass.getResource("/screens/claude/$n/screen.ansi")).readText()
+        for (n in listOf("captured-2.1.332-bash-approval", "captured-2.1.332-approval-with-helper", "captured-2.1.332-edit-approval", "captured-2.1.332-single"))
+            assertEquals(n, null, claudeQueueHeld(screen(n)))
+        assertEquals("The app could not confirm that Claude took the queued messages. Check the pane.", claudeSendNowAfterText(1, null))
     }
 }

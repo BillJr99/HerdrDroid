@@ -61,7 +61,7 @@ class ClaudeSendNow2213Test {
         assertTrue(ask, ask.contains("Ctrl+Enter") && ask.contains("interrupts") && ask.contains("a queued message"))
         assertTrue(claudeSendNowConfirmText("Claude", 2).contains("2 queued messages"))
         assertEquals("Claude still holds the queued message. Open Terminal to send it there.", claudeSendNowAfterText(1, 1))
-        assertEquals("No change seen yet.", claudeSendNowAfterText(1, null))
+        assertEquals("The app could not confirm that Claude took the queued messages. Check the pane.", claudeSendNowAfterText(1, null))
         assertEquals("Claude no longer shows 1 of the queued messages as queued.", claudeSendNowAfterText(1, 0))
     }
 
