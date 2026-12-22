@@ -102,7 +102,7 @@ class ClaudeMenu2232Test {
         for (n in listOf("q1-94", "q4-94") + narrow) {
             val screen = cap(n)
             val guard = cardGuardScreen(screen, card(screen), "claude")
-            val moved = screen.replaceFirst("❯", " ")
+            val moved = screen.replace("1. ", "7. ")
             for ((kind, head) in listOf("python" to arrayOf("python3", "-c", CARD_SEND_CHECK), "shell" to arrayOf("sh", "-c", CARD_SEND_CHECK_SH, "check")))
                 said += "$n $kind region=${guard.startsWith("r:")} same=${check(guard, screen, *head)} moved=${check(guard, moved, *head)}"
         }

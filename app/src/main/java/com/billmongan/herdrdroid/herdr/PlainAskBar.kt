@@ -62,10 +62,10 @@ internal fun parsePlainAskBar(row: String): List<Pair<QTab, Int>>? {
  * was a bar on its own, so a four-question dialog on a phone-width pane had no card at all. A row under the
  * dialog's top rule that starts "Ask  " and becomes a whole plain bar with the next row joined to it is
  * joined, and the next row is left blank, so every other row keeps its index ([cardRows] does the same, so
- * the card's guard compares like with like). Styles are kept; any other screen comes back unchanged.
+ * the parser's rows are found where they are). Styles are kept; any other screen comes back unchanged.
  */
 internal fun unwrapClaudeAskBarRows(rows: List<String>): List<String> {
-    var out: MutableList<String>? = null
+    var out: MutableList<String>? = withClaudeAskTopRule(rows)
     for (i in 1 until rows.size - 1) {
         val plain = stripAnsi(rows[i]).trimEnd()
         if (!plain.trimStart().startsWith("Ask  ") || parsePlainAskBar(plain) != null) continue
@@ -77,6 +77,28 @@ internal fun unwrapClaudeAskBarRows(rows: List<String>): List<String> {
         o[i + 1] = ""
     }
     return out ?: rows
+}
+
+/**
+ * 2.2.32: a menu one row taller than its pane loses only its top rule ("↑ 1 more line" over the footer, the tab bar on
+ * the screen's first row). Every option shows, yet the multi-select had no card, nor had any question under a wrapped
+ * bar. The rule goes back in the bar's place and the bar in the row under it (its second half, or the blank row), so
+ * every other row keeps its index. Null when more is off the screen, or the first row is no such bar.
+ */
+private fun withClaudeAskTopRule(rows: List<String>): MutableList<String>? {
+    if (rows.size < 6 || !stripAnsi(rows[0]).trimStart().startsWith("Ask  ")) return null
+    val plain = rows.map { stripAnsi(it).trimEnd() }
+    val clip = claudeAskFooterStart(plain) - 1
+    if (clip < 2 || plain[clip].trim() != "↑ 1 more line") return null
+    val whole = parsePlainAskBar(plain[0]) != null
+    // A single choice under a whole bar is read as it is ([claudeGutteredTabAsk]).
+    if (whole && (plain[1].isNotEmpty() || plain.none(CLAUDE_CLIPPED_CHECKBOX::matches))) return null
+    if (!whole && parsePlainAskBar(plain[0] + "   " + plain[1].trim()) == null) return null
+    return rows.toMutableList().also {
+        it[0] = "─".repeat(maxOf(20, plain.maxOf(String::length)))
+        it[1] = if (whole) rows[0] else rows[0].trimEnd() + "   " + rows[1].trimStart()
+        it[clip] = ""
+    }
 }
 
 /** [unwrapClaudeAskBarRows] over a whole screen's text. */
