@@ -16,6 +16,8 @@ class SendNowHelpers2232Test {
     private val many = cap("many-helpers-two-queued")
     private val under = cap("helper-message-under-queue")
     private val over = cap("helper-message-over-queue")
+    private val held = cap("key-landed-still-held")
+    private val taken = cap("helpers-after-ctrl-enter")
 
     /** The generated check for real: python3 and a stub herdr, with the hashes the app sends for [saw]. */
     private fun guard(screen: String, saw: String = screen, step: BackgroundStep = BackgroundStep.CLAUDE_QUEUED): Int {
@@ -97,5 +99,16 @@ class SendNowHelpers2232Test {
         val prose = under.replace(Regex("› Message from @"), "  Message from @")
         assertNull(queue(prose))
         assertEquals(BACKGROUND_REFUSED_EXIT, guard(prose, saw = under))
+    }
+
+    @Test fun afterTheKeyTheQueueIsReadAgainNotAssumed() {
+        assertEquals(2, claudeQueueHeld(two))
+        assertEquals(0, claudeQueueHeld(taken))
+        // The key landed and the Queued row went, but Claude's box still offers to edit the message it holds.
+        assertEquals(1, claudeQueueHeld(held))
+        assertEquals("Claude no longer shows 2 of the queued messages as queued.", claudeSendNowAfterText(2, 0))
+        assertEquals("Claude still holds the queued message. Open Terminal to send it there.", claudeSendNowAfterText(1, 1))
+        assertEquals("Claude still holds 2 queued messages. Open Terminal to send them there.", claudeSendNowAfterText(2, 2))
+        assertEquals("No change seen yet.", claudeSendNowAfterText(1, null))
     }
 }
