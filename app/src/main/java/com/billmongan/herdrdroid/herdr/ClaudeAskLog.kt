@@ -524,6 +524,8 @@ internal fun withLoggedAskReview(card: Prompt?, screen: String, ask: LoggedAsk?)
     if (reviewed != null && (!reviewed.terminalReview || reviewed.choices.isNotEmpty())) {
         if (reviewed.claudeAsk && !reviewed.recoveredClaudeAsk && !reviewed.rebuiltTallDialog &&
             claudeAskMissingHeader(screen) &&
+            // 2.2.33: not when the log shows that the whole question is on the card.
+            ask?.questions.orEmpty().none { squash(it.question) == squash(reviewed.question) } &&
             reviewed.shownParts().blocks.none { it.text == QUESTION_CONTINUES_ABOVE_NOTE }
         ) {
             val parts = reviewed.shownParts()

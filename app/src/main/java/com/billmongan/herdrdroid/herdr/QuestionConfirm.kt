@@ -107,6 +107,11 @@ internal fun questionRead(text: String, p: Prompt, agent: String?, version: Stri
             (p.topOffScreen && !p.terminalReview &&
                 claudeTailAskWithVisibleOptions(plain, text)?.let { claudeTailMatchesLiveOptions(it, p) } == true)))
         return QuestionRead(p, topped = true, complete = true)
+    // 2.2.33: a card whose text came from the agent's log, or that says that its start is above, is not the card its screen
+    // gives; the screen's own, with the same options, proves it. Before, such a card never came up.
+    if (p.claudeAsk && !p.terminalReview) detectPrompt(text, blocked, agent, version)?.forCard()
+        ?.takeIf { it != p && !it.terminalReview && claudeTailMatchesLiveOptions(it, p) }
+        ?.let { return questionRead(text, it, agent, version, blocked).copy(prompt = p) }
     val rows = claudeDialogWindow(plain.lines(), agent)
     val styledRows = if (p.claudeAsk) alignStyledWindow(text, rows) else null
     return if (p.choices.isEmpty()) regionRead(rows, p, agent) else dialogRead(rows, p, agent, version, blocked, styledRows)
