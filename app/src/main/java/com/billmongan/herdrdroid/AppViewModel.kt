@@ -12868,7 +12868,7 @@ class AppViewModel internal constructor(
                 why == null || why == Herdr.BangSend.NOT_CHECKED ->
                     back(if (force) "The app couldn't read ${p.agentName}'s input box, so nothing ran. It tries again by itself." else null, tap = false)
                 why == Herdr.BangSend.HELPER_VIEW ->
-                    back("Waits until Claude Code shows its main session. Switch it back to main in Terminal.", tap = false)
+                    back("Waits while Claude Code shows a helper's view. Switch it back to main in Terminal, and it runs.", tap = false)
                 else -> back(com.billmongan.herdrdroid.questions.bangNoShellMode(p.agentName), tap = true)
             }
         }, queuedId = q.id) { t, allowed ->
