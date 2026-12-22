@@ -287,8 +287,8 @@ class AgentMessageRelayTest {
         assertEquals(CrossServerState.PENDING, done.state)
         assertEquals(card.deadline, done.deadline)
         val note = checkNotNull(done.note)
-        assertTrue(note, note.startsWith("Not sent to Claude on Destination (pane p1): " + RelayRefusal.WORKING.why))
-        assertTrue(note, "Retry to try again" in note)
+        assertTrue(note, note.startsWith("Waiting to send to Claude on Destination (pane p1): " + RelayRefusal.WORKING.why))
+        assertTrue(note, "It goes by itself" in note)
         assertNull("no dialog loop after a refusal", vm.crossServerDialogFor("p1"))
         assertFalse(spent(card))
         assertTrue(destination.writes.isEmpty())
@@ -481,10 +481,39 @@ class AgentMessageRelayTest {
         assertTrue(destination.writes.isEmpty())
     }
 
+    /** 2.2.32: an approval stands, so a refusal that passes needs no second tap, even with asking on. */
+    @Test fun anApprovedMessageGoesByItselfOnceTheDestinationIsIdle() = runBlocking {
+        vm.changeAgentMessaging(true)
+        refusedBusy()
+        now += 5_000
+        vm.readPane("p1")
+        assertEquals(CrossServerState.PENDING, settle().state)
+        assertTrue("still busy: nothing typed", destination.writes.isEmpty())
+        destination.status = "idle"
+        destinationStatus(Status.IDLE)
+        now += 5_000
+        vm.readPane("p1")
+        assertEquals(CrossServerState.SENT, settle().state)
+        now += 5_000
+        vm.readPane("p1")
+        settle()
+        assertEquals("once", listOf(prompt), destination.writes)
+    }
+
+    /** 2.2.32: a card you never approved is still never tried by itself while asking is on. */
+    @Test fun aCardWithoutYourApprovalIsNeverTriedByItself() = runBlocking {
+        vm.changeAgentMessaging(true)
+        frame()
+        now += 60_000
+        vm.readPane("p1")
+        assertEquals(CrossServerState.PENDING, settle().state)
+        assertTrue(destination.writes.isEmpty())
+    }
+
     @Test fun retryAfterNotIdleSendsOnceWhenIdle() = runBlocking {
         vm.changeAgentMessaging(true)
         val busy = refusedBusy()
-        assertTrue(checkNotNull(busy.note), "Retry to try again when it is idle, or Force Send" in busy.note!!)
+        assertTrue(checkNotNull(busy.note), "Force Send types it in now" in busy.note!!)
         assertFalse(spent(busy))
         destination.status = "idle"
         destinationStatus(Status.IDLE)
@@ -681,7 +710,7 @@ class AgentMessageRelayTest {
             assertTrue(vm.approveCrossServer(checkNotNull(vm.crossServerApprovalOf(live))))
             val done = settle()
             assertEquals(why, done.refusal)
-            assertTrue(done.note, "Retry to try again before" in checkNotNull(done.note))
+            assertTrue(done.note, "It goes by itself" in checkNotNull(done.note))
             assertFalse(done.note!!.contains("Force Send"))
             assertFalse(vm.crossServerForceOffered(done))
             assertFalse(vm.forceCrossServer(checkNotNull(vm.crossServerApprovalOf(done))))
@@ -899,7 +928,7 @@ class AgentMessageRelayTest {
         frame()
         val waiting = settle()
         assertEquals(CrossServerState.PENDING, waiting.state)
-        assertTrue(checkNotNull(waiting.note), waiting.note!!.contains("tried again automatically"))
+        assertTrue(checkNotNull(waiting.note), waiting.note!!.contains("It goes by itself"))
         assertNull(vm.crossServerDialogFor("p1"))
         destinationStatus(Status.IDLE)
         vm.readPane("p1")

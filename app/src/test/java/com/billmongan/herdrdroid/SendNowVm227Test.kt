@@ -261,7 +261,7 @@ class SendNowVm227Test {
         vm.sendQueuedNow(queue("First"))
         assertNotNull(vm.sendNowConfirm)
         vm.confirmSendNow()
-        drainUntil { vm.queued.single().note != null }
+        drainUntil { vm.queued.single().tries > 0 }
         assertTrue(writes.isEmpty())
         assertFalse(vm.queued.single().mayHaveSent)
     }
@@ -403,10 +403,10 @@ class SendNowVm227Test {
         assertNotNull(vm.sendNowConfirm)
         duringCodexCheck = { frame = codexDraft }
         vm.confirmSendNow()
-        drainUntil { vm.queued.single().note != null }
+        drainUntil { vm.queued.single().tries > 0 }
         assertTrue(writes.isEmpty())
         assertFalse(vm.queued.single().mayHaveSent)
-        assertTrue(vm.queued.single().note.orEmpty().contains("Still queued"))
+        assertFalse("it goes by itself once the draft is gone", vm.queued.single().needsTap)
     }
 
     /**
@@ -654,7 +654,7 @@ class SendNowVm227Test {
         failSends = true
         val q = queue("first try")
         vm.sendQueuedNow(q)
-        drainUntil { vm.queued.single().note?.startsWith("Not sent") == true }
+        drainUntil { vm.queued.single().tries > 0 }
         val kept = vm.queued.single()
         assertFalse(kept.sending)
         assertFalse("nothing reached the computer", kept.mayHaveSent)

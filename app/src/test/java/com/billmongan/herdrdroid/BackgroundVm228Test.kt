@@ -1539,7 +1539,9 @@ class BackgroundVm228Test {
         logReads = false
         val p = pending("pick this up")
         vm.sendPendingImmediately(p.text, p.at)
-        drain()
+        // 2.2.32: it reads for two minutes before it says so.
+        var tries = 0
+        while (said("pick this up").isEmpty() && tries++ < 100) drain(ms = 2_000, rounds = 1)
         assertTrue(prompts.isEmpty())
         assertEquals(listOf(p.id), rows("pick this up").map { it.id })
         assertTrue(said("pick this up"), said("pick this up").contains("log couldn't be read"))
@@ -1668,12 +1670,11 @@ class BackgroundVm228Test {
     private fun Fixture.keptByTheLock(text: String) {
         assertTrue(prompts.toString(), prompts.isEmpty())
         val row = rows(text).single()
-        assertTrue("kept, not sent, with the reason: $row", row.undelivered && !row.waiting && row.held.orEmpty().contains("locked"))
-        // After unlocking, the same row can go.
+        assertTrue("kept, not sent, with the reason: $row", row.waiting && !row.undelivered && row.held.orEmpty().contains("locked"))
+        // 2.2.32: after unlocking it goes by itself, once.
         beforeNthRead = null
         state("locked", false)
-        vm.forceSendPending(row.id)
-        drain()
+        drain(ms = 1_000)
         assertEquals(1, prompts.count { text in it })
     }
 
@@ -1941,7 +1942,7 @@ class BackgroundVm228Test {
         writeReply = kotlinx.coroutines.CompletableDeferred()
         state("link", Link.CONNECTED)
         vm.viewModelScope.launch { vm.flushQueue() }
-        drain()
+        drain(ms = 100)     // it goes as a held message does: first check after two seconds
         assertEquals("the replay is being written", 1, copies(text))
         return rows(text).single()
     }
@@ -2002,11 +2003,12 @@ class BackgroundVm228Test {
 
     @Test fun aTapWhileTheReplayIsBeingWrittenSendsNoSecondCopy() = fixture("claude", idleClaude) {
         log("something else")
+        // 2.2.32: a message sent offline goes as a held one does, so its row stays held until the write is answered.
         val row = replayOut("pick this up")
-        assertFalse("greyed: $row", row.removable)
-        vm.sendPendingImmediately(row.text, row.at)
+        vm.forceSendPending(row.id)     // Send now, as a held row shows it
         drain(rounds = 20)
-        assertTrue(said("pick this up"), said("pick this up").contains("was just sent"))
+        val said = said("pick this up")
+        assertTrue(said, said.contains("already on its way") || said.contains("was just sent"))
         answerTheWrite()
         assertEquals(1, copies("pick this up"))
         assertEquals(listOf(row.id), rows("pick this up").map { it.id })
@@ -2098,7 +2100,7 @@ class BackgroundVm228Test {
         drain()
         assertEquals(Screen.Agent("p2"), vm.screen)
         assertTrue(prompts.isEmpty())
-        assertTrue(said("held one"), said("held one").contains("question first"))
+        assertTrue(said("held one"), said("held one").contains("answer it first"))
         assertEquals("p1's keys are offered for it", said("held one"), vm.rawAnswerArmed["fixture|p1"])
         saysNothingElsewhere()
     }
@@ -2110,7 +2112,7 @@ class BackgroundVm228Test {
         vm.forceSendPending(p.id)
         drain()
         assertTrue(prompts.isEmpty())
-        assertTrue(said("held one"), said("held one").contains("locked"))
+        assertTrue(rows("held one").single().let { it.waiting && it.held.orEmpty().contains("locked") })
         saysNothingElsewhere()
     }
 

@@ -56,6 +56,12 @@ internal object QuestionPills {
         return codexBar(rows)
     }
 
+    private const val GONE = "the question is no longer on screen"
+    private const val NO_BAR = "the question steps are no longer on screen"
+    private const val NO_MARK = "the app couldn't see which question is shown"
+    private const val TYPED_ROW = "the highlight is on the typed-answer row"
+    private val PASSING = setOf(GONE, NO_BAR, NO_MARK)
+
     sealed interface Plan {
         data class Send(val keys: List<String>, val from: Int, val to: Int) : Plan
         /** The dialog already shows that question: nothing to send. */
@@ -75,24 +81,24 @@ internal object QuestionPills {
         if (!tappable(agent, shown)) return Plan.Refuse("this agent's question steps are for display only")
         val shownTabs = shown.shownParts().tabs
         if (to !in shownTabs.indices || shownTabs[to].title != title) return Plan.Refuse("that step is not on this card")
-        if (text == null || fresh == null) return Plan.Refuse("the question is no longer on screen")
+        if (text == null || fresh == null) return Plan.Refuse(GONE)
         if (isOpenCode(agent)) {
             if (!cardAnswerStillFits(shown, fresh) || !fresh.openCodeForm) return Plan.Changed
             val tabs = fresh.shownParts().tabs
             val from = tabs.withIndex().singleOrNull { it.value.current }?.index
-                ?: return Plan.Refuse("the app couldn't see which question is shown")
+                ?: return Plan.Refuse(NO_MARK)
             if (from == to) return Plan.Already
             return Plan.Send(List((to - from + tabs.size) % tabs.size) { "tab" }, from, to)
         }
         if (claudeUsageOpen(text)) return Plan.Refuse("a usage screen is open")
         if (claudeQuestionBehindDraft(text)) return Plan.Refuse("text is typed in the input box")
         if (!cardAnswerStillFits(shown, fresh)) return Plan.Changed
-        val bar = bar(text) ?: return Plan.Refuse("the question steps are no longer on screen")
+        val bar = bar(text) ?: return Plan.Refuse(NO_BAR)
         if (bar.titles != shownTabs.map { it.title }) return Plan.Changed
-        if (!bar.marked) return Plan.Refuse("the app couldn't see which question is shown")
+        if (!bar.marked) return Plan.Refuse(NO_MARK)
         val from = bar.current
         if (from == to) return Plan.Already
-        if (focusOnTypedRow(fresh)) return Plan.Refuse("the highlight is on the typed-answer row")
+        if (focusOnTypedRow(fresh)) return Plan.Refuse(TYPED_ROW)
         return Plan.Send(claudeKeys(from, to), from, to)
     }
 
@@ -163,9 +169,26 @@ internal object QuestionPills {
         pause: suspend () -> Unit = {},
         tries: Int = 4,
     ): Outcome {
-        val text = read()
-        val fresh = text?.let(detect)
-        when (val p = plan(agent, shown, to, title, text, fresh)) {
+        var fresh: Prompt? = null
+        // 2.2.32: a screen that moved or was read half drawn is read again before the tap is refused.
+        suspend fun look(): Plan {
+            var p: Plan = Plan.Refuse(GONE)
+            for (n in 0..tries) {
+                if (n > 0) pause()
+                val text = read()
+                fresh = text?.let(detect)
+                p = plan(agent, shown, to, title, text, fresh)
+                if (p !is Plan.Refuse || p.why !in PASSING || !stillCurrent()) break
+            }
+            return p
+        }
+        /** Whether [keys] went: false when the computer's check found another screen than the last read. */
+        suspend fun went(keys: List<String>): Boolean = try { send(keys); true } catch (e: CardChanged) { false }
+        var next = look()
+        // Left and Right move the text cursor in the typed-answer row, so the highlight goes one row up first.
+        if (next is Plan.Refuse && next.why == TYPED_ROW && fresh?.let { p -> p.choices.indexOfFirst { it.keys == p.selected } > 0 } == true &&
+            stillCurrent() && went(listOf("up"))) { pause(); next = look() }
+        when (val p = next) {
             is Plan.Refuse -> return Outcome.Refused(p.why)
             Plan.Changed -> return Outcome.Changed
             Plan.Already -> return Outcome.Already
@@ -173,7 +196,12 @@ internal object QuestionPills {
                 val origin = stepPromptText(checkNotNull(fresh)).ifEmpty { null }
                 if (origin != null && !shown.shownParts().tabs[p.from].submit) headings.putIfAbsent(p.from, origin)
                 if (!stillCurrent()) return Outcome.Refused("the pane changed")
-                send(p.keys)
+                if (!went(p.keys)) {
+                    // Nothing went. The same step still on screen takes the same keys; anything else is left alone.
+                    pause()
+                    if (look() != p || !stillCurrent()) return Outcome.Changed
+                    send(p.keys)
+                }
                 val titles = shown.shownParts().tabs.map { it.title }
                 repeat(tries) {
                     pause()

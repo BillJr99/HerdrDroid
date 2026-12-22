@@ -174,12 +174,12 @@ class AutoRecover2215Test {
         assertFalse(w.pressed)
     }
 
-    @Test fun aHeldMessageWaitsOnForAboutHalfAnHourThenIsReported() {
-        assertTrue((1 until HeldRearm.MAX_ROUNDS).all { HeldRearm.again(it) })
-        assertFalse(HeldRearm.again(HeldRearm.MAX_ROUNDS))
+    /** 2.2.32: it waits for as long as it takes, and looks less often after about half an hour. */
+    @Test fun aHeldMessageIsLookedAtLessOftenTheLongerItWaits() {
         assertEquals(2_000L, HeldRearm.everyMs(1))
         assertEquals(5_000L, HeldRearm.everyMs(2))
-        assertTrue(HeldRearm.gaveUp("Claude", "a question is open in it").contains("for 30 minutes"))
+        assertEquals(5_000L, HeldRearm.everyMs(15))
+        assertEquals(15_000L, HeldRearm.everyMs(16))
         assertFalse(HeldRearm.waitingNote("Claude", "x").contains("\u2014"))
     }
 

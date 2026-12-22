@@ -125,6 +125,8 @@ class LongTextSend227Test {
         }
 
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            // The pane list's own refresh asks for other files too; this computer has none.
+            if (".herdrdroid/coordinator.json" in command) return ExecResult(1, "", "none")
             assertTrue(command, command.contains(".herdrdroid/inbox") && command.contains("sha256sum"))
             uploads += input
             duringUpload?.invoke()
@@ -250,7 +252,9 @@ class LongTextSend227Test {
         assertEquals("written, checked, written again", 2, uploads.size)
         assertTrue("no message points at a partial file", prompts.isEmpty())
         assertEquals(text, vm.queued.single().text)
-        assertTrue(vm.queued.single().note.orEmpty().contains("couldn't be put on the computer whole"))
+        // 2.2.32: it is tried again by itself, and says why only after a while.
+        assertFalse(vm.queued.single().needsTap)
+        assertEquals(1, vm.queued.single().tries)
     }
 
     /** 2.2.20: a file shared into the app with no text goes after a plain word, as an attached one does: never a message that begins with "/". */
@@ -289,22 +293,20 @@ class LongTextSend227Test {
         assertEquals(1, uploads.size)
     }
 
-    /** Pre-review M4: a full disk is not retried every few seconds; the text waits for a tap, uncut. */
-    @Test fun aFailedUploadWaitsForATapInsteadOfRetryingForever() = fixture {
+    /** Pre-review M4: a full disk is not retried every few seconds. 2.2.32: it is tried again by itself after a while, uncut. */
+    @Test fun aFailedUploadIsTriedAgainByItselfButNotEveryFewSeconds() = fixture {
         diskFull = true
         val text = paste(30_000)
         vm.sendMessage(pane(), text)
         drainUntil { vm.queued.isNotEmpty() }
         val left = vm.queued.single()
-        assertTrue(left.needsTap)
+        assertFalse(left.needsTap)
         assertEquals(text, left.text)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(15))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(9))
         Thread.sleep(50)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(15))
-        assertEquals("no retries by itself", 1, uploadNames.size)
-        // A tap tries again, and with room on the disk it goes.
+        assertEquals("not every few seconds", 1, uploadNames.size)
+        // With room on the disk it goes, without another tap.
         diskFull = false
-        vm.sendQueuedNow(vm.queued.single())
         drainUntil { prompts.size == 1 && vm.queued.isEmpty() }
     }
 }

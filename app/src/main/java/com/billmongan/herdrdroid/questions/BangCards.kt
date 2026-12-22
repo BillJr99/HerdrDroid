@@ -234,13 +234,9 @@ private const val MAY_HAVE_RUN = "This may already have run. Check the chat befo
 internal fun bangUnconfirmed(agentName: String) =
     "Sent to $agentName, but its screen does not show the command yet. Check the chat before running it again."
 
-/** Why a command could not be typed, on its row and card. */
-internal fun bangRefusal(result: AppViewModel.LoginResult, why: Herdr.BangSend?, agentName: String): String = when {
-    result == AppViewModel.LoginResult.BUSY -> "Not sent: the app is still sending to this pane. Try again in a moment."
-    why == Herdr.BangSend.HELPER_VIEW -> "Not sent: Claude Code is showing a helper's view, not the main session; switch it back to main in Terminal first."
-    why == Herdr.BangSend.NO_SHELL_MODE -> "Not sent: $agentName did not show its shell mode after the ! key, so the command was not typed. Clear any ! left in its input box in Terminal, then try again."
-    else -> "Not sent: the pane could not be checked. Nothing was typed."
-}
+/** Why a command could not be typed, on its row and card. Every other reason waits and is tried again. */
+internal fun bangNoShellMode(agentName: String): String =
+    "Not sent: $agentName did not show its shell mode after the ! key, so the command was not typed. Clear any ! left in its input box in Terminal, then try again."
 
 /**
  * Run on a card: one tap, one run, of exactly the command the card shows. For the agent's own shell mode it becomes a row
