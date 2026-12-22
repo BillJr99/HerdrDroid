@@ -8328,6 +8328,8 @@ class AppViewModel internal constructor(
         onRead: () -> Unit = {},
         /** 2.2.18: told when another agent or session is in the pane now. */
         onOccupant: () -> Unit = {},
+        /** Told when a rebuilt question's screen now shows another whole one. */
+        onReplaced: () -> Unit = {},
     ): Pair<Prompt, CardGuard?>? {
         if (shown.terminalReview || shown.historyReviewOnly || !isCurrent(h) ||
             shown.guardedShortcutApproval && (h.backend != Backend.TUI || !hasStableOccupant(pane))) return null
@@ -8354,9 +8356,11 @@ class AppViewModel internal constructor(
         }.takeUnless { it.isBlank() } ?: return null
         if (!isCurrent(h) || guardedChoice && !foreground) return null
         onRead()
-        // A rebuilt question that can't be rebuilt again is gone only if the screen itself shows no dialog.
+        // A rebuilt question that can't be rebuilt again is over only if the screen itself shows no dialog, or another whole one.
         fun unrebuilt(): Pair<Prompt, CardGuard?>? {
-            if (detectPrompt(text, currentPane.status == Status.NEEDS_YOU, currentPane.agent, versionFor(server, pane.agent)) == null) onGone()
+            val there = detectPrompt(text, currentPane.status == Status.NEEDS_YOU, currentPane.agent, versionFor(server, pane.agent))
+            if (there == null) onGone()
+            else if (!there.terminalReview && !there.clipped && !there.topOffScreen && !cardAnswerStillFits(shown, there)) onReplaced()
             return null
         }
         val live = if (pane.agent == "pi" && h.backend == Backend.TUI) {
@@ -9235,7 +9239,7 @@ class AppViewModel internal constructor(
     /** Whether [shown] is still asked after its keys. 2.2.32: nothing more is ever pressed. */
     private suspend fun CardTarget.stillAsked(h: Herdr, shown: Prompt): Boolean {
         var gone = false
-        suspend fun asked(): Boolean? = freshAnswerGuarded(h, shown, onGone = { gone = true }, fits = { _, _ -> true })
+        suspend fun asked(): Boolean? = freshAnswerGuarded(h, shown, onGone = { gone = true }, onReplaced = { gone = true }, fits = { _, _ -> true })
             ?.let { cardAnswerStillFits(shown, it.first) } ?: false.takeIf { gone }
         // At once, after a redraw's time, and once nothing still draws. No checked read is no proof of delivery.
         for (pause in listOf(0L, SUBMIT_RECEIPT_MS, SUBMIT_STABLE_MS)) {
