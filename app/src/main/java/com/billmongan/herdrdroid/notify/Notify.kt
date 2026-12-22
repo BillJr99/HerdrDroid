@@ -826,7 +826,7 @@ object Notify {
         runCatching { post(ctx, id(serverId, paneId), n, SEND_FAILED_TAG) }
     }
 
-    /** That pane's chat is on screen, with the same note in it. */
+    /** That pane is on screen, with the same note in it. */
     fun clearSendFailed(ctx: Context, serverId: String, paneId: String) {
         runCatching { NotificationManagerCompat.from(ctx).cancel(SEND_FAILED_TAG, id(serverId, paneId)) }
     }

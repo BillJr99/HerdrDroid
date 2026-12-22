@@ -201,15 +201,30 @@ class QuietAlerts2233Test {
         assertTrue(lines().isEmpty())
     }
 
-    @Test fun aScreenReadOverAnotherConnectionIsNotUsed() {
+    /** The pane id may belong to something else then. The follow is kept for a finish that is sure. */
+    @Test fun aReconnectBeforeOrDuringTheReadEndsIt() {
         Follows.set(prefs, server.id, pane, true)
-        lateinit var fake: Fake
-        fake = Fake("The old screen.") { fake.connection = Any() }
-        poll(pane) { fake.client }
-        poll(pane.copy(status = Status.DONE)) { fake.client }
-        settle()
-        val n = manager.activeNotifications.single { it.tag == null }.notification
-        assertFalse(n.extras.getCharSequence("android.text").toString().contains("old screen"))
+        for (during in listOf(false, true)) {
+            var reads = 0
+            lateinit var fake: Fake
+            fake = Fake("The old screen.") { reads++; if (during) fake.connection = Any() }
+            poll(pane) { fake.client }
+            poll(pane.copy(status = Status.DONE)) { fake.client }
+            if (!during) fake.connection = Any()
+            settle()
+            assertEquals("during: $during", during, reads > 0)
+            assertTrue("during: $during", titles().isEmpty() && lines().isEmpty())
+            assertTrue("during: $during", Follows.has(prefs, server.id, pane))
+        }
+    }
+
+    /** Android ended the app, and its note with it: the alert is the only word left about the failure. */
+    @Test fun aFailedSendThePaneNoLongerShowsKeepsItsAlert() {
+        vm.noteSendProblem(server.id, pane.id, "Not sent to claude: a question is open.")
+        state("sendNotices", emptyList<AppViewModel.SendNotice>())
+        vm.onForeground()
+        open()
+        assertEquals(1, titles().size)
     }
 
     @Test fun openingTheAppEmptiesTheSummary() {

@@ -49,19 +49,19 @@ internal fun AppViewModel.noteFinish(serverId: String, serverLabel: String, p: P
     if (replaced || p.status == Status.WORKING || p.status == Status.NEEDS_YOU) finishes.jobs.remove(key)?.cancel()
     if (replaced || before != Status.WORKING || !p.status.over || p.agent == null) return
     val ended = away.ending(serverId, p)
+    val h = client()
+    val connection = h?.connectionIdentity
     finishes.jobs[key] = viewModelScope.launch {
         delay(Follows.SETTLE_MS)
-        fun over() = watching && lastStatus[key]?.over == true && finishes.who[key] == who && !probePane(serverId, p.id)
+        // After a reconnect the pane id may belong to something else, so nothing is read, said or used up.
+        fun over() = watching && lastStatus[key]?.over == true && finishes.who[key] == who && !probePane(serverId, p.id) &&
+            h === client() && h?.connectionIdentity === connection
         if (!over()) return@launch
         val app = getApplication<Application>()
         val prefs = AppPrefs(app)
-        val h = client()
-        val connection = h?.connectionIdentity
-        val read = runCatching { h?.read(p.id, NOTIFY_READ_LINES, preserveGlyphs = true, expectedConnection = connection) }.getOrNull()
+        val text = runCatching { h?.read(p.id, NOTIFY_READ_LINES, preserveGlyphs = true, expectedConnection = connection) }.getOrNull().orEmpty()
         ensureActive()
         if (!over()) return@launch
-        // After a reconnect the pane id may belong to something else, so that screen says nothing.
-        val text = read?.takeIf { h === client() && (connection == null || h?.connectionIdentity === connection) }.orEmpty()
         val followed = Follows.has(prefs, serverId, p)
         if (followed) Follows.set(prefs, serverId, p, false)
         val error = com.billmongan.herdrdroid.herdr.agentErrorNotice(text, p.agent, p.agentName)
@@ -90,7 +90,15 @@ internal fun AppViewModel.alertFailedSend(serverId: String, paneId: String, text
     Notify.sendFailed(getApplication(), serverId, server.label, paneId, text)
 }
 
-/** Back in front: the agent list says what the quiet summary said. A failed send stays until its own chat is on screen. */
+/**
+ * [pane], "server, pane", came on screen: its chat and its terminal both show the note about a failed send. After
+ * Android ended the app that note is gone, and the alert is all that is left of it.
+ */
+internal fun AppViewModel.failedSendSeen(pane: Pair<String, String>) {
+    if (sendNotices.any { it.serverId == pane.first && it.paneId == pane.second }) Notify.clearSendFailed(getApplication(), pane.first, pane.second)
+}
+
+/** Back in front: the agent list says what the quiet summary said. A failed send stays until its own pane is on screen. */
 internal fun AppViewModel.quietReturn() {
     away.returned()
     QuietSummary.clear(getApplication())
