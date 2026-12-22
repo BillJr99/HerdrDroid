@@ -193,18 +193,18 @@ internal fun claudeTurnRunning(screen: String): Boolean {
 }
 
 private val CLAUDE_VIM_FOOTER = Regex("""^ {1,4}-- [A-Z][A-Z ]* -- (?:⏵⏵?|⏸) \S""")
-private val CLAUDE_CUT_FOOTER = Regex("""^ {1,4}(?:-- [A-Z][A-Z ]* -- )?(?:⏵⏵?|⏸) \S.* · (e[^·]*)…$""")
+private val CLAUDE_CUT_FOOTER = Regex("""^ {1,4}(?:-- [A-Z][A-Z ]* -- )?(?:⏵⏵?|⏸) \S.* · ([e/][^·]*)…$""")
 private val REVERSE_VIDEO = Regex("\u001B\\[(?:[01];)*7[;m]")
 
 /**
  * Claude's footer [raw], with its styles, can't say "esc to interrupt": vim mode leaves it out ("  -- INSERT -- ⏵⏵ auto
- * mode on"), a narrow pane cuts it ("… · e…"). Not when the task row in it has the keyboard: that is drawn in reverse
+ * mode on"), a narrow pane cuts it ("… · e…") or the hint before it ("… · /tasks to s…"). Not when the task row in it has the keyboard: that is drawn in reverse
  * video, and reads "enter to view tasks" outside vim mode.
  */
 private fun claudeFooterHidesHint(raw: String): Boolean {
     val row = stripAnsi(raw).trimEnd()
     if ('\u001B' !in raw || REVERSE_VIDEO.containsMatchIn(raw) || "enter to" in row || "esc to stop" in row) return false
-    return if (row.endsWith("…")) CLAUDE_CUT_FOOTER.find(row)?.let { "esc to interrupt".startsWith(it.groupValues[1]) } == true
+    return if (row.endsWith("…")) CLAUDE_CUT_FOOTER.find(row)?.let { m -> listOf("esc to interrupt", "/tasks to see subagents").any { it.startsWith(m.groupValues[1]) } } == true
     else CLAUDE_VIM_FOOTER.containsMatchIn(row)
 }
 

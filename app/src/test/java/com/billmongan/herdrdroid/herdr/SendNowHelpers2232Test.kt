@@ -222,7 +222,7 @@ class SendNowHelpers2232Test {
     @Test fun aHiddenHintIsOnlyACutEscToInterrupt() {
         val cut = cap("footer-cut-45-columns")
         val vim = cap("vim-insert")
-        for (words in listOf("enter to view tasks", "enter to vi…", "en…", "esc to stop", "esc to st…", "/ta…", "…"))
+        for (words in listOf("enter to view tasks", "enter to vi…", "en…", "esc to stop", "esc to st…", "/tx…", "…"))
             assertNoSendNow(words, cut.replace("· e…", "· $words").also { assertNotEquals(cut, it) }, saw = cut)
         for (words in listOf("enter to view tasks", "en…", "esc to stop"))
             assertNoSendNow("vim, $words", vim.replace("(shift+tab to cycle)", "· $words").also { assertNotEquals(vim, it) }, saw = vim)
@@ -232,6 +232,22 @@ class SendNowHelpers2232Test {
             val rows = s.split("\n").toMutableList()
             rows[rows.indexOfLast { Regex("^[*·✢✳✶✻✽] .*… \\(").containsMatchIn(stripAnsi(it)) }] = "✻ Waiting for 3 background agents to fini…"
             assertNoSendNow("$n: only helpers run", rows.joinToString("\n"), saw = s)
+        }
+    }
+
+    /** Simulated: a pane that cuts the footer inside "/tasks to see subagents", which stands before "esc to interrupt". Every width of it. */
+    @Test fun aFooterCutInsideTheSubagentsHintDoesNotRefuseTheKey() {
+        val cut = cap("footer-cut-45-columns")
+        val focused = cap("task-row-focused-46-columns")
+        val hint = "/tasks to see subagents"
+        for (n in 1..hint.length) {
+            val words = "· ${hint.take(n)}…"
+            val s = cut.replace("· e…", words)
+            assertNotEquals(cut, s)
+            assertEquals(words, 2, queue(s)?.size)
+            assertTrue(words, backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, s))
+            assertEquals(words, 0, guard(s))
+            assertNoSendNow("focused, $words", focused.replace("· e…", words).also { assertNotEquals(focused, it) }, saw = focused)
         }
     }
 
