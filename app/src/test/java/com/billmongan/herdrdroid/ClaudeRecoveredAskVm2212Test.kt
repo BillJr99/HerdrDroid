@@ -229,6 +229,13 @@ class ClaudeRecoveredAskVm2212Test {
         assertTrue(recovered.recoveredClaudeAsk)
         assertEquals(listOf("Disk cleanup" to true), recovered.shownParts().tabs.map { it.title to it.current })
         assertEquals(6, recovered.choices.size)
+
+        // 2.2.32: the dialog closing is proof for a rebuilt question too: no "can't tell".
+        onSendKeys = { frame = "● Done.\n\n❯ "; recent = frame }
+        vm.answerChoice("p1", recovered, recovered.choices[1], target = checkNotNull(vm.cardTarget("p1")))
+        settle()
+        assertTrue("$sent", sent.isNotEmpty())
+        assertFalse("${vm.notice}", "can't tell" in vm.notice.orEmpty())
     }
 
     private fun fixture(test: Fixture.() -> Unit) {

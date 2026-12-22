@@ -4023,14 +4023,19 @@ class AppViewModel internal constructor(
         val reading = paneForLogRead(p)
         val bound = logBound(p, reading)
         val couldRead = canPoll
-        val r = quietly(allowBackground) { it.transcript(reading, cursor, transcriptScript) }
+        // A hung read shows the screen view after a short wait; the read itself goes on.
+        val wait = if (transcriptAnsweredVisit == visit) null else viewModelScope.launch {
+            delay(com.billmongan.herdrdroid.herdr.TRANSCRIPT_WAIT_MS)
+            if (paneVisit == visit && herdr === client) transcriptGaveUp = true
+        }
+        val r = try { quietly(allowBackground) { it.transcript(reading, cursor, transcriptScript) } } finally { wait?.cancel() }
         if (r == null) {
             DiagLog.log("chat", "$paneId: the log reader didn't run (${p.agent}, link $link)")
             settleHermesResume(paneId)
             // 2.2.2: a reader that keeps failing to run this visit shows the screen view instead (counted
             // in the reader's own answers, not in screen reads, which came in faster than a slow log).
             if (couldRead && canPoll && paneVisit == visit && herdr === client && (screen as? Screen.Agent)?.paneId == paneId &&
-                logBoundCurrent(paneId, bound) && transcriptAnsweredVisit != visit && !transcriptGaveUp &&
+                logBoundCurrent(paneId, bound) && transcriptAnsweredVisit != visit &&
                 ++transcriptWaitReads >= com.billmongan.herdrdroid.herdr.TRANSCRIPT_READER_FAILURES) {
                 transcriptGaveUp = true
                 DiagLog.log("chat", "$paneId: the log reader failed $transcriptWaitReads times; showing the screen view")
@@ -4108,10 +4113,14 @@ class AppViewModel internal constructor(
 
     private fun applyTranscript(paneId: String, r: TranscriptRead, bound: LogBound) {
         if (transcriptPane != paneId) return
-        // "No log" twice settles the view; a kept copy needs a good read.
+        // "No log" twice in a row settles the view, and a kept copy then goes: it is not live.
         val shownHere = (screen as? Screen.Agent)?.paneId == paneId
-        if (shownHere && (r.ok || transcriptItems.isEmpty() && ++transcriptMisses >= com.billmongan.herdrdroid.herdr.TRANSCRIPT_MISSING_ANSWERS))
+        val keptMissed = !r.ok && transcriptSaved && transcriptCursor.isEmpty()
+        if (r.ok) transcriptMisses = 0
+        if (shownHere && (r.ok || (keptMissed || transcriptItems.isEmpty()) && ++transcriptMisses >= com.billmongan.herdrdroid.herdr.TRANSCRIPT_MISSING_ANSWERS)) {
+            if (keptMissed) blankTranscript(paneId)
             transcriptAnsweredVisit = paneVisit
+        }
         if (!r.ok) {
             // Why the chat view stays off is worth a line in the diagnostics (1.4.1).
             if (transcriptItems.isEmpty()) {
@@ -8323,6 +8332,8 @@ class AppViewModel internal constructor(
         onRead: () -> Unit = {},
         /** 2.2.18: told when another agent or session is in the pane now. */
         onOccupant: () -> Unit = {},
+        /** Told when a rebuilt question's screen now shows another whole one. */
+        onReplaced: () -> Unit = {},
     ): Pair<Prompt, CardGuard?>? {
         if (shown.terminalReview || shown.historyReviewOnly || !isCurrent(h) ||
             shown.guardedShortcutApproval && (h.backend != Backend.TUI || !hasStableOccupant(pane))) return null
@@ -8349,6 +8360,13 @@ class AppViewModel internal constructor(
         }.takeUnless { it.isBlank() } ?: return null
         if (!isCurrent(h) || guardedChoice && !foreground) return null
         onRead()
+        // A rebuilt question that can't be rebuilt again is over only if the screen itself shows no dialog, or another whole one.
+        fun unrebuilt(): Pair<Prompt, CardGuard?>? {
+            val there = detectPrompt(text, currentPane.status == Status.NEEDS_YOU, currentPane.agent, versionFor(server, pane.agent))
+            if (there == null) onGone()
+            else if (!there.terminalReview && !there.clipped && !there.topOffScreen && !cardAnswerStillFits(shown, there)) onReplaced()
+            return null
+        }
         val live = if (pane.agent == "pi" && h.backend == Backend.TUI) {
             // pi's live select first (any status); a blocked pi pane's other questions (a numbered or y/n
             // prompt, an approval box) are read as detectPrompt reads them for its card.
@@ -8356,7 +8374,7 @@ class AppViewModel internal constructor(
                 detectPrompt(text, true, currentPane.agent, versionFor(server, pane.agent)) else null
         } else if (shown.recoveredClaudeAsk) {
             val blocked = currentPane.status == Status.NEEDS_YOU
-            val recovered = recoverClaudeAsk(h, raw, blocked) ?: return null
+            val recovered = recoverClaudeAsk(h, raw, blocked) ?: return unrebuilt()
             if (!foreground || occupant == null) return null
             detectPrompt(recovered, blocked, currentPane.agent, versionFor(server, pane.agent))
         } else if (shown.recoveredClippedApproval) {
@@ -8365,7 +8383,8 @@ class AppViewModel internal constructor(
             val recovered = com.billmongan.herdrdroid.herdr.completeClippedDialog(raw, blocked, currentPane.agent, versionFor(server, pane.agent)) { n ->
                 if (isCurrent(h)) h.readCardHistory(pane.id, n, connection) else null
             }
-            if (recovered == raw || !isCurrent(h) || h.readStyledViewport(pane.id, connection) != raw || !isCurrent(h)) return null
+            if (recovered == raw) return unrebuilt()
+            if (!isCurrent(h) || h.readStyledViewport(pane.id, connection) != raw || !isCurrent(h)) return null
             detectPrompt(recovered, blocked, currentPane.agent, versionFor(server, pane.agent))?.takeIf { it.recoveredClippedApproval }
         } else {
             val detected = detectPrompt(text, currentPane.status == Status.NEEDS_YOU, currentPane.agent, versionFor(server, pane.agent))
@@ -9224,16 +9243,14 @@ class AppViewModel internal constructor(
     /** Whether [shown] is still asked after its keys. 2.2.32: nothing more is ever pressed. */
     private suspend fun CardTarget.stillAsked(h: Herdr, shown: Prompt): Boolean {
         var gone = false
-        var read = false
-        suspend fun asked(): Boolean? = freshAnswerGuarded(h, shown, onRead = { read = true }, onGone = { gone = true }, fits = { _, _ -> true })
+        suspend fun asked(): Boolean? = freshAnswerGuarded(h, shown, onGone = { gone = true }, onReplaced = { gone = true }, fits = { _, _ -> true })
             ?.let { cardAnswerStillFits(shown, it.first) } ?: false.takeIf { gone }
-        // At once, after a redraw's time, and once nothing still draws. No read is no proof of delivery.
-        if ((asked() ?: !read) == false) return false
-        for (pause in listOf(SUBMIT_RECEIPT_MS, SUBMIT_STABLE_MS)) {
-            submitReceiptPause(pause)
+        // At once, after a redraw's time, and once nothing still draws. No checked read is no proof of delivery.
+        for (pause in listOf(0L, SUBMIT_RECEIPT_MS, SUBMIT_STABLE_MS)) {
+            if (pause > 0) submitReceiptPause(pause)
             if (asked() == false) return false
         }
-        DiagLog.log("answer", "${pane.id}: still showing")
+        DiagLog.log("answer", "${pane.id}: not seen to close")
         return true
     }
 
