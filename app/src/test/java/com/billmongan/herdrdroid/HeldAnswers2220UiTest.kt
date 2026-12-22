@@ -2,12 +2,15 @@ package com.billmongan.herdrdroid
 
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -216,6 +219,29 @@ class HeldAnswers2220UiTest {
             vm.answeredElsewhere("fixture", "p1")
             assertNull("with no live try the held answer is spent", vm.heldAnswer("fixture", "p1"))
         }
+    }
+
+    /** 2.2.32: Terminal's buttons for a tall permission are off for as long as a second tap is refused. */
+    @Test fun terminalPermissionButtonsStayOffUntilASecondTapIsTaken() = run(res("screens/claude/derived-2.1.330-tall/scrolled-ask.txt")) {
+        vm.submitReceiptPause = {}
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var waiting = false
+        vm.heldAnswerPause = { waiting = true; gate.await() }
+        show()
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithText("Terminal view").performClick()
+        val yes = rule.onNodeWithTag("terminal-permission-1")
+        yes.assertIsEnabled().performClick()
+        drainUntil { waiting && !vm.answerInFlight("p1") }
+        rule.waitForIdle()
+        yes.assertIsNotEnabled().performClick()
+        rule.waitForIdle()
+        assertEquals("one tap, one set of keys", listOf("enter"), sent)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(9))
+        gate.complete(Unit)
+        drainUntil { vm.heldAnswer("fixture", "p1")?.phase == AnswerPhase.DROPPED }
+        rule.waitForIdle()
+        yes.assertIsEnabled()
     }
 
     /** Oh My Pi's Submit sits on the card with the options and has no step that shows the answers first. */

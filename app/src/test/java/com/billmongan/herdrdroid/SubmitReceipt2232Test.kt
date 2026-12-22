@@ -2,7 +2,9 @@ package com.billmongan.herdrdroid
 
 import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Occupant
 import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.Status
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -185,6 +187,69 @@ class SubmitReceipt2232Test {
     /** What the pane's own read does when the next question comes up. */
     private fun SuccessiveCardAnswerTest.Fixture.readsLater() =
         vm.rememberCard("fixture", checkNotNull(vm.pane("p1")), shown(), frame)
+
+    // ---- an answer that landed late takes its own note away ----
+
+    /** The question closed: the agent works on and its screen shows no dialog, as the open pane's own reads see it. */
+    private fun SuccessiveCardAnswerTest.Fixture.closes() {
+        frame = "● Done.\n\n❯ "
+        status(Status.WORKING)
+        repeat(2) { readSelectedPane() }
+    }
+
+    @Test fun aLateCloseDuringTheWaitLeavesNoNoteAndKeepsTheHold() = permission {
+        vm.submitReceiptPause = {}
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var waiting = false
+        vm.heldAnswerPause = { waiting = true; gate.await() }
+        readSelectedPane()
+        val card = displayed()
+        vm.giveCardAnswer("p1", vm.pane("p1"), card, AnswerAct.Pick(card.choices.first()), "Yes")
+        drainUntil { waiting }
+        closes()
+        assertNull("${vm.heldAnswer("fixture", "p1")?.phase}", vm.heldAnswer("fixture", "p1"))
+        gate.complete(Unit)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull("no note comes later", vm.heldAnswer("fixture", "p1"))
+        frame = dotOn
+        status(Status.NEEDS_YOU)
+        assertStillHeld()
+    }
+
+    @Test fun aLateCloseTakesTheShownNoteAway() = permission {
+        waitsPass()
+        assertEquals(AnswerPhase.DROPPED, tapCard("Yes")?.phase)
+        // A read in the middle of a redraw, while the agent still waits, and a blank one prove nothing.
+        frame = "● Done.\n\n❯ "
+        repeat(2) { readSelectedPane() }
+        assertNotNull("one read without the question is not enough", vm.heldAnswer("fixture", "p1"))
+        frame = ""
+        status(Status.WORKING)
+        repeat(2) { readSelectedPane() }
+        assertNotNull("a blank read says nothing", vm.heldAnswer("fixture", "p1"))
+        closes()
+        assertNull(vm.heldAnswer("fixture", "p1")?.note)
+        assertEquals(listOf("enter"), sent)
+    }
+
+    @Test fun aLateCloseSeenFromAnotherPaneTakesTheNoteAway() = permission {
+        waitsPass()
+        assertEquals(AnswerPhase.DROPPED, tapCard("Yes")?.phase)
+        status(Status.WORKING)
+        val pane = checkNotNull(vm.pane("p1"))
+        val now = android.os.SystemClock.elapsedRealtime()
+        vm.onPaneText("fixture", pane, Occupant.of(pane), dotOn, now)
+        assertNotNull("the question still shows", vm.heldAnswer("fixture", "p1"))
+        vm.onPaneText("fixture", pane, Occupant.of(pane), "● Done.\n\n❯ ", now + 1)
+        assertNull(vm.heldAnswer("fixture", "p1")?.note)
+    }
+
+    @Test fun aFirstReadThatShowsNothingIsNoProofOfADeliveredAnswer() = permission {
+        afterKeys = { "" }
+        assertFalse(delivers())
+        assertEquals(listOf("enter"), sent)
+        assertCannotTell()
+    }
 
     // ---- another question took its place: the first answer landed ----
 
