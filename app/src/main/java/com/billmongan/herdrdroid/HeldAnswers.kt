@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.herdr.CardInput
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
@@ -24,8 +25,12 @@ import kotlinx.coroutines.launch
  * One that has waited (no link, a lock, the app away, or more than [BRIEF_MS]), or was tapped on a card last read longer
  * ago than that, also needs proof that the question is the
  * one it was given to and not a later one with the same words ([proveAsk]); without it nothing is sent and the
- * card asks for a new tap. A question with steps is never held: one answer is kept per pane, so a later step would go
- * without the earlier ones.
+ * card asks for a new tap.
+ *
+ * 2.2.32 ("Really cut down on question render failures, answer failures and refusals"): what stops an answer before
+ * anything was entered is judged by [stopOf]. A reason that passes by itself is waited out here, for questions with steps
+ * too, and the question is read again before every try. One answer is kept per pane, so while one waits on a form whose
+ * answers add up, a tap on another row is not taken: Submit would go without it.
  */
 
 internal sealed interface AnswerAct {
@@ -69,8 +74,14 @@ internal class HeldAnswer(
  */
 internal class AnswerAttempt {
     var job: Job? = null
-    /** Keys or text may have reached the pane: from here on nothing is ever sent again. */
+    /** Text may be in the answer field. Arrows alone do not count: they answer nothing, and each try reads the highlight. */
     var wrote = false
+    /** The answer's own text went into the field, and no Enter with it. */
+    var text = false
+    /** A key that answers may have reached the pane: from here on nothing is ever sent again. */
+    var committed = false
+    /** The computer refused or could not make its check before the keys: the screen moved, no more than that. */
+    var moved = false
     var said: String? = null
     var delivered = false
     /** The answer this is a try of. */
@@ -78,10 +89,27 @@ internal class AnswerAttempt {
     /** Set when the answer needs proof of its question; cleared by the read that gives it. */
     var toProve: HeldAnswer? = null
 
-    /** Right before anything is typed. */
-    fun writing() {
+    /** Right before [input] is typed; null for input of another kind, which counts as an answer. */
+    fun writing(input: CardInput? = null) {
         if (toProve != null) throw AskIsNew()
+        val keys = (input as? CardInput.Keys)?.keys
+        // A key tapped on the card is the answer itself.
+        if (keys != null && of?.act !is AnswerAct.Key) {
+            if (keys.all { it in MOVES }) return
+            if (keys.all { it in EDITS }) { wrote = true; return }
+        }
         wrote = true
+        if (input is CardInput.Text && !input.enter) text = true else committed = true
+    }
+
+    /** The state to go [back] to when the computer refused the input before typing any of it. */
+    fun mark() = Triple(wrote, text, committed)
+    fun back(to: Triple<Boolean, Boolean, Boolean>) { wrote = to.first; text = to.second; committed = to.third }
+
+    private companion object {
+        val MOVES = setOf("up", "down", "left", "right")
+        /** Ctrl+U empties the field, Tab opens Codex's notes, and Shift+Left its list of questions. */
+        val EDITS = setOf("ctrl+u", "tab", "shift+left")
     }
 }
 
@@ -98,15 +126,11 @@ internal const val ANSWER_UNCONFIRMED = "Could not confirm delivery. Refresh the
 internal const val ANSWER_WAITED_TOO_LONG = "Not sent. This answer waited 10 minutes and could not go. Answer again if the question is still open."
 
 internal const val ANSWER_ASK_IS_NEW = "Not sent. The question may be new since you answered. Tap again to answer this one."
+internal const val ANSWER_ONE_FIRST = "Your last answer to this question is still on its way. Tap again once it is in."
 internal const val ANSWER_NEEDS_LINK = "Not sent. This question needs the connection. Answer again once it is back."
 
-/** Reasons that can pass by themselves. Any other reason, known or not, ends the answer. */
-private val PASSING = setOf(ANSWER_NO_LINK, ANSWER_LANE_BUSY, ANSWER_LINK_CHANGED, ANSWER_UNCONFIRMED, LOCKED_ANSWER_NOTE)
-/** Reasons that can pass, but not for ever: the screen could not be read in full. */
-private val UNREADABLE = setOf(QUESTION_UNVERIFIED_NOTE, ANSWER_PANE_UNCHECKED)
 /** Reasons that mean the question is over for this answer. */
 private val OVER = setOf(CURRENT_CARD_NOTE, QUESTION_GONE_NOTE, OCCUPANT_REFUSAL, OMP_ANSWERED_NOTE, ANSWER_ASK_IS_NEW, ANSWER_NEEDS_LINK)
-private const val UNREADABLE_TRIES = 3
 private const val HOLD_MS = 10 * 60_000L
 /** The same question is still up after so short a wait. */
 private const val BRIEF_MS = 10_000L
@@ -146,19 +170,13 @@ internal fun AppViewModel.giveCardAnswer(paneId: String, drawn: Pane?, prompt: P
     giveAnswer(HeldAnswer(server, drawn ?: paneOn(server, paneId) ?: return flash(ANSWER_NO_LINK), prompt, act, label))
 }
 
-private val STEP = Regex("""^Question \d+/\d+""")
-
-/** A question with steps, ticks or a form behind it: an answer to it makes sense only after the ones before. */
-internal fun isForm(p: Prompt): Boolean = p.multi || p.ompAsk != null || p.ompForm != null || p.compactAsk != null || p.openCodeForm ||
-    p.claudeCheckboxAction != null || p.codexQueued || p.shownParts().tabs.size >= 2 || STEP.containsMatchIn(p.question)
-
-/** Whether an answer to [p] given while [server] is away can wait for it: not steps, nor a question nothing could prove later. */
+/** Whether an answer to [p] given while [server] is away can wait for it: not to a question nothing could prove later. */
 internal fun AppViewModel.canWaitForLink(server: String, paneId: String, p: Prompt): Boolean =
-    !isForm(p) && (isMenu(p) || com.billmongan.herdrdroid.herdr.tellsApart(cardCache.get(server, paneId, null)?.let { rowsAboveAsk(it.screen, p) }))
+    isMenu(p) || com.billmongan.herdrdroid.herdr.tellsApart(cardCache.get(server, paneId, null)?.let { rowsAboveAsk(it.screen, p) })
 
 /** A question that approves nothing: the same words and choices asked again take the same answer. */
 internal fun isMenu(p: Prompt): Boolean = p.claudeAsk || p.compactAsk != null || p.codexQuestion || p.copilotAsk || p.grokAsk ||
-    p.ompAsk != null || p.hermesClarify || p.openCodeQuestionFrame != null
+    p.ompAsk != null || p.ompForm != null || p.hermesClarify || p.openCodeQuestionFrame != null || p.codexQueued
 
 /**
  * 2.2.32 (the user: "Not sent the question may be new please fix"): whether [live], read just now and already checked to
@@ -225,6 +243,10 @@ internal fun AppViewModel.giveAnswer(a: HeldAnswer, confirmed: Boolean = false) 
     if (old?.phase == AnswerPhase.SENDING) {
         flash(ANSWER_ALREADY_SENDING); a.feedback(ANSWER_ALREADY_SENDING); return
     }
+    // The answers of such a form go together, so the one that waits goes first ([addsUp]).
+    if (old?.phase == AnswerPhase.HELD && old.act != a.act && addsUp(old.prompt)) {
+        flash(ANSWER_ONE_FIRST); a.feedback(ANSWER_ONE_FIRST); return
+    }
     noteInstance(a)
     (a.act as? AnswerAct.Pick)?.choice?.let { c ->
         // A choice the app never sends says why at once, connected or not.
@@ -269,7 +291,7 @@ private fun AppViewModel.drop(a: HeldAnswer, why: String) {
 }
 
 /** A target bound to the answer's own server and pane, whatever screen is open; null while nothing can be sent there. */
-private fun AppViewModel.heldTarget(a: HeldAnswer): AppViewModel.CardTarget? {
+internal fun AppViewModel.heldTarget(a: HeldAnswer): AppViewModel.CardTarget? {
     if (locked || !serverLive(a.server)) return null
     val client = clientFor(a.server) ?: return null
     return AppViewModel.CardTarget(client, client.connectionIdentity ?: return null, a.server, paneVisit,
@@ -279,7 +301,7 @@ private fun AppViewModel.heldTarget(a: HeldAnswer): AppViewModel.CardTarget? {
 private suspend fun AppViewModel.carry(a: HeldAnswer) {
     val began = android.os.SystemClock.elapsedRealtime()
     fun waited() = android.os.SystemClock.elapsedRealtime() - began
-    var unreadable = 0
+    val stops = AnswerStops()
     var seen = 0L
     var first = true
     var link: Any? = null
@@ -298,25 +320,27 @@ private suspend fun AppViewModel.carry(a: HeldAnswer) {
             if (!answerInFlight(a.server, a.pane.id)) {
                 a.phase = AnswerPhase.SENDING
                 val t = attempt(a, target)
-                if (t.wrote || t.delivered) return sent(a, t)
+                if (t.committed || t.delivered) return sent(a, t)
                 // With nothing said the question changed; a new card that already points to the same answer says so itself.
                 val why = t.said ?: if (carriesAnswer(a.server, a.pane.id)) return forget(a) else CURRENT_CARD_NOTE
-                if (why !in PASSING && why !in UNREADABLE) return drop(a, why)
-                if ((why in UNREADABLE || why == ANSWER_UNCONFIRMED && serverLive(a.server)) && ++unreadable >= UNREADABLE_TRIES) return drop(a, why)
-                pause = HELD_RETRY_MS
+                val stop = stopOf(why, t, a, serverLive(a.server))
+                if (stops.spent(stop)) return drop(a, if (stop == AnswerStop.TYPED) typedNote(why, t) else why)
+                // The question was not there, or not whole: a later one with its words needs proof.
+                if (stop == AnswerStop.SETTLE) a.strict = true
+                if (stop == AnswerStop.WAIT) pause = HELD_RETRY_MS
                 refused = why
             }
         } else if (!serverLive(a.server) || locked || !foreground) seen = waited()
         else if (waited() - seen > MISSING_MS) return drop(a, QUESTION_GONE_NOTE)
         a.waited = true
-        // Nothing to prove it by later, or steps before it: say so now instead of promising to send it.
-        if (isForm(a.prompt) || a.strict && !isMenu(a.prompt) && !com.billmongan.herdrdroid.herdr.tellsApart(a.above)) return drop(a, refused?.takeIf { serverLive(a.server) } ?: ANSWER_NEEDS_LINK)
+        // Nothing to prove it by later: say so now instead of promising to send it.
+        if (a.strict && !isMenu(a.prompt) && !com.billmongan.herdrdroid.herdr.tellsApart(a.above)) return drop(a, refused?.takeIf { serverLive(a.server) } ?: ANSWER_NEEDS_LINK)
         a.phase = AnswerPhase.HELD
         heldAnswerPause(pause)
     }
 }
 
-private const val HELD_LOOK_MS = 500L
+internal const val HELD_LOOK_MS = 500L
 private const val HELD_RETRY_MS = 2_000L
 
 private suspend fun AppViewModel.attempt(a: HeldAnswer, target: AppViewModel.CardTarget): AnswerAttempt {
@@ -341,20 +365,21 @@ private suspend fun AppViewModel.attempt(a: HeldAnswer, target: AppViewModel.Car
 private suspend fun AppViewModel.sent(a: HeldAnswer, t: AnswerAttempt) {
     cardCache.drop(a.server, a.pane.id)
     val said = t.said
-    if (said == null || said.startsWith("Sent ") || t.delivered) {
+    if (said == null || said.startsWith("Sent ") || t.delivered && !unsure(said)) {
         forget(a)
         said?.let(::flash)
-    } else {
-        a.mayHaveGone = true
-        // 2.2.32: this note asks for another tap, so it and the buttons come once a tap is taken again. Another question ends the wait.
-        if (said.startsWith(com.billmongan.herdrdroid.herdr.SUBMIT_UNSURE)) while (recentAnswerAge(a.server, a.pane.id) { true } != null) {
-            if (cardCache.get(a.server, a.pane.id, null) != null) return forget(a)
-            heldAnswerPause(HELD_LOOK_MS)
-            // The question closed meanwhile ([questionClosed]).
-            if (heldAnswer(a.server, a.pane.id) !== a) return
-        }
-        drop(a, if (said == ANSWER_UNCONFIRMED) CARD_MAY_HAVE_SENT else said)
+        return
     }
+    a.mayHaveGone = true
+    // 2.2.32: read on until the screen tells. Nothing more is pressed, and the card asks for a tap only when one is taken again.
+    val still = whetherStillAsked(a, said)
+    if (heldAnswer(a.server, a.pane.id) !== a) return
+    if (still == false) {
+        if (!t.delivered && a.act is AnswerAct.Typed) a.delivered()
+        return forget(a)
+    }
+    drop(a, if (still == true) com.billmongan.herdrdroid.herdr.submitUnsureNote(a.pane.agentName.ifBlank { "the agent" })
+        else if (said == ANSWER_UNCONFIRMED) CARD_MAY_HAVE_SENT else said)
 }
 
 /**

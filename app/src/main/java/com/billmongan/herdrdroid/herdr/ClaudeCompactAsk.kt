@@ -219,7 +219,7 @@ internal object ClaudeCompactAsk {
             if (v.typed == null) {
                 press(CardInput.Text(text, enter = false), checkNotNull(now))
                 val (read, shown) = until(::holds)
-                if (!shown) return Outcome(false, "Couldn't confirm the typed answer on screen, so Enter was not pressed. The text may be in Claude's answer field.")
+                if (!shown) return Outcome(false, TEXT_UNSEEN)
                 now = read
                 v = checkNotNull(ours(read))
             }
@@ -248,9 +248,12 @@ internal object ClaudeCompactAsk {
         })
     }
 
+    /** The end of the note of a highlight that did not come. */
+    internal const val ROW_UNSEEN = "highlighted, so nothing was picked."
+    internal const val TEXT_UNSEEN = "Couldn't confirm the typed answer on screen, so Enter was not pressed. The text may be in Claude's answer field."
     private const val ROUNDS = 3
     private const val CLEARS = 24
-    private const val READS = 8
+    private const val READS = 12
     private const val READ_GAP_MS = 200L
 }
 
