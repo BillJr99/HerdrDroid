@@ -367,8 +367,8 @@ internal val BACKGROUND_CHECK = """
                     'enter to' in foot or 'esc to stop' in foot):
                 return False
             if foot.endswith('…'):
-                m = re.match(r'^ {1,4}(?:-- [A-Z][A-Z ]* -- )?(?:⏵⏵?|⏸) \S.* · (e[^·]*)…$', foot)
-                if not m or not 'esc to interrupt'.startswith(m.group(1)):
+                m = re.match(r'^ {1,4}(?:-- [A-Z][A-Z ]* -- )?(?:⏵⏵?|⏸) \S.* · ([e/][^·]*)…$', foot)
+                if not m or not any(h.startswith(m.group(1)) for h in ('esc to interrupt', '/tasks to see subagents')):
                     return False
             elif not re.match(r'^ {1,4}-- [A-Z][A-Z ]* -- (?:⏵⏵?|⏸) \S', foot):
                 return False
