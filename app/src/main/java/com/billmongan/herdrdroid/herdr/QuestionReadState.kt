@@ -123,6 +123,9 @@ internal class QuestionReads {
             if (agent.equals("copilot", true)) return false
             val rows = stripAnsi(screen).replace("\r", "").lines().filter { it.isNotBlank() }
             if (rows.takeLast(FOOTER_ROWS + 1).any { MUSE_REVIEW in it }) return false
+            // Muse's hints wrap in a narrow pane and end with the way out.
+            val tail = rows.takeLast(FOOTER_ROWS + 4)
+            if (agent.equals("muse", true) && tail.any { "↑/↓ to move" in it } && tail.none { "interrupt" in it }) return false
             return rows.takeLast(FOOTER_ROWS).any { it.trim().first() !in BOX_END && isDialogFooterRow(it, agent) }
         }
 
