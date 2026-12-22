@@ -25,6 +25,8 @@ private val MUSE_ASK_STEP = Regex("""^\s*(\d{1,2}) of (\d{1,2})$""")
 private val MUSE_ASK_NOTE = Regex("""^\s*Note \(optional\):.*$""")
 private val MUSE_SUBMIT_COUNT = Regex("""^(Submit answer) \(\d+ checked\)$""")
 private val MUSE_REVIEW_ROW = Regex("""^ {1,4}(⟩ | {2})(\S.*)$""")
+/** The rows Muse adds to every question: their labels are never longer than this. */
+private val MUSE_OWN_ROW = Regex("""^(?:\[[ x]\] )?(?:None of the above|Tell Muse what to do instead)$""")
 internal const val MUSE_REVIEW = "Review answers before submit"
 private val MUSE_BOX_RULE = Regex("""^\s*─{8,}\s*$""")
 
@@ -78,7 +80,7 @@ private fun museQuestion(rows: List<String>, end: Int): Prompt? {
             MUSE_ASK_NOTE.matches(rows[i]) -> typing = true
             // In a narrow pane a description stands under its label. The label itself goes on there only when its next word
             // had no room left. Not told by colour: the read before an answer has none, and must give the same card.
-            over.column == Int.MAX_VALUE && over.note.isEmpty() && rows[i - 1].length + 1 + rows[i].trim().substringBefore(' ').length >= width ->
+            over.column == Int.MAX_VALUE && over.note.isEmpty() && !MUSE_OWN_ROW.matches(over.label) && rows[i - 1].length + 1 + rows[i].trim().substringBefore(' ').length >= width ->
                 over.label += " " + rows[i].trim()
             else -> over.note += " " + rows[i].trim()
         }
