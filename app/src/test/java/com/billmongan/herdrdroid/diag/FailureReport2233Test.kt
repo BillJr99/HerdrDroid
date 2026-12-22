@@ -1,0 +1,123 @@
+package com.billmongan.herdrdroid.diag
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/** 2.2.33: the reports behind Report this, on the phone. */
+class FailureReport2233Test {
+    @get:Rule val folder = TemporaryFolder()
+    private val dir get() = File(folder.root, "reports")
+    private val minute = 60_000L
+
+    private fun failure(at: Long, reason: String = "Not sent: the pane is busy.", pane: String? = "p1", screen: List<String>? = listOf("screen at $at"),
+                        leftOut: String? = null, mark: String? = null) =
+        Failure("srv", pane, "claude", reason, listOf(reason, "Agent: claude"), screen, leftOut, mark, at)
+
+    @Test fun theSameFailureIsCountedInOneReport() {
+        val store = FailureReports(dir)
+        val first = store.record(failure(0, "Not sent: held for 3 minutes."))
+        val again = store.record(failure(minute, "Not sent: held for 5 minutes."))
+        assertEquals(first.id, again.id)
+        assertEquals(2, again.count)
+        // Nobody reviewed the first, so the report shows the newest.
+        assertTrue(again.text().contains("screen at $minute"))
+        assertTrue(again.text().contains("Happened 2 times"))
+        assertNotEquals(first.id, store.record(failure(2 * minute, "Not sent: another reason.")).id)
+    }
+
+    @Test fun oneFailureSaidTwiceAtOnceCountsOnce() {
+        val store = FailureReports(dir)
+        store.record(failure(0))
+        assertEquals(1, store.record(failure(500)).count)
+        assertEquals(2, store.record(failure(600, pane = "p2")).count)
+    }
+
+    @Test fun aKeptReportAndOneUnderReviewKeepTheirText() {
+        val store = FailureReports(dir)
+        val id = store.record(failure(0)).id
+        store.reviewing = id
+        assertTrue(store.record(failure(minute)).text().contains("screen at 0"))
+        store.keep(id, listOf("only this"), " my note ")
+        store.reviewing = null
+        val after = store.record(failure(2 * minute))
+        assertEquals(3, after.count)
+        assertEquals(listOf("only this"), after.lines)
+        assertTrue(after.text().endsWith("Note: my note\n"))
+        assertEquals(listOf(id), store.kept().map { it.id })
+    }
+
+    @Test fun reportsSurviveProcessDeathAndAPrivateScreenIsNeverWritten() {
+        val open = FailureReports(dir).record(failure(0))
+        val hidden = FailureReports(dir).let { s ->
+            s.record(failure(1, "Could not confirm delivery.", screen = listOf("class list"), leftOut = "private")).also {
+                assertEquals(listOf("Screen at that moment:", "class list"), s.leftOutScreen(it.id))
+            }
+        }
+        assertFalse(dir.listFiles().orEmpty().any { "class list" in it.readText() })
+        assertFalse(hidden.text().contains("class list"))
+        val restarted = FailureReports(dir)
+        assertEquals(open, restarted.get(open.id))
+        assertEquals("private", restarted.get(hidden.id)?.leftOut)
+        assertNull(restarted.leftOutScreen(hidden.id))
+    }
+
+    @Test fun lockingForgetsScreensThatWereLeftOut() {
+        val store = FailureReports(dir)
+        val r = store.record(failure(0, leftOut = "private"))
+        store.forgetScreens()
+        assertNull(store.leftOutScreen(r.id))
+        assertNotNull(store.get(r.id))
+    }
+
+    @Test fun aLongScreenKeepsItsLastRowsAndOldMomentsGo() {
+        val store = FailureReports(dir)
+        val r = store.record(failure(0, screen = List(1_000) { "row $it" }))
+        assertTrue("row 999" in r.lines)
+        assertFalse("row 799" in r.lines)
+        store.keep(r.id, r.lines, "")
+        repeat(FailureReports.MOMENTS + 5) { store.record(failure(it * minute, "Not sent.", mark = "question $it")) }
+        assertEquals(FailureReports.MOMENTS + 1, dir.listFiles().orEmpty().size)
+        assertNotNull(store.get(r.id))
+    }
+
+    @Test fun questionsThatFailTheSameWayAreToldApart() {
+        val store = FailureReports(dir)
+        val one = store.record(failure(0, "No card.", mark = "a"))
+        val two = store.record(failure(minute, "No card.", mark = "b"))
+        assertNotEquals(one.id, two.id)
+        assertEquals(two.id, store.find("srv", "p1", "claude", "No card.")?.id)
+        assertEquals(one.id, store.find("srv", "p1", "claude", "No card.", "a")?.id)
+        assertNull(store.find("other", "p1", "claude", "No card."))
+    }
+
+    @Test fun deleteTakesTheFileToo() {
+        val store = FailureReports(dir)
+        store.delete(store.record(failure(0)).id)
+        assertEquals(0, dir.listFiles().orEmpty().size)
+    }
+
+    @Test fun aDamagedFileIsDroppedAlone() {
+        val r = FailureReports(dir).record(failure(0))
+        File(dir, "bad.json").writeText("{")
+        assertEquals(r, FailureReports(dir).get(r.id))
+        assertFalse(File(dir, "bad.json").exists())
+    }
+
+    @Test fun onlyNotesOfAFailureOfferAReport() {
+        for (note in listOf("Not sent. Reconnect and check the question before trying again.", "Could not confirm delivery. Refresh the question before trying again.",
+            "Answer not confirmed. Check the original conversation.", "Not confirmed: the message to Codex may have gone in (reset).",
+            "Your text is in the answer box on the computer, but Enter was not pressed. Check the pane, then answer again.",
+            "Couldn't send terminal input: wait for a verified read and try again.", "Nothing was sent: the sign-in screen changed or could not be checked.",
+            "Delivery unconfirmed. Check Codex before sending again.", "Hermes refused the answer.")) assertTrue(note, FailureReports.isFailure(note))
+        for (note in listOf("Debug bundle copied", "Message sent.", "Queued. It runs as soon as Claude can take it.", "Answer confirmed", null))
+            assertFalse("$note", FailureReports.isFailure(note))
+    }
+}

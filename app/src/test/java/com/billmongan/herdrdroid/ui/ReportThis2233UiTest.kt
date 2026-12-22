@@ -1,0 +1,147 @@
+package com.billmongan.herdrdroid.ui
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.diag.FailureReport
+import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.Prompt
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/** 2.2.33: the Report this button, the review of a report, and the Reports list. */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34], qualifiers = "w392dp-h760dp")
+class ReportThis2233UiTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    private val noted = mutableListOf<String>()
+    private val opened = mutableListOf<String>()
+    private val cards = mutableListOf<Prompt>()
+    private val report = ReportThis({ why, _ -> noted += why }, { why, _ -> opened += why }, { cards += it })
+
+    private fun sample(lines: List<String> = listOf("Not sent.", "Agent: claude", "Allow this action?"), leftOut: String? = null, kept: Boolean = false) =
+        FailureReport("id", "key", "base", "srv", "p1", "claude", "Not sent.", 0, 0, 1, lines, leftOut, kept = kept)
+
+    @Test fun aFailureNoteOffersAReportAndAnOrdinaryOneDoesNot() {
+        rule.setContent { CompositionLocalProvider(LocalReportThis provides report) {
+            androidx.compose.foundation.layout.Column {
+                ErrorBanner("Could not confirm delivery. Refresh the question.") {}
+                ErrorBanner("Message sent.") {}
+            }
+        } }
+        rule.onAllNodesWithText("Report this").fetchSemanticsNodes().let { assertEquals(1, it.size) }
+        rule.runOnIdle { assertEquals(listOf("Could not confirm delivery. Refresh the question."), noted) }
+        rule.onNodeWithText("Report this").performClick()
+        rule.runOnIdle { assertEquals(noted, opened) }
+    }
+
+    @Test fun noButtonWhereNothingCanBeReported() {
+        rule.setContent { ErrorBanner("Not sent.") {} }
+        rule.onNodeWithText("Report this").assertDoesNotExist()
+    }
+
+    @Test fun aWaitingMessageThatFailedOffersAReportInBothLooks() {
+        rule.setContent { CompositionLocalProvider(LocalReportThis provides report) {
+            androidx.compose.foundation.layout.Column {
+                for (bubble in listOf(true, false)) PendingMessageRow("Not sent", "Hello", {}, null, null, chatBubble = bubble, report = "Not sent: row $bubble")
+                PendingMessageRow("Queued", "Later", {}, null, null)
+            }
+        } }
+        rule.runOnIdle { assertEquals(listOf("Not sent: row true", "Not sent: row false"), noted) }
+        assertEquals(2, rule.onAllNodesWithText("Report this").fetchSemanticsNodes().size)
+    }
+
+    @Test fun aCardsMenuReportsThatCard() {
+        val card = Prompt("Delete it?", listOf(Choice("Yes", "1", false), Choice("No", "2", false)))
+        rule.setContent { CompositionLocalProvider(LocalReportThis provides report) {
+            PromptCard(card, "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {})
+        } }
+        rule.onNodeWithContentDescription("Card options").performClick()
+        rule.onNodeWithText("Report this card").performClick()
+        rule.runOnIdle { assertEquals(listOf("Delete it?"), cards.map { it.question }) }
+    }
+
+    private fun review(r: FailureReport, leftOut: List<String>? = null, saved: MutableList<Pair<List<String>, String>> = mutableListOf()):
+        MutableList<Pair<List<String>, String>> {
+        rule.setContent {
+            ReportReviewDialog(r, leftOut, "Desk", saving = false, result = null, { l, n -> saved += l to n }, { l, n -> saved += (l + "shared") to n }, {})
+        }
+        return saved
+    }
+
+    @Test fun linesCanBeTakenOutAndASentenceAdded() {
+        val saved = review(sample())
+        rule.onNodeWithText("Allow this action?").performScrollTo().assertIsOn()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "In the report")).performClick()
+        rule.onNodeWithText("Allow this action?").assertIsOff()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Taken out"))
+        rule.onNodeWithTag("report-note").performScrollTo().performTextInput("It was idle.")
+        rule.runOnIdle { assertTrue(saved.isEmpty()) }
+        rule.onNodeWithText("Save").performClick()
+        rule.runOnIdle { assertEquals(listOf(listOf("Not sent.", "Agent: claude") to "It was idle."), saved) }
+    }
+
+    @Test fun aPrivateScreenIsAddedOnlyByATap() {
+        val saved = review(sample(leftOut = "This pane is private."), listOf("Screen at that moment:", "Hidden row"))
+        rule.onNodeWithTag("report-left-out").assertExists()
+        rule.onNodeWithText("Hidden row").assertDoesNotExist()
+        rule.onNodeWithText("Save").performClick()
+        rule.runOnIdle { assertEquals("Screen: left out.", saved.single().first.last()) }
+        rule.onNodeWithText("Add the screen text").performScrollTo().performClick()
+        rule.onNodeWithText("Hidden row").assertExists()
+        rule.onNodeWithText("Share report").performClick()
+        rule.runOnIdle { assertTrue("Hidden row" in saved.last().first) }
+    }
+
+    @Test fun theReviewSurvivesARestart() {
+        val saved = mutableListOf<Pair<List<String>, String>>()
+        val restoration = StateRestorationTester(rule)
+        restoration.setContent {
+            ReportReviewDialog(sample(), null, "Desk", saving = false, result = null, { l, n -> saved += l to n }, { _, _ -> }, {})
+        }
+        rule.onNodeWithText("Agent: claude").performScrollTo().performClick()
+        rule.onNodeWithTag("report-note").performScrollTo().performTextInput("Mine")
+        restoration.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("Save").performClick()
+        rule.runOnIdle { assertEquals(listOf(listOf("Not sent.", "Allow this action?") to "Mine"), saved) }
+    }
+
+    @Test fun aLongReportWithLargeTextKeepsItsButtonsAndScrolls() {
+        RuntimeEnvironment.setFontScale(2f)
+        review(sample(List(200) { "row $it " + "wide ".repeat(30) }))
+        for (button in listOf("Save", "Share report", "Cancel")) rule.onNodeWithText(button).assertIsDisplayed()
+        rule.onNodeWithTag("report-line-199").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun theListViewsSharesAndDeletesAfterAsking() {
+        val done = mutableListOf<String>()
+        rule.setContent { ReportsList(listOf(sample(kept = true)), { done += "view" }, { done += "share" }, { done += "delete" }, {}) }
+        for (label in listOf("View", "Share", "Delete")) rule.onNodeWithContentDescription("$label report: Not sent.").performScrollTo().performClick()
+        rule.runOnIdle { assertEquals(listOf("view", "share"), done) }
+        rule.onNodeWithText("Delete report").performClick()
+        rule.runOnIdle { assertEquals(listOf("view", "share", "delete"), done) }
+    }
+}

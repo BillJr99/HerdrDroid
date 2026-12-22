@@ -49,6 +49,12 @@ class TmpPaneProbeTest {
         )
     }
 
+    @Test fun theServersPrivateAgentsAreRead() {
+        val reply = """{"ok":true,"launcher":true,"agents":[],"tmp":[],"private":["opencode-private","",7]}"""
+        assertEquals(listOf("opencode-private"), parseTmpProbe(reply)?.privateAgents)
+        assertEquals(emptyList<String>(), parseTmpProbe(full)?.privateAgents)
+    }
+
     @Test fun refusalAndMalformedRepliesAreNull() {
         // The server's no-launcher refusal (exit 3) and every malformed shape: unknown, never empty.
         assertNull(parseTmpProbe("""{"ok":false,"phase":"probe","why":"no launcher"}"""))
