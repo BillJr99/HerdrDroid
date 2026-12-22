@@ -97,16 +97,20 @@ class PaneDraftCardTest {
     }
 
     @Test fun theOpenSendQuestionClosesWhenATypedRuleGrowsButNotForARedraw() {
-        text.value = "draw A─B"
-        show()
+        val words = androidx.compose.runtime.mutableStateOf("draw A─B")
+        var sent = 0
+        rule.setContent {
+            PaneDraftCard("Claude", draft = "pane", text = words.value, canAct = true, canClear = true, busy = null, sendNote = null,
+                onSend = { sent++ }, onClear = {}, onShowTerminal = {}, sameTarget = { _, _ -> true })
+        }
         rule.onNodeWithTag("pane-draft-send").performClick()
-        text.value = "draw\nA─B"
+        words.value = "draw\nA─B"
         rule.waitForIdle()
         rule.onAllNodesWithText("Send the draft?").assertCountEquals(1)
-        text.value = "draw A──B"
+        words.value = "draw A──B"
         rule.waitForIdle()
         rule.onAllNodesWithText("Send the draft?").assertCountEquals(0)
-        assertEquals(0, sends)
+        assertEquals(0, sent)
     }
 
     @Test fun aSendNoteDisablesSendDraft() {
