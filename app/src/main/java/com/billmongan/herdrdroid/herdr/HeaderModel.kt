@@ -73,6 +73,21 @@ internal val readLogModels = androidx.compose.runtime.mutableStateMapOf<String, 
 internal fun logKey(server: String, p: Pane) =
     listOf(server, p.id, p.agent, p.terminalId, p.sessionLog ?: p.sessionId ?: p.cwd).joinToString("\n")
 
+/** Whether [p] is a pane whose session log names its model, not read in the last minute. */
+internal fun logModelDue(server: String, p: Pane, now: Long): Boolean =
+    (if (p.agent?.lowercase() == "claude") p.cwd.isNotBlank() else isPiFooterAgent(p.agent) && p.sessionLog != null) &&
+        readLogModels[logKey(server, p)]?.let { now - it.at in 0 until LOG_MODEL_EVERY_MS } != true
+
+/** Keeps what [LOG_MODELS_PY] [answer]ed for [panes]; one it said nothing of keeps its last answer until the next read. */
+internal fun keepLogModels(server: String, panes: List<Pane>, answer: org.json.JSONObject?, now: Long) = panes.forEach { p ->
+    val key = logKey(server, p)
+    val last = readLogModels[key]
+    val row = answer?.opt(p.id)
+    readLogModels[key] = LogModel(now,
+        claude = (row as? String)?.ifEmpty { null }?.let(::prettyClaudeModel) ?: last?.claude,
+        answered = (row as? org.json.JSONArray)?.let { AnsweredModel(it.getString(0), it.getString(1).take(128)) } ?: last?.answered)
+}
+
 /** Drops what was read of [server]'s sessions that none of [panes], its whole list, has now. */
 internal fun forgetLogModels(server: String, panes: Collection<Pane>) {
     val keep = panes.mapTo(HashSet()) { logKey(server, it) }
