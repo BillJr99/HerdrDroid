@@ -390,6 +390,80 @@ class ChatFirstPaint2232Test {
         assertEquals(emptyList<Any>(), vm.transcriptItems)
     }
 
+    /** Reads p1's chat in an unnamed session, leaves for p2 and waits for the copy on the phone. */
+    private fun readAndLeaveUnnamed() {
+        start(listOf(pane("p1"), pane("p2")))
+        computer.log.complete(answer("reply of a"))
+        rule.runOnUiThread { vm.openPane("p1"); runBlocking { assertTrue(vm.readTranscript("p1")) } }
+        rule.runOnUiThread { vm.openPane("p2") }
+        val end = System.currentTimeMillis() + 5_000
+        while (store.load("paint", "p1") == null && System.currentTimeMillis() < end) Thread.sleep(20)
+        computer.log = CompletableDeferred()
+    }
+
+    private fun reopened(): Int {
+        rule.runOnUiThread { vm.openPane("p2"); vm.openPane("p1") }
+        return vm.transcriptItems.size
+    }
+
+    /** Release audit M1: with no session named, another terminal in the pane is another agent. */
+    @Test fun aKeptChatOfAReplacedTerminalIsNotShownWhileHerdrNamesNoSession() {
+        readAndLeaveUnnamed()
+        assertEquals("nothing changed: the quick open", 1, reopened())
+        // The app starts again, nothing changed.
+        rule.runOnUiThread { vm.openPane("p2"); vm.clearForTest() }
+        start(listOf(pane("p1"), pane("p2")))
+        assertEquals("nothing changed after a restart", 1, reopened())
+        rule.runOnUiThread { vm.openPane("p2") }
+        listed(pane("p1").copy(terminalId = "t-new"), pane("p2"))
+        assertEquals(0, reopened())
+    }
+
+    @Test fun aKeptChatOfAnotherComputerIsNotShown() {
+        readAndLeaveUnnamed()
+        rule.runOnUiThread { vm.saveServer(server.copy(host = "127.0.0.2")) }
+        assertEquals(0, reopened())
+    }
+
+    @Test fun theOpenChatIsNotShownAfterItsServerIsPointedElsewhere() {
+        start(listOf(pane("p1")))
+        computer.log.complete(answer("reply of a"))
+        rule.runOnUiThread { vm.openPane("p1"); runBlocking { assertTrue(vm.readTranscript("p1")) } }
+        rule.runOnUiThread { vm.saveServer(server.copy(host = "127.0.0.2")); vm.openPane("p1") }
+        assertEquals(emptyList<Any>(), vm.transcriptItems)
+    }
+
+    /** A copy from a version that kept no terminal cannot be shown to be this agent's. */
+    @Test fun aKeptChatWithNoTerminalIsNotShownWhileHerdrNamesNoSession() {
+        start(listOf(pane("p1")))
+        assertTrue(store.save("paint", "p1", CachedChat(listOf(TextItem("k", "old")), """{"off":1}""", false, null, agent = "codex", times = mapOf("k" to 1L))))
+        rule.runOnUiThread { vm.openPane("p1") }
+        assertEquals(emptyList<Any>(), vm.transcriptItems)
+    }
+
+    /** Release audit L1: going to the background does not make an unconfirmed copy newer. */
+    @Test fun goingToTheBackgroundDoesNotRenewAnUnconfirmedKeptChat() {
+        start(listOf(pane("p1")))
+        keep("p1")
+        val file = dir.listFiles()!!.single()
+        val day = System.currentTimeMillis() / 1000 * 1000 - 24L * 60 * 60 * 1000
+        assertTrue(file.setLastModified(day))
+        rule.runOnUiThread { vm.openPane("p1") }
+        assertEquals(1, vm.transcriptItems.size)
+        rule.runOnUiThread { vm.onBackground() }
+        Thread.sleep(500)
+        assertEquals(day, file.lastModified())
+    }
+
+    /** Release audit L2: a late question write leaves nothing for a deleted server. */
+    @Test fun aDeletedServersQuestionsAreNotWrittenAgain() {
+        start(listOf(pane("p1")))
+        val q = com.billmongan.herdrdroid.transcript.QuestionItem("q1", listOf(com.billmongan.herdrdroid.transcript.QPart(question = "Go on?", options = listOf("Yes", "No"))))
+        rule.runOnUiThread { vm.deleteServer(server); vm.putQuestions("paint", "p1", listOf(q)) }
+        Thread.sleep(500)
+        assertFalse(store.hasQuestions("paint", "p1"))
+    }
+
     /** Delta review M2: the reader knew the session before herdr named it. */
     @Test fun aChatReadBeforeHerdrNamedItsSessionIsKeptForThatSessionOnly() {
         start(listOf(pane("p1"), pane("p2")))
