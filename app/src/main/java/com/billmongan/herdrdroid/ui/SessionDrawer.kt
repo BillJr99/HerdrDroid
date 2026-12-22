@@ -330,7 +330,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolea
             Box(
                 Modifier.size(9.dp).background(statusDot, CircleShape)
                     .semantics { contentDescription = statusDesc },
-            ) { HeldAnswerMark(vm.heldAnswers[s.server.id to s.pane.id], s.pane.id) }
+            ) { HeldAnswerMark(vm.heldAnswers[s.server.id to s.pane.id], s.pane.id, asking = s.status == Status.NEEDS_YOU || commandPending) }
             Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 NameAndBadges({
                     Text(

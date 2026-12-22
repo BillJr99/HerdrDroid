@@ -393,7 +393,7 @@ internal fun PaneCard(
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.Top) {
             Box {
                 AgentTile(p.initial, p.status, size = 40, draft = draft, chatDraft = chatDraft, blocked = blocked, command = commandPending)
-                HeldAnswerMark(answer, p.id, at = Alignment.TopEnd)
+                HeldAnswerMark(answer, p.id, asking = p.status == Status.NEEDS_YOU || commandPending, at = Alignment.TopEnd)
             }
             Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 // 2.2.32: badges with no room beside the name go under it, so neither is cut at a large font size.
