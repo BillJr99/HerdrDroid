@@ -224,7 +224,7 @@ internal class BangPlaces(val scrolledUp: () -> Boolean) { val below = HashMap<S
 internal fun PaneBangCards(vm: AppViewModel, paneId: String, pane: Pane?, questionOpen: Boolean, places: BangPlaces, below: Boolean = false) {
     val server = vm.current?.id ?: return
     if (pane == null) return
-    val items = vm.transcriptItems
+    val items = vm.liveItems
     if (!below && vm.transcriptPaneId == paneId) LaunchedEffect(server, paneId, items, pane.sessionId, pane.terminalId, pane.cwd, pane.agent) {
         vm.readBangCards(server, pane, items)
     }
