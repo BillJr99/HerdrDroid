@@ -525,11 +525,18 @@ A server tool the plugin calls that is not installed yet shows as unavailable fo
 
 When the phone sleeps or the app goes to the background, Android drops the SSH socket. The app opens a fresh connection when it comes back, and until then the top bar says **Reconnecting** in grey. Previews and reads that fail because of a dropped connection are retried quietly, and keys, messages and answers you send while it reconnects wait in a queue and go out in order. A normal reconnect has no banner. If a reconnect try fails, a banner shows the error and **Retry now** (2.2.18); it clears when the connection is back. The tries between are spaced 1 second, then 2, then 4, then 8 seconds apart. Other banners appear only for something you have to act on: a server still unreachable after 15 seconds, a refused sign-in, a changed host key, or a herdr command that failed.
 
+**Keep connected in the background (2.2.32).** Turn on **Keep connected in the background** in Settings, under **Connection**, to keep the open server's SSH connection while the app is idle. When you come back, the app asks that connection for one short answer and goes on using it, with no new sign-in. If it does not answer within 3 seconds, the app reconnects as usual. Until you choose, the switch follows **Tell me when an agent needs me**: it is off for a new install, and on if you already use alerts, because the same background service runs for both. It uses some battery and shows a quiet notification.
+
+- **What stays connected.** Only the server you have open. Your other servers stay connected behind only with alerts on. A server reached over a WebSocket is let go when you leave, so it can sleep.
+- **What the connection does.** With alerts off, it carries only SSH's own keepalive. The app reads no agents, and sends and answers nothing, until you return. If the app is locked, that waits until you unlock it.
+- **When the connection ends.** If the network changes or the connection drops, the app tries again in the background after 15 seconds (60 with the screen off), then waits twice as long each time, up to 5 minutes. It does not try while locked. Opening the app reconnects at once.
+- **What Android decides.** The app never holds the phone awake for this. In deep sleep (Doze) Android suspends the network, so the connection can still drop on a phone left alone for a long time. Android can also end the service. For apps that target Android 15 or later, it allows this kind of service 6 hours in any 24 while the app is in the background, and opening the app starts that time again. HerdrDroid targets Android 14, so that limit does not normally apply, but the app stops cleanly if Android enforces it. The line under the switch then says so.
+
 **Automatic packet size.** Some Wi-Fi, cellular and VPN paths drop large packets, so a direct SSH connection can sign in successfully but stall on a pane list or chat read. If a direct connection drops unexpectedly, a read times out or a list or chat read gets no first byte for 8 seconds, the app quietly reconnects with smaller packets. It tries this once per session and remembers the smaller size for that server and network type for seven days. A later direct connection on that network starts with the remembered size until it expires. SSH over a WebSocket uses its existing transport.
 
 Only a real failure counts as a drop. These never switch a session to small packets:
 
-- the reconnect after you come back to the app (more than 8 seconds away), which replaces the old connection on purpose;
+- the reconnect after you come back to the app (more than 8 seconds away), which replaces the old connection on purpose, or replaces a kept one that no longer answers;
 - the reconnect the app starts when a send has to wait in the queue while the link still looks connected;
 - the fallback's own reconnect;
 - a drop while the app is in the background, or one caused by a change of network (the fallback then waits for the next connection on the new network);
@@ -1071,6 +1078,7 @@ To keep a new test class safe:
 - A Claude question menu now gets its card when a tab title holds a full stop, colon, question mark or exclamation mark, such as a version number. Answers also go through in a narrow pane, where the row of tabs wraps onto a second line.
 - When someone was typing in a pane a moment ago, Send waits until the typing stops and then sends by itself. It no longer shows a warning, and it no longer takes the app's own text or an agent's suggestion for typing. A draft left in the box still holds the message.
 - The title bar, the agent list and the drawer show quota and hold for every agent pane on every server. The app checks about once a minute while it is open, and a failed read keeps the last figure with its age. A figure that comes from another server names that server. A pane shows Held only when its own server says so, or its own account is at 95%.
+- Settings has a new switch, **Keep connected in the background**. With it on, the open server's connection stays up while the app is idle, for as long as Android allows, so coming back needs no reconnect. It uses some battery. It is off unless you already use alerts. See [Staying connected](#staying-connected).
 
 ### 2.2.31
 

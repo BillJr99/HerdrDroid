@@ -224,6 +224,13 @@ class Fleet(
     /** The herdr client for a watched server, to answer a question there. */
     fun herdr(serverId: String): Herdr? = clients[serverId]?.second
 
+    /** 2.2.32: lets the other servers' connections go but keeps what was last seen; the next [watch] starts them again. */
+    fun pause() {
+        pollers.values.forEach { (poller, _) -> poller.cancel() }
+        pollers.clear()
+        clients.values.forEach { it.first.reset() }
+    }
+
     fun stop() {
         pollers.values.forEach { (poller, _) -> poller.cancel() }
         pollers.clear()
