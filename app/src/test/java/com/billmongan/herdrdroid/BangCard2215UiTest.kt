@@ -78,12 +78,14 @@ class BangCard2215UiTest {
         assertEquals(1, runs)
     }
 
-    @Test fun whileSendingRunAndDismissAreOffAndTheStateShows() {
+    @Test fun whileRunningRunIsOffAndDismissStillCloses() {
         val c = card("`! make test`")
-        rule.setContent { BangCommandCard(c, BangRun(BangState.SENDING), onRun = {}, onCopy = {}, onDismiss = {}) }
+        var dismissed = 0
+        rule.setContent { BangCommandCard(c, BangRun(BangState.SENDING), onRun = {}, onCopy = {}, onDismiss = { dismissed++ }) }
         rule.onNodeWithTag("bang-run").assertIsNotEnabled()
-        rule.onNodeWithTag("bang-dismiss").assertIsNotEnabled()
-        rule.onNodeWithTag("bang-state").assertTextEquals("Sending…")
+        rule.onNodeWithTag("bang-state").assertTextEquals("Running…")
+        rule.onNodeWithTag("bang-dismiss").performClick()
+        assertEquals(1, dismissed)
     }
 
     @Test fun anAgentWithNoShellModeAndAScriptRunInACommandTab() {

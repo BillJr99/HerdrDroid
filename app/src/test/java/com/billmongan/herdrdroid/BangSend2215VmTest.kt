@@ -137,12 +137,12 @@ class BangSend2215VmTest {
         assertNull("no warning", vm.bangRun(card).note)
         assertNull("no toast", vm.notice)
         setPaneStatus(Status.WORKING)
-        // 2.2.22 run dismiss: the queued card leaves the Questions view, the badge and the Chat at once, while the
-        // backing registry and the queue keep it, and a second tap neither queues nor writes it again.
-        assertTrue("dismissed from the Questions view: ${vm.bangCardsShown()}", vm.bangCardsShown().isEmpty())
+        // 2.2.33: the card says that the command waits, and no longer counts as waiting for you. A second tap neither
+        // queues nor writes it again.
+        assertEquals("the Questions view says how it stands", listOf(card), vm.bangCardsShown())
         assertEquals("the badge drops it", 0, vm.bangCardsWaiting())
         assertFalse("Agents clears the queued request", vm.waitingBangCard("bang", pane))
-        assertTrue("dismissed from the Chat: ${vm.bangCardsInPane(pane)}", vm.bangCardsInPane(pane).isEmpty())
+        assertEquals("the Chat too", listOf(card), vm.bangCardsInPane(pane))
         assertEquals("the store keeps it", listOf(card), vm.bangCards.cards)
         assertEquals("the queue keeps its row", 1, vm.queued.size)
         run(card)
@@ -157,8 +157,10 @@ class BangSend2215VmTest {
     @Test fun aFailedRunShowsTheCardAgain() = fixture("pi", "idle") {
         val card = card("Please run `pwd`")
         inputExit = -3
-        assertEquals(BangState.FAILED, run(card))
-        assertEquals("the card returns, to try again", listOf(card), vm.bangCardsShown())
+        assertEquals("it tries again by itself first", BangState.QUEUED, run(card))
+        assertFalse(vm.waitingBangCard("bang", pane))
+        assertEquals(BangState.FAILED, settled(card))
+        assertEquals("the card stays, to try again", listOf(card), vm.bangCardsShown())
         assertTrue("Agents flags a failed request again", vm.waitingBangCard("bang", pane))
         assertEquals("and in the Chat", listOf(card), vm.bangCardsInPane(pane))
         assertEquals("the store kept it", listOf(card), vm.bangCards.cards)
@@ -167,8 +169,10 @@ class BangSend2215VmTest {
     @Test fun aCommandTabThatGotNoChannelDidNotRun() = fixture("pi", "idle") {
         val card = card("Run:\n```sh\npwd\n```")
         inputExit = -3
-        assertEquals(BangState.FAILED, run(card))
-        assertEquals("the pre-write refusal is retried, then gives up", 1 + 3, inputs.size)
+        assertEquals(BangState.QUEUED, run(card))
+        assertEquals("the pre-write refusal is retried", 1 + 3, inputs.size)
+        assertEquals("and gives up after three rounds", BangState.FAILED, settled(card))
+        assertEquals(3 * (1 + 3), inputs.size)
         val note = vm.bangRun(card).note.orEmpty()
         assertTrue(note, note.contains("no free channel"))
         assertEquals("the card stays, to try again", listOf(card), vm.bangCards.cards)
@@ -258,9 +262,11 @@ class BangSend2215VmTest {
         assertEquals(BangState.MAYBE, run(card))
         assertTrue(vm.bangRun(card).note.orEmpty().contains("may have started"))
         inputResult = { ExecResult(5, """{"ok":false,"phase":"refused"}""", "") }
-        assertEquals(BangState.FAILED, run(card))
-        assertTrue(vm.bangRun(card).note.orEmpty().startsWith("Not run"))
+        assertEquals(BangState.QUEUED, run(card))
         assertEquals(2, inputs.size)
+        assertEquals(BangState.FAILED, settled(card))
+        assertTrue(vm.bangRun(card).note.orEmpty().startsWith("Not run"))
+        assertEquals(1 + 3, inputs.size)
     }
 
     /** A command tab whose submission is uncertain (the write broke after it began) is never started again by itself. */
@@ -342,9 +348,10 @@ class BangSend2215VmTest {
         assertTrue("&& HERDR_BIN_PATH=" in guard)
         assertFalse("printf 'one'" in guard)
         assertEquals(script, org.json.JSONObject(data).getString("command"))
-        assertNull(vm.notice)
+        assertEquals("Running in Command tab w1:t2.", vm.notice)
         assertEquals("w1:t2", vm.bangRun(c).tab?.tab)
-        assertEquals("Keep View output for a Command tab", listOf(c), vm.bangCardsInPane(pane))
+        assertEquals("its output is offered", "w1:t2", vm.bangCards.output?.tab)
+        assertTrue("2.2.33: the card closes", vm.bangCardsInPane(pane).isEmpty() && vm.bangCardsShown().isEmpty())
     }
 
     @Test fun aChangedTerminalSourceRefuses() = fixture("pi", "idle") {
@@ -1072,6 +1079,123 @@ class BangSend2215VmTest {
         assertEquals(BangState.QUEUED, vm.bangRun(card).state)
     }
 
+    // 2.2.33: a tap on Run always shows something, runs once, and its card closes.
+
+    /** Every agent whose command runs in a new Command tab, and one that types it in its own box. */
+    private val tabAgents = listOf("omp", "pi", "kiro", "vibe", "copilot", "hermes", "junie")
+    private val askTest = "Please run `make test` yourself."
+    /** A [fixture] on a phone that remembers no answered request, for several of them in one test. */
+    private fun forgetful(agent: String, screen: String, block: Fixture.() -> Unit) {
+        ApplicationProvider.getApplicationContext<Application>().getSharedPreferences("run-cards", 0).edit().clear().commit()
+        fixture(agent, screen, block)
+    }
+
+    @Test fun aTapRunsOnceInACommandTabAndTheCardCloses() {
+        for (agent in tabAgents) for (busy in listOf(false, true)) forgetful(agent, "idle") {
+            if (busy) { agentStatus = "working"; setPaneStatus(Status.WORKING) }
+            val card = card(askTest)
+            vm.runBangCommand(card)
+            assertEquals("$agent $busy: Running at once", BangState.SENDING, vm.bangRun(card).state)
+            assertEquals("$agent $busy: and shown", listOf(card), vm.bangCardsShown())
+            assertFalse("$agent $busy", vm.waitingBangCard("bang", pane))
+            vm.runBangCommand(card)
+            assertEquals("$agent $busy", BangState.RAN, settled(card))
+            vm.runBangCommand(card)
+            connected(2)
+            assertEquals("$agent $busy: once", 1, inputs.size)
+            assertTrue("$agent $busy: nothing typed into the agent", writes().isEmpty() && bangs().isEmpty())
+            assertTrue("$agent $busy: closed", vm.bangCardsShown().isEmpty() && vm.bangCardsInPane(pane).isEmpty())
+        }
+    }
+
+    @Test fun aTapWithTheLinkDownWaitsAndRunsOnceByItself() {
+        for (agent in tabAgents) forgetful(agent, "idle") {
+            vm.holdReconnectForTest()
+            val card = card(askTest)
+            link(Link.OFFLINE)
+            assertEquals(agent, BangState.QUEUED, run(card))
+            assertEquals(agent, "It runs by itself once the app is connected again.", vm.bangRun(card).note)
+            assertEquals("$agent: the card says so", listOf(card), vm.bangCardsShown())
+            vm.runBangCommand(card)
+            assertTrue(agent, inputs.isEmpty())
+            connected(3)
+            assertEquals(agent, BangState.RAN, vm.bangRun(card).state)
+            assertEquals("$agent: once", 1, inputs.size)
+            assertTrue(agent, vm.bangCardsShown().isEmpty())
+        }
+    }
+
+    @Test fun aComposerTapWithTheLinkDownSaysThatItWaits() = forgetful("claude", claudeScreen()) {
+        vm.holdReconnectForTest()
+        val card = card(example)
+        link(Link.OFFLINE)
+        assertEquals(BangState.QUEUED, run(card))
+        assertEquals("It runs by itself once the app is connected again.", vm.bangRun(card).note)
+        assertEquals(listOf(card), vm.bangCardsShown())
+        connected()
+        assertEquals(BangState.RAN, vm.bangRun(card).state)
+        assertEquals(1, writes().size)
+        assertTrue(vm.bangCardsShown().isEmpty())
+    }
+
+    /** Dismiss closes the card in every state. What did not start yet never starts, and the late answer brings no card back. */
+    @Test fun dismissAlwaysCloses() {
+        forgetful("omp", "idle") {
+            vm.holdReconnectForTest()
+            val card = card(askTest)
+            link(Link.OFFLINE)
+            assertEquals(BangState.QUEUED, run(card))
+            vm.dismissBangCard(card)
+            assertTrue(vm.bangCards.cards.isEmpty())
+            connected(3)
+            assertTrue("it never runs", inputs.isEmpty())
+        }
+        for (answer in listOf("""{"ok":true,"tab":"w1:t2","pane":"w1:p2"}""", """{"ok":false,"phase":"refused"}""", """{"ok":false,"phase":"command"}""")) forgetful("omp", "idle") {
+            val card = card(askTest)
+            inputResult = { ExecResult(0, answer, "") }
+            vm.runBangCommand(card)
+            assertEquals(BangState.SENDING, vm.bangRun(card).state)
+            vm.dismissBangCard(card)
+            assertTrue(answer, vm.bangCards.cards.isEmpty())
+            assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("already on its way"))
+            connected(3)
+            vm.bangCards.seen("bang", pane, BangCommands.find(askTest), 2)
+            assertTrue("$answer: it stays closed", vm.bangCards.cards.isEmpty())
+            assertTrue("$answer: ${inputs.size}", inputs.size <= 1)
+        }
+    }
+
+    /** The card on the screen is older than what the app knows: the tap runs nothing and says so. */
+    @Test fun aTapOnACardThatIsGoneSaysSo() {
+        forgetful("omp", "idle") {
+            val card = card(askTest)
+            vm.dismissBangCard(card)
+            vm.runBangCommand(card)
+            assertEquals("Not run: this request was answered or has changed.", vm.notice)
+            assertTrue(inputs.isEmpty())
+        }
+        forgetful("omp", "idle") {
+            val card = card(askTest)
+            setPane(pane.copy(sessionId = "session-2"))
+            vm.runBangCommand(card)
+            assertEquals("Not run: that pane is gone or holds another session now.", vm.notice)
+            assertTrue(inputs.isEmpty())
+        }
+    }
+
+    /** Whatever holds a tab back for good, it does not wait forever, and an hour later nothing starts by surprise. */
+    @Test fun aTapThatWaitedForAnHourNeedsAnother() = forgetful("omp", "idle") {
+        vm.holdReconnectForTest()
+        val card = card(askTest)
+        link(Link.OFFLINE)
+        assertEquals(BangState.QUEUED, run(card))
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMinutes(61))
+        connected(3)
+        assertEquals(BangState.FAILED, vm.bangRun(card).state)
+        assertTrue(vm.bangRun(card).note.orEmpty().contains("over an hour"))
+        assertTrue(inputs.isEmpty())
+    }
+
     private class Fixture(agent: String, screen: String) : Herdr.Commands {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         private val server = Server(id = "bang", name = "Bang", host = "example.invalid", port = 1, user = "u", herdrPath = "herdr")
@@ -1137,6 +1261,12 @@ class BangSend2215VmTest {
                 Thread.sleep(20)
             }
             error("still sending")
+        }
+
+        /** How [card] stands once nothing of it is on its way or waits any more. */
+        fun settled(card: BangCard): BangState {
+            connected(8) { vm.bangRun(card).state.let { it != BangState.QUEUED && it != BangState.SENDING } }
+            return vm.bangRun(card).state
         }
 
         fun runTyped(text: String): Boolean = runTypedWith(pane, text)
