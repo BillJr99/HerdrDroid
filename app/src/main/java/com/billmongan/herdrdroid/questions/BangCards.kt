@@ -11,11 +11,15 @@ import com.billmongan.herdrdroid.herdr.BangRequest
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.CommandTab
+import com.billmongan.herdrdroid.herdr.canonicalAgent
+import com.billmongan.herdrdroid.herdr.claudeWaitingBangs
 import com.billmongan.herdrdroid.herdr.runInCommandTab
+import com.billmongan.herdrdroid.herdr.sameBang
 import com.billmongan.herdrdroid.herdr.sha256Hex
 import com.billmongan.herdrdroid.diag.DiagLog
 import com.billmongan.herdrdroid.diag.Redact
 import com.billmongan.herdrdroid.transcript.Item
+import com.billmongan.herdrdroid.transcript.UserItem
 import kotlinx.coroutines.launch
 
 /*
@@ -159,11 +163,44 @@ internal class BangCardStore(load: () -> String? = { null }, private val save: (
 }
 
 /** The chat of [pane], read again: its cards follow. */
-internal fun AppViewModel.readBangCards(serverId: String, pane: Pane, items: List<Item>, recent: (BangRequest) -> Boolean = { true }) {
+internal fun AppViewModel.readBangCards(serverId: String, pane: Pane, items: List<Item>, times: Map<String, Long> = emptyMap(),
+                                         waiting: List<String> = emptyList(), recent: (BangRequest) -> Boolean = { true }) {
+    settleTakenBangs(serverId, pane, items, times, waiting)
     val found = BangCommands.requests(items, { bangCards.settled(serverId, pane, it) }, { bangCards.known(serverId, pane, it) })
         .filter { r -> recent(r) || r.ids.any { bangCards.known(serverId, pane, it) } }
     bangCards.seen(serverId, pane, found, System.currentTimeMillis(), items.mapTo(HashSet()) { it.key })
 }
+
+/**
+ * 2.2.33: closes what [pane]'s agent has surely taken, so that "Run again" never offers a second run of it: a command whose
+ * delivery was not confirmed (the link or the app stopped, or the screen moved on) and that the agent's log ([items], with
+ * their [times]) shows run after it was asked for or sent, or that the agent holds until its turn ends ([waiting]). The
+ * queue row goes with its card. What is still to be sent, and what failed, stays. Nothing is ever sent from here.
+ */
+internal fun AppViewModel.settleTakenBangs(serverId: String, pane: Pane, items: List<Item>, times: Map<String, Long>, waiting: List<String>) {
+    fun held(command: String?) = command != null && waiting.any { sameBang(it, command) }
+    for (card in bangCards.cards.filter { it.serverId == serverId && it.paneId == pane.id && it.sameOccupant(pane) }) {
+        val run = bangRun(card)
+        if (run.state != BangState.MAYBE && run.state != BangState.READY) continue
+        val uncertain = run.state == BangState.MAYBE || bangCards.begun(card)
+        if (!BangCommands.ranSince(items, card.request) && !(uncertain && held(card.request.sendText))) continue
+        DiagLog.log("command", "taken ${pane.id} card")
+        run.rowId?.let { leaveQueue(it) }
+        bangCards.settle(card)
+    }
+    for (row in queued) {
+        if (!row.command || !row.mayHaveSent || row.inFlight() || row.serverId != serverId || row.paneId != pane.id ||
+            (row.occupant ?: row.writtenFor)?.sameCardOccupant(pane) != true) continue
+        val ran = row.sentAt > 0 && items.any { it is UserItem && !it.sending && it.text.trim() == row.text && (times[it.key] ?: 0L) >= row.sentAt }
+        if (!ran && !held(row.text)) continue
+        DiagLog.log("command", "taken ${pane.id} row")
+        leaveQueue(row.id)
+    }
+}
+
+/** The commands [paneId]'s Claude Code holds until its turn ends, by the last read of its screen. */
+internal fun AppViewModel.heldBangs(paneId: String): List<String> =
+    if (paneTextPane == paneId && pane(paneId)?.agent?.let(::canonicalAgent) == "claude") claudeWaitingBangs(paneText) else emptyList()
 
 /**
  * 2.2.22 (run dismiss): a card you tapped Run on is queued or on its way, so the views dismiss it at once. The store
@@ -172,6 +209,8 @@ internal fun AppViewModel.readBangCards(serverId: String, pane: Pane, items: Lis
  */
 internal fun AppViewModel.bangCardDismissed(card: BangCard): Boolean {
     val run = bangRun(card)
+    // 2.2.33: the agent holds it already (typed at the computer, say): no card while it does.
+    if (run.state != BangState.RAN && card.request.sendText?.let { c -> heldBangs(card.paneId).any { sameBang(it, c) } } == true) return true
     return when (run.state) {
         BangState.QUEUED, BangState.SENDING -> true
         // Composer output appears in chat. A separate Command tab needs its View output button.

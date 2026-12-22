@@ -30,7 +30,8 @@ internal class QueuedPromptStore(private val store: SharedPreferences) {
             if (row.text.lines().any(SecretDrop::isSecretPath)) continue
             data.put(JSONObject().put("server", row.serverId).put("pane", row.paneId).put("text", row.text)
                 .put("writtenFor", row.writtenFor?.identity()).put("occupant", row.occupant?.identity())
-                .put("command", row.command).put("uncertain", row.mayHaveSent || row.sending || row.leaving))
+                .put("command", row.command).put("uncertain", row.mayHaveSent || row.sending || row.leaving)
+                .put("sentAt", row.sentAt))
         }
         // The destination and the remaining queue change in a single sealed commit.
         if (returned.isNotEmpty()) data.put(JSONObject().put("returned", JSONObject(returned)))
@@ -58,7 +59,7 @@ internal class QueuedPromptStore(private val store: SharedPreferences) {
             // Rebuild process-local ids in order. Never restore a live write, timer or permission to retry.
             QueuedPrompt(System.nanoTime(), row.getString("server"), pane, row.getString("text"),
                 writtenFor = row.optJSONObject("writtenFor")?.pane(pane), occupant = row.optJSONObject("occupant")?.pane(pane),
-                command = row.getBoolean("command"), needsTap = true, mayHaveSent = uncertain,
+                command = row.getBoolean("command"), sentAt = row.optLong("sentAt"), needsTap = true, mayHaveSent = uncertain,
                 note = if (uncertain) "It may have reached the agent. Check the chat before sending it again."
                     else "Recovered after restart. Review before sending.")
         }

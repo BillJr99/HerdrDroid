@@ -8,6 +8,7 @@ import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.BangSim
 import com.billmongan.herdrdroid.herdr.bangCommandShown
+import com.billmongan.herdrdroid.herdr.claudeWaitingBangs
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
@@ -19,6 +20,7 @@ import com.billmongan.herdrdroid.questions.bangCardsWaiting
 import com.billmongan.herdrdroid.questions.waitingBangCard
 import com.billmongan.herdrdroid.questions.bangRun
 import com.billmongan.herdrdroid.questions.dismissBangCard
+import com.billmongan.herdrdroid.questions.readBangCards
 import com.billmongan.herdrdroid.questions.runBangCommand
 import com.billmongan.herdrdroid.questions.runChosen
 import com.billmongan.herdrdroid.questions.runTypedBangCommand
@@ -26,6 +28,10 @@ import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.transcript.Item
+import com.billmongan.herdrdroid.transcript.NoteItem
+import com.billmongan.herdrdroid.transcript.TextItem
+import com.billmongan.herdrdroid.transcript.UserItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -926,6 +932,144 @@ class BangSend2215VmTest {
         vm.runChosen(pane.copy(sessionId = "older"), BangCommands.plain("make test"), onRefused = { why = it })
         assertTrue("$why", why.orEmpty().startsWith("Not run"))
         assertTrue(vm.queued.isEmpty())
+    }
+
+    // 2.2.33: a command whose delivery was never confirmed, and what the agent's own log or screen then says about it.
+
+    private val edge = "─".repeat(60)
+    /** Claude Code 2.1.355 while another command runs, holding [commands] until its turn ends. */
+    private fun holding(vararg commands: String) = "! sleep 25\n  ⎿  Running… (5s)\n\n" + commands.joinToString("\n\n") +
+        "\n  ⎿  Queued · ctrl+enter to send now\n\n$edge\n❯ Press up to edit queued messages\n$edge\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+    private val askMake = TextItem("a1", "Please run `! make install`.")
+    private fun Fixture.read(vararg items: Item, times: Map<String, Long> = emptyMap(), waiting: List<String> = emptyList()) =
+        vm.readBangCards("bang", pane, items.toList(), times, waiting)
+    private fun Fixture.uncertain(): BangCard {
+        read(askMake)
+        val card = vm.bangCards.cards.single()
+        runExit = -2
+        assertEquals(BangState.MAYBE, run(card))
+        assertEquals("Run again shows", listOf(card), vm.bangCardsShown())
+        runExit = 0
+        return card
+    }
+    private fun Fixture.assertTaken() {
+        assertTrue("no card: ${vm.bangCardsShown()}", vm.bangCardsShown().isEmpty() && vm.bangCardsInPane(pane).isEmpty())
+        assertFalse(vm.waitingBangCard("bang", pane))
+        assertTrue("no stuck row: ${vm.queued}", vm.queued.isEmpty())
+        connected(3)
+        assertEquals("sent once", 1, writes().size)
+    }
+
+    /** The cause of the stale card: the log shows the run, and "Run again" stayed. */
+    @Test fun anUncertainCardClosesOnceTheAgentsLogShowsTheRun() = fixture("claude", claudeScreen()) {
+        uncertain()
+        read(askMake, UserItem("u1", "! make install"))
+        assertTaken()
+        // Moved to the background after 120 s, then complete: nothing comes back.
+        read(askMake, UserItem("u1", "! make install"), NoteItem("n1", "Moved to the background (ID b1)"), TextItem("a2", "`! make install` is done."))
+        assertTaken()
+    }
+
+    @Test fun anUncertainCardClosesOnceTheAgentHoldsTheCommand() = fixture("claude", claudeScreen()) {
+        uncertain()
+        read(askMake, waiting = claudeWaitingBangs(holding("! make other")))
+        assertEquals("another command is no receipt", 1, vm.bangCardsShown().size)
+        read(askMake, waiting = claudeWaitingBangs(holding("! make other", "! make install")))
+        assertTaken()
+    }
+
+    /** The receipt comes late, after the request scrolled out of what is read. */
+    @Test fun aLateReceiptClosesTheCardToo() = fixture("claude", claudeScreen()) {
+        uncertain()
+        read(TextItem("a8", "Working on it."))
+        assertEquals(1, vm.bangCardsShown().size)
+        read(TextItem("a8", "Working on it."), UserItem("u9", "! make install"))
+        assertTaken()
+    }
+
+    @Test fun theNextCommandKeepsItsOwnCard() = fixture("claude", claudeScreen()) {
+        val two = TextItem("a1", "Please run `! make install`.\n\nThen run `! make check`.")
+        read(two)
+        val (first, second) = listOf("make install", "make check").map { c -> vm.bangCards.cards.single { it.request.command == c } }
+        runExit = -2
+        assertEquals(BangState.MAYBE, run(first))
+        runExit = 0
+        read(two, UserItem("u1", "! make install"))
+        assertEquals(listOf(second), vm.bangCardsShown())
+        assertEquals(BangState.READY, vm.bangRun(second).state)
+        assertTrue(vm.queued.isEmpty())
+        assertEquals(1, writes().size)
+        // The second waits behind the first in Claude: no card asks for it again, and nothing is sent twice.
+        assertEquals(BangState.RAN, run(second))
+        assertEquals(2, writes().size)
+        read(two, UserItem("u1", "! make install"), waiting = claudeWaitingBangs(holding("! make check")))
+        assertTrue(vm.bangCardsShown().isEmpty())
+        connected(3)
+        assertEquals(2, writes().size)
+    }
+
+    @Test fun theSameCommandAskedForAgainIsANewRequest() = fixture("claude", claudeScreen()) {
+        uncertain()
+        val ran = UserItem("u1", "! make install")
+        read(askMake, ran)
+        assertTaken()
+        read(askMake, ran, TextItem("a2", "It failed. Please run it again:\n\n```\n! make install\n```"))
+        assertEquals(BangState.READY, vm.bangRun(vm.bangCardsShown().single()).state)
+        assertNull("nothing about an earlier run", vm.bangRun(vm.bangCardsShown().single()).note)
+    }
+
+    @Test fun afterARestartTheReceiptStillClosesTheCard() {
+        for (receipt in listOf("log", "screen")) {
+            fixture("claude", claudeScreen()) { uncertain() }
+            fixture("claude", claudeScreen()) {
+                read(askMake)
+                val card = vm.bangCardsShown().single()
+                assertTrue("it says that it may have run", vm.bangRun(card).note.orEmpty().contains("may already have run"))
+                if (receipt == "log") read(askMake, UserItem("u1", "! make install"), times = mapOf("u1" to System.currentTimeMillis() + 1_000))
+                else read(askMake, waiting = claudeWaitingBangs(holding("! make install")))
+                assertTrue(receipt, vm.bangCardsShown().isEmpty() && vm.queued.isEmpty())
+                read(askMake)
+                assertTrue("$receipt: it stays closed", vm.bangCardsShown().isEmpty())
+                connected(3)
+                assertTrue(writes().isEmpty())
+            }
+            ApplicationProvider.getApplicationContext<Application>().getSharedPreferences("run-cards", 0).edit().clear().commit()
+        }
+    }
+
+    /** A typed command has no request to stand after: only a run that began after it was sent is its own. */
+    @Test fun anUncertainTypedCommandLeavesTheQueueOnItsOwnReceiptOnly() = fixture("claude", claudeScreen()) {
+        runExit = -2
+        assertFalse(runTyped("! make install"))
+        val row = vm.queued.single()
+        assertTrue(row.mayHaveSent && row.sentAt > 0)
+        val run = UserItem("u1", "! make install")
+        read(run)
+        read(run, times = mapOf("u1" to row.sentAt - 60_000))
+        assertEquals("an earlier run", listOf(row), vm.queued)
+        read(run, UserItem("u2", "! make install"), times = mapOf("u1" to row.sentAt - 60_000, "u2" to row.sentAt + 500))
+        assertTaken()
+    }
+
+    /** Typed at the computer, so the app sent nothing: while Claude holds it, no card offers a second run of it. */
+    @Test fun aRequestTheAgentAlreadyHoldsShowsNoCardMeanwhile() = fixture("claude", claudeScreen()) {
+        read(askMake)
+        vm.recordPaneRead(holding("! make install"), "p1")
+        assertTrue(vm.bangCardsShown().isEmpty() && vm.bangCardsInPane(pane).isEmpty())
+        // Taken out of Claude's queue again: it still waits for you.
+        vm.recordPaneRead(claudeScreen(), "p1")
+        assertEquals(1, vm.bangCardsShown().size)
+        assertTrue(writes().isEmpty())
+    }
+
+    /** What waits in the app's own queue was not sent yet, and a command that failed can be tried: neither is a receipt's to close. */
+    @Test fun aReceiptNeverTakesACommandThatIsStillToGo() = fixture("claude", claudeScreen("half a message")) {
+        read(askMake)
+        val card = vm.bangCards.cards.single()
+        assertEquals(BangState.QUEUED, run(card))
+        read(askMake, waiting = listOf("! make install"))
+        assertEquals(1, vm.queued.size)
+        assertEquals(BangState.QUEUED, vm.bangRun(card).state)
     }
 
     private class Fixture(agent: String, screen: String) : Herdr.Commands {

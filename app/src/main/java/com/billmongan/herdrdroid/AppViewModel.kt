@@ -3931,7 +3931,7 @@ class AppViewModel internal constructor(
 
     /** 2.2.20: the commands a chat read in the background asks you to run; one asked more than a day ago is not news. */
     private fun readBangCards(sid: String, p: Pane, c: CachedChat) =
-        readBangCards(sid, p, c.items.thisSession()) { r -> (c.logTimes[r.item] ?: 0L) > seenNow() - 86_400_000L }
+        readBangCards(sid, p, c.items.thisSession(), c.logTimes) { r -> (c.logTimes[r.item] ?: 0L) > seenNow() - 86_400_000L }
 
     /** Folds a background read in, its computer clock noted first so the app's own times use it (1.4.3, from review). */
     private fun mergeRead(c: CachedChat, r: TranscriptRead): CachedChat {
@@ -12343,6 +12343,8 @@ class AppViewModel internal constructor(
                             internal val tries: Int = 0,
                             /** 2.2.20: for a [command]: a "!" alone in the agent's box is this row's own, from a try that broke off. */
                             internal val ownBang: Boolean = false,
+                            /** 2.2.33: for a [command]: when its last try began to type, by the computer's clock; 0 before that. */
+                            internal val sentAt: Long = 0L,
                             /** The user asked to submit this row when a live Codex composer accepts steering. */
                             internal val steerWhenReady: Boolean = false) {
         /** 2.2.20: nothing sends it without a tap, so it holds the later rows of its pane too. */
@@ -12732,7 +12734,7 @@ class AppViewModel internal constructor(
     /** Edit on a queued message (2.2.20): its text for the message box, or null when it already left (its row says so). */
     fun editQueued(q: QueuedPrompt): String? = if (cancelQueued(q)) q.text else null
 
-    private fun leaveQueue(id: Long) {
+    internal fun leaveQueue(id: Long) {
         queuedById(id)?.takeIf { it.leaving }?.let { settledAt["${it.serverId}|${it.paneId}"] = android.os.SystemClock.elapsedRealtime() }
         queued = queued.filterNot { it.id == id }
         saveQueue()
@@ -12882,7 +12884,7 @@ class AppViewModel internal constructor(
             bangCards.beginRow(q.id)
             why = t.client.submitBangCommand(t.pane, q.text, t.connection, force, ownBang = q.ownBang,
                 onBang = { own -> updateQueued(q.id) { it.copy(ownBang = own) } },
-                typing = { started = true }, allowed = allowed)
+                typing = { started = true; updateQueued(q.id) { it.copy(sentAt = seenNow()) } }, allowed = allowed)
             why == Herdr.BangSend.SENT || why == Herdr.BangSend.SUBMITTED || why == Herdr.BangSend.UNCONFIRMED
         }
     }

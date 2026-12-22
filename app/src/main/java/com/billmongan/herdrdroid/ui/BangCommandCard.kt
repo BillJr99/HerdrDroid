@@ -49,7 +49,9 @@ import com.billmongan.herdrdroid.questions.BangState
 import com.billmongan.herdrdroid.questions.bangCardsInPane
 import com.billmongan.herdrdroid.questions.bangRun
 import com.billmongan.herdrdroid.questions.dismissBangCard
+import com.billmongan.herdrdroid.questions.heldBangs
 import com.billmongan.herdrdroid.questions.readBangCards
+import com.billmongan.herdrdroid.questions.settleTakenBangs
 import com.billmongan.herdrdroid.questions.runBangCommand
 import kotlin.math.abs
 
@@ -210,6 +212,14 @@ internal fun BangCommandCardFor(vm: AppViewModel, card: BangCard, modifier: Modi
         onOutput = { vm.bangCards.output = null; vm.bangCards.showOutput = true; vm.bangCards.output = run.tab })
 }
 
+/** 2.2.33: the commands [agentName] has taken and runs by itself once its turn ends. The chat shows each one when it starts. */
+@Composable
+internal fun HeldCommands(agentName: String, commands: List<String>) {
+    for (command in commands) Text("Waits for $agentName to finish: ${BangCommands.shown(command)}", color = Palette.Muted, fontSize = 13.sp,
+        maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).testTag("bang-held"))
+}
+
 /**
  * Where each command card of a chat stands: over the cards with buttons of their own (Reply, sign-in, update), or with
  * true under them. Decided once, when it comes: in a chat that follows its end the room grows upwards, in one you have
@@ -227,7 +237,12 @@ internal fun PaneBangCards(vm: AppViewModel, paneId: String, pane: Pane?, questi
     if (pane == null) return
     val items = vm.liveItems
     if (!below && vm.transcriptPaneId == paneId) LaunchedEffect(server, paneId, items, pane.sessionId, pane.terminalId, pane.cwd, pane.agent) {
-        vm.readBangCards(server, pane, items)
+        vm.readBangCards(server, pane, items, vm.transcriptLogTimes)
+    }
+    val held = vm.heldBangs(paneId)
+    if (!below) {
+        if (held.isNotEmpty()) LaunchedEffect(server, paneId, held, vm.queued) { vm.settleTakenBangs(server, pane, emptyList(), emptyMap(), held) }
+        HeldCommands(pane.agentName, held)
     }
     val cards = vm.bangCardsInPane(pane)
     val shown = cards.filter { !questionOpen || it.key in places.below }
