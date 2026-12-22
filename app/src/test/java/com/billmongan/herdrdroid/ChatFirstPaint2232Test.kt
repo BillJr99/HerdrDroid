@@ -307,6 +307,54 @@ class ChatFirstPaint2232Test {
         rule.runOnIdle { assertEquals(at, chat.firstVisibleItemIndex to chat.firstVisibleItemScrollOffset) }
     }
 
+    /** A pane list arrives: [now] replaces [was] for the pane on screen. */
+    private fun refresh(was: Pane, now: Pane) = rule.runOnUiThread {
+        state("panes", listOf(now))
+        AppViewModel::class.java.declaredMethods.single { it.name == "maintainChats" }.apply { isAccessible = true }
+            .invoke(vm, mapOf(was.id to was), listOf(now))
+    }
+
+    /** Opens p1 as [p] and reads its chat, then every later log read finds no log. */
+    private fun readThenLoseTheLog(p: Pane) {
+        start(listOf(p))
+        computer.log.complete(answer("reply of a"))
+        rule.runOnUiThread { vm.openPane(p.id); runBlocking { assertTrue(vm.readTranscript(p.id)) } }
+        computer.log = CompletableDeferred(noLog)
+    }
+
+    private fun readTwice(id: String) = rule.runOnUiThread { runBlocking { repeat(2) { vm.readTranscript(id) } } }
+
+    /** Third delta review: the pane stays on screen while its occupant is replaced. */
+    @Test fun anOpenPanesChatGoesWhenItsOccupantIsReplaced() {
+        val a = pane("p1", session = "a")
+        for (c in listOf(a.copy(agent = "claude", terminalId = "t-c", sessionId = "c"), a.copy(terminalId = "t-c"),
+            a.copy(agent = "claude"), a.copy(sessionId = "c"))) {
+            readThenLoseTheLog(a)
+            refresh(a, c)
+            readTwice("p1")
+            assertEquals("$c", emptyList<Any>(), vm.transcriptItems)
+            assertTrue("$c: the terminal is available", vm.screenViewReady("p1"))
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun anOpenPanesChatStaysForTheSameOccupantWhoseLogCannotBeFound() {
+        val a = pane("p1", session = "a")
+        readThenLoseTheLog(a)
+        refresh(a, a.copy(status = Status.WORKING))
+        readTwice("p1")
+        assertEquals(1, vm.transcriptItems.size)
+        // One list without the terminal and session, then the whole one again.
+        val bare = a.copy(terminalId = null, sessionId = null, agent = null)
+        refresh(a, bare)
+        refresh(bare, a)
+        assertEquals(1, vm.transcriptItems.size)
+        // The missing list does not hide a replacement that follows it.
+        refresh(a, bare)
+        refresh(bare, a.copy(terminalId = "t-c", sessionId = "c"))
+        assertEquals(emptyList<Any>(), vm.transcriptItems)
+    }
+
     /** Delta review M2: the reader knew the session before herdr named it. */
     @Test fun aChatReadBeforeHerdrNamedItsSessionIsKeptForThatSessionOnly() {
         start(listOf(pane("p1"), pane("p2")))
