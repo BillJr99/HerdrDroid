@@ -145,15 +145,17 @@ internal fun ReportReview(vm: AppViewModel, id: String, onDone: () -> Unit) {
     ReportReviewDialog(
         report, leftOut = store.leftOutScreen(id), server = server, saving = saving, result = result,
         onSave = { lines, note ->
-            saving = true
             store.keep(id, lines, note)?.let { kept ->
+                saving = true
                 vm.viewModelScope.launch {
                     result = try {
                         "Saved on $server: ${vm.saveReport(kept)}"
                     } catch (c: CancellationException) {
                         throw c
                     } catch (e: Exception) {
-                        "Kept on this phone only (Settings, Reports). It could not be saved on $server: ${e.message ?: e.javaClass.simpleName}."
+                        "It could not be saved on $server: ${e.message ?: e.javaClass.simpleName}. " +
+                            if (store.stored(id)) "It is kept on this phone only (Settings, Reports)."
+                            else "This phone could not store it either, so share it now or save it again: it goes when the app closes."
                     } finally {
                         saving = false
                     }
@@ -177,9 +179,9 @@ internal fun ReportReviewDialog(
     report: FailureReport, leftOut: List<String>?, server: String, saving: Boolean, result: String?,
     onSave: (List<String>, String) -> Unit, onShare: (List<String>, String) -> Unit, onDone: () -> Unit,
 ) {
-    // Saved small, by line number, so the review survives a restart whatever the report's length. A kept report starts afresh.
-    var removed by rememberSaveable(report.id, report.kept) { mutableStateOf(intArrayOf()) }
-    var added by rememberSaveable(report.id, report.kept) { mutableStateOf(false) }
+    // Saved small, by line number, so the review survives a restart whatever the report's length. Once the kept text changes, the old numbers mean nothing.
+    var removed by rememberSaveable(report.id, report.lines) { mutableStateOf(intArrayOf()) }
+    var added by rememberSaveable(report.id, report.lines) { mutableStateOf(false) }
     var note by rememberSaveable(report.id) { mutableStateOf(report.note) }
     val lines = report.lines + if (added) leftOut.orEmpty() else emptyList()
     fun left() = lines.filterIndexed { i, _ -> i !in removed } +

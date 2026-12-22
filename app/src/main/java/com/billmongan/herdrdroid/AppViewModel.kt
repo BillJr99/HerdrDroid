@@ -7414,7 +7414,7 @@ class AppViewModel internal constructor(
     }
 
     /** 2.2.33: what went wrong, for Report this ([noteFailure]). */
-    internal val failureReports by lazy { com.billmongan.herdrdroid.diag.FailureReports(java.io.File(getApplication<Application>().filesDir, "reports")) }
+    internal val failureReports by lazy { reportStore(getApplication()) }
 
     /** Tries of a pane read's attachment send to a busy pane, 2.5 s apart. */
 

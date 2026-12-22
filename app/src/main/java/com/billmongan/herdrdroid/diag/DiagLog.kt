@@ -12,20 +12,28 @@ import java.util.Locale
  */
 object DiagLog {
     const val MAX = 1500
-    private val lines = ArrayDeque<String>()
+    /** Each line, with the server it is about when that is certain ([owner]). */
+    private val lines = ArrayDeque<Pair<String, String?>>()
+
+    /** 2.2.33: tells which server a message is about, or null when it could be another's. A pane's id is not unique across servers. */
+    @Volatile var owner: ((String) -> String?)? = null
     private val clock = object : ThreadLocal<SimpleDateFormat>() {
         override fun initialValue() = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
     }
 
     fun log(tag: String, message: String) {
         val line = "${clock.get()!!.format(Date())} [$tag] $message"
+        val about = runCatching { owner?.invoke(message) }.getOrNull()
         synchronized(lines) {
-            lines.addLast(line)
+            lines.addLast(line to about)
             while (lines.size > MAX) lines.removeFirst()
         }
     }
 
-    fun text(): String = synchronized(lines) { lines.joinToString("\n") }
+    fun text(): String = synchronized(lines) { lines.joinToString("\n") { it.first } }
+
+    /** The lines that are certainly about [server]. */
+    fun about(server: String): List<String> = synchronized(lines) { lines.filter { it.second == server }.map { it.first } }
 
     /**
      * 2.2.7 (the user pasted a copy that stopped mid-line): what Copy puts on the clipboard. At most

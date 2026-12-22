@@ -17,24 +17,24 @@ internal const val NO_CARD = "The app could not make a card from this question."
 internal const val WRONG_CARD = "A question card looks wrong."
 
 internal const val PRIVATE_SCREEN = "This pane is private, so its screen is left out."
-internal const val UNKNOWN_SCREEN = "The app has not checked yet whether this pane is private, so its screen is left out."
+internal const val UNKNOWN_SCREEN = "The app cannot tell whether this pane is private, so its screen is left out."
 
 /** How many of the last log lines about the pane a report holds. */
 private const val TRIED = 20
 
 /**
  * Whether the server or the app keeps [pane] private: Hermes, and every agent in the server's never_open list. Null when
- * the server has not said yet.
+ * the server has not said, or the pane is not known: only a clear answer lets its text into a report by itself.
  */
 internal fun AppViewModel.paneIsPrivate(serverId: String, pane: Pane?): Boolean? {
-    fun named(name: String) = listOf(pane?.agent, pane?.tabLabel).any {
+    if (pane == null || pane.agent.isNullOrBlank() && pane.tabLabel.isBlank()) return null
+    fun named(name: String) = listOf(pane.agent, pane.tabLabel).any {
         it.equals(name, true) || it?.startsWith("$name-", true) == true
     }
     if (named("hermes")) return true
     return when (val probe = tmpProbeFor(serverId)) {
-        is TmpProbeResult.Supported -> probe.probe.privateAgents.any(::named)
-        TmpProbeResult.Unsupported -> false
-        TmpProbeResult.Unknown, null -> null
+        is TmpProbeResult.Supported -> probe.probe.privateAgents?.any(::named)
+        TmpProbeResult.Unsupported, TmpProbeResult.Unknown, null -> null
     }
 }
 
@@ -71,23 +71,31 @@ private fun AppViewModel.failure(serverId: String, paneId: String?, why: String,
     val secret = paneIsPrivate(serverId, pane)
     val agent = INSTALLED_AGENT_NAMES.firstOrNull { it == pane?.agent } ?: "unknown agent"
     val tried = if (paneId == null) emptyList() else {
-        val here = Regex("""(?<![\w:-])${Regex.escape(paneId)}(?![\w:-]*\w)""")
-        DiagLog.text().lines().filter { " [link] " !in it && " [report] " !in it && here.containsMatchIn(it) }.takeLast(TRIED)
+        DiagLog.about(serverId).filter { " [link] " !in it && " [report] " !in it && namesPane(paneId, it) }.takeLast(TRIED)
     }
+    val triedLines = if (tried.isEmpty()) emptyList() else listOf("What the app tried:") + masked(tried)
     val lines = buildList {
         addAll(masked(listOf(why)))
         add("Agent: $agent, version ${versionFor(serverId, pane?.agent) ?: "unknown"}")
         add("Pane size: $size")
         add("App: HerdrDroid ${BuildConfig.VERSION_NAME}")
-        if (tried.isNotEmpty()) { add("What the app tried:"); addAll(masked(tried)) }
+        if (secret == false) addAll(triedLines)
     }
     // What a card says is the pane's own text, so it goes with the screen.
     val shown = card?.let { c -> listOf("The card showed: ${c.question}") + c.choices.map { "  [${it.keys}] ${it.label}" } + "" }.orEmpty()
-    return Failure(serverId, paneId, pane?.agent, why, lines,
-        if (rows == null && shown.isEmpty()) null else masked(shown + rows.orEmpty().takeLast(FailureReports.MAX_ROWS)),
-        when (secret) { true -> PRIVATE_SCREEN; null -> UNKNOWN_SCREEN; false -> null },
+    // The limit is for the rows alone, so what the card showed always stays.
+    var text = if (rows == null && shown.isEmpty()) null else masked(shown + rows.orEmpty().takeLast(FailureReports.MAX_ROWS))
+    // The log can quote the pane, such as the option that was tapped, so it is left out with the screen.
+    if (secret != false && triedLines.isNotEmpty()) text = (text ?: listOf("(The app was not reading this pane then.)")) + triedLines
+    return Failure(serverId, paneId, pane?.agent, why, lines, text,
+        when { secret == true -> PRIVATE_SCREEN; secret == null && text != null -> UNKNOWN_SCREEN; else -> null },
         mark ?: card?.let { "${it.question}\n${it.choices.map { c -> c.label }}" }, System.currentTimeMillis())
 }
+
+/** Writes reports in order, off the main thread. */
+private val reportDisk = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "reports").apply { isDaemon = true } }
+
+internal fun reportStore(app: android.app.Application) = FailureReports(java.io.File(app.filesDir, "reports"), reportDisk)
 
 private fun rowsOf(screen: String): List<String> =
     stripAnsi(screen).replace("\r", "").lines().map { it.trimEnd() }.dropLastWhile { it.isBlank() }
@@ -105,6 +113,26 @@ internal fun rowFailure(q: AppViewModel.QueuedPrompt): String? =
 
 /** Notes each waiting message as it stops waiting, whatever screen is open. */
 internal suspend fun AppViewModel.watchRowFailures() {
+    val mine: (String) -> String? = { logOwner(it) }
+    DiagLog.owner = mine
+    try { noteRowFailures() } finally { if (DiagLog.owner === mine) DiagLog.owner = null }
+}
+
+/**
+ * The open server, when every other server's panes are known and [message] names none of them. Otherwise nobody can say
+ * whose line it is: work for a server goes on for a moment after the user opens another one.
+ */
+internal fun AppViewModel.logOwner(message: String): String? {
+    val id = current?.id ?: return null
+    return id.takeIf {
+        servers.all { s -> s.id == id || fleetStates[s.id]?.let { f -> f.error == null && f.panes.none { namesPane(it.id, message) } } == true }
+    }
+}
+
+private fun namesPane(paneId: String, message: String) = paneId in message &&
+    Regex("""(?<![\w:-])${Regex.escape(paneId)}(?![\w:-]*\w)""").containsMatchIn(message)
+
+private suspend fun AppViewModel.noteRowFailures() {
     snapshotFlow {
         pendingSends.mapNotNull { p -> rowFailure(p)?.let { Triple(p.serverId to p.paneId, "p${p.id}", it) } } +
             queued.mapNotNull { q -> rowFailure(q)?.let { Triple(q.serverId to q.paneId, "q${q.id}", it) } }
