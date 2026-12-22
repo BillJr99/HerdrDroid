@@ -33,9 +33,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** 2.2.33 (reported: "should allow scrolling of the question text"): all of a long question, a word that it scrolls, and its answers in reach. */
 @RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE) // The text is measured, so that it wraps.
 @Config(qualifiers = "w360dp-h640dp")
 class LongQuestionCard2233UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()

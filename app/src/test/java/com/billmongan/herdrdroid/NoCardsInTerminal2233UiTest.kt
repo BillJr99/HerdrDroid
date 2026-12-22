@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -136,6 +137,10 @@ class NoCardsInTerminal2233UiTest {
         rule.waitForIdle()
         noCards()
         back()
+        // Half an answer is never taken away; the card takes its place once the field is empty.
+        rule.onNodeWithTag("raw-answer-text").assertTextContains("half an ans")
+        rule.onNodeWithTag("raw-answer-text").performTextClearance()
+        rule.waitForIdle()
         assertEquals("the card replaced the raw keys", 1 to 0, count("card-title") to count("raw-answer"))
     }
 

@@ -87,20 +87,23 @@ class LongQuestion2233Test {
             cases += Case("old, log", full.lines().takeLast(29).joinToString("\n"), ask(q, tabs, false), null)
             cases += Case("old, neither", full.lines().takeLast(29).joinToString("\n"), null, null)
             for (c in cases.distinctBy { it.name }) {
-                val p = runBlocking { QuestionCaptures.pipelineCard(c.raw, "claude", true, "2.1.354", c.log) { c.history } }
-                val card = p?.let { questionRead(sanitizeStyledLivePaneText(c.raw), it, "claude", "2.1.354", true) }?.let { r ->
+                val (p, text) = runBlocking { QuestionCaptures.pipelineRead(c.raw, "claude", true, "2.1.354", c.log) { c.history } }
+                val card = p?.let { questionRead(text, it, "claude", "2.1.354", true) }?.let { r ->
                     val confirm = QuestionConfirm(); var up = false; repeat(6) { up = confirm.decide("m", r).shows == CardShows.CARD }; up } ?: false
                 val shown = p?.shownParts()?.let { CardFormat.format(it, c.raw) }?.joinToString("\n") { CardFormat.plain(it) }.orEmpty()
                 val whole = letters(q) in letters(shown)
                 val cut = p != null && said.any { it in shown || it in p.question }
                 val confident = card && ChatFallback.confident(p)
                 val notesWhole = p != null && notes.all { d -> p.choices.any { letters(it.description.orEmpty()) == letters(d) } }
-                val onScreen = letters(q) in letters(c.raw.lines().joinToString("") { it.replace("│", "") })
-                val need = onScreen || c.log != null || c.history != null && letters(q) in letters(c.history)
+                // What the app has to read: the screen, the scrollback, or the log. "+3 more options" with neither can't be answered.
+                fun holds(t: String) = letters(t.lines().joinToString("") { it.replace("│", "") }).let { l -> letters(q) in l && (labels + notes).all { letters(it) in l } }
+                val need = holds(c.raw) || c.log != null || c.history != null && holds(c.history)
+                // A lone list to tick is read in Chat and answered with the terminal's keys (2.2.20).
+                val lone = c.multi && !tabs
                 val state = "$n $w blank=$blank tabs=$tabs ${c.name}: confident=$confident whole=$whole saysCut=$cut notes=$notesWhole need=$need"
                 println("LONG $state")
                 if (!blank && n <= 500) println("SHOWN ${p?.choices?.map { it.label }} review=${p?.terminalReview} unread=${p?.unreadQuestion} clipped=${p?.clipped} title=${p?.question}\nBODY $shown\nNOTES ${p?.choices?.map { it.description }}")
-                if (confident && !whole && !cut || need && !(confident && whole) || !need && p == null || confident && whole && !notesWhole) bad += state
+                if (confident && !whole && !cut || need && !(whole && (confident || lone)) || !need && p == null || confident && whole && !notesWhole) bad += state
             }
         }
         assertTrue("${bad.size} long questions without their whole text:\n" + bad.joinToString("\n"), bad.isEmpty())

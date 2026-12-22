@@ -20,7 +20,8 @@ class ClaudeCardsConfirm2233Test {
         var up = false
         repeat(6) { up = confirm.decide("m", read).shows == CardShows.CARD }
         return if (up && answersItself(card)) null else "shown=$up answers=${answersItself(card)} topped=${read.topped} complete=${read.complete} " +
-            "refused=${read.refused} top off=${card.topOffScreen} write-in=${card.claudeWriteIn} action=${card.claudeCheckboxAction?.label} ${card.choices.map { it.label.take(24) }}"
+            "refused=${read.refused} top off=${card.topOffScreen} write-in=${card.claudeWriteIn} action=${card.claudeCheckboxAction?.label} ${card.choices.map { it.label.take(24) }}\n" +
+            "  CARD $card\n  AGAIN ${detectPrompt(text, true, "claude", null)?.forCard()}\n  VISIBLE ${claudeGutteredVisibleAsk(stripAnsi(text), text)}"
     }
 
     @Test fun everyClaudeCardIsConfirmed() = runBlocking {
@@ -29,7 +30,8 @@ class ClaudeCardsConfirm2233Test {
         val bad = mutableListOf<String>()
         var n = 0
         for (c in QuestionCaptures.all()) {
-            if (c.agent != "claude" || c.id !in pinned) continue
+            // A chat reply that only looks like a list ("neg-") is no question.
+            if (c.agent != "claude" || c.id !in pinned || "neg-" in c.id) continue
             val card = QuestionCaptures.card(c) ?: continue
             n++
             why(c.screen.readText(), card)?.let { bad += "${c.id}: $it" }
