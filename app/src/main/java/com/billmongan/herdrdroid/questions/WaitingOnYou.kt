@@ -98,6 +98,8 @@ internal fun AskRow.shownAs(card: ShownCard): Boolean {
 internal fun askConfirmWhy(item: AskItem): String? = when {
     item.command.isNotBlank() && !BangCommands.valid(item.command) -> ODD_COMMAND
     item.undo == Undo.NO -> "It can't be undone."
+    // Only its beginning is in the row, so the words below prove nothing.
+    item.cut -> "It is a long command. Check that you have read all of it."
     item.undo == Undo.UNKNOWN -> "The computer can't tell whether it can be undone."
     highRisk(item.command + " " + item.summary) -> "It removes, sends or changes something that matters."
     else -> null

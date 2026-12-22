@@ -151,6 +151,7 @@ class AskQueue2233Test {
         assertNull(askConfirmWhy(plain))
         assertNotNull(askConfirmWhy(plain.copy(undo = Undo.NO)))
         assertNotNull(askConfirmWhy(plain.copy(undo = Undo.UNKNOWN)))
+        assertNotNull("only its beginning is known here", askConfirmWhy(plain.copy(cut = true)))
         assertNotNull("a high-risk word", askConfirmWhy(plain.copy(command = "rm notes.txt")))
         assertEquals("text that can't be seen", ODD_COMMAND, askConfirmWhy(plain.copy(command = "echo a\u202Eb")))
     }

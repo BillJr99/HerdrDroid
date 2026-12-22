@@ -451,7 +451,7 @@ internal fun QuestionsList(
                         modifier = Modifier.padding(start = 16.dp, top = 8.dp).semantics { heading() })
                 })
             }
-            if (together.size > 1 && w is Waiting.Approval && rows.getOrNull(index - 1) !is Waiting.Approval && rows.take(index).none { it is Waiting.Approval })
+            if (together.size > 1 && w is Waiting.Approval && rows.take(index).none { it is Waiting.Approval })
                 add(Slot("ask-together") {
                     OutlinedButton(onClick = { onAskTogether(together) }, modifier = Modifier.padding(horizontal = 12.dp).testTag("ask-together")) {
                         Text("Approve the ${together.size} that can be undone…")
