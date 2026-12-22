@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.diag.DiagLog
 import com.billmongan.herdrdroid.herdr.AgentComposers
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.LocalPromptSend
@@ -306,7 +307,7 @@ internal suspend fun AppViewModel.menuWrite(
     (r.failure as? LinkDown)?.let { if (herdr === t.h) linkLost(it) }
     val name = pane(paneId)?.agentName ?: "the agent"
     return when (r.outcome) {
-        LocalPromptSend.Outcome.SENT -> { (input as? MenuInput.Command)?.let { noteOwnCommand(t.server, t.occupant, it.text) }; null }
+        LocalPromptSend.Outcome.SENT -> { (input as? MenuInput.Command)?.let { c -> pane(paneId)?.let { noteOwnCommand(t.server, it, c.text) } }; null }
         LocalPromptSend.Outcome.UNCERTAIN -> MENU_UNCERTAIN
         LocalPromptSend.Outcome.NO_IDENTITY -> MENU_NO_IDENTITY
         LocalPromptSend.Outcome.CONNECTION_CHANGED -> LINK_HOLD

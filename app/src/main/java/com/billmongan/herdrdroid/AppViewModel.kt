@@ -719,7 +719,7 @@ class AppViewModel internal constructor(
         private set
     /** Reasoning effort read by command where the footer has none (Claude, Hermes). */
     var efforts by mutableStateOf<Map<String, String>>(emptyMap())
-        private set
+        internal set
 
     /** Models seen in this agent's panes, now and before (newest first), for the model menu. */
     fun knownModels(agent: String?): List<String> = knownModelsForAgent(agent, prefs.seenModels, panes, models)
