@@ -10,7 +10,7 @@ internal fun extraScreenWakeRegex(agent: String?): String? = when (agent?.let(::
     "pi" -> """(?im)escape/ctrl\+c cancel|^\s*→ (?:Yes|No)\s*$|^ Run this shell command\?"""
     // 2.2.15: Oh My Pi's tool approval box runs while its tool does, so herdr can call the pane working.
     // 2.2.17: herdr calls Muse done while its quota warning or trust dialog is up.
-    "muse" -> """(?i)You.re using your quota fast|Do you trust this workspace"""
+    "muse" -> """(?i)You.re using your quota fast|Do you trust this workspace|Tell Muse what to do instead|Review answers before submit"""
     "omp" -> """(?m)↑/↓ choose · ⏎ select\b.*⎋ deny"""
     // Freehand 0.1.5's picker footer; herdr reports the pane unknown, so its screen is read.
     "freehand" -> "(?m)$FREEHAND_PICKER_FOOTER_PATTERN"
@@ -53,6 +53,7 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
         "muse" -> when {
             detectMuseQuotaDialog(screen) != null -> "a quota warning is open"
             detectMuseTrustDialog(stripAnsi(screen)) != null -> "a workspace trust dialog is open"
+            detectMuseAsk(stripAnsi(screen)) != null -> "a question is open"
             else -> null
         }
         "kiro" -> "a workspace trust dialog is open".takeIf { hasCurrentKiroTrust(lower) }

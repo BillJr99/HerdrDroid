@@ -9930,12 +9930,10 @@ class AppViewModel internal constructor(
                 }) ?: return@answerCardInput false
                 val row = typed.first.selected?.toIntOrNull()?.let { typed.first.choices.getOrNull(it - 1) } ?: return@answerCardInput false
                 val norm = { x: String -> x.trim().replace(Regex("""\s+"""), " ") }
-                if (!com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(row.label) || norm(row.label) != "Other: " + norm(text)) return@answerCardInput false
+                if (!com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(row.label) || norm(OmpAsk.unticked(row.label)) != "Other: " + norm(text)) return@answerCardInput false
                 // The dialog's own radio (◉) must sit on that same row too: Enter submits the radio's choice.
                 val st = typed.first.ompAsk ?: return@answerCardInput false
-                val at = st.openAt ?: return@answerCardInput false
-                if (st.answerAt.getOrNull(at) != (typed.first.selected?.toIntOrNull() ?: return@answerCardInput false) - 1 ||
-                    st.answers.getOrNull(at)?.let(norm) != "Other: " + norm(text)) return@answerCardInput false
+                if (!OmpAsk.holds(st, (typed.first.selected?.toIntOrNull() ?: 0) - 1, "Other: " + text.trim())) return@answerCardInput false
                 val enterProof = typed.second ?: run { note = FREE_TEXT_NO_CHECK; return@answerCardInput false }
                 sendSpendingEnter(h, t.server, id, typed.first, enterProof, t.connection, spent)
                 return@answerCardInput true

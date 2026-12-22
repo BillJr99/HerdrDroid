@@ -76,7 +76,7 @@ internal fun selfFramed(p: Prompt): Boolean =
     // 2.2.20: the same for Freehand's picker, whose heading has a blank row under it.
     // 2.2.17: Codex's resume-directory picker after an update is proven by its own heading, four options and footer.
     p.updateAvailable || p.codexQueued || p.compactAsk != null || p.codexResumePicker || p.limitNotice ||
-    p.ompAsk != null || p.ompForm != null || p.guardedShortcutApproval || p.hermesClarify || p.openCodeQuestionFrame != null || p.openCodePermission || p.numberKeys || p.museQuota || p.museTrust || p.junieDialog || p.freehandPicker || p == GROK_PRIVACY_PROMPT
+    p.ompAsk != null || p.ompForm != null || p.guardedShortcutApproval || p.hermesClarify || p.openCodeQuestionFrame != null || p.openCodePermission || p.numberKeys || p.museQuota || p.museTrust || p.museAsk && p.choices.isNotEmpty() || p.junieDialog || p.freehandPicker || p == GROK_PRIVACY_PROMPT
 
 /**
  * One read's card: [topped] when its top is proven (an edge from which the same card reads, with no

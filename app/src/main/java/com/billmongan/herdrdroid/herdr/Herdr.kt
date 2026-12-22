@@ -2238,6 +2238,8 @@ data class Prompt(
     internal val museQuota: Boolean = false,
     /** 2.2.12: Muse's "Do you trust this workspace?" dialog, matched by its exact two options (no frame to prove). */
     internal val museTrust: Boolean = false,
+    /** 2.2.32: Muse's question dialog or its review step ([detectMuseAsk]). */
+    internal val museAsk: Boolean = false,
     /** 2.2.20: Junie's permission, trust or question dialog, read whole and live at the bottom by its own parser (JunieApproval.kt). */
     internal val junieDialog: Boolean = false,
     /** 2.2.20: Freehand's picker, read whole from its own footer up and live at the bottom ([detectFreehandPicker]). */
@@ -3979,7 +3981,7 @@ fun moveKeys(prompt: Prompt, choice: Choice): List<String>? =
  * 2.2.20: Junie's and Freehand's rows have no keys of their own, only arrows and Enter. The arrows go alone, and Enter only
  * once a new read shows the chosen row focused ([chosenRowFocused]): a lost or doubled arrow must never pick another row.
  */
-internal val Prompt.movesThenConfirms: Boolean get() = junieDialog || freehandPicker
+internal val Prompt.movesThenConfirms: Boolean get() = junieDialog || freehandPicker || museAsk
 
 /** Whether [live] is the dialog [shown] with the focus on [choice]. A long Freehand list scrolls as the focus moves. */
 internal fun chosenRowFocused(shown: Prompt, live: Prompt, choice: Choice): Boolean =
@@ -6023,7 +6025,7 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     }
     // Before the styles are stripped: they are the only mark of Muse's highlighted option (2.1.0).
     if (agent.equals("muse", true)) detectMuseQuotaDialog(text)?.let { return it }
-    if (agent.equals("muse", true)) detectMuseTrustDialog(plain)?.let { return it }
+    if (agent.equals("muse", true)) (detectMuseTrustDialog(plain) ?: detectMuseAsk(plain))?.let { return it }
     if (agent == null || agent.equals("vibe", true)) detectVibeRelease(text, allowGenericReview = true)?.let { return it }
     // 2.2.7 (the user: "show the whole question"): Oh My Pi's and pi's boxed multi-question Ask dialog.
     if (agent?.lowercase() in setOf("omp", "pi")) OmpAsk.prompt(plain)?.let { return it }
@@ -7895,7 +7897,7 @@ internal fun cardRegion(raw: String, p: Prompt): CardRegion? {
             continue
         }
         // 2.2.20: Junie's rows carry no numbers either; its parser names the rows, and they matched exactly above.
-        if (p.junieDialog) continue
+        if (p.junieDialog || p.museAsk) continue
         // 2.2.12: Oh My Pi's approval options carry no numbers: the row is the option's own label.
         if (p.ompApproval) {
             if (ompApprovalOptionLabel(plain[top + o]) != c.label) return null
