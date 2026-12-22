@@ -93,7 +93,7 @@ internal fun questionRead(text: String, p: Prompt, agent: String?, version: Stri
     if (!needsConfirmation(p) || selfFramed(p) || framed) return QuestionRead(p, topped = true, complete = true)
     // 2.2.19: the rows [detectPrompt] drops or redraws (status notices, the agent list, the permission hint row).
     @Suppress("NAME_SHADOWING") val text = if (!agent.equals("claude", true) || isVerifiedTallAsk(text)) text
-        else withoutClaudeChromeUnderDialog(withoutClaudeStatusNotices(unwrapClaudeAskBar(text)))
+        else claudeDialogText(text)
     val plain = stripAnsi(text)
     if (p.claudeAsk && (claudeGutteredTabAsk(plain, styled = text) == p || claudeGutteredVisibleAsk(plain, styled = text) == p ||
             // 2.2.33: a typed answer stands where its row's label was, so [dialogRead] never found the row.
@@ -109,12 +109,23 @@ internal fun questionRead(text: String, p: Prompt, agent: String?, version: Stri
         return QuestionRead(p, topped = true, complete = true)
     // 2.2.33: a card whose text came from the agent's log, or that says that its start is above, is not the card its screen
     // gives; the screen's own, with the same options, proves it. Before, such a card never came up.
+    if (p.claudeAsk && !p.terminalReview && loggedAskFits(plain, p)) return QuestionRead(p, topped = true, complete = true)
     if (p.claudeAsk && !p.terminalReview) detectPrompt(text, blocked, agent, version)?.forCard()
         ?.takeIf { it != p && !it.terminalReview && claudeTailMatchesLiveOptions(it, p) }
         ?.let { return questionRead(text, it, agent, version, blocked).copy(prompt = p) }
     val rows = claudeDialogWindow(plain.lines(), agent)
     val styledRows = if (p.claudeAsk) alignStyledWindow(text, rows) else null
     return if (p.choices.isEmpty()) regionRead(rows, p, agent) else dialogRead(rows, p, agent, version, blocked, styledRows)
+}
+
+/**
+ * 2.2.33: [p], completed from Claude's log ([claudeAskLogReview]: its question's end, every option and one highlight are
+ * those on the screen), still has the screen's rows, and "↑ 8 more lines" over the footer says that they are all the dialog's.
+ */
+private fun loggedAskFits(plain: String, p: Prompt): Boolean {
+    val rows = withoutClaudeChromeUnderDialog(stripUntrustedAnsi(sanitizeLivePaneText(plain))).lines().map { it.trimEnd() }.dropLastWhile(String::isBlank)
+    val footer = claudeAskFooterStart(rows)
+    return footer > 0 && p.region == rows && CLAUDE_SINGLE_CLIP_COUNT.matches(rows[footer - 1].trim())
 }
 
 private fun claudeTailMatchesLiveOptions(tail: Prompt, p: Prompt): Boolean {
@@ -417,7 +428,7 @@ private val CLAUDE_PREVIEW_OPTION = Regex("""^\s*[❯›]?\s*\d{1,2}[.)]\s+(\S.*
 // to edit in Vim · esc to cancel" (multi-select), with no "to navigate". None was a footer, so the
 // multi-select step, its Next button and a typed "Other" answer had no card.
 private val CLAUDE_ASK_FOOTER_OPEN = Regex(
-    """^(?:enter to select|↑/↓ to navigate|tab/arrow keys to navigate|←/→ to switch|enter to (?:submit|confirm) · ctrl\+g to edit[^·]*) · """,
+    """^(?:enter to select|↑/↓ to navigate|tab/arrow keys to navigate|←/→ to switch|space to toggle|enter to (?:submit|confirm) · ctrl\+g to edit[^·]*) · """,
     RegexOption.IGNORE_CASE,
 )
 
@@ -428,7 +439,7 @@ internal fun claudeAskFooter(row: String): Boolean = row.trim().let { it ->
     val select = "enter to select" in lower
     val submit = "enter to submit" in lower && ("to navigate" in lower || "ctrl+g to edit" in lower)
     // 2.2.20: a lone multi-select question has no other tab to switch to: "↑/↓ to navigate · space to toggle · esc to cancel".
-    val toggle = "space to toggle" in lower && ("←/→ to switch" in lower || "to navigate" in lower)
+    val toggle = "space to toggle" in lower && ("←/→ to switch" in lower || "to navigate" in lower || lower.startsWith("space to toggle"))
     val confirm = "enter to confirm" in lower && ("to navigate" in lower || "ctrl+g to edit" in lower)
     select || submit || toggle || confirm
 }

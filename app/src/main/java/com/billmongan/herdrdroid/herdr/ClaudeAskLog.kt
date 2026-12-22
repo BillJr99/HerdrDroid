@@ -511,6 +511,17 @@ internal fun enrichAskWithLog(card: Prompt, ask: LoggedAsk?): Prompt {
     return card.copy(choices = updated)
 }
 
+/**
+ * 2.2.33: [card] with the whole text of its question when the screen has only the end of it and the log has one question
+ * with that end. Its options, its keys and the question it is compared by stay those of the screen.
+ */
+private fun withWholeText(card: Prompt, screen: String, ask: LoggedAsk?): Prompt {
+    val end = squash(card.question)
+    if (ask == null || !card.claudeAsk || card.preview != null || card.choices.isEmpty() || end.length < 12 || !claudeAskMissingHeader(screen)) return card
+    val q = ask.questions.singleOrNull { squash(it.question).let { all -> all != end && all.endsWith(end) } } ?: return card
+    return card.copy(parts = card.shownParts().copy(blocks = listOf(QBlock(QKind.TEXT, q.question)))).withSpanOf(card)
+}
+
 /** 2.2.15: [card] for a Claude pane, or the log's read-only card when [card] is missing or only the top-off review. */
 internal fun withLoggedAskReview(card: Prompt?, screen: String, ask: LoggedAsk?): Prompt? {
     // 2.2.19: options hidden by a short pane: the whole question, answered by [ClaudeCompactAsk.answer].
@@ -520,12 +531,12 @@ internal fun withLoggedAskReview(card: Prompt?, screen: String, ask: LoggedAsk?)
     } else {
         null
     }
-    val reviewed = logReview ?: card?.let { enrichAskWithLog(it, ask) }
+    val reviewed = logReview ?: card?.let { enrichAskWithLog(it, ask) }?.let { withWholeText(it, screen, ask) }
     if (reviewed != null && (!reviewed.terminalReview || reviewed.choices.isNotEmpty())) {
         if (reviewed.claudeAsk && !reviewed.recoveredClaudeAsk && !reviewed.rebuiltTallDialog &&
             claudeAskMissingHeader(screen) &&
             // 2.2.33: not when the log shows that the whole question is on the card.
-            ask?.questions.orEmpty().none { squash(it.question) == squash(reviewed.question) } &&
+            ask?.questions.orEmpty().none { q -> squash(q.question).let { it == squash(reviewed.question) || reviewed.shownParts().blocks.any { b -> squash(b.text) == it } } } &&
             reviewed.shownParts().blocks.none { it.text == QUESTION_CONTINUES_ABOVE_NOTE }
         ) {
             val parts = reviewed.shownParts()

@@ -127,6 +127,13 @@ internal fun unwrapClaudeAskBar(text: String): String {
     return if (joined === rows) text else joined.joinToString("\n")
 }
 
+/**
+ * What Claude's question parsers read of a screen: no status notices or agent list under the dialog, and its tab bar on
+ * one row. The bar is joined again at the end: a footer under other rows hides that only its top rule is missing (2.2.33).
+ */
+internal fun claudeDialogText(text: String): String =
+    unwrapClaudeAskBar(withoutClaudeChromeUnderDialog(withoutClaudeStatusNotices(unwrapClaudeAskBar(text))))
+
 /** [plain] with [TAB_CURRENT_MARK] before the one tab drawn in reverse video from its first letter, else null. */
 internal fun markPlainCurrentTab(chars: List<Styled>, plain: String): String? {
     val tabs = parsePlainAskBar(plain) ?: return null
