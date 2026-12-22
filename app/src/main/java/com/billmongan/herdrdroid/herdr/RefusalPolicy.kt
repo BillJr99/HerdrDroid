@@ -21,21 +21,12 @@ import kotlinx.coroutines.delay
  * B. Anything else (state unknown, a screen not parsed, timing, a layout not recognised, a session id or
  *    folder that moved, busy, a faint suggestion read as a draft): read again once after [REREAD_MS], then
  *    go; when it is still uncertain, go if the action is harmless, else offer Send anyway. No dead buttons.
+ * C. 2.2.32, for everything you send: a B case with nothing typed waits and is tried again until it goes or you
+ *    cancel it (AppViewModelSendWait.kt). It says "Waiting to send", and the reason after about two minutes.
  */
 internal object RefusalPolicy {
     /** How long to wait before the one re-read of a B case. */
     @Volatile var REREAD_MS = 400L
-
-    /**
-     * B: runs [attempt]; when its result is [uncertain] (refused before anything was typed), waits
-     * [REREAD_MS] and runs it once more, so a single bad read or a moment of churn does not refuse.
-     */
-    suspend fun <T> rereadOnce(uncertain: (T) -> Boolean, pause: suspend (Long) -> Unit = { delay(it) }, attempt: suspend () -> T): T {
-        val first = attempt()
-        if (!uncertain(first)) return first
-        pause(REREAD_MS)
-        return attempt()
-    }
 }
 
 /**
@@ -142,9 +133,6 @@ internal object SendAnyway {
 
 /** Stop: the pane held another agent on two reads (A-guard 2). */
 internal fun stopOtherAgentTitle(agentName: String) = "Stop $agentName? Another agent may be in this pane"
-/** Send draft / Clear draft still could not check the pane after its re-read (B). */
-internal fun draftUncertainTitle(agentName: String, clear: Boolean) =
-    if (clear) "Clear the draft in $agentName? The pane could not be checked" else "Send the draft to $agentName? The pane could not be checked"
 /** A Send draft or Clear draft tap on a card the app no longer offers it on: never a silent no-op. */
 internal const val DRAFT_NOT_OFFERED = "That draft can't be sent or cleared from here now. Check the pane's terminal."
 
