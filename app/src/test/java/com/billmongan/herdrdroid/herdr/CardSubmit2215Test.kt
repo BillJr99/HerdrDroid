@@ -91,10 +91,11 @@ class CardSubmit2215Test {
         // The answer moved the highlight to row 2, but row 1 still shows highlighted: not the chosen option.
         val second = p.choice("Allow for remainder")
         assertEquals(SubmitReceipt.WAITING, submitReceipt(before, before, p, card(before), second, listOf("down", "enter")))
-        // Something above the dialog changed (new output): the agent moved on; never pressed again, nothing said.
+        // Something above the dialog changed (new output) while the same question shows (2.2.32): it may be the
+        // same prompt or the next one like it, so nothing is pressed and nothing is claimed.
         val newer = before.replace("Ran 11 commands, read 1 file, thought", "Ran 12 commands, read 1 file, thought")
         assertTrue(newer != before)
-        assertEquals(SubmitReceipt.GONE, submitReceipt(before, newer, p, card(newer), p.choice("Allow once"), listOf("enter")))
+        assertEquals(SubmitReceipt.UNSURE, submitReceipt(before, newer, p, card(newer), p.choice("Allow once"), listOf("enter")))
         // Another question in its place is not this one: gone, nothing pressed.
         val other = before.replace("Zsh equals expansion, redirection", "redirection")
         assertEquals(SubmitReceipt.GONE, submitReceipt(before, other, p, card(other), p.choice("Allow once"), listOf("enter")))

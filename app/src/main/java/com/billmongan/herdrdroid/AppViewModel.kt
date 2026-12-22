@@ -9264,7 +9264,7 @@ class AppViewModel internal constructor(
         submitReceiptPause(SUBMIT_RECEIPT_MS)
         val first = read() ?: return null
         when (first.receipt()) {
-            SubmitReceipt.GONE -> return null
+            SubmitReceipt.GONE, SubmitReceipt.UNSURE -> return null
             SubmitReceipt.WAITING -> {
                 DiagLog.log("answer", "${pane.id}: the answered dialog is still showing; nothing more sent")
                 return waiting

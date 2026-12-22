@@ -24,18 +24,32 @@ import java.time.Duration
  * Real captures: reverify-2219/perm-before and perm-after2 are two reads of one Claude Code permission prompt;
  * only the tool row's dot differs, because Claude blinks it while it waits. scrolled-ask is a real tall prompt cut to
  * a short screen. SIMULATED: no capture holds two queued prompts, so the "next question" screens here are those same
- * captures with the command text changed.
+ * captures with the command text changed, and the identical ones ("twins") are the same capture again. The capture has
+ * six rows above its prompt, too few to know a prompt by, so [older] adds simulated older rows.
  */
 @RunWith(AndroidJUnit4::class)
 class SubmitReceipt2232Test {
     @get:Rule val idleMainLooper = IdleMainLooperRule()
 
     private fun res(n: String) = checkNotNull(javaClass.getResource(n)) { n }.readText()
-    private val dotOn = res("/reverify-2219/perm-before.visible.ansi")
-    private val dotOff = res("/reverify-2219/perm-after2.visible.ansi")
+    private val fewRows = res("/reverify-2219/perm-before.visible.ansi")
+    private val dotOn = older(fewRows)
+    private val dotOff = older(res("/reverify-2219/perm-after2.visible.ansi"))
     /** Simulated: the next queued prompt, with the same title and rows for another command. */
     private val nextQuestion = dotOff.replace("ls -1", "ls -2")
     private val tall = res("/screens/claude/derived-2.1.330-tall/scrolled-ask.txt")
+
+    private fun String.eachRow(change: (String) -> List<String>) = split("\r\n").flatMap(change).joinToString("\r\n")
+
+    /** Simulated older rows over the capture's own. */
+    private fun older(screen: String) = screen.eachRow {
+        if ("Use the Bash tool" in it) listOf("❯ Read the notes", "", "● The notes name two folders.", "  Both are empty.", "  Nothing to clean up.", "", it)
+        else listOf(it)
+    }.also { assertNotEquals(screen, it) }
+
+    /** Simulated: helper rows under the prompt, as Claude draws them (hook-subagent-agent-list). */
+    private fun helpers(screen: String, row: String) =
+        screen.trimEnd() + "\r\n\r\n  ● main\r\n  ◯ general-purpose  Sample task   $row\r\n"
 
     private fun permission(frame: String = dotOn, body: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
         val f = SuccessiveCardAnswerTest.Fixture("claude", frame)
@@ -51,6 +65,31 @@ class SubmitReceipt2232Test {
         assertEquals("Yes", card.choices.first().label)
         answer(card)
         return card
+    }
+
+    /** Taps option [index]; whether the app took it as delivered (what puts it in the history). */
+    private fun SuccessiveCardAnswerTest.Fixture.delivers(index: Int = 0): Boolean {
+        readSelectedPane()
+        val card = displayed()
+        assertEquals(if (index == 0) "Yes" else "No", card.choices[index].label)
+        var delivered = false
+        vm.answerChoice("p1", card, card.choices[index], target = checkNotNull(vm.cardTarget("p1")), onDelivered = { delivered = true })
+        drainWithTime { !vm.answerInFlight("p1") }
+        return delivered
+    }
+
+    private fun SuccessiveCardAnswerTest.Fixture.assertCannotTell() {
+        assertTrue("${vm.notice}", "can't tell" in vm.notice.orEmpty())
+        assertFalse("${vm.notice}", saysUnsent())
+    }
+
+    /** The hold stays at its full length: a tap three seconds later presses nothing. */
+    private fun SuccessiveCardAnswerTest.Fixture.assertStillHeld() {
+        val before = sent.toList()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        readSelectedPane()
+        answer(displayed())
+        assertEquals("${vm.notice}", before, sent)
     }
 
     /** Runs [step] at each pause between the receipt's reads, with its 1-based count. */
@@ -124,14 +163,81 @@ class SubmitReceipt2232Test {
         assertFalse("${vm.notice}", saysUnsent())
     }
 
-    @Test fun theSameCommandAskedAgainAfterTheExtraEnterIsNotAnUnsentAnswer() = permission {
-        // Simulated: the first run's output is above the second, identical prompt.
+    // ---- the same question is still open: never "Sent" ----
+
+    @Test fun aHelperMovingBeforeTheSecondReadIsNotADeliveredYes() = permission(helpers(dotOn, "Reading a.kt")) {
+        onPause { if (it == 2) frame = helpers(dotOn, "Running tests") }
+        assertFalse(delivers())
+        assertEquals("no key without proof", listOf("enter"), sent)
+        assertCannotTell()
+    }
+
+    @Test fun aHelperMovingAtOnceIsNotADeliveredYes() = permission(helpers(dotOn, "3 tool uses")) {
+        afterKeys = { helpers(dotOn, "4 tool uses") }
+        assertFalse(delivers())
+        assertEquals(listOf("enter"), sent)
+        assertCannotTell()
+    }
+
+    @Test fun aHelperMovingAfterTheExtraEnterIsNotADeliveredYes() = permission(helpers(dotOn, "Reading a.kt")) {
+        onPause { if (it == 3) frame = helpers(dotOn, "Running tests") }
+        assertFalse(delivers())
+        assertEquals(listOf("enter", "enter"), sent)
+        assertCannotTell()
+    }
+
+    @Test fun aNoThatNeverLandedIsNotRecordedBecauseAHelperMoved() {
+        for (pause in 1..2) permission(helpers(dotOn, "Reading a.kt")) {
+            onPause { if (it == pause) frame = helpers(dotOn, "Running tests") }
+            assertFalse("pause $pause", delivers(1))
+            assertCannotTell()
+        }
+    }
+
+    // ---- two identical queued prompts (simulated) ----
+
+    @Test fun anIdenticalPromptWithTooFewRowsAboveItGetsNoEnter() = permission(fewRows) {
+        // The first answer landed and its twin shows: the screen is the same to the last row.
+        assertFalse(delivers())
+        assertEquals("the twin gets no key", listOf("enter"), sent)
+        assertCannotTell()
+        assertStillHeld()
+    }
+
+    @Test fun twoIdenticalCallsAboveThePromptGetNoEnter() {
+        val twins = dotOn.eachRow { if ("\$ ls -1" in it) listOf(it, it) else listOf(it) }
+        assertNotEquals(dotOn, twins)
+        permission(twins) {
+            assertFalse(delivers())
+            assertEquals("the twin gets no key", listOf("enter"), sent)
+            assertCannotTell()
+        }
+    }
+
+    @Test fun anIdenticalPromptUnderTheFirstOnesOutputGetsNoEnter() {
         val again = dotOn.replaceFirst("\$ ls -1", "\$ ls -1 (ran)")
         assertNotEquals(dotOn, again)
-        afterKeys = { if (sent.size == 2) again else null }
-        tapYes()
-        assertEquals(listOf("enter", "enter"), sent)
-        assertFalse("${vm.notice}", saysUnsent())
+        for (pause in 1..2) permission {
+            onPause { if (it == pause) frame = again }
+            assertFalse(delivers())
+            assertEquals("the twin gets no key", listOf("enter"), sent)
+            assertCannotTell()
+            assertStillHeld()
+        }
+        permission {
+            afterKeys = { if (sent.size == 2) again else null }
+            assertFalse(delivers())
+            assertEquals(listOf("enter", "enter"), sent)
+            assertCannotTell()
+        }
+    }
+
+    @Test fun anotherAgentInThePaneAtTheLastCheckIsNotADeliveredAnswer() = permission {
+        var checks = 0
+        beforeCheck = { if (++checks == 2) { liveAgent = "codex"; terminal = "t2" } }
+        assertFalse(delivers())
+        assertEquals(listOf("enter"), sent)
+        assertCannotTell()
     }
 
     // ---- prompts the app cannot tell apart ----
@@ -142,6 +248,7 @@ class SubmitReceipt2232Test {
         assertEquals("${vm.notice}", listOf("enter"), sent)
         assertFalse("${vm.notice}", saysUnsent())
         assertTrue("${vm.notice}", "can't tell" in vm.notice.orEmpty())
+        assertStillHeld()
     }
 
     private fun card(raw: String) = checkNotNull(detectPrompt(sanitizeStyledLivePaneText(raw), true, "claude")).forCard()
@@ -152,7 +259,7 @@ class SubmitReceipt2232Test {
     @Test fun aWholeTextRebuiltFromHistoryDoesNotProveTheCutScreenIsTheSamePrompt() {
         val shown = card(tall)
         assertTrue(shown.topOffScreen)
-        assertEquals(SubmitReceipt.WAITING, receipt(tall, tall))
+        assertEquals(SubmitReceipt.UNSURE, receipt(tall, tall))
         for (whole in listOf(shown.copy(rebuiltTallDialog = true), shown.copy(recoveredClippedApproval = true)))
             assertNotEquals(SubmitReceipt.LOST_ENTER, receipt(tall, tall, whole))
     }
@@ -178,8 +285,12 @@ class SubmitReceipt2232Test {
     }
 
     @Test fun runningHelpersUnderThePromptDoNotHideALostEnter() {
-        // The helper rows as Claude draws them (hook-subagent-agent-list), with the counters moved on.
-        fun helpers(row: String) = dotOn.trimEnd() + "\r\n\r\n  ● main\r\n  ◯ general-purpose  Sample task   $row\r\n"
-        assertEquals(SubmitReceipt.LOST_ENTER, receipt(helpers("  9s · ↓ 3.1k tokens"), helpers(" 10s · ↓ 12.9k tokens")))
+        fun at(row: String) = helpers(dotOn, row)
+        assertEquals(SubmitReceipt.LOST_ENTER, receipt(at("  9s · ↓ 3.1k tokens"), at(" 10s · ↓ 12.9k tokens")))
+        assertEquals(SubmitReceipt.UNSURE, receipt(at("Reading a.kt"), at("Running tests")))
+    }
+
+    @Test fun theDotClaudeDrawsOnAMacBlinksToo() {
+        assertEquals(SubmitReceipt.LOST_ENTER, receipt(dotOn.replace('●', '⏺'), dotOff.replace('●', '⏺')))
     }
 }

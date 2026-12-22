@@ -13,7 +13,7 @@ package com.billmongan.herdrdroid.herdr
  * highlight, an answer that is not a plain Enter on a single-choice menu, or a dialog not wholly on screen):
  * nothing more is pressed, and the card says so ([submitWaitingNote]).
  */
-internal enum class SubmitReceipt { GONE, LOST_ENTER, WAITING }
+internal enum class SubmitReceipt { GONE, LOST_ENTER, WAITING, UNSURE }
 
 /** Part of the dialog is off screen, so the next one could end in the same rows (2.2.32). */
 private val Prompt.partlySeen get() = topOffScreen || rebuiltTallDialog || recoveredClippedApproval
