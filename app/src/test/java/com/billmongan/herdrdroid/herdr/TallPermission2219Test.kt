@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.19 (Bill, 2026-12-17: a Claude permission question was unreadable, "totally broken in BOTH Chat and
+ * 2.2.19 (the user, 2026-12-17: a Claude permission question was unreadable, "totally broken in BOTH Chat and
  * Terminal"): Claude Code 2.1.352's Bash permission taller than its pane. The first test's rows follow a herdr read
  * of that screen, with its text replaced; the matrix draws the same layout at every width and height.
  */

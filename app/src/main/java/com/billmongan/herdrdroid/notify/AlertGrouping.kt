@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.notify
 
 /**
- * 2.2.17: notification grouping and rate limit per pane (Bill: many alerts from one pane collapse
+ * 2.2.17: notification grouping and rate limit per pane (the user: many alerts from one pane collapse
  * into one grouped notification, and at most one new alert per pane per [RATE_LIMIT_MS]).
  *
  * The watcher re-announces a question it has already alerted, so a repeat of the prompt already

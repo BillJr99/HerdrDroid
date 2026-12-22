@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowTrace
 
 /**
- * 2.2.18 (Bill, 2026-12-15, card hd2218-claude-multiselect-nav):
+ * 2.2.18 (the user, 2026-12-15, card hd2218-claude-multiselect-nav):
  * end-to-end UI tests on real captures proving that BOTH Chat view and Terminal view
  * send the exact keys Claude Code expects for checkbox toggles (Space), arrows, Next, Enter, and Submit.
  */

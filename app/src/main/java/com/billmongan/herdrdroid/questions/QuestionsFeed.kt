@@ -32,6 +32,10 @@ class QuestionsFeed(
     /** The most a single pane's read may take before it counts as failed (a slow server never holds the others). */
     private val readTimeoutMs: Long = READ_TIMEOUT_MS,
     private val onPublished: (List<QuestionEntry>, List<QuestionEntry>) -> Unit = { _, _ -> },
+    /** 2.2.22: the card kept for a pane already confirmed in this visit, drawn without reading the pane again. */
+    private val cached: (QuestionSource) -> QuestionRead? = { null },
+    /** 2.2.22: forgets the kept card for a `server|pane` key when a fresh read is explicitly asked for. */
+    private val dropCached: (String) -> Unit = {},
     clock: () -> Long = System::currentTimeMillis,
 ) {
     private val clock = clock
@@ -86,7 +90,7 @@ class QuestionsFeed(
     fun poke() { wake.trySend(Unit) }
 
     /** Marks [key] immediately due and wakes the feed (e.g. after an explicit tall-Ask scan). */
-    fun reread(key: String) { aggregator.reread(key); poke() }
+    fun reread(key: String) { dropCached(key); aggregator.reread(key); poke() }
 
     /** Shows why an answer from the view wasn't sent on its entry; on the feed's own thread. */
     fun note(key: String, text: String) {
@@ -138,7 +142,12 @@ class QuestionsFeed(
                 val token = agg.beginRead(s.key)
                 launch {
                     val r = reads.withPermit {
-                        try { withTimeoutOrNull(readTimeoutMs) { read(s) } } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
+                        try {
+                            // 2.2.22: a card kept for an entry that is still new is drawn from memory; an entry
+                            // already shown is read live, so a newer question in the same pane replaces it.
+                            val kept = if (agg.entry(s.key)?.state == EntryState.READING) cached(s) else null
+                            kept ?: withTimeoutOrNull(readTimeoutMs) { read(s) }
+                        } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
                     }
                     // Each read shows as soon as it is in, so one slow server never holds the others back.
                     if (agg !== aggregator) return@launch

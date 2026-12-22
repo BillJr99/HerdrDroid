@@ -89,6 +89,26 @@ class LoginCard2213UiTest {
         rule.onNodeWithTag("login-send-code").assertIsNotEnabled()
     }
 
+    @Test fun workingAndIdleBothShowTheCurrentDeviceCodeUntilCompletion() {
+        val shot = File(golden, "codex/login-device-code.screen.txt").readText()
+        val screen = mutableStateOf(shot)
+        val busy = mutableStateOf(false)
+        rule.setContent {
+            com.billmongan.herdrdroid.herdr.loginForCard("codex", screen.value, busy.value)?.let {
+                LoginCard(it, "Codex", {}, { _, _, _ -> }, { _, _ -> }, {}, {})
+            }
+        }
+        rule.onNodeWithTag("login-device-code").assertTextEquals("ABCD-12345")
+        rule.runOnIdle { busy.value = true }
+        rule.onNodeWithTag("login-link").assertIsEnabled()
+        rule.onNodeWithTag("login-device-code").assertTextEquals("ABCD-12345")
+        rule.onNodeWithTag("login-cancel").assertDoesNotExist()
+        rule.runOnIdle { screen.value = shot.replace("ABCD-12345", "ABCD-54321") }
+        rule.onNodeWithTag("login-device-code").assertTextEquals("ABCD-54321")
+        rule.runOnIdle { screen.value += "\nSuccessfully logged in" }
+        rule.onNodeWithTag("login-card").assertDoesNotExist()
+    }
+
     @Test fun deviceCodeCardShowsTheCodeLargeWithACopyButtonAndNoPasteField() {
         val calls = Calls()
         show("codex", "codex/login-device-code.screen.txt", calls)

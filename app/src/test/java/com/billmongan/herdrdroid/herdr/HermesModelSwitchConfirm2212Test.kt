@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.12 (Bill, 2026-11-28): after a /model switch Hermes asked "Switch anyway" or "Cancel" (its
+ * 2.2.12 (the user, 2026-11-28): after a /model switch Hermes asked "Switch anyway" or "Cancel" (its
  * large-context guard), and the app showed it in neither the chat nor the terminal view, so the words
  * typed to answer it went in as chat messages. The screen below is derived from Hermes's classic CLI
  * program text: hermes_cli/cli_model_switch_mixin.py _ask_switch_anyway, model_selection_guards.py

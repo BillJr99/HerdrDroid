@@ -6,6 +6,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 
+/** 2.2.20: why a message waits that the computer had no free channel for: nothing of it was sent. */
+internal const val BUSY_HOLD = "the computer is running as many commands as it takes at once"
+
 /** How a held send ended (1.4.4). */
 sealed class HeldOutcome {
     /** Typed into the pane once its input line was clear. */
@@ -19,7 +22,7 @@ sealed class HeldOutcome {
 }
 
 /**
- * Quietly retries a message the send guard held (1.4.4, Bill: "have the app do that seamlessly and
+ * Quietly retries a message the send guard held (1.4.4, the user: "have the app do that seamlessly and
  * only report if it fails"). Every [everyMs] it asks [check] again, which re-reads the pane and
  * gives the reason to keep holding, or null when the input line at the computer is clear; then it
  * sends at once. It stops at [windowMs] after [startedAt], or when [cancelled] gives a reason.
@@ -102,6 +105,11 @@ class HeldSendRetry(
                 } catch (c: CancellationException) {
                     throw c
                 } catch (e: Exception) {
+                    if (e is HerdrError && e.exit == NO_CHANNEL) {
+                        why = BUSY_HOLD
+                        log("still held: $why")
+                        continue
+                    }
                     log("input line clear, but sending failed: ${e.message ?: e.javaClass.simpleName}")
                     HeldOutcome.Failed(e)
                 }

@@ -56,7 +56,7 @@ internal fun LoginCard(
     notice: String? = null,
 ) {
     // Typed text and notes belong to one authorization: a replacement flow (a new link) starts with an empty field.
-    val identity = listOf(prompt.harness, prompt.flow, prompt.authKey, prompt.deviceCode, prompt.cancelKey, prompt.atShell)
+    val identity = listOf(prompt.harness, prompt.flow, prompt.authKey, prompt.deviceCode, prompt.atShell)
     var code by remember(identity) { mutableStateOf("") }
     var shown by remember(identity) { mutableStateOf(false) }
     var problem by remember(identity) { mutableStateOf<String?>(null) }
@@ -77,7 +77,8 @@ internal fun LoginCard(
                     else "Codex could not refresh its sign-in. Its own /logout quits Codex, so quit it, then run the device sign-in in the shell: the link and one-time code then show on this card.",
                     color = Palette.Muted, fontSize = 13.sp)
                 LoginFlow.DEVICE_CODE -> Text("Open the link, then type this code on the website.", color = Palette.Muted, fontSize = 13.sp)
-                LoginFlow.PASTE_BACK -> Text("Open the link, sign in, then paste the code the website shows.", color = Palette.Muted, fontSize = 13.sp)
+                LoginFlow.PASTE_BACK -> Text(if (prompt.displayOnly) "Open the link to sign in. Wait for the pane before pasting a code."
+                    else "Open the link, sign in, then paste the code the website shows.", color = Palette.Muted, fontSize = 13.sp)
                 LoginFlow.LINK_ONLY -> Text("Open the link to sign in. The sign-in finishes on the computer.", color = Palette.Muted, fontSize = 13.sp)
             }
             prompt.url?.let { url ->
@@ -92,7 +93,7 @@ internal fun LoginCard(
                     letterSpacing = 3.sp, fontFamily = Fonts.Mono, modifier = Modifier.testTag("login-device-code"))
                 OutlinedButton(onClick = { onCopy("Device code", device, true) }, modifier = Modifier.testTag("login-copy-code")) { Text("Copy code") }
             }
-            if (prompt.flow == LoginFlow.PASTE_BACK) {
+            if (prompt.flow == LoginFlow.PASTE_BACK && !prompt.displayOnly) {
                 OutlinedTextField(
                     value = code, onValueChange = { code = it; problem = null },
                     label = { Text("Paste code") }, singleLine = true,
@@ -134,7 +135,7 @@ internal fun LoginCard(
 
 /**
  * 2.2.13: the sign-in card for the open pane, read from the same screen text as its other cards and shown only
- * while the pane is not working and its screen could be read. It sends only through the guarded sign-in path.
+ * while its screen can be read. Busy panes offer only the link and device code. It sends only through the guarded sign-in path.
  */
 @Composable
 internal fun PaneLoginCard(
@@ -142,9 +143,10 @@ internal fun PaneLoginCard(
     status: com.billmongan.herdrdroid.herdr.Status,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val readable = vm.paneReadProblem == null && status != com.billmongan.herdrdroid.herdr.Status.WORKING
-    val prompt = remember(screenText, agent, readable) {
-        if (readable) com.billmongan.herdrdroid.herdr.detectLogin(agent, screenText) else null
+    if (vm.paneReadProblem != null) return
+    val working = status == com.billmongan.herdrdroid.herdr.Status.WORKING
+    val prompt = remember(screenText, agent, working) {
+        com.billmongan.herdrdroid.herdr.loginForCard(agent, screenText, working)
     } ?: return
     var notice by remember(prompt.harness, prompt.flow, prompt.authKey, prompt.deviceCode) { mutableStateOf<String?>(null) }
     fun finished(result: AppViewModel.LoginResult) {

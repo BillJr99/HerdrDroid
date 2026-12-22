@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.border
 
 import androidx.compose.material3.TextButton
@@ -39,6 +40,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -95,14 +100,13 @@ import com.billmongan.herdrdroid.transcript.ToolItem
 import com.billmongan.herdrdroid.transcript.ToolState
 import com.billmongan.herdrdroid.transcript.Transcript
 import com.billmongan.herdrdroid.transcript.UserItem
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** What the chat needs from its screen. */
 class ChatActions(
     val onQuote: (String) -> Unit,
-    /** 2.2.19: sends one "! <command>" line an agent wrote to its pane (the long-press menu's Execute); null when it cannot. */
-    val onExecute: ((String) -> Unit)? = null,
     /** Sends a reply on to another agent (opens it with the reply in its message box). */
     val onForward: ((String) -> Unit)? = null,
     /** Reads the part of the log before what is shown, and adds it at the top. */
@@ -113,6 +117,8 @@ class ChatActions(
     /** hd2217-chat-queued: a held (never typed) send reads "Not sent yet: ...". It renders above the
      * pending section on its own; when typed pendings are also showing, [queuedNote] renders too. */
     val heldNote: String? = null,
+    /** 2.2.20: what the last tap on a greyed message could not do, shown under it. */
+    val pendingNote: ((String, Long) -> String?)? = null,
     /** Opens a message full screen, to read, copy, quote or share. */
     val onOpen: ((String) -> Unit)? = null,
     /** The row "Find in chat" is on: drawn with an outline. */
@@ -144,11 +150,36 @@ class ChatActions(
 /**
  * Whether the chat follows the bottom, kept with the pane rather than inside the chat view, so that
  * switching to the terminal view and back, or leaving the app and returning, leaves the chat where
- * you put it (Bill, 2026-11-13: "don't always auto scroll [to] the bottom ... leave it where I put it").
+ * you put it (the user, 2026-11-13: "don't always auto scroll [to] the bottom ... leave it where I put it").
  */
 class ChatFollow {
     val stick = androidx.compose.runtime.mutableStateOf(true)
     val first = androidx.compose.runtime.mutableStateOf(true)
+    /** The question card last shown here, so one that came while you were on another pane still counts as new (2.2.20). */
+    internal var footerKey: Any? = UNSEEN
+    internal var draggedWhileLoading = false
+    internal var above = 0
+    /** Opens the chat [px] above its end (2.2.20). */
+    internal fun openAbove(px: Int) {
+        draggedWhileLoading = false
+        if (px <= TERMINAL_BOTTOM_SLOP) return
+        above = px
+        first.value = true
+        stick.value = false
+    }
+    internal companion object { val UNSEEN = Any() }
+}
+
+/**
+ * What the Chat's footer question card is (2.2.20): OpenCode approvals all share the "Permission
+ * required" heading, so a second approval for another command replaces the first under the same
+ * question key and the chat never comes down to it. Key those by their stable dialog identity plus
+ * the heading; everything else keeps the question key. The identity is the dialog's plain rows, so
+ * focus moves, spinner animation and scrollback outside the dialog do not change it. Null for none.
+ */
+internal fun chatFooterKey(prompt: com.billmongan.herdrdroid.herdr.Prompt?): String? {
+    val p = prompt ?: return null
+    return if (p.openCodePermission && p.approvalIdentity != null) "${p.approvalIdentity}\n${p.question}" else p.question
 }
 
 @Composable
@@ -171,6 +202,8 @@ fun TranscriptChat(
     modifier: Modifier = Modifier,
     follow: ChatFollow = remember(state) { ChatFollow() },
     itemTimes: Map<String, Long> = emptyMap(),
+    chatQueue: (@Composable () -> Unit)? = null,
+    lastQueuedId: Long? = null,
 ) {
     val scope = rememberCoroutineScope()
     val total = rows.size + 3
@@ -186,7 +219,7 @@ fun TranscriptChat(
             val last = info.visibleItemsInfo.lastOrNull() ?: return@derivedStateOf true
             // 1.2.8: only the true end counts. Before, seeing either of the last two items counted
             // as the bottom, so reading a tall question card (or the message above it) and then any
-            // update snapped the chat down (Bill: "it snap scrolls when I try to scroll up").
+            // update snapped the chat down (the user: "it snap scrolls when I try to scroll up").
             last.index == info.totalItemsCount - 1 &&
                 last.offset + last.size <= info.viewportEndOffset - info.afterContentPadding + slackPx
         }
@@ -200,6 +233,8 @@ fun TranscriptChat(
     // below grows (the fresh read after the cached chat, images, a long reply), until the user drags
     // it up. Dragging back down to the bottom sticks it again. The app's own jumps never count.
     var stick by follow.stick
+    // 2.2.20: while a question card stands in the chat, nothing scrolls it but the user ([CardPlace.stands]).
+    val place = rememberCardPlace(state)
     LaunchedEffect(state) {
         state.interactionSource.interactions.collect {
             when (it) {
@@ -213,7 +248,7 @@ fun TranscriptChat(
         }
     }
     LaunchedEffect(state) {
-        androidx.compose.runtime.snapshotFlow { Triple(state.layoutInfo.totalItemsCount, state.canScrollForward, stick) }
+        androidx.compose.runtime.snapshotFlow { Triple(state.layoutInfo.totalItemsCount, state.canScrollForward, stick && !place.stands) }
             .collect { (count, more, s) ->
                 if (s && count > 0 && more && !state.isScrollInProgress) {
                     state.scrollToItem(count - 1)
@@ -226,7 +261,7 @@ fun TranscriptChat(
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     androidx.compose.runtime.DisposableEffect(lifecycle, state) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
-            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && stick) {
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && stick && !place.stands) {
                 scope.launch { val n = state.layoutInfo.totalItemsCount; if (n > 0) state.scrollToItem(n - 1) }
             }
         }
@@ -236,14 +271,19 @@ fun TranscriptChat(
     // A message you just sent takes the chat to the bottom once; one that stays unsent does not
     // pull it down again on every update (1.2.8).
     var lastPending by remember(state) { mutableStateOf(pending.size) }
-    LaunchedEffect(rows.size, lastKey, lastSig, pending.map { it.first }, working) {
-        if (rows.isEmpty()) return@LaunchedEffect
-        val pendingGrew = pending.size > lastPending
+    var previousQueuedId by remember(state) { mutableStateOf(lastQueuedId) }
+    LaunchedEffect(rows.size, lastKey, lastSig, pending.map { it.first }, working, lastQueuedId) {
+        val appended = lastQueuedId != null && lastQueuedId > (previousQueuedId ?: Long.MIN_VALUE)
+        previousQueuedId = lastQueuedId
+        if (rows.isEmpty() && !appended) return@LaunchedEffect
+        val pendingGrew = pending.size > lastPending || appended
         lastPending = pending.size
         if (first) {
             first = false
             state.scrollToItem(total - 1)
-        } else if (!state.isScrollInProgress && (stick || atBottom || pendingGrew)) {
+            if (follow.above > 0) state.scrollBy(-follow.above.toFloat())
+            follow.above = 0
+        } else if (!state.isScrollInProgress && !place.stands && (stick || atBottom || pendingGrew)) {
             if (pendingGrew) stick = true
             state.animateScrollToItem(total - 1)
             unseen = 0
@@ -256,13 +296,24 @@ fun TranscriptChat(
     // 2.2.19: the question card is drawn in the
     // last item, so in a long chat you have scrolled up it sat below the fold with nothing to say it was there. A new
     // card brings the chat down to it once; the same card redrawn (a highlight moving) leaves the chat where it is.
-    var lastFooterKey by remember(state) { mutableStateOf(footerKey) }
-    LaunchedEffect(footerKey) {
-        val fresh = footerKey != null && footerKey != lastFooterKey
-        lastFooterKey = footerKey
-        if (fresh && !first) {
+    LaunchedEffect(follow, footerKey) {
+        val fresh = footerKey != null && follow.footerKey !== ChatFollow.UNSEEN && footerKey != follow.footerKey
+        follow.footerKey = footerKey
+        if (fresh) androidx.compose.runtime.withFrameNanos { } // the new card is drawn, or this is more text of the same one
+        // Not under a finger: once it is up.
+        val waited = fresh && place.pressed
+        if (waited) androidx.compose.runtime.snapshotFlow { place.pressed }.first { !it }
+        if (fresh && !first && (!place.stands || waited && !place.whole)) {
             stick = true
             state.animateScrollToItem(total - 1)
+            // The new card can be taller than the view: its end (the answers) must come into view too.
+            androidx.compose.runtime.withFrameNanos { }
+            val info = state.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()
+            if (last != null && last.index == total - 1) {
+                val over = last.offset + last.size - info.viewportEndOffset + info.afterContentPadding
+                if (over > 0) state.dispatchRawDelta(over.toFloat())
+            }
             unseen = 0
         }
     }
@@ -272,12 +323,20 @@ fun TranscriptChat(
         androidx.compose.runtime.snapshotFlow { atBottom }.collect { if (it) unseen = 0 }
     }
 
-    Box(modifier) {
+    val hand = remember(place) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (consumed.y != 0f) place.scrolledByHand()
+                return Offset.Zero
+            }
+        }
+    }
+    Box(modifier.nestedScroll(hand)) {
         LazyColumn(
             state = state,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().cardView(place),
         ) {
             item(key = "_head") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -296,7 +355,7 @@ fun TranscriptChat(
                             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         )
                     }
-                    if (rows.isEmpty() && pending.isEmpty()) {
+                    if (rows.isEmpty() && pending.isEmpty() && chatQueue == null) {
                         Text(
                             "No messages in this session yet.",
                             color = Palette.Muted, fontSize = 14.sp,
@@ -348,18 +407,24 @@ fun TranscriptChat(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             pending.forEach { (text, at) ->
-                                Column {
-                                    UserBubble(text, size, sending = true, onQuote = actions.onQuote,
-                                        onSendNow = actions.onSendPendingNow?.let { f -> { f(text, at) } },
-                                        sendNowOff = actions.sendPendingNowBusy?.invoke(text, at) ?: actions.sendPendingNowOff, sendNowNote = actions.sendPendingNowNote,
-                                        onRemove = actions.onRemovePending?.let { f -> { f(text, at) } },
-                                        removeOff = actions.removePendingOff)
-                                    ChatTimestamp(at, end = true)
+                                androidx.compose.runtime.key(at, text) {
+                                    Column {
+                                        UserBubble(text, size, sending = true, onQuote = actions.onQuote,
+                                            onSendNow = actions.onSendPendingNow?.let { f -> { f(text, at) } },
+                                            sendNowOff = actions.sendPendingNowBusy?.invoke(text, at) ?: actions.sendPendingNowOff, sendNowNote = actions.sendPendingNowNote,
+                                            onRemove = actions.onRemovePending?.let { f -> { f(text, at) } },
+                                            removeOff = actions.removePendingOff)
+                                        actions.pendingNote?.invoke(text, at)?.let { note ->
+                                            Text(note, color = Palette.Muted, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth())
+                                        }
+                                        ChatTimestamp(at, end = true)
+                                    }
                                 }
                             }
                         }
                     }
                 }
+                chatQueue?.invoke()
             }
             if (!grokQueue) item(key = "_pending") { pendingMessages() }
             item(key = "_tail") {
@@ -367,15 +432,16 @@ fun TranscriptChat(
                     AnimatedVisibility(working, enter = fadeIn(), exit = fadeOut()) {
                         WorkingLine(workingLabel, agentName)
                     }
-                    footer?.invoke()
+                    footer?.let { HeldInPlace(place, it) }
+                    if (place.room > 0) CardRoom(place)
                 }
             }
             if (grokQueue) item(key = "_pending") { pendingMessages() }
         }
         AnimatedVisibility(
-            !atBottom && rows.isNotEmpty(),
+            !place.fills && !atBottom && rows.isNotEmpty() && !(stick && place.owner != null && place.whole),
             enter = fadeIn(), exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+            modifier = Modifier.align(if (place.atBottom) Alignment.TopCenter else Alignment.BottomCenter).padding(vertical = 12.dp),
         ) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
@@ -411,14 +477,12 @@ private fun ItemView(item: Item, rows: List<ChatRow>, size: Float, family: FontF
                 var selecting by remember(item.key) { mutableStateOf(false) }
                 var menu by remember(item.key) { mutableStateOf(false) }
                 val boxes = remember(item.text) { BoxCopy.markdownBoxes(item.text) }
-                val bangs = remember(item.text, actions.onExecute != null) {
-                    if (actions.onExecute == null) emptyList() else com.billmongan.herdrdroid.herdr.BangCommands.executable(item.text)
-                }
+                val commands = remember(item.text, menu) { if (menu) com.billmongan.herdrdroid.herdr.BangCommands.offered(item.text) else emptyList() }
                 Box {
                     if (selecting) SelectionContainer { MarkdownText(item.text, size * 1.12f, family) }
                     else MarkdownText(item.text, size * 1.12f, family, Modifier.onLongPress("Copy options") { menu = true })
                     CopyMenu(menu, item.text, boxes, onDismiss = { menu = false }, onSelect = { selecting = true },
-                        executes = bangs.mapNotNull { it.sendText }, onExecute = actions.onExecute)
+                        commands = commands)
                 }
                 if (selecting) Pill("Done selecting") { selecting = false }
                 MentionedFiles(files)
@@ -568,7 +632,7 @@ fun UserBubble(
                     .alpha(if (sending) 0.55f else 1f)
                     .clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
                     .background(Palette.Bubble)
-                    .combinedClickable(onClick = { expanded = !expanded }, onLongClick = {
+                    .combinedClickable(onClick = { expanded = !expanded }, onLongClickLabel = "Message options", onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true
                     })
                     .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -590,7 +654,7 @@ fun UserBubble(
                     .alpha(if (sending) 0.55f else 1f)
                     .clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
                     .background(Palette.Bubble)
-                    .combinedClickable(onClick = {}, onLongClick = {
+                    .combinedClickable(onClick = {}, onLongClickLabel = "Message options", onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true
                     })
                     .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -620,7 +684,7 @@ private fun MessageMenu(
                     Text(sendNowOff ?: sendNowNote ?: com.billmongan.herdrdroid.herdr.sendImmediatelyNote(null), fontSize = 12.sp, color = Palette.Muted)
                 }
             },
-            // 2.2.19 (Bill, 2026-12-17): never grey. The reason shows under it, and a tap reads the pane and says why if it can't go.
+            // 2.2.19 (the user, 2026-12-17): never grey. The reason shows under it, and a tap reads the pane and says why if it can't go.
             onClick = { sendNow(); onDismiss() },
         )
         DropdownMenuItem(text = { Text("Copy") }, onClick = { copy(text, "Copied"); onDismiss() })
@@ -926,7 +990,7 @@ private fun WorkingLine(label: String, agentName: String) {
     }
 }
 
-// The separate red Stop chip (2.2.11) is gone at Bill's request: stopping now lives only in the
+// The separate red Stop chip (2.2.11) is gone at the user's request: stopping now lives only in the
 // composer, where the square shows while working with a blank draft and the blue Send menu offers
 // Stop while working with a draft (Composer.kt). Both invoke the same guarded onStop.
 

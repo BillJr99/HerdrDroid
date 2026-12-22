@@ -9,7 +9,7 @@ import java.net.SocketAddress
 import javax.net.SocketFactory
 
 /**
- * 2.2.6 (Bill: his computer signed in over the LAN, then large replies stalled; pings from the server
+ * 2.2.6 (the user: his computer signed in over the LAN, then large replies stalled; pings from the server
  * to the phone lost every packet of 1200 bytes or more). "Small packets" makes the phone advertise
  * a smaller TCP maximum segment size (MSS) in its SYN, so the server sends replies in segments
  * that fit through the lossy Wi-Fi path. Nothing changes on the server.
@@ -25,7 +25,7 @@ object SmallPackets {
     const val MIN = 536
     /** A full Ethernet frame (1500) less 40 bytes of IPv4 and TCP headers: no clamp at all. */
     const val MAX = 1460
-    /** The default: under the 1200-byte size where Bill's pings began to drop. */
+    /** The default: under the 1200-byte size where the user's pings began to drop. */
     const val DEFAULT = 1200
 
     fun clamp(mss: Int): Int = mss.coerceIn(MIN, MAX)
@@ -244,7 +244,7 @@ class SmallPacketFallback(private val windowMs: Long = WINDOW_MS, private val ms
         const val WINDOW_MS = 90_000L
 
         /**
-         * 2.2.7 (Bill's log over cellular plus a VPN: a pane list read got no byte for 26.5 s
+         * 2.2.7 (the user's log over cellular plus a VPN: a pane list read got no byte for 26.5 s
          * before the link was declared lost): a read with no first byte for this long after
          * sign-in triggers the fallback without waiting for the link to drop.
          */

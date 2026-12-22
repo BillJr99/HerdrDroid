@@ -89,6 +89,17 @@ class ForceRelay222Test {
         assertEquals(RelayResult.UNCERTAIN to null, send(host, force = true))
     }
 
+    /** 2.2.20: behind a "!" the agent's shell would run the message, forced or not. */
+    @Test fun aRelayNeverTypesBehindABang() {
+        val wrong = listOf("codex", "grok", "agy", "muse", "opencode").flatMap { agent -> listOf(false, true).mapNotNull { force ->
+            val screen = checkNotNull(javaClass.getResource("/screens/$agent/run-as-command-2219/bang.ansi")).readText()
+            val host = Host(pane(agent, Status.IDLE)).apply { viewport = screen; work = false }
+            val got = send(host, force, idleLane = true)
+            "$agent force=$force: $got ${host.writes}".takeIf { got.second != RelayRefusal.DRAFT || host.writes.isNotEmpty() }
+        } }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
     @Test fun aForcedSendStillHonoursEveryOtherCheck() {
         val panel = buildString {
             appendLine("  ┌──────────────────────────────────────────────────────────────────────┐")

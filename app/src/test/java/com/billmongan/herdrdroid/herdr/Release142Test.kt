@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** 1.4.2: Bill's Codex edit card that showed no question or options, and no card ever empty. */
+/** 1.4.2: the user's Codex edit card that showed no question or options, and no card ever empty. */
 class Release142Test {
     private fun screen(rel: String) = javaClass.getResource("/screens/$rel")!!.readText()
 
@@ -184,7 +184,7 @@ class Release142Test {
         assertEquals(null, detectAgentError("Traceback (most recent call last):\nuser@host:~$\n│ a boxed line │"))
     }
     @Test fun grokPythonApprovalCardAnswers() {
-        // Bill (1.4.3): "Herdrdroid isn't letting me click your button" on this card.
+        // The user (1.4.3): "Herdrdroid isn't letting me click your button" on this card.
         val screen = screen("grok/captured-2026-11-15/python-approval.txt")
         for (blocked in listOf(true, false)) {
             val p = detectPrompt(screen, blocked = blocked, agent = "grok")

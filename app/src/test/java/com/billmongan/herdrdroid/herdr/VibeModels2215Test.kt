@@ -11,7 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.15 (Bill, 2026-12-04): Vibe drafts that did not go out, the model picker that "couldn't verify" for
+ * 2.2.15 (the user, 2026-12-04): Vibe drafts that did not go out, the model picker that "couldn't verify" for
  * Vibe and every other agent, and the drawer's model label (Oh My Pi showed none). Every screen here was
  * captured live in a throwaway pane on 2026-12-04 (paths and names replaced, same length).
  */
@@ -159,7 +159,7 @@ class VibeModels2215Test {
     @Test fun `Oh My Pi's model is read whatever glyph is before it, also while it works`() {
         assertEquals("llmproxy/flagship__free",
             footerModel("omp", " ⠸ 2m > ◑ llmproxy/flagship__free > 📁 ~/panes/omp ▶────49%─────╎───┃────128K─\n╰─"))
-        assertEquals("llmproxy/anthropic__claude-opus-5-5",
+        assertEquals("claude-opus-5-5",
             footerModel("omp", " π > ◕ llmproxy/anthropic__claude-opus-5-5 > 📁 ~/panes/omp ▶──12%──128K─"))
         // The old "⬢" form still reads.
         assertEquals("llmproxy/flagship", footerModel("omp", " π > ⬢ llmproxy/flagship > 📁 ~/panes/omp ▶───41%───"))

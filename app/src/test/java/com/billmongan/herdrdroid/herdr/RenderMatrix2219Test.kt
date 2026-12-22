@@ -12,7 +12,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 2.2.19 (Bill, 2026-12-17: "Another rendering failure really press through simulation to cover all the
+ * 2.2.19 (the user, 2026-12-17: "Another rendering failure really press through simulation to cover all the
  * rendering edge cases. Seamless, responsive, accurate, non-refusing"; "Update installed printed in the
  * terminal seems to throw it off of rendering questions"). Every captured question in the test resources
  * (captures/, claudecorpus/, qcorpus/ and the lane's own live captures) whose screen reads as a card is the
@@ -23,7 +23,7 @@ import java.io.File
  * the screen settling on the fast reads, the template's own card (the same options) or, when no card can be
  * read, the raw-key panel: never nothing, never another question's options.
  *
- * Bill, 2026-12-17: "Question only rendered as text in chat view not as a card". Two more kinds of cell: a dialog
+ * the user, 2026-12-17: "Question only rendered as text in chat view not as a card". Two more kinds of cell: a dialog
  * open in the agent's log whose screen shows no sign of one (its footer not drawn), which must still be answerable,
  * and a question asked in a message, on every agent's screen at phone to desktop widths. A dialog on the pane always
  * keeps the message's own reply card away.
@@ -145,7 +145,7 @@ class RenderMatrix2219Test {
                 if ((accurate || panel) && TextQuestion.allowed(card.takeIf { accurate }, promptLike, panel))
                     failures += "$cell: a message's reply card next to the dialog"
                 when {
-                    // Claude's own status rows (the update notice Bill saw, the agent list...) never cost a card the
+                    // Claude's own status rows (the update notice the user saw, the agent list...) never cost a card the
                     // screen without them gives.
                     !accurate && name in noticeVariants && cell.copy(variant = "") in cardAsCaptured ->
                         failures += "$cell: lost the card under a status row: card=${labels(card)} ms=$ms"

@@ -432,8 +432,8 @@ captures/hd2217-draft/pi-ansi	NONE			not a live question: an empty working compo
 captures/hd2217-draft/pi-visible	NONE			not a live question: an empty working composer, pinned in DraftFalseAlarm2217Test
 captures/hd2217-freehand/fixture-idle	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-freehand/fixture-idle-placeholder-1210	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
-captures/hd2217-freehand/fixture-trust	CARD	Either way, commands run with your permissions: Freehand has	Yes, I trust this folder · its AGENTS.md and project skills are loaded | No · its AGENTS.md and project skills are left out	
-captures/hd2217-freehand/fixture-undo	CARD	Undo these changes?	No, keep them | Yes, restore these files	
+captures/hd2217-freehand/fixture-trust	CARD	Do you trust the files in this folder?	Yes, I trust this folder | No	
+captures/hd2217-freehand/fixture-undo	REVIEW			2.2.20: the list of files is not on this screen, so the card points to the terminal
 captures/hd2217-freehand/fixture-working	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217/agy/tasks-under-composer	NONE			an agy task list under the empty composer, not a question: the composer read is pinned in AgyTasksDraft2217Test, and this generic card path shows no question
 captures/hd2217/claude-ask/claude-2.1.337-ask1-q1-133	CARD	How should Tasks task data be classed for pane routing?	Private: subscription only (Recommended) | Public if task is public | Leave as is | Type something. | Chat about this	
@@ -461,8 +461,8 @@ captures/hd2217/opencode/40-two-questions-answered	NONE			not a live question on
 captures/hd2217/opencode/40-two-questions-live	REVIEW	The gate is failing with `PRECHECK FAIL 0df30b7f50fe`		
 captures/hd2217-junie/fixture-brave-on	NONE			The footer shows Brave mode and context use without a question.
 captures/hd2217-junie/fixture-idle	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
-captures/hd2217-junie/fixture-permission	CARD	Allow running this command?	Allow once | Always allow | Deny | Or reject with a reason	
-captures/hd2217-junie/fixture-permission-session	CARD	Allow running this command?	Allow once | Allow for session | Deny | Or reject with a reason	
+captures/hd2217-junie/fixture-permission	CARD	Allow running this command?	Allow once | Always allow ("printf *", "herdr tab list *", "herdr agent list *") | Deny | Or reject with a reason	
+captures/hd2217-junie/fixture-permission-session	REVIEW			2.2.20: the command is not on this screen, so the card points to the terminal
 captures/hd2217-junie/fixture-question-single	CARD	Which color do you prefer?	Red (recommended) | Green | Blue | Or type your own answer…	
 captures/hd2217-junie/fixture-task-result	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-junie/fixture-trust	CARD	Do you trust the contents of this project?	Trust this project | Trust all projects in /home/user/Documents/workspace/active | Keep untrusted	
@@ -472,8 +472,8 @@ captures/hd2217-junie/fixture-working-tool	NONE			not a live question on this sc
 captures/hd2217-codex-update/dir-picker	NONE			a Codex resume-directory picker, not a Claude dialog: the Codex parser reads it in CodexUpdate2217Test, and this generic card path shows no question
 captures/hd2217-stale/claude-a	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-stale/claude-b	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
-captures/hd2217-stale/codex-a	REVIEW	Pick a size?		
-captures/hd2217-stale/codex-b	REVIEW	Pick a size?		
+captures/hd2217-stale/codex-a	CARD	Pick a size?	Small (Recommended) | Large | Other | Skip	Complete open Codex picker with verified cursor and choices
+captures/hd2217-stale/codex-b	CARD	Pick a size?	Small (Recommended) | Large | Other | Skip	Complete open Codex picker with verified cursor and choices
 captures/hd2217-stale/opencode-a	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-stale/opencode-b	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-stale/reworded-hint	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
@@ -613,3 +613,4 @@ captures/hd2219/opencode/251-permission-subagent	CARD	Permission required	Allow 
 captures/hd2219/opencode/251-permission-wide	CARD	Permission required	Allow once | Always allow | Reject	
 captures/hd2219/opencode/251-permission-wrapped	CARD	Permission required	Allow once | Always allow | Reject	
 captures/hd2219/opencode/251-permission-mount	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2220/opencode/permission-blocked-longchain	CARD	Permission required	Allow once | Always allow | Reject

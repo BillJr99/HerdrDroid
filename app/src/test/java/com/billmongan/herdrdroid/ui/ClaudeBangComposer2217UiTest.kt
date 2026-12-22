@@ -20,7 +20,6 @@ import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.holdReconnectForTest
-import com.billmongan.herdrdroid.terminalLaneClear
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
@@ -121,6 +120,9 @@ class ClaudeBangComposer2217UiTest {
             message = "! ls",
         )
         assertEquals("Execute", label)
+        for (draft in listOf("!", "!p", "!pwd", "! pwd")) {
+            assertEquals("Execute", composerBangSendLabel(false, false, null, "codex", draft))
+        }
         assertNull(composerBangSendLabel(false, false, null, "claude", "hello"))
         assertNull(composerBangSendLabel(true, false, null, "claude", "! ls"))
         assertNull(composerBangSendLabel(false, true, null, "claude", "! ls"))
@@ -175,15 +177,17 @@ class ClaudeBangComposer2217UiTest {
         rule.onNodeWithText("Execute").assertIsDisplayed().performClick()
 
         val deadline = System.currentTimeMillis() + 10_000
-        while (System.currentTimeMillis() < deadline && rule.runOnIdle { v.notice == null }) {
+        while (System.currentTimeMillis() < deadline && rule.runOnIdle { v.queued.none { it.note != null } }) {
             shadowOf(Looper.getMainLooper()).idle()
             rule.waitForIdle()
             Thread.sleep(20)
         }
         assertTrue("helper view must not write: ${seam.writes}", seam.writes.isEmpty())
         rule.runOnIdle {
-            assertTrue("expected helper-view notice, got ${v.notice}", v.notice.orEmpty().contains("helper's view"))
-            assertEquals("draft preserved when refused", "! ls", v.composerDraft("p1"))
+            // 2.2.20: the reason is on the queued row, not in a toast.
+            assertNull(v.notice)
+            assertEquals("! ls", v.queued.single().text)
+            assertTrue(v.queued.toString(), v.queued.single().note.orEmpty().contains("helper's view"))
         }
     }
 
@@ -209,10 +213,10 @@ class ClaudeBangComposer2217UiTest {
         assertTrue("backspace must precede prompt: $write", write.indexOf("backspace") < write.indexOf("'agent' 'prompt' 'p1' 'hello'"))
     }
 
-    @Test fun forcedSendOverTypedBashDraftDoesNotWriteBackspace() {
+    /** 2.2.20: typed behind the command, the message would run with it, so a forced send waits too. */
+    @Test fun forcedSendOverTypedBashDraftTypesNothing() {
         val mainScreen = checkNotNull(javaClass.getResource("/screens/claude/subagent-view-2.1.341/main-view.txt")) { "fixture" }.readText()
-        val typedBashScreen = mainScreen.replace("❯ ", "! ls")
-        val seam = Seam(typedBashScreen)
+        val seam = Seam(mainScreen.replace("\u276f ", "! ls"))
         val v = openAgent(seam)
         rule.runOnUiThread {
             state(v, "link", Link.CONNECTED)
@@ -220,25 +224,12 @@ class ClaudeBangComposer2217UiTest {
         }
 
         val deadline = System.currentTimeMillis() + 10_000
-        while (System.currentTimeMillis() < deadline && seam.writes.none { it.contains("'agent' 'prompt' 'p1' 'hello'") }) {
+        while (System.currentTimeMillis() < deadline && v.pendingSends.none { it.held != null }) {
             shadowOf(Looper.getMainLooper()).idle()
             rule.waitForIdle()
             Thread.sleep(20)
         }
-        val write = seam.writes.firstOrNull { it.contains("'agent' 'prompt' 'p1' 'hello'") }
-        assertNotNull("expected forced prompt write, got ${seam.writes} notice=${v.notice}", write)
-        assertTrue("forced send over typed bash draft must not send backspace: $write", !write!!.contains("backspace"))
-    }
-
-    @Test fun terminalLaneClearAcceptsMatchingExpectedDraftAndRejectsMismatch() {
-        val mainScreen = checkNotNull(javaClass.getResource("/screens/claude/subagent-view-2.1.341/main-view.txt")) { "fixture" }.readText()
-        val v = openAgent(Seam(mainScreen))
-        val sid = checkNotNull(v.current).id
-        rule.runOnUiThread {
-            v.setComposerDraft("p1", "! ls")
-            assertTrue(v.terminalLaneClear(sid, "p1", expectedDraft = "! ls"))
-            assertTrue(!v.terminalLaneClear(sid, "p1", expectedDraft = "! pwd"))
-            assertTrue(!v.terminalLaneClear(sid, "p1"))
-        }
+        assertTrue("held: ${v.pendingSends}", v.pendingSends.single().waiting)
+        assertTrue("nothing typed: ${seam.writes}", seam.writes.isEmpty())
     }
 }

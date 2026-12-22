@@ -15,7 +15,8 @@ class QuotaReportParseTest {
             listOf("agy", "claude", "codex", "copilot", "grok", "kiro", "muse", "vibe"),
             holds.map { it.pane },
         )
-        assertEquals(59.8, holds.first { it.pane == "agy" }.usedPercent, 0.0001)
+        // 2.2.20: Antigravity has two model groups; the hold is the group with room (Claude and GPT, 1.71), not Gemini (59.8).
+        assertEquals(1.71, holds.first { it.pane == "agy" }.usedPercent, 0.0001)
         assertEquals(6.0, holds.first { it.pane == "claude" }.usedPercent, 0.0001)
         assertEquals(83.0, holds.first { it.pane == "codex" }.usedPercent, 0.0001)
         assertEquals(97.3, holds.first { it.pane == "copilot" }.usedPercent, 0.0001)

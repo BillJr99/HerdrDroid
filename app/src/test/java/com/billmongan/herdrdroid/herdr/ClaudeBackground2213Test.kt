@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.13 (Bill: "backgrounding a task in Claude didn't move it ... running view changed"). Real captures
+ * 2.2.13 (the user: "backgrounding a task in Claude didn't move it ... running view changed"). Real captures
  * from Claude Code 2.1.332: a foreground Bash loop whose row reads "(13s · 8 lines)" and whose
  * footer counts shells; the same task a few seconds later; and the screen after Ctrl+B.
  */

@@ -1,0 +1,11 @@
+╭─── Rerunning tests ───────────────────────────────────────────────────────────────────────╮
+│   command cd /home/user/work/app                                                          │
+│ ▶ ⇉ docker run --rm -v f"{PWD}:/work" -v f"{HOME}/.cache/app:/cache" -w                   │
+│     /work -e COMPANION_CACHE=/cache -e f"APP_VERSION={⟨tr -d ' \n' <                      │
+│     APP_VERSION⟩}" eclipse-temurin:17-jdk bash tools/inner.sh                             │
+│     test +err ⇣ last 40                                                                   │
+├─── Output ────────────────────────────────────────────────────────────────────────────────┤
+╰─── ⏱ 88m36s · execute · ⏳ 20m ───────────────────────────────────────────────────────────╯
+  ⎋ Rerunning tests
+ ⠸ 3h > ◑ model-name > 📁 ~/work ▶────────21%───────────────┃─────────────1M─
+╰─ 🫨 Shake ❄ <64k

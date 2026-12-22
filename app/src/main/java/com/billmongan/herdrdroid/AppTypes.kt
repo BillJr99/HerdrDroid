@@ -42,6 +42,8 @@ sealed interface Screen {
     data object Cogload : Screen
     /** 2.2.17: the hidden parser self-check (tap the version row seven times in Settings), read-only. */
     data class ParserSelfCheck(val back: Screen) : Screen
+    /** 2.2.20: the manual phone bench checks under Settings, Diagnostics. */
+    data class Bench(val back: Screen) : Screen
 }
 
 /** Whether the open pane's conversation comes from the agent's own log (ON) or its screen (OFF). */
@@ -83,6 +85,9 @@ internal const val OCCUPANT_REFUSAL = "Not sent. Another agent or session is in 
 /** 2.2.8: agents whose approval or Ask dialog waits while herdr may call them working: the Questions view reads them too. */
 internal val QUESTION_CANDIDATE_AGENTS = setOf("omp", "pi", "agy")
 
+/** 2.2.20: a typed answer whose Enter was refused before it ran. */
+internal const val CARD_TYPED_NO_ENTER = "Your text is in the answer box on the computer, but Enter was not pressed. Check the pane, then answer again."
+
 /** 2.2.8: a card answer whose keys failed after the check passed. */
 internal const val CARD_MAY_HAVE_SENT = "Could not confirm delivery: the answer may have been sent. Check the pane before answering again."
 
@@ -107,6 +112,9 @@ internal const val FREE_TEXT_NO_RECEIPT = "Sent. The question moved on, but the 
 internal const val GROK_TYPE_ON_LAST = "Not sent. Choose an option for this question; Grok sends every answer when a typed answer is entered, so type yours on the last question."
 internal const val FREE_TEXT_STILL_SHOWN = "Sent. Enter was pressed, but the question still shows; check the terminal before answering again."
 internal const val ANSWER_ALREADY_SENDING = "Already sending this answer."
+/** 2.2.20: after the arrows, the screen did not show the chosen row focused, so Enter was not pressed. */
+internal const val ROW_NOT_FOCUSED_NOTE = "Not sent. The screen did not show your choice highlighted after moving to it, so Enter was not pressed. Try again, or answer in the terminal."
+
 internal const val FREE_TEXT_NO_CHECK = "Not sent. This answer needs a screen check the computer can't do here; answer in the terminal."
 
 /** 2.2.8: an answer tapped on a card whose command the agent shows only in part. */

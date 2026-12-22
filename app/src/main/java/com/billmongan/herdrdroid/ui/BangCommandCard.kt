@@ -1,7 +1,8 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -19,7 +21,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -27,69 +42,148 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Pane
-import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.BangCard
+import com.billmongan.herdrdroid.questions.BangRun
+import com.billmongan.herdrdroid.questions.BangState
+import com.billmongan.herdrdroid.questions.bangCardsInPane
+import com.billmongan.herdrdroid.questions.bangRun
+import com.billmongan.herdrdroid.questions.dismissBangCard
+import com.billmongan.herdrdroid.questions.readBangCards
 import com.billmongan.herdrdroid.questions.runBangCommand
+import kotlin.math.abs
 
 internal const val REDACTION_NOTICE = "Redacted for display. Running or copying uses the original text."
 
-/** Why a "!" card offers Copy and not Approve, or null when it can run. */
+internal const val HIDDEN_PART = "Part of this is hidden here (a key, token or password), so it can't run from here. Copy includes the original text. Review it before running."
+
+/** Why a card offers Copy and not Run, or null when it can run. */
 internal fun bangCopyOnlyWhy(card: BangCard): String? = when {
-    card.masked -> "Redacted for display. Copy includes the original text. Review it before running."
+    card.masked -> HIDDEN_PART
     card.runnable -> null
-    !BangCommands.runsInComposer(card.agent) -> "${card.agentName} has no \"!\" shell mode in its input box. Copy the command and run it yourself."
-    card.request.multiLine -> "These are several commands, not one, so the app will not type them as one message. Copy them and run them yourself."
-    else -> "The app will not type this command as one message. Copy it and run it yourself."
+    else -> "The app will not run this command: it is too long, or it has characters that can't be seen or that look like other ones. Copy it and check it first."
+}
+
+/** The card's one line about how its run stands. */
+internal fun bangStateText(card: BangCard, run: BangRun): String = when (run.state) {
+    BangState.READY -> run.note ?: if (card.composer) "Run sends it to ${card.agentName}, at once or as soon as ${card.agentName} can take it."
+        else "Run opens a new Command tab for it."
+    BangState.QUEUED -> "Queued. " + (run.note ?: "It runs as soon as ${card.agentName} can take it.")
+    BangState.SENDING -> "Sending…"
+    BangState.RAN -> "Running in Command tab ${run.tab?.tab}."
+    BangState.MAYBE, BangState.FAILED -> run.note ?: "Not run."
 }
 
 /**
- * 2.2.15: an agent asked you to run a "!" command. The card shows the exact command in monospace (never cut: long
- * lines scroll sideways, a tall block scrolls inside the card), Approve (it types "! " and the command into the
- * agent's own input box with Enter, one tap per command) and Dismiss (sends nothing). An agent with no "!" mode,
- * or a block of several commands, gets Copy instead of Approve.
+ * A tap counts only for what was under the finger: a card that has just appeared, moved, or changed what it would do
+ * ([identity]) while the finger was down, or a moment before, takes no tap (2.2.20).
+ */
+@Composable
+private fun Modifier.tapsOnlyAtRest(identity: Any): Modifier {
+    val now = rememberUpdatedState(identity)
+    val slop = with(LocalDensity.current) { 8.dp.toPx() }
+    val place = remember { floatArrayOf(Float.NaN) }
+    var moves by remember { mutableIntStateOf(0) }
+    val rest = remember { mutableStateOf<Any?>(null) }
+    LaunchedEffect(identity, moves) {
+        rest.value = null
+        val from = withFrameMillis { it }
+        while (withFrameMillis { it } - from < REST_MS) Unit
+        rest.value = identity
+    }
+    return onGloballyPositioned {
+        val y = it.positionInRoot().y
+        if (!(abs(y - place[0]) <= slop)) { place[0] = y; rest.value = null; moves++ }
+    }.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val aimed = now.value
+            val still = rest.value == aimed
+            if (!still) down.consume()
+            do {
+                val e = awaitPointerEvent(PointerEventPass.Initial)
+                if (!still || now.value != aimed || rest.value != aimed) e.changes.forEach { if (it.changedToUpIgnoreConsumed()) it.consume() }
+            } while (e.changes.any { it.pressed })
+        }
+    }
+}
+private const val REST_MS = 300L
+private val COMMAND_HEIGHT = 180.dp
+
+/**
+ * An agent asked you to run a command (2.2.15; every clear request since 2.2.20). Like a question card: the exact
+ * command in monospace (long lines wrap, and a tall one says how many lines are left and is opened before Run works),
+ * which pane asked, where it runs and in which folder, one plain line for a command that can do harm, then Run, Copy and Dismiss. One tap on Run is the
+ * approval. The same card then says how the run stands, in a line whose room is always kept, so no button moves.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BangCommandCard(
     card: BangCard,
-    note: String?,
-    sending: Boolean,
+    run: BangRun,
     onRun: () -> Unit,
     onCopy: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    onNewTab: () -> Unit = {},
+    onOutput: () -> Unit = {},
 ) {
+    if (run.deliveredToPane) return
+    val copyOnly = bangCopyOnlyWhy(card)
+    var opened by remember(card.displayed) { mutableStateOf(false) }
+    /** Lines below the edge of the box; null until it is laid out. */
+    var more by remember(card.displayed) { mutableStateOf<Int?>(null) }
+    val seen = opened || more == 0
+    val offersRun = run.state == BangState.READY || run.state == BangState.FAILED || run.state == BangState.MAYBE
     Surface(shape = RoundedCornerShape(14.dp), color = Palette.Card, border = BorderStroke(1.5.dp, Palette.Orange),
-        modifier = modifier.fillMaxWidth().testTag("bang-card")) {
+        modifier = modifier.fillMaxWidth().tapsOnlyAtRest(Triple(card.key, card.displayed, card.folder to offersRun)).testTag("bang-card")) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(card.title, color = Palette.OrangeInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.testTag("bang-title"))
-            Text("Proposed by ${card.paneId} · ${if (card.masked) "Copy only" else card.where}", color = Palette.Muted, fontSize = 13.sp)
+            Text(card.source, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("bang-source"))
             Surface(shape = RoundedCornerShape(8.dp), color = Palette.Code, modifier = Modifier.fillMaxWidth()) {
-                Text(card.preview, color = Palette.Ink, fontSize = 13.sp,
-                    fontFamily = Fonts.Mono, softWrap = false,
-                    modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())
-                        .horizontalScroll(rememberScrollState()).padding(8.dp).testTag("bang-command"))
+                val edge = with(LocalDensity.current) { (COMMAND_HEIGHT - 8.dp).toPx() }
+                Column(if (opened) Modifier else Modifier.heightIn(max = COMMAND_HEIGHT).verticalScroll(rememberScrollState(), enabled = false)) {
+                    Text(commandText(card.preview), color = Palette.Ink, fontSize = 13.sp, fontFamily = Fonts.Mono,
+                        onTextLayout = { l -> more = (0 until l.lineCount).count { l.getLineBottom(it) > edge } },
+                        modifier = Modifier.padding(8.dp).testTag("bang-command"))
+                }
             }
-            val copyOnly = bangCopyOnlyWhy(card)
+            if (!seen && (more ?: 0) > 0) TextButton(onClick = { opened = true }, modifier = Modifier.testTag("bang-more")) {
+                Text("Show $more more ${if (more == 1) "line" else "lines"}")
+            }
+            GapNote(card.preview)
+            Text("Folder ${card.folder} · ${if (copyOnly != null) "Copy only" else "runs in ${card.where}"}", color = Palette.Muted, fontSize = 13.sp,
+                modifier = Modifier.testTag("bang-where"))
+            BangCommands.warning(card.request.command)?.let {
+                Text(it, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("bang-warning"))
+            }
             if (copyOnly != null) Text(copyOnly, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("bang-copy-why"))
-            else if (card.composer) Text("Approve sends this into ${card.agentName}'s input box with Enter, which runs it in that pane's shell.",
-                color = Palette.Muted, fontSize = 12.5.sp)
-            note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("bang-note")) }
+            else Text(bangStateText(card, run), fontSize = 13.sp, minLines = 2,
+                color = if (run.note != null && offersRun) Palette.OrangeInk else Palette.Muted, modifier = Modifier.testTag("bang-state"))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (copyOnly == null) {
-                    Button(onClick = onRun, enabled = !sending, modifier = Modifier.testTag("bang-run")) {
-                        Text(if (sending) "Sending…" else if (card.request.explicitBang) "Approve" else "Run")
+                    Button(onClick = onRun, enabled = offersRun && seen, modifier = Modifier.widthIn(min = 104.dp).testTag("bang-run")) {
+                        Text(when (run.state) {
+                            BangState.READY, BangState.FAILED -> "Run"
+                            BangState.MAYBE -> "Run again"
+                            BangState.QUEUED -> "Queued"
+                            BangState.SENDING -> "Sending…"
+                            BangState.RAN -> "Running"
+                        }, maxLines = 1)
                     }
-                    TextButton(onClick = onCopy, modifier = Modifier.testTag("bang-copy")) { Text("Copy") }
-                } else Button(onClick = onCopy, modifier = Modifier.testTag("bang-copy")) { Text("Copy") }
-                OutlinedButton(onClick = onDismiss, enabled = !sending, modifier = Modifier.testTag("bang-dismiss")) { Text("Dismiss") }
+                }
+                OutlinedButton(onClick = onCopy, modifier = Modifier.testTag("bang-copy")) { Text("Copy") }
+                OutlinedButton(onClick = onDismiss, enabled = run.state != BangState.SENDING, modifier = Modifier.testTag("bang-dismiss")) { Text("Dismiss") }
+                // A script's own tab has its output; until then the agent's own shell may be passed over for a new tab.
+                if (run.tab != null) TextButton(onClick = onOutput, modifier = Modifier.testTag("bang-output")) { Text("View output") }
+                else if (copyOnly == null && card.composer) TextButton(onClick = onNewTab, enabled = (offersRun || run.state == BangState.QUEUED) && seen,
+                    modifier = Modifier.testTag("bang-new-tab")) { Text("Run now in a new tab") }
             }
         }
     }
 }
 
-/** Puts [card]'s command on the clipboard as the card shows it, "!" and all, exactly as the agent wrote it. */
+/** Puts [card]'s command on the clipboard as the card shows it, exactly as the agent wrote it. */
 internal fun copyBangCommand(context: android.content.Context, card: BangCard) {
     val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
     runCatching {
@@ -101,35 +195,45 @@ internal fun copyBangCommand(context: android.content.Context, card: BangCard) {
     }
 }
 
-/** A "!" card wired to the view model: Approve, Copy and Dismiss. */
+/** A card wired to the view model. */
 @Composable
 internal fun BangCommandCardFor(vm: AppViewModel, card: BangCard, modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    BangCommandCard(card, vm.bangCards.notes[card.key], card.key in vm.bangCards.sending,
+    val run = vm.bangRun(card)
+    BangCommandCard(card, run,
         onRun = { vm.runBangCommand(card) },
         onCopy = { copyBangCommand(context, card); vm.flashNote("Copied the command.") },
-        onDismiss = { vm.bangCards.settle(card) },
-        modifier = modifier)
+        onDismiss = { vm.dismissBangCard(card) },
+        modifier = modifier,
+        onNewTab = { vm.runBangCommand(card, newTab = true) },
+        onOutput = { vm.bangCards.output = null; vm.bangCards.showOutput = true; vm.bangCards.output = run.tab })
 }
 
 /**
- * 2.2.15: the open chat's "!" cards. The pane's newest turn is read for them whenever the chat or the agent's status
- * changes; they show only while the agent is idle with no question card open, and only from this pane's own chat.
+ * Where each command card of a chat stands: over the cards with buttons of their own (Reply, sign-in, update), or with
+ * true under them. Decided once, when it comes: in a chat that follows its end the room grows upwards, in one you have
+ * scrolled up it grows downwards, and neither way do those buttons move (2.2.20).
+ */
+internal class BangPlaces(val scrolledUp: () -> Boolean) { val below = HashMap<String, Boolean>() }
+
+/**
+ * The open chat's cards (2.2.15), under the chat and over the message box. They stay while the agent works or asks a
+ * question (2.2.20); a card that is new while a question is open waits for it, so that the question does not move.
  */
 @Composable
-internal fun PaneBangCards(vm: AppViewModel, paneId: String, pane: Pane?, status: Status, questionOpen: Boolean) {
-    val server = vm.current?.id
+internal fun PaneBangCards(vm: AppViewModel, paneId: String, pane: Pane?, questionOpen: Boolean, places: BangPlaces, below: Boolean = false) {
+    val server = vm.current?.id ?: return
+    if (pane == null) return
     val items = vm.transcriptItems
-    val ownChat = vm.transcriptPaneId == paneId
-    val idle = status == Status.IDLE || status == Status.DONE
-    val show = idle && !questionOpen && ownChat && pane != null && server != null
-    LaunchedEffect(server, paneId, items, show, ownChat, pane) {
-        if (server == null || pane == null || !ownChat) return@LaunchedEffect
-        val found = if (show) BangCommands.inNewestTurn(items) else emptyList()
-        vm.bangCards.seen(server, pane, found, System.currentTimeMillis())
+    if (!below && vm.transcriptPaneId == paneId) LaunchedEffect(server, paneId, items, pane.sessionId, pane.terminalId, pane.cwd, pane.agent) {
+        vm.readBangCards(server, pane, items)
     }
-    if (!show) return
-    vm.bangCards.cards.filter { it.serverId == server && it.paneId == paneId && it.sameOccupant(pane!!) }.forEach { card ->
-        BangCommandCardFor(vm, card, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+    val cards = vm.bangCardsInPane(pane)
+    val shown = cards.filter { !questionOpen || it.key in places.below }
+        .filter { places.below.getOrPut(it.key) { places.scrolledUp() } == below }
+    if (!below) LaunchedEffect(cards) { places.below.keys.retainAll(cards.map { it.key }.toSet()) }
+    if (shown.isEmpty()) return
+    Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState(), reverseScrolling = true)) {
+        shown.forEach { card -> androidx.compose.runtime.key(card.key) { BangCommandCardFor(vm, card, Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) } }
     }
 }

@@ -7,7 +7,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /**
- * 2.1.4 (Bill: "Herdrdroid should tell the panes about the instructions and other panes and
+ * 2.1.4 (the user: "Herdrdroid should tell the panes about the instructions and other panes and
  * servers when the cross server feature is enabled"). One short, informational notice per agent:
  * how to propose a message, which agents on other servers the phone can reach (by name and
  * server label only), and that the phone user approves every delivery. 2.1.5: the agent proposes
@@ -57,7 +57,7 @@ Agents on other servers: """
     /** Whether the known usage of an agent is at or above [threshold] percent. 100 never skips; unknown never skips. */
     fun quotaSkips(reading: QuotaReading?, threshold: Int): Boolean {
         if (threshold >= 100 || reading == null || reading.items.isEmpty()) return false
-        return reading.items.maxOf { it.usedPercent } >= threshold
+        return (pickPlan(reading.items, { it.group }, { it.usedPercent })?.usedPercent ?: return false) >= threshold
     }
 
     const val DEFAULT_QUOTA_THRESHOLD = 95

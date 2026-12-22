@@ -18,7 +18,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.17 (Bill, 2026-12-08, on 2.2.16: "said a secret delivery could not be confirmed even though it was delivered").
+ * 2.2.17 (the user, 2026-12-08, on 2.2.16: "said a secret delivery could not be confirmed even though it was delivered").
  * Hermes's terminal turns a typed path to an existing file (a Send a secret path) into "[User attached file: <path>]"
  * and logs that, so the phone never found its own message in the log: after ten idle seconds the delivered path was
  * marked "Delivery not confirmed". The fixture is the captured Hermes screen (2026-12-08), with the path redacted.
@@ -55,6 +55,15 @@ class HermesSecretEcho2217Test {
         state("panes", listOf(hermes))
         state("transcriptItems", listOf(UserItem("u1", "[User attached file: $path]")))
         assertEquals(1, sameTextCount(path))
+    }
+
+    /** 2.2.20: two secrets under a long home folder differ only after the first 60 letters and digits. */
+    @Test fun twoSecretsUnderALongHomeFolderAreNotTakenForEachOther() {
+        fun secret(n: Int) = "Secret file: /home/fixture/accounts/of-a-rather-long-name/.herdrdroid/secrets/20260101-00000$n-0a1b2c3$n.txt"
+        state("current", server)
+        state("transcriptItems", listOf(UserItem("u1", secret(1))))
+        assertEquals(1, sameTextCount(secret(1)))
+        assertEquals(0, sameTextCount(secret(2)))
     }
 
     @Test fun aNormalMessageAfterTheSecretIsStillMatchedExactly() {

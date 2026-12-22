@@ -29,7 +29,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.19 (Bill, 2026-12-18: "In herdrdroid don't say xxx is waiting for your question when I'm in that agents
+ * 2.2.19 (the user, 2026-12-18: "In herdrdroid don't say xxx is waiting for your question when I'm in that agents
  * terminal view"): nothing over the terminal says that its agent waits. Other agents are still announced.
  */
 @RunWith(AndroidJUnit4::class)

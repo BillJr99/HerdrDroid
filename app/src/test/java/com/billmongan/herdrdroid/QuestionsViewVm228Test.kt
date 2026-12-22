@@ -577,7 +577,7 @@ class QuestionsViewVm228Test {
 
     private fun grokCapture(name: String): String = checkNotNull(javaClass.getResource("/captures/grok-4.7-2213/$name")).readText()
 
-    /** 2.2.13 (Bill: "won't render in herdrdroid"): the two real Grok 4.7 boxes listed in Questions, confirmed by two reads. */
+    /** 2.2.13 (the user: "won't render in herdrdroid"): the two real Grok 4.7 boxes listed in Questions, confirmed by two reads. */
     @Test fun grokPermissionRuleBoxIsAReadyQuestionAndAnswersWithEnter() = fixture("grok", grokCapture("grok-prompt-permission-rule.txt")) {
         val e = readEntry()
         assertEquals(EntryState.READY, e.state)
