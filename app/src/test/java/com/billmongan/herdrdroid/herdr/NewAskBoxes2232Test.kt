@@ -86,6 +86,7 @@ class NewAskBoxes2232Test {
         val p = card("muse/narrow-q1")!!
         assertEquals("Pretzels with a long name that needs two rows", p.choices[1].label)
         assertEquals("Salty and crunchy", p.choices[1].description)
+        assertEquals("the read before an answer has no colours", p.choices, detectPrompt(stripAnsi(raw("muse/narrow-q1")), true, "muse")!!.choices)
         assertEquals("Crisp and easy to pack for a long walk in the park", p.choices[0].description)
         assertEquals("5", card("muse/narrow-q2-submit")!!.selected)
         assertEquals(listOf("Snack: Apples", "Games: Chess", "Submit answers", "Interrupt turn"), labels(card("muse/narrow-review")))
