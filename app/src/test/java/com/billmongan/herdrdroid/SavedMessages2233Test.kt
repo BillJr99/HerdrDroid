@@ -6,12 +6,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /** 2.2.33: the saved messages on the phone. */
 @RunWith(AndroidJUnit4::class)
 class SavedMessages2233Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+
     private var kept = "[]"
     private fun store() = SavedMessages({ kept }) { kept = it }
     private val noon = Calendar.getInstance().apply { clear(); set(2026, Calendar.DECEMBER, 22, 12, 0) }.timeInMillis

@@ -236,7 +236,7 @@ private fun Choices(title: String, any: String, options: List<Pair<String, Strin
     Text(title, color = Palette.Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         (listOf<Pair<String?, String>>(null to any) + options).forEach { (id, label) ->
-            FilterChip(selected = picked == id, onClick = { onPick(id) }, label = { Text(label) })
+            key(id) { FilterChip(selected = picked == id, onClick = { onPick(id) }, label = { Text(label) }) }
         }
     }
 }
