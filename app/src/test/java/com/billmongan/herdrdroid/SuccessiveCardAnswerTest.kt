@@ -2919,7 +2919,9 @@ class SuccessiveCardAnswerTest {
         vm.sendPaneDraft(draft)
         waitForDraftAction()
         assertTrue(sent.isEmpty())
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent: the box now says \"first version, edited\""))
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent: the box now holds other text"))
+        // The reason is said once and not kept per pane.
+        assertTrue(vm.paneDraftAction.stopNote.isEmpty())
     }
 
     /** Review r1 B1: the computer's box check failing once on a draft that reads the same is read again, and one Enter goes. */
@@ -2956,7 +2958,7 @@ class SuccessiveCardAnswerTest {
         waitForDraftAction()
         assertNull(beforeDraftCheck)
         assertTrue(sent.isEmpty())
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent: the box now says \"replacement draft\""))
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent: the box now holds other text"))
     }
 
     @Test fun noDraftNoCardAndNoExtraRead() = fixture("hermes", hermesBox("❯ ")) {

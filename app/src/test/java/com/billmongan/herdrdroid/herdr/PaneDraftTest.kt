@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -293,7 +294,8 @@ class PaneDraftTest {
         val keys = mutableListOf<String>()
         var reads = 0
         var turnDown = 0
-        override suspend fun pane(id: String) = pane
+        var paneLostAfterKey = false
+        override suspend fun pane(id: String) = pane.takeUnless { paneLostAfterKey && keys.isNotEmpty() }
         override suspend fun viewport(id: String): String? =
             if (keys.isEmpty()) before[minOf(reads++, before.size - 1)] else after[minOf(keys.size, after.size) - 1]
         override suspend fun checkedKeys(id: String, keys: List<String>, viewport: String, permit: WritePermit): Boolean {
@@ -365,7 +367,7 @@ class PaneDraftTest {
             Triple(shown, "Proceed?\n❯ 1. Yes\n  2. No", "asking a question"),
             Triple(shown.copy(status = Status.NEEDS_YOU), draftScreen, "asking a question"),
             Triple(shown, emptyScreen, "input box is empty"),
-            Triple(shown, hermes("❯ delete the branch"), "the box now says \"delete the branch\""),
+            Triple(shown, hermes("❯ delete the branch"), "holds other text"),
             Triple(shown.copy(status = Status.WORKING), draftScreen, "is busy"),
             Triple(shown.copy(scrollOffset = 3), draftScreen, "scrolled back"),
         )) {
@@ -375,7 +377,38 @@ class PaneDraftTest {
             val note = act.stopNote["srv" to shown.id].orEmpty()
             assertTrue("$outcome $note", note.startsWith("Not sent: ") && said in note && "verif" !in note)
             assertTrue(said, live.keys.isEmpty())
+            assertTrue(note, "delete the branch" !in note)
         }
+    }
+
+    @Test fun `a reason seen twice stops the send even with other reads between`() {
+        val question = "Proceed?\n❯ 1. Yes\n  2. No"
+        val act = action()
+        val live = Live(shown, listOf(question, draftScreen, question, draftScreen), listOf(emptyScreen)).apply { turnDown = 100 }
+        assertEquals(PaneDraftAction.Outcome.REFUSED, tap(live, act = act))
+        assertEquals(3, live.reads)
+        assertTrue("asking a question" in act.stopNote["srv" to shown.id].orEmpty())
+    }
+
+    @Test fun `no second Enter when a usage overlay appears or the pane can't be read`() {
+        val agy = shown.copy(agent = "agy")
+        val line = "─".repeat(60)
+        val box = "$line\n> Please draft the reply\n$line"
+        val overlay = "$box\n  Gemini Pro        ██████░░░░  62%\n  Resets in 4h 12m\n" +
+            "  ↑/↓ Scroll · pgup/pgdown Page · ctrl+end Bottom · ctrl+home Top · esc Close"
+        assertEquals("Please draft the reply", paneDraftOf(overlay, "agy")?.text)
+        assertNotNull(dismissibleUsageFrame("agy", overlay))
+        val covered = Live(agy, listOf(box), listOf(overlay))
+        assertEquals(PaneDraftAction.Outcome.UNCERTAIN, tap(covered, "Please draft the reply", agy))
+        assertEquals(listOf("enter"), covered.keys)
+        val lost = Live(shown, listOf(draftScreen), listOf(draftScreen)).apply { paneLostAfterKey = true }
+        assertEquals(PaneDraftAction.Outcome.UNCERTAIN, tap(lost))
+        assertEquals(listOf("enter"), lost.keys)
+    }
+
+    @Test fun `the suggestion footer counts only right under the input box`() {
+        assertTrue(harnessSuggestionShown(grokSuggested, "grok"))
+        assertFalse(harnessSuggestionShown(grokTyped + "\n  The footer reads\n  Tab/→:accept suggestion", "grok"))
     }
 
     @Test fun `clear probes with a few Backspaces, reads back, then sends the rest`() = runBlocking {
