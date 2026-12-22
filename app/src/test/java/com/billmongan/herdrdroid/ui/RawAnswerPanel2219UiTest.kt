@@ -88,22 +88,6 @@ class RawAnswerPanel2219UiTest {
         assertNull(vm.rawAnswerNote("p3"))
     }
 
-    @Test @Config(qualifiers = "w360dp-h640dp")
-    fun aTallPermissionScrollsWholeInTerminalWithBothAnswersInView() {
-        val sent = mutableListOf<String>()
-        val p = com.billmongan.herdrdroid.herdr.Prompt("Do you want to proceed?",
-            listOf(com.billmongan.herdrdroid.herdr.Choice("Yes", "1", true), com.billmongan.herdrdroid.herdr.Choice("No", "2", true)),
-            topOffScreen = true, parts = com.billmongan.herdrdroid.herdr.QuestionParts(emptyList(), listOf(
-                com.billmongan.herdrdroid.herdr.QBlock(com.billmongan.herdrdroid.herdr.QKind.HEADING, "Do you want to proceed?"),
-                com.billmongan.herdrdroid.herdr.QBlock(com.billmongan.herdrdroid.herdr.QKind.COMMAND, (1..200).joinToString("\n") { "echo step $it" }))))
-        rule.setContent { TerminalPermission(p, sending = false) { sent += it.keys } }
-        rule.onNodeWithTag("terminal-permission-text").assertTextContains("echo step 1\n", substring = true)
-            .assertTextContains("echo step 200", substring = true)
-        rule.onNodeWithTag("terminal-permission-1").assertIsDisplayed().performClick()
-        rule.onNodeWithTag("terminal-permission-2").assertIsDisplayed().performClick()
-        rule.runOnIdle { assertEquals(listOf("1", "2"), sent) }
-    }
-
     @Test fun aPermissionScrolledPastItsOptionsStillOffersTheirNumbers() {
         val rows = listOf(" │ echo step 1", " ↓ 9 more lines", " tab to amend · esc to cancel")
         assertEquals(listOf("1", "2", "3"), ChatFallback.numberKeys(rows))

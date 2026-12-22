@@ -688,7 +688,7 @@ class ComposeUiTest {
         rule.setContent {
             androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 if (full.value) TerminalView(shown.value, if (shown.value.isEmpty()) "timed out" else null, 12.5f)
-                CardInChat(full.value) {
+                CardsInChat(full.value, "p1", androidx.compose.runtime.saveable.rememberSaveableStateHolder()) {
                     PromptCard(p, agent = agent, onChoice = {}, onKey = {}, onTypeAnswer = {}, onShowTerminal = { full.value = true })
                 }
             }

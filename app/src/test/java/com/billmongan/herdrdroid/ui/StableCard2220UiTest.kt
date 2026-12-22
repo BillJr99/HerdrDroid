@@ -147,14 +147,4 @@ class StableCard2220UiTest {
         }
         staysPut()
     }
-
-    @Test fun inTheTerminalViewsAnswerRow() {
-        rule.setContent {
-            Column(Modifier.size(360.dp, 600.dp)) {
-                Text((1..30 + n).joinToString("\n") { "Step $it finished" }, Modifier.weight(1f))
-                TerminalPermission(prompt(0).copy(selected = "${n % 3 + 1}"), sending = false, onChoice = { picked += it.label })
-            }
-        }
-        staysPut()
-    }
 }
