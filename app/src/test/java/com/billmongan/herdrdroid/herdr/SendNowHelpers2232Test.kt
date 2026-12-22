@@ -160,6 +160,13 @@ class SendNowHelpers2232Test {
         assertEquals("Claude still holds queued messages. Open Terminal to send them there.", claudeSendNowAfterText(2, claudeQueueHeld(held)))
     }
 
+    /** Simulated: a helper whose task reads like a dialog. Its row in the list is not one. */
+    @Test fun aHelpersTaskThatReadsLikeADialogIsNotOne() {
+        val row = "Running 150-second Python sleep command"
+        assertTrue(row in taken)
+        assertEquals(0, claudeQueueHeld(taken.replace(row, "Do you want to know why the build broke")))
+    }
+
     @Test fun aDialogOverTheBoxHidesTheQueue() {
         fun screen(n: String) = checkNotNull(javaClass.getResource("/screens/claude/$n/screen.ansi")).readText()
         for (n in listOf("captured-2.1.332-bash-approval", "captured-2.1.332-approval-with-helper", "captured-2.1.332-edit-approval", "captured-2.1.332-single"))
