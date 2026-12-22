@@ -61,19 +61,25 @@ internal fun HeldAnswerRow(held: HeldCard) {
 
 /**
  * The agent lists' mark for an answer that waits or was not sent, over the agent's tile or dot. It takes no room there,
- * so nothing moves when it comes or goes.
+ * so nothing moves when it comes or goes. 2.2.32: while the agent is still [asking], an answer that didn't go is a
+ * question to answer, in the question card's own colour (its yellow, [Palette.Orange]); red is for one with no question left on the screen.
  */
 @Composable
-internal fun BoxScope.HeldAnswerMark(answer: HeldAnswer?, paneId: String, size: Dp = 15.dp, at: Alignment = Alignment.Center) {
+internal fun BoxScope.HeldAnswerMark(answer: HeldAnswer?, paneId: String, asking: Boolean, size: Dp = 15.dp, at: Alignment = Alignment.Center) {
     val (ink, dropped, says) = when (answer?.phase) {
         AnswerPhase.HELD -> Triple(Palette.Blue, false, "Answer waiting")
-        AnswerPhase.DROPPED -> Triple(Palette.Red, true, if (answer.mayHaveGone) "Answer may have been sent" else "Answer not sent")
+        AnswerPhase.DROPPED -> Triple(if (asking) Palette.Orange else Palette.Red, true, if (answer.mayHaveGone) "Answer may have been sent" else "Answer not sent")
         else -> return
     }
     Canvas(Modifier.align(at).requiredSize(size).testTag("held-mark-$paneId").semantics { contentDescription = says }) {
         drawCircle(ink)
         val dot = this.size.minDimension
-        if (dropped) {
+        if (dropped && asking) {
+            val pen = androidx.compose.ui.graphics.drawscope.Stroke(dot * 0.12f)
+            drawArc(Palette.Card, 180f, 270f, false, Offset(dot * 0.34f, dot * 0.2f), androidx.compose.ui.geometry.Size(dot * 0.32f, dot * 0.32f), style = pen)
+            drawLine(Palette.Card, Offset(dot / 2, dot * 0.5f), Offset(dot / 2, dot * 0.62f), dot * 0.12f)
+            drawCircle(Palette.Card, dot * 0.08f, Offset(dot / 2, dot * 0.77f))
+        } else if (dropped) {
             drawLine(Palette.Card, Offset(dot / 2, dot * 0.22f), Offset(dot / 2, dot * 0.55f), dot * 0.14f)
             drawCircle(Palette.Card, dot * 0.08f, Offset(dot / 2, dot * 0.74f))
         } else for (x in 1..3) drawCircle(Palette.Card, dot * 0.08f, Offset(dot * x / 4, dot / 2))

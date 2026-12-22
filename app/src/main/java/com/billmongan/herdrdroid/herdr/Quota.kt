@@ -809,12 +809,16 @@ fun footerModel(agent: String?, screen: String): String? {
             // A footer with the model alone: "? for shortcuts            Gemini 4 Argon"
             ?: lastMatch(Regex("""for shortcuts\s{3,}(\S.*?)\s*$"""))
         // "╰────── Grok 4.7 (high) ─╯"
+        // 2.2.32: "╰── Weekly limit left: 5% · Grok 4.7 (high) · auto-review ─╯" names more than the model.
         "grok" -> lastMatch(Regex("""─\s+([^─│]+?)\s+─+╯"""))
+            ?.let { tidyHeaderModel("grok", it.replace(Regex("""^[^·]*\d%\s+·\s+"""), "")) }
         // "☤ gpt-6.1-sol │ ~124K/500K │ ..." (older) or "☤ gpt-6.1-sol · ctx -- · [░░░] -- · ..." (2026-11-12)
         "hermes" -> lastMatch(Regex("""☤\s+([^│·\s][^│·]*?)\s+[│·]"""))
         // "... / commands · tab next tab        GPT-5.6 Terra"
+        // 2.2.32: a narrower pane cuts the hints short: "· Manual Approval · / comman… Claude Sonnet 5.5".
         "copilot" -> lines.lastOrNull { it.contains("/ commands") }
-            ?.let { Regex("""\s{3,}(\S.*?)\s*$""").find(it)?.groupValues?.get(1) }
+            ?.let { Regex("""\s{3,}(\S[^·…]*?)\s*$""").find(it)?.groupValues?.get(1) }
+            ?: lastMatch(Regex("""·\s+(?:Interactive|Plan|Autopilot|Shell)\s+·.*…\s+(\S[^·…]*?)\s*$"""))
         // OpenCode appends the provider and configuration after the selected model.
         "opencode" -> lastMatch(Regex("""^\s*[┃│]\s+[^·│]+?\s+·\s+([^│]+?)\s*$"""))
             ?.substringBefore(" (default)")?.trim()
