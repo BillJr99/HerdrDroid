@@ -63,6 +63,10 @@ internal suspend fun AppViewModel.readServerQuotas(s: Server, h: Herdr, fresh: L
     if (s.id == current?.id) quotas = quotas.withNewest(stored, now)
 }
 
+/** Whether [serverId] can't be read now, so what is shown of it is only the last known. */
+internal fun AppViewModel.quotaOffline(serverId: String): Boolean =
+    (serverId == current?.id && link != Link.CONNECTED) || paneBadgesBlocked(serverId)
+
 /** [pane]'s hold; one with [PaneQuotaHold.none] when its server listed the holds without it, null when that isn't known. */
 internal fun listedHold(pane: Pane): PaneQuotaHold? =
     pane.quotaHold ?: PaneQuotaHold(null, Instant.EPOCH, none = true).takeIf { pane.holdsRead }
@@ -78,6 +82,6 @@ internal fun AppViewModel.shownQuota(serverId: String, pane: Pane?, own: QuotaRe
     val now = System.currentTimeMillis()
     return servers.filter { it.id != serverId }.mapNotNull { s ->
         val there = quotas[key]?.takeIf { s.id == current?.id } ?: serverQuotas[s.id]?.get(key)
-        there?.current(now)?.takeIf { it.plan != null }?.copy(from = s.label)
+        there?.current(now)?.takeIf { it.plan != null }?.copy(from = s.label, offline = quotaOffline(s.id))
     }.maxByOrNull { it.at } ?: own
 }

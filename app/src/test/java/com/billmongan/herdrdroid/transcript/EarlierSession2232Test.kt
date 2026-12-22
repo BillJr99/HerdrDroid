@@ -130,11 +130,11 @@ class EarlierSession2232Test {
         assertEquals("a fork holds its history already", mine, words(live("codex", c, b, c)))
     }
 
-    /** herdr names pi's and Oh My Pi's sessions by path, so the pane's own is the last the app saw it in; several panes share a folder. */
+    /** Several pi or Oh My Pi panes can share a folder: each reads the session herdr names for it, the last of these. */
     @Test fun aPaneNamedByPathReadsItsOwnSessionsOnly() {
         val d = "44444444-dddd-7000-8000-000000000004"
         for (agent in listOf("pi", "omp")) {
-            fun shown(vararg chain: String) = words(read(agent, JSONObject().put("pane", "w1:p1").put("chain", JSONArray(chain.toList()))))
+            fun shown(vararg chain: String) = words(live(agent, chain.last(), *chain))
             val mine = listOf("ask three", "reply three")
             log(agent, b, 10, chat("two"))
             log(agent, c, 20, chat("three"))
@@ -147,8 +147,39 @@ class EarlierSession2232Test {
             log(agent, b, 10, chat("two"))
             log(agent, c, 20, chat("three")) { put("parentSession", b) }
             assertEquals("$agent: a fork holds its history already", mine, shown(b, c))
-            // The pane's new session has no log yet: whatever is shown until then, nothing of this pane's goes above another's.
-            assertEquals("$agent: no log yet", listOf("ask another pane", "reply another pane"), shown(b, a))
+            // herdr names no session: the newest in the folder, with nothing of this pane's above what may be another's.
+            assertEquals("$agent: no name", listOf("ask another pane", "reply another pane"),
+                words(read(agent, JSONObject().put("pane", "w1:p1").put("chain", JSONArray(listOf(b, c))))))
+        }
+    }
+
+    /** pi writes a session's log at its first reply. Until then the chat is empty, not another pane's; then it shows by itself. */
+    @Test fun aNamedSessionWithNoLogYetIsAnEmptyChatUntilItHasOne() {
+        for (agent in listOf("pi", "omp")) {
+            log(agent, b, 10, chat("two"))
+            log(agent, a, 30, chat("another pane"))
+            val none = live(agent, c, b, c)
+            assertEquals(agent, emptyList<String>(), words(none))
+            assertTrue("$agent: what was shown goes", none.reset)
+            assertFalse(agent, none.more)
+            fun next(r: TranscriptRead) = read(agent, JSONObject(r.cursor).put("pane", "w1:p1").put("hsid", c).put("chain", JSONArray(listOf(b, c))))
+            assertFalse("$agent: said once", next(none).reset)
+
+            val follow = ProcessBuilder(python!!.path, "-I", script.path, "__follow__", agent, cwd,
+                JSONObject().put("pane", "w1:p1").put("hsid", c).put("chain", JSONArray(listOf(b, c))).toString(), "20")
+                .apply { environment()["HOME"] = home.path }.redirectErrorStream(true).start()
+            try {
+                val lines = follow.inputStream.bufferedReader()
+                assertEquals(agent, emptyList<String>(), words(Transcript.parseRead(lines.readLine())))
+                Thread.sleep(1_000)
+                val f = log(agent, c, 20, chat("three"))
+                val shown = listOf("ask two", "reply two", "--", "ask three", "reply three")
+                assertEquals("$agent: the next thing said", shown, words(Transcript.parseRead(lines.readLine())))
+                val r = next(none)
+                assertTrue(agent, r.reset)
+                assertEquals(agent, shown, words(r))
+                f.delete()
+            } finally { follow.destroyForcibly() }
         }
     }
 

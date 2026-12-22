@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.FilterChip
+import com.billmongan.herdrdroid.quotaOffline
 import com.billmongan.herdrdroid.ssh.normalizeFingerprint
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -234,7 +235,7 @@ fun ServersScreen(vm: AppViewModel) {
                                             if (!vm.showQuotas) return@joinToString p.agentName
                                             val r = vm.quotaFor(s.id, p, s.id == vm.current?.id)
                                             val held = quotaHeldLabel(r, maxOf(quotasNow, java.time.ZonedDateTime.now()), vm.holdFor(s.id, p), vm.modelFor(s.id, p.id))
-                                            val figure = com.billmongan.herdrdroid.herdr.shownPaneQuota(r, p, vm.modelFor(s.id, p.id))
+                                            val figure = com.billmongan.herdrdroid.herdr.shownPaneQuota(r, p, vm.modelFor(s.id, p.id), vm.quotaOffline(s.id))
                                             p.agentName + (figure?.let { f -> " ${quotaFigure(f)}" +
                                                 quotaAge(f, java.time.Instant.now())?.let { " ($it)" }.orEmpty() } ?: if (held != null && !com.billmongan.herdrdroid.herdr.QuotaProfiles.noPlan(p.agent)) " · " + quotaMissing(r, p.agent) else "") +
                                                 " · " + quotaStatus(figure, r, held, agent = p.agent, hold = vm.holdFor(s.id, p))

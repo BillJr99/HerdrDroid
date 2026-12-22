@@ -2,11 +2,13 @@ package com.billmongan.herdrdroid
 
 import android.app.Application
 import android.os.Looper
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.viewModelScope
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.fleet.Fleet
@@ -310,5 +312,79 @@ $holds""").panes.single().quotaHold
         assertNotNull("a read that failed keeps the hold", held(""))
         assertNull("a hold taken off at the computer goes", held("{}"))
         assertNull(held(""))
+    }
+
+    // ---- Last known, not live (the review of 0d881b174) ------------------------------------------
+
+    @Test fun aHoldFileThatStaysUnreadableDoesNotHoldForEver() {
+        val client = Fake().client
+        fun pane(holds: String) = client.parseTuiPaneList("""{"result":{"panes":[{"pane_id":"p1","tab_id":"a","agent":"kiro"}]}}
+@@herdrdroid-tabs@@ 0
+{"result":{"tabs":[{"tab_id":"a","label":"kiro"}]}}
+@@herdrdroid-holds@@
+$holds""").panes.single()
+        fun lastRead(minutesAgo: Long) = client.javaClass.getDeclaredField("lastHolds").apply { isAccessible = true }
+            .set(client, mapOf("kiro" to PaneQuotaHold(null, Instant.now().minusSeconds(minutesAgo * 60))))
+        lastRead(3)
+        assertNotNull(pane("").quotaHold)
+        lastRead(6)
+        assertNull("lifted or not, nobody can say", pane("").quotaHold)
+        assertNull("which is not the same as no hold", listedHold(pane("")))
+        pane("{}")
+        assertNull("no holds, then no answer", listedHold(pane("")))
+    }
+
+    @Test fun offlineAFigureAndAHoldShowTheirAge() {
+        val fiveAgo = System.currentTimeMillis() - 5 * 60_000 - 1_000
+        connected(mapOf("claude" to reading(97.0, fiveAgo)))
+        val peer = server.copy(id = "peer", name = "Peer")
+        state("servers", listOf(server, peer))
+        state("serverQuotas", mapOf("peer" to mapOf("claude" to reading(42.0, fiveAgo))))
+        fun peerLabel() = shownPaneQuota(vm.quotaFor("peer", claude, false), claude)?.let { paneQuotaLabel(it, Instant.now()) }
+        fun held() = quotaHeldLabel(vm.quotaFor(claude), ZonedDateTime.now())
+        assertEquals("Quota week 97%", label())
+        assertEquals("Quota week 42%", peerLabel())
+        assertEquals("Held", held())
+        val listed = claude.copy(holdsRead = true)
+        assertEquals(true, vm.holdFor(server.id, listed)?.none)
+
+        state("link", Link.RECONNECTING)
+        assertEquals("Quota week 97% · 5m ago", label())
+        assertEquals("Held · 5m ago", held())
+        assertNull("No hold can't be claimed now", vm.holdFor(server.id, listed))
+        assertEquals("the other server still answers", "Quota week 42%", peerLabel())
+
+        val fleet = Fleet(vm.viewModelScope, { Credentials(null, null) }, { null }, {})
+        fleet.seedForTest(peer, HerdrSsh("127.0.0.1", 3, "fake", Credentials(null, null), null, { null }), Fake().client,
+            FleetState(peer, panes, "unreachable", System.currentTimeMillis()))
+        vm.fleet = fleet
+        assertEquals("Quota week 42% · 5m ago", peerLabel())
+        // A figure of the pane's own, from the server's quota command.
+        val own = pane("sample", 9).copy(quotaReading = com.billmongan.herdrdroid.herdr.PaneQuotaReading(7.0, Instant.ofEpochMilli(fiveAgo)))
+        assertEquals("Quota 7%", paneQuotaLabel(shownPaneQuota(null, own)!!, Instant.now()))
+        assertEquals("Quota 7% · 5m ago", paneQuotaLabel(shownPaneQuota(null, own, offline = true)!!, Instant.now()))
+    }
+
+    @org.robolectric.annotation.Config(qualifiers = "w411dp-h891dp")
+    @Test fun theTitleSaysHowOldItsHoldIs() {
+        connected(mapOf("claude" to reading(42.0, System.currentTimeMillis())))
+        val held = claude.copy(quotaHold = PaneQuotaHold(null, Instant.now().minusSeconds(301)))
+        state("panes", listOf(held)); state("link", Link.RECONNECTING)
+        vm.openPane(held.id)
+        rule.setContent { AgentScreen(vm, held.id, readScreen = {}) }
+        state("link", Link.RECONNECTING)
+        settle(200)
+        assertTrue(rule.onAllNodesWithText("Held · 5m ago", substring = true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun aNarrowTitleKeepsTheAgeOfAnOldFigure() {
+        val old = com.billmongan.herdrdroid.herdr.PaneQuotaReading(42.0, Instant.now().minusSeconds(301), "week", past = true)
+        rule.setContent {
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.width(160.dp)) {
+                com.billmongan.herdrdroid.ui.PaneTitleLines(name = "claude", server = "Fresh", model = null, quota = old)
+            }
+        }
+        assertEquals(1, rule.onAllNodesWithText("42% · 5m ago").fetchSemanticsNodes().size)
     }
 }

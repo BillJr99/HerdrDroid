@@ -43,10 +43,10 @@ internal fun quotaFigure(reading: PaneQuotaReading): String =
 internal fun quotaShort(reading: PaneQuotaReading): String =
     quotaPercent(reading.usedPercent) + reading.from?.let { " from $it" }.orEmpty()
 
-/** The age of a figure that is more than two hours old or only the last known one; a newer one needs none. */
+/** The age of a figure that is over two hours old, only the last known one, or from a server that can't be reached; another needs none. */
 internal fun quotaAge(reading: PaneQuotaReading, now: Instant): String? =
     ago(reading.observedAt.toEpochMilli(), now.toEpochMilli())
-        .takeIf { reading.past || now.toEpochMilli() - reading.observedAt.toEpochMilli() > QUOTA_REPORT_MAX_AGE_MS }
+        .takeIf { reading.past || reading.offline || now.toEpochMilli() - reading.observedAt.toEpochMilli() > QUOTA_REPORT_MAX_AGE_MS }
 
 /** One format in every place and on every phone: "97.3%". */
 internal fun quotaPercent(percent: Double): String =

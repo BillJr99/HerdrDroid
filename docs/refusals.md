@@ -30,6 +30,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent to {}: {}. Tap Resend to try again.` | B-soft | Send failed before any key; the row keeps Resend. |
 | `Not sent, because its pane was closed: {}` | A-guard | The queued rows of a pane that closed cannot be typed anywhere; their text is kept as that pane's composer draft and the note says what did not go, so nothing is lost. |
 | `Not sent to {}.` | B-soft | Coordinator send was refused before anything was typed. The draft stays on screen so it can be sent again. |
+| `Not sent: an earlier key is still being checked.` | B-soft | Told to the steer that asked for a second key while the first was still being checked (2.2.32): the message is already in Claude's own queue and its row says so. |
 | `Not sent yet: {}` | B-soft | Chat held note explaining why the oldest waiting (never typed) send is queued; the message is retained until delivery can proceed or the user removes it (force send is available only when the send guards allow it). |
 | `Not sent yet: the pasted text couldn't be put on the computer whole ({}). Tap Send immediately to try again.` | B-soft | Paste failed; the message is queued with Send immediately on its row. |
 | `Not sent.` | B-open | Bare refusal text of PromptRelay/Hermes gateway enums; the Hermes gateway part is owned by hd2215-hermes-approval, relay by hd2215-refusal-audit. |

@@ -8,6 +8,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import com.billmongan.herdrdroid.quotaOffline
 import com.billmongan.herdrdroid.queueFromMenu
 import com.billmongan.herdrdroid.steerClaude
 import com.billmongan.herdrdroid.steersNow
@@ -591,7 +592,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 }
                 return
             }
-            if (pane.agent == "claude" && questionCard == null && (steer || !vm.sendWaits(pane)) && (openingPreview != null || vm.hasPendingQuestion(pane))) {
+            if (pane.agent == "claude" && questionCard == null && !vm.goesBehind(pane) && (steer || !vm.sendWaits(pane)) && (openingPreview != null || vm.hasPendingQuestion(pane))) {
                 val snapshot = normalMessage
                 vm.sendToFreshClaudeComposer(vm.cardTarget(paneId), text) {
                     if (draftServer == vm.current?.id && vm.composerDraft(paneId) == snapshot) vm.clearComposerDraft(paneId)
@@ -970,6 +971,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             val held = pane?.takeIf { identity.known }?.let {
                 liveHold(vm.quotaFor(it), vm.modelLine(it.id), vm.holdFor(vm.current?.id.orEmpty(), it))
             }
+            // The reset has no room here, but how old the hold is does (2.2.32).
+            val heldShort = held?.let { "Held" + it.substringAfter(" · ", "").let { age -> if (age.isEmpty()) "" else " · $age" } }
             PaneTitleLines(
                 name = if (isHermes) (if (live) hermesChat?.title?.takeIf { hermesChat?.externalSourceLabel != null } ?: "Hermes · live chat"
                     else "Hermes · this pane") + "  ▾"
@@ -981,10 +984,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 status = if (vm.link == Link.CONNECTED && identity.known &&
                     !(fullTerminal && status == Status.NEEDS_YOU && pane?.updatePrompt != true)) {
                     val label = look(status, pane?.backgroundBusy == true, pane?.updatePrompt == true).label
-                    if (held != null) "$label · Held" else label
-                } else held?.let { "Held" },
+                    if (held != null) "$label · $heldShort" else label
+                } else heldShort,
                 statusInk = look(status).ink,
-                quota = pane?.let { com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(it), it, vm.modelLine(it.id)) },
+                quota = pane?.let { com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(it), it, vm.modelLine(it.id), vm.quotaOffline(vm.current?.id.orEmpty())) },
                 quotaNote = pane?.takeIf { vm.showQuotas && identity.known && it.agent != null }?.let { quotaMissing(vm.quotaFor(it), it.agent) },
                 onName = { if (isHermes) { hermesMenu = true; vm.hermesChat()?.refreshSessions() } else vm.drawerOpen = true },
                 onModel = if (!live && pane?.agent != null) ({ choosingModel = true }) else null,
@@ -1292,7 +1295,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     },
                     text = p.text,
                     chatBubble = inChat && p.awaitingLink,
-                    note = p.said ?: p.held?.takeUnless { it == com.billmongan.herdrdroid.TYPING_HOLD || showChatDraft && vm.isPaneDraftHold(it) },
+                    note = p.said ?: com.billmongan.herdrdroid.shownHold(p.held, p.at)?.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
                     onRemove = { vm.removeHeld(p.id) },
                     onEdit = if (p.canResend || p.bound?.restoreDraft == false || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(p.text)) null
                         else ({ vm.editHeld(p.id)?.let(::backToBox) }),
@@ -1647,7 +1650,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     !((usageBlocksInput || backgroundDrawer) && typingAnswer) &&
                     (composerBangSendLabel(false, typingAnswer, questionCard, pane.agent, normalMessage) == null ||
                         (!usageBlocksInput && !backgroundDrawer && com.billmongan.herdrdroid.herdr.isTypedBangCommand(pane.agent, normalMessage))),
-                onSend = { send(steer = steers) },
+                onSend = { send(steer = steers && vm.steersNow(pane, message)) },
                 working = status == Status.WORKING,
                 onStop = pane?.let { p -> { vm.stopPane(p) } },
                 steerLabel = if (waits && !fullTerminal && !steers) "Queue" else null,
