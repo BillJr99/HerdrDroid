@@ -51,8 +51,12 @@ class TmpPaneProbeTest {
 
     @Test fun theServersPrivateAgentsAreRead() {
         val reply = """{"ok":true,"launcher":true,"agents":[],"tmp":[],"private":["opencode-private","",7]}"""
-        assertEquals(listOf("opencode-private"), parseTmpProbe(reply)?.privateAgents)
-        assertEquals(emptyList<String>(), parseTmpProbe(full)?.privateAgents)
+        assertEquals(listOf("opencode-private"), parseTmpProbe(reply.replace(""","",7""", ""))?.privateAgents)
+        // An empty list is an answer; a missing or malformed one is not.
+        assertEquals(emptyList<String>(), parseTmpProbe(reply.replace(""""opencode-private","",7""", ""))?.privateAgents)
+        assertNull(parseTmpProbe(full)?.privateAgents)
+        assertNull(parseTmpProbe(reply.replace(""","",7""", ",7"))?.privateAgents)
+        assertNull(parseTmpProbe(reply.replace("""["opencode-private","",7]""", "\"opencode-private\""))?.privateAgents)
     }
 
     @Test fun refusalAndMalformedRepliesAreNull() {

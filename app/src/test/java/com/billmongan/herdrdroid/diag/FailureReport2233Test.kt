@@ -37,7 +37,6 @@ class FailureReport2233Test {
         val store = FailureReports(dir)
         store.record(failure(0))
         assertEquals(1, store.record(failure(500)).count)
-        assertEquals(2, store.record(failure(600, pane = "p2")).count)
     }
 
     @Test fun aKeptReportAndOneUnderReviewKeepTheirText() {
@@ -77,11 +76,50 @@ class FailureReport2233Test {
         assertNotNull(store.get(r.id))
     }
 
-    @Test fun aLongScreenKeepsItsLastRowsAndOldMomentsGo() {
+    @Test fun theSameFailureOfAnotherPaneIsAnotherReport() {
         val store = FailureReports(dir)
-        val r = store.record(failure(0, screen = List(1_000) { "row $it" }))
-        assertTrue("row 999" in r.lines)
-        assertFalse("row 799" in r.lines)
+        val one = store.record(failure(0, pane = "p1"))
+        assertNull(store.find("srv", "p2", "claude", "Not sent: the pane is busy."))
+        store.keep(one.id, one.lines, "")
+        val two = store.record(failure(500, pane = "p2"))
+        assertNotEquals(one.id, two.id)
+        assertEquals(1, two.count)
+        assertTrue(two.text().contains("screen at 500"))
+        assertEquals(1, store.get(one.id)?.count)
+        assertEquals(one.id, store.find("srv", "p1", "claude", "Not sent: the pane is busy.")?.id)
+    }
+
+    @Test fun aReportThatCouldNotBeWrittenIsNotCalledStored() = kotlinx.coroutines.runBlocking {
+        // A file where the folder should be, as when nothing can be written.
+        dir.writeText("")
+        val store = FailureReports(dir)
+        val id = store.record(failure(0)).id
+        store.keep(id, listOf("mine"), "")
+        assertFalse(store.stored(id))
+        assertEquals(listOf("mine"), store.get(id)?.lines)
+        dir.delete()
+        store.keep(id, listOf("mine"), "")
+        assertTrue(store.stored(id))
+        assertEquals(listOf("mine"), FailureReports(dir).get(id)?.lines)
+    }
+
+    @Test fun storageIsOnlyTouchedOnItsOwnThreadAndInOrder() {
+        val waiting = ArrayDeque<Runnable>()
+        val store = FailureReports(dir) { waiting += it }
+        val a = store.record(failure(0))
+        val b = store.record(failure(minute, "Not sent: another reason."))
+        store.keep(a.id, listOf("last"), "")
+        store.delete(b.id)
+        assertFalse(dir.exists())
+        waiting.forEach { it.run() }
+        val after = FailureReports(dir)
+        assertEquals(listOf("last"), after.get(a.id)?.lines)
+        assertNull(after.get(b.id))
+    }
+
+    @Test fun oldMomentsGoAndKeptReportsStay() {
+        val store = FailureReports(dir)
+        val r = store.record(failure(0))
         store.keep(r.id, r.lines, "")
         repeat(FailureReports.MOMENTS + 5) { store.record(failure(it * minute, "Not sent.", mark = "question $it")) }
         assertEquals(FailureReports.MOMENTS + 1, dir.listFiles().orEmpty().size)

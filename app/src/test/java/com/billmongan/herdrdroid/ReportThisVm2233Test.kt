@@ -4,6 +4,9 @@ import android.os.Looper
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.diag.DiagLog
+import com.billmongan.herdrdroid.fleet.Fleet
+import com.billmongan.herdrdroid.fleet.FleetState
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Herdr
@@ -17,6 +20,7 @@ import com.billmongan.herdrdroid.herdr.sha256Hex
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.Server
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -36,14 +40,18 @@ class ReportThisVm2233Test {
 
     private val screen = "\u001b[1mfixture@127.0.0.1\u001b[0m /home/demo/work\nAllow this action?\n"
 
-    private fun fixture(agent: String = "claude", probe: TmpProbeResult? = TmpProbeResult.Unsupported, test: SendNowVm227Test.Fixture.() -> Unit) {
+    private fun saying(kept: List<String>?) = TmpProbe(true, emptyList(), null, emptyList(), privateAgents = kept)
+
+    private fun fixture(agent: String = "claude", probe: TmpProbeResult? = TmpProbeResult.Supported(saying(emptyList())), test: SendNowVm227Test.Fixture.() -> Unit) {
         val f = SendNowVm227Test.Fixture(agent, screen)
         try {
             f.state("tmpProbeServerId", "fixture")
             f.state("tmpProbeResult", probe)
             f.shown()
+            DiagLog.owner = { f.vm.logOwner(it) }
             f.test()
         } finally {
+            DiagLog.owner = null
             f.vm.clearForTest()
             shadowOf(Looper.getMainLooper()).idle()
         }
@@ -65,7 +73,7 @@ class ReportThisVm2233Test {
     }
 
     @Test fun namesAddressesAndPathsAreMasked() = fixture {
-        com.billmongan.herdrdroid.diag.DiagLog.log("send", "to p1: held on 127.0.0.1 for /home/demo/work")
+        DiagLog.log("send", "to p1: held on 127.0.0.1 for /home/demo/work")
         val text = checkNotNull(vm.noteFailure("fixture", "p1", "Not sent to fixture@127.0.0.1.")).text()
         for (value in listOf("fixture", "127.0.0.1", "/home/", "demo")) assertFalse("$value in $text", value in text)
         assertTrue(text, "What the app tried:" in text)
@@ -79,7 +87,7 @@ class ReportThisVm2233Test {
     }
 
     @Test fun theServersOwnPrivateAgentsArePrivateToo() =
-        fixture("opencode", TmpProbeResult.Supported(TmpProbe(true, emptyList(), null, emptyList(), privateAgents = listOf("opencode-private")))) {
+        fixture("opencode", TmpProbeResult.Supported(saying(listOf("opencode-private")))) {
             val pane = Pane("p1", "tab", "w1", "opencode", Status.WORKING, "", "/fixture")
             assertEquals(true, vm.paneIsPrivate("fixture", pane.copy(tabLabel = "opencode-private")))
             assertEquals(true, vm.paneIsPrivate("fixture", pane.copy(tabLabel = "opencode-private-tmp2")))
@@ -88,6 +96,60 @@ class ReportThisVm2233Test {
 
     @Test fun aServerThatHasNotAnsweredLeavesTheScreenOut() = fixture(probe = null) {
         assertEquals(UNKNOWN_SCREEN, vm.noteFailure("fixture", "p1", "Not sent.")?.leftOut)
+    }
+
+    @Test fun onlyAClearAnswerLetsTheScreenIn() = fixture {
+        for (answer in listOf(TmpProbeResult.Unsupported, TmpProbeResult.Unknown, TmpProbeResult.Supported(saying(null)))) {
+            state("tmpProbeResult", answer)
+            val r = checkNotNull(vm.noteFailure("fixture", "p1", "Not sent.", mark = "$answer"))
+            assertEquals("$answer", UNKNOWN_SCREEN, r.leftOut)
+            assertFalse("$answer", "Allow this action?" in r.text())
+            assertTrue("Allow this action?" in vm.failureReports.leftOutScreen(r.id).orEmpty())
+        }
+        state("tmpProbeResult", TmpProbeResult.Supported(saying(emptyList())))
+        assertNull(vm.paneIsPrivate("fixture", null))
+        assertNull(vm.paneIsPrivate("fixture", Pane("p9", "tab", "w1", null, Status.IDLE, "", "/fixture")))
+    }
+
+    @Test fun theLogOfAPanePrivateOrNotKnownStaysOutToo() = fixture("hermes") {
+        DiagLog.log("answer", "p1: tapped \"Private option\"")
+        val r = checkNotNull(vm.noteFailure("fixture", "p1", "Not sent."))
+        assertFalse("Private option" in r.text())
+        assertTrue(vm.failureReports.leftOutScreen(r.id).orEmpty().any { "Private option" in it })
+    }
+
+    @Test fun aLineThatMayBeAnotherServersStaysOut() = fixture {
+        val other = Server(id = "other", name = "Other", host = "192.0.2.1", port = 22, user = "someone", herdrPath = "/fixture/herdr")
+        val mine = vm.servers
+        DiagLog.log("send", "to p1: first line")
+        state("servers", mine + other)
+        // Nothing is known of the other server's panes.
+        DiagLog.log("send", "to p1: second line")
+        assertNull(vm.logOwner("to p1: x"))
+        vm.fleet = Fleet(vm.viewModelScope, { Credentials(null, null) }, { null }, {})
+        fun panes(vararg ids: String, error: String? = null) = Fleet::class.java.getDeclaredField("states\$delegate").apply { isAccessible = true }
+            .get(vm.fleet).let { @Suppress("UNCHECKED_CAST") (it as androidx.compose.runtime.MutableState<Map<String, FleetState>>) }
+            .also { it.value = mapOf("other" to FleetState(other, ids.map { id -> Pane(id, "t", "w", "claude", Status.IDLE, "", "/x") }, error, 0)) }
+        panes("p1")
+        DiagLog.log("send", "to p1: third line")
+        panes("p7")
+        DiagLog.log("send", "to p1: fourth line")
+        panes(error = "gone")
+        assertNull(vm.logOwner("to p1: x"))
+        val text = checkNotNull(vm.noteFailure("fixture", "p1", "Not sent.")).text()
+        for ((line, there) in listOf("first" to true, "second" to false, "third" to false, "fourth" to true)) assertEquals(line, there, "$line line" in text)
+        assertTrue(DiagLog.about("other").isEmpty())
+    }
+
+    @Test fun aLongScreenKeepsItsLastRowsAndAllOfTheCard() = fixture {
+        frame = (0 until 1_000).joinToString("\n") { "row $it" }
+        shown()
+        val card = Prompt("Delete it?", listOf(Choice("Yes", "1", false)))
+        val lines = checkNotNull(vm.noteFailure("fixture", "p1", WRONG_CARD, known = true, card = card)).lines
+        assertTrue("The card showed: Delete it?" in lines)
+        assertTrue("  [1] Yes" in lines)
+        assertTrue("row 999" in lines && "row 800" in lines)
+        assertFalse("row 799" in lines)
     }
 
     @Test fun aWrongCardReportsWhatTheCardShowed() = fixture {

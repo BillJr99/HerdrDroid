@@ -1,6 +1,9 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -105,6 +108,21 @@ class ReportThis2233UiTest {
         rule.runOnIdle { assertTrue(saved.isEmpty()) }
         rule.onNodeWithText("Save").performClick()
         rule.runOnIdle { assertEquals(listOf(listOf("Not sent.", "Agent: claude") to "It was idle."), saved) }
+    }
+
+    @Test fun aSecondShareOfAnEditedReportTakesNothingMoreOut() {
+        var shown by mutableStateOf(sample(listOf("one", "two", "three")))
+        val shared = mutableListOf<List<String>>()
+        rule.setContent {
+            ReportReviewDialog(shown, null, "Desk", saving = false, result = null, { _, _ -> },
+                { l, n -> shared += l; shown = shown.copy(lines = l, note = n, kept = true) }, {})
+        }
+        for (line in listOf("one", "two")) {
+            rule.onNodeWithText(line).performScrollTo().performClick()
+            rule.onNodeWithText("Share report").performClick()
+        }
+        rule.onNodeWithText("Share report").performClick()
+        rule.runOnIdle { assertEquals(listOf(listOf("two", "three"), listOf("three"), listOf("three")), shared) }
     }
 
     @Test fun aPrivateScreenIsAddedOnlyByATap() {
