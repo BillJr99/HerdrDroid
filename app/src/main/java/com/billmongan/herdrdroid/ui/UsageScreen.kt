@@ -69,7 +69,7 @@ fun UsageScreen(vm: AppViewModel) {
                         Text(Pane("", "", "", agent, Status.UNKNOWN, "", "").agentName + " · read " + ago(r.at),
                             color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                         val server = vm.current?.id.orEmpty()
-                        val panes = vm.panes.filter { it.agent == agent }
+                        val panes = vm.panes.filter { com.billmongan.herdrdroid.herdr.QuotaProfiles.key(it.agent) == agent }
                         if (agent == "agy" && panes.isNotEmpty()) {
                             // Each open tab can use a different allowance.
                             for (pane in panes) {
@@ -77,7 +77,7 @@ fun UsageScreen(vm: AppViewModel) {
                                 QuotaHeldBadge(r, vm.modelFor(server, pane.id), vm.holdFor(server, pane))
                             }
                         } else {
-                            QuotaHeldBadge(r, hold = panes.firstNotNullOfOrNull { vm.holdFor(server, it) })
+                            QuotaHeldBadge(r, hold = panes.firstNotNullOfOrNull { p -> vm.holdFor(server, p)?.takeUnless { it.none } })
                         }
                         r.items.forEach { i ->
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -10768,7 +10768,7 @@ class AppViewModel internal constructor(
     fun quotaFor(pane: Pane?): QuotaReading? = quotaFor(current?.id.orEmpty(), pane, isCurrent = true)
 
     internal fun quotaFor(serverId: String, pane: Pane?, isCurrent: Boolean): QuotaReading? =
-        accountQuota(serverId, pane, isCurrent, quotasAsked)
+        shownQuota(serverId, pane, accountQuota(serverId, pane, isCurrent, quotasAsked))
 
     // ---- 0.4.0: alerts, other servers, queue, files ------------------
 
@@ -12014,7 +12014,7 @@ class AppViewModel internal constructor(
             }
         }
 
-    @Suppress("UNUSED_PARAMETER") internal fun holdFor(serverId: String, pane: Pane) = pane.quotaHold?.takeIf { showQuotas }
+    @Suppress("UNUSED_PARAMETER") internal fun holdFor(serverId: String, pane: Pane) = listedHold(pane).takeIf { showQuotas }
 
     internal fun paneBadgesBlocked(serverId: String): Boolean =
         healthFor(serverId)?.health == Health.DOWN ||

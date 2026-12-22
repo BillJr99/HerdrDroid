@@ -9,9 +9,10 @@ import org.json.JSONTokener
 
 /**
  * A quota figure as the rows show it: percent used, when that was read, the [window] it is of, when known, and
- * whether it is only the last known one ([QuotaReading.past]).
+ * whether it is only the last known one ([QuotaReading.past]) or was read on another server ([QuotaReading.from]).
  */
-data class PaneQuotaReading(val usedPercent: Double, val observedAt: Instant, val window: String? = null, val past: Boolean = false)
+data class PaneQuotaReading(val usedPercent: Double, val observedAt: Instant, val window: String? = null, val past: Boolean = false,
+    val from: String? = null)
 
 internal const val QUOTA_COMMAND_LIMIT = 1024
 internal const val QUOTA_OUTPUT_LIMIT = 64 * 1024
@@ -135,7 +136,7 @@ internal fun shownPaneQuota(usage: QuotaReading?, pane: Pane, model: String? = n
     usage != null -> {
         val item = usage.planForModel(model)
             ?: if (QuotaProfiles.forAgent(pane.agent)?.groupedModels == true) null else usage.plan
-        item?.let { PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(usage.at), quotaWindowName(it.label), usage.past) }
+        item?.let { PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(usage.at), quotaWindowName(it.label), usage.past, usage.from) }
     }
     QuotaProfiles.noPlan(pane.agent) -> null
     QuotaProfiles.forAgent(pane.agent)?.reportOnly == true -> null

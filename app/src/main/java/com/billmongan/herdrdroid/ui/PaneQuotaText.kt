@@ -35,9 +35,13 @@ internal fun paneQuotaText(reading: PaneQuotaReading): String {
 internal fun paneQuotaLabel(reading: PaneQuotaReading, now: Instant): String =
     "Quota " + quotaFigure(reading) + quotaAge(reading, now)?.let { " · $it" }.orEmpty()
 
-/** "week 55%", or "55%" for a window without a name. */
+/** "week 55%", or "55%" for a window without a name; "week 55% from Studio" for a figure read on another server. */
 internal fun quotaFigure(reading: PaneQuotaReading): String =
-    reading.window?.let { "$it " }.orEmpty() + quotaPercent(reading.usedPercent)
+    reading.window?.let { "$it " }.orEmpty() + quotaShort(reading)
+
+/** The percent and where it was read, for a place with no room for more. */
+internal fun quotaShort(reading: PaneQuotaReading): String =
+    quotaPercent(reading.usedPercent) + reading.from?.let { " from $it" }.orEmpty()
 
 /** The age of a figure that is more than two hours old or only the last known one; a newer one needs none. */
 internal fun quotaAge(reading: PaneQuotaReading, now: Instant): String? =

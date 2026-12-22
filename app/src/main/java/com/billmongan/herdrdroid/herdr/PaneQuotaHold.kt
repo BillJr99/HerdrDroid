@@ -5,8 +5,9 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 // The server reports limits by tab. The pane list shares them only within that server.
-data class PaneQuotaHold(val until: Instant?, val observed: Instant) {
-    fun active(now: Instant) = now >= observed && (until == null || now < until)
+// [none]: the server listed its holds and this pane has none, which is more than not knowing.
+data class PaneQuotaHold(val until: Instant?, val observed: Instant, val none: Boolean = false) {
+    fun active(now: Instant) = !none && now >= observed && (until == null || now < until)
 
     /** Not read again for two minutes (2.2.32): it stays, but says how old it is. */
     fun old(now: Instant) = now >= observed.plusSeconds(120)

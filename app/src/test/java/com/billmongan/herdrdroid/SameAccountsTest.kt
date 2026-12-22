@@ -178,7 +178,9 @@ class SameAccountsTest {
         state("servers", listOf(s1, s2))
         state("current", s1)
         state("serverQuotas", mapOf(s1.id to mapOf("claude" to reading(97.3)), s2.id to emptyMap()))
-        assertNull(vm.quotaFor(s2.id, pane("p1", "claude"), false))
+        assertNull(vm.accountQuota(s2.id, pane("p1", "claude"), false, null))
+        // 2.2.32: it is shown, but named after the server it was read on.
+        assertEquals(s1.label, vm.quotaFor(s2.id, pane("p1", "claude"), false)?.from)
     }
 
     @Test fun theNewerReadingWinsInEitherDirection() {
@@ -231,7 +233,7 @@ class SameAccountsTest {
         state("quotas", mapOf("claude" to cOwn))
         state("serverQuotas", mapOf("a" to emptyMap<String, QuotaReading>(), "b" to emptyMap<String, QuotaReading>(), "c" to emptyMap<String, QuotaReading>()))
         // A reads B's own readings (nothing), never C's through B; B reads C's own.
-        assertNull("a chain must not pass a figure on", vm.quotaFor("a", pane("p1", "claude"), false))
+        assertNull("a chain must not pass a figure on", vm.accountQuota("a", pane("p1", "claude"), false, null))
         assertEquals(cOwn, vm.quotaFor("b", pane("p2", "claude"), false))
     }
 

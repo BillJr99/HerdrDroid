@@ -275,7 +275,7 @@ class Herdr internal constructor(
     }
 
     /** The holds last read, for a list whose hold file could not be read (2.2.32). */
-    @Volatile private var lastHolds: Map<String, PaneQuotaHold> = emptyMap()
+    @Volatile private var lastHolds: Map<String, PaneQuotaHold>? = null
 
     private suspend fun panesRead(): PaneSnapshot {
         if (core) {
@@ -330,6 +330,7 @@ class Herdr internal constructor(
         val tabsText = if (status != null) after.substringAfter('\n', "") else after
         val marker = "\n$HOLDS_MARK\n"
         val holds = paneHolds(tabsText.substringAfter(marker, ""), java.time.Instant.now())?.also { lastHolds = it } ?: lastHolds
+        val holdsRead = holds != null
         val labels = runCatching {
             val tabs = JSONObject(tabsText.substringBefore(marker).trim()).getJSONObject("result").getJSONArray("tabs")
             (0 until tabs.length()).associate { tabs.getJSONObject(it).let { t -> t.optString("tab_id") to t.optString("label") } }
@@ -343,10 +344,10 @@ class Herdr internal constructor(
                 val tab = labels[p.optString("tab_id")].orEmpty()
                 val nickname = if (p.isNull("label")) "" else p.optString("label")
                 val pane = tuiPane(p, nickname.ifBlank { tab })
-                if (tab.isNotBlank() && tab != pane.tabLabel) pane.copy(serverTabLabel = tab) else pane
+                if (tab.isNotBlank() && tab != pane.tabLabel) pane.copy(serverTabLabel = tab, holdsRead = holdsRead) else if (holdsRead) pane.copy(holdsRead = true) else pane
             }.getOrNull()
         }
-        if (holds.isEmpty() || arr.length() != panes.size) return TuiPaneList(panes, arr.length())
+        if (holds.isNullOrEmpty() || arr.length() != panes.size) return TuiPaneList(panes, arr.length())
         // A pane nickname is not a tab identity. Never guess between duplicate labels or split panes.
         val labelCounts = labels.values.groupingBy { it }.eachCount()
         val paneCounts = panes.groupingBy { it.tabId }.eachCount()

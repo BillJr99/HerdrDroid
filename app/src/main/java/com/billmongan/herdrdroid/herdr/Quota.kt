@@ -33,7 +33,12 @@ private inline fun <T, R : Any> List<T>.lastNotNullOfOrNull(f: (T) -> R?): R? {
 /** What one agent reported, and when. */
 data class QuotaReading(val at: Long, val items: List<QuotaItem>,
     /** Only a last known reading (2.2.32, [lastKnown]): it shows with its age, and neither holds a pane nor skips one. */
-    val past: Boolean = false) {
+    val past: Boolean = false,
+    /** The server it was read on when that isn't the pane's own (2.2.32): shown with that name, never as the pane's own figure. */
+    val from: String? = null) {
+    /** It says what this pane's account has used now, so it can hold the pane or skip it. */
+    internal val own: Boolean get() = !past && from == null
+
     /** The limit closest to running out, which is the one worth showing on a card. */
     val tightest: QuotaItem? get() = items.filterNot { it.isContextGauge() }.maxByOrNull { it.usedPercent }
 
@@ -191,7 +196,7 @@ internal fun quotaGroupOfModel(model: String?): String? = when (model?.trim()?.l
  * when that model is in a full group; null when the provider has one group, none is full, or none has room.
  */
 internal fun quotaGroupNote(reading: QuotaReading?, model: String? = null, threshold: Double = CrossServerNotice.DEFAULT_QUOTA_THRESHOLD.toDouble()): String? {
-    val groups = reading?.takeUnless { it.past }?.groupPercents?.takeIf { it.isNotEmpty() } ?: return null
+    val groups = reading?.takeIf { it.own }?.groupPercents?.takeIf { it.isNotEmpty() } ?: return null
     val room = groups.entries.filter { it.value < threshold }.sortedBy { it.value }
     val full = groups.entries.filter { it.value >= threshold }.sortedByDescending { it.value }
     if (room.isEmpty() || full.isEmpty()) return null
@@ -555,7 +560,7 @@ object QuotaProfiles {
     internal val NO_PLAN = setOf("pi", "omp", "opencode", "freehand")
 
     internal fun noPlan(agent: String?): Boolean {
-        val base = agent?.let { canonicalAgent(TEMP_SUFFIX.replace(it.trim().lowercase(), "")) } ?: return false
+        val base = agent?.let { canonicalAgent(NUMBER_SUFFIX.replace(it.trim().lowercase(), "")) } ?: return false
         return ruleAgent(base) in NO_PLAN
     }
 
@@ -633,7 +638,7 @@ object QuotaProfiles {
         val kind = canonicalAgent(a)
         builtIn.firstOrNull { kind in it.agents }?.let { return it }
         // A temporary herdr tab reports "claude-tmp2"; the program behind it is still claude.
-        val base = canonicalAgent(TEMP_SUFFIX.replace(kind, ""))
+        val base = canonicalAgent(NUMBER_SUFFIX.replace(kind, ""))
         if (base == "claude code" || base.substringAfterLast('/') in setOf("claude", "claude-code", "claude_code", "claudecode")) {
             return builtIn.first { "claude" in it.agents }
         }
@@ -642,7 +647,8 @@ object QuotaProfiles {
     }
 }
 
-private val TEMP_SUFFIX = Regex("[-_]tmp\\d+$")
+/** What a temporary or numbered pane adds to its agent's name: "claude-tmp2", "claude2", "claude-3". */
+private val NUMBER_SUFFIX = Regex("[-_]?(tmp)?\\d+$")
 
 private const val SEP = "│┃"
 private val BOX = "│┃|┌┐└┘╭╮╰╯├┤═║"
@@ -1000,7 +1006,7 @@ fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime, hold: P
     }
     // The same window the list percent shows, so the badge and the number agree (a session or a
     // context gauge never holds a pane), and its reset text belongs to that window.
-    val tightest = reading?.takeUnless { it.past }?.let { it.planForModel(model) ?: it.plan } ?: return null
+    val tightest = reading?.takeIf { it.own }?.let { it.planForModel(model) ?: it.plan } ?: return null
     if (tightest.usedPercent < CrossServerNotice.DEFAULT_QUOTA_THRESHOLD.toDouble()) return null
     // Until its reset a window only fills, so an old reading still holds; once the reset has passed it doesn't.
     val resetAt = tightest.resets?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }

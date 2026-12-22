@@ -2,13 +2,16 @@ package com.billmongan.herdrdroid
 
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.PaneQuotaHold
 import com.billmongan.herdrdroid.herdr.QuotaProfiles
 import com.billmongan.herdrdroid.herdr.QuotaReading
+import com.billmongan.herdrdroid.herdr.current
 import com.billmongan.herdrdroid.herdr.resetsInZone
 import com.billmongan.herdrdroid.herdr.supersedes
 import com.billmongan.herdrdroid.herdr.withNewest
 import com.billmongan.herdrdroid.quota.readQuotaReport
 import com.billmongan.herdrdroid.store.Server
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -58,4 +61,23 @@ internal suspend fun AppViewModel.readServerQuotas(s: Server, h: Herdr, fresh: L
     serverQuotas = serverQuotas + (s.id to serverQuotas[s.id].orEmpty().withNewest(stored, now))
     // The open server's cards take the new readings at once.
     if (s.id == current?.id) quotas = quotas.withNewest(stored, now)
+}
+
+/** [pane]'s hold; one with [PaneQuotaHold.none] when its server listed the holds without it, null when that isn't known. */
+internal fun listedHold(pane: Pane): PaneQuotaHold? =
+    pane.quotaHold ?: PaneQuotaHold(null, Instant.EPOCH, none = true).takeIf { pane.holdsRead }
+
+/**
+ * What to show for [pane] on [serverId] (2.2.32): [own], what is known of its server's account (or of the one it is set
+ * to share), else the newest current figure another saved server has for that kind of agent, named after that server.
+ * Which account a pane is signed in to is not known, so such a figure never counts as the pane's own ([QuotaReading.own]).
+ */
+internal fun AppViewModel.shownQuota(serverId: String, pane: Pane?, own: QuotaReading?): QuotaReading? {
+    if (!showQuotas || own?.plan != null) return own
+    val key = QuotaProfiles.key(pane?.agent)?.takeUnless { QuotaProfiles.noPlan(pane?.agent) } ?: return own
+    val now = System.currentTimeMillis()
+    return servers.filter { it.id != serverId }.mapNotNull { s ->
+        val there = if (s.id == current?.id) quotas else serverQuotas[s.id].orEmpty()
+        there[key]?.current(now)?.takeIf { it.plan != null }?.copy(from = s.label)
+    }.maxByOrNull { it.at } ?: own
 }
