@@ -27,6 +27,20 @@ class ClaudeQuestions(unittest.TestCase):
         items = self.read([self.user('1. Review first\n2. Save later')])
         self.assertEqual([i['t'] for i in items], ['user'])
 
+    def test_a_shell_command_moved_to_the_background_says_so(self):
+        # 2.2.33: Claude Code's own words, which may follow what the command printed first.
+        moved = 'Command did not complete within its 120s timeout and was moved to the background (ID: b1a2c3). Output is being written to: /tmp/x'
+        by_hand = 'Command was manually backgrounded by user with ID: b9. Output is being written to: /tmp/x.'
+        out = lambda text: self.user('<bash-stdout>%s</bash-stdout><bash-stderr></bash-stderr>' % text)
+        items = self.read([self.user('<bash-input>make all</bash-input>'), out('step one\nstep two\n' + moved),
+                           self.user('<bash-input>make b</bash-input>'), out(by_hand),
+                           self.user('<bash-input>make c</bash-input>'), out('done'),
+                           self.user('<bash-input>make d</bash-input>'), out('it says: ' + moved)])
+        self.assertEqual([i['text'] for i in items][:6], [
+            '! make all', 'Moved to the background (ID b1a2c3) and still running. First output: step one',
+            '! make b', 'Moved to the background (ID b9) and still running.', '! make c', 'done'])
+        self.assertTrue(items[7]['text'].startswith('it says: '))
+
     def test_options_and_results_stay_with_their_tool_ids(self):
         question = {'questions': [{'header': 'Color', 'question': 'Which color?',
                     'options': [{'label': 'Blue', 'description': 'A cool color.'},
