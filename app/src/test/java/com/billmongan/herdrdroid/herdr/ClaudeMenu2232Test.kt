@@ -1,13 +1,16 @@
 package com.billmongan.herdrdroid.herdr
 
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.ui.ChatFallback
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** 2.2.32: a four-question menu with a tab titled "Tidal 1.7" had no card. Real 2.1.354 screens with invented text. */
+@RunWith(AndroidJUnit4::class)
 class ClaudeMenu2232Test {
     private fun cap(n: String) = checkNotNull(javaClass.getResource("/captures/claude-2232-multiq/$n.ansi")).readText()
     private fun card(s: String) = detectPrompt(s, blocked = true, agent = "claude", version = "2.1.354")?.forCard()
@@ -56,6 +59,55 @@ class ClaudeMenu2232Test {
         for (line in listOf("Ask  Why not?  Shape  Submit", "Ask  me first.  Then go.  Submit", "Ask  Note: read it.  Submit", "Ask  Use 1.7. Then stop  Shape  Submit"))
             assertNull(line, parseTabBar(line))
         assertEquals(listOf("Tidal 1.7", "Shape", "Submit"), parseTabBar("Ask  Tidal 1.7   Shape   Submit")?.first?.map { it.title })
+    }
+
+    /** Only the dialog's top rule is off the screen: the tab bar is the first row and every option shows. Derived from q4-94. */
+    @Test fun aMultiSelectWithOnlyItsRuleOffHasItsCard() {
+        val rows = cap("q4-94").trimEnd().lines()
+        val bar = rows.indexOfFirst { stripAnsi(it).trimStart().startsWith("Ask  ") }
+        val cut = (rows.subList(bar, rows.lastIndex - 1) + " ↑ 1 more line" + rows.last()).joinToString("\n")
+        val told = both("q4 cut") { cut }.map { (n, s) -> tell(n, s) }
+        assertTrue("\n" + told.joinToString("\n"), told.all { "confident=true" in it && "tabs=[Harbor sweep" in it && "[ ] Quiet start option" in it })
+        val two = cut.replace("↑ 1 more line", "↑ 2 more lines")
+        assertFalse(tell("two rows off", two), "confident=true" in tell("two rows off", two))
+        val more = cut.replace("↑ 1 more line", "↑ 1 more line · +1 more option")
+        assertFalse(tell("an option off", more), "confident=true" in tell("an option off", more))
+    }
+
+    /** The current tab, which confirms an answer and draws the pills, is found on a tab bar that wrapped too. */
+    @Test fun aWrappedTabBarStillTellsWhichQuestionIsOpen() {
+        for ((n, at) in listOf("q1-narrow" to 0, "q2-narrow" to 1, "q3-narrow" to 2, "q4-narrow" to 3)) {
+            val bar = QuestionPills.bar(cap(n))
+            assertEquals(n, listOf("Harbor sweep", "Map area", "Tidal 1.7", "Extras", "Submit"), bar?.tabs?.map { it.title })
+            assertTrue(n, bar?.marked == true && bar.tabs.indexOfFirst { it.current } == at)
+        }
+    }
+
+    /** The two real check scripts, over a herdr that returns the captured screen: the card's keys go out on its own screen only. */
+    @Test fun theCheckOnTheComputerAcceptsTheCardsOwnScreen() {
+        val dir = java.nio.file.Files.createTempDirectory("check").toFile()
+        val pane = """{"pane_id":"p1","agent":"claude","scroll":{"offset_from_bottom":0}}"""
+        dir.resolve("herdr").apply {
+            writeText("#!/bin/sh\ncase \"$2\" in get) cat \"${dir.path}/pane\";; read) cat \"${dir.path}/screen\";; esac\n")
+            setExecutable(true)
+        }
+        dir.resolve("pane").writeText("""{"result":{"pane":$pane}}""")
+        val occupant = cardOccupantDigest(org.json.JSONObject(pane))
+        fun check(guard: String, screen: String, vararg head: String): Int {
+            dir.resolve("screen").writeText(screen)
+            return ProcessBuilder(*head, dir.resolve("herdr").path, "p1", occupant, guard).redirectErrorStream(true).start()
+                .run { inputStream.readBytes(); waitFor() }
+        }
+        val said = mutableListOf<String>()
+        for (n in listOf("q1-94", "q4-94") + narrow) {
+            val screen = cap(n)
+            val guard = cardGuardScreen(screen, card(screen), "claude")
+            val moved = screen.replaceFirst("❯", " ")
+            for ((kind, head) in listOf("python" to arrayOf("python3", "-c", CARD_SEND_CHECK), "shell" to arrayOf("sh", "-c", CARD_SEND_CHECK_SH, "check")))
+                said += "$n $kind region=${guard.startsWith("r:")} same=${check(guard, screen, *head)} moved=${check(guard, moved, *head)}"
+        }
+        dir.deleteRecursively()
+        assertTrue("\n" + said.joinToString("\n"), said.all { it.endsWith("region=true same=0 moved=3") })
     }
 
     /** Options off the screen are never answerable from the screen alone. */
