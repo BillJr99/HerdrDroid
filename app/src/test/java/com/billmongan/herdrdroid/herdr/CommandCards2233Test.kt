@@ -120,13 +120,18 @@ class CommandCards2233Test {
             "The job that ran last night used the old limit. This one sets the new one:",
             "I'm not allowed to open that file, and it failed for me, so this is yours:",
             "Instead of the old script:",
+            "I ran the checks, now run this command:",
+            "Tell me when you have run this command:",
+            "I executed the first step. You run this one:",
         ).filter { requests("$it\n\n```\n! make x\n```\n\nIt keeps a backup.") != listOf("make x") }
         assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
     }
 
     @Test fun aBlockThatIsNoRequestStillOpensNone() {
         val wrong = listOf("To undo it:", "Optional:", "If you want more detail:", "For example:", "Do not run this:", "Never run this:",
-            "The log shows:", "It printed:", "Output:", "You ran:", "I already ran this:")
+            "The log shows:", "It printed:", "Output:", "You ran:", "I already ran this:",
+            "I already ran this command:", "I executed this:", "I've just executed the following command:", "We have already run this command:",
+            "The command that ran earlier:", "The tests passed. I ran this one already:")
             .filter { requests("$it\n\n```\n! make x\n```").isNotEmpty() }
         assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
     }
@@ -137,6 +142,9 @@ class CommandCards2233Test {
         assertTrue(bangCommandShown(screen("! rm build.log\n  ⎿  (Bash completed with no output)", ""), "rm build.log", "claude"))
         assertTrue(bangCommandShown(screen("! make a\n  ⎿  ok\n\n● The make target passed.", ""), "make a", "claude"))
         assertFalse(bangCommandShown(screen("! sh other.sh\n  ⎿  ok", ""), "sh setup.sh", "claude"))
+        assertFalse("a space less", bangCommandShown(screen("! echo \"ab\"\n  ⎿  ab", ""), "echo \"a b\"", "claude"))
+        assertFalse("a space more", bangCommandShown(screen("! echo \"a b\"\n  ⎿  a b", ""), "echo \"ab\"", "claude"))
+        assertTrue(bangCommandShown(screen("! echo \"a b\"\n  ⎿  a b", ""), "echo \"a b\"", "claude"))
         assertFalse("an older one", bangCommandShown(screen("! sh setup.sh\n  ⎿  ok\n\n! make a\n  ⎿  ok", ""), "sh setup.sh", "claude"))
     }
 

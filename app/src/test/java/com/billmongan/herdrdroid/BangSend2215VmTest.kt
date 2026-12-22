@@ -1412,7 +1412,7 @@ class BangSend2215VmTest {
         assertFalse(bangCommandShown(viewport, older.removePrefix("!").trim(), "claude"))
     }
 
-    /** [text] as a pane of [columns] shows it: hard wrapped, the way an agent's box draws a long command. */
+    /** [text] as a pane of [columns] shows it: hard wrapped, the rows after the first indented by two, as Claude Code draws a long command. */
     private fun wrap(text: String, columns: Int): String =
-        text.chunked(columns).joinToString("\n")
+        text.chunked(columns).joinToString("\n  ")
 }
