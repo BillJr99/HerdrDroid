@@ -294,7 +294,7 @@ class ChatFirstPaint2232Test {
     @Test fun aKeptChatScrolledUpStaysThereWhenTheLogAnswers() {
         start(listOf(pane("p1")))
         assertTrue(store.save("paint", "p1", CachedChat((1..80).map { TextItem("k$it", "message $it") }, """{"off":1}""", false, null,
-            agent = "codex", times = (1..80).associate { "k$it" to it.toLong() })))
+            agent = "codex", times = (1..80).associate { "k$it" to it.toLong() }, terminal = "t-p1", host = hostDigest(server))))
         content()
         open("p1")
         rule.onRoot().performTouchInput { swipeDown(startY = centerY, endY = centerY + 300f) }
@@ -511,7 +511,7 @@ class ChatFirstPaint2232Test {
     @Test fun nothingIsAskedOrApprovedFromAKeptChat() {
         start(listOf(pane("p1", "claude")))
         assertTrue(store.save("paint", "p1", CachedChat(listOf(ToolItem("k", "call-1", "Bash", "ls", "command", "{}", null, null, null, com.billmongan.herdrdroid.transcript.ToolState.RUNNING)), """{"off":1}""", false, null,
-            agent = "claude", times = mapOf("k" to 1L))))
+            agent = "claude", times = mapOf("k" to 1L), terminal = "t-p1", host = hostDigest(server))))
         rule.runOnUiThread { vm.openPane("p1") }
         assertEquals(1, vm.transcriptItems.size)
         assertNull(vm.runningCall("paint", "p1"))
