@@ -1179,7 +1179,7 @@ class BackgroundVm228Test {
     private fun cap355(n: String) = res("/screens/claude/captured-2.1.355-send-now/$n.ansi")
 
     @Test fun sendNowGoesWithAHelpersMessageInTheQueue() {
-        for (name in listOf("helpers-two-queued", "many-helpers-two-queued", "helper-message-under-queue", "helper-message-over-queue"))
+        for (name in listOf("helpers-two-queued", "many-helpers-two-queued", "helper-message-under-queue", "helper-message-over-queue", "vim-insert", "footer-cut-45-columns"))
             fixture("claude", cap355(name)) {
                 vm.backgroundCheckMs = 10
                 afterCtrlB = cap355("helpers-after-ctrl-enter")

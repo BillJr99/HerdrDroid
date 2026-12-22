@@ -170,6 +170,42 @@ class SendNowHelpers2232Test {
         assertNoKey("rows right under the footer", over(""))
     }
 
+    /** Captured: vim mode and narrow panes, helpers and two queued messages. Their footers leave out or cut "esc to interrupt". */
+    private val hiddenHint = listOf("vim-insert", "vim-insert-56-columns", "vim-insert-45-columns", "vim-visual-45-columns", "footer-cut-56-columns", "footer-cut-45-columns")
+
+    @Test fun vimModeAndNarrowPanesDoNotRefuseTheKey() {
+        for (n in hiddenHint) {
+            val s = cap(n)
+            assertFalse(n, "esc to interrupt" in s)
+            assertEquals(n, 2, queue(s)?.size)
+            assertTrue(n, backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, s))
+            assertEquals(n, 0, guard(s))
+        }
+        assertEquals(0, claudeQueueHeld(cap("vim-insert-after-ctrl-enter")))
+    }
+
+    /** Simulated: the same screens with no turn shown running, or with a panel under the footer. */
+    @Test fun aHiddenHintStillNeedsARunningTurnAndNoPanel() {
+        fun refused(n: String, saw: String, s: String) {
+            assertNotEquals(n, saw, s)
+            assertFalse(n, backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, s))
+            assertEquals(n, BACKGROUND_REFUSED_EXIT, guard(s, saw))
+        }
+        for (n in hiddenHint) {
+            val s = cap(n)
+            val rows = s.split("\n")
+            val spinner = rows.indexOfLast { Regex("^[*·✢✳✶✻✽] .*… \\(").containsMatchIn(stripAnsi(it)) }
+            assertTrue(n, spinner > 0)
+            fun with(row: String) = rows.toMutableList().also { it[spinner] = row }.joinToString("\n")
+            refused("$n: turn ended", s, with("✻ Cooked for 5s"))
+            refused("$n: only helpers run", s, with("✻ Waiting for 3 background agents to finish"))
+            refused("$n: a row of output after the spinner", s, with(rows[spinner] + "\n● Done"))
+            assertNull(n, queue(with("✻ Cooked for 5s")))
+            val main = rows.indexOfLast { stripAnsi(it).trimEnd() == "  ● main" }
+            refused("$n: a panel", s, rows.toMutableList().also { it.add(main, "  Switch view\n") }.joinToString("\n"))
+        }
+    }
+
     @Test fun afterTheKeyTheQueueIsReadAgainNotAssumed() {
         assertEquals(2, claudeQueueHeld(two))
         assertEquals(0, claudeQueueHeld(taken))
