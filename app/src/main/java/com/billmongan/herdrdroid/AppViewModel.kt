@@ -136,6 +136,9 @@ import com.billmongan.herdrdroid.herdr.openCodeSessionComposerEmpty
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
+import com.billmongan.herdrdroid.herdr.SubmitReceipt
+import com.billmongan.herdrdroid.herdr.submitReceipt
+import com.billmongan.herdrdroid.herdr.submitWaitingNote
 import com.billmongan.herdrdroid.herdr.moveKeys
 import com.billmongan.herdrdroid.hermes.HermesChat
 import com.billmongan.herdrdroid.hermes.deliverTo
@@ -9243,37 +9246,39 @@ class AppViewModel internal constructor(
     }
 
     // The main clock stands still in tests.
-    @Volatile internal var submitReceiptPause: suspend (Long) -> Unit = { ms -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(ms) } }
+    @Volatile internal var submitReceiptPause: suspend (Long) -> Unit = { ms -> withContext(Dispatchers.Default) { delay(ms) } }
 
-    private suspend fun CardTarget.submitReceiptAfter(h: Herdr, shown: Prompt, choice: com.billmongan.herdrdroid.herdr.Choice,
+    private suspend fun CardTarget.submitReceiptAfter(h: Herdr, shown: Prompt, choice: Choice,
         sentKeys: List<String>, before: String, agentName: String): String? {
         if (before.isEmpty() || !isCurrent(h)) return null
-        val waiting = "$agentName still shows this question: the answer did not go through. Nothing more was sent; answer it again here or in Terminal."
+        val waiting = submitWaitingNote(agentName, shown)
         suspend fun read(): Triple<Prompt, CardGuard?, String>? {
             var raw = ""
             val got = freshAnswerGuarded(h, shown, onViewport = { raw = it }, fits = { _, _ -> true }) ?: return null
             return Triple(got.first, got.second, raw)
         }
-        // A look at once (most answers are already gone), then one more after a redraw's time.
+        fun Triple<Prompt, CardGuard?, String>.receipt() = submitReceipt(before, third, shown, first, choice, sentKeys)
+        // A look at once, then one more after a redraw's time.
         val glance = read() ?: return null
-        if (com.billmongan.herdrdroid.herdr.submitReceipt(before, glance.third, shown, glance.first, choice, sentKeys) ==
-            com.billmongan.herdrdroid.herdr.SubmitReceipt.GONE) return null
+        if (glance.receipt() == SubmitReceipt.GONE) return null
         submitReceiptPause(SUBMIT_RECEIPT_MS)
         val first = read() ?: return null
-        when (com.billmongan.herdrdroid.herdr.submitReceipt(before, first.third, shown, first.first, choice, sentKeys)) {
-            com.billmongan.herdrdroid.herdr.SubmitReceipt.GONE -> return null
-            com.billmongan.herdrdroid.herdr.SubmitReceipt.WAITING -> {
+        when (first.receipt()) {
+            SubmitReceipt.GONE -> return null
+            SubmitReceipt.WAITING -> {
                 DiagLog.log("answer", "${pane.id}: the answered dialog is still showing; nothing more sent")
                 return waiting
             }
-            com.billmongan.herdrdroid.herdr.SubmitReceipt.LOST_ENTER -> {}
+            SubmitReceipt.LOST_ENTER -> {}
         }
         // The same state on a second read, so nothing is still drawing: only then the one extra Enter.
         submitReceiptPause(SUBMIT_STABLE_MS)
         val second = read() ?: return null
         val guard = second.second
-        if (guard == null || second.third != first.third ||
-            com.billmongan.herdrdroid.herdr.submitReceipt(before, second.third, shown, second.first, choice, sentKeys) != com.billmongan.herdrdroid.herdr.SubmitReceipt.LOST_ENTER) {
+        val settled = second.receipt()
+        // The answer landed between the two reads, and another question is up now.
+        if (settled == SubmitReceipt.GONE) return null
+        if (guard == null || settled != SubmitReceipt.LOST_ENTER) {
             DiagLog.log("answer", "${pane.id}: the answered dialog is still showing but not settled; nothing more sent")
             return waiting
         }
@@ -9282,18 +9287,18 @@ class AppViewModel internal constructor(
             DiagLog.log("answer", "${pane.id}: held answer or repeat tap, no extra Enter")
             return waiting
         }
-        DiagLog.log("answer", "${pane.id}: Enter did not land on \"${choice.label.take(40)}\" (still highlighted, nothing else changed); pressing Enter once more")
+        DiagLog.log("answer", "${pane.id}: Enter did not land on \"${choice.label.take(40)}\" (nothing else changed); pressing Enter once more")
         try {
             sendCheckedCardInput(h, server, pane.id, second.first, CardInput.Keys(listOf("enter")), guard, connection, remembered = false)
         } catch (c: kotlinx.coroutines.CancellationException) {
             throw c
         } catch (e: Exception) {
+            // The read below tells whether another question took its place.
             DiagLog.log("answer", "${pane.id}: the extra Enter was not sent (${e.javaClass.simpleName})")
-            return waiting
         }
         submitReceiptPause(SUBMIT_RECEIPT_MS)
         val third = read() ?: return null
-        return if (com.billmongan.herdrdroid.herdr.cardAnswerStillFits(shown, third.first)) {
+        return if (third.receipt() != SubmitReceipt.GONE) {
             DiagLog.log("answer", "${pane.id}: still showing after the extra Enter; nothing more sent")
             waiting
         } else null
@@ -9682,6 +9687,8 @@ class AppViewModel internal constructor(
             if (voiceAllowed == null && !readClaudeStep && dispatchedKeys != null) {
                 val refusal = target.submitReceiptAfter(h, fresh, choice, dispatchedKeys, priorViewport, agentName)
                 if (refusal != null) {
+                    // The note asks for the answer again, so a tap soon after it goes.
+                    answeredCards.computeIfPresent(target.server to paneId) { _, was -> was.first to was.second - ANSWER_HOLD_MS + 3_000 }
                     report(refusal)
                     readAfter(target.server, paneId)
                     if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$paneId")

@@ -1,27 +1,33 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.15 (the user, 2026-12-04: "it won't let me answer questions in the question card I can click approve but
- * it just comes back up again with the same question I don't think it actually goes through I have to go
- * to terminal View and hit enter there"): what a card's answer did, read from the screen after its keys.
+ * 2.2.15 (the user: "it just comes back up again with the same question"): what a card's answer did, read from
+ * the screen after its keys.
  *
  * [GONE]: the dialog is no longer on screen (answered), another one took its place, or something else on the
  * screen changed (a next step or tab, new output): the agent took the answer. Nothing is said or sent.
  * [LOST_ENTER]: the very same dialog still shows, the highlight is on the chosen option, the answer's last
- * key was Enter, and nothing else on the screen changed (only spinner glyphs and running times may tick):
+ * key was Enter, and nothing else on the screen changed (see [screenOutsideOptions]):
  * the Enter did not land. The app may press Enter once more, under the same occupant and exact-screen check.
  * [WAITING]: the same dialog still shows and nothing else changed, but the extra Enter does not apply (another
- * highlight, or an answer that is not a plain Enter on a single-choice menu): nothing more is pressed; the card
- * says the dialog is still waiting.
+ * highlight, an answer that is not a plain Enter on a single-choice menu, or a dialog not wholly on screen):
+ * nothing more is pressed, and the card says so ([submitWaitingNote]).
  */
 internal enum class SubmitReceipt { GONE, LOST_ENTER, WAITING }
+
+/** Part of the dialog is off screen, so the next one could end in the same rows (2.2.32). */
+private val Prompt.partlySeen get() = topOffScreen || rebuiltTallDialog || recoveredClippedApproval
+
+internal fun submitWaitingNote(agent: String, shown: Prompt): String =
+    if (shown.partlySeen) "$agent shows a question that ends like the one you answered. Its top is off screen, so the app can't tell if your answer went through. Check it before you answer again."
+    else "$agent still shows this question: the answer did not go through. Answer it again here."
 
 /** Whether [shown]'s answer may ever be followed by the one extra Enter: a plain single-choice menu answered with Enter. */
 internal fun submitRetryEligible(shown: Prompt, choice: Choice, sentKeys: List<String>?): Boolean =
     sentKeys?.lastOrNull() == "enter" && choice in shown.choices && !isTypedAnswerChoice(choice.label) &&
         !shown.multi && shown.claudeCheckboxAction == null && shown.ompAsk == null && shown.ompForm == null &&
         !shown.openCodeForm && !shown.hermesClarify && !shown.hermesTypedClarify && !shown.codexQuestion &&
-        !shown.terminalReview && !shown.historyReviewOnly && !shown.clipped && !shown.grokAsk &&
+        !shown.terminalReview && !shown.historyReviewOnly && !shown.clipped && !shown.partlySeen && !shown.grokAsk &&
         shown.claudeWriteIn == null && shown.copilotOtherInput == null && shown.shownParts().tabs.isEmpty()
 
 /**
@@ -37,19 +43,21 @@ internal fun submitReceipt(before: String, after: String, shown: Prompt, afterPr
 }
 
 /**
- * The screen as text with what a lost Enter leaves unchanged taken out: the option rows (the highlight
- * moved there on purpose), each spinner glyph and each running time. Everything else must match.
+ * The screen as text with what a lost Enter leaves unchanged taken out: the option rows (the highlight moved there
+ * on purpose), each spinner glyph, the dot Claude blinks beside a waiting tool, each running time and token count.
  */
 internal fun screenOutsideOptions(raw: String): List<String> = cardRows(stripAnsi(raw))
     .map { it.trimEnd() }
     .filter { MENU_OPTION_ROW.find(it) == null }
-    .map { row -> SUBMIT_RUN_TIME.replace(row.map { if (it in '⠀'..'⣿') '*' else it }.joinToString(""), "T") }
+    .map { row -> SUBMIT_COUNTER.replace(row.replace(SUBMIT_SPINNER, "*").replace(SUBMIT_DOT, "  "), " T") }
     .dropLastWhile { it.isBlank() }
 
-private val SUBMIT_RUN_TIME = Regex("""\b(?:\d+h ?)?(?:\d+m ?)?\d+(?:\.\d+)?[smh]\b""")
+private val SUBMIT_DOT = Regex("^● ")
+private val SUBMIT_SPINNER = Regex("[⠀-⣿]")
+private val SUBMIT_COUNTER = Regex("""\s*(?:\b(?:\d+h ?)?(?:\d+m ?)?\d+(?:\.\d+)?[smh]|↓ \d+(?:\.\d+)?[kKmM]?(?= tokens))\b""")
 
 /**
- * 2.2.15 (the user, 2026-12-04: "I can't hit down arrow with any effect in terminal view"): whether a card's key button
+ * 2.2.15 ("I can't hit down arrow with any effect in terminal view"): whether a card's key button
  * [key] goes to the pane as a Terminal key. A card shown for reading (Terminal review: the app can't answer it from
  * its buttons) has no card answer to make, so its arrows, Space, Enter, Esc, Tab and digits are the user's own keys
  * for the dialog it shows. Ctrl+C keeps its own path.
