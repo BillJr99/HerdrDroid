@@ -37,16 +37,27 @@ import kotlin.coroutines.ContinuationInterceptor
  *    (29 s after HeldAcrossServersTest), firing delayed work such as the 5-second notice timer.
  *    [before] and [after] set that frame time back to zero.
  *
+ * The rule also puts [DraftSeal] back: it is process-wide, and Robolectric classes share it. A class
+ * that swaps in a plain seal (so that drafts and the send queue really persist) must not leave it for
+ * the classes after it, whose view models would then load an earlier fixture's queued rows.
+ *
  * The rule's after() runs after the class's @After methods, so cancel view models there first.
  * ComposeMainLooperRegressionTest covers both; AaaComposeOrderProbeTest is a smoke sentinel.
  */
 class IdleMainLooperRule : ExternalResource() {
+    private var seal = DraftSeal.seal
+    private var open = DraftSeal.open
+
     override fun before() {
+        seal = DraftSeal.seal
+        open = DraftSeal.open
         repairComposeDispatcher()
         resetComposeFrameTime()
     }
 
     override fun after() {
+        DraftSeal.seal = seal
+        DraftSeal.open = open
         var failure: Throwable? = null
         try {
             Snapshot.sendApplyNotifications()
