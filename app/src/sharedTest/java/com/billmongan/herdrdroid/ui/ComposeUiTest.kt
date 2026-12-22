@@ -935,11 +935,11 @@ class ComposeUiTest {
             Box(Modifier.width(380.dp)) {
                 ChatComposer(
                     value = "", onValueChange = {}, placeholder = "Message Claude", canSend = false, onSend = {},
-                    compact = true, menuItems = listOf("Snippets" to { picked = "Snippets" }, "Show keys" to { picked = "Keys" }),
+                    compact = true, menuItems = listOf("Saved messages" to { picked = "Saved messages" }, "Show keys" to { picked = "Keys" }),
                 )
             }
         }
-        rule.onNodeWithText("Snippets").assertDoesNotExist()
+        rule.onNodeWithText("Saved messages").assertDoesNotExist()
         rule.onNodeWithText("🎙").assertIsDisplayed()
         rule.onNodeWithText("⋯").performClick()
         rule.onNodeWithText("Show keys").performClick()
@@ -1026,8 +1026,8 @@ class ComposeUiTest {
         rule.onNodeWithText("Usage history, all agents").performClick()
         rule.onNodeWithText("⋯").performClick()
         rule.onNodeWithText("Reading mode").assertDoesNotExist()
-        rule.onNodeWithText("Snippets").assertIsDisplayed()
-        rule.onNodeWithText("Snippets").performClick()
+        rule.onNodeWithText("Saved messages").assertIsDisplayed()
+        rule.onNodeWithText("Saved messages").performClick()
         rule.onNodeWithText("Synthetic draft").assertExists()
     }
 

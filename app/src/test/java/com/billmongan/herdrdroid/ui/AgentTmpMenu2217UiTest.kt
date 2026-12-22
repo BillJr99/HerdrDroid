@@ -138,7 +138,7 @@ class AgentTmpMenu2217UiTest {
         rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
         rule.waitForIdle()
         rule.onNodeWithText("⋯").performClick()
-        rule.onNodeWithText("Snippets").assertExists()
+        rule.onNodeWithText("Saved messages").assertExists()
         rule.runOnIdle {
             assertEquals("link at menu open", Link.CONNECTED, v.link)
             assertEquals("pane at menu open", "t1", v.pane("p1")?.terminalId)
