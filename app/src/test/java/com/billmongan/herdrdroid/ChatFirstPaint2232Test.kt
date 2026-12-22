@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid
 
 import android.app.Application
+import android.os.Looper
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,7 +37,9 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
 
 /**
  * 2.2.32: a pane with a chat view draws its chat first: the kept copy at once, or "Loading the chat",
@@ -176,17 +179,43 @@ class ChatFirstPaint2232Test {
         assertEquals(0, count("Updating"))
     }
 
-    @Test fun aKeptChatStaysMarkedUpdatingWhileItsLogCannotBeFound() {
+    /** Paid review, chat 4: a kept chat whose log is gone must not look live for ever. */
+    @Test fun aKeptChatWhoseLogIsGoneGivesWayToTheScreenView() {
         start(listOf(pane("p1")))
         keep("p1")
         computer.log.complete(noLog)
         content()
         open("p1")
         settle("p1")
+        assertEquals("it draws first", 1, count("kept reply p1"))
         repeat(80) { tick(100) }
-        assertEquals(1, count("kept reply p1"))
-        assertEquals(1, count("Updating"))
-        assertEquals(0, count("raw terminal row"))
+        assertEquals(0, count("kept reply p1"))
+        assertEquals(0, count("Updating"))
+        assertEquals(1, count("raw terminal row"))
+        assertNotNull("the copy on the phone stays", store.load("paint", "p1"))
+    }
+
+    /** Paid review, chat 5: a read that hangs is waited for in seconds, not for its whole time limit. */
+    @Test fun aHungLogReadShowsTheScreenViewAfterAShortWait() {
+        start(listOf(pane("p1")))
+        content()
+        open("p1")
+        settle("p1")
+        wait(5)
+        assertEquals("the terminal does not flash first", 0, count("raw terminal row"))
+        assertEquals(1, count("Loading the chat"))
+        wait(10)
+        assertEquals(0, count("Loading the chat"))
+        assertEquals(1, count("raw terminal row"))
+        // The read lands after all: the chat takes its place.
+        computer.log.complete(answer("live reply"))
+        repeat(60) { tick(100) }
+        assertEquals(1, count("live reply"))
+    }
+
+    private fun wait(seconds: Long) {
+        rule.runOnUiThread { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(seconds)) }
+        tick(100)
     }
 
     @Test fun terminalPickedForAPaneIsKeptForThatPaneOnly() {
