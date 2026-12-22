@@ -4295,8 +4295,8 @@ internal fun piDialogQuestion(plain: String, p: Prompt): Prompt? {
     while (optEnd >= 0 && (rows[optEnd].isBlank() || Regex("""^\s*\(\d+/\d+\)\s*$""").matches(rows[optEnd]))) optEnd--
     if (optEnd < 0) return null
     var opt = optEnd
-    while (opt - 1 >= 0 && rows[opt - 1].isNotBlank() && !PI_DIALOG_RULE.matches(rows[opt - 1])) opt--
-    val top = (opt - 1 downTo maxOf(0, opt - TALL_QUESTION_ROWS)).firstOrNull { PI_DIALOG_RULE.matches(rows[it]) } ?: (if (opt <= TALL_QUESTION_ROWS) -1 else return null)
+    while (opt - 1 >= 0 && rows[opt - 1].isNotBlank() && !PI_TOP_RULE.matches(rows[opt - 1])) opt--
+    val top = (opt - 1 downTo maxOf(0, opt - TALL_QUESTION_ROWS)).firstOrNull { PI_TOP_RULE.matches(rows[it]) } ?: (if (opt <= TALL_QUESTION_ROWS) -1 else return null)
     val title = rows.subList(top + 1, opt).map { it.removePrefix(" ").trimEnd() }.dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }
     if (title.isEmpty()) return null
     // pi puts a blank row between the title and a separate description; a message folded into the title
