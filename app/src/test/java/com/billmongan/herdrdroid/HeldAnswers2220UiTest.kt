@@ -249,17 +249,18 @@ class HeldAnswers2220UiTest {
     }
 
     /** Oh My Pi's Submit sits on the card with the options and has no step that shows the answers first. */
-    @Test fun aChangedOptionThenSubmitWithNoLinkSendNothing() = run(res("screens/omp/live-2026-11-24-ask/ask-open-other.ansi"), "omp") {
+    /** 2.2.32: the tapped option waits for the link; Submit, tapped after it, never goes ahead of it nor after it by itself. */
+    @Test fun aChangedOptionThenSubmitWithNoLinkNeverSubmits() = run(res("screens/omp/live-2026-11-24-ask/ask-open-other.ansi"), "omp") {
         val card = shown()
         val pane = checkNotNull(vm.pane("p1"))
+        val option = AnswerAct.Pick(card.choices.first())
         offline()
-        for (c in listOf(card.choices.first(), card.choices.single { it.keys == OmpAsk.SUBMIT })) {
-            rule.runOnUiThread { vm.giveCardAnswer("p1", pane, card, AnswerAct.Pick(c), c.label) }
+        for (act in listOf(option, AnswerAct.Pick(card.choices.single { it.keys == OmpAsk.SUBMIT }))) {
+            rule.runOnUiThread { vm.giveCardAnswer("p1", pane, card, act, "answer") }
             rule.waitForIdle()
-            assertTrue("${c.label} is not held", vm.heldAnswer("fixture", "p1")?.phase != AnswerPhase.HELD)
+            assertEquals(AnswerPhase.HELD, vm.heldAnswer("fixture", "p1")?.phase)
+            assertEquals(option, vm.heldAnswer("fixture", "p1")?.act)
         }
-        rule.runOnUiThread { reconnected() }
-        settle()
         assertEquals(emptyList<String>(), sent)
     }
 

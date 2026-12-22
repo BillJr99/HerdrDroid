@@ -30,6 +30,7 @@ internal object CodexQueuedQuestion {
     const val SKIP_LABEL = "Skip"
     const val OTHER_KEYS = "queued-other"
     const val OTHER_LABEL = "Other"
+    private const val LOOKS = 7
     const val USAGE = "Not sent. Choose one of the listed answers, or type one line for Other."
     const val STALE = "Not sent. Codex's picker did not show this same question and row. Check the terminal."
     const val TYPED = "Not sent. The typed answer did not show on Codex's Other row. Check the terminal."
@@ -290,8 +291,12 @@ internal object CodexQueuedQuestion {
             kotlinx.coroutines.delay(400)
         }
         suspend fun look(accept: (Picker) -> Boolean): Pair<Picker, CardGuard>? {
-            val (plain, g) = io.look() ?: return null
-            return picker(plain)?.takeIf(accept)?.let { it to g }
+            // 2.2.32: a slow redraw is read again before anything is refused; nothing is sent meanwhile.
+            repeat(LOOKS) { n ->
+                if (n > 0) kotlinx.coroutines.delay(300)
+                io.look()?.let { (plain, g) -> picker(plain)?.takeIf(accept)?.let { return it to g } }
+            }
+            return null
         }
         var (pk, g) = look { matches(fresh, it) } ?: return STALE
         if (choice.keys == SKIP_KEYS) { io.send(CardInput.Keys(listOf("ctrl+]")), g); return null }
