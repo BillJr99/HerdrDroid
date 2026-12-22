@@ -201,10 +201,10 @@ class ChatFirstPaint2232Test {
         content()
         open("p1")
         settle("p1")
-        wait(5)
+        passTime(5)
         assertEquals("the terminal does not flash first", 0, count("raw terminal row"))
         assertEquals(1, count("Loading the chat"))
-        wait(10)
+        passTime(10)
         assertEquals(0, count("Loading the chat"))
         assertEquals(1, count("raw terminal row"))
         // The read lands after all: the chat takes its place.
@@ -213,7 +213,7 @@ class ChatFirstPaint2232Test {
         assertEquals(1, count("live reply"))
     }
 
-    private fun wait(seconds: Long) {
+    private fun passTime(seconds: Long) {
         rule.runOnUiThread { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(seconds)) }
         tick(100)
     }
