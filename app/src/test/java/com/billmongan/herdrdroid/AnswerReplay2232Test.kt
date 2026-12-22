@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.herdr.QuestionCaptures
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.cardChoiceBlockedReason
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
+import com.billmongan.herdrdroid.herdr.menuKeys
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -119,7 +120,9 @@ class AnswerReplay2232Test {
 
     private fun pick(card: Prompt): AnswerAct? {
         val rows = card.choices.filter { !isTypedAnswerChoice(it.label) && it.keys.isNotBlank() && cardChoiceBlockedReason(card, it) == null }
-        return (rows.firstOrNull { it.keys == card.selected } ?: rows.firstOrNull())?.let { AnswerAct.Pick(it) }
+        // One OpenCode capture has no colours, so no highlight: only Reject has keys there.
+        return (rows.firstOrNull { it.keys == card.selected } ?: rows.firstOrNull { menuKeys(card, it) != null } ?: rows.firstOrNull())
+            ?.let { AnswerAct.Pick(it) }
     }
 
     private fun report(name: String, failed: List<String>, lines: List<String>) {
