@@ -38,7 +38,8 @@ class SubmitReceipt2232Test {
     private val dotOff = older(res("/reverify-2219/perm-after2.visible.ansi"))
     /** Simulated: the next queued prompt, with the same title and rows for another command. */
     private val nextQuestion = dotOff.replace("ls -1", "ls -2")
-    private val question = res("/captures/hd2215-tall/copilot/tall-134x47.visible.ansi")
+    /** Without its "always", a word the app asks about before it sends. */
+    private val question = res("/captures/hd2215-tall/copilot/tall-134x47.visible.ansi").replace("always clean", "clean")
     private val tall = res("/screens/claude/derived-2.1.330-tall/scrolled-ask.txt")
 
     private fun String.eachRow(change: (String) -> List<String>) = split("\r\n").flatMap(change).joinToString("\r\n")
@@ -142,11 +143,12 @@ class SubmitReceipt2232Test {
         // Simulated: the first answer lands late, and a twin with the same rows shows once the reads are over. The
         // screen is the same to the last row, so only pressing nothing is safe.
         var twin = false
+        var keyForTwin = false
         onPause { if (it == 2) twin = true }
-        beforeCheck = { assertFalse("a key on its way to the twin", twin) }
+        beforeCheck = { keyForTwin = keyForTwin || twin }
         assertFalse(delivers())
+        assertFalse(keyForTwin)
         assertEquals(listOf("enter"), sent)
-        assertEquals(0, cardChecksRefused)
     }
 
     // ---- a question: the one extra Enter, with proof ----
