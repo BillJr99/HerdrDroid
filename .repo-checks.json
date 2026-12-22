@@ -258,7 +258,6 @@
     {"file": "BoardScreen.kt", "loop": "plus(boardStatuses).forEach", "reason": "a fixed list: no row ever goes or moves"},
     {"file": "BoardScreen.kt", "loop": "boardStatuses.forEach { state", "reason": "a fixed list: no row ever goes or moves"},
     {"file": "BoxCopy.kt", "loop": "boxes.forEach", "reason": "read from one finished message: the list does not change while it is shown"},
-    {"file": "ChatRawAnswer.kt", "loop": "p.choices.forEach", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
     {"file": "ChatTranscript.kt", "loop": "boxes.forEach", "reason": "read from one finished message: the list does not change while it is shown"},
     {"file": "HermesChatScreen.kt", "loop": "choices.forEachIndexed", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
     {"file": "HermesChatScreen.kt", "loop": "c.questions.forEach", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
