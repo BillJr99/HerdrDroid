@@ -62,6 +62,24 @@ class PaneDraftCardTest {
         assertEquals(listOf("/exit"), cleared)
     }
 
+    @Test fun theOpenSendQuestionSendsTheCurrentDraftAndClosesForAnotherPane() {
+        val held = androidx.compose.runtime.mutableStateOf("pane1:old link")
+        val sent = mutableListOf<String>()
+        rule.setContent {
+            PaneDraftCard("Hermes", draft = held.value, text = "hello there", canAct = true, canClear = true, busy = null, sendNote = null,
+                onSend = { sent += it }, onClear = {}, onShowTerminal = {},
+                sameTarget = { a, b -> a.substringBefore(':') == b.substringBefore(':') })
+        }
+        rule.onNodeWithTag("pane-draft-send").performClick()
+        held.value = "pane1:new link"
+        rule.onNodeWithTag("pane-draft-confirm-send").performClick()
+        assertEquals(listOf("pane1:new link"), sent)
+        rule.onNodeWithTag("pane-draft-send").performClick()
+        held.value = "pane2:new link"
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Send the draft?").assertCountEquals(0)
+    }
+
     @Test fun aSendNoteDisablesSendDraft() {
         show(sendNote = "Send draft is off: Enter could pick a highlighted command or suggestion instead.")
         rule.onNodeWithTag("pane-draft-send").assertIsNotEnabled()
