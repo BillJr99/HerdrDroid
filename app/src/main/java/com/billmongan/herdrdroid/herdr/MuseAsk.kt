@@ -91,9 +91,9 @@ private fun museQuestion(rows: List<String>, end: Int): Prompt? {
     // An open note takes what is typed, and a list cut at the top hides options: the rows and the keys answer those.
     if (typing || focus == null || found.first().key != "1" || question.isEmpty() || found.size < 2)
         return Prompt(question.ifEmpty { "Muse asks a question." }, emptyList(), region = rows.subList(top, end + 1), museAsk = true)
-    val heading = step?.let { "Question ${it.groupValues[1]} of ${it.groupValues[2]}" }
+    val place = step?.takeIf { it.groupValues[2] != "1" }?.let { QBlock(QKind.TEXT, "Question ${it.groupValues[1]} of ${it.groupValues[2]}") }
     return Prompt(question, choices, selected = focus.key, multi = choices.any { isCheckbox(it.label) }, museAsk = true,
-        parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, question)) + listOfNotNull(heading?.takeIf { step.groupValues[2] != "1" }?.let { QBlock(QKind.TEXT, it) })))
+        parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, question)) + listOfNotNull(place)))
         .also { p -> p.dialogRows = DialogRows(rows.subList(top, last + 1).map(::cardRegionRow), found.map { it.at - top }) }
 }
 

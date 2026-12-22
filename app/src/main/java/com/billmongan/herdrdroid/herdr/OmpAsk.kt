@@ -106,7 +106,7 @@ object OmpAsk {
     fun isFreeOther(label: String): Boolean = isEmptyOther(label) || isOpenEmptyOther(label)
 
     /** [label] without the card's tick ("[x] "), its spaces single (2.2.32). */
-    fun unticked(label: String): String = clean(label).replace(Regex("""^\[[x ]] """), "")
+    fun unticked(label: String): String = clean(label).replace(Regex("""^\[[x ]\] """), "")
 
     /** 2.2.32: whether row [row] of the open question in [state] is chosen and holds exactly [label], a typed answer read back. */
     fun holds(state: State, row: Int, label: String): Boolean {
