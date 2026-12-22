@@ -107,8 +107,13 @@ class AgentsWidget2233Test {
     }
 
     @Test fun anUnreadServerIsSaidToBeOld() {
-        assertEquals("Last seen 10 min ago", shown(two(), at = now + 10 * min).text(R.id.widget_when))
-        assertEquals("Last seen 3 h ago", shown(two(), at = now + 200 * min).text(R.id.widget_when))
+        assertEquals("Last seen up to 10 min ago", shown(two(), at = now + 10 * min).text(R.id.widget_when))
+        val apart = two().seen("b", "Beta", emptyList(), now + 194 * min) { false }
+        assertEquals("the oldest one", "Last seen up to 3 h ago", shown(apart, at = now + 200 * min).text(R.id.widget_when))
+        val three = apart.seen("c", "Gamma", emptyList(), now + 200 * min) { false }
+        assertEquals("2 servers last seen up to 3 h ago", shown(three, at = now + 200 * min).text(R.id.widget_when))
+        val alone = WidgetState().seen("a", "Alpha", emptyList(), now) { false }
+        assertEquals("Last seen 10 min ago", shown(alone, at = now + 10 * min).text(R.id.widget_when))
         val one = two().seen("b", "Beta", emptyList(), now + 10 * min) { false }
         assertEquals("1 server last seen 10 min ago", shown(one, at = now + 10 * min).text(R.id.widget_when))
         assertEquals("Open the app to connect", shown(WidgetState()).text(R.id.widget_when))
@@ -119,7 +124,7 @@ class AgentsWidget2233Test {
         val v = shown(two(), at = now + 10 * min)
         val said = v.contentDescription.toString()
         assertTrue(said, said.startsWith("HerdrDroid. 2 waiting on you, 1 working, 1 held. Longest: "))
-        assertTrue(said, said.endsWith("Last seen 10 min ago. Opens the agent list."))
+        assertTrue(said, said.endsWith("Last seen up to 10 min ago. Opens the agent list."))
     }
 
     @Test fun lightAndDarkHaveTheirOwnColours() {
@@ -170,8 +175,18 @@ class AgentsWidget2233Test {
         AppPrefs(app).widgetState = two().seen("a", "Alpha", emptyList(), System.currentTimeMillis() - 25 * 60 * min) { false }
             .let { it.copy(servers = it.servers - "b") }.save()
         AgentsWidget().onReceive(app, Intent(AgentsWidget.TICK))
-        assertTrue("a day unread: nothing left to redraw", alarms.scheduledAlarms.isEmpty())
+        assertEquals("a day unread: its age still goes on", AlarmManager.ELAPSED_REALTIME, alarms.scheduledAlarms.single().type)
         assertNull("it starts no service", shadowOf(app).nextStartedService)
+    }
+
+    @Test fun theNextRedrawIsWhenSomethingInItChanges() {
+        fun read(vararg ago: Long) = ago.foldIndexed(WidgetState()) { i, s, m -> s.seen("$i", "S$i", emptyList(), now - m * min) { false } }.redrawIn(now)
+        assertEquals("just read: when it turns old", 5 * min, read(0))
+        assertEquals("the first one to turn old", 1 * min, read(0, 4, 30))
+        assertEquals("all old: the ages", 10 * min, read(30, 200))
+        assertEquals("a day unread", 60 * min, read(25 * 60))
+        assertEquals("one of them is still read", 2 * min, read(25 * 60, 3))
+        assertNull("nothing in it ages", read())
     }
 
     @Test fun theLastWidgetTakesItsAlarmWithIt() {
@@ -180,6 +195,19 @@ class AgentsWidget2233Test {
         AgentsWidget.update(app)
         AgentsWidget().onDisabled(app)
         assertTrue(shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms.isEmpty())
+    }
+
+    /** With no server left there is no later reading that would take its agents out. */
+    @Test fun deletingTheLastServerEmptiesTheWidget() {
+        val vm = AppViewModel(app)
+        try {
+            val a = Server(id = "wz", name = "Alpha", host = "127.0.0.1", port = 1, user = "fixa", herdrPath = "herdr")
+            AppPrefs(app).widgetState = WidgetState().seen("wz", "Alpha", listOf(pane("1", Status.NEEDS_YOU)), now) { false }.save()
+            vm.deleteServer(a)
+            assertEquals(WidgetState(), WidgetState.read(AppPrefs(app).widgetState))
+        } finally {
+            vm.clearForTest()
+        }
     }
 
     @Test fun theAppWritesWhatItReadAndForgetsARemovedServer() {
@@ -199,6 +227,9 @@ class AgentsWidget2233Test {
             assertEquals(listOf(1, 1), listOf(saved().waiting, saved().working))
             vm.widgetSeen("wb", listOf(pane("1", Status.DONE)), complete = false, now = now + 9 * min)
             assertEquals("a partial list changes the counts, not the time", 0 to now, saved().working to saved().servers.getValue("wb").at)
+            vm.widgetSeen("wb", listOf(pane("1", Status.NEEDS_YOU)), complete = false, now = now + 10 * min)
+            assertEquals("a wait seen in a partial list starts then, not at the last whole one", now + 10 * min to now,
+                saved().servers.getValue("wb").let { it.waiting.getValue("1").since to it.at })
             vm.widgetSeen("wa", listOf(pane("1", Status.NEEDS_YOU)), complete = true, now = now + 2 * min)
             assertEquals("the same again moves the time", now + 2 * min, saved().servers.getValue("wa").at)
             servers(a)
