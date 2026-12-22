@@ -1942,7 +1942,7 @@ class BackgroundVm228Test {
         writeReply = kotlinx.coroutines.CompletableDeferred()
         state("link", Link.CONNECTED)
         vm.viewModelScope.launch { vm.flushQueue() }
-        drain()
+        drain(ms = 100)     // it goes as a held message does: first check after two seconds
         assertEquals("the replay is being written", 1, copies(text))
         return rows(text).single()
     }
@@ -2003,11 +2003,12 @@ class BackgroundVm228Test {
 
     @Test fun aTapWhileTheReplayIsBeingWrittenSendsNoSecondCopy() = fixture("claude", idleClaude) {
         log("something else")
+        // 2.2.32: a message sent offline goes as a held one does, so its row stays held until the write is answered.
         val row = replayOut("pick this up")
-        assertFalse("greyed: $row", row.removable)
-        vm.sendPendingImmediately(row.text, row.at)
+        vm.forceSendPending(row.id)     // Send now, as a held row shows it
         drain(rounds = 20)
-        assertTrue(said("pick this up"), said("pick this up").contains("was just sent"))
+        val said = said("pick this up")
+        assertTrue(said, said.contains("already on its way") || said.contains("was just sent"))
         answerTheWrite()
         assertEquals(1, copies("pick this up"))
         assertEquals(listOf(row.id), rows("pick this up").map { it.id })

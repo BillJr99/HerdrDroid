@@ -450,11 +450,16 @@ class AppViewModel internal constructor(
     private var linkSince = System.currentTimeMillis()
 
     /** Changes [link] and logs why (2.2.5): opaque server tag, the states, a fixed reason word, timing. */
+    /** Since the link or the unlock: a pane list read before this may name a session that has ended ([panesStale]). */
+    private var panesFreshFrom = 0L
+    internal fun panesStale(): Boolean = paneListRead.value.begun < panesFreshFrom && android.os.SystemClock.elapsedRealtime() - panesFreshFrom < 15_000L
+
     internal fun linkTo(to: Link, reason: String) {
         val now = System.currentTimeMillis()
         if (to != link) {
             LinkDiag.transition(current?.id, link.name, to.name, reason, now - linkSince)
             linkSince = now
+            if (to == Link.CONNECTED) panesFreshFrom = android.os.SystemClock.elapsedRealtime()
             warningRefresh?.cancel()
             warningBatch = null
             carriedAnswer = null
@@ -785,7 +790,12 @@ class AppViewModel internal constructor(
     val lastSent: Pair<String, String>?
         get() = lastSentMark?.takeIf { it.serverId == current?.id }?.let { it.paneId to it.text }
 
-    private fun markSent(serverId: String?, paneId: String, text: String) { lastSentMark = SentMark(serverId, paneId, text) }
+    /** When you last sent each pane a command of its own, such as /clear ([sessionReplaced]). */
+    internal val ownCommandAt = java.util.concurrent.ConcurrentHashMap<Pair<String?, String>, Long>()
+    private fun markSent(serverId: String?, paneId: String, text: String) {
+        lastSentMark = SentMark(serverId, paneId, text)
+        if (text.startsWith("/")) ownCommandAt[serverId to paneId] = System.currentTimeMillis()
+    }
     var lastSentAt by mutableStateOf(0L)
         private set
 
@@ -1547,6 +1557,8 @@ class AppViewModel internal constructor(
             withContext(Dispatchers.Main) { reloadServers() }
         }
         locked = false
+        panesFreshFrom = android.os.SystemClock.elapsedRealtime()
+        if (queue.isNotEmpty()) viewModelScope.launch { flushQueue() }
         updateAgentMessagingSession()
         startBackgroundChecks()
         autoOpen()
@@ -2260,7 +2272,8 @@ class AppViewModel internal constructor(
     }
 
     internal suspend fun flushQueue() {
-        while (queue.isNotEmpty() && link == Link.CONNECTED) {
+        // Behind the lock nothing goes; [unlocked] takes it up again.
+        while (queue.isNotEmpty() && link == Link.CONNECTED && !locked) {
             val q = queue.removeFirst()
             queuedCount = queue.size
             perform(q)
@@ -5688,6 +5701,10 @@ class AppViewModel internal constructor(
                 keepRetry("The original recipient cannot be verified on this backend.")
                 return@act
             }
+            // Tapped with the link down: it goes as a held message does, once the panes are listed again.
+            if (failed == null && bound == null && retryOf == null && !ephemeral && pendingSends.any { it.id == pendingId && it.awaitingLink } &&
+                !com.billmongan.herdrdroid.herdr.opensUsageDialog(pane.agent, text) && com.billmongan.herdrdroid.herdr.btwQuestion(pane.agent, text) == null)
+                return@act holdRow(LINK_HOLD)
             val verifyOpenCode = isOpenCode(pane.agent) && h.backend == Backend.TUI
             val verifyHermes = pane.agent == "hermes" && h.backend == Backend.TUI
             var openCodeRead: OpenCodeSendRead? = null
@@ -6055,7 +6072,7 @@ class AppViewModel internal constructor(
         var missingSince = 0L
         var busy = p.held == com.billmongan.herdrdroid.herdr.BUSY_HOLD
         var otherAgent = 0
-        fun forOtherAgent(now: Pane?) = p.bound == null && now != null && !p.recipient?.agent.isNullOrBlank() && p.recipient.otherHarness(now)
+        fun forOtherAgent(now: Pane?) = p.bound == null && now != null && !p.recipient?.agent.isNullOrBlank() && (p.recipient.otherHarness(now) || sessionReplaced(p, now))
         var openCodeRead: OpenCodeSendRead? = null
         var clearBashMode = false
         // 2.2.15: each window after the first checks more slowly, and the send waits on instead of giving up.
@@ -6085,8 +6102,11 @@ class AppViewModel internal constructor(
             check = {
                 val h = herdr
                 val pn = pane(p.paneId)
+                val quiet = sendsWait(p)
                 when {
                     link != Link.CONNECTED || h == null -> LINK_HOLD
+                    quiet != null -> quiet
+                    p.bound == null && panesStale() -> LINK_HOLD
                     p.bound?.keepRow == true && !p.bound.admit() -> LOCK_HOLD
                     pn == null -> UNLISTED_HOLD
                     // A question that came up since is answered first, never typed into (1.4.4); 2.2.14: judged after the
@@ -6106,10 +6126,12 @@ class AppViewModel internal constructor(
                         // question or a usage check that began meanwhile is never typed into. Nothing
                         // suspends from here to the send, so neither can begin in between.
                         val after = pane(p.paneId)
+                        val nowQuiet = sendsWait(p)
                         clearBashMode = com.billmongan.herdrdroid.herdr.claudeEmptyBashMode(after?.agent, screen)
                         when {
                             // Its tab may have been closed during the read.
                             closing() -> "its tab is being closed"
+                            nowQuiet != null -> nowQuiet
                             // 2.2.20: the app was locked while it waited for a channel.
                             busy && locked -> com.billmongan.herdrdroid.herdr.BUSY_HOLD
                             after == null -> UNLISTED_HOLD
@@ -6289,10 +6311,10 @@ class AppViewModel internal constructor(
             throw BoundOccupantChanged()
         } else try {
             withContext(com.billmongan.herdrdroid.ssh.ChannelNow.MARK) {
-                h.sendMessage(target, p.text, expectedConnection = writeConnection, clearBashMode = clearBashMode, admission = p.bound?.admission)
+                h.sendMessage(target, p.text, expectedConnection = writeConnection, clearBashMode = clearBashMode, admission = p.bound?.admission ?: heldAdmission(p))
             }
         } catch (_: WriteRevoked) {
-            throw BoundOccupantChanged()
+            throw if (p.bound == null) SendsWait(LOCK_HOLD) else BoundOccupantChanged()
         }
     }
 

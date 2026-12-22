@@ -1,12 +1,14 @@
 package com.billmongan.herdrdroid
 
 import android.os.Looper
+import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.CardChanged
 import com.billmongan.herdrdroid.herdr.CardCheckFailed
 import com.billmongan.herdrdroid.herdr.HerdrError
 import com.billmongan.herdrdroid.herdr.NO_CHANNEL
 import com.billmongan.herdrdroid.herdr.Status
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -80,6 +82,120 @@ class NoRefusalsSend2232Test {
         seconds(60) { writes.isNotEmpty() }
         seconds(20)
         assertEquals(listOf("prompt:after the answer"), writes)
+    }
+
+    @Test fun aHeldMessageWaitsForTheUnlock() = fixture(frame = question, status = Status.NEEDS_YOU) {
+        vm.sendMessage(checkNotNull(vm.pane("p1")), "after the unlock")
+        seconds(5)
+        state("locked", true)
+        frame = idle
+        status(Status.IDLE)
+        seconds(300)
+        assertTrue("nothing goes while locked: $writes", writes.isEmpty())
+        assertTrue(vm.pendingSends.single().waiting)
+        state("locked", false)
+        seconds(60) { writes.isNotEmpty() }
+        seconds(20)
+        assertEquals(listOf("prompt:after the unlock"), writes)
+    }
+
+    @Test fun aLockDuringTheLastReadStopsTheMessage() = fixture(frame = question, status = Status.NEEDS_YOU) {
+        vm.sendMessage(checkNotNull(vm.pane("p1")), "not behind the lock")
+        seconds(5)
+        frame = idle
+        duringRead = { state("locked", true) }
+        status(Status.IDLE)
+        seconds(60)
+        assertNull("the read came", duringRead)
+        assertTrue("$writes", writes.isEmpty())
+        assertTrue(vm.pendingSends.single().waiting)
+    }
+
+    @Test fun aHeldMessageWaitsWhileOnlyTheKeptLinkIsOpen() = fixture(frame = question, status = Status.NEEDS_YOU) {
+        val before = vm.keepConnected
+        vm.changeKeepConnected(true)
+        try {
+            vm.sendMessage(checkNotNull(vm.pane("p1")), "when I am back")
+            seconds(5)
+            state("foreground", false)
+            assertTrue(vm.keptQuiet)
+            frame = idle
+            status(Status.IDLE)
+            seconds(300)
+            assertTrue("nothing goes while away: $writes", writes.isEmpty())
+            state("foreground", true)
+            state("locked", false)      // the app lock may have come on meanwhile: you unlock
+            seconds(10)                 // coming back asks the kept link for an answer, which this link never gives
+            state("link", Link.CONNECTED)
+            vm.viewModelScope.launch { vm.flushQueue() }
+            seconds(60) { writes.isNotEmpty() }
+            seconds(20)
+            assertEquals("locked=${vm.locked} quiet=${vm.keptQuiet} link=${vm.link} pane=${vm.pane("p1")?.status} ${vm.pendingSends}", listOf("prompt:when I am back"), writes)
+        } finally { vm.changeKeepConnected(before) }
+    }
+
+    @Test fun aHeldMessageNeverReachesANewSessionOfTheSameAgent() = fixture(frame = question, status = Status.NEEDS_YOU) {
+        vm.sendMessage(checkNotNull(vm.pane("p1")), "for the old session")
+        seconds(5)
+        terminal = "restarted"
+        frame = idle
+        status(Status.IDLE)
+        seconds(60)
+        assertTrue("$writes", writes.isEmpty())
+        assertTrue("back in the message box", vm.pendingSends.isEmpty())
+    }
+
+    private fun SendNowVm227Test.Fixture.tappedOffline(text: String) {
+        state("link", Link.OFFLINE)
+        vm.sendMessage(checkNotNull(vm.pane("p1")), text)
+        drain()
+        assertTrue(vm.pendingSends.single().awaitingLink)
+        assertTrue(writes.isEmpty())
+    }
+
+    private fun flush(vm: AppViewModel) = vm.viewModelScope.launch { vm.flushQueue() }
+
+    @Test fun aMessageTappedOfflineWaitsForTheUnlockToo() = fixture {
+        tappedOffline("typed on the train")
+        state("locked", true)
+        state("link", Link.CONNECTED)
+        flush(vm)
+        seconds(60)
+        assertTrue("nothing goes behind the lock: $writes", writes.isEmpty())
+        assertEquals(1, vm.queuedCount)
+        state("locked", false)
+        flush(vm)
+        seconds(60) { writes.isNotEmpty() }
+        seconds(20)
+        assertEquals(listOf("prompt:typed on the train"), writes)
+    }
+
+    @Test fun aMessageTappedOfflineNeverReachesANewSession() = fixture {
+        tappedOffline("for the old session")
+        // The app still has the old list when the link comes back; the computer already runs another session.
+        vm.linkTo(Link.CONNECTED, "test")
+        flush(vm)
+        seconds(5)
+        assertTrue("not on the old list: $writes", writes.isEmpty())
+        terminal = "restarted"
+        status(Status.IDLE)
+        seconds(60)
+        assertTrue("$writes", writes.isEmpty())
+        assertTrue("back in the message box", vm.pendingSends.isEmpty())
+    }
+
+    @Test fun yourOwnClearDoesNotSendTheNextMessageBack() = fixture {
+        vm.sendMessage(checkNotNull(vm.pane("p1")), "/clear")
+        drainUntil { writes.isNotEmpty() }
+        frame = question
+        status(Status.NEEDS_YOU)
+        vm.sendMessage(checkNotNull(vm.pane("p1")), "and now this")
+        seconds(5)
+        terminal = "after the clear"
+        frame = idle
+        status(Status.IDLE)
+        seconds(60) { writes.size > 1 }
+        assertEquals(listOf("prompt:/clear", "prompt:and now this"), writes)
     }
 
     @Test fun aPaneMissingForAMomentKeepsTheMessage() = fixture(frame = question, status = Status.NEEDS_YOU) {
