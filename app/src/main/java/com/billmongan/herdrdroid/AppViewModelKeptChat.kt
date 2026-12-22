@@ -51,16 +51,19 @@ internal class ShownSeat {
 
     /**
      * [pane], if the fresh list shows another terminal or agent in it, or herdr names a different session
-     * that the shown chat (read from [items]) is not. Naming the first session, or catching up with the
-     * one the chat was read from, is no replacement.
+     * that the shown chat (read from [items]) is not. Naming the first session, catching up with the one
+     * the chat was read from, or being behind a terminal whose own report ([live]) confirms it, is no
+     * replacement.
      */
-    fun replaced(server: String, pane: String?, before: Map<String, Pane>, fresh: List<Pane>, items: String?): String? {
+    fun replaced(server: String, pane: String?, before: Map<String, Pane>, fresh: List<Pane>, items: String?,
+        live: Map<String, LiveSession>): String? {
         if (key != "$server|$pane") { key = "$server|$pane"; terminal = null; agent = null; session = null }
         before[pane]?.let(::note)
         val p = fresh.firstOrNull { it.id == pane } ?: return null
         fun other(was: String?, now: String?) = was != null && now != null && was != now
         val replaced = other(terminal, p.terminalId) || other(agent, p.agent?.lowercase()) ||
-            p.sessionId != null && p.sessionId != session && p.sessionId != items && (session != null || items != null)
+            p.sessionId != session && (session != null || items != null) &&
+            otherSession(items, p.copy(terminalId = p.terminalId ?: terminal), live["$server|$pane"])
         if (replaced) { terminal = null; agent = null; session = null }
         note(p)
         return pane.takeIf { replaced }

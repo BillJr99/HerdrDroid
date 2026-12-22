@@ -3664,8 +3664,8 @@ class AppViewModel internal constructor(
         transcriptItems = c.items
         transcriptTimes = c.times
         transcriptLogTimes = c.logTimes
-        // A chat kept before 1.4.3 has no item times: read it again from the start, so every item
-        // gets its log time before questions are placed among them (1.4.3, from review).
+        // A chat kept before 1.4.3 has no item times: read it all again so every item gets
+        // its log time before questions are placed among them (1.4.3, from review).
         if (c.items.isNotEmpty() && c.times.isEmpty()) transcriptCursor = ""
         transcriptSeen = c.seen
         transcriptShown = c.shown
@@ -3911,7 +3911,7 @@ class AppViewModel internal constructor(
      */
     private fun maintainChats(before: Map<String, Pane>, fresh: List<Pane>) {
         val sid = current?.id ?: return
-        shownSeat.replaced(sid, transcriptPane, before, fresh, itemsSession)?.let { forgetChat(sid, it); blankTranscript(it) }
+        shownSeat.replaced(sid, transcriptPane, before, fresh, itemsSession, liveSessions)?.let { forgetChat(sid, it); blankTranscript(it) }
         val ids = fresh.map { it.id }.toSet()
         for (k in transcriptCache.keys.filter { it.startsWith("$sid|") }) {
             val pid = k.removePrefix("$sid|")
@@ -4134,13 +4134,13 @@ class AppViewModel internal constructor(
         } catch (_: Exception) {
             false
         }
-        // A stream that ended at once without any read didn't work here; poll instead.
+        // A stream that ended at once without a read didn't work here; poll instead.
         return ok && (got || transcriptClock() - started > 5_000)
     }
 
     private fun applyTranscript(paneId: String, r: TranscriptRead, bound: LogBound) {
         if (transcriptPane != paneId) return
-        // "No log" twice settles the view; a kept copy waits for a good read.
+        // "No log" twice settles the view; a kept copy needs a good read.
         val shownHere = (screen as? Screen.Agent)?.paneId == paneId
         if (shownHere && (r.ok || transcriptItems.isEmpty() && ++transcriptMisses >= com.billmongan.herdrdroid.herdr.TRANSCRIPT_MISSING_ANSWERS))
             transcriptAnsweredVisit = paneVisit
@@ -4176,9 +4176,9 @@ class AppViewModel internal constructor(
         }
         transcriptCursor = r.cursor
         transcriptOwner = bound
-        itemsSession = readSession(r, bound.sessionId)
         noteHostClock(r)
         if (r.reset || r.items.isNotEmpty()) {
+            itemsSession = readSession(r, bound.sessionId)
             transcriptItems = Transcript.merge(transcriptItems, r.items, r.reset)
             // Log times where the log has them; otherwise, for a live read's new items, when the app
             // first saw them, kept across reloads. A bulk read makes none up (1.4.3).
