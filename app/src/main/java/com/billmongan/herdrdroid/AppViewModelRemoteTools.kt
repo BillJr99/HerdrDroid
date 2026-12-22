@@ -573,10 +573,17 @@ internal fun AppViewModel.noteCrossServerFrames(owner: CardTarget?, recent: Stri
  * proposal expires.
  */
 private fun AppViewModel.autoDeliverCrossServer() {
-    if (askBeforeAgentMessages || crossServerCards.isEmpty()) return
+    if (crossServerCards.isEmpty()) return
     expireCrossServerCards()
     val now = crossServerClock()
     for (card in crossServerCards) {
+        // 2.2.32: approved by a tap, then refused for something that passes: the approval stands until it expires.
+        if (card.tapped && card.state == CrossServerState.PENDING && card.refusal?.transient == true && now < card.deadline) {
+            if (now - card.autoAt < TAPPED_RETRY_MS || !crossServerSourceCurrent(card.source)) continue
+            confirmCrossServerCode(card.source.pane.id, card.code, force = card.forced, tapped = true)
+            continue
+        }
+        if (askBeforeAgentMessages) continue
         if (card.state != CrossServerState.PENDING || card.choice == null || card.held || now >= card.deadline) continue
         // Tried by hand (Approve, or before the setting changed): left to the card.
         if (card.autoAt == 0L && card.refusal != null) continue
@@ -604,7 +611,10 @@ private fun AppViewModel.autoDeliverCrossServer() {
 }
 
 /** 2.2.19: the app tries this card again by itself after a passing refusal, whoever started the last try. */
-private fun AppViewModel.retriedWithoutAsking(card: CrossServerCard) = !askBeforeAgentMessages && card.autoAt != 0L && !card.held
+private fun AppViewModel.retriedWithoutAsking(card: CrossServerCard) = card.tapped || !askBeforeAgentMessages && card.autoAt != 0L && !card.held
+
+/** 2.2.32: how soon an approved proposal is tried again after a refusal that passes. */
+private const val TAPPED_RETRY_MS = 5_000L
 
 /**
  * 2.2.0 step 1: a card read before the other server's watcher had its panes kept no destination,
@@ -679,7 +689,7 @@ internal fun AppViewModel.chooseCrossServerDestinationImpl(card: CrossServerCard
     val now = crossServerCards.firstOrNull { it.id == card.id } ?: return
     if (now.state != CrossServerState.PENDING || choice !in crossServerChoices(now)) return
     // Another destination has not been tried: the card shows Approve again, not Retry or Force Send.
-    updateCrossServerCard(card.id) { it.copy(choice = choice, note = it.note.takeIf { _ -> it.held }, refusal = null) }
+    updateCrossServerCard(card.id) { it.copy(choice = choice, note = it.note.takeIf { _ -> it.held }, refusal = null, tapped = false, forced = false) }
     // A destination picked on the card is then asked about in the dialog, with the whole message.
     crossServerDeferred = crossServerDeferred - card.id
 }
@@ -726,7 +736,7 @@ internal fun AppViewModel.approveCrossServerImpl(approval: CrossServerApproval):
     val to = card.choice ?: return false
     if (to.server.id != approval.server || to.pane.id != approval.pane) return false
     if (!crossServerSourceCurrent(card.source)) return false
-    return confirmCrossServerCode(card.source.pane.id, approval.code)
+    return confirmCrossServerCode(card.source.pane.id, approval.code, tapped = true)
 }
 
 internal fun AppViewModel.crossServerForceOfferedImpl(card: CrossServerCard): Boolean {
@@ -741,7 +751,7 @@ internal fun AppViewModel.forceCrossServerImpl(approval: CrossServerApproval): B
     val to = card.choice ?: return false
     if (to.server.id != approval.server || to.pane.id != approval.pane) return false
     if (!crossServerSourceCurrent(card.source)) return false
-    return confirmCrossServerCode(card.source.pane.id, approval.code, force = true)
+    return confirmCrossServerCode(card.source.pane.id, approval.code, force = true, tapped = true)
 }
 
 /**
@@ -750,12 +760,13 @@ internal fun AppViewModel.forceCrossServerImpl(approval: CrossServerApproval): B
  * most once, and its message goes through the guarded relay. [auto]: this try was started by the
  * app, not by a tap (2.2.19), so the card may say it was delivered automatically.
  */
-private fun AppViewModel.confirmCrossServerCode(paneId: String, code: String, force: Boolean = false, auto: Boolean = false): Boolean {
+private fun AppViewModel.confirmCrossServerCode(paneId: String, code: String, force: Boolean = false, auto: Boolean = false, tapped: Boolean = false): Boolean {
     if (!com.billmongan.herdrdroid.herdr.CrossServerCode.valid(code)) return false
     expireCrossServerCards()
     val card = crossServerCardsFor(paneId).firstOrNull { it.code == code } ?: return false
     if (card.state != CrossServerState.PENDING || card.choice == null) return false
-    updateCrossServerCard(card.id) { it.copy(state = CrossServerState.SENDING, note = "Checking and sending…") }
+    updateCrossServerCard(card.id) { it.copy(state = CrossServerState.SENDING, note = "Checking and sending…",
+        tapped = tapped, forced = force, autoAt = if (tapped) crossServerClock() else it.autoAt) }
     crossServerCodes.spend(card.id, crossServerClock())
     if (force) com.billmongan.herdrdroid.diag.DiagLog.log("xserver",
         "${card.source.pane.id}: proposal forced to ${card.choice.server.id}/${card.choice.pane.id} (idle and background checks skipped)")
@@ -793,11 +804,10 @@ private fun AppViewModel.finishCrossServer(card: CrossServerCard, result: RelayR
                 RelayResult.DRAFT -> CrossServerState.DRAFT
             }, note = if (auto && result == RelayResult.SENT) "Delivered automatically to $to. No action needed." else result.feedback)
             retry && retriedWithoutAsking(it) -> it.copy(state = CrossServerState.PENDING, refusal = why,
-                note = "Not sent to $to yet: ${why.why}. Nothing was typed. It will be tried again automatically until the proposal expires.")
+                note = "Waiting to send to $to: ${why.why}. It goes by itself once that clears, until the proposal expires." +
+                    if (crossServerForceable(why, card.choice?.pane?.agent)) " Force Send types it in now." else "")
             retry -> it.copy(state = CrossServerState.PENDING, refusal = why,
-                note = "Not sent to $to: ${why.why}. Nothing was typed. " + if (crossServerForceable(why, card.choice?.pane?.agent))
-                    "Retry to try again when it is idle, or Force Send to type it in while it works, before the proposal expires."
-                else "Retry to try again before the proposal expires.")
+                note = "Waiting on this card for $to: ${why.why}. Nothing was typed. Retry sends it.")
             else -> it.copy(state = if (result == RelayResult.DRAFT) CrossServerState.DRAFT else CrossServerState.REFUSED,
                 note = "Not sent to $to: ${why.why}. Nothing was typed. This proposal can't be sent; ask the agent for a new one.")
         }

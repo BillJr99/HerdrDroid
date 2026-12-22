@@ -26,6 +26,8 @@ internal fun PromptRelayDialog(
     onDismiss: () -> Unit,
     onSend: suspend (String) -> RelayResult,
     onSent: () -> Unit,
+    /** 2.2.32: what the send waits for between two tries, or null. Cancel ends it. */
+    waiting: String? = null,
 ) {
     var draft by remember(destination) { mutableStateOf("") }
     var sending by remember(destination) { mutableStateOf(false) }
@@ -33,13 +35,14 @@ internal fun PromptRelayDialog(
     val scope = rememberCoroutineScope()
     val enabled = available && !sending && result != RelayResult.UNCERTAIN && draft.isNotBlank()
     FieldDialog(
-        onDismissRequest = { if (!sending) onDismiss() },
+        onDismissRequest = { if (!sending || waiting != null) onDismiss() },
         title = { Text("Send prompt to $destination") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(draft, { draft = it }, enabled = !sending, label = { Text("Prompt") },
                     modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 5)
                 val feedback = when {
+                    sending && waiting != null -> waiting
                     sending -> "Checking the destination and sending…"
                     result == RelayResult.UNCERTAIN -> RelayResult.UNCERTAIN.feedback
                     checking -> "Checking the Fleet connection…"
@@ -65,6 +68,6 @@ internal fun PromptRelayDialog(
                 }
             }) { Text("Send prompt") }
         },
-        dismissButton = { TextButton(enabled = !sending, onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(enabled = !sending || waiting != null, onClick = onDismiss) { Text("Cancel") } },
     )
 }

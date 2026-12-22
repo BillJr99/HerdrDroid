@@ -12,10 +12,6 @@ import com.billmongan.herdrdroid.herdr.isOpenCode
 import com.billmongan.herdrdroid.herdr.openCodeBackgroundDrawer
 import com.billmongan.herdrdroid.herdr.openCodeEmptyComposer
 import com.billmongan.herdrdroid.herdr.DRAFT_NOT_OFFERED
-import com.billmongan.herdrdroid.herdr.RefusalPolicy
-import com.billmongan.herdrdroid.herdr.SendAnyway
-import com.billmongan.herdrdroid.herdr.SendAnywayAsk
-import com.billmongan.herdrdroid.herdr.draftUncertainTitle
 import com.billmongan.herdrdroid.herdr.Prompt
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
@@ -821,18 +817,19 @@ internal fun AppViewModel.clearPaneDraftImpl(shown: PaneDraftShown, onCleared: (
 private fun AppViewModel.paneDraftAct(shown: PaneDraftShown, clear: Boolean, onCleared: (() -> Unit)? = null) {
     // The card may have been redrawn since the tap; the action itself re-reads the pane and
     // acts only on the text that was shown.
-    val target = shown.target
+    var target = shown.target
     val lane = target.server to target.pane.id
-    if (lane in draftActions) {
-        flash("Wait: the last Send draft or Clear draft for this pane is still running.")
-        return
-    }
+    // A second tap changes nothing: the first one is still being tried.
+    if (lane in draftActions) return
     // Send checks the pane itself at the tap; only Clear depends on what the card's last read could tell.
     if (clear && (!shown.actionable || !shown.clearable)) return flash(DRAFT_NOT_OFFERED)
-    val h = target.client
     val agentName = target.pane.agentName
+    val began = android.os.SystemClock.elapsedRealtime()
     draftActions = draftActions + (lane to if (clear) "clear" else "send")
-    viewModelScope.launch {
+    /** One try on [target]. True when it stopped only for something that passes by itself, with nothing typed. */
+    suspend fun attempt(): Boolean {
+        val target = target
+        val h = target.client
         fun allowed() = !locked && foreground && link == Link.CONNECTED && herdr === h && target.isCurrent(h)
         // Through [quietly], so a dropped link reconnects; a failed read is null, a failed write throws.
         val port = object : com.billmongan.herdrdroid.herdr.PaneDraftAction.Port {
@@ -853,33 +850,47 @@ private fun AppViewModel.paneDraftAct(shown: PaneDraftShown, clear: Boolean, onC
             override suspend fun pause(ms: Long) = delay(ms)
         }
         val refused = com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.REFUSED
-        // 2.2.15 (B): a refusal before any key is read again once, then Show terminal; so is the computer's box check
-        // failing on a draft that reads the same (review r1 B1: nothing was typed, so the re-run re-checks everything).
+        // A refusal before any key, and the computer's box check failing on a draft that reads the same (review r1 B1:
+        // nothing was typed, so the next try re-checks everything).
         fun soft(o: com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome) = o == refused ||
             o == com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.CHANGED && paneDraftAction.lastChange[lane] == com.billmongan.herdrdroid.herdr.DRAFT_UNCHANGED
-        val outcome = try {
-            if (clear) RefusalPolicy.rereadOnce(::soft) { paneDraftAction.clear(target.server, target.pane, shown.text, ::allowed, port) }
+        val outcome = if (clear) paneDraftAction.clear(target.server, target.pane, shown.text, ::allowed, port)
             else paneDraftAction.sendOnTap(target.server, target.pane, shown.text, ::allowed, port)
-        } finally {
-            draftActions = draftActions - lane
-            draftReadFor = null
-        }
         com.billmongan.herdrdroid.diag.DiagLog.log("draft", "${target.pane.id}: ${if (clear) "clear" else "send"} ${outcome.name.lowercase()} (${shown.text.length} chars)")
         // Send says for itself why it stopped; every other result has the outcome's own words.
         // Taken out as it is read, so a closed pane leaves nothing behind.
         val said = paneDraftAction.stopNote.remove(lane)?.takeIf { !clear && outcome != com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.SENT }
             ?: com.billmongan.herdrdroid.herdr.draftOutcomeText(outcome, agentName, clear, paneDraftAction.lastChange[lane])
-        // A bare Enter could pick a question's row (review), so only Show terminal.
-        if (clear && soft(outcome)) SendAnyway.offer(SendAnywayAsk(target.pane.id, draftUncertainTitle(agentName, clear),
-            listOf("$said (read twice)"), onConfirm = null, valid = on(target.server)))
+        // 2.2.32: with nothing typed, what passes by itself is waited out. Another session in the pane ends it.
+        if ((if (clear) soft(outcome) else lane in paneDraftAction.passing) && !draftSessionGone(target)) {
+            waitWithDraft(lane, clear, if (clear) "$agentName isn't ready" else said, began)
+            return true
+        }
         when (outcome) {
             com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.CLEARED -> onCleared?.invoke() ?: flash(said)
             com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.UNCERTAIN,
             com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.PARTIAL -> error = said
-            else -> flash(said)
+            else -> flash(if (draftSessionGone(target)) "${if (clear) "Not cleared" else "Not sent"}: another agent or session is in this pane now, so open its chat instead." else said)
         }
         if (target.isCurrent(h)) readPane(target.pane.id)
+        return false
     }
+    val job = viewModelScope.launch {
+        try {
+            while (attempt()) {
+                // On today's connection, and only while the same session is in the pane.
+                while (!draftSessionGone(target) && draftTargetNow(target) == null) waitWithDraft(lane, clear, "the app left this pane or lost the connection", began)
+                draftTargetNow(target)?.let { target = it }
+                draftActions = draftActions + (lane to DRAFT_WAITS)
+            }
+        } finally {
+            draftActions = draftActions - lane
+            draftReadFor = null
+            if (lastWaitNote(lane)) dismissSendNotice(lane.second)
+        }
+    }
+    paneDraftAction.waits[lane] = job
+    job.invokeOnCompletion { paneDraftAction.waits.remove(lane, job) }
 }
 
 internal fun AppViewModel.codexActivityViewportImpl(paneId: String): String? =

@@ -258,6 +258,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             target = vm.bindRemotePrompt(session)
             checking = false
         }
+        var waiting by remember(session.server.id, session.pane.id) { mutableStateOf<String?>(null) }
         val bound = target
         val available = bound != null && vm.remotePromptCurrent(bound)
         PromptRelayDialog(
@@ -266,8 +267,9 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             onDismiss = { relaying = null },
             onSend = { text ->
                 if (bound == null) com.billmongan.herdrdroid.herdr.RelayResult.REFUSED
-                else vm.sendRemotePrompt(bound, text) { vm.inFront }
+                else try { vm.sendRemotePromptUntil(session, bound, text, { waiting = it }) { vm.inFront } } finally { waiting = null }
             },
+            waiting = waiting,
             onSent = {
                 relaying = null
                 android.widget.Toast.makeText(vm.getApplication(), "Message sent to ${sessionName(session.pane)} on ${session.server.label}.",
