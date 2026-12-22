@@ -5,8 +5,6 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.diag.DiagLog
-import com.billmongan.herdrdroid.fleet.Fleet
-import com.billmongan.herdrdroid.fleet.FleetState
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Herdr
@@ -20,13 +18,13 @@ import com.billmongan.herdrdroid.herdr.sha256Hex
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
-import com.billmongan.herdrdroid.store.Server
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -48,10 +46,8 @@ class ReportThisVm2233Test {
             f.state("tmpProbeServerId", "fixture")
             f.state("tmpProbeResult", probe)
             f.shown()
-            DiagLog.owner = { f.vm.logOwner(it) }
             f.test()
         } finally {
-            DiagLog.owner = null
             f.vm.clearForTest()
             shadowOf(Looper.getMainLooper()).idle()
         }
@@ -73,7 +69,7 @@ class ReportThisVm2233Test {
     }
 
     @Test fun namesAddressesAndPathsAreMasked() = fixture {
-        DiagLog.log("send", "to p1: held on 127.0.0.1 for /home/demo/work")
+        DiagLog.log("send", "to p1: held on 127.0.0.1 for /home/demo/work", "fixture")
         val text = checkNotNull(vm.noteFailure("fixture", "p1", "Not sent to fixture@127.0.0.1.")).text()
         for (value in listOf("fixture", "127.0.0.1", "/home/", "demo")) assertFalse("$value in $text", value in text)
         assertTrue(text, "What the app tried:" in text)
@@ -112,33 +108,34 @@ class ReportThisVm2233Test {
     }
 
     @Test fun theLogOfAPanePrivateOrNotKnownStaysOutToo() = fixture("hermes") {
-        DiagLog.log("answer", "p1: tapped \"Private option\"")
+        DiagLog.log("answer", "p1: tapped \"Private option\"", "fixture")
         val r = checkNotNull(vm.noteFailure("fixture", "p1", "Not sent."))
         assertFalse("Private option" in r.text())
         assertTrue(vm.failureReports.leftOutScreen(r.id).orEmpty().any { "Private option" in it })
     }
 
-    @Test fun aLineThatMayBeAnotherServersStaysOut() = fixture {
-        val other = Server(id = "other", name = "Other", host = "192.0.2.1", port = 22, user = "someone", herdrPath = "/fixture/herdr")
-        val mine = vm.servers
-        DiagLog.log("send", "to p1: first line")
-        state("servers", mine + other)
-        // Nothing is known of the other server's panes.
-        DiagLog.log("send", "to p1: second line")
-        assertNull(vm.logOwner("to p1: x"))
-        vm.fleet = Fleet(vm.viewModelScope, { Credentials(null, null) }, { null }, {})
-        fun panes(vararg ids: String, error: String? = null) = Fleet::class.java.getDeclaredField("states\$delegate").apply { isAccessible = true }
-            .get(vm.fleet).let { @Suppress("UNCHECKED_CAST") (it as androidx.compose.runtime.MutableState<Map<String, FleetState>>) }
-            .also { it.value = mapOf("other" to FleetState(other, ids.map { id -> Pane(id, "t", "w", "claude", Status.IDLE, "", "/x") }, error, 0)) }
-        panes("p1")
-        DiagLog.log("send", "to p1: third line")
-        panes("p7")
-        DiagLog.log("send", "to p1: fourth line")
-        panes(error = "gone")
-        assertNull(vm.logOwner("to p1: x"))
+    @Test fun onlyLinesSaidToBeAboutThisServerAreIn() = fixture {
+        DiagLog.log("send", "to p1: my line", "fixture")
+        // Another server's work can end while this one is open, and its pane can have the same id.
+        DiagLog.log("send", "to p1: other line", "other")
+        DiagLog.log("send", "to p1: unknown line")
         val text = checkNotNull(vm.noteFailure("fixture", "p1", "Not sent.")).text()
-        for ((line, there) in listOf("first" to true, "second" to false, "third" to false, "fourth" to true)) assertEquals(line, there, "$line line" in text)
-        assertTrue(DiagLog.about("other").isEmpty())
+        assertTrue(text, "my line" in text)
+        assertFalse(text, "other line" in text || "unknown line" in text)
+    }
+
+    @Test fun anAnswersLinesSayWhichServerItIsFor() = fixture {
+        val target = checkNotNull(vm.cardTarget("p1"))
+        val card = Prompt("Delete it?", listOf(Choice("Yes", "1", false)))
+        // The open server is another than the one the answer is for.
+        vm.moveToQuestion(target.copy(server = "elsewhere"), card, 6, "")
+        assertTrue(DiagLog.about("elsewhere").any { "question pill 7 not moved" in it })
+        assertFalse(DiagLog.about("fixture").any { "question pill 7 not moved" in it })
+    }
+
+    @Test fun everyViewModelUsesTheAppsOneStore() = fixture {
+        val other = AppViewModel(vm.getApplication())
+        try { assertSame(vm.failureReports, other.failureReports) } finally { other.clearForTest() }
     }
 
     @Test fun aLongScreenKeepsItsLastRowsAndAllOfTheCard() = fixture {

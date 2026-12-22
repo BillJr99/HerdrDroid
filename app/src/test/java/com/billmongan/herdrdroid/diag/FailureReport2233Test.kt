@@ -117,6 +117,26 @@ class FailureReport2233Test {
         assertNull(after.get(b.id))
     }
 
+    @Test fun reportsFromBeforeAreReadOnTheStoragesOwnThread() {
+        val before = FailureReports(dir)
+        val old = before.record(failure(0))
+        before.keep(old.id, old.lines, "")
+        val gone = before.record(failure(minute, "Not sent: another reason."))
+        val waiting = ArrayDeque<Runnable>()
+        val store = FailureReports(dir) { waiting += it }
+        assertFalse(store.ready)
+        assertTrue(store.kept().isEmpty())
+        val new = store.record(failure(2 * minute, "Not sent: a third reason."))
+        waiting.removeFirst().run()
+        assertTrue(store.ready)
+        assertEquals(listOf(old.id), store.kept().map { it.id })
+        assertNotNull(store.get(new.id))
+        store.delete(gone.id)
+        waiting.forEach { it.run() }
+        assertNull(FailureReports(dir).get(gone.id))
+        assertNotNull(FailureReports(dir).get(new.id))
+    }
+
     @Test fun oldMomentsGoAndKeptReportsStay() {
         val store = FailureReports(dir)
         val r = store.record(failure(0))
