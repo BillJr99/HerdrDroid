@@ -71,7 +71,7 @@ class HeldLows2233Test {
         rig.state("screen", Screen.Agent(pane.id))
         rig.state("pendingSends", listOf(AppViewModel.PendingSend(5, pane.id, "hello", System.currentTimeMillis(), 0, undelivered = true,
             held = MAY_HAVE_SENT, serverId = rig.server.id, recipient = shown)))
-        rig.state("link", Link.CONNECTING)
+        rig.state("link", Link.RECONNECTING)
         vm.askPendingResend(5)
         vm.confirmResend()
         rig.idle()

@@ -109,7 +109,7 @@ class ControlsWhileBusy2233Test {
 
     @Test fun aLostLinkALockAndTimeAwayHoldItAndThenItGoes() {
         open("claude", Status.IDLE)
-        rig.state("link", Link.CONNECTING)
+        rig.state("link", Link.RECONNECTING)
         vm.runCommand(w, "/model sample")
         rig.settle(4)
         nothingWritten()
