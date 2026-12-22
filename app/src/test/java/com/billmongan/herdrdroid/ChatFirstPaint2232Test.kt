@@ -213,6 +213,73 @@ class ChatFirstPaint2232Test {
         gone("p1")
     }
 
+    private fun listed(vararg panes: Pane) = rule.runOnUiThread { state("panes", panes.toList()) }
+
+    /** Review M1, path A: the pane list names a new session before the log is read again. */
+    @Test fun aKeptChatIsStampedWithTheSessionItWasReadFrom() {
+        start(listOf(pane("p1", session = "a"), pane("p2")))
+        computer.log.complete(answer("reply of a"))
+        rule.runOnUiThread { vm.openPane("p1"); runBlocking { assertTrue(vm.readTranscript("p1")) } }
+        listed(pane("p1", session = "b"), pane("p2"))
+        rule.runOnUiThread { vm.openPane("p2") }
+        val end = System.currentTimeMillis() + 5_000
+        while (store.load("paint", "p1") == null && System.currentTimeMillis() < end) Thread.sleep(20)
+        assertEquals("a", store.load("paint", "p1")!!.session)
+        rule.runOnUiThread { vm.openPane("p1") }
+        assertEquals(emptyList<Any>(), vm.transcriptItems)
+    }
+
+    /** Review M1, path B: a copy with no session name (kept before 2.2.32). */
+    @Test fun aKeptChatWithNoSessionNameIsNotShownForANamedSession() {
+        start(listOf(pane("p1", session = "b")))
+        keep("p1")
+        rule.runOnUiThread { vm.openPane("p1") }
+        assertEquals(emptyList<Any>(), vm.transcriptItems)
+    }
+
+    @Test fun anUnconfirmedKeptChatGoesWhenHerdrNamesASession() {
+        start(listOf(pane("p1")))
+        keep("p1")
+        computer.log.complete(noLog)
+        rule.runOnUiThread { vm.openPane("p1") }
+        assertEquals(1, vm.transcriptItems.size)
+        listed(pane("p1", session = "b"))
+        rule.runOnUiThread { vm.resetTranscript("p1") }
+        assertEquals(emptyList<Any>(), vm.transcriptItems)
+    }
+
+    /** Review M2. */
+    @Test fun aDeletedServersOpenChatIsNotSavedAgain() {
+        start(listOf(pane("p1")))
+        computer.log.complete(answer("live reply"))
+        rule.runOnUiThread { vm.openPane("p1"); runBlocking { assertTrue(vm.readTranscript("p1")) } }
+        rule.runOnUiThread { vm.deleteServer(server); vm.onBackground() }
+        Thread.sleep(500)
+        assertNull(store.load("paint", "p1"))
+    }
+
+    /** Review L1: leaving a copy no read confirmed does not make it newer. */
+    @Test fun leavingAnUnconfirmedKeptChatDoesNotRenewItsAge() {
+        start(listOf(pane("p1"), pane("p2")))
+        keep("p1")
+        val file = dir.listFiles()!!.single()
+        val day = System.currentTimeMillis() / 1000 * 1000 - 24L * 60 * 60 * 1000
+        assertTrue(file.setLastModified(day))
+        rule.runOnUiThread { vm.openPane("p1"); vm.openPane("p2") }
+        Thread.sleep(500)
+        assertEquals(day, file.lastModified())
+    }
+
+    /** Review L1: the age limit holds for a file under the 1.4.0 name too. */
+    @Test fun anOldNamedKeptChatNotSavedForAMonthIsRemoved() {
+        fun part(s: String) = s + "-" + Integer.toHexString(s.hashCode())
+        val old = java.io.File(dir, part("paint") + "__" + part("p1") + ".chat")
+        old.writeText(com.billmongan.herdrdroid.transcript.ChatCodec.encode(CachedChat(listOf(TextItem("k", "old")), "c", false, null)))
+        old.setLastModified(System.currentTimeMillis() - 31L * 24 * 60 * 60 * 1000)
+        assertNull(store.load("paint", "p1"))
+        assertFalse(old.exists())
+    }
+
     @Test fun aPaneOpenedBeforeItIsListedShowsItsKeptChatOnceItIs() {
         start(emptyList())
         keep("p1")
