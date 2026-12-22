@@ -1,0 +1,107 @@
+package com.billmongan.herdrdroid.herdr
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 2.2.32: question boxes that newer versions of two agents draw, from live captures of made-up questions: Oh My Pi 19.6.1
+ * (checkbox lists, and a wrapped question once it is answered) and Muse Code 1.5.1 (its question dialog and review).
+ */
+class NewAskBoxes2232Test {
+    private fun raw(name: String) = checkNotNull(javaClass.getResource("/captures/hd2232-render/$name.ansi")).readText()
+    private fun card(name: String, blocked: Boolean = true) = detectPrompt(raw(name), blocked, name.substringBefore('/'))
+    private fun labels(p: Prompt?) = p?.choices.orEmpty().map { it.label }
+    private val snack = "Which snack should the sample picnic have, given that the made-up guests like both sweet and salty things"
+
+    @Test fun ohMyPiShowsTheQuestionAfterAWrappedAnsweredOne() {
+        for (blocked in listOf(true, false)) {
+            val p = card("omp/two-q2", blocked)
+            assertNotNull(p)
+            assertEquals("Which games should we bring?", p!!.question)
+            assertEquals(listOf("[ ] Chess", "[ ] Cards", "[ ] Kites", "[ ] Other: type your own"), labels(p).take(4))
+            assertTrue(p.multi)
+            assertEquals("1", p.selected)
+            assertEquals("$snack and nobody minds waiting?", p.ompAsk!!.questions[0].substringAfter("1. "))
+            assertEquals(listOf("down", "space"), menuKeys(p, p.choices[1]))
+        }
+    }
+
+    @Test fun ohMyPiTicksKeepTheirPlacesAndCanBeSubmitted() {
+        val ticked = card("omp/two-q2-ticked")!!
+        assertEquals("[x] Chess", ticked.choices[0].label)
+        assertEquals(OmpAsk.SUBMIT, ticked.choices.last { it.keys != "esc" }.keys)
+        val onSubmit = card("omp/two-submit")!!
+        assertTrue(onSubmit.ompAsk!!.onSubmit)
+        assertTrue("the ticked list and its folded row are the same answers", OmpAsk.sameAnswers(ticked.ompAsk!!, onSubmit.ompAsk!!))
+        val more = card("omp/two-submit-typed")!!.ompAsk!!
+        assertEquals("Chess\nOther: Marbles", more.answers[1])
+        assertEquals(listOf(0, 3), more.picksAt[1])
+        assertFalse("one more tick is another answer", OmpAsk.sameAnswers(ticked.ompAsk!!, more))
+        assertFalse("typed text is submitted in the terminal", more.verifiable)
+    }
+
+    @Test fun ohMyPiReadsATypedAnswerBackFromACheckboxRow() {
+        val open = card("omp/two-q2-other-open")!!
+        assertTrue(OmpAsk.isFreeOther(open.choices[3].label))
+        assertTrue(isTypedAnswerChoice(open.choices[3].label))
+        val typed = card("omp/two-q2-other-typed")!!
+        assertTrue(OmpAsk.holds(typed.ompAsk!!, 3, "Other: Marbles"))
+        assertFalse(OmpAsk.holds(typed.ompAsk!!, 3, "Other: Marble"))
+        assertFalse(OmpAsk.holds(open.ompAsk!!, 3, "Other: Marbles"))
+    }
+
+    @Test fun museQuestionIsACard() {
+        for (blocked in listOf(true, false)) {
+            val p = card("muse/two-q1", blocked)!!
+            assertEquals("$snack?", p.question)
+            assertEquals(listOf("Apples (Recommended)", "Pretzels", "Popcorn", "None of the above", "Tell Muse what to do instead"), labels(p))
+            assertEquals("Crisp and easy to pack", p.choices[0].description)
+            assertEquals("1", p.selected)
+            assertFalse(p.multi)
+            assertEquals(listOf("down", "down", "enter"), menuKeys(p, p.choices[2]))
+            assertTrue("Enter waits for the row to be highlighted", p.movesThenConfirms)
+        }
+        val down = card("muse/two-q1-down")!!
+        assertEquals("2", down.selected)
+        assertTrue(chosenRowFocused(card("muse/two-q1")!!, down, down.choices[1]))
+        assertNotNull(extraScreenNeedsYouReason(raw("muse/two-q1"), "muse"))
+    }
+
+    @Test fun museCheckboxesToggleAndSubmit() {
+        val p = card("muse/two-q2")!!
+        assertEquals("Which games should we bring?", p.question)
+        assertEquals(listOf("[ ] Cards (Recommended)", "[ ] Chess", "[ ] Kites", "[ ] None of the above", "Submit answer", "Tell Muse what to do instead"), labels(p))
+        assertTrue(p.multi)
+        assertEquals(listOf("down", "space"), menuKeys(p, p.choices[1]))
+        assertEquals(List(4) { "down" } + "enter", menuKeys(p, p.choices[4]))
+        assertEquals("[x] Cards (Recommended)", card("muse/two-q2-ticked")!!.choices[0].label)
+        assertEquals("5", card("muse/two-q2-submit-row")!!.selected)
+    }
+
+    @Test fun museReviewAndOpenNote() {
+        val review = card("muse/two-review")!!
+        assertEquals(listOf("Snack: Pretzels", "Games: Kites", "Submit answers", "Interrupt turn"), labels(review))
+        assertEquals(listOf("enter"), menuKeys(review, review.choices[2]))
+        // A note being typed takes the keys: its rows show, with no buttons.
+        val note = card("muse/two-q2-note")!!
+        assertTrue(note.choices.isEmpty())
+        assertTrue(note.region!!.any { "Kites" in it })
+    }
+
+    @Test fun theDialogsRowsGuardTheAnswerWhateverTicksOverIt() {
+        for (n in listOf("muse/two-q1", "muse/two-q2", "muse/two-review", "omp/two-q2")) assertNotNull(n, cardRegion(raw(n), card(n)!!))
+    }
+
+    @Test fun anAnsweredOrQuotedMuseQuestionIsNoCard() {
+        val live = raw("muse/two-q1")
+        val rows = live.lines()
+        val rule = rows.indexOfFirst { "────" in stripAnsi(it) }
+        val after = (rows.take(rule) + listOf("◆ You chose Pretzels.", "") + rows.drop(rule)).joinToString("\n")
+        assertNull(detectMuseAsk(stripAnsi(after)))
+        assertNull(detectMuseAsk("  Which one?\n\n    1. Red\n    2. Blue\n\n❯"))
+    }
+}
