@@ -212,7 +212,7 @@ class ChatFirstPaint2232Test {
 
     @Test fun nothingIsAskedOrApprovedFromAKeptChat() {
         start(listOf(pane("p1", "claude")))
-        assertTrue(store.save("paint", "p1", CachedChat(listOf(ToolItem("k", "call-1", "Bash", "ls", "{}")), """{"off":1}""", false, null,
+        assertTrue(store.save("paint", "p1", CachedChat(listOf(ToolItem("k", "call-1", "Bash", "ls", "command", "{}", null, null, null, com.billmongan.herdrdroid.transcript.ToolState.RUNNING)), """{"off":1}""", false, null,
             agent = "claude", times = mapOf("k" to 1L))))
         rule.runOnUiThread { vm.openPane("p1") }
         assertEquals(1, vm.transcriptItems.size)
