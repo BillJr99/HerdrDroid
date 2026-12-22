@@ -390,7 +390,7 @@ internal suspend fun AppViewModel.readPaneImpl(paneId: String, forceLive: Boolea
         if (!isOpen()) return
         lastAppliedPaneRead = attempt
         paneReadsApplied++
-        if (paneReadProblem != why) com.billmongan.herdrdroid.diag.DiagLog.log("read", "$paneId: the screen couldn't be read: $why")
+        if (paneReadProblem != why) com.billmongan.herdrdroid.diag.DiagLog.log("read", "$paneId: the screen couldn't be read: $why", serverId)
         paneReadProblem = why
         openingPanePreview = null
         paneTextTarget = null
@@ -705,16 +705,16 @@ internal suspend fun AppViewModel.readPaneImpl(paneId: String, forceLive: Boolea
         if (cardShows == com.billmongan.herdrdroid.herdr.CardShows.CARD || cardShows == com.billmongan.herdrdroid.herdr.CardShows.NONE)
             current?.id?.let { sid -> observeQuestion(sid, paneId, cardParsed, status, pane(paneId)?.agentName, text,
                 verifiedGone = terminalRead != null && terminalRead.prompt == null) }
-        else com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "$paneId: question card not confirmed yet")
+        else com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "$paneId: question card not confirmed yet", serverId)
         val dialog = com.billmongan.herdrdroid.herdr.showsQuestionDialog(text)
         val sig = if (p == null && !dialog) "none" else
             "dialog ${if (dialog) "open" else "not seen"}, herdr ${status?.name?.lowercase()}, " +
                 (p?.let { "${it.choices.size} choice(s) [${it.choices.joinToString(",") { c -> c.keys }}], question ${it.question.length} chars${if (it.question.endsWith("?")) " ending in ?" else ""}, highlighted ${it.selected ?: "none"}" } ?: "no card")
         val sigKey = "$serverId|$paneId"
         if (lastPromptSig[sigKey] != sig) {
-            if (p != null) com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "$paneId: card read in ${android.os.SystemClock.elapsedRealtime() - started} ms")
+            if (p != null) com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "$paneId: card read in ${android.os.SystemClock.elapsedRealtime() - started} ms", serverId)
             lastPromptSig[sigKey] = sig
-            if (sig != "none" || p == null && lastPromptSig.containsKey(sigKey)) com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "$paneId: $sig")
+            if (sig != "none" || p == null && lastPromptSig.containsKey(sigKey)) com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "$paneId: $sig", serverId)
         }
         readPaneDraft(paneId, text, p, cardOwner) {
             attempt == lastAppliedPaneRead && current?.id == serverId && herdr === client &&
@@ -856,7 +856,7 @@ private fun AppViewModel.paneDraftAct(shown: PaneDraftShown, clear: Boolean, onC
             o == com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.CHANGED && paneDraftAction.lastChange[lane] == com.billmongan.herdrdroid.herdr.DRAFT_UNCHANGED
         val outcome = if (clear) paneDraftAction.clear(target.server, target.pane, shown.text, ::allowed, port)
             else paneDraftAction.sendOnTap(target.server, target.pane, shown.text, ::allowed, port)
-        com.billmongan.herdrdroid.diag.DiagLog.log("draft", "${target.pane.id}: ${if (clear) "clear" else "send"} ${outcome.name.lowercase()} (${shown.text.length} chars)")
+        com.billmongan.herdrdroid.diag.DiagLog.log("draft", "${target.pane.id}: ${if (clear) "clear" else "send"} ${outcome.name.lowercase()} (${shown.text.length} chars)", target.server)
         // Send says for itself why it stopped; every other result has the outcome's own words.
         // Taken out as it is read, so a closed pane leaves nothing behind.
         val said = paneDraftAction.stopNote.remove(lane)?.takeIf { !clear && outcome != com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.SENT }

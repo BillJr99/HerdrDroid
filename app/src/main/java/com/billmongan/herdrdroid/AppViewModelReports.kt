@@ -71,7 +71,8 @@ private fun AppViewModel.failure(serverId: String, paneId: String?, why: String,
     val secret = paneIsPrivate(serverId, pane)
     val agent = INSTALLED_AGENT_NAMES.firstOrNull { it == pane?.agent } ?: "unknown agent"
     val tried = if (paneId == null) emptyList() else {
-        DiagLog.about(serverId).filter { " [link] " !in it && " [report] " !in it && namesPane(paneId, it) }.takeLast(TRIED)
+        val here = Regex("""(?<![\w:-])${Regex.escape(paneId)}(?![\w:-]*\w)""")
+        DiagLog.about(serverId).filter { " [link] " !in it && " [report] " !in it && here.containsMatchIn(it) }.takeLast(TRIED)
     }
     val triedLines = if (tried.isEmpty()) emptyList() else listOf("What the app tried:") + masked(tried)
     val lines = buildList {
@@ -92,11 +93,6 @@ private fun AppViewModel.failure(serverId: String, paneId: String?, why: String,
         mark ?: card?.let { "${it.question}\n${it.choices.map { c -> c.label }}" }, System.currentTimeMillis())
 }
 
-/** Writes reports in order, off the main thread. */
-private val reportDisk = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "reports").apply { isDaemon = true } }
-
-internal fun reportStore(app: android.app.Application) = FailureReports(java.io.File(app.filesDir, "reports"), reportDisk)
-
 private fun rowsOf(screen: String): List<String> =
     stripAnsi(screen).replace("\r", "").lines().map { it.trimEnd() }.dropLastWhile { it.isBlank() }
 
@@ -113,26 +109,6 @@ internal fun rowFailure(q: AppViewModel.QueuedPrompt): String? =
 
 /** Notes each waiting message as it stops waiting, whatever screen is open. */
 internal suspend fun AppViewModel.watchRowFailures() {
-    val mine: (String) -> String? = { logOwner(it) }
-    DiagLog.owner = mine
-    try { noteRowFailures() } finally { if (DiagLog.owner === mine) DiagLog.owner = null }
-}
-
-/**
- * The open server, when every other server's panes are known and [message] names none of them. Otherwise nobody can say
- * whose line it is: work for a server goes on for a moment after the user opens another one.
- */
-internal fun AppViewModel.logOwner(message: String): String? {
-    val id = current?.id ?: return null
-    return id.takeIf {
-        servers.all { s -> s.id == id || fleetStates[s.id]?.let { f -> f.error == null && f.panes.none { namesPane(it.id, message) } } == true }
-    }
-}
-
-private fun namesPane(paneId: String, message: String) = paneId in message &&
-    Regex("""(?<![\w:-])${Regex.escape(paneId)}(?![\w:-]*\w)""").containsMatchIn(message)
-
-private suspend fun AppViewModel.noteRowFailures() {
     snapshotFlow {
         pendingSends.mapNotNull { p -> rowFailure(p)?.let { Triple(p.serverId to p.paneId, "p${p.id}", it) } } +
             queued.mapNotNull { q -> rowFailure(q)?.let { Triple(q.serverId to q.paneId, "q${q.id}", it) } }

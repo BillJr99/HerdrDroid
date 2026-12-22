@@ -61,7 +61,7 @@ internal data class FailureReport(
 
 /**
  * The failures and reports on this phone, one small file each in [dir], written on [disk]. A screen that was left out is
- * in memory only. Making one reads the files, so do that off the main thread.
+ * in memory only. The files are read on [disk] too: until [ready], the reports from before the app started are missing.
  */
 internal class FailureReports(private val dir: File, private val disk: Executor = Executor { it.run() }) {
     private val all = LinkedHashMap<String, FailureReport>()
@@ -75,10 +75,24 @@ internal class FailureReports(private val dir: File, private val disk: Executor 
     var version by mutableStateOf(0)
         private set
 
-    init {
-        dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { f ->
+    /** Whether the reports kept earlier are in. */
+    var ready by mutableStateOf(false)
+        private set
+
+    init { disk.execute(::load) }
+
+    private fun load() {
+        val old = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { f ->
             runCatching { read(JSONObject(f.readText())) }.getOrElse { f.delete(); null }
-        }.sortedBy { it.lastAt }.forEach { all[it.id] = it }
+        }.sortedBy { it.lastAt }
+        synchronized(this) {
+            // What was noted while they were read is newer, so it stays and comes after them.
+            val since = all.values.toList()
+            all.clear()
+            (old + since).forEach { all[it.id] = it }
+            ready = true
+            version++
+        }
     }
 
     /** Notes [f]. The same failure of the same pane again is counted; a report that is kept or under review keeps its text. */

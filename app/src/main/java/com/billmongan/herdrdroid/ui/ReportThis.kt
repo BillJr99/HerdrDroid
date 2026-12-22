@@ -130,6 +130,10 @@ internal fun CardReportMenu(p: Prompt) {
 internal fun ReportReview(vm: AppViewModel, id: String, onDone: () -> Unit) {
     val store = vm.failureReports
     val report = remember(id, store.version) { store.get(id) }
+    if (report == null && !store.ready) {
+        AlertDialog(onDismissRequest = onDone, text = { Text("Loading the report…") }, confirmButton = { TextButton(onClick = onDone) { Text("Close") } })
+        return
+    }
     if (report == null) {
         LaunchedEffect(id) { onDone() }
         return
@@ -234,7 +238,7 @@ internal fun ReportsSetting(vm: AppViewModel) {
     val reports = remember(store.version) { store.kept() }
     var listed by rememberSaveable { mutableStateOf(false) }
     var viewed by rememberSaveable { mutableStateOf<String?>(null) }
-    OutlinedButton(onClick = { listed = true }, modifier = Modifier.fillMaxWidth().testTag("reports")) { Text("Reports (${reports.size})") }
+    OutlinedButton(onClick = { listed = true }, modifier = Modifier.fillMaxWidth().testTag("reports")) { Text(if (store.ready) "Reports (${reports.size})" else "Reports (loading)") }
     if (listed) ReportsList(
         reports, onView = { viewed = it.id },
         onShare = { shareBytes(context, it.text().toByteArray(), it.fileName, "text/plain", open = false) },

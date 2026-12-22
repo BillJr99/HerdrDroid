@@ -12,27 +12,25 @@ import java.util.Locale
  */
 object DiagLog {
     const val MAX = 1500
-    /** Each line, with the server it is about when that is certain ([owner]). */
+    /** Each line, with the server it is about when whoever wrote it said so. */
     private val lines = ArrayDeque<Pair<String, String?>>()
 
-    /** 2.2.33: tells which server a message is about, or null when it could be another's. A pane's id is not unique across servers. */
-    @Volatile var owner: ((String) -> String?)? = null
     private val clock = object : ThreadLocal<SimpleDateFormat>() {
         override fun initialValue() = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
     }
 
-    fun log(tag: String, message: String) {
+    /** [server] is the id of the server the message is about: a pane's id is not unique across servers, and nothing guesses it. */
+    fun log(tag: String, message: String, server: String? = null) {
         val line = "${clock.get()!!.format(Date())} [$tag] $message"
-        val about = runCatching { owner?.invoke(message) }.getOrNull()
         synchronized(lines) {
-            lines.addLast(line to about)
+            lines.addLast(line to server)
             while (lines.size > MAX) lines.removeFirst()
         }
     }
 
     fun text(): String = synchronized(lines) { lines.joinToString("\n") { it.first } }
 
-    /** The lines that are certainly about [server]. */
+    /** The lines that are said to be about [server]. */
     fun about(server: String): List<String> = synchronized(lines) { lines.filter { it.second == server }.map { it.first } }
 
     /**

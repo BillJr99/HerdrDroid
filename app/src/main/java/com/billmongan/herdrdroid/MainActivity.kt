@@ -199,11 +199,7 @@ class MainActivity : FragmentActivity() {
                 }
                 // 2.1.4: check for updates at launch once unlocked, and its prompt over any screen.
                 LaunchedEffect(Unit) { vm.updates.checkAtLaunch() }
-                LaunchedEffect(Unit) {
-                    // Read from storage once, before anything on screen asks for them.
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vm.failureReports }
-                    vm.watchRowFailures()
-                }
+                LaunchedEffect(Unit) { vm.watchRowFailures() }
                 com.billmongan.herdrdroid.update.UpdatePrompt(vm.updates)
                 // 2.2.15: a held action's Send anyway / Show terminal choice, over any screen.
                 com.billmongan.herdrdroid.ui.SendAnywayPrompt()
