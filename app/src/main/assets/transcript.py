@@ -2445,13 +2445,31 @@ def log_head(path):
     return head or {}, None
 
 
+def pi_session(path):
+    """The session record of a pi or Oh My Pi log: its first record, or its second after a title."""
+    try:
+        with open(path, "rb") as f:
+            for _ in range(5):
+                r = json.loads(f.readline() or b"{}")
+                if r.get("type") == "session":
+                    return r
+    except Exception:
+        pass
+    return {}
+
+
 def earlier_log(agent, cwd, path, chain):
     """The log of the session this pane was in just before the one in [path] (2.2.32), or None.
 
     [chain] is the ids the app saw herdr name for this very pane, so another pane's session in the same
     folder is never a candidate. Its log must also be from the same folder, be a main session and not a
     subagent's, and have ended before this one began; a fork already holds the history it was made from.
+    pi and Oh My Pi have no session log until the first reply, and the newest in the folder is read until
+    then: it may be another pane's, so nothing goes above a log this pane was not in.
     """
+    named = agent in ("pi", "omp")
+    if named and (log_sid(path) not in chain or pi_session(path).get("parentSession")):
+        return None
     try:
         head, began = log_head(path)
     except OSError:
@@ -2469,6 +2487,8 @@ def earlier_log(agent, cwd, path, chain):
             continue
         p = head.get("payload") or {}
         if agent == "codex" and (p.get("id") != sid or p.get("cwd") != cwd or p.get("parent_thread_id") or not isinstance(p.get("source", ""), str)):
+            continue
+        if named and [pi_session(ref).get(k) for k in ("id", "cwd")] != [sid, cwd]:
             continue
         ended = mtime(ref)
         # A log may get its last record moments after the next session starts (/new).
@@ -3825,6 +3845,9 @@ def main():
     hsid = cur.pop("hsid", None) if isinstance(cur.get("hsid"), str) else None
     # 2.2.32: the sessions the app saw this pane in, and the live session's log for a Load earlier read.
     chain = [s for s in cur.pop("chain", None) or [] if isinstance(s, str) and SAFE_ID.fullmatch(s)]
+    # herdr names pi's and Oh My Pi's sessions by path, not id: the last the app saw is the one it is in now.
+    if agent in ("pi", "omp") and chain:
+        hsid = hsid or chain[-1]
     live_log = cur.pop("live", None)
     live = {"at": 0.0, "report": None}
 
