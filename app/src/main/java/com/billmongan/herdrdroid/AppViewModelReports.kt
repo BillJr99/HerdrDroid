@@ -19,8 +19,7 @@ internal const val WRONG_CARD = "A question card looks wrong."
 internal const val PRIVATE_SCREEN = "This pane is private, so its screen is left out."
 internal const val UNKNOWN_SCREEN = "The app has not checked yet whether this pane is private, so its screen is left out."
 
-/** A watched screen older than this is not the screen of the moment. */
-private const val FRESH_MS = 10_000L
+/** How many of the last log lines about the pane a report holds. */
 private const val TRIED = 20
 
 /**
@@ -62,10 +61,9 @@ private fun AppViewModel.failure(serverId: String, paneId: String?, why: String,
     fun masked(lines: List<String>) = if (lines.isEmpty()) lines else maskScreen(lines.joinToString("\n"), names).lines()
     val rows = when {
         screen != null -> rowsOf(screen)
-        paneId == null -> null
         serverId == current?.id && paneTextPane == paneId && paneText.isNotBlank() -> rowsOf(paneText)
-        pane == null -> null
-        else -> paneReader.screens.get(serverId, pane)?.takeIf { android.os.SystemClock.elapsedRealtime() - it.at < FRESH_MS }?.rows
+        // Rows read ahead for a pane that is not open are only drawn, never put in a file.
+        else -> null
     }
     val size = paneId?.takeIf { serverId == current?.id }?.let { terminalHistory(it) }?.scrollback?.takeIf { it.cols > 0 }
         ?.let { "${it.cols} columns by ${it.viewport} rows" }
