@@ -33,10 +33,11 @@ internal fun readSession(r: TranscriptRead, asked: String?): String? = r.live?.t
 /**
  * herdr names a session for [p] and the kept chat stamped [kept] is not known to be its: another one, or
  * unnamed (kept before 2.2.32). While herdr is behind the terminal ([live]), the terminal's own also counts,
- * but only as long as herdr names the session that report was made about.
+ * but only while herdr names the session, in the
+ * terminal, that the report was made about.
  */
 internal fun otherSession(kept: String?, p: Pane, live: LiveSession?): Boolean =
-    p.sessionId != null && kept != p.sessionId && (kept == null || live?.takeIf { it.herdrStale && it.herdrSid == p.sessionId }?.sid != kept)
+    p.sessionId != null && kept != p.sessionId && (kept == null || live?.takeIf { it.herdrStale && it.herdrSid == p.sessionId && it.terminal == p.terminalId }?.sid != kept)
 
 /** The chats kept in the app's private storage, sealed with a Keystore key; null if that can't be set up. */
 internal fun sealedChatStore(app: Application): ChatStore? = runCatching {
