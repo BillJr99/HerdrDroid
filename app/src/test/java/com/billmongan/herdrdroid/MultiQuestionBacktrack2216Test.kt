@@ -420,7 +420,9 @@ class MultiQuestionBacktrack2216Test {
         vm.notice = null
         vm.moveToQuestion(vm.cardTarget("p1"), cardQ1, 1, "Rollout", feedback = { feedback = it })
         settle()
-        assertTrue("must not send navigation keys when live focus is on Type something.", sent.isEmpty())
+        // 2.2.32: one Up to leave the typed row; the screen still shows it there, so no Left or Right follows.
+        assertEquals("must not send navigation keys while live focus is on Type something.", listOf("up"), sent)
+        sent.clear()
         val expectedTypedRefusal = "Not moved: the highlight is on the typed-answer row. Refresh the question or open the terminal."
         assertEquals(expectedTypedRefusal, vm.notice)
         assertEquals(expectedTypedRefusal, feedback)
