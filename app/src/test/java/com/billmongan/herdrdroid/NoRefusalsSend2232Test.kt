@@ -7,7 +7,6 @@ import com.billmongan.herdrdroid.herdr.CardCheckFailed
 import com.billmongan.herdrdroid.herdr.HerdrError
 import com.billmongan.herdrdroid.herdr.NO_CHANNEL
 import com.billmongan.herdrdroid.herdr.Status
-import com.billmongan.herdrdroid.ssh.Link
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
