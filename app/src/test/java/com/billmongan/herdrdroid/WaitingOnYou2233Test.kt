@@ -12,11 +12,13 @@ import com.billmongan.herdrdroid.questions.ASK_CHANGED
 import com.billmongan.herdrdroid.questions.ASK_CUT
 import com.billmongan.herdrdroid.questions.ASK_GONE
 import com.billmongan.herdrdroid.questions.ASK_LOCKED
+import com.billmongan.herdrdroid.questions.ASK_MASKED
 import com.billmongan.herdrdroid.questions.ASK_NO_WHOLE
 import com.billmongan.herdrdroid.questions.ASK_OFFLINE
 import com.billmongan.herdrdroid.questions.ASK_UNSURE
 import com.billmongan.herdrdroid.questions.WaitingOnYou
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -107,6 +109,29 @@ class WaitingOnYou2233Test {
         assertEquals(emptyList<List<String>>(), a.decided)
         decide(r, approve = false)
         assertEquals("deny", a.decided.single()[1])
+    }
+
+    @Test fun aCommandWithAHiddenPartIsShownButOnlyDenied() = rig {
+        a.ask("Q-1", command = "echo start", cut = true)
+        a.whole["Q-1"] = "echo start; login --token=[masked]"; a.masked += "Q-1"
+        val r = read().single()
+        assertFalse(vm.waiting.hidden(r))
+        vm.waiting.openWhole(r); idle()
+        assertEquals("echo start; login --token=[masked]", vm.waiting.wholeOf(r))
+        assertTrue(vm.waiting.hidden(r))
+        repeat(2) { read(); decide(r); assertEquals(ASK_MASKED, vm.waiting.said) }
+        assertEquals(emptyList<List<String>>(), a.decided)
+        decide(r, approve = false)
+        assertEquals("deny", a.decided.single()[1])
+    }
+
+    @Test fun aRowTheListAlreadyMarksAsHiddenIsNotApprovedEither() = rig {
+        a.ask("Q-1"); a.items.getValue("Q-1").put("masked", true)
+        val r = read().single()
+        assertFalse("nor with several", vm.waiting.together(r))
+        decide(r)
+        assertEquals(ASK_MASKED, vm.waiting.said)
+        assertEquals(emptyList<List<String>>(), a.decided)
     }
 
     @Test fun nothingIsShownOrDecidedWhileLocked() = rig {

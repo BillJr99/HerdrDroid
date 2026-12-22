@@ -74,6 +74,13 @@ class AskQueue2233Test {
         assertNull(parseAskWhole(sample))
     }
 
+    @Test fun onlyAClearNoOrNoWordAtAllMeansNothingIsHidden() {
+        fun masked(field: String) = checkNotNull(parseAskList(one(""""command":"ls","cut":false$field"""))).items.single().masked
+        assertFalse(masked(""))
+        assertFalse(masked(""","masked":false"""))
+        for (odd in listOf("true", "null", "\"no\"", "1")) assertTrue(odd, masked(""","masked":$odd"""))
+    }
+
     /** Run by a real shell: a home without the tool answers 127, one with it gets the arguments as they are. */
     @Test fun theToolIsFoundInTheHomeAndItsAbsenceIsSaid() {
         val home = kotlin.io.path.createTempDirectory("ask-queue").toFile()

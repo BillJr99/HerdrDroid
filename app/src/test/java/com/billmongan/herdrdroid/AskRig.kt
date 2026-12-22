@@ -32,6 +32,8 @@ internal class AskSide(id: String) : Herdr.Commands {
     /** Id to its row; the whole command of a shortened one is in [whole]. */
     val items = LinkedHashMap<String, JSONObject>()
     val whole = HashMap<String, String>()
+    /** Requests whose [whole] answer still hides a part of the command. */
+    val masked = HashSet<String>()
     var hasTool = true
     var hasShow = true
     var garbage = false
@@ -67,7 +69,7 @@ internal class AskSide(id: String) : Herdr.Commands {
                     !hasShow -> ExecResult(2, "", "unknown command")
                     item == null || item.getString("digest") != args[3] -> ExecResult(3, "", "")
                     else -> ExecResult(0, JSONObject().put("v", 1).put("now", now).put("item",
-                        JSONObject(item.toString()).put("command", whole.getValue(args[1])).put("cut", false)).toString(), "")
+                        JSONObject(item.toString()).put("command", whole.getValue(args[1])).put("cut", false).apply { if (args[1] in masked) put("masked", true) }).toString(), "")
                 }
             }
             "decide" -> {

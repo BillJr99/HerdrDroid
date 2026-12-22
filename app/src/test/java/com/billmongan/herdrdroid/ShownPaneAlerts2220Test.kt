@@ -594,6 +594,49 @@ class ShownPaneAlerts2220Test {
         }
     }
 
+    /**
+     * 2.2.33: herdr says "blocked" for a few seconds and then "working", with no question. No alert comes, whether the
+     * screen showed the agent at work, showed its empty input box or could not be read.
+     */
+    @Test fun aShortWaitWithNoQuestionRaisesNothing() {
+        for (screen in listOf(WORKING, DONE, "")) {
+            val fake = Fake(screen)
+            vm.herdr = fake.client
+            asks(here) { fake.client }
+            waitFor { fake.reads().isNotEmpty() }
+            repeat(15) { step(); assertFalse("no alert while it settles: $screen", shows(here)) } // 3 s
+            poll(here.copy(status = Status.WORKING)) { fake.client }
+            repeat(3) { settle(); assertFalse("working again: $screen", shows(here)) } // 12 s
+        }
+    }
+
+    /** A wait that goes on is announced: a question at the first read, a screen that can't be read at the second. */
+    @Test fun aWaitThatGoesOnIsStillAnnounced() {
+        val asking = Fake(question)
+        vm.herdr = asking.client
+        asks(here) { asking.client }
+        repeat(10) { step() } // 2 s: before any second look
+        assertEquals("Claude needs you · FixtureA", title(here))
+        poll(here.copy(status = Status.WORKING)) { asking.client }
+        assertFalse(shows(here))
+        val dark = Fake("")
+        vm.herdr = dark.client
+        asks(here) { dark.client }
+        waitFor { shows(here) }
+        assertEquals(2, dark.reads().size)
+        assertFalse(silent(here))
+    }
+
+    /** The first read failed and the second did not: the alert has the question. */
+    @Test fun aQuestionReadOnlyAtTheSecondLookIsAnnouncedWhole() {
+        val fake = Fake(question)
+        fake.onRead = { n -> if (n == 0) "" else null }
+        vm.herdr = fake.client
+        asks(here) { fake.client }
+        waitFor { shows(here) }
+        assertEquals("Claude needs you · FixtureA", title(here))
+    }
+
     /** One odd read, as in a resize, neither clears the alert nor lets the same dialog sound again. */
     @Test fun oneOddReadDoesNotSoundTheSameDialogAgain() {
         val fake = Fake(unreadExitDialog())

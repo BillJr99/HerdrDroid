@@ -123,6 +123,15 @@ class WaitingOnYou2233UiTest {
         rule.onNodeWithTag("ask-approve").assertIsEnabled()
     }
 
+    @Test fun aCommandWithAHiddenPartSaysSoAndCanOnlyBeDenied() {
+        rule.setContent { List_(listOf(ask("a", cut = true, command = "echo start"))) { AskView("echo start; login --token=[masked]", masked = true) } }
+        rule.onNodeWithTag("ask-show").performClick()
+        rule.onNodeWithTag("ask-command").assertTextEquals("echo start; login --token=[masked]")
+        rule.onNodeWithTag("ask-masked").assertTextEquals(com.billmongan.herdrdroid.questions.ASK_MASKED)
+        rule.onNodeWithTag("ask-approve").assertIsNotEnabled()
+        rule.onNodeWithTag("ask-deny").assertIsEnabled()
+    }
+
     @Test fun severalIsOfferedOnlyForRowsThatCanBeUndoneAndListsEach() {
         val rows = listOf(ask("a", 9), ask("b", 8, Undo.NO), ask("c", 7))
         var asking by mutableStateOf<AskConfirm?>(null)
