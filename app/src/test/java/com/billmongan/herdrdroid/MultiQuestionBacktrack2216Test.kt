@@ -403,6 +403,28 @@ class MultiQuestionBacktrack2216Test {
         assertEquals(listOf("left"), sentKeys)
     }
 
+    /** 2.2.32: a step tap from the typed row, after one blank read and one screen that moved at the check, still lands. */
+    @Test fun aStepTapLeavesTheTypedRowAndOutlastsAMovingScreen() {
+        fun first(row: Int) = twoQuestionScreen(tabIndex = 0, q1Done = false, q2Done = false, q1Selection = row)
+        var screen = first(4)
+        var reads = 0
+        var moved = false
+        val sent = mutableListOf<List<String>>()
+        val outcome = runBlocking {
+            QuestionPills.move("claude", checkNotNull(detectPrompt(first(1), true, "claude")), 1, "Rollout", mutableMapOf(),
+                read = { if (reads++ == 0) null else screen },
+                detect = { detectPrompt(it, true, "claude") },
+                stillCurrent = { true },
+                send = { keys ->
+                    if (keys == listOf("right") && !moved) { moved = true; throw com.billmongan.herdrdroid.herdr.CardChanged() }
+                    sent += keys
+                    screen = if (keys == listOf("up")) first(3) else twoQuestionScreen(tabIndex = 1, q1Done = false, q2Done = false)
+                })
+        }
+        assertEquals(QuestionPills.Outcome.Moved(1, listOf("right")), outcome)
+        assertEquals(listOf(listOf("up"), listOf("right")), sent)
+    }
+
     @Test fun moveToQuestionRefusesWhenFocusIsOnTypeSomethingOrHighlightIsUnknown() = fixture {
         // 1. Focus on "Type something." on live screen (shown card still highlights option 1 so user taps Back/Next).
         val shownQ1 = twoQuestionScreen(tabIndex = 0, q1Done = false, q2Done = false, q1Selection = 1)
