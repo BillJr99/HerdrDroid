@@ -12,7 +12,10 @@ import com.billmongan.herdrdroid.herdr.agentErrorNotice
 import com.billmongan.herdrdroid.lastLine
 import com.billmongan.herdrdroid.store.AppPrefs
 import com.billmongan.herdrdroid.transcript.TranscriptRead
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -28,8 +31,9 @@ internal class Away(private val vm: AppViewModel) {
 
     /** Each server's last complete list, also while the app is in front: what leaving starts from. */
     private val latest = HashMap<String, AwayServer>()
-    // A log left open is from before Android ended the app: the comparison goes on from there.
-    private var log = AwayLog.read(prefs.awayLog).takeIf { it.away } ?: AwayLog()
+    // A log left open is from before Android ended the app: the comparison goes on from there. One that ended between
+    // your return and its card counts as still away, so the next start makes the card.
+    private var log = AwayLog.read(prefs.awayLog).copy(back = 0)
     private var savedAt = 0L
     private var pending by mutableStateOf(emptySet<String>())
     private var job: Job? = null
@@ -44,8 +48,15 @@ internal class Away(private val vm: AppViewModel) {
         if (changed || now() - savedAt >= SAVE_MS) { prefs.awayLog = next.save(); savedAt = now() }
     }
 
-    fun left() {
+    /** Ends the card being made and every look for it. */
+    private fun stop() {
         job?.cancel()
+        looks.values.forEach { it.cancel() }
+        looks.clear()
+    }
+
+    fun left() {
+        stop()
         // Left again before every server was read: the first leave still counts for them.
         val unread = log.servers.filterKeys { it in pending }
         keep(if (unread.isEmpty()) AwayLog(left = now(), servers = latest.toMap()) else AwayLog(log.left, 0, latest + unread, log.events))
@@ -68,76 +79,102 @@ internal class Away(private val vm: AppViewModel) {
 
     /** Every pane list of every server comes through here. A partial one proves nothing about the panes it left out. */
     fun seen(serverId: String, label: String, panes: List<Pane>, complete: Boolean, client: () -> Herdr?) {
+        // A turn that ends after the first list since your return is not part of the time away.
+        if (log.away || serverId in pending && serverId !in looks) within[serverId] = log.left else within -= serverId
         if (!complete) return
+        latest[serverId] = AwayLog.snapshot(label, panes, now())
         val was = log.servers[serverId]
         if (log.away) keep(log.read(serverId, label, panes, now()))
-        else if (log.back > 0 && serverId in pending && was != null && looking.add(serverId)) {
+        else if (log.back > 0 && serverId in pending && was != null && serverId !in looks) {
             keep(log.read(serverId, label, panes, now()))
-            vm.viewModelScope.launch {
-                try {
-                    if (log.servers.getValue(serverId).readAt - was.readAt > AwayLog.GAP_MS)
-                        withTimeoutOrNull(LOOK_MS) { look(serverId, label, panes, was, client() ?: return@withTimeoutOrNull) }
-                } finally {
-                    looking -= serverId
-                }
+            val gap = log.servers.getValue(serverId).readAt - was.readAt > AwayLog.GAP_MS
+            val look = vm.viewModelScope.launch(start = CoroutineStart.LAZY) {
+                if (gap) withTimeoutOrNull(LOOK_MS) { look(serverId, label, panes, was, client() ?: return@withTimeoutOrNull) }
+                looks -= serverId
                 pending = pending - serverId
                 // It came after the card did.
                 if (job?.isActive != true) show()
             }
+            looks[serverId] = look
+            look.start()
         }
-        latest[serverId] = AwayLog.snapshot(label, panes, now())
     }
 
-    private val looking = HashSet<String>()
+    /** The looks under way, by server. */
+    private val looks = HashMap<String, Job>()
+
+    /** The servers whose newest list belongs to a time away, and when that began. */
+    private val within = HashMap<String, Long>()
 
     /**
      * After a gap the lists show only the two ends. The log gives the time of the last output, so a turn that began and
      * ended in the gap is found too, and the screen says whether it ended on an error.
      */
     private suspend fun look(serverId: String, label: String, panes: List<Pane>, was: AwayServer, h: Herdr) {
-        fun told(p: Pane) = log.events.firstOrNull { it.serverId == serverId && it.paneId == p.id }
-        val over = panes.filter { it.counts && it.status.over && told(it)?.kind != AwayKind.SEND_FAILED }
-            .sortedBy { told(it)?.kind != AwayKind.FINISHED }.take(LOOK_AT)
+        fun told(p: Pane) = log.told(serverId, p.id, p.who)
+        val connection = h.connectionIdentity
+        val over = panes.filter { it.counts && it.status.over }.sortedBy { told(it)?.kind != AwayKind.FINISHED }.take(LOOK_AT)
         for (p in over) {
-            if (log.away) return
+            // What was read is about this agent's last turn only while it is still there and has not started another.
+            fun same() = latest[serverId]?.panes?.get(p.id)?.let { it.who == p.who && it.status.over } == true &&
+                (connection == null || h.connectionIdentity === connection)
+            if (!same()) continue
             val read = runCatching { h.transcript(p, "", vm.transcriptScript) }.getOrNull()
-            val at = read?.let { endOf(it, now()) }?.takeIf { it > was.readAt }
+            currentCoroutineContext().ensureActive()
+            val at = read?.let { endOf(it, now()) }?.takeIf { it > was.readAt && it <= log.back }
             val event = told(p)
             if (at == null && event?.kind != AwayKind.FINISHED) continue
             val screen = runCatching { h.read(p.id, 80, preserveGlyphs = true) }.getOrNull().orEmpty()
+            currentCoroutineContext().ensureActive()
+            if (!same()) continue
             val error = agentErrorNotice(screen, p.agent, p.agentName)
             keep(log.add(AwayEvent(
                 if (error != null) AwayKind.FAILED else AwayKind.FINISHED, serverId, label, p.id, p.agentName,
-                at ?: was.readAt, if (at != null) AwayWhen.EXACT else AwayWhen.AFTER, error?.summary ?: lastLine(screen, p.agent),
+                at ?: was.readAt, if (at != null) AwayWhen.EXACT else AwayWhen.AFTER, error?.summary ?: lastLine(screen, p.agent), who = p.who,
             )))
         }
     }
 
-    /** A watched agent's turn has ended for good: its error or its last line, for the finish [seen] noted. */
-    fun ended(serverId: String, paneId: String, error: String?, line: String) {
-        val e = log.events.firstOrNull { it.serverId == serverId && it.paneId == paneId && it.kind == AwayKind.FINISHED } ?: return
-        keep(log.add(if (error != null) e.copy(kind = AwayKind.FAILED, text = error) else e.copy(text = line)))
+    /**
+     * For a turn that ended in the list [seen] just took: what to call with its error or its last line once its screen
+     * was read. By then the card may be up, so the finish is looked for there too.
+     */
+    fun ending(serverId: String, p: Pane): (error: String?, line: String) -> Unit {
+        val left = within[serverId] ?: return { _, _ -> }
+        return { error, line ->
+            fun List<AwayEvent>.told() = map { e ->
+                if (e.kind != AwayKind.FINISHED || e.serverId != serverId || e.paneId != p.id || e.who != p.who) e
+                else if (error != null) e.copy(kind = AwayKind.FAILED, text = error) else e.copy(text = line)
+            }
+            if (log.left == left) keep(log.copy(events = log.events.told()))
+            card?.takeIf { it.left == left }?.let { put(it.copy(events = it.events.told().ordered())) }
+        }
     }
 
     fun sendFailed(serverId: String, label: String, paneId: String, text: String) {
         if (!log.away) return
-        val name = log.servers[serverId]?.panes?.get(paneId)?.name ?: vm.sessions().firstOrNull { it.server.id == serverId && it.pane.id == paneId }?.pane?.agentName
-        keep(log.add(AwayEvent(AwayKind.SEND_FAILED, serverId, label, paneId, name ?: "an agent", now(), AwayWhen.EXACT, text)))
+        val pane = log.servers[serverId]?.panes?.get(paneId)
+        val name = pane?.name ?: vm.sessions().firstOrNull { it.server.id == serverId && it.pane.id == paneId }?.pane?.agentName
+        keep(log.add(AwayEvent(AwayKind.SEND_FAILED, serverId, label, paneId, name ?: "an agent", now(), AwayWhen.EXACT, text, who = pane?.who.orEmpty())))
     }
 
     private fun show() {
         if (log.back == 0L) return
         val known = vm.servers.mapTo(HashSet()) { it.id }
-        val next = log.copy(events = log.events.filter { it.serverId in known }).summary(pending.filterTo(HashSet()) { it in known }) ?: return
+        val next = log.copy(events = log.events.filter { it.serverId in known }).summary(pending.filterTo(HashSet()) { it in known })
+        if (next != null) put(next)
+        if (pending.isEmpty()) keep(AwayLog())
+    }
+
+    private fun put(next: AwaySummary) {
         card = next
         prefs.awayCard = next.save()
-        if (pending.isEmpty()) keep(AwayLog())
     }
 
     fun dismiss() {
         card = null
         prefs.awayCard = ""
-        if (!log.away) { pending = emptySet(); job?.cancel(); keep(AwayLog()) }
+        if (!log.away) { stop(); pending = emptySet(); keep(AwayLog()) }
     }
 
     companion object {

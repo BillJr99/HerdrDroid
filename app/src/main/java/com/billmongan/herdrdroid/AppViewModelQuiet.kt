@@ -48,6 +48,7 @@ internal fun AppViewModel.noteFinish(serverId: String, serverLabel: String, p: P
     val replaced = finishes.who.put(key, who).let { it != null && it != who }
     if (replaced || p.status == Status.WORKING || p.status == Status.NEEDS_YOU) finishes.jobs.remove(key)?.cancel()
     if (replaced || before != Status.WORKING || !p.status.over || p.agent == null) return
+    val ended = away.ending(serverId, p)
     finishes.jobs[key] = viewModelScope.launch {
         delay(Follows.SETTLE_MS)
         fun over() = watching && lastStatus[key]?.over == true && finishes.who[key] == who && !probePane(serverId, p.id)
@@ -63,9 +64,9 @@ internal fun AppViewModel.noteFinish(serverId: String, serverLabel: String, p: P
         val text = read?.takeIf { h === client() && (connection == null || h?.connectionIdentity === connection) }.orEmpty()
         val followed = Follows.has(prefs, serverId, p)
         if (followed) Follows.set(prefs, serverId, p, false)
-        if (paneOnScreen(serverId, p.id)) return@launch
         val error = com.billmongan.herdrdroid.herdr.agentErrorNotice(text, p.agent, p.agentName)
-        away.ended(serverId, p.id, error?.summary, lastLine(text, p.agent))
+        ended(error?.summary, lastLine(text, p.agent))
+        if (paneOnScreen(serverId, p.id)) return@launch
         when {
             error != null -> if (!errorAcknowledged(serverId, p, error)) Notify.agentError(app, serverId, serverLabel, p.id, p.agentName, error.summary)
             followed -> Notify.done(app, serverId, serverLabel, p.id, p.agentName, lastLine(text, p.agent))

@@ -89,7 +89,7 @@ internal fun AwayCard(summary: AwaySummary, needs: (AwayEvent) -> Boolean, onOpe
             Text("While you were away, since ${clock(summary.left)}", color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
                 modifier = Modifier.semantics { heading() })
             rows.forEach { e ->
-                key(e.serverId, e.paneId) {
+                key(e.line) {
                     val color = when (e.kind) {
                         AwayKind.NEEDS_YOU -> Palette.OrangeInk
                         AwayKind.FAILED, AwayKind.SEND_FAILED -> Palette.Red
