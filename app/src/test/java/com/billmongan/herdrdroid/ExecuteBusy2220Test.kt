@@ -214,7 +214,7 @@ class ExecuteBusy2220Test {
     @Test fun aMenuActionWaitsForARunningTurn() {
         phase("idle", res("idle").midTurn())
         state("panes", listOf(pane.copy(backgroundBusy = true)))
-        vm.runCommand("p1", "/model sonnet")
+        vm.newSession("p1")
         settle(1_500)
         assertEquals(0, writes().size)
         assertTrue(vm.menuActionWaiting("p1"))

@@ -38,8 +38,8 @@ class JunieModes2217Test {
         val wrapped = screen("brave-on")
         for (name in listOf("junie", "junie-cli", "jetbrains-junie", "junie_cli")) {
             val brave = checkNotNull(PaneControls.approvals(name))
-            assertEquals("auto", brave.read(wrapped))
-            assertEquals("auto", brave.read(wrapped.substringBefore('\n')))
+            assertEquals("on", brave.read(wrapped))
+            assertEquals("on", brave.read(wrapped.substringBefore('\n')))
             assertEquals("default", PaneControls.modes(name)?.read(wrapped))
             assertEquals(13.0, footerContext(name, wrapped, 42)?.percent)
             assertEquals("Junie Lite JetBrains AI", footerModel(name, wrapped))
@@ -62,10 +62,9 @@ class JunieModes2217Test {
         val brave = checkNotNull(PaneControls.approvals("junie"))
         val idle = screen("idle")
         assertEquals("shift+tab", plan.key)
-        assertEquals("ctrl+b", brave.key)
+        assertEquals("alt+b", brave.key)
         assertEquals("auto", brave.read(idle))
         assertEquals("default", plan.read(idle))
-        // Synthetic, not captured. Only auto and on have been observed.
         val off = idle.replace("Brave auto", "Brave off")
         assertEquals("off", brave.read(off))
         assertEquals("plan", plan.read(idle.replace("⚑ Brave auto", "⚑ Plan")))
@@ -92,6 +91,6 @@ class JunieBraveDialog2217Test {
         rule.runOnIdle { assertTrue(picked.isEmpty()) }
         rule.onNodeWithText("Turn it on").performClick()
         rule.runOnIdle { assertEquals(listOf("auto"), picked) }
-        assertTrue(spec.how.contains("once"))
+        assertTrue(spec.how.contains("each time"))
     }
 }

@@ -98,7 +98,7 @@ class PaneControlDialogs220Test {
             )
         }
         rule.onNodeWithText("Checking session…").assertIsDisplayed()
-        rule.onNodeWithText("Hermes is busy. Sessions can be changed once it's idle.").assertDoesNotExist()
+        rule.onNodeWithText("Hermes is busy. What you pick here waits until it is done.").assertDoesNotExist()
     }
 
     @Test fun aBusyAgentStillSaysToWait() {
@@ -109,7 +109,7 @@ class PaneControlDialogs220Test {
                 idle = false, onNew = {}, onPick = {}, onPicker = null, dismissOnPick = false, onDismiss = {},
             )
         }
-        rule.onNodeWithText("Hermes is busy. Sessions can be changed once it's idle.").assertIsDisplayed()
+        rule.onNodeWithText("Hermes is busy. What you pick here waits until it is done.").assertIsDisplayed()
         rule.onNodeWithText("Checking session…").assertDoesNotExist()
     }
 }

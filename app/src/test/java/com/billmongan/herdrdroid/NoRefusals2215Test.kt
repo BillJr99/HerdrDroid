@@ -190,17 +190,17 @@ class NoRefusals2215Test {
         assertTrue(fake.writes().toString(), fake.writes().any { "/effort high" in it })
     }
 
-    @Test fun aWaitThatOutlastsItsLimitSaysSoInsteadOfWaitingForever() {
+    /** 2.2.33: it had a limit of ten minutes; a long turn, a lock or a lost link outlasts that. */
+    @Test fun aWaitLastsAsLongAsTheTurn() {
         vm.menuWaitPollMs = 300
-        // The limit is wall-clock time; 1 ms has passed by the first check.
-        vm.menuWaitLimitMs = 1
         val fake = Fake(res("$dir/bg-shell-133.ansi"))
         open(fake, claude(Status.WORKING))
         vm.newSession("w1:p1")
-        settle(8)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMinutes(45))
+        settle(4)
         assertTrue(fake.writes().isEmpty())
-        assertFalse(vm.menuActionWaiting("w1:p1"))
-        assertTrue(vm.error.orEmpty(), vm.error.orEmpty().contains("not done"))
+        assertTrue(vm.menuActionWaiting("w1:p1"))
+        assertNull(vm.error, vm.error)
     }
 
     @Test fun aUsageCommandToAWorkingPaneWaitsThenGoesOnceItIsIdle() {

@@ -65,15 +65,31 @@ internal fun AppViewModel.heldAdmission(p: AppViewModel.PendingSend): () -> Bool
     return { began || (!locked && !keptQuiet).also { began = it } }
 }
 
+/** Your own command that starts or opens another session, once it went to the pane: from which session, and the first one seen after it. */
+internal class OwnSessionCommand(val row: Long?, val at: Long, val from: String?) { @Volatile var to: String? = null }
+
+private val SESSION_STARTERS = setOf("/clear", "/new", "/reset", "/resume", "/session", "/sessions", "/fork", "/branch", "/continue", "/switch", "/compress")
+private val Pane.anySession: String? get() = namedSession ?: terminalId
+
+/** [text] went to [pane], as the row [row] or from a menu. */
+internal fun AppViewModel.noteOwnCommand(server: String?, pane: Pane, text: String, row: Long? = null) {
+    if (text.trim().substringBefore(' ').lowercase() in SESSION_STARTERS)
+        ownCommands[server to pane.id] = OwnSessionCommand(row, System.currentTimeMillis(), pane.anySession)
+}
+
 /**
- * Whether [now] runs another session than the one [p] was written for. A session that your own command (/clear, /resume)
- * may have started is no such change: one sent at most two minutes before [p], or since, counts as yours.
+ * Whether [now] runs another session than the one [p] was written for. The first session that your own command (/clear,
+ * /resume) started is no such change, when the command went at most two minutes before [p], or since. The command's own
+ * row gets no such pass, and neither does a session after that one.
  */
 internal fun AppViewModel.sessionReplaced(p: AppViewModel.PendingSend, now: Pane): Boolean {
     val was = p.recipient ?: return false
     val changed = if (was.namedSession != null && now.namedSession != null) was.namedSession != now.namedSession
         else was.terminalId != null && now.terminalId != null && was.terminalId != now.terminalId
-    return changed && (ownCommandAt[p.serverId to p.paneId] ?: 0L) < p.at - 120_000L
+    if (!changed) return false
+    val own = ownCommands[p.serverId to p.paneId]?.takeIf { it.row != p.id && it.at >= p.at - 120_000L && it.from == was.anySession } ?: return true
+    if (own.to == null) own.to = now.anySession
+    return own.to != now.anySession
 }
 
 /** How long a queued message that could not go waits before its next try: 15 seconds, then longer, at most two minutes. */

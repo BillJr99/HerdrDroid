@@ -790,11 +790,10 @@ class AppViewModel internal constructor(
     val lastSent: Pair<String, String>?
         get() = lastSentMark?.takeIf { it.serverId == current?.id }?.let { it.paneId to it.text }
 
-    /** When you last sent each pane a command of its own, such as /clear ([sessionReplaced]). */
-    internal val ownCommandAt = java.util.concurrent.ConcurrentHashMap<Pair<String?, String>, Long>()
+    /** The last command each pane got from you that opens another session ([sessionReplaced]). */
+    internal val ownCommands = java.util.concurrent.ConcurrentHashMap<Pair<String?, String>, OwnSessionCommand>()
     private fun markSent(serverId: String?, paneId: String, text: String) {
         lastSentMark = SentMark(serverId, paneId, text)
-        if (text.startsWith("/")) ownCommandAt[serverId to paneId] = System.currentTimeMillis()
     }
     var lastSentAt by mutableStateOf(0L)
         private set
@@ -1557,6 +1556,7 @@ class AppViewModel internal constructor(
         }
         locked = false
         panesFreshFrom = android.os.SystemClock.elapsedRealtime()
+        if (link == Link.CONNECTED) viewModelScope.launch { refreshPanes() }
         if (queue.isNotEmpty()) viewModelScope.launch { flushQueue() }
         updateAgentMessagingSession()
         startBackgroundChecks()
@@ -4123,8 +4123,11 @@ class AppViewModel internal constructor(
         return ok && (got || transcriptClock() - started > 5_000)
     }
 
+    private var transcriptAppliedAt = 0L
+
     private fun applyTranscript(paneId: String, r: TranscriptRead, bound: LogBound) {
         if (transcriptPane != paneId) return
+        transcriptAppliedAt = android.os.SystemClock.elapsedRealtime()
         // "No log" twice in a row settles the view, and a kept copy then goes: it is not live.
         val shownHere = (screen as? Screen.Agent)?.paneId == paneId
         val keptMissed = !r.ok && transcriptSaved && transcriptCursor.isEmpty()
@@ -4231,7 +4234,7 @@ class AppViewModel internal constructor(
             // "/model opus"), not as your message: a note that came in after it was sent clears it.
             val notes = transcriptItems.thisSession().takeLast(30).filterIsInstance<com.billmongan.herdrdroid.transcript.NoteItem>().map { norm(it.text.removePrefix("/")) }
             // A send still waiting (1.4.4) was never typed: a copy of it in the log is another message (from Grok's review).
-            val seen = mine.filter { p -> !p.waiting && !p.awaitingLink && (
+            val seen = mine.filter { p -> (!p.waiting || p.again) && !p.awaitingLink && (
                 sameTextCount(p.text) > p.seenBefore ||
                     (p.text.startsWith("/") && notes.any { n -> n.startsWith(norm(p.text.removePrefix("/").substringBefore(' '))) }))
             }
@@ -4305,6 +4308,8 @@ class AppViewModel internal constructor(
                            val held: String? = null,
                            /** Held, and being retried quietly until the input line is clear (1.4.4). */
                            val waiting: Boolean = false,
+                           /** It waits to go a second time and the first copy may have arrived: the agent's log can end it. */
+                           val again: Boolean = false,
                            val awaitingLink: Boolean = false,
                            internal val hermesTarget: Pane? = null,
                            /** 2.2.20: what the last tap on this row (Send immediately, Edit, Remove) could not do, shown on the row. */
@@ -4477,6 +4482,7 @@ class AppViewModel internal constructor(
             return sayOnRow(pending.id, "Not sent: the pane has another agent now. The message stays here.")
         val binding = untilLocked(pending.bound ?: BoundSend(recipient, pending.text))
         val connection = herdr?.connectionIdentity
+        if (pending.held == null || pending.held == MAY_HAVE_SENT) pendingSends = pendingSends.map { if (it.id == pending.id) it.copy(again = true) else it }
         // 2.2.32: "Send again" is consent for this text to this agent, so what only passes is waited out.
         if (linkDown || connection == null) return waitOn(pending, LINK_HOLD, binding)
         if (target == null) return waitOn(pending, UNLISTED_HOLD, binding)
@@ -4488,7 +4494,7 @@ class AppViewModel internal constructor(
         if (binding.connection != null && binding.connection !== connection) return
         dismissPending(pending.id)
         sendOne(target, pending.text, bound = binding.copy(connection = connection), delivered = then,
-            retryOf = pending)
+            retryOf = if (pending.held == null || pending.held == MAY_HAVE_SENT) pending.copy(again = true) else pending)
     }
 
     /** For each held send, what to do once it is delivered (see [forceSendPending]). */
@@ -5634,7 +5640,8 @@ class AppViewModel internal constructor(
             val line = LongText.fileLine(receipt)
             // 2.2.8: the upload can take a while; the file's line goes only to the occupant it was for.
             if (boundMoved(bound, pane.id)) { refuseBound(checkNotNull(bound), server); return@act }
-            val child = sendOne(pane(pane.id) ?: pane, line, force, failed, bound, delivered,
+            // The pane as it was at the tap: the upload can outlast a lock, or the session it was for.
+            val child = sendOne(pane, line, force, failed, bound, delivered, late = true,
                 onPendingId = onPendingId, ephemeral = ephemeral, dropped = dropped, onHeld = onHold)
             onChild?.invoke(child)
         }
@@ -5653,7 +5660,7 @@ class AppViewModel internal constructor(
     private fun sendOne(pane: Pane, text: String, force: Boolean = false, failed: ((String, Boolean) -> Unit)? = null,
                         bound: BoundSend? = null, delivered: () -> Unit = {},
                         onHeld: (() -> Unit)? = null, onPendingId: ((Long) -> Unit)? = null, retryOf: PendingSend? = null,
-                        ephemeral: Boolean = retryOf != null, dropped: (() -> Unit)? = null): Job? {
+                        ephemeral: Boolean = retryOf != null, dropped: (() -> Unit)? = null, late: Boolean = false): Job? {
         val serverId = current?.id
         markSent(serverId, pane.id, text)
         lastSentAt = System.currentTimeMillis()
@@ -5666,12 +5673,14 @@ class AppViewModel internal constructor(
         fun acknowledge() {
             if (acknowledged) return
             acknowledged = true
+            noteOwnCommand(serverId, pane, text, pendingId)
             if (guarded) tookCopy(pendingId)
             delivered()
         }
         pendingSends = pendingSends + PendingSend(
             pendingId, pane.id, text, lastSentAt,
-            if (transcriptPane == pane.id) sameTextCount(text) else 0,
+            retryOf?.takeIf { it.again }?.seenBefore ?: if (transcriptPane == pane.id) sameTextCount(text) else 0,
+            again = retryOf?.again == true,
             hermesTarget = pane.takeIf { it.agent == "hermes" },
             serverId = serverId,
             bound = if (retryOf == null) bound else retryOf.bound,
@@ -5699,9 +5708,13 @@ class AppViewModel internal constructor(
                 return@act
             }
             // Tapped with the link down: it goes as a held message does, once the panes are listed again.
-            if (failed == null && bound == null && retryOf == null && !ephemeral && pendingSends.any { it.id == pendingId && it.awaitingLink } &&
-                !com.billmongan.herdrdroid.herdr.opensUsageDialog(pane.agent, text) && com.billmongan.herdrdroid.herdr.btwQuestion(pane.agent, text) == null)
-                return@act holdRow(LINK_HOLD)
+            if (failed == null && bound == null && retryOf == null && !ephemeral && pendingSends.any { it.id == pendingId && it.awaitingLink }) {
+                if (!com.billmongan.herdrdroid.herdr.opensUsageDialog(pane.agent, text) && com.billmongan.herdrdroid.herdr.btwQuestion(pane.agent, text) == null)
+                    return@act holdRow(LINK_HOLD)
+                // One that opens a dialog has its own wait, with the same checks.
+                pendingSends = pendingSends.map { if (it.id == pendingId) it.copy(held = LINK_HOLD, waiting = false, undelivered = true, awaitingLink = false) else it }
+                return@act retryUsageWhenIdle(serverId ?: return@act, pane, text, pendingId)
+            }
             val verifyOpenCode = isOpenCode(pane.agent) && h.backend == Backend.TUI
             val verifyHermes = pane.agent == "hermes" && h.backend == Backend.TUI
             var openCodeRead: OpenCodeSendRead? = null
@@ -5736,6 +5749,9 @@ class AppViewModel internal constructor(
                     earlier -> EARLIER_HOLD
                     // 2.2.20: never typed to another agent than the one it was written for.
                     bound == null && !pane.agent.isNullOrBlank() && pane.otherHarness(now) -> OTHER_AGENT_HOLD
+                    late && bound == null && pendingSends.any { it.id == pendingId && sessionReplaced(it, now) } -> OTHER_AGENT_HOLD
+                    late && bound == null && locked -> LOCK_HOLD
+                    late && bound == null && keptQuiet -> AWAY_HOLD
                     screenNow.isNullOrBlank() -> "its screen couldn't be read first"
                     leftOpen -> USAGE_HOLD
                     usageDialogShown(now.agent, screenNow) -> panelHold(serverId, now, screenNow)
@@ -5914,9 +5930,10 @@ class AppViewModel internal constructor(
             while (isActive) {
                 delay(menuWaitPollMs)
                 if (pendingSends.none { it.id == pendingId }) return@launch
-                if (current?.id != serverId || link != Link.CONNECTED || herdr == null) continue
+                if (current?.id != serverId || link != Link.CONNECTED || herdr == null || locked || keptQuiet || panesStale()) continue
                 val p = pane(pane.id) ?: continue
-                if (!p.sameCardOccupant(pane)) return@launch
+                val row = pendingSends.firstOrNull { it.id == pendingId } ?: return@launch
+                if (!p.sameCardOccupant(pane) || sessionReplaced(row, p)) return@launch sayOnRow(pendingId, "Not sent: the pane has another session now. The command stays here.")
                 if (queueStatus(p).let { it != Status.IDLE && it != Status.DONE } || (p.scrollOffset ?: 0) != 0 || answerInFlight(p.id) ||
                     pendingSends.any { it.isFor(serverId, p.id) && it.id != pendingId && (it.waiting || it.awaitingLink) }) continue
                 break
@@ -6104,6 +6121,9 @@ class AppViewModel internal constructor(
                     link != Link.CONNECTED || h == null -> LINK_HOLD
                     quiet != null -> quiet
                     p.bound == null && panesStale() -> LINK_HOLD
+                    // The log since the reconnect may show the first copy.
+                    p.again && transcriptPane == p.paneId && transcriptState == TranscriptMode.ON && transcriptAppliedAt < panesFreshFrom &&
+                        android.os.SystemClock.elapsedRealtime() - panesFreshFrom < 15_000L -> LINK_HOLD
                     p.bound?.keepRow == true && !p.bound.admit() -> LOCK_HOLD
                     pn == null -> UNLISTED_HOLD
                     // A question that came up since is answered first, never typed into (1.4.4); 2.2.14: judged after the
@@ -6383,16 +6403,20 @@ class AppViewModel internal constructor(
             pane(p.paneId)?.sameCardOccupant(pn) == true && current?.id == server &&
             !boundMoved(p.bound, p.paneId)
         val screen = quietly { it.readStyledViewport(p.paneId, connection) } ?: return null
-        if (!currentTarget() || !stashAllowed(p, server, screen)) return null
+        if (!currentTarget() || sendsWait(p) != null || !stashAllowed(p, server, screen)) return null
         val draft = paneDraftOf(screen, agent)
         val stableMs = observation.observe(draft?.text, connection)
         val port = HerdrDraftStashPort(h, p.paneId, agent, connection, { fresh, viewport ->
             currentTarget() && fresh.sameCardOccupant(pn) && stashAllowed(p, server, viewport)
         }) { text -> savePaneDraft(server, p.paneId, text) }
-        return DraftStash.stashAround(agent, draft, stableMs, port, onRestored = ::removeSavedDraft) {
+        var waits = false
+        val outcome = DraftStash.stashAround(agent, draft, stableMs, port, onRestored = ::removeSavedDraft) {
             if (!currentTarget() || pendingSends.none { it.id == p.id && it.waiting }) throw BoundOccupantChanged()
-            deliverHeld(p, clearBashMode = false) // [stashAllowed] refused a box in "!" mode
+            try { deliverHeld(p, clearBashMode = false) } // [stashAllowed] refused a box in "!" mode
+            catch (e: SendsWait) { waits = true; throw e }
         }
+        // The app was locked or left after the draft was put away: the draft is back and nothing was typed, so the row waits on.
+        return outcome.takeUnless { waits && it is DraftStash.Outcome.Sent && it.restored }
     }
 
     // ---- 2.2.15: automatic recovery (card hd2215-auto-recover) ---------------------------------

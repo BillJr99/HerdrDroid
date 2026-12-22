@@ -97,7 +97,7 @@ object PaneControls {
 
         /** What the dialog says about how a switch is made. */
         val how: String get() = when {
-            agent == "junie" -> "The app presses ${keyLabel(key)} once and checks the footer. If the change is unclear, check the pane."
+            agent == "junie" -> "The app presses ${keyLabel(key)} and checks the footer each time. If the change is unclear, check the pane."
             command != null && key.isNotEmpty() -> "The app uses the agent's own command or ${keyLabel(key)}, and reads the screen until it shows the mode you picked."
             command != null -> "The app types the agent's own command and reads the screen for the change."
             else -> "The app presses ${keyLabel(key)} until the footer shows the mode you picked, and goes back to where it started if it can't get there."
