@@ -587,6 +587,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 val snapshot = normalMessage
                 vm.sendToFreshClaudeComposer(vm.cardTarget(paneId), text) {
                     if (draftServer == vm.current?.id && vm.composerDraft(paneId) == snapshot) vm.clearComposerDraft(paneId)
+                    if (steer) vm.steerClaude(pane, text)
                 }
                 return
             }
@@ -1602,7 +1603,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     onSend = { send() },
                     onCancel = { setAnswerDraft(null) },
                 )
-            } else ChatComposer(
+            } else {
+            // 2.2.32: in Chat the blue button sends into a working agent's turn, and Queue is in the arrow's menu. A message
+            // that can't steer (see [steersNow]) waits in the app as before, and the button says Queue. Terminal view keeps
+            // Send when ready on the button and Steer in the menu.
+            val waits = pane?.agent != null && !vm.linkDown && vm.sendWaits(pane) && !typingAnswer && prompt == null && !usageBlocksInput && !backgroundDrawer
+            val steers = waits && !fullTerminal && pane != null && vm.steersNow(pane, message)
+            ChatComposer(
                 value = message,
                 onValueChange = { new ->
                     // With Ctrl or Alt on, a typed character becomes a key chord instead of text.
@@ -1620,7 +1627,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 else if (waitingForHermes) "Send when Hermes is ready"
                 else if (questionCard?.claudeAsk == true && questionCard.choices.any { questionCard.isClaudeWriteInChoice(it) }) "Type your answer"
                 else if (questionCard != null) "Send after answer"
-                else if (pane != null && vm.sendWaits(pane)) "Send when ${pane.agentName} is ready"
+                else if (pane != null && vm.sendWaits(pane) && !steers) "Send when ${pane.agentName} is ready"
                 else "Message ${pane?.agentName ?: "this tab"}",
                 // 2.2.8 (the user: "I can't send a message while a question card is open ... let me send it
                 // from the app at least"): Send stays on while a question is open; the message waits in
@@ -1630,12 +1637,12 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     !((usageBlocksInput || backgroundDrawer) && typingAnswer) &&
                     (composerBangSendLabel(false, typingAnswer, questionCard, pane.agent, normalMessage) == null ||
                         (!usageBlocksInput && !backgroundDrawer && com.billmongan.herdrdroid.herdr.isTypedBangCommand(pane.agent, normalMessage))),
-                onSend = { send() },
+                onSend = { send(steer = steers) },
                 working = status == Status.WORKING,
                 onStop = pane?.let { p -> { vm.stopPane(p) } },
-                // 2.2.20: Send waits in the app while the agent works; Steer, in the arrow's menu, reaches it
-                // now (herdr's agent prompt reaches a working agent).
-                onSteer = if (pane?.agent != null && !vm.linkDown && vm.sendWaits(pane) && !typingAnswer && prompt == null && !usageBlocksInput && !backgroundDrawer) ({ send(steer = true) }) else null,
+                steerLabel = if (waits && !fullTerminal && !steers) "Queue" else null,
+                onSteer = if (waits && !steers) ({ send(steer = true) }) else null,
+                onQueue = if (steers) ({ vm.queueFromMenu(pane, message, openingPreview != null, draftServer) }) else null,
                 onAttach = { uri -> vm.attach(uri, paneId) },
                 attachBusy = vm.uploading,
                 commands = SlashCommands.forAgent(pane?.agent),
@@ -1690,6 +1697,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     })
                 },
             )
+            }
         }
     }
 

@@ -148,3 +148,19 @@ internal fun nativeQueuedSendAvailable(agent: String?, status: Status, screen: S
                                        codexSteeringProven: Boolean = agent == "codex" && codexSteeringReady(screen)): Boolean =
     sendNowRoute(agent, status, screen, codexSteeringProven) != SendNowRoute.WAIT_FOR_IDLE ||
         backgroundSupport(agent, "") == null
+
+/**
+ * 2.2.32: the agents whose Enter hands a message to the turn that is running. Codex, pi, Oh My Pi, Copilot, Kiro, Vibe,
+ * Muse Code and Freehand steer; OpenCode reads it at its next step; Hermes redirects the turn, or does what its own
+ * busy input mode says; Claude Code queues it and then takes its send-now key ([ClaudeOffer.QueuedOnly]).
+ * Not Grok: Enter waits for the turn to end there, and its send-now key cancels the turn. Not Antigravity, Junie or an agent
+ * the app does not know: no steer path is proven. Their messages wait in the app's queue.
+ */
+private val STEERS_ON_ENTER = setOf("claude", "codex", "pi", "omp", "copilot", "kiro", "vibe", "muse", "freehand", "hermes")
+
+internal fun steersWhileWorking(agent: String?): Boolean = agent?.lowercase() in STEERS_ON_ENTER || isOpenCode(agent)
+
+/** 2.2.32: ordinary text. A slash or shell command, or a Codex "$" skill, is refused or misread mid-turn, so it waits. */
+internal fun steerableText(agent: String?, text: String): Boolean = text.trimStart().let {
+    !it.startsWith("!") && !isSlashCommand(it) && !(agent == "codex" && it.startsWith("$"))
+}
