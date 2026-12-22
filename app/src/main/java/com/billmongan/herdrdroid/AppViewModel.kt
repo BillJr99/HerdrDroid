@@ -13885,16 +13885,16 @@ class AppViewModel internal constructor(
                     release()
                 }
                 say(com.billmongan.herdrdroid.herdr.claudeKeySentText(sent))
-                // Read-only follow-up: never a second key, never a claim that the task moved.
-                fun after(s: String?) = if (queuedOnly) com.billmongan.herdrdroid.herdr.claudeSendNowAfterText(queuedBefore, s?.let { com.billmongan.herdrdroid.herdr.claudeQueuedMessages(it).size })
+                // Read-only: never a second key. Ends on "Claude now/no longer".
+                fun after(s: String?) = if (queuedOnly) com.billmongan.herdrdroid.herdr.claudeSendNowAfterText(queuedBefore, s?.let { com.billmongan.herdrdroid.herdr.claudeQueueHeld(it) })
                     else com.billmongan.herdrdroid.herdr.claudeKeyAfterText(shellsBefore, s?.let { com.billmongan.herdrdroid.herdr.claudeBackgroundShellCountShown(it) })
                 var text = after(null)
-                for (i in 0 until BACKGROUND_CHECKS) {
+                for (i in 0 until if (queuedOnly) 15 else BACKGROUND_CHECKS) {
                     delay(backgroundCheckMs)
                     val now = read() ?: continue
                     workScreens = workScreens + (paneId to now)
                     text = after(now)
-                    if (!text.startsWith("No change")) break
+                    if (text.startsWith("Claude no")) break
                 }
                 say(com.billmongan.herdrdroid.herdr.claudeKeySentText(sent) + ". " + text)
             } catch (e: CancellationException) {

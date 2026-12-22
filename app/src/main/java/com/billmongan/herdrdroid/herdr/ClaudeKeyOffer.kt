@@ -60,6 +60,23 @@ internal fun claudeComposerRegion(screen: String): String? {
  */
 private val CLAUDE_QUEUED_ROW = Regex("""^⎿\s+Queued · (\S.*?) to send now$""")
 
+/**
+ * 2.2.32 (captured 2.1.355): a message a helper sent, which Claude holds in the same queue. It is not one of the user's
+ * messages, so the queue is read past it. When it is the last one, the key stands alone under it, with no "Queued":
+ * "  ctrl+enter to send now".
+ */
+private const val CLAUDE_HELPER_MESSAGE = "› Message from @"
+private val CLAUDE_BARE_SEND_NOW_ROW = Regex("""^  (\S.*?) to send now$""")
+
+/** The key's own row at [i], right under a helper's message, which a narrow pane may wrap onto indented rows. */
+private fun bareSendNowRow(rows: List<String>, i: Int): MatchResult? {
+    val m = CLAUDE_BARE_SEND_NOW_ROW.matchEntire(rows[i]) ?: return null
+    var k = i - 1
+    while (k > 0 && rows[k].startsWith("  ") && rows[k].isNotBlank()) k--
+    if (k < 0 || !rows[k].startsWith(CLAUDE_HELPER_MESSAGE)) return null
+    return m.takeIf { k == i - 1 || rows.subList(k, i).joinToString(" ") { it.trim() }.endsWith("(ctrl+o to expand)") }
+}
+
 /** The key a queued row's hint names, or null for a key the app doesn't know (it never guesses one). */
 internal fun claudeSendNowKey(hint: String): ClaudeTaskKey? = when (hint.trim().lowercase()) {
     "ctrl+enter" -> ClaudeTaskKey.CTRL_ENTER
@@ -100,27 +117,32 @@ private fun claudeQueuedOrNull(screen: String): ClaudeQueue? {
     val out = mutableListOf<String>()
     val hints = mutableSetOf<String>()
     for (i in rows.indices) {
-        val marker = CLAUDE_QUEUED_ROW.matchEntire(rows[i].trim()) ?: continue
+        val marker = CLAUDE_QUEUED_ROW.matchEntire(rows[i].trim()) ?: bareSendNowRow(rows, i) ?: continue
         hints += marker.groupValues[1]
         // Walk up the message's own rows: indented continuation rows, then its "❯ " prompt row. Nothing else.
         // 2.2.18: no row limit (a long message wraps past 12 rows), and a single blank row inside the message
         // (a paragraph break) is part of it; two blank rows in a row end the walk.
         var j = i - 1
-        while (j >= 0 && !rows[j].trimStart().startsWith("❯")) {
+        while (j >= 0 && !rows[j].trimStart().startsWith("❯") && !rows[j].startsWith(CLAUDE_HELPER_MESSAGE)) {
             if (rows[j].isBlank()) { if (j == 0 || rows[j - 1].isBlank()) break; j--; continue }
             if (!rows[j].startsWith("  ")) break
             j--
         }
-        if (j < 0 || !rows[j].startsWith("❯ ")) return null
+        val helper = j >= 0 && rows[j].startsWith(CLAUDE_HELPER_MESSAGE)
+        if (j < 0 || !helper && !rows[j].startsWith("❯ ")) return null
         // 2.2.18 (Claude Code 2.1.346): earlier queued messages stack above under the same Queued row, each a muted
         // "❯ " row with its wrapped rows, one blank row apart. The sent prompt above them is not muted. Without styles the two look
         // alike, so a "❯ " row there makes the queue unreadable (null), never a guess.
-        val group = mutableListOf((j until i).joinToString("\n") { rows[it] })
+        val group = if (helper) mutableListOf() else mutableListOf((j until i).joinToString("\n") { rows[it] })
         while (true) {
             var k = j - 1
-            if (k >= 0 && rows[k].isBlank()) k--
-            while (k >= 0 && rows[k].startsWith("  ") && rows[k].isNotBlank() && !rows[k].trimStart().startsWith("❯") &&
-                CLAUDE_QUEUED_ROW.matchEntire(rows[k].trim()) == null) k--
+            // One blank row at a time, between messages and (2.2.32, with styles to tell a sent prompt) inside one.
+            while (k >= 0 && !rows[k].trimStart().startsWith("❯") && CLAUDE_QUEUED_ROW.matchEntire(rows[k].trim()) == null) {
+                if (rows[k].isBlank()) { if (k == 0 || rows[k - 1].isBlank() || !(styled || k == j - 1)) break }
+                else if (!rows[k].startsWith("  ")) break
+                k--
+            }
+            if (k >= 0 && rows[k].startsWith(CLAUDE_HELPER_MESSAGE)) { j = k; continue }
             if (k < 0 || !rows[k].startsWith("❯ ")) break
             if (!styled) return null
             if (!mutedPromptRow(rawAll[k])) break
@@ -132,6 +154,23 @@ private fun claudeQueuedOrNull(screen: String): ClaudeQueue? {
     if (hints.size > 1) return null
     return ClaudeQueue(out, hints.singleOrNull())
 }
+
+/**
+ * How many of the user's messages Claude still holds on [screen] (2.2.32). With several commands in one step, Claude
+ * takes the key, drops the Queued row and delivers only seconds later; until then its input box still says "Press up
+ * to edit queued messages", so that is [CLAUDE_HELD_UNCOUNTED]. Null when the queue can't be seen: a dialog, or a
+ * helper's view, stands where the main session's input box was.
+ */
+internal fun claudeQueueHeld(screen: String): Int? {
+    claudeQueuedMessages(screen).size.takeIf { it > 0 }?.let { return it }
+    val box = stripAnsi(claudeComposerRegion(screen) ?: return null)
+    val below = stripAnsi(withoutHelperList(screen)).replace("\r", "").split("\n").takeLastWhile { !it.trimStart().startsWith("❯") }
+    if (backgroundDialogShown((listOf(box) + below).joinToString("\n")) || claudeSubagentView(screen) != null) return null
+    return if ("Press up to edit queued messages" in box) CLAUDE_HELD_UNCOUNTED else 0
+}
+
+/** [claudeQueueHeld]: Claude holds messages, but its screen doesn't say how many. */
+private const val CLAUDE_HELD_UNCOUNTED = -1
 
 /** What the check on the computer compares for Send now (interrupt): every queued message, whole, in order. */
 internal fun claudeQueuedIdentity(screen: String): String? = claudeQueuedOrNull(screen)?.takeIf { it.messages.isNotEmpty() }
@@ -206,12 +245,16 @@ internal fun claudeKeyAfterText(before: Int?, after: Int?): String =
     else "No change seen yet."
 
 /**
- * After Send now (interrupt), said neutrally: only that Claude shows fewer queued rows now. Nothing here says what
- * Claude did with them.
+ * After Send now (interrupt), from the last read ([claudeQueueHeld]): the queue is empty, or Claude still holds
+ * messages (2.2.32), or its queue could not be seen (null). Nothing here says what Claude did with them.
  */
-internal fun claudeSendNowAfterText(before: Int, after: Int?): String =
-    if (after != null && after < before) "Claude no longer shows ${if (before - after == 1) "1 of the queued messages" else "${before - after} of the queued messages"} as queued."
-    else "No change seen yet."
+internal fun claudeSendNowAfterText(before: Int, after: Int?): String = when (after) {
+    null -> "The app could not confirm that Claude took the queued messages. Check the pane."
+    CLAUDE_HELD_UNCOUNTED -> "Claude still holds queued messages. Open Terminal to send them there."
+    0 -> "Claude no longer shows $before of the queued messages as queued."
+    1 -> "Claude still holds the queued message. Open Terminal to send it there."
+    else -> "Claude still holds $after queued messages. Open Terminal to send them there."
+}
 
 /** The confirmation's text: what the key does (captured on Claude Code 2.1.334) and what it costs. */
 internal fun claudeSendNowConfirmText(agentName: String, queued: Int, key: ClaudeTaskKey = ClaudeTaskKey.CTRL_ENTER) =
