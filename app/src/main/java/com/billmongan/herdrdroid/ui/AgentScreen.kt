@@ -2707,7 +2707,7 @@ internal fun PromptCard(
                 }
                 return@Column
             }
-            val awaitingOpenCodeAnswers = p.openCodeForm && p.choices.isEmpty()
+            val awaitingOpenCodeAnswers = p.openCodeForm && p.choices.isEmpty() && !p.terminalReview
             Column(Modifier.fillMaxWidth().optionsPlace(guard, hold), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (awaitingOpenCodeAnswers) Text(
                     "Answer the remaining questions before submitting. Tap a question tab to go back to it.",

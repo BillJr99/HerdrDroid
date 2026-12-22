@@ -23,7 +23,9 @@ internal enum class QuestionState {
 
 /** A card that answers its question by itself, so no fallback belongs beside it. */
 internal fun answersItself(p: Prompt?): Boolean =
-    p != null && (ChatFallback.confident(p) || p.hermesTypedClarify || p.openCodeForm || p.claudeBackground)
+    p != null && (ChatFallback.confident(p) || p.hermesTypedClarify || p.claudeBackground ||
+        // Its form with every tab read (2.2.32): one the app could not read whole has no buttons, so it needs the keys.
+        p.openCodeForm && !p.terminalReview)
 
 /**
  * The state of each pane's question, from full reads only (each is the live screen with its scrollback, never an
@@ -49,7 +51,7 @@ internal class QuestionReads {
         val sign = card != null || ChatFallback.promptLike(screen, agent)
         // An agent at work draws "esc to cancel" in its own working row: such a hint alone proves no question, so it
         // can't have failed either. A dialog's own marks do.
-        if (!waits && !logged && card == null && !(sign && (mayWait || hasRealDialogSignal(screen, agent)))) { forget(key); return QuestionState.NONE }
+        if (!waits && !logged && card == null && !(sign && (mayWait || hasRealDialogSignal(screen, agent))) && !showsOpenMenu(screen, agent)) { forget(key); return QuestionState.NONE }
         val rows = questionRows(screen)
         val seen = panes[key]
         when {
