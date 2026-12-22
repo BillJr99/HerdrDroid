@@ -121,8 +121,8 @@ internal fun SavedMessagesSetting(vm: AppViewModel) {
 @Composable
 internal fun SavedMessagesList(
     store: SavedMessages, servers: List<Pair<String, String>>, agent: String?, server: String?, box: String, onDismiss: () -> Unit,
-    fill: (SavedMessage, Map<String, String>) -> String = { m, _ -> m.text }, onUse: ((String, Boolean) -> Unit)? = null,
-    target: () -> Any? = { null }, onReplaced: () -> Unit = {},
+    fill: (SavedMessage, Map<String, String>) -> String = { m, _ -> m.text },
+    target: () -> Any? = { null }, onReplaced: () -> Unit = {}, onUse: ((String, Boolean) -> Unit)? = null,
 ) {
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var filling by remember { mutableStateOf<Triple<SavedMessage, Boolean, Any?>?>(null) }
