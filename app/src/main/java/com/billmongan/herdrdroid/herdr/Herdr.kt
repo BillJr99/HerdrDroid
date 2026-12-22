@@ -3233,7 +3233,7 @@ private val CLAUDE_MODE_ROW = Regex("""^ {1,4}(⏵⏵|⏸|⏵)\s+\S.*$""")
 /** The "  ↓ 13 more" row that ends Claude Code's background-agent list when it is longer than the screen allows. */
 private val CLAUDE_AGENT_LIST_MORE = Regex("""^ {1,4}↓\s*\d+\s+more\s*$""")
 /** The last rows of a Claude dialog: its key hints, or one of its option rows. */
-private val CLAUDE_DIALOG_END = Regex("""\bEsc to (cancel|reject)\b|^Esc cancel\b|Enter to select|↑/↓ to navigate|^([❯›]\s*)?\d{1,2}[.)]\s+\S|^ctrl\+g to edit\b""", RegexOption.IGNORE_CASE)
+private val CLAUDE_DIALOG_END = Regex("""\bEsc to (cancel|reject)\b|^Esc cancel\b|Enter to (select|submit)|↑/↓ to navigate|^([❯›]\s*)?\d{1,2}[.)]\s+\S|^ctrl\+g to edit\b""", RegexOption.IGNORE_CASE)
 
 /**
  * [text] without the rows Claude Code 2.1.329 can keep under a dialog (2.1.4, the user: "a claude pane

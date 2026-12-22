@@ -1,0 +1,28 @@
+     [0m[38;2;168;168;168m· When does that print shop credit expire? I couldn't find a date in what you told the[0m
+     [0m[38;2;168;168;168mdesk. The ledger currently says March 31, but the earlier allotment was due to expire on[0m
+     [0m[38;2;168;168;168mMarch 23. (March 23 / March 31 / Not sure)[0m
+
+[0m[38;2;168;168;168m✻ Waiting for [0m[1m[38;2;168;168;168m7 [0m[38;2;168;168;168mbackground agents to finish[0m
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50mRead ask4.json here and call AskUserQuestion once with exactly that input (all questions, [0m[48;2;50;50;50m [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mheaders and texts unchanged). It is a sample to test how the menu is drawn.[0m[48;2;50;50;50m                [0m
+
+[0m[38;2;168;168;168m  Read [0m[1m[38;2;168;168;168m1 [0m[38;2;168;168;168mfile[0m
+
+─────────────────────────────────────────────────────────────────────────────────────────────
+  [0m[1mAsk [0m[1m[7m Budget $240   [0mExpiry date   Paper   Pickup   Submit
+
+  [0m[2m│ [0mPrint shop credit: when you told the desk on March 14 that you have $240, was that the
+  [0m[2m│ [0mbalance left at that point or the whole spring allotment? The ledger treats it as the
+  [0m[2m│ [0mwhole allotment and counts $185.50 as already used, so it stops after another $30.50.
+  [0m[2m│ [0mThe balance is on the shop's account page.
+  [0m[38;2;177;185;249m❯ [0m[38;2;168;168;168m1. [0m[38;2;177;185;249m$240 was left on Mar 14[0m
+       [0m[38;2;168;168;168mI raise the limit so the desks can use the full $240, still stopping just short of[0m
+       [0m[38;2;168;168;168mit so nothing is billed.[0m
+[0m[38;2;168;168;168m    2. [0mWhole spring allotment
+       [0m[38;2;168;168;168mI leave the ledger as it is and use the last $30.50.[0m
+    [0m[38;2;168;168;168m3. [0mNot sure
+       [0m[38;2;168;168;168mI use only the $30.50 for now, until you can check the balance.[0m
+    [0m[38;2;168;168;168m4. Type something else[0m
+
+  [0m[38;2;168;168;168m↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel[0m

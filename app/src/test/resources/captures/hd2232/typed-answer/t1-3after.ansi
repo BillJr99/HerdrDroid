@@ -1,0 +1,26 @@
+
+  [0m[38;2;168;168;168mRead [0m[1m[38;2;168;168;168m1 [0m[38;2;168;168;168mfile[0m
+
+────────────────────────────────────────
+  [0m[1mAsk  [0mBudget $240 ✔  [0m[1m[7m Expiry date [0m
+   Submit
+
+  [0m[2m│ [0mWhen does that print shop credit
+  [0m[2m│ [0mexpire? I couldn't find a date in
+  [0m[2m│ [0mwhat you told the desk. The ledger
+  [0m[2m│ [0mcurrently says March 31, but the
+  [0m[2m│ [0mearlier allotment was due to
+  [0m[2m│ [0mexpire on March 23.
+  [0m[38;2;177;185;249m❯ [0m[38;2;168;168;168m1. [0m[38;2;177;185;249mMarch 23[0m
+       [0m[38;2;168;168;168mThe desks use the credit up by[0m
+       [0m[38;2;168;168;168mtomorrow night.[0m
+[0m[38;2;168;168;168m    2. [0mMarch 31
+       [0m[38;2;168;168;168mThe desks use it up by the end[0m
+       [0m[38;2;168;168;168mof the month.[0m
+[0m[38;2;168;168;168m    3. [0mNot sure
+       [0m[38;2;168;168;168mI treat it as March 23, so[0m
+       [0m[38;2;168;168;168mnothing is lost if that turns[0m
+       [0m[38;2;168;168;168mout to be right.[0m
+    [0m[38;2;168;168;168m4. Type something else[0m
+
+  [0m[38;2;168;168;168menter to select · esc to cancel[0m
