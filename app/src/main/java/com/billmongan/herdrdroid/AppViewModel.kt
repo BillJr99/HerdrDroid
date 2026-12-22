@@ -4141,7 +4141,7 @@ class AppViewModel internal constructor(
 
     private fun applyTranscript(paneId: String, r: TranscriptRead, bound: LogBound) {
         if (transcriptPane != paneId) return
-        // The view may settle once the log answers: "no log" said twice; a kept copy waits for a good read.
+        // "No log" twice settles the view; a kept copy waits for a good read.
         val shownHere = (screen as? Screen.Agent)?.paneId == paneId
         if (shownHere && (r.ok || transcriptItems.isEmpty() && ++transcriptMisses >= com.billmongan.herdrdroid.herdr.TRANSCRIPT_MISSING_ANSWERS))
             transcriptAnsweredVisit = paneVisit

@@ -104,9 +104,9 @@ data class TranscriptRead(
  * 2.2.0 (the user: "the pane should match the actual terminal session in use"): the session the reader
  * found the pane's agent in. [ref] is its log file, or [sid] in [db] for OpenCode and Hermes; [how]
  * says where it was read ("claude-pid", "codex-open", ..., or "herdr" for herdr's agent_session).
- * [herdrStale]: the agent's own record names another session than herdr's agent_session.
+ * [herdrStale]: the agent's own record names another session than herdr's agent_session, [herdrSid].
  */
-data class LiveSession(val sid: String?, val ref: String?, val db: String?, val how: String, val herdrStale: Boolean) {
+data class LiveSession(val sid: String?, val ref: String?, val db: String?, val how: String, val herdrStale: Boolean, val herdrSid: String? = null) {
     companion object {
         fun parse(o: JSONObject?): LiveSession? = o?.let {
             LiveSession(
@@ -115,6 +115,7 @@ data class LiveSession(val sid: String?, val ref: String?, val db: String?, val 
                 db = it.optString("db").takeIf { s -> !it.isNull("db") && s.isNotBlank() },
                 how = it.optString("how").ifBlank { "unknown" },
                 herdrStale = it.optBoolean("herdr_stale"),
+                herdrSid = it.optString("herdr").takeIf { s -> !it.isNull("herdr") && s.isNotBlank() },
             )
         }
     }

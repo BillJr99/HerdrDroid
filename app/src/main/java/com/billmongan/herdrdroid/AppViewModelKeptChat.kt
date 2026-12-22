@@ -27,15 +27,16 @@ internal fun AppViewModel.forgetTerminalPicks(serverId: String, keep: Set<String
     if (gone.isNotEmpty()) prefs.terminalPanes -= gone.toSet()
 }
 
-/** The session [r]'s items came from: the one asked for, or the terminal's own while herdr is behind it. */
-internal fun readSession(r: TranscriptRead, asked: String?): String? = r.live?.takeIf { it.herdrStale }?.sid ?: asked
+/** The session [r]'s items came from: the terminal's own while herdr is behind it, else the one asked for, or found. */
+internal fun readSession(r: TranscriptRead, asked: String?): String? = r.live?.takeIf { it.herdrStale }?.sid ?: asked ?: r.live?.sid
 
 /**
  * herdr names a session for [p] and the kept chat stamped [kept] is not known to be its: another one, or
- * unnamed (kept before 2.2.32). While herdr is behind the terminal ([live]), the terminal's own also counts.
+ * unnamed (kept before 2.2.32). While herdr is behind the terminal ([live]), the terminal's own also counts,
+ * but only as long as herdr names the session that report was made about.
  */
 internal fun otherSession(kept: String?, p: Pane, live: LiveSession?): Boolean =
-    p.sessionId != null && kept != p.sessionId && (kept == null || live?.takeIf { it.herdrStale }?.sid != kept)
+    p.sessionId != null && kept != p.sessionId && (kept == null || live?.takeIf { it.herdrStale && it.herdrSid == p.sessionId }?.sid != kept)
 
 /** The chats kept in the app's private storage, sealed with a Keystore key; null if that can't be set up. */
 internal fun sealedChatStore(app: Application): ChatStore? = runCatching {
