@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -184,8 +185,8 @@ class FullModelName2232UiTest {
     private fun nodes(m: SemanticsMatcher) = rule.onAllNodes(m, useUnmergedTree = true)
 
     /** The one text [text] is drawn whole, inside the phone. */
-    private fun whole(text: String, at: String) {
-        val found = nodes(hasText(text))
+    private fun whole(text: String, at: String, within: SemanticsMatcher? = null) {
+        val found = nodes(if (within == null) hasText(text) else hasText(text) and hasAnyAncestor(within))
         val n = found.fetchSemanticsNodes()
         if (n.size != 1) { wrong += "$at: \"$text\" is there ${n.size} times"; return }
         val out = mutableListOf<TextLayoutResult>()
@@ -238,6 +239,8 @@ class FullModelName2232UiTest {
                     if (id == "p1") {
                         beside(hasTestTag("drawer-pane-draft-${server.id}-p1"), "Draft", model, at)
                         whole("open", at)
+                        // The server's row has a Draft badge of its own.
+                        whole("Draft", at, hasTestTag("drawer-pane-draft-${server.id}-p1"))
                         beside(hasText("open"), "open", model, at)
                     }
                 }
