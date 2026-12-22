@@ -128,6 +128,18 @@ class SuccessiveCardAnswerTest {
             assertEquals(listOf("down enter"), sent)
         }
 
+    /** 2.2.32: pi's prompt read without its hint, on a pane herdr calls done: Yes and No both reach it. */
+    @Test fun aPiPromptWithoutItsHintTakesYesAndNo() {
+        val bare = checkNotNull(SuccessiveCardAnswerTest::class.java.getResource(
+            "/screens/pi/hd2232/done-gate-nohint-94.txt")).readText().trimEnd()
+        for ((index, keys) in listOf(0 to "enter", 1 to "down enter")) fixture("pi", bare) {
+            status(Status.DONE)
+            readSelectedPane()
+            answer(displayed(), checkNotNull(vm.paneTextTarget), index = index)
+            assertEquals(keys, sent.first())
+        }
+    }
+
     /** 2.2.7 (the user, "check right before send"): the screen changed after the card's last read: nothing typed, and a new tap can go. */
     @Test fun aScreenChangedBeforeTheKeysIsNotSentAndCanBeAnsweredAgain() =
         fixture("hermes", hermesClarify) {

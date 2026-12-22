@@ -44,4 +44,59 @@ class PiDoneGate2232Test {
             assertNull(text, activePiQuestion(text, "1.10.0"))
         }
     }
+
+    private val bare = read("done-gate-nohint-94").trimEnd()
+    private val folder = "~/agents/pi (branch)"
+    private fun assertCard(text: String) {
+        assertEquals(text, Status.NEEDS_YOU, marked(text, Status.DONE))
+        assertEquals(text, listOf("Yes", "No"), activePiQuestion(text, "1.10.0")?.choices?.map { it.label })
+    }
+    private fun assertNoCard(text: String) {
+        assertNotEquals(text, Status.NEEDS_YOU, marked(text, Status.DONE))
+        assertNull(text, activePiQuestion(text, "1.10.0"))
+    }
+
+    @Test fun arrowsElsewhereInTheReadDoNotHideIt() {
+        assertCard(" \u2191\u2193 keys move the list\n$bare")
+        assertCard(bare.replace("tail -50", "grep \u2191\u2193 | tail -50"))
+        assertCard(" \u2191\u2193 navigate  enter select  escape/ctrl+c cancel\n\n Done.\n$bare")
+    }
+
+    @Test fun blankRowsBetweenTheOptionsAndTheFolderRow() {
+        for (n in 0..30 step 10) assertCard(bare.substringBeforeLast(folder).trimEnd() + "\n".repeat(n + 1) + folder)
+    }
+
+    @Test fun widgetAndStatusRowsUnderTheStatsRow() {
+        val stats = "$bare\n\u21911k \u21931k 1.0%/1.0M (auto)"
+        assertCard("$stats\n widget: build ok")
+        assertCard("$stats\n status: idle\n widget: build ok")
+    }
+
+    /** The command is taller than the read, so the dialog's top rule and question are not in it. */
+    @Test fun aPromptTallerThanTheReadIsShownButNotAnswerable() {
+        val tail = bare.substring(bare.indexOf(" cd /work/project"))
+        val cut = (1..30).joinToString("") { " echo step-$it &&\n" } + tail
+        for (s in listOf(Status.DONE, Status.IDLE)) assertEquals("$s", Status.NEEDS_YOU, marked(cut, s))
+        for (p in listOf(activePiQuestion(cut, "1.10.0"), detectPrompt(cut, blocked = false, agent = "pi"))) {
+            checkNotNull(p)
+            assertTrue(p.topOffScreen)
+            assertTrue(p.terminalReview)
+            assertTrue(p.choices.isEmpty())
+            assertTrue(p.question, "top" in p.question)
+        }
+    }
+
+    @Test fun outputThatOnlyLooksLikeThePromptIsNoCard() {
+        val rule = "\u2500".repeat(94)
+        assertNoCard("$rule\n\n Pick one?\n\n\u2192 Yes\nNo\n/tmp/demo\n")
+        assertNoCard("$rule\n\n Pick one?\n\n \u2192 Yes\n   No\n  /tmp/demo\n")
+        assertNoCard("$rule\n Hello\n \u2192 Yes\n   No\n$folder\n")
+    }
+
+    @Test fun thePromptWithoutItsHintWakesTheBackgroundWatch() {
+        val wake = Regex(checkNotNull(screenWakeRegex("pi")))
+        assertTrue(wake.containsMatchIn(bare))
+        assertTrue(wake.containsMatchIn(bare.replace(" \u2192 Yes\n   No", "   Yes\n \u2192 No")))
+        assertFalse(wake.containsMatchIn(" Yes, that works.\n$folder\n"))
+    }
 }
