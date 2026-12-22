@@ -143,6 +143,7 @@ import com.billmongan.herdrdroid.herdr.Seg
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.canonicalAgent
 import com.billmongan.herdrdroid.herdr.detectPrompt
+import com.billmongan.herdrdroid.questions.bangCardsInPane
 
 /** A modifier key: off, on for the next key only (tap), or held until tapped again (long-press). */
 enum class Hold { OFF, ONCE, LOCKED }
