@@ -1059,6 +1059,7 @@ To keep a new test class safe:
 - When you confirm Send on a pane's draft card, the app reads the pane again, sends the draft and checks that it left the input box. If it can't send, the message names the reason, such as a question waiting for an answer.
 - Send also accepts a message that Grok suggests in its own input box.
 - Oh My Pi no longer shows a question card while it is only running a command.
+- Oh My Pi's status hint in an empty input box no longer shows as a draft when a busy pane draws it more than once.
 - Send now works again in Claude while helpers are running. It also works in a narrow pane, where Claude cuts its footer short, and in vim mode. It still refuses while a panel or dialog is open.
 - A Pi permission prompt that Herdr reports as finished now gets its card. If the top of the prompt is off screen, the card says so and has no answer buttons, so answer it in Terminal.
 - One tap on an answer sends its keys once. The app never presses Enter again by itself. If the same question still shows, the card says the app can't tell whether the answer went through, and the buttons come back about eight seconds after your tap.
