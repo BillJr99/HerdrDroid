@@ -102,5 +102,7 @@ private fun piClippedBelow(rows: List<String>): List<String>? {
     val dialog = rows.subList(top + 1, folder)
     val title = dialog.filter { it.isNotBlank() }.take(4)
     if (title.firstOrNull()?.startsWith(" ") != true || title.none { '?' in it }) return null
-    return dialog
+    // With "No" still on screen the options are whole, so this is not a dialog clipped into them.
+    if (dialog.last { it.isNotBlank() }.trim().removePrefix("→ ") == "No") return null
+    return dialog.dropLastWhile { it.isBlank() || it.trim() == "→ Yes" }
 }
