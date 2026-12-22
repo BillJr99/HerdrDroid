@@ -13871,7 +13871,7 @@ class AppViewModel internal constructor(
                 }
                 say(com.billmongan.herdrdroid.herdr.claudeKeySentText(sent))
                 // Read-only: never a second key. Ends on "Claude now/no longer".
-                fun after(s: String?) = if (queuedOnly) com.billmongan.herdrdroid.herdr.claudeSendNowAfterText(queuedBefore, s?.let(com.billmongan.herdrdroid.herdr::claudeQueueHeld))
+                fun after(s: String?) = if (queuedOnly) com.billmongan.herdrdroid.herdr.claudeSendNowAfterText(queuedBefore, s?.let { com.billmongan.herdrdroid.herdr.claudeQueueHeld(it) })
                     else com.billmongan.herdrdroid.herdr.claudeKeyAfterText(shellsBefore, s?.let { com.billmongan.herdrdroid.herdr.claudeBackgroundShellCountShown(it) })
                 var text = after(null)
                 for (i in 0 until if (queuedOnly) 15 else BACKGROUND_CHECKS) {
