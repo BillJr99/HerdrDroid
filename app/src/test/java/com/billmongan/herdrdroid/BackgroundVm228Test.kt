@@ -1205,7 +1205,7 @@ class BackgroundVm228Test {
 
     @Test fun aQueueStillHeldAfterTheKeyIsSaidWithNoSecondKey() = fixture("claude", cap355("helpers-two-queued")) {
         confirmSendNow(after = null)
-        drain(ms = 30, rounds = 200)
+        drain(ms = 30, rounds = 120) // the note lasts five seconds
         assertEquals(inPane(), listOf("ctrl+enter"), keys)
         assertTrue(inPane(), inPane().contains("Claude still holds 2 queued messages"))
     }
@@ -1213,7 +1213,7 @@ class BackgroundVm228Test {
     // A helper asks for permission right after the key: its dialog replaces the input box and hides the queue.
     @Test fun aDialogAfterTheKeyIsNotReadAsDelivered() = fixture("claude", cap355("helpers-two-queued")) {
         confirmSendNow(after = res("/screens/claude/captured-2.1.332-approval-with-helper/screen.ansi"))
-        drain(ms = 30, rounds = 200)
+        drain(ms = 30, rounds = 120) // the note lasts five seconds
         assertEquals(inPane(), listOf("ctrl+enter"), keys)
         assertFalse(inPane(), inPane().contains("no longer shows"))
         assertTrue(inPane(), inPane().contains("could not confirm"))
@@ -1223,7 +1223,7 @@ class BackgroundVm228Test {
         var after = 0
         beforeNthRead = { if (keys.isNotEmpty() && ++after == 4) frame = cap355("helpers-after-ctrl-enter") }
         confirmSendNow(after = res("/screens/claude/captured-2.1.332-approval-with-helper/screen.ansi"))
-        drain(ms = 30, rounds = 200)
+        drain(ms = 30, rounds = 120) // the note lasts five seconds
         assertEquals(inPane(), listOf("ctrl+enter"), keys)
         assertTrue("read $after times: ${inPane()}", after >= 4)
         assertTrue(inPane(), inPane().contains("Claude no longer shows 2 of the queued messages"))
