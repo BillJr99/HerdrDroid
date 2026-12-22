@@ -13791,7 +13791,7 @@ class AppViewModel internal constructor(
                 // 2.2.15: the same agent in the pane, its folder or session may move; reads retried.
                 val bound = when (val b = bindKeyOn(client, connection, paneId, p)) {
                     is KeyBind.Bound -> b
-                    else -> return@launch refusedKey(paneId, p, b, server, retry = { claudeTaskKey(paneId, key, permitted, queuedOnly, ask, expectTask, expect, tell) }, tell = { say(it, was = null) })
+                    else -> return@launch tell?.invoke("Not sent") ?: refusedKey(paneId, p, b, server, retry = { claudeTaskKey(paneId, key, permitted, queuedOnly, ask, expectTask, expect) }, tell = { say(it, was = null) })
                 }
                 suspend fun read() = quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }?.takeIf { it.isNotBlank() }
                 val live = bound.pane
@@ -15385,8 +15385,7 @@ class AppViewModel internal constructor(
             // answer is the user's to submit), and the note says so. An approval or a question without such a row
             // (or a Hermes pane not ready yet): never typed into, where a letter could pick an option; it waits
             // behind the question, as in Chat.
-            // 2.2.15: a confirmed question with a typed-answer
-            // row is answered through the same guarded typed-answer path as the Chat view ([answerTyped]: each
+            // 2.2.15: a confirmed question with a typed-answer row is answered as in the Chat view ([answerTyped]: each
             // harness's own write-in or Other sequence, the text read back, then one Enter), never typed without Enter.
             // An approval (Oh My Pi's "type to deny and steer") is never answered from here: typed text there denies
             // the tool, so the message waits behind it below, as the Terminal view did before.

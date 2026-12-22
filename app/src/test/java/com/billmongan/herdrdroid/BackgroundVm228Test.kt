@@ -2301,6 +2301,15 @@ class BackgroundVm228Test {
         assertTrue(vm.pendingSends.toString(), said(steerText).contains("Claude's own queue"))
     }
 
+    /** Nobody asked for this key, so a pane that can't be checked raises no dialog about it. */
+    @Test fun steeringClaudeWithAnUncheckedPaneAsksNothing() = fixture("claude", steerBefore) {
+        afterPrompt = { frame = steerQueued; failedGets = 100 }
+        steer()
+        assertEquals(emptyList<String>(), keys)
+        assertNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask)
+        assertTrue(vm.pendingSends.toString(), said(steerText).contains("Claude's own queue"))
+    }
+
     @Test fun aSecondSteerPressesNoSecondKeyWhileTheFirstMessageIsStillHeld() = fixture("claude", steerBefore) {
         afterPrompt = { frame = steerQueued }
         steer()
