@@ -84,7 +84,7 @@ internal object ChatFallback {
         prompt?.readingQuestion == true || (promptLike && !confident(prompt) && prompt?.unreadQuestion != true)
 
     private val REFUSAL = Regex(
-        """^(Not sent|Couldn['’]t|Could not)|could not be verified|couldn['’]t (verify|read|confirm)|""" +
+        """^(Not sent|Waiting to send: a question is open|Couldn['’]t|Could not)|could not be verified|couldn['’]t (verify|read|confirm)|""" +
             """can['’]t verify|cannot verify|could not verify|verified read""",
         RegexOption.IGNORE_CASE,
     )

@@ -17,7 +17,7 @@ import org.robolectric.Shadows.shadowOf
 
 /**
  * hd2217-chat-queued: a message the app is holding (never typed into the pane)
- * reads "Not sent yet: <reason>" in the chat, not the queued-in-agent label.
+ * reads "Waiting to send: <reason>." in the chat, not the queued-in-agent label.
  */
 @RunWith(AndroidJUnit4::class)
 class HeldNote2217Test {
@@ -43,7 +43,7 @@ class HeldNote2217Test {
             AppViewModel.PendingSend(1, codex.id, "held text", now, 0, held = "a question is open in it; answer it first", waiting = true, serverId = a.id),
         ))
         on(a)
-        assertEquals("Not sent yet: a question is open in it; answer it first", vm.heldNoteFor(codex.id))
+        assertEquals("Waiting to send: a question is open in it; answer it first.", vm.heldNoteFor(codex.id))
     }
 
     @Test fun typedSendKeepsTheQueuedLabel() {
@@ -62,7 +62,7 @@ class HeldNote2217Test {
             AppViewModel.PendingSend(2, codex.id, "second held", now - 1_000, 0, held = "held reason two", waiting = true, serverId = a.id),
         ))
         on(a)
-        assertEquals("Not sent yet: held reason one", vm.heldNoteFor(codex.id))
+        assertEquals("Waiting to send: held reason one.", vm.heldNoteFor(codex.id))
     }
 
     @Test fun heldSendForAnotherPaneOrServerIsNotShown() {

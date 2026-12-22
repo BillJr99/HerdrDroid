@@ -120,10 +120,8 @@ import com.billmongan.herdrdroid.herdr.openCodePermissionRan
 import com.billmongan.herdrdroid.herdr.openCodeEmptyComposer
 import com.billmongan.herdrdroid.herdr.DRAFT_NOT_OFFERED
 import com.billmongan.herdrdroid.herdr.PANE_NOT_LISTED
-import com.billmongan.herdrdroid.herdr.RefusalPolicy
 import com.billmongan.herdrdroid.herdr.SendAnyway
 import com.billmongan.herdrdroid.herdr.SendAnywayAsk
-import com.billmongan.herdrdroid.herdr.draftUncertainTitle
 import com.billmongan.herdrdroid.herdr.harnessChanged
 import com.billmongan.herdrdroid.herdr.occupantReading
 import com.billmongan.herdrdroid.herdr.offerQueuedAnyway
@@ -4337,8 +4335,7 @@ class AppViewModel internal constructor(
         if (id in typingHeld) return sayOnRow(id, ON_ITS_WAY)
         if (sentOrWriting(id)) return sayOnRow(id, JUST_SENT)
         if (linkDown) {
-            if (p.undelivered) sayOnRow(id, "Not sent: not connected. The message stays here until the link is back.")
-            else keepForLink(id)
+            if (p.canResend) askPendingResend(id) else keepForLink(id)
             return
         }
         // A send for another server's pane is never resent here, where the same pane id names another pane (2.1.1).
@@ -4346,11 +4343,10 @@ class AppViewModel internal constructor(
         // A pane that isn't listed keeps the message, with its Resend (1.4.4, from Grok's review).
         val target = pane(p.paneId) ?: run {
             DiagLog.log("send", "to ${p.paneId}: Resend while the pane isn't listed; kept")
-            sayOnRow(id, PANE_NOT_LISTED)
-            return
+            return waitOn(p, UNLISTED_HOLD)
         }
         if (target.status == Status.WORKING && !takesInputDuringBackgroundWork(target.agent))
-            return sayOnRow(id, "Not sent: ${target.agentName} takes no input while it works. The message stays here.")
+            return waitOn(p, "${target.agentName} takes no input while it works")
         if (p.bound != null && boundMoved(p.bound, target.id)) {
             if (!p.bound.keepRow || !p.bound.state.denied) dismissPending(id)
             refuseBound(p.bound, p.serverId, id)
@@ -4371,7 +4367,15 @@ class AppViewModel internal constructor(
     private val forceReads = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
 
     /** The app locked while a tap's read was on its way (2.2.19): nothing is typed behind the lock. */
-    private val LOCKED_KEPT = "Not sent: HerdrDroid is locked. The message stays here."
+    private val LOCKED_KEPT = waitingToSend(LOCK_HOLD)
+
+    /** 2.2.32: a tap that can't send [p] just now, with nothing typed: its row waits and goes by itself, to the same agent. */
+    private fun waitOn(p: PendingSend, why: String, bound: BoundSend? = p.bound) {
+        heldThen.putIfAbsent(p.id, p.onDelivered)
+        pendingSends = pendingSends.map { if (it.id == p.id) it.copy(waiting = true, undelivered = false, awaitingLink = false, held = why, said = null, bound = bound) else it }
+        if (!passingHold(why)) sayOnRow(p.id, waitingToSend(why))
+        startHeldRetry(p.paneId)
+    }
 
     private fun forceSendAfterFreshRead(p: PendingSend, target: Pane, lossConfirmed: Boolean) {
         val h = herdr ?: return
@@ -4382,16 +4386,18 @@ class AppViewModel internal constructor(
             try {
                 val fresh = runCatching { h.readStyledViewport(target.id, connection) }.getOrNull().orEmpty()
                 val row = pendingSends.firstOrNull { it.id == p.id && it.removable } ?: return@launch
-                if (locked) return@launch sayOnRow(p.id, LOCKED_KEPT)
+                if (locked) return@launch waitOn(row, LOCK_HOLD, untilLocked(row.bound ?: BoundSend(target, row.text)))
                 val now = pane(target.id)
                 if (!hasPendingQuestion(target)) {  // 2.2.20: only the box is read here; an unreadable box leaves the last card to decide
                     if (now == null || !now.sameCardOccupant(target) || herdr !== h || current?.id != server || link != Link.CONNECTED)
                         return@launch sayOnRow(p.id, "Not sent: the pane has another agent now. The message stays here.")
                     return@launch forceSendHeld(row, now, lossConfirmed, fresh.takeIf { it.isNotBlank() })
                 }
-                if (fresh.isBlank() || now == null || !now.sameCardOccupant(target) || herdr !== h || current?.id != server ||
-                    link != Link.CONNECTED || waitingForHermesComposer(now.id) || blocksNormalSend(now, fresh, freshScreen = true))
-                    return@launch sayOnRow(p.id, "Not sent: answer ${target.agentName}'s question first. The message stays here.")
+                if (now != null && !now.sameCardOccupant(target)) return@launch sayOnRow(p.id, "Not sent: the pane has another agent now. The message stays here.")
+                if (fresh.isBlank() || now == null || herdr !== h || current?.id != server || link != Link.CONNECTED)
+                    return@launch waitOn(row, if (linkDown) LINK_HOLD else "its screen couldn't be read")
+                if (waitingForHermesComposer(now.id) || blocksNormalSend(now, fresh, freshScreen = true))
+                    return@launch waitOn(row, "a question is open in it; answer it first")
                 forceSendHeld(row, now, lossConfirmed, fresh)
             } finally { forceReads.remove(p.id) }
         }
@@ -4450,19 +4456,21 @@ class AppViewModel internal constructor(
 
     private fun resendPending(pending: PendingSend) {
         if (sentOrWriting(pending.id)) return sayOnRow(pending.id, JUST_SENT)
-        val target = pane(pending.paneId) ?: return
-        val client = herdr ?: return
-        val connection = client.connectionIdentity ?: return
-        if (!pending.canResend || pending !in pendingSends || linkDown ||
-            (pending.serverId != current?.id || pending.paneId != (screen as? Screen.Agent)?.paneId) ||
-            pending.recipient?.sameCardOccupant(target) != true ||
-            target.status == Status.NEEDS_YOU ||
-            target.status == Status.WORKING && !takesInputDuringBackgroundWork(target.agent) ||
-            hasPendingQuestion(target) || refuseUnconfirmedSend(target.id))
-            // 2.2.19: Resend is never grey, so a refusal says so and keeps the message.
-            return sayOnRow(pending.id, "Not sent: ${target.agentName} can't take it just now (not connected, working, or a question is open). The message stays here.")
+        if (!pending.canResend || pending !in pendingSends || pending.serverId != current?.id) return
+        val recipient = pending.recipient
+        val target = pane(pending.paneId)
+        if (recipient == null || target != null && !recipient.sameCardOccupant(target))
+            return sayOnRow(pending.id, "Not sent: the pane has another agent now. The message stays here.")
+        val binding = untilLocked(pending.bound ?: BoundSend(recipient, pending.text))
+        val connection = herdr?.connectionIdentity
+        // 2.2.32: "Send again" is consent for this text to this agent, so what only passes is waited out.
+        if (linkDown || connection == null) return waitOn(pending, LINK_HOLD, binding)
+        if (target == null) return waitOn(pending, UNLISTED_HOLD, binding)
+        if (target.status == Status.NEEDS_YOU || hasPendingQuestion(target)) return waitOn(pending, "a question is open in it; answer it first", binding)
+        if (target.status == Status.WORKING && !takesInputDuringBackgroundWork(target.agent))
+            return waitOn(pending, "${target.agentName} takes no input while it works", binding)
+        if (refuseUnconfirmedSend(target.id)) return
         val then = heldThen[pending.id] ?: pending.onDelivered
-        val binding = untilLocked(pending.bound ?: BoundSend(target, pending.text))
         if (binding.connection != null && binding.connection !== connection) return
         dismissPending(pending.id)
         sendOne(target, pending.text, bound = binding.copy(connection = connection), delivered = then,
@@ -4593,7 +4601,7 @@ class AppViewModel internal constructor(
     fun heldNoteFor(paneId: String): String? {
         val held = pendingSends.filter { it.isFor(current?.id, paneId) && it.waiting && it.held != null }
             .minByOrNull { it.at }
-        return held?.let { shownHold(it.held, it.at) }?.let { "Not sent yet: $it" }
+        return held?.let { shownHold(it.held, it.at) }?.let(::waitingToSend)
     }
 
 
@@ -5520,6 +5528,7 @@ class AppViewModel internal constructor(
         val row = pendingId?.let { id -> pendingSends.firstOrNull { it.id == id } }
         if (bound.keepRow && bound.state.denied && row != null) {
             val why = bound.refusal("it was not allowed to go")
+            if (why == LOCKED_KEPT) return waitOn(row, LOCK_HOLD, bound)
             heldThen.putIfAbsent(row.id, row.onDelivered)
             pendingSends = pendingSends.map { if (it.id == row.id) it.copy(waiting = false, awaitingLink = false, undelivered = true, held = why) else it }
             sayOnRow(row.id, why)
@@ -5597,14 +5606,13 @@ class AppViewModel internal constructor(
                 throw e
             } catch (e: Exception) {
                 val why = DiagLog.describe(e)
-                if (checked != null && (failed == null || e is WriteRevoked)) {
+                if (checked != null && checked.refusedNote != LOCKED_KEPT && (failed == null || e is WriteRevoked)) {
                     refuseBound(checked, server)
                     if (!checked.state.denied) flash("Not sent: the pasted text couldn't be put on the computer whole ($why). It is back in the message box.")
                 } else if (failed != null) failed(why, false) else {
-                    // Pre-review M4: it waits for a tap (Send immediately), never retried by itself every few seconds.
+                    // 2.2.32: tried again by itself, less often each time ([queueRetryMs]).
                     enqueue(pane.id, text)
-                    queued.lastOrNull()?.let { q -> updateQueued(q.id) { if (bound != null) it.copy(occupant = bound.occupant) else it }; updateQueued(q.id) { it.copy(needsTap = true,
-                        note = "Not sent yet: the pasted text couldn't be put on the computer whole ($why). Tap Send immediately to try again.") } }
+                    queued.lastOrNull()?.let { q -> updateQueued(q.id) { it.copy(occupant = bound?.occupant ?: it.occupant).waitsAgain("the pasted text couldn't be put on the computer whole ($why)") } }
                 }
                 return@act
             }
@@ -5661,7 +5669,15 @@ class AppViewModel internal constructor(
             val original = retryOf ?: return
             pendingSends = pendingSends.map { if (it.id == pendingId) original.copy(held = why) else it }
         }
-        val drop = dropped ?: retryOf?.let { { keepRetry("The connection changed before resending.") } }
+        // Nothing was typed: the row waits, and goes by itself. A resent row stays with the agent it was for.
+        fun holdRow(why: String?) {
+            pendingSends = pendingSends.map { if (it.id == pendingId) it.copy(held = why, waiting = true, undelivered = false, awaitingLink = false,
+                bound = if (retryOf == null) it.bound else bound?.copy(connection = retryOf.bound?.connection)) else it }
+            heldThen[pendingId] = ::acknowledge
+            onHeld?.invoke()
+            startHeldRetry(pane.id)
+        }
+        val drop = dropped ?: retryOf?.let { { holdRow(LINK_HOLD) } }
         val job = act(pane.id, "Couldn't send", pendingId, ephemeral = ephemeral, dropped = drop) { h ->
             if (pendingSends.none { it.id == pendingId }) return@act
             if (retryOf != null && h.backend != Backend.TUI) {
@@ -5699,7 +5715,7 @@ class AppViewModel internal constructor(
                     com.billmongan.herdrdroid.herdr.claudeSubagentView(screenNow)
                 } else null
                 val why = (if (opensUsage) usageOpenRefusal(pane, pendingId, h) else null) ?: when {
-                    earlier -> "an earlier message to it is still waiting"
+                    earlier -> EARLIER_HOLD
                     // 2.2.20: never typed to another agent than the one it was written for.
                     bound == null && !pane.agent.isNullOrBlank() && pane.otherHarness(now) -> OTHER_AGENT_HOLD
                     screenNow.isNullOrBlank() -> "its screen couldn't be read first"
@@ -5719,10 +5735,6 @@ class AppViewModel internal constructor(
                     force && !opensUsage -> null
                     else -> holdReason(pane.id, screenNow)
                 }
-                if (why != null && retryOf != null) {
-                    keepRetry(why)
-                    return@act
-                }
                 if (why != null && failed != null) {
                     // Pre-review L7: the reason only, never screen text quoted in it.
                     DiagLog.log("send", "to ${pane.id}: send now not sent, ${why.replace(Regex("\\(\".*?\"\\)"), "").trim()}; still queued")
@@ -5736,23 +5748,20 @@ class AppViewModel internal constructor(
                     pendingSends = pendingSends.map { if (it.id == pendingId) it.copy(held = why, waiting = false, undelivered = true, awaitingLink = false) else it }
                     // 2.2.15 (the user: "no refusals allowed, always fix and proceed"): it is sent again, through this
                     // same send and every check, once the agent is idle with nothing ahead of it ([retryUsageWhenIdle]).
-                    val waits = serverId != null && retryUsageWhenIdle(serverId, pane, text, pendingId)
                     val opens = (if (btwAsked != null) "a side-question panel" else "its usage screen") +
                         ", which HerdrDroid opens only when the agent is idle with an empty input box ($why)"
-                    serverId?.let { noteSendProblem(it, pane.id, if (waits)
-                        "Waiting to send ${text.substringBefore(' ')} to ${pane.agentName}: it opens $opens. It goes by itself once that clears."
-                    else "Not sent to ${pane.agentName}: ${text.substringBefore(' ')} opens $opens.") }
+                    serverId?.let {
+                        retryUsageWhenIdle(it, pane, text, pendingId)
+                        noteSendProblem(it, pane.id,
+                            "Waiting to send ${text.substringBefore(' ')} to ${pane.agentName}: it opens $opens. It goes by itself once that clears.")
+                    }
                     return@act
                 }
                 if (why != null) {
                     // Held, then retried quietly (1.4.4, the user: "have the app do that seamlessly and only
-                    // report if it fails"); reported with Resend only if it still can't go in 2 minutes.
-                    DiagLog.log("send", "to ${pane.id}: held, $why; retrying every 2 s for up to 2 min")
-                    if (pendingSends.none { it.id == pendingId }) return@act
-                    pendingSends = pendingSends.map { if (it.id == pendingId) it.copy(held = why, waiting = true, awaitingLink = false) else it }
-                    heldThen[pendingId] = ::acknowledge
-                    onHeld?.invoke()
-                    startHeldRetry(pane.id)
+                    // report if it fails").
+                    DiagLog.log("send", "to ${pane.id}: held, $why; retrying until it goes")
+                    if (pendingSends.any { it.id == pendingId }) holdRow(why)
                     return@act
                 }
             }
@@ -5817,27 +5826,23 @@ class AppViewModel internal constructor(
                     return@act
                 }
                 DiagLog.log("send", "to ${pane.id}: delivered to herdr (${h.lastSendRoute})")
-                if (opensUsage && serverId != null) usageWaitSince.remove("$serverId|${pane.id}|$text")
                 acknowledge()
                 // 2.2.15: herdr took it; a lost Enter (the text left in the box) is found and pressed once.
                 if (!opensUsage) watchLostEnter(serverId, checked?.pane ?: pane(pane.id) ?: pane, pendingId, text, h)
             } catch (e: Exception) {
                 DiagLog.log("send", "to ${pane.id}: failed: ${DiagLog.describe(e)}")
                 // It may still have gone in; the close checks the screen and only presses Esc on the dialog.
-                val busy = e is HerdrError && e.exit == com.billmongan.herdrdroid.herdr.NO_CHANNEL
+                val hold = notTypedHold(e)
+                val busy = hold != null && e !is com.billmongan.herdrdroid.ssh.ConnectionChanged
                 // 2.2.20: no free channel, so nothing was typed: the message waits like a held one, and the pane is read again before it goes.
-                if (busy && retryOf == null && failed == null && !opensUsage && bound?.restoreDraft != false) {
-                    if (pendingSends.none { it.id == pendingId }) return@act
-                    pendingSends = pendingSends.map { if (it.id == pendingId) it.copy(held = com.billmongan.herdrdroid.herdr.BUSY_HOLD, waiting = true, awaitingLink = false) else it }
-                    heldThen[pendingId] = ::acknowledge
-                    onHeld?.invoke()
-                    startHeldRetry(pane.id)
+                if (busy && failed == null && !opensUsage && bound?.restoreDraft != false) {
+                    if (pendingSends.any { it.id == pendingId }) holdRow(hold)
                     return@act
                 }
                 if (usageRecord != null && !busy) followOpened(usageRecord)
                 if (usageRecord != null && busy) saveOpenedUsage(openedUsage.filterNot { it === usageRecord })
                 if (busy && retryOf == null) pendingSends = pendingSends.map {
-                    if (it.id == pendingId) it.copy(held = com.billmongan.herdrdroid.herdr.BUSY_HOLD, undelivered = true, awaitingLink = false) else it
+                    if (it.id == pendingId) it.copy(held = hold, undelivered = true, awaitingLink = false) else it
                 }
                 val uncertain = !busy && (e is DeliveryUncertain || (
                     e !is com.billmongan.herdrdroid.herdr.CardCheckFailed &&
@@ -5855,12 +5860,12 @@ class AppViewModel internal constructor(
                 if (failed != null && e !is CancellationException && bound?.restoreDraft != false) {
                     // Removed first, so a replay of this action after a reconnect finds nothing to send.
                     pendingSends = pendingSends.filterNot { it.id == pendingId }
-                    if (busy && onHeld != null && kotlin.coroutines.coroutineContext[SendTrace]?.started != true) {
+                    if (busy && onHeld != null && hold == com.billmongan.herdrdroid.herdr.BUSY_HOLD && kotlin.coroutines.coroutineContext[SendTrace]?.started != true) {
                         onHeld()
                         return@act
                     }
-                    failed(DiagLog.describe(e), e is DeliveryUncertain ||
-                        kotlin.coroutines.coroutineContext[SendTrace]?.started == true)
+                    failed(hold ?: DiagLog.describe(e), hold == null && (e is DeliveryUncertain ||
+                        kotlin.coroutines.coroutineContext[SendTrace]?.started == true))
                 }
                 throw e
             }
@@ -5875,35 +5880,25 @@ class AppViewModel internal constructor(
 
     /** 2.2.15: usage commands waiting for their pane, by "server|pane|text", and since when. */
     private val usageWaits = mutableMapOf<String, Job>()
-    private val usageWaitSince = mutableMapOf<String, Long>()
 
     /**
      * 2.2.15: a usage command (or /btw) that couldn't open its panel now is sent again once the pane on
      * [serverId] is idle by [com.billmongan.herdrdroid.herdr.inputStatus], with the same occupant, nothing
      * else of the app's waiting for it and no answer in flight. The resend is a new [sendMessage], so every
      * check of the first one runs again (and its dialog is followed and closed as usual). Its old row
-     * [pendingId] goes when the resend starts; if you removed that row first, nothing is sent. Waits at most
-     * [menuWaitLimitMs] in all. False when it won't wait (then the note says it wasn't sent).
+     * [pendingId] goes when the resend starts; if you removed that row first, nothing is sent. 2.2.32: it waits
+     * until then, however long that is.
      */
-    private fun retryUsageWhenIdle(serverId: String, pane: Pane, text: String, pendingId: Long): Boolean {
+    private fun retryUsageWhenIdle(serverId: String, pane: Pane, text: String, pendingId: Long) {
         val key = "$serverId|${pane.id}|$text"
-        val now = System.currentTimeMillis()
-        val since = usageWaitSince.getOrPut(key) { now }
-        if (now - since >= menuWaitLimitMs) { usageWaitSince.remove(key); return false }
         usageWaits.remove(key)?.cancel()
         val job = viewModelScope.launch {
             while (isActive) {
                 delay(menuWaitPollMs)
-                if (pendingSends.none { it.id == pendingId }) { usageWaitSince.remove(key); return@launch }
-                if (System.currentTimeMillis() - since >= menuWaitLimitMs) {
-                    usageWaitSince.remove(key)
-                    noteSendProblem(serverId, pane.id, "Not sent to ${pane.agentName}: ${text.substringBefore(' ')} waited " +
-                        "${menuWaitLimitMs / 60_000} minutes for the agent to be idle with an empty input box. Tap Resend to try again.")
-                    return@launch
-                }
+                if (pendingSends.none { it.id == pendingId }) return@launch
                 if (current?.id != serverId || link != Link.CONNECTED || herdr == null) continue
                 val p = pane(pane.id) ?: continue
-                if (!p.sameCardOccupant(pane)) { usageWaitSince.remove(key); return@launch }
+                if (!p.sameCardOccupant(pane)) return@launch
                 if (queueStatus(p).let { it != Status.IDLE && it != Status.DONE } || (p.scrollOffset ?: 0) != 0 || answerInFlight(p.id) ||
                     pendingSends.any { it.isFor(serverId, p.id) && it.id != pendingId && (it.waiting || it.awaitingLink) }) continue
                 break
@@ -5917,7 +5912,6 @@ class AppViewModel internal constructor(
         }
         usageWaits[key] = job
         job.invokeOnCompletion { if (usageWaits[key] === job) usageWaits.remove(key) }
-        return true
     }
 
     /** Why a message is not typed (2.2.20): its agent left the pane. Seen twice, it goes back to the message box. */
@@ -5989,7 +5983,7 @@ class AppViewModel internal constructor(
      * chat is on screen, and it goes unseen when another agent than [was] takes the pane (null: it is about that change)
      * or when that chat is not opened for [UNSEEN_FLASH_MS].
      */
-    private fun paneFlash(serverId: String?, paneId: String, text: String, was: Pane? = pane(paneId)) {
+    internal fun paneFlash(serverId: String?, paneId: String, text: String, was: Pane? = pane(paneId)) {
         if (serverId == null) return flash(text)
         if (probePane(serverId, paneId)) return
         armRefusedPane(serverId, paneId, text)
@@ -6054,7 +6048,7 @@ class AppViewModel internal constructor(
         val closeEpoch = writeGate.epoch(closeKey)
         fun closing() = writeGate.isClosing(closeKey) || writeGate.epoch(closeKey) != closeEpoch
         val observation = DraftStash.Observation()
-        var missing = 0
+        var missingSince = 0L
         var busy = p.held == com.billmongan.herdrdroid.herdr.BUSY_HOLD
         var otherAgent = 0
         fun forOtherAgent(now: Pane?) = p.bound == null && now != null && !p.recipient?.agent.isNullOrBlank() && p.recipient.otherHarness(now)
@@ -6068,7 +6062,8 @@ class AppViewModel internal constructor(
             startedAt = com.billmongan.herdrdroid.herdr.HeldSendRetry.monotonicMillis(),
             firstWhy = p.held ?: "held",
             cancelled = {
-                missing = if (pane(p.paneId) == null) missing + 1 else 0
+                val clock = android.os.SystemClock.elapsedRealtime()
+                if (linkDown || pane(p.paneId) != null) missingSince = 0L else if (missingSince == 0L) missingSince = clock
                 otherAgent = if (forOtherAgent(pane(p.paneId))) otherAgent + 1 else 0
                 when {
                     hermesUnconfirmed(p.paneId) -> "hermes session unconfirmed"
@@ -6076,10 +6071,10 @@ class AppViewModel internal constructor(
                     current?.id != server -> "the computer changed"
                     p.hermesTarget?.let { original -> pane(p.paneId)?.let { !original.sameCardOccupant(it) } } == true -> "the pane changed"
                     p.bound?.connection != null && herdr?.connectionIdentity !== p.bound.connection -> "the pane changed"
-                    p.bound != null && boundMoved(p.bound, p.paneId) && pane(p.paneId) != null -> "the pane changed"
+                    p.bound != null && boundMoved(p.bound, p.paneId) && pane(p.paneId) != null && !(p.bound.keepRow && p.bound.state.denied) -> "the pane changed"
                     otherAgent >= 2 -> OTHER_AGENT_HOLD
                     closing() -> "its tab is being closed"
-                    missing >= 3 -> "the pane closed"
+                    missingSince != 0L && clock - missingSince >= PANE_AWAY_MS -> "the pane closed"
                     else -> null
                 }
             },
@@ -6087,11 +6082,12 @@ class AppViewModel internal constructor(
                 val h = herdr
                 val pn = pane(p.paneId)
                 when {
-                    link != Link.CONNECTED || h == null -> "the computer isn't connected"
-                    pn == null -> "the pane isn't listed just now"
+                    link != Link.CONNECTED || h == null -> LINK_HOLD
+                    p.bound?.keepRow == true && !p.bound.admit() -> LOCK_HOLD
+                    pn == null -> UNLISTED_HOLD
                     // A question that came up since is answered first, never typed into (1.4.4); 2.2.14: judged after the
                     // read below ([checkedSendBlocked]), so a stale blocked status with the composer back no longer holds it.
-                    pendingSends.any { it.isFor(server, p.paneId) && it.waiting && it.at < p.at && it.id != p.id } -> "an earlier message to it is still waiting"
+                    pendingSends.any { it.isFor(server, p.paneId) && it.waiting && it.at < p.at && it.id != p.id } -> EARLIER_HOLD
                     else -> {
                         // Let HeldSendRetry handle read failures and propagate cancellation.
                         val verifyOpenCode = isOpenCode(pn.agent) && h.backend == Backend.TUI
@@ -6112,7 +6108,7 @@ class AppViewModel internal constructor(
                             closing() -> "its tab is being closed"
                             // 2.2.20: the app was locked while it waited for a channel.
                             busy && locked -> com.billmongan.herdrdroid.herdr.BUSY_HOLD
-                            after == null -> "the pane isn't listed just now"
+                            after == null -> UNLISTED_HOLD
                             forOtherAgent(after) -> OTHER_AGENT_HOLD
                             // 2.2.8: a bound message waits here until the cancel check sees the change.
                             p.bound != null && (!p.bound.occupant.sameCardOccupant(after) || (p.bound.connection != null && h.connectionIdentity !== p.bound.connection)) -> "the pane changed"
@@ -6186,18 +6182,10 @@ class AppViewModel internal constructor(
                     return
                 }
                 // 2.2.15: nothing was typed while it was held, so it keeps waiting (the pane's retry loop takes it
-                // up again at once) and goes as soon as the blocker clears; reported only after every window.
-                if (HeldRearm.again(round)) {
-                    log("still held after window $round: ${outcome.why}; waiting on")
-                    pendingSends = pendingSends.map { if (it.id == p.id) it.copy(held = outcome.why, said = it.said.takeIf { _ -> it.held == outcome.why }) else it }
-                    noteRecovery(server, p.paneId, HeldRearm.waitingNote(agentName, outcome.why))
-                    return
-                }
-                heldRounds.remove(p.id)
-                noteRecovery(server, p.paneId, null)
-                pendingSends = pendingSends.map { if (it.id == p.id) it.copy(waiting = false, undelivered = true, held = outcome.why) else it }
-                noteSendProblem(server, p.paneId, HeldRearm.gaveUp(agentName, outcome.why))
-                if (p.bound?.restoreDraft == false) p.bound.onDropped?.invoke("the send did not complete")
+                // up again at once) and goes as soon as the blocker clears. 2.2.32: for as long as that takes.
+                log("still held after window $round: ${outcome.why}; waiting on")
+                pendingSends = pendingSends.map { if (it.id == p.id) it.copy(held = outcome.why, said = it.said.takeIf { _ -> it.held == outcome.why }) else it }
+                noteRecovery(server, p.paneId, HeldRearm.waitingNote(agentName, outcome.why))
             }
             is HeldOutcome.Failed -> if (outcome.error is HermesSessionUnconfirmed) {
                 pendingSends = pendingSends.filterNot { it.id == p.id }
@@ -6207,6 +6195,10 @@ class AppViewModel internal constructor(
                 else flash(hermesUnconfirmedNote)
             } else if (p.bound != null && outcome.error is BoundOccupantChanged) {
                 refuseBound(p.bound, server, p.id)
+            } else if (notTypedHold(outcome.error) != null) {
+                // 2.2.32: proven not typed, so it waits on in its place.
+                pendingSends = pendingSends.map { if (it.id == p.id) it.copy(held = notTypedHold(outcome.error)) else it }
+                delay(HeldRearm.everyMs(2))
             } else if (outcome.error is DeliveryUncertain) {
                 // 2.2.8 (Codex's re-review 3): the write began, then failed: maybe sent, never resent by itself.
                 pendingSends = pendingSends.map { if (it.id == p.id) it.copy(waiting = false, undelivered = true, held = MAY_HAVE_SENT) else it }
@@ -7279,6 +7271,9 @@ class AppViewModel internal constructor(
         val refusal: RelayRefusal? = null,
         /** 2.2.19: when the app last tried it without asking (0: never); a passing refusal is tried again after [RelayFloodLimit.RETRY_MS]. */
         val autoAt: Long = 0,
+        /** 2.2.32: approved by a tap (and with Force Send), so a refusal that passes is tried again without another one. */
+        val tapped: Boolean = false,
+        val forced: Boolean = false,
         /** 2.2.19: why it waits for Deliver on its card: never sent by itself, never asked about in a dialog. */
         val hold: RelayHold? = null,
         /** 2.2.19: the chat log shows the frame as the agent's own whole message ([com.billmongan.herdrdroid.herdr.standaloneFrame]). */
@@ -12372,7 +12367,9 @@ class AppViewModel internal constructor(
                             /** 2.2.20: for a [command]: a "!" alone in the agent's box is this row's own, from a try that broke off. */
                             internal val ownBang: Boolean = false,
                             /** The user asked to submit this row when a live Codex composer accepts steering. */
-                            internal val steerWhenReady: Boolean = false) {
+                            internal val steerWhenReady: Boolean = false,
+                            /** 2.2.32: since when a send of it that typed nothing is tried again ([waitsAgain]). */
+                            internal val blockedAt: Long = 0L) {
         /** 2.2.20: nothing sends it without a tap, so it holds the later rows of its pane too. */
         internal val stuck: Boolean get() = (needsTap || mayHaveSent) && !inFlight()
 
@@ -12623,6 +12620,7 @@ class AppViewModel internal constructor(
                 continue
             }
             if (q.agentAway) updateQueued(q.id) { it.copy(agentAway = false) }
+            if (q.blockedAt != 0L && !q.command && !q.canSteer(p) && android.os.SystemClock.elapsedRealtime() - q.triedAt < queueRetryMs(q.tries)) continue
             val waitingSends = pendingSends.any { it.isFor(server, p.id) && (it.waiting || it.awaitingLink) }
             // A command whose own "!" stands in the box goes on first: messages wait for that "!" to go.
             if (settling(p.id) || menuAhead(p.id, q.id) || (!q.ownBang && waitingSends) || heldNeedsTap(p.id)) continue
@@ -12904,7 +12902,9 @@ class AppViewModel internal constructor(
                     back(if (force) "${p.agentName} is working or asking a question. The command runs when it is ready." else null, tap = false)
                 why == null || why == Herdr.BangSend.NOT_CHECKED ->
                     back(if (force) "The app couldn't read ${p.agentName}'s input box, so nothing ran. It tries again by itself." else null, tap = false)
-                else -> back(com.billmongan.herdrdroid.questions.bangRefusal(result, why, p.agentName), tap = true)
+                why == Herdr.BangSend.HELPER_VIEW ->
+                    back("Waits while Claude Code shows a helper's view. Switch it back to main in Terminal, and it runs.", tap = false)
+                else -> back(com.billmongan.herdrdroid.questions.bangNoShellMode(p.agentName), tap = true)
             }
         }, queuedId = q.id) { t, allowed ->
             bangCards.beginRow(q.id)
@@ -12947,10 +12947,7 @@ class AppViewModel internal constructor(
         when (route) {
             com.billmongan.herdrdroid.herdr.SendNowRoute.NORMAL -> dispatchQueued(item, target, automatic = true)
             com.billmongan.herdrdroid.herdr.SendNowRoute.FORCE_CONFIRM -> {
-                if (target.agent == "codex") {
-                    sendNowConfirmConnection = herdr?.connectionIdentity
-                    sendNowConfirm = item.copy(occupant = target)
-                } else sendNowConfirm = item
+                sendNowConfirm = if (target.agent == "codex") item.copy(occupant = target) else item
             }
             com.billmongan.herdrdroid.herdr.SendNowRoute.WAIT_FOR_IDLE -> if (backgroundSupport(target.agent, target.agentName) == null) {
                 // 2.2.8: Grok and Agy: move the running command to the background, then send once idle.
@@ -12964,7 +12961,6 @@ class AppViewModel internal constructor(
     /** Send anyway, from the Force Send confirmation: typed in while Claude works, taken after its current step. */
     fun confirmSendNow() {
         val confirmed = sendNowConfirm
-        val connection = sendNowConfirmConnection
         val item = confirmed?.let { queuedById(it.id) }
         cancelSendNow()
         if (item == null || item.inFlight() || item.serverId != current?.id) return
@@ -12973,8 +12969,6 @@ class AppViewModel internal constructor(
         if (hasPendingQuestion(target)) { sayOnRow(item.id, "Answer the pending question before sending."); return }
         val confirmedPane = confirmed?.occupant
         if (confirmedPane?.agent == "codex") {
-            if (connection == null || herdr?.connectionIdentity !== connection)
-                return sayOnRow(item.id, "Not sent: connection changed. Check the pane again.")
             if (!confirmedPane.sameCardOccupant(target)) return sayOnRow(item.id, "Not sent: the Codex session changed.")
 
             steerQueuedCodex(item, target)
@@ -12986,12 +12980,9 @@ class AppViewModel internal constructor(
         val connection = h.connectionIdentity ?: return
         val server = current?.id ?: return
         if (occupantChanged(item, target)) return
-        fun refused(why: String) {
-            updateQueued(item.id) { it.copy(sending = false, leaving = false, needsTap = it.needsTap && !item.steerWhenReady,
-                note = if (item.steerWhenReady) null else "Not sent: $why. Still queued.") }
-        }
+        fun refused(why: String) = updateQueued(item.id) { it.waitsAgain(why) }
         if (h.backend != Backend.TUI || !com.billmongan.herdrdroid.herdr.codexSteeringText(item.text)) {
-            refused("Codex steering requires a short chat message and a live composer")
+            refused("Codex takes a long message once it is idle")
             return
         }
         val token = System.nanoTime()
@@ -13038,17 +13029,12 @@ class AppViewModel internal constructor(
                 LocalPromptSend.Outcome.UNCERTAIN -> updateQueued(item.id) {
                     it.copy(sending = false, leaving = false, steerWhenReady = false, mayHaveSent = true, note = "Delivery unconfirmed. Check Codex before sending again.")
                 }
-                else -> refused("check for a draft, approval or a changed Codex session")
+                else -> refused("Codex has a draft or a question open, or its screen couldn't be read")
             }
         }
     }
 
-    private var sendNowConfirmConnection: Any? = null
-
-    fun cancelSendNow() {
-        sendNowConfirm = null
-        sendNowConfirmConnection = null
-    }
+    fun cancelSendNow() { sendNowConfirm = null }
 
     /** 2.2.7 (pre-review L3): the queued message that may already have reached the agent, waiting on "Send it again?". */
     var resendConfirm by mutableStateOf<QueuedPrompt?>(null)
@@ -13090,9 +13076,9 @@ class AppViewModel internal constructor(
             failed = { why, started ->
                 updateQueued(item.id) {
                     // Pre-review L10: a refused write is said as it is, not as a dropped link.
-                    it.copy(sending = false, leaving = false, mayHaveSent = it.mayHaveSent || started, needsTap = true,
-                        note = if (started) "It may have reached the agent ($why). Check the agent before sending it again."
-                        else "Not sent: $why. Still queued.")
+                    if (!started && !it.mayHaveSent) it.waitsAgain(why)
+                    else it.copy(sending = false, leaving = false, mayHaveSent = true, needsTap = true,
+                        note = "It may have reached the agent ($why). Check the agent before sending it again.")
                 }
             })
     }
@@ -13100,7 +13086,7 @@ class AppViewModel internal constructor(
     /**
      * 2.2.8: Send immediately on a queued message for an agent that takes no input while it works but
      * can move its running command to the background (Grok, Agy): [runBackgrounder] until the agent is
-     * idle, then the message goes once with every guard. It stays queued if the move can't be shown.
+     * idle, then the message goes once with every guard. It stays queued, and goes once the agent is idle, if the move can't be shown.
      */
     private fun backgroundThenSendWhenIdle(item: QueuedPrompt, target: Pane) {
         val client = herdr ?: return
@@ -13116,7 +13102,7 @@ class AppViewModel internal constructor(
             }
             val why = com.billmongan.herdrdroid.herdr.backgroundOutcomeText(outcome, target.agentName)?.replace("The message is still in its queue.", "")?.trim()
                 ?: if (pane(target.id) == null) "that pane isn't open on the computer just now." else "another agent is in the pane now."
-            updateQueued(item.id) { if (it.sendToken == token) it.copy(sending = false, sendToken = 0L, note = "Not sent: $why Still queued.") else it }
+            updateQueued(item.id) { if (it.sendToken == token) it.copy(sendToken = 0L).waitsAgain(why) else it }
         }
     }
 
@@ -13596,10 +13582,8 @@ class AppViewModel internal constructor(
     fun confirmClaudeSendNow(paneId: String) {
         val ask = claudeSendNowAsk?.takeIf { it.paneId == paneId } ?: return
         claudeSendNowAsk = null
-        if (ask.serverId != current?.id || ask.connection == null || herdr?.connectionIdentity !== ask.connection)
-            return paneFlash(ask.serverId, paneId, "Not sent: the connection changed since you were asked. Nothing was sent.")
-        if (!ask.occupant.agent.equals("claude", true)) return
-        claudeTaskKey(paneId, ClaudeTaskKey.CTRL_ENTER, { true }, queuedOnly = true, ask = ask, expect = ask.occupant)
+        if (ask.serverId != current?.id || !ask.occupant.agent.equals("claude", true)) return
+        pressClaudeSendNow(ask)
     }
 
     fun cancelClaudeSendNow() { claudeSendNowAsk = null }
@@ -13623,7 +13607,7 @@ class AppViewModel internal constructor(
         val visit = paneVisit
         viewModelScope.launch {
             suspend fun readNow() = quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }
-            val s = quietScreen(paneId, readNow()) { readNow() }?.takeIf { it.isNotBlank() }
+            val s = quietScreen(paneId, untilRead { readNow()?.ifBlank { null } }) { readNow() }?.takeIf { it.isNotBlank() }
                 ?: return@launch say("Not sent: Claude's screen couldn't be read. The message stays in its queue.")
             if (current?.id != server || herdr !== client || link != Link.CONNECTED)
                 return@launch say("Not connected: not sent. The message stays in Claude's queue.")
@@ -13685,15 +13669,14 @@ class AppViewModel internal constructor(
         fun chatOpen() = paneVisit == visit && transcriptPane == paneId && transcriptState == TranscriptMode.ON
         if (!chatOpen()) return say(CHAT_LEFT)
         // Read once more when the open chat's own refresh landed first, which makes this read count for nothing.
-        val logRead = readTranscript(paneId) || readTranscript(paneId)
+        val logRead = untilRead { (!chatOpen() || readTranscript(paneId) || readTranscript(paneId)).takeIf { it } } == true
         // The same agent it was typed for, as the computer reports it now; a /clear or another folder is still that agent.
         (greyed.bound?.occupant ?: greyed.recipient)?.let { was ->
-            val seen = quietly { h ->
+            val seen = untilRead { quietly { h ->
                 if (h !== client) null
                 else com.billmongan.herdrdroid.herdr.harnessChanged(was) { h.relayPane(paneId, connection) }.orEmpty()
-            }
-            if (seen == null || seen.isNotEmpty() && seen.all { it == null })
-                return say("Not sent: Claude's screen couldn't be read. The message stays in its queue.")
+            }?.takeUnless { it.isNotEmpty() && it.all { p -> p == null } } }
+                ?: return say("Not sent: Claude's screen couldn't be read. The message stays in its queue.")
             if (seen.isNotEmpty()) return say("Not sent: the pane has another agent now. The message stays here.")
         }
         val live = pendingSends.firstOrNull { it.id == greyed.id }
@@ -13738,8 +13721,8 @@ class AppViewModel internal constructor(
                               tell: ((String) -> Unit)? = null) {
         // 2.2.15: [expect] is the occupant a row or a confirmation was shown for; the fresh reads below decide, not the list.
         val p = expect ?: pane(paneId) ?: return tell?.invoke("Not sent: $PANE_NOT_LISTED") ?: flash(PANE_NOT_LISTED)
-        val client = herdr ?: return tell?.invoke("Not sent: not connected.") ?: Unit
-        if (paneId in backgroundingPanes) return tell?.invoke("Not sent: an earlier key is still being checked.") ?: Unit
+        val client = herdr ?: return tell?.invoke(KEY_NOT_CONNECTED) ?: Unit
+        if (paneId in backgroundingPanes) return tell?.invoke(KEY_STILL_CHECKING) ?: Unit
         val server = current?.id
         // 2.2.20: what a queued message's Send now comes to is said in its own pane, whichever pane is open by then.
         fun say(why: String, was: Pane? = pane(paneId)) = tell?.invoke(why) ?: if (queuedOnly) paneFlash(server, paneId, why, was) else flash(why)
@@ -13748,17 +13731,17 @@ class AppViewModel internal constructor(
         backgroundingPanes = backgroundingPanes + paneId
         viewModelScope.launch {
             try {
-                val connection = client.connectionIdentity ?: return@launch say("Not sent: not connected.")
+                val connection = client.connectionIdentity ?: return@launch say(KEY_NOT_CONNECTED)
                 // Review round 2: a confirmed Send now goes only on the connection and server that raised it.
                 if (ask != null && (ask.connection !== connection || ask.serverId != server))
-                    return@launch say("Not sent: the connection changed since you were asked. Nothing was sent.")
+                    return@launch say(KEY_RELINKED)
                 fun same() = permitted() && !locked && foreground && herdr === client && client.connectionIdentity === connection &&
                     current?.id == server && link == Link.CONNECTED
-                if (!same()) return@launch say("Not sent: the view changed. Try again.")
+                if (!same()) return@launch say(KEY_VIEW_CHANGED)
                 // 2.2.15: the same agent in the pane, its folder or session may move; reads retried.
                 val bound = when (val b = bindKeyOn(client, connection, paneId, p)) {
                     is KeyBind.Bound -> b
-                    else -> return@launch tell?.invoke("Not sent") ?: refusedKey(paneId, p, b, server, retry = { claudeTaskKey(paneId, key, permitted, queuedOnly, ask, expectTask, expect) }, tell = { say(it, was = null) })
+                    else -> return@launch tell?.invoke((b as KeyBind.Refused).why) ?: refusedKey(paneId, p, b, server, retry = { claudeTaskKey(paneId, key, permitted, queuedOnly, ask, expectTask, expect) }, tell = { say(it, was = null) })
                 }
                 suspend fun read() = quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }?.takeIf { it.isNotBlank() }
                 val live = bound.pane
@@ -13810,9 +13793,9 @@ class AppViewModel internal constructor(
                     delay(250)
                     acquired = paneDispatch.tryAcquire(lane)
                 }
-                val release = acquired ?: return@launch say("Not sent: another action on this pane is still running. Check the pane.")
+                val release = acquired ?: return@launch say(KEY_LANE_BUSY)
                 try {
-                    if (!same()) return@launch say("Not sent: the view changed. Try again.")
+                    if (!same()) return@launch say(KEY_VIEW_CHANGED)
                     if (waited) {
                         evaluated = evaluateOffer() ?: return@launch
                         before = evaluated.first
@@ -13833,10 +13816,10 @@ class AppViewModel internal constructor(
                     } catch (e: DeliveryUncertain) {
                         return@launch say("${sent.label} may have reached ${p.agentName}. No second key was sent; check the pane.")
                     } catch (e: CardCheckFailed) {
-                        return@launch say("Not sent: the check on the computer failed.")
+                        return@launch say(KEY_CHECK_FAILED)
                     }
                     DiagLog.log("send", "to $paneId: ${sent.label} for Claude ${if (went) "went" else "refused by the check"}")
-                    if (!went) return@launch say(if (queuedOnly) "Not sent: Claude's screen changed (its queued messages, a task, text in the input box, or a dialog)."
+                    if (!went) return@launch say(if (queuedOnly) KEY_QUEUE_MOVED
                         else "Not sent: Claude's screen changed (a different or second task, text in the input box, or a dialog).")
                 } finally {
                     release()
