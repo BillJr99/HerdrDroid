@@ -18,7 +18,7 @@ internal enum class AnswerStop {
     WAIT,
     /** The screen moved or could not be checked: tried again for [LOOK_MS]. */
     LOOK,
-    /** The question was gone or another one: believed once [SETTLE_TRIES] reads in a row say it. */
+    /** The question was gone or another one: believed once [SETTLE_TRIES] tries in a row over [SETTLE_MS] say it. */
     SETTLE,
     /** The text is in the field, and Enter was not pressed. */
     TYPED,
@@ -28,6 +28,7 @@ internal enum class AnswerStop {
 
 private const val LOOK_MS = 60_000L
 private const val SETTLE_TRIES = 3
+private const val SETTLE_MS = 2_000L
 
 private val WAITS = setOf(ANSWER_NO_LINK, ANSWER_LANE_BUSY, ANSWER_LINK_CHANGED, LOCKED_ANSWER_NOTE)
 private val LOOKS = setOf(QUESTION_UNVERIFIED_NOTE, ANSWER_PANE_UNCHECKED, ANSWER_UNCONFIRMED, FIELD_UNVERIFIED_NOTE,
@@ -64,6 +65,7 @@ internal fun typedNote(why: String, t: AnswerAttempt): String =
 internal class AnswerStops {
     private var lookedFrom: Long? = null
     private var settling = 0
+    private var settledFrom = 0L
 
     /** Whether [stop] ends the answer now. */
     fun spent(stop: AnswerStop): Boolean {
@@ -73,7 +75,10 @@ internal class AnswerStops {
         return when (stop) {
             AnswerStop.WAIT -> false
             AnswerStop.LOOK -> now - (lookedFrom ?: now.also { lookedFrom = it }) >= LOOK_MS
-            AnswerStop.SETTLE -> ++settling >= SETTLE_TRIES
+            AnswerStop.SETTLE -> {
+                if (settling++ == 0) settledFrom = now
+                settling >= SETTLE_TRIES && now - settledFrom >= SETTLE_MS
+            }
             AnswerStop.TYPED, AnswerStop.KEEP -> true
         }
     }
@@ -105,7 +110,7 @@ internal suspend fun AppViewModel.whetherStillAsked(a: HeldAnswer, said: String)
     val held = said.startsWith(com.billmongan.herdrdroid.herdr.SUBMIT_UNSURE)
     while (true) {
         // The chat already shows another question.
-        if (held && cardCache.get(a.server, a.pane.id, null) != null) return false
+        if (held && recentAnswerAge(a.server, a.pane.id) { true } != null && cardCache.get(a.server, a.pane.id, null) != null) return false
         heldAnswerPause(HELD_LOOK_MS)
         if (heldAnswer(a.server, a.pane.id) !== a) return false
         val now = android.os.SystemClock.elapsedRealtime()

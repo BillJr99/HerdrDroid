@@ -96,7 +96,7 @@ internal class AnswerAttempt {
         // A key tapped on the card is the answer itself.
         if (keys != null && of?.act !is AnswerAct.Key) {
             if (keys.all { it in MOVES }) return
-            if (keys.all { it in EDITS }) { wrote = true; return }
+            if (keys.all { it in EDITS } || keys == listOf("z") && of?.prompt?.grokAsk == true && of?.act is AnswerAct.Typed) { wrote = true; return }
         }
         wrote = true
         if (input is CardInput.Text && !input.enter) text = true else committed = true
@@ -108,7 +108,7 @@ internal class AnswerAttempt {
 
     private companion object {
         val MOVES = setOf("up", "down", "left", "right")
-        /** Ctrl+U empties the field, Tab opens Codex's notes, and Shift+Left its list of questions. */
+        /** Ctrl+U empties the field, Tab opens Codex's notes, and Shift+Left its list of questions. Grok's z opens its field. */
         val EDITS = setOf("ctrl+u", "tab", "shift+left")
     }
 }
@@ -146,7 +146,7 @@ internal fun AppViewModel.heldAnswer(server: String?, paneId: String): HeldAnswe
 
 /** What the card's title says while [a] is on its way or after it was dropped; null with no answer. */
 internal fun AppViewModel.heldTitle(a: HeldAnswer?): String? = when (a?.phase) {
-    AnswerPhase.SENDING -> "Sending"
+    AnswerPhase.SENDING -> if (a.mayHaveGone && !serverLive(a.server)) "May have been sent" else "Sending"
     AnswerPhase.HELD -> if (serverLive(a.server)) QUEUED_SENDS_WHEN_READY else WILL_SEND_WHEN_CONNECTED
     // In the title, which is in view: the whole reason is under the options, and may be below the end of the chat.
     AnswerPhase.DROPPED -> when {
@@ -322,9 +322,9 @@ private suspend fun AppViewModel.carry(a: HeldAnswer) {
                 val t = attempt(a, target)
                 if (t.committed || t.delivered) return sent(a, t)
                 // With nothing said the question changed; a new card that already points to the same answer says so itself.
-                val why = t.said ?: if (carriesAnswer(a.server, a.pane.id)) return forget(a) else CURRENT_CARD_NOTE
+                val why = t.said ?: CURRENT_CARD_NOTE
                 val stop = stopOf(why, t, a, serverLive(a.server))
-                if (stops.spent(stop)) return drop(a, if (stop == AnswerStop.TYPED) typedNote(why, t) else why)
+                if (stops.spent(stop)) return if (t.said == null && carriesAnswer(a.server, a.pane.id)) forget(a) else drop(a, if (stop == AnswerStop.TYPED) typedNote(why, t) else why)
                 // The question was not there, or not whole: a later one with its words needs proof.
                 if (stop == AnswerStop.SETTLE) a.strict = true
                 if (stop == AnswerStop.WAIT) pause = HELD_RETRY_MS
