@@ -9,6 +9,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -276,6 +279,32 @@ class ChatFirstPaint2232Test {
         listed(pane("p1", session = "c"), pane("p2"))
         rule.runOnUiThread { vm.openPane("p1") }
         assertEquals(emptyList<Any>(), vm.transcriptItems)
+    }
+
+    /** Second delta review: another terminal resumed into herdr's session is not the one the report was about. */
+    @Test fun anOldReportThatHerdrIsBehindDoesNotPassItsChatForAnotherTerminal() {
+        start(listOf(pane("p1", session = "a"), pane("p2")))
+        readThenLeave("p1", """{"sid":"b","how":"codex-open","herdr_stale":true,"herdr":"a"}""")
+        listed(pane("p1", session = "a").copy(terminalId = "t-new"), pane("p2"))
+        rule.runOnUiThread { vm.openPane("p1") }
+        assertEquals(emptyList<Any>(), vm.transcriptItems)
+    }
+
+    /** Review of 30f77db: the place read in the kept copy stays when the log answers with more. */
+    @Test fun aKeptChatScrolledUpStaysThereWhenTheLogAnswers() {
+        start(listOf(pane("p1")))
+        assertTrue(store.save("paint", "p1", CachedChat((1..80).map { TextItem("k$it", "message $it") }, """{"off":1}""", false, null,
+            agent = "codex", times = (1..80).associate { "k$it" to it.toLong() })))
+        content()
+        open("p1")
+        rule.onRoot().performTouchInput { swipeDown(startY = centerY, endY = centerY + 300f) }
+        rule.waitForIdle()
+        val chat = vm.viewPlaces.of("paint", "p1", vm.pane("p1")).chat
+        val at = rule.runOnIdle { assertTrue("scrolled up", chat.canScrollForward); chat.firstVisibleItemIndex to chat.firstVisibleItemScrollOffset }
+        computer.log.complete(answer("live reply"))
+        repeat(60) { tick(100) }
+        assertEquals("the log answered", 81, vm.transcriptItems.size)
+        rule.runOnIdle { assertEquals(at, chat.firstVisibleItemIndex to chat.firstVisibleItemScrollOffset) }
     }
 
     /** Delta review M2: the reader knew the session before herdr named it. */
