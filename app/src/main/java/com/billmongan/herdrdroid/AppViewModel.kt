@@ -7132,9 +7132,6 @@ class AppViewModel internal constructor(
         return (android.os.SystemClock.elapsedRealtime() - at).takeIf { it < ANSWER_HOLD_MS && matches(was) }
     }
 
-
-
-
     /** A card answered this recently is not answered again: the agent may not have redrawn yet (1.4.8). */
     private val ANSWER_HOLD_MS = 8_000L
 
@@ -8329,11 +8326,13 @@ class AppViewModel internal constructor(
      * The guard is null on herdr-core, which has no such reads.
      */
     private suspend fun CardTarget.freshAnswerGuarded(h: Herdr, shown: Prompt,
-        /** Whether the fresh card is still the one shown; the dialog's own rule for Oh My Pi's Submit steps. */
         /** 2.2.13: told when the fresh read shows no dialog at all (answered elsewhere). */
         onGone: () -> Unit = {},
         onViewport: (String) -> Unit = {},
+        /** Whether the fresh card is still the one shown. */
         fits: (Prompt, Prompt) -> Boolean = ::cardAnswerStillFits,
+        /** Told when the screen was read, whatever it shows. */
+        onRead: () -> Unit = {},
         /** 2.2.18: told when another agent or session is in the pane now. */
         onOccupant: () -> Unit = {},
     ): Pair<Prompt, CardGuard?>? {
@@ -8361,6 +8360,7 @@ class AppViewModel internal constructor(
             else -> sanitizeLivePaneText(stripUntrustedAnsi(raw))
         }.takeUnless { it.isBlank() } ?: return null
         if (!isCurrent(h) || guardedChoice && !foreground) return null
+        onRead()
         val live = if (pane.agent == "pi" && h.backend == Backend.TUI) {
             // pi's live select first (any status); a blocked pi pane's other questions (a numbered or y/n
             // prompt, an approval box) are read as detectPrompt reads them for its card.
@@ -9239,19 +9239,19 @@ class AppViewModel internal constructor(
     // The main clock stands still in tests.
     @Volatile internal var submitReceiptPause: suspend (Long) -> Unit = { ms -> withContext(Dispatchers.Default) { delay(ms) } }
 
-    /** Whether [shown] is still asked after its keys. One tap sends one set of keys (2.2.32): nothing more is pressed. */
+    /** Whether [shown] is still asked after its keys. 2.2.32: nothing more is ever pressed. */
     private suspend fun CardTarget.stillAsked(h: Herdr, shown: Prompt): Boolean {
         var gone = false
-        suspend fun asked(): Boolean? = freshAnswerGuarded(h, shown, onGone = { gone = true }, fits = { _, _ -> true })
+        var read = false
+        suspend fun asked(): Boolean? = freshAnswerGuarded(h, shown, onRead = { read = true }, onGone = { gone = true }, fits = { _, _ -> true })
             ?.let { cardAnswerStillFits(shown, it.first) } ?: false.takeIf { gone }
-        // A look at once, one after a redraw's time, and one so nothing is still drawing.
-        if (asked() != true) return false
+        // At once, after a redraw's time, and once nothing still draws. No read is no proof of delivery.
+        if ((asked() ?: !read) == false) return false
         for (pause in listOf(SUBMIT_RECEIPT_MS, SUBMIT_STABLE_MS)) {
             submitReceiptPause(pause)
-            // No read (another agent in the pane) is no proof of delivery; a closed or other dialog is.
             if (asked() == false) return false
         }
-        DiagLog.log("answer", "${pane.id}: still showing; nothing more sent")
+        DiagLog.log("answer", "${pane.id}: still showing")
         return true
     }
 

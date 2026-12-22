@@ -1539,7 +1539,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // 2.2.20: every other question the app can answer, with the card it has in Chat.
             if (fullTerminal) prompt?.takeIf(::terminalQuestionShown)?.let { p -> TerminalQuestion(keyboardUp) { questionCardBody(p, false) } }
             if (fullTerminal) prompt?.takeIf(::terminalPermissionShown)?.let { p ->
-                TerminalPermission(p, sending = vm.answerInFlight(paneId)) { c ->
+                TerminalPermission(p, sending = vm.answerInFlight(paneId) ||
+                    vm.heldAnswer(vm.current?.id, paneId)?.phase == AnswerPhase.SENDING) { c ->
                     vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Pick(c), c.label)
                 }
             }

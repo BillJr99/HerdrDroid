@@ -246,6 +246,7 @@ class SubmitReceipt2232Test {
 
     @Test fun aFirstReadThatShowsNothingIsNoProofOfADeliveredAnswer() = permission {
         afterKeys = { "" }
+        onPause { frame = dotOn }
         assertFalse(delivers())
         assertEquals(listOf("enter"), sent)
         assertCannotTell()
