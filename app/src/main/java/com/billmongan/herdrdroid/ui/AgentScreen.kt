@@ -122,6 +122,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.liveItems
+import com.billmongan.herdrdroid.pickTerminal
+import com.billmongan.herdrdroid.terminalPicked
 import com.billmongan.herdrdroid.TranscriptMode
 import com.billmongan.herdrdroid.transcript.rowsOf
 import com.billmongan.herdrdroid.Link
