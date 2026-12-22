@@ -192,6 +192,41 @@ internal fun claudeTurnRunning(screen: String): Boolean {
     return plain.drop(end + 1).any { CLAUDE_INTERRUPT_FOOTER.containsMatchIn(it.trim()) }
 }
 
+private val CLAUDE_VIM_FOOTER = Regex("""^ {1,4}-- [A-Z][A-Z ]* -- (?:⏵⏵?|⏸) \S""")
+private val CLAUDE_CUT_FOOTER = Regex("""^ {1,4}(?:-- [A-Z][A-Z ]* -- )?(?:⏵⏵?|⏸) \S.* · (e[^·]*)…$""")
+private val REVERSE_VIDEO = Regex("\u001B\\[(?:[01];)*7[;m]")
+
+/**
+ * Claude's footer [raw], with its styles, can't say "esc to interrupt": vim mode leaves it out ("  -- INSERT -- ⏵⏵ auto
+ * mode on"), a narrow pane cuts it ("… · e…"). Not when the task row in it has the keyboard: that is drawn in reverse
+ * video, and reads "enter to view tasks" outside vim mode.
+ */
+private fun claudeFooterHidesHint(raw: String): Boolean {
+    val row = stripAnsi(raw).trimEnd()
+    if ('\u001B' !in raw || REVERSE_VIDEO.containsMatchIn(raw) || "enter to" in row || "esc to stop" in row) return false
+    return if (row.endsWith("…")) CLAUDE_CUT_FOOTER.find(row)?.let { "esc to interrupt".startsWith(it.groupValues[1]) } == true
+    else CLAUDE_VIM_FOOTER.containsMatchIn(row)
+}
+
+/**
+ * 2.2.32, Send now only: [claudeTurnRunning], or a footer with no room for its words while Claude's spinner is the last
+ * row at the left edge above the input box (a tip or task list hangs indented under it). Kept in step with `queued()` in [BACKGROUND_CHECK].
+ */
+private fun claudeTurnShown(screen: String): Boolean {
+    if (claudeTurnRunning(screen)) return true
+    val raw = screen.replace("\r", "").split("\n")
+    val plain = raw.map { stripAnsi(it).trimEnd() }
+    val at = plain.indexOfLast { it.trimStart().startsWith("❯") }
+    if (at < 1) return false
+    val end = (at + 1 until plain.size).firstOrNull { COMPOSER_RULE.containsMatchIn(plain[it].trimStart()) } ?: return false
+    val last = plain.take(at - 1).lastOrNull { it.isNotBlank() && !it.startsWith("  ") } ?: return false
+    // "✻ Waiting for 3 background agents to finish", cut by a narrow pane, is no spinner: no turn runs.
+    return claudeFooterHidesHint(raw.getOrElse(end + 1) { "" }) && CLAUDE_SPINNER_ROW.matches(last) && !last.drop(1).trimStart().startsWith("Waiting for ")
+}
+
+/** The queue part of [backgroundCheckPasses]: messages held, and a turn running. */
+internal fun claudeQueueRunning(screen: String) = claudeQueuedMessages(screen).isNotEmpty() && claudeTurnShown(screen)
+
 /**
  * Whether Background / Ctrl+Enter is offered on [screen] (a fresh read). [draftHold] is the pane's draft check on
  * the same read ([AppViewModel] holdReason: null for an empty box, muted suggestions included); [dialogOpen]
@@ -204,7 +239,7 @@ internal fun claudeKeyOffer(screen: String, draftHold: String?, dialogOpen: Bool
     if (tasks.isEmpty()) {
         // 2.2.13 (the user, 2026-12-01): nothing to background, but Claude works with messages queued: offer its own send-now key.
         val queued = claudeQueuedMessages(screen)
-        if (queued.isNotEmpty() && claudeTurnRunning(screen)) {
+        if (claudeQueueRunning(screen)) {
             val key = claudeQueuedHint(screen)?.let(::claudeSendNowKey) ?: return noSendNowKey(screen)
             return ClaudeOffer.QueuedOnly(queued, claudeComposerRegion(screen) ?: return ClaudeOffer.Refused("Claude's input box isn't on the screen"), key)
         }
@@ -227,7 +262,7 @@ internal fun claudeSendNowOffer(screen: String, draftHold: String?, dialogOpen: 
     if (draftHold != null) return ClaudeOffer.Refused("Claude's input box has text in it. Clear it first")
     val queued = claudeQueuedMessages(screen)
     if (queued.isEmpty()) return ClaudeOffer.Refused("Claude's screen shows no queued message right now")
-    if (!claudeTurnRunning(screen)) return ClaudeOffer.Refused("Claude isn't running a turn, so its queued messages go on their own")
+    if (!claudeTurnShown(screen)) return ClaudeOffer.Refused("Claude isn't running a turn, so its queued messages go on their own")
     val key = claudeQueuedHint(screen)?.let(::claudeSendNowKey) ?: return noSendNowKey(screen)
     return ClaudeOffer.QueuedOnly(queued, claudeComposerRegion(screen) ?: return ClaudeOffer.Refused("Claude's input box isn't on the screen"), key)
 }

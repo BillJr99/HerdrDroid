@@ -170,6 +170,81 @@ class SendNowHelpers2232Test {
         assertNoKey("rows right under the footer", over(""))
     }
 
+    /** Captured: vim mode and narrow panes, helpers and two queued messages. Their footers leave out or cut "esc to interrupt". */
+    private val hiddenHint = listOf("vim-insert", "vim-insert-56-columns", "vim-insert-45-columns", "vim-visual-45-columns", "footer-cut-56-columns", "footer-cut-45-columns")
+
+    @Test fun vimModeAndNarrowPanesDoNotRefuseTheKey() {
+        for (n in hiddenHint) {
+            val s = cap(n)
+            assertFalse(n, "esc to interrupt" in s)
+            assertEquals(n, 2, queue(s)?.size)
+            assertTrue(n, backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, s))
+            assertEquals(n, 0, guard(s))
+        }
+        assertEquals(0, claudeQueueHeld(cap("vim-insert-after-ctrl-enter")))
+    }
+
+    /** Simulated: the same screens with no turn shown running, or with a panel under the footer. */
+    @Test fun aHiddenHintStillNeedsARunningTurnAndNoPanel() {
+        fun refused(n: String, saw: String, s: String) {
+            assertNotEquals(n, saw, s)
+            assertFalse(n, backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, s))
+            assertEquals(n, BACKGROUND_REFUSED_EXIT, guard(s, saw))
+        }
+        for (n in hiddenHint) {
+            val s = cap(n)
+            val rows = s.split("\n")
+            val spinner = rows.indexOfLast { Regex("^[*·✢✳✶✻✽] .*… \\(").containsMatchIn(stripAnsi(it)) }
+            assertTrue(n, spinner > 0)
+            fun with(row: String) = rows.toMutableList().also { it[spinner] = row }.joinToString("\n")
+            refused("$n: turn ended", s, with("✻ Cooked for 5s"))
+            refused("$n: only helpers run", s, with("✻ Waiting for 3 background agents to finish"))
+            refused("$n: a row of output after the spinner", s, with(rows[spinner] + "\n● Done"))
+            assertNull(n, queue(with("✻ Cooked for 5s")))
+            val main = rows.indexOfLast { stripAnsi(it).trimEnd() == "  ● main" }
+            refused("$n: a panel", s, rows.toMutableList().also { it.add(main, "  Switch view\n") }.joinToString("\n"))
+        }
+    }
+
+    private fun assertNoSendNow(name: String, s: String, saw: String = s) {
+        assertNull(name, queue(s))
+        assertFalse(name, backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, s))
+        assertEquals(name, BACKGROUND_REFUSED_EXIT, guard(s, saw))
+    }
+
+    /** Captured: Down pressed at the computer. The task row under the box has the keyboard, drawn in reverse video; vim mode says so in no words. */
+    @Test fun aFocusedTaskRowRefusesSendNow() {
+        for (n in listOf("task-row-focused-vim", "task-row-focused-vim-46-columns", "task-row-focused-46-columns", "task-row-focused-56-columns"))
+            assertNoSendNow(n, cap(n))
+    }
+
+    /** Simulated: other footer words, styles left out, and a cut "Waiting for" row. */
+    @Test fun aHiddenHintIsOnlyACutEscToInterrupt() {
+        val cut = cap("footer-cut-45-columns")
+        val vim = cap("vim-insert")
+        for (words in listOf("enter to view tasks", "enter to vi…", "en…", "esc to stop", "esc to st…", "/ta…", "…"))
+            assertNoSendNow(words, cut.replace("· e…", "· $words").also { assertNotEquals(cut, it) }, saw = cut)
+        for (words in listOf("enter to view tasks", "en…", "esc to stop"))
+            assertNoSendNow("vim, $words", vim.replace("(shift+tab to cycle)", "· $words").also { assertNotEquals(vim, it) }, saw = vim)
+        for ((n, s) in listOf("cut" to cut, "vim" to vim)) {
+            // Without styles a focused task row can't be told from the input box.
+            assertFalse(n, backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, stripAnsi(s)))
+            val rows = s.split("\n").toMutableList()
+            rows[rows.indexOfLast { Regex("^[*·✢✳✶✻✽] .*… \\(").containsMatchIn(stripAnsi(it)) }] = "✻ Waiting for 3 background agents to fini…"
+            assertNoSendNow("$n: only helpers run", rows.joinToString("\n"), saw = s)
+        }
+    }
+
+    /** Captured: Ctrl+B in vim mode with helpers. Pressed live on both screens, Claude said "command moved to the background". */
+    @Test fun backgroundWorksInVimModeWithHelpers() {
+        for (n in listOf("vim-running-task", "vim-running-task-row-focused")) {
+            val s = cap(n)
+            assertTrue(n, claudeKeyOffer(s, null, false) is ClaudeOffer.Ready)
+            assertTrue(n, backgroundCheckPasses(BackgroundStep.CLAUDE, s))
+            assertEquals(n, 0, guard(s, step = BackgroundStep.CLAUDE))
+        }
+    }
+
     @Test fun afterTheKeyTheQueueIsReadAgainNotAssumed() {
         assertEquals(2, claudeQueueHeld(two))
         assertEquals(0, claudeQueueHeld(taken))
