@@ -379,6 +379,19 @@ class PaneDraftTest {
         assertTrue(open.keys.isEmpty())
     }
 
+    @Test fun `a space taken out on its own row is another draft, before the first Enter and before the second`() {
+        val edited = hermes("❯ Please draft thereply", "about the vault push")
+        val before = Live(shown, listOf(edited), listOf(emptyScreen))
+        assertEquals(PaneDraftAction.Outcome.CHANGED, tap(before))
+        assertEquals(emptyList<String>(), before.keys)
+        val after = Live(shown, listOf(draftScreen), listOf(edited))
+        tap(after)
+        assertEquals(listOf("enter"), after.keys)
+        // Where one read has a row break, a space and none can't be told apart, so the draft is sent.
+        assertTrue(sameShownDraft("Please draft the\nreply", "Please draft thereply"))
+        assertTrue(sameShownDraft("Please  draft the reply", "Please draft the reply█"))
+    }
+
     @Test fun `the uncertain words don't claim how many keys went`() {
         val said = draftOutcomeText(PaneDraftAction.Outcome.UNCERTAIN, "Grok", clear = false)
         assertTrue(said, "once" !in said && "pressed Enter" in said)
