@@ -144,7 +144,13 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
         )
         if (quotaReport.shown) QuotaReportNote(quotaReport, activityNowMs)
         vm.sessionBusy?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
+        var quietNote by rememberQuietNote()
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("session-drawer-list"), state = listState) {
+            if (quietNote) item(key = "quiet-note") {
+                Box(Modifier.padding(horizontal = 12.dp)) {
+                    QuietNote(onSettings = { val back = vm.screen; vm.drawerOpen = false; vm.screen = Screen.Settings(back) }, onSeen = { quietNote = false })
+                }
+            }
             val groups = listOf(
                 "Unavailable" to setOf(PaneAttention.BLOCKED),
                 "Draft in pane" to setOf(PaneAttention.DRAFT),
@@ -382,6 +388,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolea
             // herdr-core can't rename, so the item is only there where it works.
             if (onRename != null) DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; onRename() })
             DropdownMenuItem(text = { Text(if (s.pinned) "Unpin" else "Pin to the top") }, onClick = { menu = false; onPin() })
+            if (s.pane.agent != null) FollowItem(vm.watching, s.server.id, s.pane) { menu = false }
             if (tmpOffered && onCloseTmp != null) {
                 DropdownMenuItem(
                     text = { Text("Close temporary pane…", color = Palette.OrangeInk) },

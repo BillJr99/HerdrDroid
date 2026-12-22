@@ -1853,6 +1853,7 @@ class AppViewModel internal constructor(
      *  so it is replaced before any poll can stall on it. */
     fun onForeground(handsFreeActive: Boolean = false) {
         foreground = true
+        quietReturn()
         tuneFleet()
         // Only an already-running, explicitly started session can defer the app prompt.
         // Keystore authentication and any lock already in effect are unchanged.
@@ -3297,7 +3298,7 @@ class AppViewModel internal constructor(
     }
 
     /** How many lines the alerts read, when made and when answered: the same both times (1.4.2). */
-    private val NOTIFY_READ_LINES = 80
+    internal val NOTIFY_READ_LINES = 80
 
     /** 2.1.4: closing a usage dialog the app opened. */
     /** 2.2.1: between panel Esc presses; longer than Grok's and Claude's double-Esc window (800 ms). */
@@ -6045,6 +6046,7 @@ class AppViewModel internal constructor(
         if (probePane(serverId, paneId)) return
         if (serverId == current?.id) armRawAnswerIfRefusal(text, paneId)
         sendNotices = sendNotices.filterNot { it.serverId == serverId && it.paneId == paneId } + SendNotice(serverId, paneId, text)
+        alertFailedSend(serverId, paneId, text)
     }
 
     /** Retries one held send until it goes, times out, or is cancelled (see [HeldSendRetry]). */
@@ -10418,7 +10420,7 @@ class AppViewModel internal constructor(
     var darkPalette by mutableStateOf(runCatching { DarkPalette.valueOf(prefs.darkPalette) }.getOrDefault(DarkPalette.STANDARD))
         private set
     private val unlockedThisSession = mutableSetOf<String>()
-    private val lastStatus = mutableMapOf<Pair<String, String>, Status>()
+    internal val lastStatus = mutableMapOf<Pair<String, String>, Status>()
     internal var fleet: Fleet? = null
     private var watchJob: Job? = null
     private var pendingOpen: String? = null
@@ -10793,7 +10795,7 @@ class AppViewModel internal constructor(
     }
 
     /** The user is looking at [paneId] of [serverId] now, in the chat or the terminal view. */
-    private fun paneOnScreen(serverId: String, paneId: String): Boolean =
+    internal fun paneOnScreen(serverId: String, paneId: String): Boolean =
         foreground && !locked && serverId == current?.id && serverId == screenServer && (screen as? Screen.Agent)?.paneId == paneId
 
     /** The pane on screen. [hermesAsks]: its Hermes chat shows a prompt, which herdr's status doesn't tell. */
@@ -11010,6 +11012,7 @@ class AppViewModel internal constructor(
                 }
                 continue
             }
+            noteFinish(serverId, serverLabel, p, before, client)
             if (!left && (before == null || before == p.status) || p.agent == null) continue
             // A new state ends both the old read and its authority to answer. A pane left is in the same state.
             if (!left) {
@@ -11361,7 +11364,7 @@ class AppViewModel internal constructor(
             origin.used || (summary && probePane(tap.serverId, tap.paneId))) {
             if (summary || (origin?.currentFor(tap) != true && Notify.isShowing(app, tap.serverId, tap.paneId)))
                 Notify.sending(app, tap.serverId, tap.paneId, "Open HerdrDroid to answer",
-                    "The question is no longer available or its connection changed.")
+                    "The question is no longer available or its connection changed.", failed = true)
             return
         }
         // Consume before any suspension. A delayed duplicate cannot outlive the normal alert cooldown.
@@ -11401,7 +11404,7 @@ class AppViewModel internal constructor(
     private suspend fun answerFromNotificationNow(a: NotifyAction, origin: AlertOrigin, app: Application, answered: () -> Unit) {
         fun stillLatest() = alertOrigins[a.serverId to a.paneId] === origin || summaryOrigins[a.serverId to a.paneId] === origin
         fun refuse(reason: String) {
-            if (origin.summary != null || stillLatest()) Notify.sending(app, a.serverId, a.paneId, "Open HerdrDroid to answer", reason)
+            if (origin.summary != null || stillLatest()) Notify.sending(app, a.serverId, a.paneId, "Open HerdrDroid to answer", reason, failed = true)
         }
         try {
             val initial = readAlertViewport(a, origin) ?: run {

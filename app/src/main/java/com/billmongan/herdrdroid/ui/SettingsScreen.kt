@@ -236,12 +236,15 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                 }
                 Text(
                     "While connected, the app keeps watching in the background (a quiet \"Watching\" notification shows) " +
-                        "and alerts you when an agent starts waiting on you (only then; finishing doesn't notify), with its first two choices, Esc and Reply as buttons. A " +
+                        "and alerts you when an agent starts waiting on you or stops with an error, with its first two choices, Esc and Reply as buttons. A " +
                         "button answers only if the same question is still on screen. Agents are checked every 3 seconds. " +
                         "Alerts are made on the phone from what it reads over SSH; nothing is set up or left running on the " +
                         "computer. Watching uses some battery.",
                     color = Palette.Muted, fontSize = 13.sp,
                 )
+                Text("A message or answer that failed sounds too. Finished agents and other news wait in one silent notification. " +
+                    "To hear when one agent finishes, long-press it in the agent list and choose Tell me when it finishes.",
+                    color = Palette.Muted, fontSize = 13.sp)
                 Row(Modifier.fillMaxWidth().clickable { vm.changeWatchOthers(!vm.watchOthers) }, verticalAlignment = Alignment.CenterVertically) {
                     Text("Watch my other servers too", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
                     Switch(checked = vm.watchOthers, onCheckedChange = { vm.changeWatchOthers(it) })
@@ -254,6 +257,7 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     color = Palette.Muted, fontSize = 13.sp,
                 )
             }
+            Section("Quiet hours") { QuietHoursSetting() }
             Section("Connection") { KeepConnectedSetting(vm) }
             Section("Usage alerts") {
                 Row(Modifier.fillMaxWidth().clickable { vm.changeAlertUsage(!vm.alertUsage) }, verticalAlignment = Alignment.CenterVertically) {
@@ -261,7 +265,7 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     Switch(checked = vm.alertUsage, onCheckedChange = { vm.changeAlertUsage(it) })
                 }
                 Text(
-                    "Checked each time the app reads an agent's usage, on this server and the others it watches.",
+                    "Checked each time the app reads an agent's usage, on this server and the others it watches. It joins the silent summary, unless you set Usage limits to sound in Android's notification settings.",
                     color = Palette.Muted, fontSize = 13.sp,
                 )
             }

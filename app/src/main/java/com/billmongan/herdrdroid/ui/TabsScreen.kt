@@ -213,11 +213,15 @@ fun TabsScreen(vm: AppViewModel) {
                 )
             }
         }
+        var quietNote by rememberQuietNote()
         PullRefresh({ vm.refreshPanes(); vm.refreshPreviews(); vm.refreshQuotasSoon() }, Modifier.weight(1f)) {
         LazyColumn(
             Modifier.fillMaxSize().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (quietNote) item(key = "_quiet-note") {
+                QuietNote(onSettings = { vm.screen = Screen.Settings(Screen.Tabs) }, onSeen = { quietNote = false })
+            }
             // Something shared from another app, waiting for an agent.
             vm.pendingShare?.let { sh ->
                 item(key = "_share") {
