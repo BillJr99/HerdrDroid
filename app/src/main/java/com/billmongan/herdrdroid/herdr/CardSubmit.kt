@@ -4,30 +4,40 @@ package com.billmongan.herdrdroid.herdr
  * 2.2.15 (the user: "it just comes back up again with the same question"): what a card's answer did, read from
  * the screen after its keys.
  *
- * [GONE]: the dialog is no longer on screen (answered), another one took its place, or something else on the
- * screen changed (a next step or tab, new output): the agent took the answer. Nothing is said or sent.
- * [LOST_ENTER]: the very same dialog still shows, the highlight is on the chosen option, the answer's last
- * key was Enter, and nothing else on the screen changed (see [screenOutsideOptions]):
+ * [GONE]: the dialog is no longer on screen (answered), or another one took its place. Nothing is said or sent.
+ * [LOST_ENTER]: the very same dialog still shows ([sameAskStillOpen]), the highlight is on the chosen option, the
+ * answer's last key was Enter, and nothing else on the screen changed (see [screenOutsideOptions]):
  * the Enter did not land. The app may press Enter once more, under the same occupant and exact-screen check.
- * [WAITING]: the same dialog still shows and nothing else changed, but the extra Enter does not apply (another
- * highlight, an answer that is not a plain Enter on a single-choice menu, or a dialog not wholly on screen):
- * nothing more is pressed, and the card says so ([submitWaitingNote]).
+ * [WAITING]: as [LOST_ENTER], but the extra Enter does not apply (another highlight, or an answer that is not a plain
+ * Enter on a single-choice menu): nothing more is pressed, and the card says so ([submitWaitingNote]).
+ * [UNSURE] (2.2.32): a question with the same words shows, but it may be the next one like it: something else on the
+ * screen changed, its top is off screen, or the rows above it prove nothing. Nothing more is pressed, the answer is
+ * not called sent, and the card says that the app can't tell ([submitUnsureNote]).
  */
 internal enum class SubmitReceipt { GONE, LOST_ENTER, WAITING, UNSURE }
 
-/** Part of the dialog is off screen, so the next one could end in the same rows (2.2.32). */
-private val Prompt.partlySeen get() = topOffScreen || rebuiltTallDialog || recoveredClippedApproval
+internal fun submitWaitingNote(agent: String): String =
+    "$agent still shows this question: the answer did not go through. Answer it again here."
 
-internal fun submitWaitingNote(agent: String, shown: Prompt): String =
-    if (shown.partlySeen) "$agent shows a question that ends like the one you answered. Its top is off screen, so the app can't tell if your answer went through. Check it before you answer again."
-    else "$agent still shows this question: the answer did not go through. Answer it again here."
+internal fun submitUnsureNote(agent: String): String =
+    "The app can't tell if your answer went through. Check what $agent asks now before you answer again."
+
+/**
+ * Whether [after] shows the very question [before] did, not the next one with the same words: enough of the same rows
+ * stand above it ([sameAskInstance]), and the last of them (the call that waits) stands there once, as two queued
+ * calls alike would leave it twice.
+ */
+private fun sameAskStillOpen(before: String, after: String, shown: Prompt, afterPrompt: Prompt): Boolean {
+    val now = rowsAboveAsk(after, afterPrompt)
+    return sameAskInstance(rowsAboveAsk(before, shown), now) && now?.count { it == now.last() } == 1
+}
 
 /** Whether [shown]'s answer may ever be followed by the one extra Enter: a plain single-choice menu answered with Enter. */
 internal fun submitRetryEligible(shown: Prompt, choice: Choice, sentKeys: List<String>?): Boolean =
     sentKeys?.lastOrNull() == "enter" && choice in shown.choices && !isTypedAnswerChoice(choice.label) &&
         !shown.multi && shown.claudeCheckboxAction == null && shown.ompAsk == null && shown.ompForm == null &&
         !shown.openCodeForm && !shown.hermesClarify && !shown.hermesTypedClarify && !shown.codexQuestion &&
-        !shown.terminalReview && !shown.historyReviewOnly && !shown.clipped && !shown.partlySeen && !shown.grokAsk &&
+        !shown.terminalReview && !shown.historyReviewOnly && !shown.clipped && !shown.topOffScreen && !shown.grokAsk &&
         shown.claudeWriteIn == null && shown.copilotOtherInput == null && shown.shownParts().tabs.isEmpty()
 
 /**
@@ -36,8 +46,10 @@ internal fun submitRetryEligible(shown: Prompt, choice: Choice, sentKeys: List<S
  */
 internal fun submitReceipt(before: String, after: String, shown: Prompt, afterPrompt: Prompt?, choice: Choice, sentKeys: List<String>?): SubmitReceipt {
     if (afterPrompt == null || !cardAnswerStillFits(shown, afterPrompt)) return SubmitReceipt.GONE
-    // Anything else on the screen changed (a next step, a tab, output): the agent took the answer and moved on.
-    if (screenOutsideOptions(before) != screenOutsideOptions(after)) return SubmitReceipt.GONE
+    // With part of the dialog off screen, the next one could end in the same rows.
+    if (shown.topOffScreen || shown.rebuiltTallDialog || shown.recoveredClippedApproval ||
+        screenOutsideOptions(before) != screenOutsideOptions(after) ||
+        !sameAskStillOpen(before, after, shown, afterPrompt)) return SubmitReceipt.UNSURE
     if (!submitRetryEligible(shown, choice, sentKeys)) return SubmitReceipt.WAITING
     return if (afterPrompt.selected == choice.keys) SubmitReceipt.LOST_ENTER else SubmitReceipt.WAITING
 }
@@ -52,7 +64,7 @@ internal fun screenOutsideOptions(raw: String): List<String> = cardRows(stripAns
     .map { row -> SUBMIT_COUNTER.replace(row.replace(SUBMIT_SPINNER, "*").replace(SUBMIT_DOT, "  "), " T") }
     .dropLastWhile { it.isBlank() }
 
-private val SUBMIT_DOT = Regex("^● ")
+private val SUBMIT_DOT = Regex("^[●⏺] ")
 private val SUBMIT_SPINNER = Regex("[⠀-⣿]")
 private val SUBMIT_COUNTER = Regex("""\s*(?:\b(?:\d+h ?)?(?:\d+m ?)?\d+(?:\.\d+)?[smh]|↓ \d+(?:\.\d+)?[kKmM]?(?= tokens))\b""")
 

@@ -138,6 +138,7 @@ import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
 import com.billmongan.herdrdroid.herdr.SubmitReceipt
 import com.billmongan.herdrdroid.herdr.submitReceipt
+import com.billmongan.herdrdroid.herdr.submitUnsureNote
 import com.billmongan.herdrdroid.herdr.submitWaitingNote
 import com.billmongan.herdrdroid.herdr.moveKeys
 import com.billmongan.herdrdroid.hermes.HermesChat
@@ -9251,36 +9252,29 @@ class AppViewModel internal constructor(
     private suspend fun CardTarget.submitReceiptAfter(h: Herdr, shown: Prompt, choice: Choice,
         sentKeys: List<String>, before: String, agentName: String): String? {
         if (before.isEmpty() || !isCurrent(h)) return null
-        val waiting = submitWaitingNote(agentName, shown)
+        val waiting = submitWaitingNote(agentName)
+        val unsure = submitUnsureNote(agentName)
+        var gone = false
         suspend fun read(): Triple<Prompt, CardGuard?, String>? {
             var raw = ""
-            val got = freshAnswerGuarded(h, shown, onViewport = { raw = it }, fits = { _, _ -> true }) ?: return null
+            val got = freshAnswerGuarded(h, shown, onGone = { gone = true }, onViewport = { raw = it }, fits = { _, _ -> true }) ?: return null
             return Triple(got.first, got.second, raw)
         }
         fun Triple<Prompt, CardGuard?, String>.receipt() = submitReceipt(before, third, shown, first, choice, sentKeys)
-        // A look at once, then one more after a redraw's time.
+        // A look at once, one after a redraw's time, and one so nothing is still drawing.
         val glance = read() ?: return null
         if (glance.receipt() == SubmitReceipt.GONE) return null
         submitReceiptPause(SUBMIT_RECEIPT_MS)
-        val first = read() ?: return null
-        when (first.receipt()) {
-            SubmitReceipt.GONE, SubmitReceipt.UNSURE -> return null
-            SubmitReceipt.WAITING -> {
-                DiagLog.log("answer", "${pane.id}: the answered dialog is still showing; nothing more sent")
-                return waiting
-            }
-            SubmitReceipt.LOST_ENTER -> {}
-        }
-        // The same state on a second read, so nothing is still drawing: only then the one extra Enter.
+        val first = (read() ?: return null).receipt()
+        if (first == SubmitReceipt.GONE) return null
         submitReceiptPause(SUBMIT_STABLE_MS)
         val second = read() ?: return null
         val guard = second.second
         val settled = second.receipt()
-        // The answer landed between the two reads, and another question is up now.
         if (settled == SubmitReceipt.GONE) return null
-        if (guard == null || settled != SubmitReceipt.LOST_ENTER) {
-            DiagLog.log("answer", "${pane.id}: the answered dialog is still showing but not settled; nothing more sent")
-            return waiting
+        if (guard == null || first != settled || settled != SubmitReceipt.LOST_ENTER) {
+            DiagLog.log("answer", "${pane.id}: still showing ($first, $settled); nothing more sent")
+            return if (first == SubmitReceipt.UNSURE || settled == SubmitReceipt.UNSURE) unsure else waiting
         }
         // A second tap can arrive during either receipt pause. Check just before retrying.
         if (held || answerLaneRefusals[server to pane.id] == true) {
@@ -9297,11 +9291,10 @@ class AppViewModel internal constructor(
             DiagLog.log("answer", "${pane.id}: the extra Enter was not sent (${e.javaClass.simpleName})")
         }
         submitReceiptPause(SUBMIT_RECEIPT_MS)
-        val third = read() ?: return null
-        return if (third.receipt() != SubmitReceipt.GONE) {
-            DiagLog.log("answer", "${pane.id}: still showing after the extra Enter; nothing more sent")
-            waiting
-        } else null
+        // No read (another agent in the pane, a lost link) is no proof of delivery; a closed dialog is.
+        val third = read()?.receipt() ?: return unsure.takeUnless { gone }
+        DiagLog.log("answer", "${pane.id}: after the extra Enter: $third; nothing more sent")
+        return if (third == SubmitReceipt.GONE) null else if (third == SubmitReceipt.UNSURE) unsure else waiting
     }
 
     /** One blocked episode of a Vibe pane (until herdr stops calling it blocked): whether Left was pressed, and what it showed. */
@@ -9687,8 +9680,8 @@ class AppViewModel internal constructor(
             if (voiceAllowed == null && !readClaudeStep && dispatchedKeys != null) {
                 val refusal = target.submitReceiptAfter(h, fresh, choice, dispatchedKeys, priorViewport, agentName)
                 if (refusal != null) {
-                    // The note asks for the answer again, so a tap soon after it goes.
-                    answeredCards.computeIfPresent(target.server to paneId) { _, was -> was.first to was.second - ANSWER_HOLD_MS + 3_000 }
+                    // This note asks for the answer again, so a tap soon after it goes.
+                    if (refusal == submitWaitingNote(agentName)) answeredCards.computeIfPresent(target.server to paneId) { _, was -> was.first to was.second - ANSWER_HOLD_MS + 3_000 }
                     report(refusal)
                     readAfter(target.server, paneId)
                     if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$paneId")
