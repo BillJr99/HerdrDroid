@@ -4242,7 +4242,7 @@ private fun stripPiCountdown(s: String) = s.replace(PI_COUNTDOWN, "")
  * then up to three more rows (extension statuses or a widget under the editor). The caller has already
  * seen the dialog's closing rule first and no further rule below.
  */
-private fun onlyPiFooter(rows: List<String>): Boolean {
+internal fun onlyPiFooter(rows: List<String>): Boolean {
     val r = rows.map { it.trim() }.filter { it.isNotEmpty() }
     return r.size in 2..5 && PI_FOOTER_FOLDER.matches(r[0]) &&
         (PI_FOOTER_STATS.matches(r[1]) || PI_FOOTER_STATS_CUT.matches(r[1])) &&
@@ -4326,6 +4326,7 @@ internal fun activePiQuestion(text: String, version: String?): Prompt? {
     // 2.2.7 (Grok's review): pi's Ask dialog is a live question too, whatever its footer.
     val plain = stripAnsi(text)
     OmpAsk.prompt(plain)?.let { return it }
+    piCutPrompt(plain)?.let { return it }
     if (piLiveSelectHint(plain) < 0) return null
     return detectPrompt(text, blocked = false, agent = "pi", version = version)?.takeIf { it.choices.isNotEmpty() }
 }
@@ -5961,6 +5962,7 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     rebuiltClippedDialog(text, blocked, agent, version)?.let { return it }
     val unstyled = stripAnsi(text).let { if (isOpenCode(agent)) openCodeGettingStartedColumn(it) else it }
     if (agent.equals("codex", true)) CodexQueuedQuestion.detect(unstyled)?.let { return it }
+    if (agent.equals("pi", true)) piCutPrompt(unstyled)?.let { return it }
     val queueRows = if (agent.equals("codex", true)) codexFollowUpRows(unstyled) else emptySet()
     val plain = when {
         agent.equals("pi", true) -> joinPiHint(unstyled)
