@@ -984,11 +984,11 @@ private fun AppViewModel.noteQuestionState(serverId: String?, paneId: String, sc
     val state = questionReads.onRead("$serverId|$paneId", screen, pane?.agent, parsed, confirmed, status == Status.NEEDS_YOU, logged,
         whole = whole, mayWait = status != Status.WORKING)
     if (state == com.billmongan.herdrdroid.herdr.QuestionState.FAILED && (was?.state != state || was.pane != paneId)) {
-        val shown = com.billmongan.herdrdroid.ui.ChatFallback.snapshot(screen, 60)
-        com.billmongan.herdrdroid.diag.ParserGaps.add(com.billmongan.herdrdroid.diag.ParserGap(System.currentTimeMillis(),
-            pane?.agent ?: "unknown agent", versionOf(paneId), shown,
-            com.billmongan.herdrdroid.diag.LinkDiag.serverTag(serverId), height = serverId?.let { screenHeight(it, paneId) } ?: shown.size))
-        noteFailure(serverId, paneId, NO_CARD, known = true, screen = screen, mark = shown.joinToString("\n"))
+        val rows = com.billmongan.herdrdroid.ui.ChatFallback.snapshot(screen, 60)
+        com.billmongan.herdrdroid.diag.ParserGaps.add(com.billmongan.herdrdroid.diag.ParserGap(System.currentTimeMillis(), pane?.agent ?: "unknown agent", versionOf(paneId), rows,
+            com.billmongan.herdrdroid.diag.LinkDiag.serverTag(serverId), height = serverId?.let { screenHeight(it, paneId) } ?: rows.size)
+        )
+        noteFailure(serverId, paneId, NO_CARD, known = true, screen = screen, mark = rows.joinToString("\n"))
     }
     openQuestion = OpenQuestion(serverId, paneId, paneVisit, link, state)
 }
