@@ -127,6 +127,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.cancelPaneDraft
 import com.billmongan.herdrdroid.liveItems
 import com.billmongan.herdrdroid.pickTerminal
 import com.billmongan.herdrdroid.terminalPicked
@@ -877,6 +878,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onSend = vm::sendPaneDraft,
                 sameTarget = { a, b -> sameDraftPane(a.target.server, a.target.pane, b.target.server, b.target.pane) },
                 onClear = vm::clearPaneDraft,
+                onCancel = { vm.cancelPaneDraft(paneId) },
                 onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
                 holdNote = reason,
                 blockedNote = blockedDraft,
@@ -1290,7 +1292,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 PendingMessageRow(
                     title = when {
                         p.awaitingLink || p.waiting && vm.linkDown -> WAITING_TO_CONNECT
-                        p.waiting -> "Waiting for the input line"
+                        p.waiting -> com.billmongan.herdrdroid.WAITING_TO_SEND
                         else -> "Delivery not confirmed"
                     },
                     text = p.text,

@@ -152,24 +152,15 @@ internal object LostEnter {
 /**
  * 2.2.15: a held message (an input line in use, a question open, the agent busy) is no longer given up
  * after one 2-minute window with "Tap Resend". It keeps waiting, more slowly, and goes the moment the
- * blocker clears; only after [MAX_ROUNDS] windows is it reported. Nothing was typed while held, so
+ * blocker clears. 2.2.32: it never gives up by itself; Remove ends it. Nothing was typed while held, so
  * waiting longer can never double a message.
  */
 internal object HeldRearm {
-    /** Windows of [HeldSendRetry] (2 minutes each): about 30 minutes in all. */
-    const val MAX_ROUNDS = 15
-
-    /** How often a held message is checked: every 2 s in the first window, then every 5 s. */
-    fun everyMs(round: Int): Long = if (round <= 1) 2_000L else 5_000L
-
-    /** True when [round] (1-based, the window that just ended) may be followed by another. */
-    fun again(round: Int): Boolean = round in 1 until MAX_ROUNDS
+    /** How often a held message is checked: every 2 s in the first 2-minute window, then every 5 s, and every 15 s after half an hour. */
+    fun everyMs(round: Int): Long = if (round <= 1) 2_000L else if (round <= 15) 5_000L else 15_000L
 
     fun waitingNote(agentName: String, why: String) =
         "Waiting to deliver to $agentName: $why. It goes by itself as soon as that clears."
-
-    fun gaveUp(agentName: String, why: String) =
-        "Not sent to $agentName: $why, for ${MAX_ROUNDS * 2} minutes. Tap Resend to send it anyway."
 }
 
 /**
