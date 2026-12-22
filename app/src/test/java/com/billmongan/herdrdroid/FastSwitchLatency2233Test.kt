@@ -78,7 +78,8 @@ class FastSwitchLatency2233Test {
 
     @Test fun timesAtEachRoundTrip() {
         val table = StringBuilder("\nFASTSWITCH rtt | cold: content | cold: live chat | first switch: content | first switch: live chat | warm switch: content | warm: live chat | card, open pane | card, other pane then tap\n")
-        for (rtt in listOf(50L, 150L, 300L)) SlowHerdr(rtt).use { far ->
+        // Minutes long at all three; FAST_SWITCH_TIMES=1 in the environment asks for that.
+        for (rtt in if (System.getenv("FAST_SWITCH_TIMES") != null) listOf(50L, 150L, 300L) else listOf(50L)) SlowHerdr(rtt).use { far ->
             val dir = File(app.cacheDir, "chats-$rtt").apply { deleteRecursively() }
             pumped = System.nanoTime()
             run { // An earlier run of the app leaves its caches on the phone.
