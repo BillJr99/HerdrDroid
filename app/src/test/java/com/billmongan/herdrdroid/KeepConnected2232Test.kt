@@ -287,7 +287,7 @@ class KeepConnected2232Test {
 
     @Test fun otherServersAreLetGoAndTheirLastStateStays() {
         val scope = CoroutineScope(Job())
-        val fleet = Fleet(scope, { Credentials(null, "fixture") }, { null })
+        val fleet = Fleet(scope, { Credentials(null, "fixture") }, { null }, onSeen = {})
         try {
             fleet.seedForTest(server, ssh, Herdr(ssh, "herdr", Backend.TUI), FleetState(server, emptyList(), null, 1L))
             fleet.pause()
