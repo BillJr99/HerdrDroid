@@ -4617,7 +4617,7 @@ class AppViewModel internal constructor(
     fun heldNoteFor(paneId: String): String? {
         val held = pendingSends.filter { it.isFor(current?.id, paneId) && it.waiting && it.held != null }
             .minByOrNull { it.at }
-        return held?.held?.let { "Not sent yet: $it" }
+        return held?.held?.takeIf { it != TYPING_HOLD }?.let { "Not sent yet: $it" }
     }
 
 
@@ -5435,7 +5435,7 @@ class AppViewModel internal constructor(
         // placeholder changing (Codex rotates its suggestions), not typing (from Grok's review).
         val styledEmpty = !styled && lastInputLine["$key|styled"] == "" &&
             System.currentTimeMillis() - (styledAt[key] ?: 0L) < 150_000L
-        if (now.isNotEmpty() && before != null && before != now && !styledEmpty) typedAt[key] = System.currentTimeMillis()
+        if (now.isNotEmpty() && before != null && before != now && !styledEmpty && !notTyping(paneId, now, screen, pane(paneId)?.agent)) typedAt[key] = System.currentTimeMillis()
     }
 
     /** When each pane was last read with its styles (1.4.6). */
@@ -5471,7 +5471,7 @@ class AppViewModel internal constructor(
         // Rows typed under an empty first row (2.1.0), as the voice and relay sends judge it.
         if (com.billmongan.herdrdroid.herdr.composerDraftOf(screen, agent) != null) return DRAFT_HOLD
         val at = typedAt[ck(paneId)]
-        if (at != null && System.currentTimeMillis() - at < 4_000) return "someone was typing in it a moment ago"
+        if (at != null && System.currentTimeMillis() - at < 4_000) return TYPING_HOLD
         return null
     }
 
@@ -5708,10 +5708,9 @@ class AppViewModel internal constructor(
                 val leftOpen = usageLeftOpen(pane.id)
                 if (leftOpen) closeAppUsage(pane.id, "a send was waiting", automatic = false)
                 // Read with its styles (1.4.6), so an agent's dim placeholder isn't taken for typing.
-                val screenNow = if (earlier) null else if (verifyOpenCode || verifyHermes) {
-                    openCodeRead = try { readOpenCodeForSend(h, pane) } catch (_: HerdrError) { null }
-                    openCodeRead?.text
-                } else runCatching { h.readStyled(pane.id, sendReadLines(pane.agent)) }.getOrNull()
+                suspend fun readNow(): String? = if (!verifyOpenCode && !verifyHermes) runCatching { h.readStyled(pane.id, sendReadLines(pane.agent)) }.getOrNull()
+                    else (try { readOpenCodeForSend(h, pane) } catch (_: HerdrError) { null }).also { openCodeRead = it }?.text
+                val screenNow = if (earlier) null else if (force && !opensUsage) readNow() else quietScreen(pane.id, readNow()) { readNow() }
                 // A pane that can't be read first is not typed into blind (1.4.1, from a code review).
                 if (boundMoved(bound, pane.id) || bound != null && openCodeRead?.pane?.let { bound.occupant.sameCardOccupant(it) } == false) {
                     if (retryOf != null) { keepRetry(checkNotNull(bound).refusal("The original recipient changed.")); return@act }
@@ -6161,13 +6160,13 @@ class AppViewModel internal constructor(
             log = log,
             acquire = { paneDispatch.acquire(server to p.paneId) },
         )
-        if (outcome !is HeldOutcome.TimedOut) {
+        if (outcome !is HeldOutcome.TimedOut || outcome.why == TYPING_HOLD) {
             heldRounds.remove(p.id)
             noteRecovery(server, p.paneId, null)
         }
         when (outcome) {
             is HeldOutcome.Delivered -> markHeldDelivered(p, server, log)
-            is HeldOutcome.TimedOut -> {
+            is HeldOutcome.TimedOut -> if (outcome.why != TYPING_HOLD) {
                 if (pendingSends.none { it.id == p.id && it.waiting }) { heldRounds.remove(p.id); noteRecovery(server, p.paneId, null); return }
                 // 2.2.17: a draft that has held the send for a whole window and been unchanged is stashed.
                 fun stopStashedSend(uncertain: Boolean) {
@@ -13018,7 +13017,7 @@ class AppViewModel internal constructor(
                     occupant = read.second
                     return read.first
                 }
-                override suspend fun viewport(id: String) = h.readStyledViewport(id, connection)
+                override suspend fun viewport(id: String) = quietScreen(id, h.readStyledViewport(id, connection)) { h.readStyledViewport(id, connection) }
                 override fun blocked(fresh: Pane, viewport: String): Boolean {
                     if (fresh.status != Status.WORKING || blocksNormalSend(fresh, viewport) ||
                         holdReason(fresh.id, viewport.trimEnd()) != null ||
@@ -13629,7 +13628,8 @@ class AppViewModel internal constructor(
             return say("Not connected: not sent. The message stays in Claude's queue.")
         val visit = paneVisit
         viewModelScope.launch {
-            val s = quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }?.takeIf { it.isNotBlank() }
+            suspend fun readNow() = quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }
+            val s = quietScreen(paneId, readNow()) { readNow() }?.takeIf { it.isNotBlank() }
                 ?: return@launch say("Not sent: Claude's screen couldn't be read. The message stays in its queue.")
             if (current?.id != server || herdr !== client || link != Link.CONNECTED)
                 return@launch say("Not connected: not sent. The message stays in Claude's queue.")
@@ -14474,7 +14474,7 @@ class AppViewModel internal constructor(
             override suspend fun pane(id: String) =
                 quietly(allowBackground = true) { if (it === h) it.panes().singleOrNull { p -> p.id == id } else null }
             override suspend fun viewport(id: String) =
-                quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(expected.agent)) else null }
+                quietScreen(id, quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(expected.agent)) else null }) { quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(expected.agent)) else null } }
             override fun blocked(fresh: Pane, viewport: String): Boolean {
                 // 2.2.2: [check] judges the same fresh read (a toggle's mode must still be the one it was chosen for).
                 why = menuWriteBlock(fresh, viewport) ?: check?.invoke(viewport)

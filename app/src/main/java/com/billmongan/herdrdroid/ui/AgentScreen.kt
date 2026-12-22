@@ -1291,7 +1291,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     },
                     text = p.text,
                     chatBubble = inChat && p.awaitingLink,
-                    note = p.said ?: p.held?.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
+                    note = p.said ?: p.held?.takeUnless { it == com.billmongan.herdrdroid.TYPING_HOLD || showChatDraft && vm.isPaneDraftHold(it) },
                     onRemove = { vm.removeHeld(p.id) },
                     onEdit = if (p.canResend || p.bound?.restoreDraft == false || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(p.text)) null
                         else ({ vm.editHeld(p.id)?.let(::backToBox) }),
