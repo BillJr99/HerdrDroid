@@ -258,6 +258,39 @@ class ChatFirstPaint2232Test {
         assertNull(store.load("paint", "p1"))
     }
 
+    /** Reads [id]'s log once, the answer naming [live] the terminal's session, then leaves for p2. */
+    private fun readThenLeave(id: String, live: String) {
+        computer.log.complete(answer("live reply").dropLast(1) + ""","live":$live}""")
+        rule.runOnUiThread { vm.openPane(id); runBlocking { assertTrue(vm.readTranscript(id)) } }
+        rule.runOnUiThread { vm.openPane("p2") }
+        computer.log = CompletableDeferred()
+    }
+
+    /** Delta review M1: "herdr is behind" was said of herdr's session a, not of the one it names later. */
+    @Test fun anOldReportThatHerdrIsBehindDoesNotPassItsChatForALaterSession() {
+        start(listOf(pane("p1", session = "a"), pane("p2")))
+        readThenLeave("p1", """{"sid":"b","how":"codex-open","herdr_stale":true,"herdr":"a"}""")
+        rule.runOnUiThread { vm.openPane("p1") }
+        assertEquals("still behind the same session: the terminal's chat", 1, vm.transcriptItems.size)
+        rule.runOnUiThread { vm.openPane("p2") }
+        listed(pane("p1", session = "c"), pane("p2"))
+        rule.runOnUiThread { vm.openPane("p1") }
+        assertEquals(emptyList<Any>(), vm.transcriptItems)
+    }
+
+    /** Delta review M2: the reader knew the session before herdr named it. */
+    @Test fun aChatReadBeforeHerdrNamedItsSessionIsKeptForThatSessionOnly() {
+        start(listOf(pane("p1"), pane("p2")))
+        readThenLeave("p1", """{"sid":"b","how":"codex-open","herdr_stale":false}""")
+        listed(pane("p1", session = "b"), pane("p2"))
+        rule.runOnUiThread { vm.openPane("p1") }
+        assertEquals(1, vm.transcriptItems.size)
+        rule.runOnUiThread { vm.openPane("p2") }
+        listed(pane("p1", session = "c"), pane("p2"))
+        rule.runOnUiThread { vm.openPane("p1") }
+        assertEquals(emptyList<Any>(), vm.transcriptItems)
+    }
+
     /** Review L1: leaving a copy no read confirmed does not make it newer. */
     @Test fun leavingAnUnconfirmedKeptChatDoesNotRenewItsAge() {
         start(listOf(pane("p1"), pane("p2")))
