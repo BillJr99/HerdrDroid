@@ -23,7 +23,9 @@ internal enum class QuestionState {
 
 /** A card that answers its question by itself, so no fallback belongs beside it. */
 internal fun answersItself(p: Prompt?): Boolean =
-    p != null && (ChatFallback.confident(p) || p.hermesTypedClarify || p.openCodeForm || p.claudeBackground)
+    p != null && (ChatFallback.confident(p) || p.hermesTypedClarify || p.claudeBackground ||
+        // Its form with every tab read (2.2.32): one the app could not read whole has no buttons, so it needs the keys.
+        p.openCodeForm && !p.terminalReview)
 
 /**
  * The state of each pane's question, from full reads only (each is the live screen with its scrollback, never an
@@ -49,7 +51,7 @@ internal class QuestionReads {
         val sign = card != null || ChatFallback.promptLike(screen, agent)
         // An agent at work draws "esc to cancel" in its own working row: such a hint alone proves no question, so it
         // can't have failed either. A dialog's own marks do.
-        if (!waits && !logged && card == null && !(sign && (mayWait || hasRealDialogSignal(screen, agent)))) { forget(key); return QuestionState.NONE }
+        if (!waits && !logged && card == null && !(sign && (mayWait || hasRealDialogSignal(screen, agent))) && !showsOpenMenu(screen, agent)) { forget(key); return QuestionState.NONE }
         val rows = questionRows(screen)
         val seen = panes[key]
         when {
@@ -115,11 +117,17 @@ internal class QuestionReads {
 
         /**
          * Whether the dialog's own key hints are drawn near the bottom: a dialog draws them last. Not Copilot's, which
-         * draws the box for a typed answer under them.
+         * draws the box for a typed answer under them, and not Muse's review, whose hints stand over its rows (2.2.32).
          */
-        internal fun wholeDialog(screen: String, agent: String?): Boolean = !agent.equals("copilot", true) &&
-            stripAnsi(screen).replace("\r", "").lines().filter { it.isNotBlank() }.takeLast(FOOTER_ROWS)
-                .any { it.trim().first() !in BOX_END && isDialogFooterRow(it, agent) }
+        internal fun wholeDialog(screen: String, agent: String?): Boolean {
+            if (agent.equals("copilot", true)) return false
+            val rows = stripAnsi(screen).replace("\r", "").lines().filter { it.isNotBlank() }
+            if (rows.takeLast(FOOTER_ROWS + 1).any { MUSE_REVIEW in it }) return false
+            // Muse's hints wrap in a narrow pane and end with the way out.
+            val tail = rows.takeLast(FOOTER_ROWS + 4)
+            if (agent.equals("muse", true) && tail.any { "↑/↓ to move" in it } && tail.none { "interrupt" in it }) return false
+            return rows.takeLast(FOOTER_ROWS).any { it.trim().first() !in BOX_END && isDialogFooterRow(it, agent) }
+        }
 
         private const val FOOTER_ROWS = 4
     }

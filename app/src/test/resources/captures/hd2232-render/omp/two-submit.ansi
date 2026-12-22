@@ -1,0 +1,28 @@
+
+[0m[48;2;15;18;22m                                                                                             [0m
+[0m[48;2;15;18;22m [0m[38;2;229;229;231m[48;2;15;18;22mThis is a test of your ask tool. Use the ask tool now to ask two made-up questions in one   [0m
+[0m[48;2;15;18;22m [0m[38;2;229;229;231m[48;2;15;18;22mcall: 1) "Which snack should the sample picnic have, given that the made-up guests like     [0m
+[0m[48;2;15;18;22m [0m[38;2;229;229;231m[48;2;15;18;22mboth sweet and salty things and nobody minds waiting?" with options "Apples" (described as  [0m
+[0m[48;2;15;18;22m [0m[38;2;229;229;231m[48;2;15;18;22m"Crisp and easy to pack for a long walk in the park"), "Pretzels" (described as "Salty")    [0m
+[0m[48;2;15;18;22m [0m[38;2;229;229;231m[48;2;15;18;22mand "Popcorn" (described as "Light"). 2) "Which games should we bring?" with several        [0m
+[0m[48;2;15;18;22m [0m[38;2;229;229;231m[48;2;15;18;22mchoices allowed and options "Chess", "Cards", "Kites". After the answers reply only with    [0m
+[0m[48;2;15;18;22m [0m[38;2;229;229;231m[48;2;15;18;22mthe word done.[0m[48;2;15;18;22m                                                                              [0m
+[0m[48;2;15;18;22m                                                                                             [0m
+
+[0m[38;2;42;48;56m╭─[0m[1m[38;2;0;180;255m Ask · 2 of 2 answered [0m[38;2;42;48;56m───────────────────────────────────────────────────────────────────╮[0m
+[0m[38;2;42;48;56m│[0m [0m[38;2;0;255;136m✓[0m Which snack should the sample picnic have, given that the made-up guests like both      [0m[38;2;42;48;56m│[0m
+[0m[38;2;42;48;56m│[0m   sweet and salty things and nobody minds waiting?                                        [0m[38;2;42;48;56m│[0m
+[0m[38;2;42;48;56m│[0m   [0m[38;2;141;148;163m Apples — Crisp and… [0m [0m[38;2;0;255;136m[48;2;0;48;70m ✓ Pretzels — Salty [0m [0m[38;2;141;148;163m Popcorn — Light [0m                            [0m[38;2;42;48;56m│[0m
+[0m[38;2;42;48;56m│[0m                                                                                           [0m[38;2;42;48;56m│[0m
+[0m[38;2;42;48;56m│[0m [0m[38;2;0;255;136m✓[0m Which games should we bring?                                                            [0m[38;2;42;48;56m│[0m
+[0m[38;2;42;48;56m│[0m   [0m[38;2;0;255;136m[48;2;0;48;70m ✓ Chess [0m [0m[38;2;141;148;163m Cards [0m [0m[38;2;141;148;163m Kites [0m                                                               [0m[38;2;42;48;56m│[0m
+[0m[38;2;42;48;56m│[0m                                                                                           [0m[38;2;42;48;56m│[0m
+[0m[38;2;42;48;56m│[0m [0m[1m[38;2;0;180;255m❯ Submit[0m                                                                                  [0m[38;2;42;48;56m│[0m
+[0m[38;2;42;48;56m│[0m                                                                                           [0m[38;2;42;48;56m│[0m
+[0m[38;2;42;48;56m│[0m                                                                                           [0m[38;2;42;48;56m│[0m
+[0m[38;2;42;48;56m│[0m                                                                                           [0m[38;2;42;48;56m│[0m
+[0m[38;2;42;48;56m╰───────────────────────────────────────────────────────────────────────────────────────────╯[0m
+
+ [0m[38;2;156;163;176m ⎋[0m [0m[38;2;141;148;163mAsking sample picnic que[0m[38;2;156;163;176ms[0m[1m[38;2;0;180;255mtions[0m
+[0m[2m[48;2;15;18;22m [0m[2m[38;2;0;180;255m[48;2;15;18;22m❓ 44s[0m[2m[48;2;15;18;22m [0m[2m[38;2;42;48;56m[48;2;15;18;22m>[0m[2m[48;2;15;18;22m [0m[2m[38;2;0;180;255m[48;2;15;18;22m◒ llmproxy/longcat[0m[2m[48;2;15;18;22m [0m[2m[38;2;42;48;56m[48;2;15;18;22m>[0m[2m[48;2;15;18;22m [0m[2m[38;2;232;236;244m[48;2;15;18;22m📁 …work/samples/sample-project-sample-demo[0m[2m[48;2;15;18;22m [0m[2m[38;2;15;18;22m▶[0m[2m[38;2;0;180;255m─4%[0m[2m[38;2;42;48;56m──────[0m[2m[38;2;57;152;191m┃[0m[2m[38;2;42;48;56m────[0m[2m[38;2;57;152;191m1M[0m[2m[38;2;42;48;56m─[0m
+[0m[2m[38;2;0;180;255m╰─ [0m[2m                                                                                          [0m
