@@ -63,7 +63,7 @@ class MenuOrder2212UiTest {
         rule.onNodeWithContentDescription("More").performClick()
         rule.mainClock.advanceTimeBy(500)
         val board = rule.onNodeWithText("Board").assertIsDisplayed().getUnclippedBoundsInRoot().top
-        val questions = rule.onNodeWithText("Questions").assertIsDisplayed().getUnclippedBoundsInRoot().top
+        val questions = rule.onNodeWithText("Waiting on you").assertIsDisplayed().getUnclippedBoundsInRoot().top
         val stop = rule.onNodeWithText("Stop everything", substring = true).assertIsDisplayed().getUnclippedBoundsInRoot().top
         val settings = rule.onNodeWithText("Settings").assertIsDisplayed().getUnclippedBoundsInRoot().top
         assertAbove("Board", board, "Settings", settings)

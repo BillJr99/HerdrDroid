@@ -10,6 +10,7 @@ import com.billmongan.herdrdroid.questions.BangCard
 import com.billmongan.herdrdroid.questions.BangCardStore
 import com.billmongan.herdrdroid.questions.bangCardsShown
 import com.billmongan.herdrdroid.questions.dismissBangCard
+import com.billmongan.herdrdroid.questions.readBangCards
 import com.billmongan.herdrdroid.questions.waitingBangCard
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.ui.PaneAttention
@@ -157,6 +158,39 @@ class RunCardMissed2220Test {
         store.seen("s", pane(), BangCommands.inNewestTurn(listOf(ask, UserItem("u1", "It failed, I fixed the path."),
             TextItem("a2", "Run it once more:\n\n```\n! make install\n```"))), 3)
         assertEquals(1, store.cards.size)
+    }
+
+    /** 2.2.33: herdr's status decides whether the turn is over; Claude's background work does not hold it open. */
+    @Test fun aRequestOpensItsCardOnceTheTurnIsOver() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        try {
+            state(vm, "current", Server(id = "s", name = "S", host = "127.0.0.1", port = 1, user = "u", herdrPath = "herdr"))
+            state(vm, "link", Link.CONNECTED)
+            fun cards(agent: String, status: Status): Int {
+                val p = pane(agent = agent, status = status, sessionId = agent)
+                state(vm, "panes", listOf(p))
+                vm.readBangCards("s", p, listOf(UserItem("u0", "go"), ask))
+                return vm.bangCardsShown().size
+            }
+            for (agent in listOf("omp", "pi", "codex", "opencode", "claude")) {
+                assertEquals("$agent works", 0, cards(agent, Status.WORKING))
+                assertEquals("$agent is done", 1, cards(agent, Status.DONE))
+                assertEquals("$agent works on the next message", 1, cards(agent, Status.WORKING))
+                vm.dismissBangCard(vm.bangCards.cards.single())
+            }
+        } finally { vm.clearForTest() }
+    }
+
+    @Test fun backgroundWorkDoesNotHoldTheTurnOpen() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        try {
+            state(vm, "current", Server(id = "s", name = "S", host = "127.0.0.1", port = 1, user = "u", herdrPath = "herdr"))
+            state(vm, "link", Link.CONNECTED)
+            val p = pane(status = Status.WORKING).copy(backgroundBusy = true)
+            state(vm, "panes", listOf(p))
+            vm.readBangCards("s", p, listOf(ask))
+            assertEquals(1, vm.bangCardsShown().size)
+        } finally { vm.clearForTest() }
     }
 
     @Suppress("UNCHECKED_CAST")

@@ -56,7 +56,11 @@ elif a[:2] == ["pane", "list"]:
     out({"panes": [{k: v for k, v in p.items() if k != "fg"} for p in st["panes"]]})
 elif a[:2] == ["pane", "process-info"]:
     p = next(p for p in st["panes"] if p["pane_id"] == a[3])
-    out({"process_info": {"foreground_processes": [{"name": n} for n in p["fg"]]}})
+    st["looks"] = st.get("looks", 0) + 1; save()
+    fg = p["fg"]
+    # A new shell reads its startup files first: nothing at all, then its helpers beside it.
+    if st["looks"] <= int(os.environ.get("FAKE_STARTUP", "0")): fg = [[], ["basename", "bash", "lesspipe"]][st["looks"] > 1]
+    out({"process_info": {"foreground_processes": [{"name": n} for n in fg]}})
 elif a[:2] == ["pane", "run"]:
     if os.environ.get("FAKE_RUN_FAIL"): sys.stderr.write("run boom"); sys.exit(1)
     p = next(p for p in st["panes"] if p["pane_id"] == a[2])
@@ -174,6 +178,28 @@ class CommandTab(unittest.TestCase):
         self.assertNotEqual(self.invoke(e, "pwd", FAKE_BUSY="1").returncode, 0)
         self.assertTrue(any(a[:2] == ["tab", "create"] for a in e.log()))
         self.assertFalse(any(a[:2] == ["pane", "run"] for a in e.log()))
+
+    def test_a_shell_still_reading_its_startup_files_is_waited_for(self):
+        e = Env()
+        r = self.invoke(e, "pwd", FAKE_STARTUP="4")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(len([a for a in e.log() if a[:2] == ["pane", "run"]]), 1)
+
+    def test_a_refused_tab_is_closed_again(self):
+        e = Env()
+        before = e.labels()
+        self.invoke(e, "pwd", FAKE_BUSY="1")
+        self.assertEqual(e.labels(), before)
+        # The command may have started there: that tab stays.
+        e = Env()
+        r = self.invoke(e, "pwd", FAKE_RUN_FAIL="1")
+        self.assertEqual(json.loads(r.stdout), {"ok": False, "phase": "command"})
+        self.assertIn("Command", e.labels())
+
+    def test_a_failure_before_the_command_did_not_run_it(self):
+        e = Env()
+        r = self.invoke(e, "pwd", FAKE_CREATE_FAIL="1")
+        self.assertEqual(json.loads(r.stdout), {"ok": False, "phase": "refused"})
 
     def test_refusals_before_the_command_say_so(self):
         # The app shows "not run" only for this phase; anything else may have started.

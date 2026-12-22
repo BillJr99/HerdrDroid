@@ -915,6 +915,8 @@ class AppViewModel internal constructor(
      * because `init` reaches [ensureFleet], which reads it.
      */
     private var drawerShown by mutableStateOf(false)
+    /** 2.2.33: approval queues and unsent messages. Before `init`, which starts its reads. */
+    internal val waiting by lazy { com.billmongan.herdrdroid.questions.WaitingOnYou(this) }
     /** The app is in front (the screens' own loops read nothing while it isn't, 1.4.0). */
     val inFront: Boolean get() = foreground
 
@@ -1580,6 +1582,7 @@ class AppViewModel internal constructor(
     fun startBackgroundChecks() {
         if (backgroundChecks?.isActive == true || locked) return
         ensureFleet()
+        waiting.watch()
         backgroundChecks = viewModelScope.launch {
             while (isActive) {
                 if (foreground) runCatching { checkServers() }
@@ -2569,14 +2572,8 @@ class AppViewModel internal constructor(
         redrawWidget()
         val app = getApplication<Application>()
         val agg = questionsFeed.aggregator
-        com.billmongan.herdrdroid.notify.WaitingTileState.aggregator = agg
-        com.billmongan.herdrdroid.notify.WaitingTileState.count = agg.openCount()
-        runCatching {
-            android.service.quicksettings.TileService.requestListeningState(
-                app,
-                android.content.ComponentName(app, com.billmongan.herdrdroid.notify.WaitingTile::class.java),
-            )
-        }
+        val queued = waiting.open().size
+        com.billmongan.herdrdroid.notify.WaitingTileState.show(app, agg, queued)
         // The vault can expire while Android has suspended the app. Hide the private body
         // before leaving and keep it hidden on feed updates until an unlocked return.
         val hideWhileAway = !foreground && (appLock || Vaults.deviceSecure(app))
@@ -2584,7 +2581,7 @@ class AppViewModel internal constructor(
         com.billmongan.herdrdroid.notify.Notify.postWaiting(
             app, agg,
             locked = locked || hideWhileAway || Vaults.locked(),
-            originFor = ::waitingSummaryOrigin,
+            originFor = ::waitingSummaryOrigin, queued = queued,
         )
     }
 
@@ -3936,7 +3933,7 @@ class AppViewModel internal constructor(
 
     /** 2.2.20: the commands a chat read in the background asks you to run; one asked more than a day ago is not news. */
     private fun readBangCards(sid: String, p: Pane, c: CachedChat) =
-        readBangCards(sid, p, c.items.thisSession()) { r -> (c.logTimes[r.item] ?: 0L) > seenNow() - 86_400_000L }
+        readBangCards(sid, p, c.items.thisSession(), c.logTimes) { r -> (c.logTimes[r.item] ?: 0L) > seenNow() - 86_400_000L }
 
     /** Folds a background read in, its computer clock noted first so the app's own times use it (1.4.3, from review). */
     private fun mergeRead(c: CachedChat, r: TranscriptRead): CachedChat {
@@ -5322,7 +5319,7 @@ class AppViewModel internal constructor(
     private fun showUnavailableHermesPrompt() {
         drawerOpen = false
         screen = Screen.Questions
-        notice = "That Hermes question is no longer available. Refresh Questions to see what is waiting."
+        notice = "That Hermes question is no longer available. Refresh the list to see what is waiting."
     }
 
     fun pane(id: String): Pane? = panes.firstOrNull { it.id == id }
@@ -7760,7 +7757,7 @@ class AppViewModel internal constructor(
      */
     fun openQuestionCount(): Int = maxOf(sessions().count { !it.pane.isProbe && it.status == Status.NEEDS_YOU },
         visibleQuestions().count { it.state != com.billmongan.herdrdroid.questions.EntryState.ANSWERED }) +
-        hermesPromptCards.size + additionalGatewayPrompts.size + bangCardsWaiting()
+        hermesPromptCards.size + additionalGatewayPrompts.size + bangCardsWaiting() + waiting.count()
 
     internal fun visibleQuestions() = questionsFeed.entries.filterNot { probePane(it.source.serverId, it.source.pane.id) }
 
@@ -7809,6 +7806,7 @@ class AppViewModel internal constructor(
     /** The Questions view is on screen (and the app in front): reads run, and the watched servers are read as often as with the drawer out. */
     internal fun questionsShown() {
         questionsFeed.show()
+        waiting.show()
         tuneFleet()
         fleet?.poke()
     }
@@ -7820,6 +7818,7 @@ class AppViewModel internal constructor(
         if (carriedAnswer?.target?.questionsVisit?.let { it >= 0 } == true) carriedAnswer = null
         summaryOrigins.clear()
         questionsFeed.hide()
+        waiting.hide()
         refreshWaitingSummaryAndTile()
         tuneFleet()
     }
@@ -11079,21 +11078,6 @@ class AppViewModel internal constructor(
                     }
                     var text = live ?: runCatching { alertClient?.read(p.id, NOTIFY_READ_LINES, preserveGlyphs = true) }.getOrNull().orEmpty()
                     if (!isActive || probePane(serverId, p.id)) return@launch
-                    // A screen that couldn't be read: one plain notice, no question and no Reply (1.4.2, from review).
-                    // Silent where most likely nothing is asked: an error, a stale status, a question just answered (2.2.20).
-                    if (text.isBlank()) {
-                        // The look before this one read the screen, and nothing was asked.
-                        if (left && !firstLook) {
-                            lookAgain[key] = android.os.SystemClock.elapsedRealtime() + LOOK_AGAIN_MS
-                            return@launch
-                        }
-                        // A question seen once the agent had time to redraw is the next one, not the one answered.
-                        val settled = answeredAt(key)?.let { it + ANSWER_REDRAW_MS > (askedAt[key] ?: 0L) } == true
-                        Notify.unread(app, serverId, serverLabel, p.id, p.agentName, quiet = left && (key in notAsking || settled))
-                        return@launch
-                    }
-                    fun cardOn(screen: String) = HermesTelegramPrompt.forPane(detectPrompt(screen, blocked = true, agent = p.agent), p)?.let { if (it.historyReviewOnly) it.forCard() else it }
-                    var prompt = cardOn(text)
                     /** The wait this job began for goes on, and nobody is looking at it. */
                     fun waitsUnseen() = watching && !probePane(serverId, p.id) && lastStatus[key] == Status.NEEDS_YOU && !paneOnScreen(serverId, p.id)
                     // The link the last screen came over: a reconnect replaces it, and the alert's answers belong to it.
@@ -11110,6 +11094,28 @@ class AppViewModel internal constructor(
                         sourceConnection = connection
                         return screen
                     }
+                    // 2.2.33: a wait can pass in seconds, so a failed read is tried once more; with no link the notice comes at once.
+                    if (text.isBlank() && !left && alertConnection != null) {
+                        delay(SECOND_LOOK_MS)
+                        if (!waitsUnseen()) return@launch
+                        text = nextRead()
+                        if (!isActive || !waitsUnseen()) return@launch
+                    }
+                    // A screen that couldn't be read: one plain notice, no question and no Reply (1.4.2, from review).
+                    // Silent where most likely nothing is asked: an error, a stale status, a question just answered (2.2.20).
+                    if (text.isBlank()) {
+                        // The look before this one read the screen, and nothing was asked.
+                        if (left && !firstLook) {
+                            lookAgain[key] = android.os.SystemClock.elapsedRealtime() + LOOK_AGAIN_MS
+                            return@launch
+                        }
+                        // A question seen once the agent had time to redraw is the next one, not the one answered.
+                        val settled = answeredAt(key)?.let { it + ANSWER_REDRAW_MS > (askedAt[key] ?: 0L) } == true
+                        Notify.unread(app, serverId, serverLabel, p.id, p.agentName, quiet = left && (key in notAsking || settled))
+                        return@launch
+                    }
+                    fun cardOn(screen: String) = HermesTelegramPrompt.forPane(detectPrompt(screen, blocked = true, agent = p.agent), p)?.let { if (it.historyReviewOnly) it.forCard() else it }
+                    var prompt = cardOn(text)
                     // 2.2.20: nothing asks on this read, but herdr says the agent waits. The dialog may be half drawn, so it is
                     // read once more. A pane that was left has its own second look below.
                     if (prompt == null && !left && !com.billmongan.herdrdroid.herdr.unreadDialog(text, p.agent) &&
@@ -12039,6 +12045,8 @@ class AppViewModel internal constructor(
                             internal val tries: Int = 0,
                             /** 2.2.20: for a [command]: a "!" alone in the agent's box is this row's own, from a try that broke off. */
                             internal val ownBang: Boolean = false,
+                            /** 2.2.33: for a [command]: when its last try began to type, by the computer's clock; 0 before that. */
+                            internal val sentAt: Long = 0L,
                             /** The user asked to submit this row when a live Codex composer accepts steering. */
                             internal val steerWhenReady: Boolean = false,
                             /** 2.2.32: since when a send of it that typed nothing is tried again ([waitsAgain]). */
@@ -12431,7 +12439,7 @@ class AppViewModel internal constructor(
     /** Edit on a queued message (2.2.20): its text for the message box, or null when it already left (its row says so). */
     fun editQueued(q: QueuedPrompt): String? = if (cancelQueued(q)) q.text else null
 
-    private fun leaveQueue(id: Long) {
+    internal fun leaveQueue(id: Long) {
         queuedById(id)?.takeIf { it.leaving }?.let { settledAt["${it.serverId}|${it.paneId}"] = android.os.SystemClock.elapsedRealtime() }
         queued = queued.filterNot { it.id == id }
         saveQueue()
@@ -12583,7 +12591,7 @@ class AppViewModel internal constructor(
             bangCards.beginRow(q.id)
             why = t.client.submitBangCommand(t.pane, q.text, t.connection, force, ownBang = q.ownBang,
                 onBang = { own -> updateQueued(q.id) { it.copy(ownBang = own) } },
-                typing = { started = true }, allowed = allowed)
+                typing = { started = true; updateQueued(q.id) { it.copy(sentAt = seenNow()) } }, allowed = allowed)
             why == Herdr.BangSend.SENT || why == Herdr.BangSend.SUBMITTED || why == Herdr.BangSend.UNCONFIRMED
         }
     }

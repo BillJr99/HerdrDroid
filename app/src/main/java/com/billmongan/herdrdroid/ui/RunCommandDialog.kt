@@ -123,7 +123,7 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
 internal fun CommandOutput(vm: AppViewModel) {
     val tab = vm.bangCards.output ?: return
     if (vm.locked || vm.current?.id != tab.server) return
-    var read by remember(tab) { mutableIntStateOf(if (vm.bangCards.showOutput) 1 else 0) }
+    var read by remember(tab) { mutableIntStateOf(0) }
     var output by remember(tab) { mutableStateOf("") }
     TextButton(onClick = { read++ }) { Text("View command tab ${tab.tab}") }
     if (read == 0) return

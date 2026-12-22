@@ -683,7 +683,7 @@ class QueueDefault2220Test {
         val prefs = app.getSharedPreferences("composer-drafts", android.content.Context.MODE_PRIVATE)
         val store = QueuedPromptStore(prefs)
         val target = checkNotNull(vm.pane("p1"))
-        val command = AppViewModel.QueuedPrompt(1, "fixture", "p1", "! ls", target, occupant = target, command = true)
+        val command = AppViewModel.QueuedPrompt(1, "fixture", "p1", "! ls", target, occupant = target, command = true, sentAt = 1_790_000_000_000)
         val path = "Secret file: /home/u/.herdrdroid/secrets/20260101-000000-0a1b2c3d.txt"
         assertTrue(store.save(listOf(command, command.copy(id = 2, text = path))))
         val locked = QueuedPromptStore(prefs)
@@ -698,6 +698,7 @@ class QueueDefault2220Test {
         assertTrue(checkNotNull(back.occupant).sameCardOccupant(target))
         assertTrue(checkNotNull(back.writtenFor).sameCardOccupant(target))
         assertEquals("! ls", back.text)
+        assertEquals("a receipt after a restart is judged by when it was sent", 1_790_000_000_000, back.sentAt)
     }
 
     @Test fun queuedRowsSurviveDraftExpiryAndTwoRestartsUntilRemoved() = screen {

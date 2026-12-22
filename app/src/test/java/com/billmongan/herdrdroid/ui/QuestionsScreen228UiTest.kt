@@ -54,21 +54,21 @@ class QuestionsScreen228UiTest {
         var count by mutableStateOf(0)
         var taps = 0
         rule.setContent { QuestionsDrawerItem(count, selected = false) { taps++ } }
-        rule.onNodeWithText("Questions").assertIsDisplayed()
+        rule.onNodeWithText("Waiting on you").assertIsDisplayed()
         rule.onNodeWithTag("drawer-questions-badge").assertDoesNotExist()
-        rule.onNodeWithContentDescription("Questions, none open").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Waiting on you, nothing").assertIsDisplayed()
         count = 3
         rule.waitForIdle()
         // Robolectric's display check misses this badge although it is laid out with a size: check that directly.
         val badge = rule.onNodeWithTag("drawer-questions-badge", useUnmergedTree = true).assertExists().assertTextEquals("3").getBoundsInRoot()
         assertTrue(badge.right > badge.left && badge.bottom > badge.top)
-        rule.onNodeWithContentDescription("Questions, 3 open").performClick()
+        rule.onNodeWithContentDescription("Waiting on you, 3").performClick()
         rule.runOnIdle { assertEquals(1, taps) }
     }
 
-    @Test fun noEntriesSaysNoOpenQuestions() {
+    @Test fun noEntriesSaysNothingIsWaiting() {
         rule.setContent { list(emptyList()) }
-        rule.onNodeWithText("No open questions").assertIsDisplayed()
+        rule.onNodeWithText("Nothing is waiting").assertIsDisplayed()
     }
 
     @Test fun anEntryShowsItsAgentServerWaitAndTheCardsOwnAnswers() {

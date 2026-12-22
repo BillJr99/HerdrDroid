@@ -16,6 +16,7 @@ import com.billmongan.herdrdroid.questions.BangCard
 import com.billmongan.herdrdroid.questions.BangRun
 import com.billmongan.herdrdroid.questions.BangState
 import com.billmongan.herdrdroid.ui.BangCommandCard
+import com.billmongan.herdrdroid.ui.HeldCommands
 import com.billmongan.herdrdroid.ui.QuestionsList
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -50,6 +51,16 @@ class BangCard2215UiTest {
         assertEquals(1, dismissed)
     }
 
+    /** 2.2.33: what Claude Code holds until its turn ends is said in the chat, one line a command, with no button. */
+    @Test fun commandsTheAgentHoldsAreNamed() {
+        rule.setContent { androidx.compose.foundation.layout.Column { HeldCommands("Claude", listOf("! make a", "! echo token=" + "sampleValue")) } }
+        val lines = rule.onAllNodesWithTag("bang-held")
+        assertEquals(2, lines.fetchSemanticsNodes().size)
+        lines[0].assertTextEquals("Waits for Claude to finish: ! make a")
+        lines[1].assertTextEquals("Waits for Claude to finish: ! echo token=[redacted]")
+        assertEquals(0, rule.onAllNodesWithTag("bang-run").fetchSemanticsNodes().size)
+    }
+
     @Test fun aSecondRunTapWhileSendingDoesNothing() {
         val c = card("`! make test`")
         var runs = 0
@@ -67,12 +78,14 @@ class BangCard2215UiTest {
         assertEquals(1, runs)
     }
 
-    @Test fun whileSendingRunAndDismissAreOffAndTheStateShows() {
+    @Test fun whileRunningRunIsOffAndDismissStillCloses() {
         val c = card("`! make test`")
-        rule.setContent { BangCommandCard(c, BangRun(BangState.SENDING), onRun = {}, onCopy = {}, onDismiss = {}) }
+        var dismissed = 0
+        rule.setContent { BangCommandCard(c, BangRun(BangState.SENDING), onRun = {}, onCopy = {}, onDismiss = { dismissed++ }) }
         rule.onNodeWithTag("bang-run").assertIsNotEnabled()
-        rule.onNodeWithTag("bang-dismiss").assertIsNotEnabled()
-        rule.onNodeWithTag("bang-state").assertTextEquals("Sending…")
+        rule.onNodeWithTag("bang-state").assertTextEquals("Running…")
+        rule.onNodeWithTag("bang-dismiss").performClick()
+        assertEquals(1, dismissed)
     }
 
     @Test fun anAgentWithNoShellModeAndAScriptRunInACommandTab() {

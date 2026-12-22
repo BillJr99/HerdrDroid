@@ -4507,6 +4507,8 @@ class SuccessiveCardAnswerTest {
         var noChannelFor: String? = null
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            // 2.2.33: the app reads each server's approval queue by itself; this computer has no such tool.
+            if (" ask-queue " in command) return ExecResult(127, "", "")
             if (expectedConnection != null) assertSame(connection, expectedConnection)
             if (noChannelFor?.let { it in command } == true) {
                 noChannelFor = null

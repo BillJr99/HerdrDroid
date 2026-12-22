@@ -14,5 +14,8 @@ private val HIGH_RISK = Regex(
 internal fun riskOf(prompt: Prompt): Risk {
     val blocks = prompt.parts?.blocks?.joinToString("\n") { it.text } ?: ""
     val text = prompt.question + " " + blocks + " " + prompt.choices.joinToString(" ") { it.label }
-    return if (HIGH_RISK.containsMatchIn(text)) Risk.HIGH else Risk.LOW
+    return if (highRisk(text)) Risk.HIGH else Risk.LOW
 }
+
+/** The same words in any text, for a request that is no card. */
+internal fun highRisk(text: String): Boolean = HIGH_RISK.containsMatchIn(text)

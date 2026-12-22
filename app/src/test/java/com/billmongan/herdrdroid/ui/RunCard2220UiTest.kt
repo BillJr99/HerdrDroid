@@ -63,8 +63,7 @@ class RunCard2220UiTest {
         rule.onNodeWithTag("bang-where").assertTextEquals("Folder /work/app · runs in Claude's own shell (! in its input box)")
         for ((state, says) in listOf(
             BangRun(BangState.QUEUED, rowId = 1) to "Queued. It runs as soon as Claude can take it.",
-            BangRun(BangState.SENDING, rowId = 1) to "Sending…",
-            BangRun(BangState.RAN, tab = CommandTab("s", "w1:t2", "w1:p2", Any())) to "Running in Command tab w1:t2.",
+            BangRun(BangState.SENDING, rowId = 1) to "Running…",
             BangRun(BangState.FAILED, note = "Not run: no shell.") to "Not run: no shell.",
             BangRun(BangState.MAYBE, note = "It may have run.") to "It may have run.",
         )) {
@@ -77,9 +76,12 @@ class RunCard2220UiTest {
         }
     }
 
-    @Test fun aDeliveredPaneCommandLeavesNoRunButton() {
-        rule.setContent { BangCommandCard(card("make test"), BangRun(BangState.RAN), {}, {}, {}) }
-        rule.onNodeWithTag("bang-run").assertDoesNotExist()
+    @Test fun aDeliveredCommandLeavesNoCard() {
+        rule.setContent { Column {
+            BangCommandCard(card("make test"), BangRun(BangState.RAN), {}, {}, {})
+            BangCommandCard(card("make test", "vibe"), BangRun(BangState.RAN, tab = CommandTab("s", "w1:t2", "w1:p2", Any())), {}, {}, {})
+        } }
+        rule.onNodeWithTag("bang-card").assertDoesNotExist()
     }
 
     /** What stands behind a run of spaces is in view, and the run is marked. Only native graphics wrap text. */
@@ -270,14 +272,6 @@ class RunCard2220UiTest {
         assertEquals(0, rule.onAllNodesWithTag("run-item").fetchSemanticsNodes().size)
     }
 
-    @Test fun aScriptInItsOwnTabLinksToItsOutput() {
-        var opened = 0
-        rule.setContent { BangCommandCard(card("make test", "vibe"), BangRun(BangState.RAN, tab = CommandTab("s", "w1:t2", "w1:p2", Any())), {}, {}, {}, onOutput = { opened++ }) }
-        rule.onNodeWithTag("bang-state").assertTextEquals("Running in Command tab w1:t2.")
-        rule.onNodeWithTag("bang-output").performClick()
-        rule.runOnIdle { assertEquals(1, opened) }
-    }
-
     @Test fun aCommandThatCanDoHarmHasOneWarningLine() {
         rule.setContent { Column { BangCommandCard(card("sudo rm -rf build"), BangRun(BangState.READY), {}, {}, {}); BangCommandCard(card("make"), BangRun(BangState.READY), {}, {}, {}) } }
         assertEquals(1, rule.onAllNodesWithTag("bang-warning").fetchSemanticsNodes().size)
@@ -301,7 +295,8 @@ class RunCard2220UiTest {
     @Test fun aCardThatJustMovedTakesNoTap() {
         var above by mutableStateOf(0.dp)
         var ran = 0
-        rule.setContent { Column { Spacer(Modifier.height(above)); BangCommandCard(card("make"), BangRun(BangState.READY), { ran++ }, {}, {}) } }
+        var missed = 0
+        rule.setContent { Column { Spacer(Modifier.height(above)); BangCommandCard(card("make"), BangRun(BangState.READY), { ran++ }, {}, {}, onMissed = { missed++ }) } }
         rule.waitForIdle()
         rule.mainClock.autoAdvance = false
         val top = rule.onNodeWithTag("bang-run").getUnclippedBoundsInRoot().top
@@ -310,9 +305,10 @@ class RunCard2220UiTest {
         rule.onNodeWithTag("bang-run").performTouchInput { down(center); up() }
         rule.mainClock.advanceTimeByFrame()
         assertEquals(0, ran)
+        assertEquals("2.2.33: the tap is not lost without a word", 1, missed)
         rule.mainClock.autoAdvance = true
         rule.onNodeWithTag("bang-run").performClick()
-        rule.runOnIdle { assertEquals(1, ran) }
+        rule.runOnIdle { assertEquals(1, ran); assertEquals(1, missed) }
     }
 
     @Test fun aLongPressOnACodeBlockOffersToRunExactlyThatBlock() {
