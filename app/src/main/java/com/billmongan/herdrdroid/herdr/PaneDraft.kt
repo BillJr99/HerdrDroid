@@ -267,10 +267,12 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                 val visible = readOrNull { port.viewport(shown.id) }
                 val pane = readOrNull { port.pane(shown.id) }
                 if (pane == null || visible.isNullOrBlank()) return@repeat
+                // A reason is named only once confirmed: one seen a single time leaves the default when the reads run out.
                 fun halt(to: Outcome, reason: String): Boolean {
+                    if (!twice(reason)) return false
                     outcome = to
                     why = reason
-                    return twice(reason)
+                    return true
                 }
                 if (!sameKeyOccupant(shown, pane)) {
                     if (halt(Outcome.REFUSED, "Not sent: another agent is in this pane now, so open its chat instead.")) return stop(outcome, why)
@@ -302,6 +304,7 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                     if (halt(Outcome.CHANGED, "Not sent: the box now holds other text than the card showed, so read it and tap Send again.")) return stop(outcome, why)
                     return@repeat
                 }
+                // IDLE on purpose: this asks only what Enter would pick. Whether the agent may be sent to is checked next.
                 if (draftSendBlock(draft, Status.IDLE, name) != null) {
                     return stop(Outcome.NOT_SENDABLE, "Not sent: Enter would pick a command or list entry in $name, so finish it at the computer.")
                 }
@@ -552,8 +555,8 @@ internal fun isVibeStuckDraftStatusOverride(agent: String?, status: Status?, vis
         detectPrompt(forPhone(visible), true, agent) == null &&
         dismissibleUsageFrame(agent, visible) == null
 
-/** The bottom edge of an input box: a framed box's corner row, or a plain rule. */
-private val INPUT_BOX_BOTTOM = Regex("""^\s*(?:[╰└]|─{20,}\s*$)""")
+/** The bottom edge of Grok's input box, both corners: a plain rule in the transcript is not one. */
+private val GROK_BOX_BOTTOM = Regex("""^\s*╰─.*╯\s*$""")
 private val GROK_SUGGESTION_FOOTER = Regex("""^\s*Tab/→:accept suggestion\b""")
 
 /**
@@ -563,7 +566,7 @@ private val GROK_SUGGESTION_FOOTER = Regex("""^\s*Tab/→:accept suggestion\b"""
 internal fun harnessSuggestionShown(screen: String, agent: String?): Boolean {
     if (!agent.equals("grok", true)) return false
     val rows = stripAnsi(screen).lines().filter { it.isNotBlank() }
-    return rows.size > 1 && GROK_SUGGESTION_FOOTER.containsMatchIn(rows.last()) && INPUT_BOX_BOTTOM.containsMatchIn(rows[rows.size - 2])
+    return rows.size > 1 && GROK_SUGGESTION_FOOTER.containsMatchIn(rows.last()) && GROK_BOX_BOTTOM.containsMatchIn(rows[rows.size - 2])
 }
 
 /** What the chat says after Send draft or Clear draft (2.1.0). */
