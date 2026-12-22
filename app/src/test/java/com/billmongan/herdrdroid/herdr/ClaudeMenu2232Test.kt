@@ -1,17 +1,22 @@
 package com.billmongan.herdrdroid.herdr
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.ui.ChatFallback
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /** 2.2.32: a four-question menu with a tab titled "Tidal 1.7" had no card. Real 2.1.354 screens with invented text. */
 @RunWith(AndroidJUnit4::class)
 class ClaudeMenu2232Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+
     private fun cap(n: String) = checkNotNull(javaClass.getResource("/captures/claude-2232-multiq/$n.ansi")).readText()
     private fun card(s: String) = detectPrompt(s, blocked = true, agent = "claude", version = "2.1.354")?.forCard()
     private fun tell(n: String, s: String): String {
@@ -66,7 +71,7 @@ class ClaudeMenu2232Test {
         val rows = cap("q4-94").trimEnd().lines()
         val bar = rows.indexOfFirst { stripAnsi(it).trimStart().startsWith("Ask  ") }
         val cut = (rows.subList(bar, rows.lastIndex - 1) + " ↑ 1 more line" + rows.last()).joinToString("\n")
-        val told = both("q4 cut") { cut }.map { (n, s) -> tell(n, s) }
+        val told = listOf("q4 cut styled" to cut, "q4 cut plain" to stripAnsi(cut)).map { (n, s) -> tell(n, s) }
         assertTrue("\n" + told.joinToString("\n"), told.all { "confident=true" in it && "tabs=[Harbor sweep" in it && "[ ] Quiet start option" in it })
         val two = cut.replace("↑ 1 more line", "↑ 2 more lines")
         assertFalse(tell("two rows off", two), "confident=true" in tell("two rows off", two))
