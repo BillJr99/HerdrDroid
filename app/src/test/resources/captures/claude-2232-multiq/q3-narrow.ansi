@@ -1,0 +1,22 @@
+
+  [0m[38;2;168;168;168mRead [0m[1m[38;2;168;168;168m1 [0m[38;2;168;168;168mfile[0m
+
+───────────────────────────────────────────────────────────
+  [0m[1mAsk [0m Harbor sweep ✔   Map area ✔  [0m[1m[7m Tidal 1.7 ✔ [0m
+   Extras   Submit
+
+  [0m[2m│ [0mMeadow is based on the Tidal library, and Tidal 1.7
+  [0m[2m│ [0mchanges 114 files. Should we move Meadow onto all of
+  [0m[2m│ [0m1.7 now?
+  [0m[38;2;177;185;249m❯ [0m[38;2;168;168;168m1. [0m[38;2;78;186;101mWait for next release (Recommended) ✔[0m
+       [0m[38;2;168;168;168mTake only the useful display and sound fixes now,[0m
+[0m[38;2;168;168;168m       which are already being worked on. Do the full[0m
+[0m[38;2;168;168;168m       update with the next Tidal release.[0m
+[0m[38;2;168;168;168m    2. [0mFull update now
+       [0m[38;2;168;168;168mBrings places, contacts, notes and settings for[0m
+[0m[38;2;168;168;168m       each page. It is a large merge, would change the[0m
+       [0m[38;2;168;168;168mpage file layout, and would delay other Meadow[0m
+       [0m[38;2;168;168;168mwork.[0m
+[0m[38;2;168;168;168m    3. Type something else[0m
+
+  [0m[38;2;168;168;168m←/→ to switch · enter to select · esc to cancel[0m

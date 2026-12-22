@@ -1,0 +1,25 @@
+
+  [0m[38;2;168;168;168mRead [0m[1m[38;2;168;168;168m1 [0m[38;2;168;168;168mfile[0m
+
+───────────────────────────────────────────────────────────
+  [0m[1mAsk [0m[1m[7m Harbor sweep ✔   [0mMap area ✔   Tidal 1.7 ✔
+   Extras   Submit
+
+  [0m[2m│ [0mHarbor record check (harbor-sweep-1204): both ledgers
+  [0m[2m│ [0mmatch their checksums, but 28 of the 42 reference
+  [0m[2m│ [0mlinks found in them are still unchecked. The
+  [0m[2m│ [0msupervised pass you approved ended as blocked without
+  [0m[2m│ [0mgiving a reason. How should I finish this item?
+  [0m[38;2;177;185;249m❯ [0m[38;2;168;168;168m1. [0m[38;2;78;186;101mClose it (Recommended) ✔[0m
+       [0m[38;2;168;168;168mRecord the 28 links as unchecked and close the[0m
+       [0m[38;2;168;168;168mitem. The ledgers stay as they are, and nothing is[0m
+       [0m[38;2;168;168;168mcopied or written to Harbor.[0m
+[0m[38;2;168;168;168m    2. [0mI'll check the links
+       [0m[38;2;168;168;168mYou go through the 28 links yourself. The item is[0m
+       [0m[38;2;168;168;168mmarked as waiting on you.[0m
+[0m[38;2;168;168;168m    3. [0mTry one more run
+       [0m[38;2;168;168;168mOne more read-only run in the sample-reader pane.[0m
+       [0m[38;2;168;168;168mYou may need to answer a permission prompt there.[0m
+[0m[38;2;168;168;168m    4. Type something else[0m
+
+[0m[38;2;168;168;168m  ←/→ to switch · enter to select · esc to cancel[0m

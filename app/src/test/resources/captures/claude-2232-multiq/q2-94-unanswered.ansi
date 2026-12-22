@@ -1,0 +1,26 @@
+
+[0m[38;2;255;255;255m● [0mI can't run [0m[38;2;177;185;249m/clear [0mfrom here. Type [0m[38;2;177;185;249m/clear [0mat the prompt yourself to reset the conversation.
+
+[0m[38;2;168;168;168m✻ Sautéed for 1m 15s · done 8:22 AM[0m
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50mRead ask4.json here and call AskUserQuestion once with exactly that input (all four [0m[48;2;50;50;50m        [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mquestions, headers and texts unchanged). It is a sample to test how the menu is drawn; I [0m[48;2;50;50;50m   [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mwill answer or cancel it.[0m[48;2;50;50;50m                                                                   [0m
+
+  [0m[38;2;168;168;168mRead [0m[1m[38;2;168;168;168m1 [0m[38;2;168;168;168mfile[0m
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+  [0m[1mAsk [0m Harbor sweep  [0m[1m[7m Map area [0m  Tidal 1.7   Extras   Submit
+
+  [0m[2m│ [0mMeadow offline trail map: which area should the built-in path map cover? A 1 km test
+  [0m[2m│ [0marea in the valley took about 6.6 KB. Larger areas haven't been measured, so I would
+  [0m[2m│ [0mkeep to main paths and trim to fit. The map would be updated with each sample release.
+  [0m[38;2;177;185;249m❯ [0m[38;2;168;168;168m1. [0m[38;2;177;185;249mNorth valley, zone 4 (Recommended)[0m
+       [0m[38;2;168;168;168mMain paths across the valley, trimmed to fit the space.[0m
+    [0m[38;2;168;168;168m2. [0mWhole ridge region
+       [0m[38;2;168;168;168mThe ridge and nearby hills, with main paths only so that it has a chance of fitting.[0m
+[0m[38;2;168;168;168m    3. [0mNo built-in map
+       [0m[38;2;168;168;168mDrop the map and close its item. The trail plot stays as it is now.[0m
+[0m[38;2;168;168;168m    4. Type something else[0m
+
+  [0m[38;2;168;168;168m↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel[0m

@@ -1,0 +1,28 @@
+[0m[38;2;177;185;249m─────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;177;185;249m [0m[1m[38;2;177;185;249mBash command [0m[38;2;168;168;168m· [0mfrom the general-purpose agent            [0m[38;2;168;168;168mctrl+x r to report unwanted prompt[0m
+[0m[38;2;168;168;168m Run the exact commands from wide.txt[0m
+
+[0m[38;2;80;80;80m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌[0m
+[0m[38;2;80;80;80m [0m[2m│ [0mP=/tmp/QCARD; cd $P; K=~/.cache/sample/lib-8.9/lib
+ [0m[2m│ [0msample-run --network none --memory 2g -v $K:/k:ro -v $P:/p:ro -v
+ [0m[2m│  [0m/home/sample/work/app/src/test/resources:/r:ro sample-image:17 sample -cp
+ [0m[2m│ [0m[38;2;168;168;168m [0m/p/out:/k/sample-stdlib-1.9.23.jar sample.prompts.M2 /r > r2.txt; grep -v ^HOLE r2.txt |
+ [0m[2m│  [0mcut -c1-230
+ [0m[2m│ [0mgrep "^HOLE" r2.txt | grep "→" | head
+ [0m[2m│ [0mcd /home/sample/work; for f in $(git ls-files app/src/test/resources/screens | grep -E
+ [0m[2m│  [0m'\.(txt|ansi)$'); do grep -qP '^(\e\[[0-9;]*m)*─{3,}' $f || echo "NORULE $f"; done |
+ [0m[2m│  [0mhead -40
+ [0m[2m│ [0mgrep -n "fun needsConfirmation" -A22 -r app/src/main/java | cut -c1-200
+ [0m[2m│ [0mgit clean -f -n
+[0m[38;2;80;80;80m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌[0m
+
+ [0m[2m│ [0m[38;2;255;193;7mHook [0m[1m[38;2;255;193;7mPreToolUse:Bash [0m[38;2;255;193;7mrequires confirmation for this command:[0m
+ [0m[2m│ [0m[38;2;255;193;7msample policy: list 2: this sample command needs a yes from the user (it names a folder[0m
+ [0m[2m│ [0m[38;2;255;193;7mthat another command in the line could change; a dry run is not a run) [0m[38;2;168;168;168m[settings][0m
+[0m[38;2;168;168;168m settings.json to update hooks[0m
+
+ Do you want to proceed?
+ [0m[38;2;177;185;249m❯ [0m[38;2;168;168;168m1. [0m[38;2;177;185;249mYes[0m
+[0m[38;2;177;185;249m   [0m[38;2;168;168;168m2. [0mNo
+
+ [0m[38;2;168;168;168mtab to amend · ctrl+x ctrl+k twice to stop background agents · esc to cancel[0m

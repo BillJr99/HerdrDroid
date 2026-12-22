@@ -1,0 +1,26 @@
+  [0m[1mAsk  [0mHarbor sweep ✔   Map area ✔   Tidal 1.7 ✔
+  [0m[1m[7m Extras [0m  Submit
+
+  [0m[2m│ [0mWhich of these extras should go into the next Meadow
+  [0m[2m│ [0mversion? Each one is small and has been checked on
+  [0m[2m│ [0mits own. Choose any number of them now.
+  [0m[38;2;177;185;249m❯ [0m[38;2;168;168;168m1. [0m[ ] [0m[38;2;177;185;249m5-minute display limit[0m
+[0m[38;2;177;185;249m           [0m[38;2;168;168;168mTurns the display off after five minutes[0m
+           [0m[38;2;168;168;168mwithout a key press. It is one new setting and[0m
+[0m[38;2;168;168;168m           is on by default.[0m
+[0m[38;2;168;168;168m    2. [0m[ ] Louder sample sound
+           [0m[38;2;168;168;168mRaises the level of the sample sound by a[0m
+[0m[38;2;168;168;168m       [0m    [0m[38;2;168;168;168msmall step. The change was checked with[0m
+[0m[38;2;168;168;168m       [0m    [0m[38;2;168;168;168mrecorded sounds only, not by ear.[0m
+[0m[38;2;168;168;168m    3. [0m[ ] Longer names in lists
+           [0m[38;2;168;168;168mShows up to twenty letters of a name in each[0m
+[0m[38;2;168;168;168m           list instead of twelve. Longer names are cut[0m
+       [0m[38;2;168;168;168m    with a mark at the end, as before.[0m
+    [0m[38;2;168;168;168m4. [0m[ ] Quiet start option
+           [0m[38;2;168;168;168mSkips the start sound when the page opens at[0m
+           [0m[38;2;168;168;168mnight. It uses the clock that is already set[0m
+[0m[38;2;168;168;168m           on the page.[0m
+    [0m[38;2;168;168;168m5. [0m[ ] [0m[38;2;168;168;168mType something else[0m
+       [0m[1mNext[0m
+[0m[1m [0m[38;2;255;193;7m↑ 1 more line[0m
+[0m[38;2;255;193;7m  [0m[38;2;168;168;168m←/→ to switch · space to toggle · esc to cancel[0m
