@@ -1048,7 +1048,7 @@ To keep a new test class safe:
 - Send also accepts a message that Grok suggests in its own input box.
 - Oh My Pi no longer shows a question card while it is only running a command.
 - Send now works again in Claude while helpers are running. It also works in a narrow pane, where Claude cuts its footer short, and in vim mode. It still refuses while a panel or dialog is open.
-- A Pi permission prompt that Herdr reports as finished now gets its card. If the top of the prompt is off screen, the card says so and has no answer buttons, so answer it in Terminal.
+- A Pi permission prompt that Herdr reports as finished now gets its card. If part of the prompt is off screen (its top, or a tall prompt cut at the bottom past its options), the card says so and has no answer buttons, so answer it in Terminal.
 - One tap on an answer sends its keys once. The app never presses Enter again by itself. If the same question still shows, the card says the app can't tell whether the answer went through, and the buttons come back about eight seconds after your tap.
 - A pane with a saved chat opens on that chat. A pane without one shows Loading the chat until its log answers. The terminal no longer appears first. Your choice of Terminal view is kept for each pane.
 - In Chat, the blue Send button now sends into a working agent's turn, and Queue (send when ready) is in the menu on its arrow. An agent that can't take a message while it works, such as Grok, has Queue on the button. See [Send reaches a working agent now](#send-steers-a-working-agent).
