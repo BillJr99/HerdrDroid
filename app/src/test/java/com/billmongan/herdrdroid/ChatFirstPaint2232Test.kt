@@ -317,7 +317,7 @@ class ChatFirstPaint2232Test {
     /** Opens p1 as [p] and reads its chat, then every later log read finds no log. */
     private fun readThenLoseTheLog(p: Pane) {
         start(listOf(p))
-        computer.log.complete(answer("reply of a"))
+        computer.log = CompletableDeferred(answer("reply of a"))
         rule.runOnUiThread { vm.openPane(p.id); runBlocking { assertTrue(vm.readTranscript(p.id)) } }
         computer.log = CompletableDeferred(noLog)
     }
