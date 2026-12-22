@@ -73,21 +73,21 @@ class ReviewSending2232Test {
         assertEquals(listOf("first", "second false", "second true"), vm.queued.map { it.text })
     }
 
-    @Test fun typingThatNeverEndsIsSaidOnTheRowAndTheMessageStops() = fixture {
+    @Test fun typingThatGoesOnIsSaidOnTheRowAndTheMessageGoesOnceItStops() = fixture {
         typingWaitMs = 0
         heldWindowMs = 200
         typedAMomentAgo()
         vm.sendMessage(checkNotNull(vm.pane("p1")), "never quiet")
         drain()
         var note: String? = null
-        keepTyping(60) {
-            note = note ?: vm.heldNoteFor("p1")
-            vm.pendingSends.any { it.undelivered }
-        }
+        keepTyping(40) { note = note ?: vm.heldNoteFor("p1"); false }
         assertTrue("a reason is shown while it waits: $note", note.orEmpty().contains("typing"))
-        assertTrue("and it stops in the end", vm.pendingSends.single().undelivered)
-        assertTrue(vm.sendNoticeFor("p1").toString().contains("typing"))
+        assertTrue("and it waits on", vm.pendingSends.single().waiting)
         assertTrue(writes.isEmpty())
+        typed("")
+        var n = 0
+        while (writes.isEmpty() && n++ < 30) second()
+        assertEquals(listOf("prompt:never quiet"), writes)
     }
 
     @Test fun aWaitForAnotherServersPaneNotesNothingHere() = fixture {
