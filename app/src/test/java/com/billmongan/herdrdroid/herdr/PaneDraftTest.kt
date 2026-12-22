@@ -372,8 +372,8 @@ class PaneDraftTest {
             val act = action()
             val live = Live(pane, listOf(screen), listOf(emptyScreen))
             val outcome = tap(live, act = act)
-            val note = draftOutcomeText(outcome, "Hermes", clear = false, act.lastChange["srv" to shown.id])
-            assertTrue(note, note.startsWith("Not sent: ") && said in note && "verif" !in note)
+            val note = act.stopNote["srv" to shown.id].orEmpty()
+            assertTrue("$outcome $note", note.startsWith("Not sent: ") && said in note && "verif" !in note)
             assertTrue(said, live.keys.isEmpty())
         }
     }

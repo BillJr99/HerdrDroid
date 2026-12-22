@@ -183,6 +183,9 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
 
     private fun emptyBox(pane: Pane, visible: String?, display: Boolean = false): Boolean = paneBoxEmpty(visible, pane.agent, display)
 
+    /** 2.2.32: why the last [sendOnTap] stopped, per pane, as the one sentence the chat says. */
+    val stopNote = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, String>()
+
     /** 2.2.15: what changed in the box, per pane, when the last action there said CHANGED (for its note). */
     val lastChange = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, String>()
 
@@ -244,15 +247,15 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
         val key = server to shown.id
         val name = shown.agentName
         fun stop(outcome: Outcome, why: String): Outcome {
-            lastChange[key] = "Not sent: $why"
+            stopNote[key] = why
             return outcome
         }
         val release = dispatch.tryAcquire(key)
-            ?: return stop(Outcome.REFUSED, "another send to this pane is still running, so wait for it to finish.")
+            ?: return stop(Outcome.REFUSED, "Not sent: another send to this pane is still running, so wait for it to finish.")
         try {
-            lastChange.remove(key)
+            stopNote.remove(key)
             var outcome = Outcome.REFUSED
-            var why = "the pane didn't answer, so tap Send again."
+            var why = "Not sent: the pane didn't answer, so tap Send again."
             var last = ""
             var seen = 0
             var accepted = false
@@ -264,7 +267,7 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
             }
             repeat(SEND_READS) { read ->
                 if (read > 0) port.pause(SETTLE_MS)
-                if (!allowed() || gate.isClosing(key)) return stop(Outcome.REFUSED, "the app left this pane, so open it and tap Send again.")
+                if (!allowed() || gate.isClosing(key)) return stop(Outcome.REFUSED, "Not sent: the app left this pane, so open it and tap Send again.")
                 val visible = readOrNull { port.viewport(shown.id) }
                 val pane = readOrNull { port.pane(shown.id) }
                 if (pane == null || visible.isNullOrBlank()) return@repeat
@@ -274,39 +277,39 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                     return twice(reason)
                 }
                 if (!sameKeyOccupant(shown, pane)) {
-                    if (halt(Outcome.REFUSED, "another agent is in this pane now, so open its chat instead.")) return stop(outcome, why)
+                    if (halt(Outcome.REFUSED, "Not sent: another agent is in this pane now, so open its chat instead.")) return stop(outcome, why)
                     return@repeat
                 }
                 if ((pane.scrollOffset ?: 0) != 0) {
-                    halt(Outcome.REFUSED, "the pane is scrolled back at the computer, so scroll it to the bottom.")
+                    halt(Outcome.REFUSED, "Not sent: the pane is scrolled back at the computer, so scroll it to the bottom.")
                     return@repeat
                 }
                 val status = effectiveStatus(pane, visible)
                 if (status == Status.NEEDS_YOU || hasRealDialogSignal(visible, pane.agent) || dismissibleUsageFrame(pane.agent, visible) != null ||
                     detectPrompt(forPhone(visible), false, pane.agent) != null
                 ) {
-                    if (halt(Outcome.REFUSED, "$name is asking a question, so answer it first.")) return stop(outcome, why)
+                    if (halt(Outcome.REFUSED, "Not sent: $name is asking a question, so answer it first.")) return stop(outcome, why)
                     return@repeat
                 }
                 val draft = paneDraftOf(visible, pane.agent)
                 if (draft == null) {
-                    if (emptyBox(pane, visible) && halt(Outcome.CHANGED, "$name's input box is empty now, so there is nothing to send.")) return stop(outcome, why)
+                    if (emptyBox(pane, visible) && halt(Outcome.CHANGED, "Not sent: $name's input box is empty now, so there is nothing to send.")) return stop(outcome, why)
                     return@repeat
                 }
                 if (!draft.bounded) {
-                    halt(Outcome.NOT_SENDABLE, "the box holds more than the screen shows, so send it at the computer.")
+                    halt(Outcome.NOT_SENDABLE, "Not sent: the box holds more than the screen shows, so send it at the computer.")
                     return@repeat
                 }
                 if (!sameShownDraft(shownText, draft.text)) {
                     val other = draft.text.lineSequence().joinToString(" ") { it.trim() }.take(60)
-                    if (halt(Outcome.CHANGED, "the box now says \"$other\", so check it and tap Send again.")) return stop(outcome, why)
+                    if (halt(Outcome.CHANGED, "Not sent: the box now says \"$other\", so check it and tap Send again.")) return stop(outcome, why)
                     return@repeat
                 }
                 if (draftSendBlock(draft, Status.IDLE, name) != null) {
-                    return stop(Outcome.NOT_SENDABLE, "Enter would pick a command or list entry in $name, so finish it at the computer.")
+                    return stop(Outcome.NOT_SENDABLE, "Not sent: Enter would pick a command or list entry in $name, so finish it at the computer.")
                 }
                 if (status != Status.IDLE && status != Status.DONE) {
-                    halt(Outcome.NOT_SENDABLE, "$name is busy, so tap Send again when it is idle.")
+                    halt(Outcome.NOT_SENDABLE, "Not sent: $name is busy, so tap Send again when it is idle.")
                     return@repeat
                 }
                 last = ""
@@ -316,13 +319,13 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                     ?: return Outcome.UNCERTAIN
                 if (!went) {
                     outcome = Outcome.REFUSED
-                    why = "the screen at the computer kept changing, so tap Send again."
+                    why = "Not sent: the screen at the computer kept changing, so tap Send again."
                     return@repeat
                 }
                 if (suggestion) {
                     accepted = true
                     outcome = Outcome.REFUSED
-                    why = "$name did not take its own suggestion as text, so press Tab at the computer."
+                    why = "Not sent: $name did not take its own suggestion as text, so press Tab at the computer."
                     return@repeat
                 }
                 return confirmSent(key, shown, shownText, allowed, port)
@@ -547,10 +550,7 @@ internal fun harnessSuggestionShown(screen: String, agent: String?): Boolean = a
     GROK_SUGGESTION_FOOTER.containsMatchIn(stripAnsi(screen).lines().lastOrNull { it.isNotBlank() }.orEmpty())
 
 /** What the chat says after Send draft or Clear draft (2.1.0). */
-internal fun draftOutcomeText(outcome: PaneDraftAction.Outcome, agent: String, clear: Boolean, change: String? = null): String = if (
-    // Send on the card says for itself why it stopped ([PaneDraftAction.sendOnTap]).
-    change != null && change.startsWith("Not sent: ") && !clear
-) change else when (outcome) {
+internal fun draftOutcomeText(outcome: PaneDraftAction.Outcome, agent: String, clear: Boolean, change: String? = null): String = when (outcome) {
     PaneDraftAction.Outcome.SENT -> "Draft sent to $agent."
     PaneDraftAction.Outcome.CLEARED -> "Draft cleared from $agent's input box."
     // 2.2.15: says what changed; when the draft itself reads the same, says that nothing was typed and to try again.
