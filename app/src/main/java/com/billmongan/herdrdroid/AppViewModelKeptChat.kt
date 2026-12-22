@@ -39,6 +39,40 @@ internal fun readSession(r: TranscriptRead, asked: String?): String? = r.live?.t
 internal fun otherSession(kept: String?, p: Pane, live: LiveSession?): Boolean =
     p.sessionId != null && kept != p.sessionId && (kept == null || live?.takeIf { it.herdrStale && it.herdrSid == p.sessionId && it.terminal == p.terminalId }?.sid != kept)
 
+/**
+ * The occupant of the pane on screen as last known, so another one taking it over drops the shown chat. A
+ * pane list that is missing a field keeps the value known before.
+ */
+internal class ShownSeat {
+    private var key: String? = null
+    private var terminal: String? = null
+    private var agent: String? = null
+    private var session: String? = null
+
+    /**
+     * [pane], if the fresh list shows another terminal or agent in it, or herdr names a different session
+     * that the shown chat (read from [items]) is not. Naming the first session, or catching up with the
+     * one the chat was read from, is no replacement.
+     */
+    fun replaced(server: String, pane: String?, before: Map<String, Pane>, fresh: List<Pane>, items: String?): String? {
+        if (key != "$server|$pane") { key = "$server|$pane"; terminal = null; agent = null; session = null }
+        before[pane]?.let(::note)
+        val p = fresh.firstOrNull { it.id == pane } ?: return null
+        fun other(was: String?, now: String?) = was != null && now != null && was != now
+        val replaced = other(terminal, p.terminalId) || other(agent, p.agent?.lowercase()) ||
+            p.sessionId != null && p.sessionId != session && p.sessionId != items && (session != null || items != null)
+        if (replaced) { terminal = null; agent = null; session = null }
+        note(p)
+        return pane.takeIf { replaced }
+    }
+
+    private fun note(p: Pane) {
+        terminal = p.terminalId ?: terminal
+        agent = p.agent?.lowercase() ?: agent
+        session = p.sessionId ?: session
+    }
+}
+
 /** The chats kept in the app's private storage, sealed with a Keystore key; null if that can't be set up. */
 internal fun sealedChatStore(app: Application): ChatStore? = runCatching {
     ChatStore(java.io.File(app.noBackupFilesDir, "chats"),

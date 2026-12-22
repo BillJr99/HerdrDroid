@@ -3573,9 +3573,8 @@ class AppViewModel internal constructor(
     private var transcriptWaitReads = 0
     private var transcriptMisses = 0
     private var unlistedPane: String? = null
-    /** The session the open items were read from. */
+    private val shownSeat = ShownSeat()
     private var itemsSession: String? = null
-    /** The open chat is the kept copy, not yet confirmed by a read of its log (2.2.32). */
     internal var transcriptSaved by mutableStateOf(false)
         private set
 
@@ -3621,7 +3620,6 @@ class AppViewModel internal constructor(
             if (hermesRebindHold.containsKey(ck(paneId))) {
                 if (transcriptItems.isNotEmpty()) blankTranscript(paneId)
             }
-            // herdr named another session before a read.
             else if (transcriptSaved && pane(paneId)?.let { otherSession(itemsSession, it, liveSessions[ck(paneId)]) } == true) blankTranscript(paneId)
             else if (unlistedPane == paneId && pane(paneId) != null) {
                 unlistedPane = null
@@ -3913,6 +3911,7 @@ class AppViewModel internal constructor(
      */
     private fun maintainChats(before: Map<String, Pane>, fresh: List<Pane>) {
         val sid = current?.id ?: return
+        shownSeat.replaced(sid, transcriptPane, before, fresh, itemsSession)?.let { forgetChat(sid, it); blankTranscript(it) }
         val ids = fresh.map { it.id }.toSet()
         for (k in transcriptCache.keys.filter { it.startsWith("$sid|") }) {
             val pid = k.removePrefix("$sid|")
