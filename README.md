@@ -1059,6 +1059,7 @@ To keep a new test class safe:
 - When you confirm Send on a pane's draft card, the app reads the pane again, sends the draft and checks that it left the input box. If it can't send, the message names the reason, such as a question waiting for an answer.
 - Send also accepts a message that Grok suggests in its own input box.
 - Oh My Pi no longer shows a question card while it is only running a command.
+- Oh My Pi's status hint in an empty input box no longer shows as a draft when a busy pane draws it more than once.
 - Send now works again in Claude while helpers are running. It also works in a narrow pane, where Claude cuts its footer short, and in vim mode. It still refuses while a panel or dialog is open.
 - A Pi permission prompt that Herdr reports as finished now gets its card. If part of the prompt is off screen (its top, or a tall prompt cut at the bottom past its options), the card says so and has no answer buttons, so answer it in Terminal.
 - One tap on an answer sends its keys once. The app never presses Enter again by itself. If the same question still shows, the card says the app can't tell whether the answer went through, and the buttons come back about eight seconds after your tap.
@@ -1071,6 +1072,7 @@ To keep a new test class safe:
 - When someone was typing in a pane a moment ago, Send waits until the typing stops and then sends by itself. It no longer shows a warning, and it no longer takes the app's own text or an agent's suggestion for typing. A draft left in the box still holds the message.
 - The title bar, the agent list and the drawer show quota and hold for every agent pane on every server. The app checks about once a minute while it is open, and a failed read keeps the last figure with its age. A figure that comes from another server names that server. A pane shows Held only when its own server says so, or its own account is at 95%.
 - A Pi permission prompt that Herdr reports as finished now gets its card. If part of the prompt is off screen (its top, or a tall prompt cut at the bottom past its options), the card says so and has no answer buttons, so answer it in Terminal.
+- Oh My Pi's status hint in an empty input box no longer shows as a draft when a busy pane draws it more than once.
 
 ### 2.2.31
 
