@@ -469,14 +469,24 @@ object Notify {
     fun channels(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
+        // 2.2.33: an install from before has this channel already, and is told once what changed.
+        val prefs = com.billmongan.herdrdroid.store.AppPrefs(ctx)
+        if (prefs.quietNote == null) prefs.quietNote = if (nm.getNotificationChannel(ATTENTION) != null)
+            com.billmongan.herdrdroid.ui.QUIET_NOTE_SHOW else com.billmongan.herdrdroid.ui.QUIET_NOTE_SEEN
         nm.createNotificationChannel(
             NotificationChannel(ATTENTION, "Agents that need you or finished", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "An agent is waiting on a question, or finished its work."
             },
         )
         nm.createNotificationChannel(
-            NotificationChannel(USAGE, "Usage limits", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            // 2.2.33: LOW, was DEFAULT. Android lowers a channel that exists only if the user never changed it.
+            NotificationChannel(USAGE, "Usage limits", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "An agent's usage limit passed 80% or 95%, or reset."
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(QuietSummary.CHANNEL, "Quiet summary", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Finished agents and other news, in one silent notification."
             },
         )
         nm.createNotificationChannel(
@@ -497,7 +507,7 @@ object Notify {
      * defect and propagates to the caller's own handling rather than being folded into a silent
      * false.
      */
-    private fun post(ctx: Context, id: Int, notification: android.app.Notification, tag: String? = null): Boolean {
+    internal fun post(ctx: Context, id: Int, notification: android.app.Notification, tag: String? = null): Boolean {
         if (tag == null) {
             buttonsLeave(ctx, id, notification)
             // hd2220 L1: an alert with no buttons leaves nothing under the finger, so a later tap must not
@@ -656,7 +666,7 @@ object Notify {
             .setContentIntent(openIntent(ctx, serverId, paneId))
             .setAutoCancel(true)
             .setOnlyAlertOnce(quietUpdate)
-            .setSilent(quietUpdate)
+            .setSilent(quietUpdate || AlertRules.silent(ctx, AlertKind.NEEDS_YOU))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
         if (plan.buttons.isEmpty()) {
             runCatching { post(ctx, id(serverId, paneId), b.build()) }
@@ -758,16 +768,7 @@ object Notify {
 
     /** A watched server can't be reached because its saved password or key is locked (1.3.1). Once per server per unlock. */
     fun locked(ctx: Context, serverId: String, serverLabel: String) {
-        if (!allowed(ctx)) return
-        val n = NotificationCompat.Builder(ctx, ATTENTION)
-            .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("$serverLabel isn't being watched")
-            .setContentText("$LOCKED_TEXT: its saved password or key is locked until you unlock the app.")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$LOCKED_TEXT: its saved password or key is locked until you unlock the app."))
-            .setContentIntent(openIntent(ctx, serverId, ""))
-            .setAutoCancel(true)
-            .build()
-        runCatching { post(ctx, id(serverId, "__locked__"), n) }
+        QuietSummary.add(ctx, "locked|$serverId", "$serverLabel isn't being watched until you unlock the app")
     }
 
     /**
@@ -783,6 +784,8 @@ object Notify {
             .setContentText(if (com.billmongan.herdrdroid.store.Vaults.locked()) LOCKED_TEXT else "$agent: $error")
             .setContentIntent(openIntent(ctx, serverId, paneId))
             .setAutoCancel(true)
+            // 2.2.33: the same error again, as when an agent keeps retrying, updates the alert without a second sound.
+            .setSilent(AlertRules.repeated("error|$serverId|$paneId", error) || AlertRules.silent(ctx, AlertKind.AGENT_ERROR))
             .build()
         runCatching { post(ctx, id(serverId, paneId), n) }
     }
@@ -795,7 +798,7 @@ object Notify {
             .setColor(Palette.Orange.toArgb())
             .setContentTitle("$agent may need you · $serverLabel")
             .addExtras(cardKind(CARD_WAITING))
-            .setSilent(quiet)
+            .setSilent(quiet || AlertRules.silent(ctx, AlertKind.NEEDS_YOU))
             .setContentText(if (dialog) "It asks something the app can't show as a card. Open HerdrDroid to see its terminal."
                 else "The app couldn't read its screen. Open HerdrDroid to see it.")
             .setContentIntent(openIntent(ctx, serverId, paneId))
@@ -804,7 +807,33 @@ object Notify {
         runCatching { post(ctx, id(serverId, paneId), n) }
     }
 
-    /** An agent finished its work. */
+    private const val SEND_FAILED_TAG = "herdrdroid.send-failed"
+
+    /** 2.2.33: a message or answer to this pane failed while the app was behind. It never takes the place of the pane's question. */
+    fun sendFailed(ctx: Context, serverId: String, serverLabel: String, paneId: String, text: String) {
+        if (!allowed(ctx)) return
+        val shown = if (com.billmongan.herdrdroid.store.Vaults.locked()) LOCKED_TEXT else redactCommandText(text)
+        val n = NotificationCompat.Builder(ctx, ATTENTION)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setColor(Palette.Red.toArgb())
+            .setContentTitle("A message didn't go through · $serverLabel")
+            .setContentText(shown)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(shown))
+            .setContentIntent(openIntent(ctx, serverId, paneId))
+            .setAutoCancel(true)
+            .setSilent(AlertRules.repeated("send|$serverId|$paneId", text) || AlertRules.silent(ctx, AlertKind.FAILED_SEND))
+            .build()
+        runCatching { post(ctx, id(serverId, paneId), n, SEND_FAILED_TAG) }
+    }
+
+    fun clearSendFailed(ctx: Context) {
+        runCatching {
+            ctx.getSystemService(NotificationManager::class.java).activeNotifications.filter { it.tag == SEND_FAILED_TAG }
+                .forEach { NotificationManagerCompat.from(ctx).cancel(it.tag, it.id) }
+        }
+    }
+
+    /** An agent you follow finished its work (2.2.33: any other one is a line in [QuietSummary]). */
     fun done(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String, preview: String) {
         if (!allowed(ctx)) return
         val n = NotificationCompat.Builder(ctx, ATTENTION)
@@ -813,6 +842,7 @@ object Notify {
             .setContentText(if (com.billmongan.herdrdroid.store.Vaults.locked()) LOCKED_TEXT else if (proposesCommand(preview)) COMMAND_NOTICE else preview.ifBlank { "Ready for your next message." })
             .setContentIntent(openIntent(ctx, serverId, paneId))
             .setAutoCancel(true)
+            .setSilent(AlertRules.silent(ctx, AlertKind.FOLLOWED))
             .apply {
                 if (!proposesCommand(preview)) addAction(replyAction(ctx, serverId, paneId, agent, listOf("Continue", "Yes", "No", "Thanks, that's all")))
             }
@@ -874,9 +904,19 @@ object Notify {
         }
     }
 
-    /** A usage limit passed 80% or 95%, or reset. One notification per agent and limit. */
+    /**
+     * A usage limit passed 80% or 95%, or reset. 2.2.33: a line in the quiet summary, unless the user set the
+     * channel to sound: then one notification per agent and limit, as before. A channel turned off stays off.
+     */
     fun usage(ctx: Context, serverId: String, agentKey: String, label: String, title: String, text: String) {
         if (!allowed(ctx)) return
+        val importance = ctx.getSystemService(NotificationManager::class.java).getNotificationChannel(USAGE)?.importance
+            ?: NotificationManager.IMPORTANCE_LOW
+        if (importance == NotificationManager.IMPORTANCE_NONE) return
+        if (importance < NotificationManager.IMPORTANCE_DEFAULT) {
+            QuietSummary.add(ctx, "usage|$serverId|$agentKey|$label", "$title · $text")
+            return
+        }
         val open = PendingIntent.getActivity(ctx, ("usage|$serverId").hashCode(), Intent(ctx, MainActivity::class.java)
             .putExtra(EXTRA_SERVER, serverId).putExtra("usage", true)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -886,6 +926,8 @@ object Notify {
             .setContentText(text)
             .setContentIntent(open)
             .setAutoCancel(true)
+            // Asked for by the user, so quiet hours treat it as something followed.
+            .setSilent(AlertRules.silent(ctx, AlertKind.FOLLOWED))
             .build()
         runCatching { post(ctx, ("usage|$serverId|$agentKey|$label").hashCode(), n) }
     }
@@ -939,6 +981,7 @@ object Notify {
                 .setAutoCancel(true)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setSilent(AlertRules.silent(ctx, AlertKind.NEEDS_YOU))
                 .build()
             post(ctx, 0, n, "hermes-prompt:$openKey")
         }.getOrDefault(false)
@@ -1059,9 +1102,10 @@ object Notify {
 
     /**
      * The alert after a button was tapped (1.4.2): it says what is being sent, with no buttons, so a
-     * second tap can't race the first; the app replaces it with the outcome or clears it.
+     * second tap can't race the first; the app replaces it with the outcome or clears it. 2.2.33: an answer that
+     * [failed] sounds, so it isn't taken for one that went through.
      */
-    fun sending(ctx: Context, serverId: String, paneId: String, title: String, text: String) {
+    fun sending(ctx: Context, serverId: String, paneId: String, title: String, text: String, failed: Boolean = false) {
         if (!allowed(ctx)) return
         val n = NotificationCompat.Builder(ctx, ATTENTION)
             .setSmallIcon(R.drawable.ic_notify)
@@ -1069,8 +1113,8 @@ object Notify {
             .setContentText(text)
             .setContentIntent(openIntent(ctx, serverId, paneId))
             .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
+            .setOnlyAlertOnce(!failed)
+            .setSilent(!failed || AlertRules.silent(ctx, AlertKind.FAILED_SEND))
             .build()
         runCatching { post(ctx, id(serverId, paneId), n) }
     }
@@ -1079,6 +1123,7 @@ object Notify {
 /** Receives a notification button and passes it to the app, which answers in the pane. */
 class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == QuietSummary.SWIPED) return QuietSummary.clear(context)
         val server = intent.getStringExtra(Notify.EXTRA_SERVER) ?: return
         val pane = intent.getStringExtra(Notify.EXTRA_PANE) ?: return
         if (intent.action == Notify.ALERT_GONE) return Notify.alertGone(server, pane)
@@ -1111,7 +1156,7 @@ class ActionReceiver : BroadcastReceiver() {
             } else false
             if (taken && answeredIdentity.isNotEmpty()) AlertGrouping.answered("$server|$pane", answeredIdentity)
             if (!taken && !text.isNullOrEmpty())
-                Notify.sending(context, server, pane, "Open HerdrDroid to answer", "The app could not receive the reply. Tap to open it.")
+                Notify.sending(context, server, pane, "Open HerdrDroid to answer", "The app could not receive the reply. Tap to open it.", failed = true)
             return
         }
         val label = intent.getStringExtra("label").orEmpty()
@@ -1123,7 +1168,7 @@ class ActionReceiver : BroadcastReceiver() {
             ),
         )
         if (taken && answeredIdentity.isNotEmpty()) AlertGrouping.answered("$server|$pane", answeredIdentity)
-        if (!taken) Notify.sending(context, server, pane, "Open HerdrDroid to answer", "The app wasn't running, so the answer wasn't sent. Tap to open it.")
+        if (!taken) Notify.sending(context, server, pane, "Open HerdrDroid to answer", "The app wasn't running, so the answer wasn't sent. Tap to open it.", failed = true)
     }
 }
 

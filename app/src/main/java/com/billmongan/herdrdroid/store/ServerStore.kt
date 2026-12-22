@@ -300,6 +300,26 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("watching", false)
         set(v) = prefs.edit().putBoolean("watching", v).apply()
 
+    /** 2.2.33: quiet hours, as [com.billmongan.herdrdroid.notify.QuietHours] saves them; empty until they are set. */
+    var quietHours: String
+        get() = prefs.getString("quietHours", "") ?: ""
+        set(v) = prefs.edit().putString("quietHours", v).apply()
+
+    /** 2.2.33: the lines of the quiet summary notification, as JSON. */
+    var quietLines: String
+        get() = prefs.getString("quietLines", "[]") ?: "[]"
+        set(v) = prefs.edit().putString("quietLines", v).apply()
+
+    /** 2.2.33: the note about quieter alerts: "show", "seen", or null before it was decided. */
+    var quietNote: String?
+        get() = prefs.getString("quietNote", null)
+        set(v) = prefs.edit().putString("quietNote", v).apply()
+
+    /** 2.2.33: the agents whose next finished turn alerts ([com.billmongan.herdrdroid.Follows]). */
+    var followed: Set<String>
+        get() = prefs.getStringSet("followed", null)?.toSet().orEmpty()
+        set(v) = prefs.edit().putStringSet("followed", v).apply()
+
     /** 2.2.32: keep the open server's SSH link up behind. Until it is chosen it follows [watching], whose service runs anyway. */
     var keepConnected: Boolean
         get() = prefs.getBoolean("keepConnected", watching)
