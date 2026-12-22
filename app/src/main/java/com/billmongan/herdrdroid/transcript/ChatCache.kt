@@ -29,6 +29,9 @@ data class CachedChat(
     val shown: Map<String, Long> = emptyMap(),
     /** The session herdr named for the pane when this was kept (2.2.32); a copy for another one is not shown. */
     val session: String? = null,
+    /** The pane's terminal and a digest of the computer it was read on (2.2.32); what tells it apart with no session. */
+    val terminal: String? = null,
+    val host: String? = null,
 )
 
 /**
@@ -50,7 +53,7 @@ fun CachedChat.withRead(r: TranscriptRead, seenAt: Long = System.currentTimeMill
     val oldLogTimes = if (!same) emptyMap() else if (r.reset) Transcript.keptAcrossReset(logTimes, items, fresh) else logTimes
     val oldShown = if (!same) emptyMap() else if (r.reset) Transcript.keptAcrossReset(shown, items, fresh) else shown
     val next = if (r.reset) CachedChat(Transcript.merge(emptyList(), r.items, true), r.cursor, r.more, r.title ?: title,
-        cj?.optLong("start", -1L) ?: -1L, cj?.optString("file")?.ifBlank { null }, agent, logged, session = session)
+        cj?.optLong("start", -1L) ?: -1L, cj?.optString("file")?.ifBlank { null }, agent, logged, session = session, terminal = terminal, host = host)
     else copy(items = if (r.items.isEmpty()) items else Transcript.merge(items, r.items, false), cursor = r.cursor, title = r.title ?: title,
         times = logged)
     // A bulk read (from the start) makes up no times: only a live read's new items take the app's clock.
@@ -122,7 +125,8 @@ object ChatCodec {
         return JSONObject().put("v", 1).put("items", JSONArray(keep)).put("cursor", c.cursor).put("times", times).put("seen", seen)
             .put("shown", shown)
             .put("more", c.more || dropped).putOpt("title", c.title)
-            .put("start", if (dropped) -1L else c.start).putOpt("file", c.file).putOpt("agent", c.agent).putOpt("session", c.session).toString()
+            .put("start", if (dropped) -1L else c.start).putOpt("file", c.file).putOpt("agent", c.agent).putOpt("session", c.session)
+            .putOpt("terminal", c.terminal).putOpt("host", c.host).toString()
     }
 
     fun decode(s: String): CachedChat? = runCatching {
@@ -139,6 +143,8 @@ object ChatCodec {
             file = if (o.isNull("file")) null else o.optString("file").ifBlank { null },
             agent = if (o.isNull("agent")) null else o.optString("agent").ifBlank { null },
             session = o.optString("session").ifBlank { null },
+            terminal = o.optString("terminal").ifBlank { null },
+            host = o.optString("host").ifBlank { null },
             times = o.optJSONObject("times")?.let { t -> t.keys().asSequence().associateWith { t.optLong(it) }.filterValues { it > 0 } }.orEmpty(),
             seen = o.optJSONObject("seen")?.let { t -> t.keys().asSequence().associateWith { t.optLong(it) }.filterValues { it > 0 } }.orEmpty(),
             logTimes = Transcript.timesOf(raw),
