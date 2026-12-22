@@ -261,7 +261,7 @@ class SendNowVm227Test {
         vm.sendQueuedNow(queue("First"))
         assertNotNull(vm.sendNowConfirm)
         vm.confirmSendNow()
-        drainUntil { vm.queued.single().note != null }
+        drainUntil { vm.queued.single().tries > 0 }
         assertTrue(writes.isEmpty())
         assertFalse(vm.queued.single().mayHaveSent)
     }

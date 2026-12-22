@@ -1539,7 +1539,8 @@ class BackgroundVm228Test {
         logReads = false
         val p = pending("pick this up")
         vm.sendPendingImmediately(p.text, p.at)
-        drain()
+        // 2.2.32: it reads for two minutes before it says so.
+        drain(ms = 2_000, rounds = 80)
         assertTrue(prompts.isEmpty())
         assertEquals(listOf(p.id), rows("pick this up").map { it.id })
         assertTrue(said("pick this up"), said("pick this up").contains("log couldn't be read"))
@@ -1668,12 +1669,11 @@ class BackgroundVm228Test {
     private fun Fixture.keptByTheLock(text: String) {
         assertTrue(prompts.toString(), prompts.isEmpty())
         val row = rows(text).single()
-        assertTrue("kept, not sent, with the reason: $row", row.undelivered && !row.waiting && row.held.orEmpty().contains("locked"))
-        // After unlocking, the same row can go.
+        assertTrue("kept, not sent, with the reason: $row", row.waiting && !row.undelivered && row.held.orEmpty().contains("locked"))
+        // 2.2.32: after unlocking it goes by itself, once.
         beforeNthRead = null
         state("locked", false)
-        vm.forceSendPending(row.id)
-        drain()
+        drain(ms = 1_000)
         assertEquals(1, prompts.count { text in it })
     }
 
@@ -2098,7 +2098,7 @@ class BackgroundVm228Test {
         drain()
         assertEquals(Screen.Agent("p2"), vm.screen)
         assertTrue(prompts.isEmpty())
-        assertTrue(said("held one"), said("held one").contains("question first"))
+        assertTrue(said("held one"), said("held one").contains("answer it first"))
         assertEquals("p1's keys are offered for it", said("held one"), vm.rawAnswerArmed["fixture|p1"])
         saysNothingElsewhere()
     }
@@ -2110,7 +2110,7 @@ class BackgroundVm228Test {
         vm.forceSendPending(p.id)
         drain()
         assertTrue(prompts.isEmpty())
-        assertTrue(said("held one"), said("held one").contains("locked"))
+        assertTrue(rows("held one").single().let { it.waiting && it.held.orEmpty().contains("locked") })
         saysNothingElsewhere()
     }
 

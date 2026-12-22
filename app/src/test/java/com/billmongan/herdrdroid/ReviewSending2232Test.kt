@@ -86,7 +86,8 @@ class ReviewSending2232Test {
         assertTrue(writes.isEmpty())
         typed("")
         var n = 0
-        while (writes.isEmpty() && n++ < 30) second()
+        // The typing guard reads the real clock, so this waits in real time.
+        while (writes.isEmpty() && n++ < 200) second()
         assertEquals(listOf("prompt:never quiet"), writes)
     }
 

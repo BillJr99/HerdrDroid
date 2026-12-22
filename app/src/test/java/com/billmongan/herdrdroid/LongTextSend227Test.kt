@@ -250,7 +250,9 @@ class LongTextSend227Test {
         assertEquals("written, checked, written again", 2, uploads.size)
         assertTrue("no message points at a partial file", prompts.isEmpty())
         assertEquals(text, vm.queued.single().text)
-        assertTrue(vm.queued.single().note.orEmpty().contains("couldn't be put on the computer whole"))
+        // 2.2.32: it is tried again by itself, and says why only after a while.
+        assertFalse(vm.queued.single().needsTap)
+        assertEquals(1, vm.queued.single().tries)
     }
 
     /** 2.2.20: a file shared into the app with no text goes after a plain word, as an attached one does: never a message that begins with "/". */
