@@ -1050,6 +1050,7 @@ class AppViewModel internal constructor(
         store.delete(server.id)
         SshKeyVault.delete(server.keystoreAlias)
         prefs.forgetQuotas(server.id)
+        widgetForget(server.id)
         reloadServers()
         screen = Screen.Servers
     }

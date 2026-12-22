@@ -36,9 +36,6 @@ class AgentsWidget : AppWidgetProvider() {
 
     companion object {
         internal const val TICK = "herdrdroid.WIDGET_TICK"
-        internal const val TICK_MS = 10 * 60_000L
-        /** After a day unread the age hardly changes, so it is no longer redrawn until the app reads again. */
-        private const val TICK_UNTIL_MS = 24 * 60 * 60_000L
         /** From this size on (dp) the widget names the waiting agents: 4x2, and the 3x2 of before 2.2.33. */
         internal const val WIDE_DP = 180
         internal const val WIDE_HIGH_DP = 100
@@ -70,9 +67,8 @@ class AgentsWidget : AppWidgetProvider() {
                 })
             }
             val alarm = context.getSystemService(AlarmManager::class.java)
-            val newest = state.servers.values.maxOfOrNull { it.at } ?: 0L
-            if (now - newest < TICK_UNTIL_MS) alarm.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + TICK_MS, tick(context))
-            else alarm.cancel(tick(context))
+            state.redrawIn(now)?.let { alarm.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + it, tick(context)) }
+                ?: alarm.cancel(tick(context))
         }
 
         internal fun wide(width: Int, height: Int) = width >= WIDE_DP && height >= WIDE_HIGH_DP
@@ -87,7 +83,7 @@ class AgentsWidget : AppWidgetProvider() {
             val waiting = state.waiting
             val counts = "${state.working} working · ${state.held} held"
             val seen = if (none) "Open the app to connect" else state.stale(now)?.let { (n, at) ->
-                (if (n == state.servers.size) "Last seen " else if (n == 1) "1 server last seen " else "$n servers last seen ") + "${WidgetState.age(now - at)} ago"
+                (if (n == state.servers.size) "Last seen " else if (n == 1) "1 server last seen " else "$n servers last seen ") + (if (n > 1) "up to " else "") + "${WidgetState.age(now - at)} ago"
             }.orEmpty()
             val rows = if (locked) emptyList() else state.queue().take(ROWS).map { (a, server) ->
                 "${a.name} on $server" + (WidgetState.age(now - a.since)?.let { ", waiting $it" } ?: ", waiting")
