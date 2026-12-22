@@ -71,6 +71,7 @@ import com.billmongan.herdrdroid.herdr.claudeChatAnswerFits
 import com.billmongan.herdrdroid.herdr.closeTmp
 import com.billmongan.herdrdroid.herdr.hasNativeClaudeChatAnswer
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
+import com.billmongan.herdrdroid.herdr.typedAsk
 import com.billmongan.herdrdroid.herdr.maskClaudeWriteIn
 import com.billmongan.herdrdroid.herdr.paneDraftOf
 import com.billmongan.herdrdroid.herdr.sameKeyOccupant
@@ -8265,8 +8266,8 @@ class AppViewModel internal constructor(
         if (serverId == current?.id && transcriptPane == paneId) liveItems else transcriptCache["$serverId|$paneId"]?.items?.thisSession()
 
     /** The tool call the agent's log has open on [paneId], if the app has read that far. */
-    internal fun runningCall(serverId: String, paneId: String): String? {
-        return cardItems(serverId, paneId)?.lastOrNull { it is ToolItem && it.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING }
+    internal fun runningCall(serverId: String, paneId: String, menu: Boolean = false): String? {
+        return cardItems(serverId, paneId)?.lastOrNull { it is ToolItem && it.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING && (!menu || it.name == "AskUserQuestion") }
             ?.let { (it as ToolItem).id }
     }
     /**
@@ -8398,13 +8399,7 @@ class AppViewModel internal constructor(
         return live?.takeIf { !it.terminalReview && !it.historyReviewOnly && fits(shown, it) }?.let {
             // 2.2.20: an answer that waited goes only to the question it was given to, not to a later one with the same words.
             // And never to one the agent asks for another tool call.
-            val call = runningCall(server, pane.id)
-            if (answerAttempt.get()?.of?.call.let { was -> was != null && call != null && was != call }) throw AskIsNew()
-            answerAttempt.get()?.let { t -> t.toProve?.let { a ->
-                val above = com.billmongan.herdrdroid.herdr.rowsAboveAsk(h.readCardHistory(pane.id, 200, connection) ?: raw, it)
-                if (!com.billmongan.herdrdroid.herdr.sameAskInstance(a.above, above)) throw AskIsNew()
-                t.toProve = null
-            } }
+            answerAttempt.get()?.let { t -> proveAsk(t, it) { h.readCardHistory(pane.id, 200, connection) ?: raw } }
             onViewport(raw)
             it to guard
         }
@@ -9819,8 +9814,9 @@ class AppViewModel internal constructor(
             return
         }
         if (prompt.codexQueued) { answerCodexQueued(target, prompt, choice, text, feedback, delivered); return }
-        if (prompt.compactAsk != null) { answerCompactAsk(target, prompt, choice, text, feedback, delivered); return }
+        if (prompt.compactAsk != null) { answerCompactAsk(target, prompt, choice, text, feedback, delivered = delivered); return }
         if (prompt.guardedShortcutApproval && !(prompt.recoveredClaudeAsk && prompt.isClaudeWriteInChoice(choice))) return
+        prompt.typedAsk(choice, text)?.let { answerCompactAsk(target, prompt, choice, text, feedback, it, delivered); return }
         val useClaudeWriteIn = prompt.claudeWriteIn != null ||
             (prompt.isClaudeWriteInChoice(choice) && prompt.shownParts().tabs.isNotEmpty() &&
                 (prompt.claudeCheckboxAction == null || prompt.claudeWriteInMax > 0))
@@ -10016,9 +10012,9 @@ class AppViewModel internal constructor(
      * A stop says why in words that arm Chat's raw-key panel ([com.billmongan.herdrdroid.ui.ChatFallback.isRefusal]).
      */
     private fun answerCompactAsk(target: CardTarget?, shown: Prompt, choice: Choice?, text: String?,
-        feedback: ((String) -> Unit)?, delivered: () -> Unit) {
+        feedback: ((String) -> Unit)?, typed: com.billmongan.herdrdroid.herdr.CompactAsk? = null, delivered: () -> Unit) {
         val compact = com.billmongan.herdrdroid.herdr.ClaudeCompactAsk
-        val want = shown.compactAsk ?: return
+        val want = typed ?: shown.compactAsk ?: return
         fun refuse(why: String) { flash(why); feedback?.invoke(why) }
         val goal = choice?.let(want::rowOf) ?: return refuse("Not sent. Choose an option, or Type something else to type an answer.")
         if ((goal == want.typedRow) != (text != null)) return refuse("Not sent. Type your answer for this choice.")
@@ -10028,13 +10024,13 @@ class AppViewModel internal constructor(
         var note: String? = null
         // A multi-select's answers add up in the history, as its checkbox rows do.
         answerCardInput(target, shown, if (want.question.multi && goal <= want.typedRow) "[ ] $answer" else answer, delivered,
-            onGuard = { guard = it }, feedback = feedback, refusal = { note }, fits = { a, b -> a.compactAsk == b.compactAsk },
+            onGuard = { guard = it }, feedback = feedback, refusal = { note }, fits = { a, b -> if (typed != null) cardAnswerStillFits(a, b) || claudeChatAnswerFits(a, b) else a.compactAsk == b.compactAsk },
             noted = goal != want.actionRow) { h, t, fresh ->
             val id = t.pane.id
             if (guard == null) { note = FREE_TEXT_NO_CHECK; return@answerCardInput false }
             fun current() = foreground && t.isCurrent(h)
             // The call as logged now: it stays the measure for every read of this answer.
-            val ask = pendingClaudeAsk(t.server, id)
+            val ask = typed?.let { com.billmongan.herdrdroid.herdr.LoggedAsk(listOf(it.question)) } ?: pendingClaudeAsk(t.server, id)
             val outcome = compact.answer(want, goal, text?.trim(), com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.Io(
                 send = { input, g -> sendCheckedCardInput(h, t.server, id, fresh, input, g, t.connection, WritePermit(::current), false) },
                 look = look@{
@@ -10042,12 +10038,12 @@ class AppViewModel internal constructor(
                     val (live, occupant) = h.cardPaneGuarded(id, t.connection) ?: return@look null
                     if (occupant == null || !t.pane.sameCardOccupant(live) || live.scrollOffset != 0) return@look null
                     val raw = h.readStyledViewport(id, t.connection).takeUnless { it.isBlank() } ?: return@look null
-                    val view = compact.view(raw, ask)
+                    val view = compact.view(raw, ask, any = typed != null)
                     val screen = view?.let { com.billmongan.herdrdroid.herdr.cardGuardScreen(raw, it.region, live.agent) }
                         ?: cardScreenDigest(raw, live.agent)
                     com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.Look(view, CardGuard(occupant, screen))
                 },
-                pause = submitReceiptPause))
+                pause = submitReceiptPause), replace = shown.claudeWriteIn)
             DiagLog.log("answer", "$id: question with hidden options, row $goal: ${if (outcome.sent) "taken" else "stopped"}")
             note = outcome.note
             if (outcome.sent) flash(outcome.note)

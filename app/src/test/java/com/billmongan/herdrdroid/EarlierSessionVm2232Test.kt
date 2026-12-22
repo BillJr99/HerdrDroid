@@ -45,7 +45,10 @@ class EarlierSessionVm2232Test {
         override val connection: Any? = Any()
         val asked = java.util.concurrent.CopyOnWriteArrayList<JSONObject>()
         @Volatile var log = """{"ok":false,"why":"no log"}"""
-        override suspend fun bulk(command: String) = ExecResult(1, "", "fixture")
+        @Volatile var panes: String? = null
+        override suspend fun bulk(command: String) = panes?.let {
+            ExecResult(0, "{\"result\":{\"panes\":[$it]}}\n@@herdrdroid-tabs@@\n{\"result\":{\"tabs\":[]}}", "")
+        } ?: ExecResult(1, "", "fixture")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = ExecResult(1, "", "fixture")
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             Regex("""'(\{.*\})'""").find(command)?.let { asked += JSONObject(it.groupValues[1]) }
@@ -94,6 +97,35 @@ class EarlierSessionVm2232Test {
         assertEquals(listOf("b"), chainAsked())
         listed(pane("c", terminal = "t2", agent = "claude"))
         assertEquals(listOf("c"), chainAsked())
+    }
+
+    /** The pane as Herdr reads it from a pane list that names [agent]'s session by its log's path, as pi and Oh My Pi do. */
+    private fun byPath(agent: String, path: String): Pane {
+        computer.panes = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"idle","cwd":"/fixture","foreground_cwd":"/fixture",
+            "terminal_id":"t1","agent_session":{"agent":"$agent","kind":"path","source":"herdr:$agent","value":"$path"}}"""
+        val client = Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, computer)
+        return runBlocking { client.panes() }.single()
+    }
+
+    @Test fun aSessionNamedByItsLogsPathIsFollowedToo() {
+        val a = "11111111-aaaa-7000-8000-000000000001"
+        val b = "22222222-bbbb-7000-8000-000000000002"
+        fun log(agent: String, id: String) = byPath(agent, "/home/u/.$agent/agent/sessions/--fixture--/2026-01-10T10-00-00-000Z_$id.jsonl")
+        start(log("pi", a))
+        for (agent in listOf("pi", "omp")) {
+            listed(log(agent, a)); listed(log(agent, a)); listed(log(agent, b))
+            assertEquals(agent, listOf(a, b), chainAsked())
+        }
+        listed(byPath("pi", "/home/u/notes.jsonl"))
+        assertEquals("not a session log's name", emptyList<String>(), chainAsked())
+    }
+
+    /** The app was away while the agent restarted: the first read already goes by the session the pane is in now. */
+    @Test fun theSessionThePaneIsInNowIsAlwaysTheLast() {
+        start(pane("a"))
+        listed(pane("a"))
+        rule.runOnUiThread { state("panes", listOf(pane("b"))) }
+        assertEquals(listOf("a", "b"), chainAsked())
     }
 
     /** The phone keeps the newest 300 items; the rest of the same session could not be reached again. */

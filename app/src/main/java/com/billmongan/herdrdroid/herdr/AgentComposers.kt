@@ -140,14 +140,15 @@ internal object AgentComposers {
     private val OMP_HINT = Regex("""^\s{2,}(?:\S+ to change thinking effort|\S+ to see \d+ running agents?)$""")
 
     // Write checks only recognize the previously observed lower-than context meter family.
-    private val OMP_LEGACY_METER = Regex("""🫨 Shake ❄ <\d+k""")
+    private val OMP_LEGACY_METER = Regex("""(🫨 Shake ❄ <\d+k)(?:\s+\1)*""")
 
     // Java 17 and older Android releases predate some symbols in the extended pictographs block.
     private const val OMP_ICON = """[\p{So}\x{1FA70}-\x{1FAFF}]\uFE0F?"""
 
     // The footer pairs an icon and short action label with a second icon and a numeric context meter.
+    // 2.2.32: a busy pane can draw it more than once on the row; only the very same hint repeated counts.
     private val OMP_STATUS = Regex(
-        """$OMP_ICON\s+\p{L}+(?:\s+\p{L}+){0,2}\s+$OMP_ICON\s*[<>≤≥~]?\s*\d+(?:,\d{3})*(?:\.\d+)?\s*[kKmM%]"""
+        """($OMP_ICON\s+\p{L}+(?:\s+\p{L}+){0,2}\s+$OMP_ICON\s*[<>≤≥~]?\s*\d+(?:,\d{3})*(?:\.\d+)?\s*[kKmM%])(?:\s+\1)*"""
     )
 
     /**
