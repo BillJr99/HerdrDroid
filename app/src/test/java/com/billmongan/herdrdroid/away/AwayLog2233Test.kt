@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.away
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.transcript.Transcript
@@ -9,12 +10,14 @@ import com.billmongan.herdrdroid.ui.awayLine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /** 2.2.33: what two pane lists prove, the order and length of the summary, and its gaps. */
 @RunWith(AndroidJUnit4::class)
 class AwayLog2233Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
     private val min = 60_000L
     private fun pane(id: String, status: Status, agent: String? = "claude", terminal: String = "t-$id", tab: String = "") =
         Pane(id, "tab", "w", agent, status, "", "/fixture", tabLabel = tab, terminalId = terminal)
