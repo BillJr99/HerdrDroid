@@ -230,6 +230,10 @@ class HeldAnswers2220UiTest {
         show()
         rule.onNodeWithContentDescription("More").performClick()
         rule.onNodeWithText("Terminal view").performClick()
+        rule.waitForIdle()
+        rule.runOnIdle { reconnected() }
+        readTerminal()
+        rule.waitForIdle()
         val yes = rule.onNodeWithTag("terminal-permission-1")
         yes.assertIsEnabled().performClick()
         drainUntil { waiting && !vm.answerInFlight("p1") }
