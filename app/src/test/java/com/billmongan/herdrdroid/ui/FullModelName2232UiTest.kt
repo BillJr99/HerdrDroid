@@ -140,7 +140,7 @@ class FullModelName2232UiTest {
         val log = File(home, "a.jsonl")
         // An aborted reply names no model, so the one before it counts.
         log.writeText(reply("llmproxy/longcat", "LongCat-2.6") + reply("llmproxy/longcat", "LongCat-2.5") + reply("llmproxy/longcat", null))
-        fun read() = runBlocking { client.panes().also { client.logModels(it) } }
+        fun read(now: Long = System.currentTimeMillis()) = runBlocking { client.panes().also { client.logModels(it, now = now) } }
         fun shown(footer: String): String? {
             state(vm, "models", mapOf("p1" to footer))
             return vm.modelFor(server.id, "p1")
@@ -160,7 +160,7 @@ class FullModelName2232UiTest {
         // A footer that already names its versioned model stays as it is.
         state(vm, "current", server)
         log.appendText(reply("longcat__LongCat-2.5", "LongCat-2.5"))
-        read()
+        read(System.currentTimeMillis() + 60_000)
         assertEquals("LongCat-2.5 · medium", shown("LongCat-2.5 · medium"))
         assertEquals("llmproxy/longcat · medium", shown("llmproxy/longcat · medium"))
     }

@@ -249,8 +249,8 @@ class HerdrSsh(
     private val wsUrl: String? = null,
     /** 2.2.6: the server's small-packets MSS, or null when off. Used on direct TCP only. */
     smallPacketsMss: Int? = null,
-    /** 2.2.6: the app's server id, only to tag diagnostic lines (hashed by [LinkDiag]). */
-    private val diagServerId: String? = null,
+    /** The app's server id: tags diagnostic lines (hashed by [LinkDiag]) and keys what was read there. */
+    internal val diagServerId: String? = null,
     private val mssOps: MssOps = AndroidMssOps,
     /** 2.2.7: the phone's network type at connect ("vpn", "wifi", ...); a seam for tests. */
     private val networkType: () -> String = { com.billmongan.herdrdroid.diag.NetworkWatch.current() },

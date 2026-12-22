@@ -117,8 +117,8 @@ internal fun PaneTitleLines(
                 )
                 nameAnchor()
             }
-            // 2.2.32: the percent alone where the whole text has no room.
-            (quota?.let { listOf(paneQuotaText(it), quotaShort(it)) } ?: listOfNotNull(quotaNote))
+            // 2.2.32: without its first words where the whole text has no room, never without its age.
+            (quota?.let { q -> paneQuotaText(q).let { listOf(it, it.removePrefix("Quota ").removePrefix("${q.window} ")) } } ?: listOfNotNull(quotaNote))
                 .firstOrNull { width(name, TITLE_NAME) + gap + width(it, TITLE_QUOTA) <= room }
                 ?.let { Text(it, style = TITLE_QUOTA, color = Palette.Muted, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 8.dp)) }
         }

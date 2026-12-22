@@ -359,6 +359,10 @@ $holds""").panes.single()
             FleetState(peer, panes, "unreachable", System.currentTimeMillis()))
         vm.fleet = fleet
         assertEquals("Quota week 42% · 5m ago", peerLabel())
+        // A figure of the pane's own, from the server's quota command.
+        val own = pane("sample", 9).copy(quotaReading = com.billmongan.herdrdroid.herdr.PaneQuotaReading(7.0, Instant.ofEpochMilli(fiveAgo)))
+        assertEquals("Quota 7%", paneQuotaLabel(shownPaneQuota(null, own)!!, Instant.now()))
+        assertEquals("Quota 7% · 5m ago", paneQuotaLabel(shownPaneQuota(null, own, offline = true)!!, Instant.now()))
     }
 
     @org.robolectric.annotation.Config(qualifiers = "w411dp-h891dp")
