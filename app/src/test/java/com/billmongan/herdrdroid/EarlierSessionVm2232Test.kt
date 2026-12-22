@@ -115,9 +115,11 @@ class EarlierSessionVm2232Test {
         for (agent in listOf("pi", "omp")) {
             listed(log(agent, a)); listed(log(agent, a)); listed(log(agent, b))
             assertEquals(agent, listOf(a, b), chainAsked())
+            assertEquals("$agent: the one it is in", b, computer.asked.last().optString("hsid"))
         }
         listed(byPath("pi", "/home/u/notes.jsonl"))
         assertEquals("not a session log's name", emptyList<String>(), chainAsked())
+        assertFalse("herdr names none", computer.asked.last().has("hsid"))
     }
 
     /** The app was away while the agent restarted: the first read already goes by the session the pane is in now. */

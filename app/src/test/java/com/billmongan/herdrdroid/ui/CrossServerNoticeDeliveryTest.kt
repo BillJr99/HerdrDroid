@@ -201,6 +201,22 @@ class CrossServerNoticeDeliveryTest {
         assertEquals(2, server1.writes.size)
     }
 
+    /** herdr names pi's session by its log's path: the notice is confirmed in that log, not in the newest of the folder. */
+    @Test fun aPiPaneNamedByItsLogConfirmsTheNoticeInIt() {
+        val pi = Row("w2:p8", "w2:t8", "pi", "pi", "s-pi", log = "/home/u/.pi/agent/sessions/--fixture--/2026-01-10T10-00-00-000Z_s-pi.jsonl")
+        server1.rows.clear()
+        server1.rows += pi
+        server1.screen[pi.id] = checkNotNull(javaClass.getResource("/screens/pi/live-2026-11-22-menus/empty.ansi")).readText()
+        server1.noticeHistory[pi.id] = checkNotNull(CrossServerNotice.text(listOf("Claude on laptop")))
+        watch()
+
+        vm.changeAgentMessaging(true)
+        tick()
+        assertEquals(server1.writes.toString(), 1, server1.writes.size)
+        assertEquals(listOf(pi.id, pi.id), server1.noticeReads)
+        assertTrue(JSONObject(AppPrefs(app).crossServerNoticeLedger).getJSONObject("${server1.server.id}|${pi.id}").getBoolean("confirmed"))
+    }
+
     /** Grok's RC review 4: an unnamed server is "server N" in the notice, with no account, host or port. */
     @Test fun anUnnamedServerIsNamedOnlyByItsPlaceInTheNotice() {
         val unnamed = server1.server.copy(name = "")
@@ -459,7 +475,8 @@ class CrossServerNoticeDeliveryTest {
         rule.onNodeWithText("Tell agents now").assertIsNotEnabled()
     }
 
-    private data class Row(val id: String, val tab: String, val label: String, val agent: String, val session: String)
+    private data class Row(val id: String, val tab: String, val label: String, val agent: String, val session: String,
+        val log: String? = null)
 
     /** A herdr server with claude-style panes: lists, `pane get`, screens, and recorded prompts. */
     private class Endpoint(name: String, initial: List<Row>) : Herdr.Commands {
@@ -476,7 +493,7 @@ class CrossServerNoticeDeliveryTest {
         val noticeHistory = mutableMapOf<String, String>()
         val noticeReads = mutableListOf<String>()
 
-        private fun json(r: Row) = """{"pane_id":"${r.id}","workspace_id":"${r.id.substringBefore(':', "w1")}","tab_id":"${r.tab}","agent":"${r.agent}","agent_session":{"agent":"${r.agent}","kind":"id","source":"herdr:${r.agent}","value":"${r.session}"},"agent_status":"${status[r.id] ?: "idle"}","cwd":"/fixture","terminal_id":"term-${r.id}","scroll":{"offset_from_bottom":0}}"""
+        private fun json(r: Row) = """{"pane_id":"${r.id}","workspace_id":"${r.id.substringBefore(':', "w1")}","tab_id":"${r.tab}","agent":"${r.agent}","agent_session":{"agent":"${r.agent}","kind":"${if (r.log == null) "id" else "path"}","source":"herdr:${r.agent}","value":"${r.log ?: r.session}"},"agent_status":"${status[r.id] ?: "idle"}","cwd":"/fixture","terminal_id":"term-${r.id}","scroll":{"offset_from_bottom":0}}"""
         private fun tabs() = rows.joinToString(",") { """{"tab_id":"${it.tab}","label":"${it.label}"}""" }
         fun panes(): List<Pane> = runBlocking { client.panes() }
 
