@@ -967,7 +967,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 openingPreview == null && shownTarget != null -> liveScreenText to shownTarget.pane
                 else -> null
             })
-            val held = pane?.takeIf { identity.known && vm.link == Link.CONNECTED }?.let {
+            val held = pane?.takeIf { identity.known }?.let {
                 liveHold(vm.quotaFor(it), vm.modelLine(it.id), vm.holdFor(vm.current?.id.orEmpty(), it))
             }
             PaneTitleLines(
@@ -984,7 +984,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     if (held != null) "$label · Held" else label
                 } else held?.let { "Held" },
                 statusInk = look(status).ink,
-                quota = pane?.let { com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(it), it, vm.modelLine(it.id)) }?.takeIf { vm.link == Link.CONNECTED },
+                quota = pane?.let { com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(it), it, vm.modelLine(it.id)) },
+                quotaNote = pane?.takeIf { vm.showQuotas && identity.known && it.agent != null }?.let { quotaMissing(vm.quotaFor(it), it.agent) },
                 onName = { if (isHermes) { hermesMenu = true; vm.hermesChat()?.refreshSessions() } else vm.drawerOpen = true },
                 onModel = if (!live && pane?.agent != null) ({ choosingModel = true }) else null,
                 nameAnchor = {
@@ -1291,7 +1292,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     },
                     text = p.text,
                     chatBubble = inChat && p.awaitingLink,
-                    note = p.said ?: p.held?.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
+                    note = p.said ?: p.held?.takeUnless { it == com.billmongan.herdrdroid.TYPING_HOLD || showChatDraft && vm.isPaneDraftHold(it) },
                     onRemove = { vm.removeHeld(p.id) },
                     onEdit = if (p.canResend || p.bound?.restoreDraft == false || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(p.text)) null
                         else ({ vm.editHeld(p.id)?.let(::backToBox) }),

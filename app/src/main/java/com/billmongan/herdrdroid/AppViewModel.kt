@@ -105,6 +105,7 @@ import com.billmongan.herdrdroid.herdr.PastSession
 import com.billmongan.herdrdroid.herdr.PaneClose
 import com.billmongan.herdrdroid.herdr.forPhone
 import com.billmongan.herdrdroid.transcript.lastReply
+import com.billmongan.herdrdroid.transcript.thisSession
 import com.billmongan.herdrdroid.transcript.toMarkdown
 import com.billmongan.herdrdroid.herdr.clippedDialogReview
 import com.billmongan.herdrdroid.herdr.completeClippedDialog
@@ -204,8 +205,7 @@ import com.billmongan.herdrdroid.herdr.QuotaProfile
 import com.billmongan.herdrdroid.herdr.QuotaProfiles
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.resetsInZone
-import com.billmongan.herdrdroid.herdr.current
-import com.billmongan.herdrdroid.herdr.supersedes
+import com.billmongan.herdrdroid.herdr.lastKnown
 import com.billmongan.herdrdroid.herdr.withNewest
 import com.billmongan.herdrdroid.herdr.UsageOverlay
 import com.billmongan.herdrdroid.herdr.dismissUsageOverlay
@@ -812,7 +812,7 @@ class AppViewModel internal constructor(
     /** The time each item of the open chat shows (2.1.4): its own where it has one, else the one the app gave it. */
     val chatTimes: Map<String, Long> get() = Transcript.shownTimes(transcriptLogTimes, transcriptShown)
     /** Each server's UTC offset in minutes, from its last read (2.1.4), for the times Grok draws on its screen. */
-    private val hostTzs = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    internal val hostTzs = java.util.concurrent.ConcurrentHashMap<String, Int>()
     /** The open server's UTC offset in minutes, or null before its first read. */
     fun hostTzMinutes(): Int? = current?.id?.let { hostTzs[it] }
     /**
@@ -894,7 +894,7 @@ class AppViewModel internal constructor(
 
     /** The latest usage reading for each kind of agent on the open server. */
     var quotas by mutableStateOf<Map<String, QuotaReading>>(emptyMap())
-        private set
+        internal set
 
     private var ssh: HerdrSsh? = null
     @Volatile internal var herdr: Herdr? = null
@@ -929,7 +929,7 @@ class AppViewModel internal constructor(
     /** Duplicate explicit dismissals must not enqueue another key. */
     internal val dismissingUsage = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     /** When a background check last tried each agent ("server/agent"), read or not, so a screen with no limits on it isn't asked again every round. */
-    private val backgroundTry = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    internal val backgroundTry = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private var textSizeJob: Job? = null
 
     // Reads go on in the background only while the user has alerts ("Watching") turned on.
@@ -1430,6 +1430,8 @@ class AppViewModel internal constructor(
             com.billmongan.herdrdroid.ssh.SshCounts.reused(s.id)
             val listed = watched.panes()
             coordinatorSync.readPeer(s.id, watched, listed)
+            // 2.2.32: a watched server's usage too, on the watcher's connection; before, it stayed as last saved.
+            if (showQuotas) viewModelScope.launch { runCatching { startupQuotas(s, watched, listed, models = false) } }
             // 2.2.17: a pane whose status changed loses its Draft flag; the previews below
             // re-peek the eligible panes, so a real draft comes back and an empty box stays cleared.
             val oldStatus = (serverPanes[s.id].orEmpty()).associate { it.id to it.status }
@@ -1577,51 +1579,17 @@ class AppViewModel internal constructor(
         private set
     /** The usage readings saved for each server, for the server list. */
     var serverQuotas by mutableStateOf<Map<String, Map<String, QuotaReading>>>(emptyMap())
-        private set
+        internal set
     private val startupQuotasDone = mutableSetOf<String>()
 
     /** Collect due CLI reports and footer readings on the background server round. */
-    private suspend fun startupQuotas(s: Server, h: Herdr, fresh: List<Pane>) {
+    private suspend fun startupQuotas(s: Server, h: Herdr, fresh: List<Pane>, models: Boolean = true) {
         // One check at a time per server; each reading is asked for again only when it is due.
         if (!startupQuotasDone.add(s.id)) return
-        try { startupQuotasRun(s, h, fresh) } finally { startupQuotasDone.remove(s.id) }
+        try { readServerQuotas(s, h, fresh); if (models) startupModels(s, h, fresh) } finally { startupQuotasDone.remove(s.id) }
     }
 
-    private suspend fun startupQuotasRun(s: Server, h: Herdr, fresh: List<Pane>) {
-        val stored = prefs.quotas(s.id).toMutableMap()
-        val now = System.currentTimeMillis()
-        if (linkedReportDue(s.id, now, backgroundTry)) {
-            val report = h.readQuotaReport().readings.mapValues { (_, r) -> r.resetsInZone(hostTzs[s.id]) }
-            for ((key, reading) in report) {
-                if (!reading.supersedes(stored[key], now)) continue
-                stored[key] = reading
-                recordQuota(s.id, key, reading)
-            }
-        }
-        val byAgent = fresh.mapNotNull { p -> QuotaProfiles.key(p.agent)?.let { it to p } }.groupBy({ it.first }, { it.second })
-        for ((agentKey, list) in byAgent) {
-            val profile = QuotaProfiles.forAgent(list.first().agent) ?: continue
-            val every = profile.everyMinutes * 60_000L
-            if (maxOf(stored[agentKey]?.at ?: 0L, backgroundTry["${s.id}/$agentKey"] ?: 0L) > now - every) continue
-            if (!profile.hasPassiveSource) continue
-            // Let the open server collect its own footer readings.
-            if (s.id == current?.id && profile.screenUsage != null) continue
-            backgroundTry["${s.id}/$agentKey"] = now
-            val r = try {
-                h.readQuota(list.map { it.id }, profile)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
-            if (r != null) {
-                if (stored.withNewest(mapOf(agentKey to r), now)[agentKey] != r) continue
-                stored[agentKey] = r
-                recordQuota(s.id, agentKey, r)
-            }
-        }
-        // The open server's own round may have saved newer readings meanwhile.
-        prefs.saveQuotas(s.id, prefs.quotas(s.id).withNewest(stored, now))
+    private suspend fun startupModels(s: Server, h: Herdr, fresh: List<Pane>) {
         // Models for the drawer, read only (nothing is typed): every agent's from the footer it
         // draws, and Claude's (whose footer has none) from its session log.
         val withAgent = fresh.filter { it.agent != null && (it.scrollOffset ?: 0) == 0 }
@@ -1641,9 +1609,6 @@ class AppViewModel internal constructor(
             forgetReplacedModels(s.id, withAgent)
             withAgent.forEach { p -> footers[p.id]?.let { recordModelFooter(s.id, p, it.tail, sequence) } }
         }
-        serverQuotas = serverQuotas + (s.id to serverQuotas[s.id].orEmpty().withNewest(stored, now))
-        // The open server's cards take the new readings at once.
-        if (s.id == current?.id) quotas = quotas.withNewest(stored, now)
     }
 
     /**
@@ -2366,7 +2331,7 @@ class AppViewModel internal constructor(
         val quotaCommand = current?.paneQuotaCommand
         quietly(allowBackground, LinkDiag.Stage.LIST_READ) { it.paneSnapshot(quotaCommand) }?.let { snapshot ->
             val fresh0 = if (quotaCommand == current?.paneQuotaCommand && client?.connectionIdentity === readConnection)
-                snapshot.panes else snapshot.panes.map { it.copy(quotaReading = null, quotaHold = null) }
+                snapshot.panes else snapshot.panes.map { it.copy(quotaReading = null) }
             // A list read on a connection that has since been replaced (a reconnect, another server)
             // is dropped: it must not land on whichever server is open now.
             if (herdr !== client || current?.id != readServer || sequence < appliedPaneInventorySequence) {
@@ -3908,6 +3873,7 @@ class AppViewModel internal constructor(
      */
     private fun maintainChats(before: Map<String, Pane>, fresh: List<Pane>) {
         val sid = current?.id ?: return
+        noteSessions(sid, fresh)
         shownSeat.replaced(sid, transcriptPane, before, fresh, itemsFrom.session, liveSessions)?.let { forgetChat(sid, it); blankTranscript(it) }
         val ids = fresh.map { it.id }.toSet()
         for (k in transcriptCache.keys.filter { it.startsWith("$sid|") }) {
@@ -3959,7 +3925,7 @@ class AppViewModel internal constructor(
 
     /** 2.2.20: the commands a chat read in the background asks you to run; one asked more than a day ago is not news. */
     private fun readBangCards(sid: String, p: Pane, c: CachedChat) =
-        readBangCards(sid, p, c.items) { r -> (c.logTimes[r.item] ?: 0L) > seenNow() - 86_400_000L }
+        readBangCards(sid, p, c.items.thisSession()) { r -> (c.logTimes[r.item] ?: 0L) > seenNow() - 86_400_000L }
 
     /** Folds a background read in, its computer clock noted first so the app's own times use it (1.4.3, from review). */
     private fun mergeRead(c: CachedChat, r: TranscriptRead): CachedChat {
@@ -4189,8 +4155,7 @@ class AppViewModel internal constructor(
         }
         if (r.reset) {
             transcriptMore = r.more
-            transcriptStart = runCatching { org.json.JSONObject(r.cursor).optLong("start", -1L) }.getOrDefault(-1L)
-            transcriptFile = runCatching { org.json.JSONObject(r.cursor).optString("file").ifBlank { null } }.getOrNull()
+            Transcript.startOf(r.cursor).let { transcriptFile = it.first; transcriptStart = it.second }
         }
         r.title?.let { transcriptTitle = it }
         // 2.2.0: the session the terminal is really in, as the reader found it (the chat already follows it).
@@ -4229,7 +4194,7 @@ class AppViewModel internal constructor(
         }
         lastSent?.let { (pid, text) ->
             val want = text.filterNot { it.isWhitespace() }.take(60)
-            if (pid == paneId && transcriptItems.takeLast(16).any { it is UserItem && com.billmongan.herdrdroid.herdr.hermesTypedTextOf(it.text).filterNot { c -> c.isWhitespace() }.take(60) == want }) {
+            if (pid == paneId && transcriptItems.thisSession().takeLast(16).any { it is UserItem && com.billmongan.herdrdroid.herdr.hermesTypedTextOf(it.text).filterNot { c -> c.isWhitespace() }.take(60) == want }) {
                 lastSentMark = null
             }
         }
@@ -4238,7 +4203,7 @@ class AppViewModel internal constructor(
         if (mine.isNotEmpty()) {
             // A slash command is logged as a note naming it ("/model opus" shows as "model opus" or
             // "/model opus"), not as your message: a note that came in after it was sent clears it.
-            val notes = transcriptItems.takeLast(30).filterIsInstance<com.billmongan.herdrdroid.transcript.NoteItem>().map { norm(it.text.removePrefix("/")) }
+            val notes = transcriptItems.thisSession().takeLast(30).filterIsInstance<com.billmongan.herdrdroid.transcript.NoteItem>().map { norm(it.text.removePrefix("/")) }
             // A send still waiting (1.4.4) was never typed: a copy of it in the log is another message (from Grok's review).
             val seen = mine.filter { p -> !p.waiting && !p.awaitingLink && (
                 sameTextCount(p.text) > p.seenBefore ||
@@ -4276,21 +4241,20 @@ class AppViewModel internal constructor(
         private set
 
     /** True when the open chat's log can be read further back (logs kept as files). */
-    val canLoadEarlier: Boolean get() = transcriptMore && transcriptStart > 0 && transcriptFile != null
+    val canLoadEarlier: Boolean get() = transcriptMore && earlierPoint() != null
+    private fun earlierPoint() = Transcript.earlierPoint(transcriptItems, transcriptCursor, transcriptFile, transcriptStart)
 
     /** Reads the 1.5 MB of the log before what is shown and adds it at the top of the chat. */
     fun loadEarlier(paneId: String) {
         val p = pane(paneId) ?: return
-        val file = transcriptFile ?: return
-        if (loadingEarlier || transcriptStart <= 0) return
+        val (file, start) = earlierPoint() ?: return
+        if (loadingEarlier) return
         loadingEarlier = true
         viewModelScope.launch {
             try {
                 // The same session as on screen (1.3.0, from a code review): pin the shown file and keep the
                 // live cursor's pin fields, or the reader opens the newest session for the folder instead.
-                val live = runCatching { org.json.JSONObject(transcriptCursor) }.getOrNull()
-                val cur = org.json.JSONObject().put("file", file).put("earlier", transcriptStart).put("pin", live?.optString("pin")?.ifBlank { null } ?: file)
-                    .apply { for (k in listOf("pin_sid", "db")) live?.optString(k)?.ifBlank { null }?.let { put(k, it) } }.toString()
+                val cur = Transcript.earlierCursor(file, start, transcriptCursor, withChain(p).chain)
                 val r = quietly { it.transcript(p, cur, transcriptScript) } ?: return@launch
                 if (!r.ok || transcriptPane != paneId) return@launch
                 val older = Transcript.merge(emptyList(), r.items, true)
@@ -4301,7 +4265,7 @@ class AppViewModel internal constructor(
                 transcriptTimes = recorded + transcriptTimes
                 transcriptSeen = Transcript.markSeen(transcriptSeen, transcriptItems, Transcript.keysOf(r.items), transcriptTimes, seenNow(), bulk = true)
                 transcriptShown = Transcript.stampShown(transcriptShown, transcriptItems, transcriptLogTimes, transcriptTimes, seenNow())
-                transcriptStart = runCatching { org.json.JSONObject(r.cursor).optLong("start", 0L) }.getOrDefault(0L)
+                Transcript.startOf(r.cursor).let { transcriptFile = it.first ?: file; transcriptStart = it.second }
                 transcriptMore = r.more
             } finally {
                 loadingEarlier = false
@@ -4598,7 +4562,7 @@ class AppViewModel internal constructor(
     private fun sameTextCount(text: String): Int {
         val want = norm(text)
         // 2.2.17: Hermes logs a typed file path (a Send a secret path) as "[User attached file: <path>]".
-        return transcriptItems.count { it is UserItem && norm(com.billmongan.herdrdroid.herdr.hermesTypedTextOf(it.text)) == want }
+        return transcriptItems.thisSession().count { it is UserItem && norm(com.billmongan.herdrdroid.herdr.hermesTypedTextOf(it.text)) == want }
     }
 
     /**
@@ -4617,7 +4581,7 @@ class AppViewModel internal constructor(
     fun heldNoteFor(paneId: String): String? {
         val held = pendingSends.filter { it.isFor(current?.id, paneId) && it.waiting && it.held != null }
             .minByOrNull { it.at }
-        return held?.held?.let { "Not sent yet: $it" }
+        return held?.held?.takeIf { it != TYPING_HOLD }?.let { "Not sent yet: $it" }
     }
 
 
@@ -5435,7 +5399,7 @@ class AppViewModel internal constructor(
         // placeholder changing (Codex rotates its suggestions), not typing (from Grok's review).
         val styledEmpty = !styled && lastInputLine["$key|styled"] == "" &&
             System.currentTimeMillis() - (styledAt[key] ?: 0L) < 150_000L
-        if (now.isNotEmpty() && before != null && before != now && !styledEmpty) typedAt[key] = System.currentTimeMillis()
+        if (now.isNotEmpty() && before != null && before != now && !styledEmpty && !notTyping(paneId, now, screen, pane(paneId)?.agent)) typedAt[key] = System.currentTimeMillis()
     }
 
     /** When each pane was last read with its styles (1.4.6). */
@@ -5471,7 +5435,7 @@ class AppViewModel internal constructor(
         // Rows typed under an empty first row (2.1.0), as the voice and relay sends judge it.
         if (com.billmongan.herdrdroid.herdr.composerDraftOf(screen, agent) != null) return DRAFT_HOLD
         val at = typedAt[ck(paneId)]
-        if (at != null && System.currentTimeMillis() - at < 4_000) return "someone was typing in it a moment ago"
+        if (at != null && System.currentTimeMillis() - at < 4_000) return TYPING_HOLD
         return null
     }
 
@@ -5708,10 +5672,9 @@ class AppViewModel internal constructor(
                 val leftOpen = usageLeftOpen(pane.id)
                 if (leftOpen) closeAppUsage(pane.id, "a send was waiting", automatic = false)
                 // Read with its styles (1.4.6), so an agent's dim placeholder isn't taken for typing.
-                val screenNow = if (earlier) null else if (verifyOpenCode || verifyHermes) {
-                    openCodeRead = try { readOpenCodeForSend(h, pane) } catch (_: HerdrError) { null }
-                    openCodeRead?.text
-                } else runCatching { h.readStyled(pane.id, sendReadLines(pane.agent)) }.getOrNull()
+                suspend fun readNow(): String? = if (!verifyOpenCode && !verifyHermes) runCatching { h.readStyled(pane.id, sendReadLines(pane.agent)) }.getOrNull()
+                    else (try { readOpenCodeForSend(h, pane) } catch (_: HerdrError) { null }).also { openCodeRead = it }?.text
+                val screenNow = if (earlier) null else if (force && !opensUsage) readNow() else quietScreen(pane.id, readNow()) { readNow() }
                 // A pane that can't be read first is not typed into blind (1.4.1, from a code review).
                 if (boundMoved(bound, pane.id) || bound != null && openCodeRead?.pane?.let { bound.occupant.sameCardOccupant(it) } == false) {
                     if (retryOf != null) { keepRetry(checkNotNull(bound).refusal("The original recipient changed.")); return@act }
@@ -6161,13 +6124,13 @@ class AppViewModel internal constructor(
             log = log,
             acquire = { paneDispatch.acquire(server to p.paneId) },
         )
-        if (outcome !is HeldOutcome.TimedOut) {
+        if (outcome !is HeldOutcome.TimedOut || outcome.why == TYPING_HOLD) {
             heldRounds.remove(p.id)
             noteRecovery(server, p.paneId, null)
         }
         when (outcome) {
             is HeldOutcome.Delivered -> markHeldDelivered(p, server, log)
-            is HeldOutcome.TimedOut -> {
+            is HeldOutcome.TimedOut -> if (outcome.why != TYPING_HOLD) {
                 if (pendingSends.none { it.id == p.id && it.waiting }) { heldRounds.remove(p.id); noteRecovery(server, p.paneId, null); return }
                 // 2.2.17: a draft that has held the send for a whole window and been unchanged is stashed.
                 fun stopStashedSend(uncertain: Boolean) {
@@ -8281,18 +8244,20 @@ class AppViewModel internal constructor(
      * ([com.billmongan.herdrdroid.herdr.claudeAskLogHistory]).
      */
     internal fun pendingClaudeAsk(serverId: String?, paneId: String): com.billmongan.herdrdroid.herdr.LoggedAsk? {
-        val items = if (serverId == current?.id && transcriptPane == paneId) liveItems
-            else transcriptCache["$serverId|$paneId"]?.items ?: return null
+        val items = cardItems(serverId, paneId) ?: return null
         val call = items.lastOrNull { it is ToolItem && it.name == "AskUserQuestion" }
             as? ToolItem ?: return null
         if (call.state != com.billmongan.herdrdroid.transcript.ToolState.RUNNING) return null
         return com.billmongan.herdrdroid.herdr.LoggedAsk.parse(call.input)
     }
 
+    /** The log items a pane's card may be made from: never an earlier session's (2.2.32). */
+    private fun cardItems(serverId: String?, paneId: String): List<Item>? =
+        if (serverId == current?.id && transcriptPane == paneId) liveItems else transcriptCache["$serverId|$paneId"]?.items?.thisSession()
+
     /** The tool call the agent's log has open on [paneId], if the app has read that far. */
     internal fun runningCall(serverId: String, paneId: String): String? {
-        val items = if (serverId == current?.id && transcriptPane == paneId) liveItems else transcriptCache["$serverId|$paneId"]?.items
-        return items?.lastOrNull { it is ToolItem && it.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING }
+        return cardItems(serverId, paneId)?.lastOrNull { it is ToolItem && it.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING }
             ?.let { (it as ToolItem).id }
     }
     /**
@@ -8301,8 +8266,7 @@ class AppViewModel internal constructor(
      * rows of the visible screen prove a question: one above them may be answered already.
      */
     internal fun wholeQuestionFor(serverId: String?, paneId: String, screen: String?): com.billmongan.herdrdroid.herdr.LoggedQuestion? {
-        val items = if (serverId == current?.id && transcriptPane == paneId) liveItems
-            else transcriptCache["$serverId|$paneId"]?.items ?: return null
+        val items = cardItems(serverId, paneId) ?: return null
         val at = items.indexOfLast { it is ToolItem && com.billmongan.herdrdroid.herdr.loggedAskOf(it.input) != null }
         val call = items.getOrNull(at) as? ToolItem ?: return null
         // Codex logs a result for its asking call before the answer; your next message ends it.
@@ -8316,8 +8280,7 @@ class AppViewModel internal constructor(
     }
 
     private fun pendingClaudeToolUse(serverId: String?, paneId: String): com.billmongan.herdrdroid.herdr.LoggedToolUse? {
-        val items = if (serverId == current?.id && transcriptPane == paneId) liveItems
-            else transcriptCache["$serverId|$paneId"]?.items ?: return null
+        val items = cardItems(serverId, paneId) ?: return null
         val call = items.lastOrNull { it is ToolItem && it.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING && it.name != "AskUserQuestion" }
             as? ToolItem ?: return null
         return com.billmongan.herdrdroid.herdr.LoggedToolUse.fromToolItem(call.name, call.input, call.diff?.old, call.diff?.new, call.patch)
@@ -10718,17 +10681,17 @@ class AppViewModel internal constructor(
         // A source without an answer for this account is not asked again on every open.
         if (ask.soon && !ask.force && now - (lastQuotaEmpty["${current?.id}/$agentKey"] ?: 0L) < 30 * 60_000L) return false
         val last = maxOf(lastQuotaTry[agentKey] ?: 0L, quotas[agentKey]?.at ?: 0L)
-        return now - last > if (ask.force || ask.soon) 2 * 60_000L else profile.everyMinutes * 60_000L
+        return now - last > if (ask.force || ask.soon) 2 * 60_000L else profile.everyMs(foreground)
     }
 
     private suspend fun runQuotaRound(ask: QuotaAsk) {
         val serverId = current?.id ?: return
-        // A limit that has reset, or a reading too old to mean anything, leaves the screen at once.
-        val still = quotas.current(System.currentTimeMillis())
+        // A limit that has reset, or a reading over two days old, is from now on only the last known one.
+        val still = quotas.lastKnown(System.currentTimeMillis())
         if (still != quotas) quotas = still
         val client = herdr ?: return
         val now = System.currentTimeMillis()
-        if (ask.only == null && canPoll && linkedReportDue(serverId, now, backgroundTry)) {
+        if (ask.only == null && canPoll && reportDue(serverId, now, quotas)) {
             savedQuotaReport()
             if (herdr !== client || current?.id != serverId) return
         }
@@ -10760,6 +10723,7 @@ class AppViewModel internal constructor(
                 lastQuotaTry[agentKey] = now
                 if (reading != null) { lastQuotaEmpty.remove("$serverId/$agentKey"); takeQuotas(serverId, mapOf(agentKey to reading)) }
                 else if (client.pollsWithoutAnswer == unanswered) lastQuotaEmpty["$serverId/$agentKey"] = now
+                else lastQuotaTry[agentKey] = now - profile.everyMs(foreground) + 60_000L // no answer: again in a minute
             }
         }
         jobs.joinAll()
@@ -10776,7 +10740,7 @@ class AppViewModel internal constructor(
     fun quotaFor(pane: Pane?): QuotaReading? = quotaFor(current?.id.orEmpty(), pane, isCurrent = true)
 
     internal fun quotaFor(serverId: String, pane: Pane?, isCurrent: Boolean): QuotaReading? =
-        accountQuota(serverId, pane, isCurrent, quotasAsked)
+        shownQuota(serverId, pane, accountQuota(serverId, pane, isCurrent, quotasAsked))
 
     // ---- 0.4.0: alerts, other servers, queue, files ------------------
 
@@ -10811,7 +10775,7 @@ class AppViewModel internal constructor(
     data class QuotaPoint(val at: Long, val used: Map<String, Double>)
 
     /** Keeps each agent's readings for eight days (at most 400) for the usage charts. */
-    private fun recordQuota(serverId: String, agentKey: String, r: QuotaReading) =
+    internal fun recordQuota(serverId: String, agentKey: String, r: QuotaReading) =
         recordQuotaHistory(getApplication(), prefs, servers, alertUsage, serverId, agentKey, r)
 
 
@@ -12022,9 +11986,7 @@ class AppViewModel internal constructor(
             }
         }
 
-    internal fun holdFor(serverId: String, pane: Pane) = pane.quotaHold?.takeIf {
-        showQuotas && !paneBadgesBlocked(serverId) && (serverId != current?.id || link == Link.CONNECTED)
-    }
+    @Suppress("UNUSED_PARAMETER") internal fun holdFor(serverId: String, pane: Pane) = listedHold(pane).takeIf { showQuotas }
 
     internal fun paneBadgesBlocked(serverId: String): Boolean =
         healthFor(serverId)?.health == Health.DOWN ||
@@ -12055,7 +12017,7 @@ class AppViewModel internal constructor(
         val out = mutableListOf<Session>()
         val cur = current
         if (cur != null) panes.filter(::listed).forEach { p ->
-            val shown = (if (link == Link.CONNECTED) p else p.copy(quotaReading = null)).copy(stale = "${cur.id}|${p.id}" in stalePanes)
+            val shown = p.copy(stale = "${cur.id}|${p.id}" in stalePanes)
             out += Session(cur, shown, shownStatus(p), Pins.isPinned(pins, cur.id, p), true)
         }
         for (s in servers) {
@@ -13018,7 +12980,7 @@ class AppViewModel internal constructor(
                     occupant = read.second
                     return read.first
                 }
-                override suspend fun viewport(id: String) = h.readStyledViewport(id, connection)
+                override suspend fun viewport(id: String) = quietScreen(id, h.readStyledViewport(id, connection)) { h.readStyledViewport(id, connection) }
                 override fun blocked(fresh: Pane, viewport: String): Boolean {
                     if (fresh.status != Status.WORKING || blocksNormalSend(fresh, viewport) ||
                         holdReason(fresh.id, viewport.trimEnd()) != null ||
@@ -13629,7 +13591,8 @@ class AppViewModel internal constructor(
             return say("Not connected: not sent. The message stays in Claude's queue.")
         val visit = paneVisit
         viewModelScope.launch {
-            val s = quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }?.takeIf { it.isNotBlank() }
+            suspend fun readNow() = quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }
+            val s = quietScreen(paneId, readNow()) { readNow() }?.takeIf { it.isNotBlank() }
                 ?: return@launch say("Not sent: Claude's screen couldn't be read. The message stays in its queue.")
             if (current?.id != server || herdr !== client || link != Link.CONNECTED)
                 return@launch say("Not connected: not sent. The message stays in Claude's queue.")
@@ -14474,7 +14437,7 @@ class AppViewModel internal constructor(
             override suspend fun pane(id: String) =
                 quietly(allowBackground = true) { if (it === h) it.panes().singleOrNull { p -> p.id == id } else null }
             override suspend fun viewport(id: String) =
-                quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(expected.agent)) else null }
+                quietScreen(id, quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(expected.agent)) else null }) { quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(expected.agent)) else null } }
             override fun blocked(fresh: Pane, viewport: String): Boolean {
                 // 2.2.2: [check] judges the same fresh read (a toggle's mode must still be the one it was chosen for).
                 why = menuWriteBlock(fresh, viewport) ?: check?.invoke(viewport)
@@ -15006,7 +14969,7 @@ class AppViewModel internal constructor(
 
     /** The pane the log reader follows. After an app /resume, that is the resumed session until the guess ends. */
     internal fun paneForLogRead(p: Pane): Pane {
-        if (p.agent != "hermes") return p
+        if (p.agent != "hermes") return withChain(p)
         val shown = hermesPendingSession(p.id) ?: return p
         if (shown == p.sessionId) return p
         return p.copy(sessionId = shown)

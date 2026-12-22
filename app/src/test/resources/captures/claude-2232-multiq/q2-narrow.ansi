@@ -1,0 +1,25 @@
+
+  [0m[38;2;168;168;168mRead [0m[1m[38;2;168;168;168m1 [0m[38;2;168;168;168mfile[0m
+
+───────────────────────────────────────────────────────────
+  [0m[1mAsk [0m Harbor sweep ✔  [0m[1m[7m Map area ✔ [0m  Tidal 1.7 ✔
+   Extras   Submit
+
+  [0m[2m│ [0mMeadow offline trail map: which area should the
+  [0m[2m│ [0mbuilt-in path map cover? A 1 km test area in the
+  [0m[2m│ [0mvalley took about 6.6 KB. Larger areas haven't been
+  [0m[2m│ [0mmeasured, so I would keep to main paths and trim to
+  [0m[2m│ [0mfit. The map would be updated with each sample
+  [0m[2m│ [0mrelease.
+    [0m[38;2;168;168;168m1. [0mNorth valley, zone 4 (Recommended)
+       [0m[38;2;168;168;168mMain paths across the valley, trimmed to fit the[0m
+       [0m[38;2;168;168;168mspace.[0m
+  [0m[38;2;177;185;249m❯[0m[38;2;168;168;168m 2. [0m[38;2;78;186;101mWhole ridge region ✔[0m
+       [0m[38;2;168;168;168mThe ridge and nearby hills, with main paths only[0m
+       [0m[38;2;168;168;168mso that it has a chance of fitting.[0m
+[0m[38;2;168;168;168m    3. [0mNo built-in map
+       [0m[38;2;168;168;168mDrop the map and close its item. The trail plot[0m
+       [0m[38;2;168;168;168mstays as it is now.[0m
+[0m[38;2;168;168;168m    4. Type something else[0m
+
+[0m[38;2;168;168;168m  ←/→ to switch · enter to select · esc to cancel[0m

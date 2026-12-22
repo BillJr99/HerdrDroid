@@ -1,0 +1,25 @@
+
+[0m[38;2;255;255;255m● [0mI can't run [0m[38;2;177;185;249m/clear [0mfrom here. Type [0m[38;2;177;185;249m/clear [0mat the prompt yourself to reset the conversation.
+
+[0m[38;2;168;168;168m✻ Sautéed for 1m 15s · done 8:22 AM[0m
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50mRead ask4.json here and call AskUserQuestion once with exactly that input (all four [0m[48;2;50;50;50m        [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mquestions, headers and texts unchanged). It is a sample to test how the menu is drawn; I [0m[48;2;50;50;50m   [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mwill answer or cancel it.[0m[48;2;50;50;50m                                                                   [0m
+
+  [0m[38;2;168;168;168mRead [0m[1m[38;2;168;168;168m1 [0m[38;2;168;168;168mfile[0m
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+  [0m[1mAsk [0m Harbor sweep ✔   Map area ✔  [0m[1m[7m Tidal 1.7 [0m  Extras   Submit
+
+  [0m[2m│ [0mMeadow is based on the Tidal library, and Tidal 1.7 changes 114 files. Should we move
+  [0m[2m│ [0mMeadow onto all of 1.7 now?
+  [0m[38;2;177;185;249m❯ [0m[38;2;168;168;168m1. [0m[38;2;177;185;249mWait for next release (Recommended)[0m
+       [0m[38;2;168;168;168mTake only the useful display and sound fixes now, which are already being worked on.[0m
+       [0m[38;2;168;168;168mDo the full update with the next Tidal release.[0m
+    [0m[38;2;168;168;168m2. [0mFull update now
+       [0m[38;2;168;168;168mBrings places, contacts, notes and settings for each page. It is a large merge, would[0m
+[0m[38;2;168;168;168m       change the page file layout, and would delay other Meadow work.[0m
+[0m[38;2;168;168;168m    3. Type something else[0m
+
+  [0m[38;2;168;168;168m↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel[0m

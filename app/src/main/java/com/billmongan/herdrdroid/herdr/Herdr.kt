@@ -191,7 +191,7 @@ class Herdr internal constructor(
      */
     suspend fun followTranscript(pane: Pane, cursor: String, script: ByteArray, seconds: Int, onRead: suspend (TranscriptRead) -> Unit) {
         val agent = pane.agent ?: return
-        val live = Transcript.withLive(cursor, pane.id, pane.sessionId)
+        val live = Transcript.withLive(cursor, pane.id, pane.sessionId, pane.chain)
         val command = "$PYZ __follow__ ${shq(agent)} ${shq(pane.cwd)} ${shq(live)} $seconds"
         val scriptBytes = z(script)
         val deliver: suspend (String) -> Unit = { line ->
@@ -274,6 +274,9 @@ class Herdr internal constructor(
         return parseTuiPaneList(run(paneTabListCommand() + projection))
     }
 
+    /** The holds last read, for a list whose hold file could not be read (2.2.32). */
+    @Volatile private var lastHolds: Map<String, PaneQuotaHold>? = null
+
     private suspend fun panesRead(): PaneSnapshot {
         if (core) {
             val panes = corePanes(run(hcCmd("ls", "--json")))
@@ -326,7 +329,8 @@ class Herdr internal constructor(
         if (status != null && status != 0) throw HerdrError("herdr pane list exited $status", status)
         val tabsText = if (status != null) after.substringAfter('\n', "") else after
         val marker = "\n$HOLDS_MARK\n"
-        val holds = paneHolds(tabsText.substringAfter(marker, ""), java.time.Instant.now())
+        val holds = paneHolds(tabsText.substringAfter(marker, ""), java.time.Instant.now())?.also { lastHolds = it } ?: lastHolds
+        val holdsRead = holds != null
         val labels = runCatching {
             val tabs = JSONObject(tabsText.substringBefore(marker).trim()).getJSONObject("result").getJSONArray("tabs")
             (0 until tabs.length()).associate { tabs.getJSONObject(it).let { t -> t.optString("tab_id") to t.optString("label") } }
@@ -340,10 +344,10 @@ class Herdr internal constructor(
                 val tab = labels[p.optString("tab_id")].orEmpty()
                 val nickname = if (p.isNull("label")) "" else p.optString("label")
                 val pane = tuiPane(p, nickname.ifBlank { tab })
-                if (tab.isNotBlank() && tab != pane.tabLabel) pane.copy(serverTabLabel = tab) else pane
+                if (tab.isNotBlank() && tab != pane.tabLabel) pane.copy(serverTabLabel = tab, holdsRead = holdsRead) else if (holdsRead) pane.copy(holdsRead = true) else pane
             }.getOrNull()
         }
-        if (holds.isEmpty() || arr.length() != panes.size) return TuiPaneList(panes, arr.length())
+        if (holds.isNullOrEmpty() || arr.length() != panes.size) return TuiPaneList(panes, arr.length())
         // A pane nickname is not a tab identity. Never guess between duplicate labels or split panes.
         val labelCounts = labels.values.groupingBy { it }.eachCount()
         val paneCounts = panes.groupingBy { it.tabId }.eachCount()
@@ -1531,7 +1535,7 @@ class Herdr internal constructor(
 
     private suspend fun transcriptRead(pane: Pane, cursor: String, script: ByteArray): TranscriptRead? {
         val agent = pane.agent ?: return null
-        val command = "$PYZ ${shq(agent)} ${shq(pane.cwd)} ${shq(Transcript.withLive(cursor, pane.id, pane.sessionId))}"
+        val command = "$PYZ ${shq(agent)} ${shq(pane.cwd)} ${shq(Transcript.withLive(cursor, pane.id, pane.sessionId, pane.chain))}"
         val scriptBytes = z(script)
         val seam = commands
         val r = if (seam != null) seam.input(command, scriptBytes, checkNotNull(seam.connection))
@@ -7836,8 +7840,10 @@ internal fun cardScreenDigest(raw: String, agent: String? = null): String {
 internal data class CardRegion(val below: Int, val count: Int)
 
 /** A read's rows as the checks count them: split at each newline, with no empty row after the last one. */
-internal fun cardRows(raw: String): List<String> =
-    unwrapClaudeAskBarRows(raw.split("\n").let { if (raw.endsWith("\n")) it.dropLast(1) else it })
+internal fun cardRows(raw: String): List<String> = unwrapClaudeAskBarRows(cardRawRows(raw))
+
+/** [cardRows] as they are on the screen: the digests' rows, since the check on the computer never joins a wrapped tab bar. */
+private fun cardRawRows(raw: String): List<String> = raw.split("\n").let { if (raw.endsWith("\n")) it.dropLast(1) else it }
 
 /**
  * One dialog row as the region digest takes it: only its ends trimmed, every space inside kept (Grok's
@@ -7991,7 +7997,7 @@ internal const val CARD_UNDER_MARK = "@@under@@"
 /** The digest of [r]'s rows in [raw], as [CARD_SEND_CHECK] and card-check.sh compute it; null when they aren't there. */
 internal fun cardRegionDigest(raw: String, r: CardRegion, agent: String? = null): String? {
     if ('\u0000' in raw) return null
-    val rows = cardScreenRows(cardRows(raw), agent)
+    val rows = cardScreenRows(cardRawRows(raw), agent)
     val start = rows.size - r.below - r.count
     if (r.count < 1 || r.below < 0 || start < 0) return null
     val t = rows.subList(start, rows.size - r.below).joinToString("") { cardRegionRow(it) + "\n" } +

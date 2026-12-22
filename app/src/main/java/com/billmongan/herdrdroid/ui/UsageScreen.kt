@@ -69,7 +69,7 @@ fun UsageScreen(vm: AppViewModel) {
                         Text(Pane("", "", "", agent, Status.UNKNOWN, "", "").agentName + " · read " + ago(r.at),
                             color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                         val server = vm.current?.id.orEmpty()
-                        val panes = vm.panes.filter { it.agent == agent }
+                        val panes = vm.panes.filter { com.billmongan.herdrdroid.herdr.QuotaProfiles.key(it.agent) == agent }
                         if (agent == "agy" && panes.isNotEmpty()) {
                             // Each open tab can use a different allowance.
                             for (pane in panes) {
@@ -77,7 +77,7 @@ fun UsageScreen(vm: AppViewModel) {
                                 QuotaHeldBadge(r, vm.modelFor(server, pane.id), vm.holdFor(server, pane))
                             }
                         } else {
-                            QuotaHeldBadge(r, hold = panes.firstNotNullOfOrNull { vm.holdFor(server, it) })
+                            QuotaHeldBadge(r, hold = panes.firstNotNullOfOrNull { p -> vm.holdFor(server, p)?.takeUnless { it.none } })
                         }
                         r.items.forEach { i ->
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -85,7 +85,7 @@ fun UsageScreen(vm: AppViewModel) {
                                     Text(i.label, color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
                                     Text("${quotaPercent(i.usedPercent)} used", color = if (i.usedPercent >= 80) Palette.OrangeInk else Palette.Muted, fontSize = 13.sp)
                                 }
-                                i.resets?.let { Text("Resets ${shortReset(it)}", color = Palette.Muted, fontSize = 12.sp) }
+                                i.resets?.takeUnless { r.past }?.let { Text("Resets ${shortReset(it)}", color = Palette.Muted, fontSize = 12.sp) }
                                 val points = hist.mapNotNull { pt -> pt.used[i.label]?.let { pt.at to it } }
                                 if (points.size >= 2) WeekChart(points) else Text("Not enough readings for a chart yet.", color = Palette.Muted, fontSize = 12.sp)
                             }

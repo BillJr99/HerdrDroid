@@ -7,8 +7,12 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import org.json.JSONTokener
 
-/** A quota figure as the rows show it: percent used, when that was read, and the [window] it is of, when known. */
-data class PaneQuotaReading(val usedPercent: Double, val observedAt: Instant, val window: String? = null)
+/**
+ * A quota figure as the rows show it: percent used, when that was read, the [window] it is of, when known, and
+ * whether it is only the last known one ([QuotaReading.past]) or was read on another server ([QuotaReading.from]).
+ */
+data class PaneQuotaReading(val usedPercent: Double, val observedAt: Instant, val window: String? = null, val past: Boolean = false,
+    val from: String? = null)
 
 internal const val QUOTA_COMMAND_LIMIT = 1024
 internal const val QUOTA_OUTPUT_LIMIT = 64 * 1024
@@ -71,11 +75,13 @@ internal class PaneQuotaSource(
         val sample = if (previous != null && previous.connection === connection &&
             previous.command == configured && now - previous.at < POLL_INTERVAL_NANOS
         ) previous else {
+            // 2.2.32: a failed read keeps the last figures, each with its own time, for the same occupants.
+            val last = previous?.takeIf { it.connection === connection && it.command == configured }?.readings.orEmpty()
             val provenReadings = try {
                 val (exit, bytes) = read(configured, connection)
                 val readings = if (exit == 0 && bytes.size <= QUOTA_OUTPUT_LIMIT)
                     parsePaneQuotas(bytes.toString(Charsets.UTF_8), wallTime()) else emptyMap()
-                if (readings.isEmpty() || currentConnection() !== connection) emptyMap()
+                if (readings.isEmpty() || currentConnection() !== connection) last
                 else {
                     val verified = verifyPanes().filterNot(Pane::isProbe).groupBy(Pane::id)
                     panes.filterNot(Pane::isProbe).mapNotNull { pane ->
@@ -87,7 +93,7 @@ internal class PaneQuotaSource(
             } catch (c: CancellationException) {
                 throw c
             } catch (_: Exception) {
-                emptyMap()
+                last
             }
             Sample(connection, configured, now, provenReadings).also { cached = it }
         }
@@ -130,7 +136,7 @@ internal fun shownPaneQuota(usage: QuotaReading?, pane: Pane, model: String? = n
     usage != null -> {
         val item = usage.planForModel(model)
             ?: if (QuotaProfiles.forAgent(pane.agent)?.groupedModels == true) null else usage.plan
-        item?.let { PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(usage.at), quotaWindowName(it.label)) }
+        item?.let { PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(usage.at), quotaWindowName(it.label), usage.past, usage.from) }
     }
     QuotaProfiles.noPlan(pane.agent) -> null
     QuotaProfiles.forAgent(pane.agent)?.reportOnly == true -> null

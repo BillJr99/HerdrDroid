@@ -38,6 +38,7 @@ import com.billmongan.herdrdroid.herdr.recoverPaneRead
 import com.billmongan.herdrdroid.herdr.QuotaProfiles
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.current
+import com.billmongan.herdrdroid.herdr.lastKnown
 import com.billmongan.herdrdroid.herdr.supersedes
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.RelayResult
@@ -896,7 +897,7 @@ internal suspend fun AppViewModel.deliverPaneRead(
         override suspend fun pane(id: String) =
             quietly(allowBackground = true) { if (it === h) it.cardPane(id, source.connection) else null }
         override suspend fun viewport(id: String) =
-            quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(source.pane.agent)) else null }
+            quietScreen(id, quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(source.pane.agent)) else null }) { quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(source.pane.agent)) else null } }
         override fun blocked(fresh: Pane, viewport: String): Boolean {
             if ((fresh.backgroundBusy && !takesInputDuringBackgroundWork(fresh.agent)) || blocksNormalSend(fresh, viewport)) return true
             if (com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(viewport, fresh.agent)) return true
@@ -1015,8 +1016,8 @@ internal fun AppViewModel.linkedReportDue(id: String, now: Long, backgroundTry: 
 internal data class SourcedQuota(val serverId: String, val reading: QuotaReading)
 
 /**
- * The readings that stand for [serverId]'s accounts, each still current at [now]: the server's
- * [own], plus, when it is set to share another saved server's accounts, the newest usable plan per
+ * The readings that stand for [serverId]'s accounts at [now]: the server's [own], each current or
+ * else the last known, plus, when it is set to share another saved server's accounts, the newest usable plan per
  * agent kind. Only the linked server's own readings are read, never a server it shares with, so a
  * chain or a loop cannot pass a figure on; a link to a server that is gone is treated as none.
  */
@@ -1025,7 +1026,7 @@ internal fun AppViewModel.effectiveReadings(
     own: Map<String, QuotaReading>,
     now: Long,
 ): Map<String, SourcedQuota> {
-    val readings = own.current(now).mapValuesTo(mutableMapOf()) { SourcedQuota(serverId, it.value) }
+    val readings = own.lastKnown(now).mapValuesTo(mutableMapOf()) { SourcedQuota(serverId, it.value) }
     val target = servers.firstOrNull { it.id == serverId }?.sameAccountsAs
     val linkedId = servers.accountLink(serverId, target) ?: return readings
     val linked = if (linkedId == current?.id) quotas else serverQuotas[linkedId].orEmpty()
@@ -1188,7 +1189,7 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String): NoticeDel
         override suspend fun pane(id: String) =
             quietly(allowBackground = true) { if (it === h) it.panes().singleOrNull { p -> p.id == id } else null }
         override suspend fun viewport(id: String) =
-            quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(s.pane.agent)) else null }
+            quietScreen(id, quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(s.pane.agent)) else null }) { quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(s.pane.agent)) else null } }
         override fun blocked(fresh: Pane, viewport: String): Boolean {
             if (!noticeIncludeNow) com.billmongan.herdrdroid.herdr.usageLimitScreen(viewport)?.let { limitedNow = it; return true }
             if (blocksNormalSend(fresh, viewport)) { waitingNow = true; return true }
@@ -1234,7 +1235,7 @@ internal suspend fun AppViewModel.sendVoiceMessageImpl(target: VoiceTarget, text
         override suspend fun pane(id: String) =
             quietly(allowBackground = true) { if (it === h) it.panes().singleOrNull { p -> p.id == id } else null }
         override suspend fun viewport(id: String) =
-            quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(target.agent)) else null }
+            quietScreen(id, quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(target.agent)) else null }) { quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(target.agent)) else null } }
         override fun blocked(fresh: Pane, viewport: String): Boolean {
             if (blocksNormalSend(fresh, viewport)) return true
             // 2.2.7: a blank Oh My Pi or Copilot box is empty for a prompt, which clears it first.

@@ -37,6 +37,7 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.canonicalAgent
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.NoteItem
+import com.billmongan.herdrdroid.transcript.thisSession
 import com.billmongan.herdrdroid.transcript.TextItem
 import com.billmongan.herdrdroid.transcript.ThinkItem
 import com.billmongan.herdrdroid.transcript.ToolItem
@@ -125,7 +126,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
 
         /** The agent's newest message in its log, when nothing came after it (your reply, a tool call). */
         fun inLog(items: List<Item>): TextQuestion? =
-            items.dropLastWhile { it is NoteItem || it is ThinkItem }.takeLastWhile { it is TextItem }
+            items.thisSession().dropLastWhile { it is NoteItem || it is ThinkItem }.takeLastWhile { it is TextItem }
                 .joinToString("\n\n") { (it as TextItem).text }.takeIf(String::isNotBlank)?.let(::of)
 
         /** The same from the screen, for an agent with no readable log. */
@@ -149,7 +150,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
         /** A question dialog the agent's log says is still open ("AskUserQuestion", OpenCode's "question"). */
         fun dialogOpenInLog(items: List<Item>, status: Status?): Boolean =
             status != Status.DONE && status != Status.IDLE &&
-                (items.lastOrNull { it !is NoteItem && it !is ThinkItem } as? ToolItem)
+                (items.thisSession().lastOrNull { it !is NoteItem && it !is ThinkItem } as? ToolItem)
                     ?.let { it.state == ToolState.RUNNING && (it.name == "AskUserQuestion" || it.name == "question") } == true
     }
 }

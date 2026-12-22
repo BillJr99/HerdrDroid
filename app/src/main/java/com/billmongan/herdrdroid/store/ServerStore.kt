@@ -321,6 +321,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getStringSet("terminalPanes", null)?.toSet().orEmpty()
         set(v) = prefs.edit().putStringSet("terminalPanes", v).apply()
 
+    /** 2.2.32: the sessions each pane was seen in, by "server|pane" (see SessionChain). */
+    var paneSessions: String
+        get() = prefs.getString("paneSessions", "{}") ?: "{}"
+        set(v) = prefs.edit().putString("paneSessions", v).apply()
+
     /** The last agent opened, "serverId|paneId", which the app opens again at startup. */
     var lastAgent: String?
         get() = optionalString("lastAgent", "")

@@ -93,7 +93,7 @@ internal fun questionRead(text: String, p: Prompt, agent: String?, version: Stri
     if (!needsConfirmation(p) || selfFramed(p) || framed) return QuestionRead(p, topped = true, complete = true)
     // 2.2.19: the rows [detectPrompt] drops or redraws (status notices, the agent list, the permission hint row).
     @Suppress("NAME_SHADOWING") val text = if (!agent.equals("claude", true) || isVerifiedTallAsk(text)) text
-        else withoutClaudeChromeUnderDialog(withoutClaudeStatusNotices(text))
+        else withoutClaudeChromeUnderDialog(withoutClaudeStatusNotices(unwrapClaudeAskBar(text)))
     val plain = stripAnsi(text)
     if (p.claudeAsk && (claudeGutteredTabAsk(plain, styled = text) == p || claudeGutteredVisibleAsk(plain, styled = text) == p ||
             claudeVisibleCheckboxAsk(plain, styled = text) == p || claudeVisibleClippedSubmit(plain) == p ||
@@ -1381,8 +1381,8 @@ internal fun claudeVisibleSubmitReview(text: String): Prompt? {
     return claudeRecoveredSubmitReview(rows.drop(bar).joinToString("\n"), recovered = false)
 }
 
-/** "Offload A:  Yes, move them (Recommended)": a step's title, a colon, two or more spaces, its answer. */
-private val CLAUDE_PLAIN_REVIEW_ROW = Regex("""^(\S[^:]*):\s{2,}(\S.*)$""")
+/** "Offload A:  Yes, move them (Recommended)": a step's title, a colon, two or more spaces, its answer. The title may hold a colon ("Time: start"). */
+private val CLAUDE_PLAIN_REVIEW_ROW = Regex("""^(\S.*?):\s{2,}(\S.*)$""")
 
 /** What Claude's review step shows for a step left unanswered (an untouched multi-select); never in its result. */
 internal const val CLAUDE_NOT_ANSWERED = "Not answered"

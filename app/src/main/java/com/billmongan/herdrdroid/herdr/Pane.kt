@@ -37,6 +37,8 @@ data class Pane(
      */
     val openCodeStaleBlock: Boolean = false,
     val quotaReading: PaneQuotaReading? = null,
+    /** 2.2.32: the server listed its holds with this pane, so no [quotaHold] means it has none. */
+    val holdsRead: Boolean = false,
     /** 2.2.13: the pane's screen shows the agent's own update prompt (Codex, Vibe); shown as "Update waiting". */
     val updatePrompt: Boolean = false,
     /**
@@ -49,6 +51,8 @@ data class Pane(
     val serverTabLabel: String? = null,
     /** 2.2.32: the session log file herdr names for agents it knows by a path (pi), not by an id. */
     val sessionLog: String? = null,
+    /** 2.2.32: the sessions herdr named for this pane, oldest first; set only on the copy a chat read is made with. */
+    val chain: List<String> = emptyList(),
 ) {
     /** Disposable probes use a reserved tab label, independent of pane titles and agent output. */
     val isProbe: Boolean get() = tabLabel.startsWith("probe-")

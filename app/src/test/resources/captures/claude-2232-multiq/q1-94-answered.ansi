@@ -1,0 +1,24 @@
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50mRead ask4.json here and call AskUserQuestion once with exactly that input (all four [0m[48;2;50;50;50m        [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mquestions, headers and texts unchanged). It is a sample to test how the menu is drawn; I [0m[48;2;50;50;50m   [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mwill answer or cancel it.[0m[48;2;50;50;50m                                                                   [0m
+
+  [0m[38;2;168;168;168mRead [0m[1m[38;2;168;168;168m1 [0m[38;2;168;168;168mfile[0m
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+  [0m[1mAsk [0m[1m[7m Harbor sweep ✔ [0m  Map area ✔   Tidal 1.7 ✔   Extras   Submit
+
+  [0m[2m│ [0mHarbor record check (harbor-sweep-1204): both ledgers match their checksums, but 28 of
+  [0m[2m│ [0mthe 42 reference links found in them are still unchecked. The supervised pass you
+  [0m[2m│ [0mapproved ended as blocked without giving a reason. How should I finish this item?
+  [0m[38;2;177;185;249m❯[0m [0m[38;2;168;168;168m1. [0m[38;2;78;186;101mClose it (Recommended) ✔[0m
+[0m[38;2;168;168;168m       Record the 28 links as unchecked and close the item. The ledgers stay as they are,[0m
+[0m[38;2;168;168;168m       and nothing is copied or written to Harbor.[0m
+[0m[38;2;168;168;168m    2. [0mI'll check the links
+       [0m[38;2;168;168;168mYou go through the 28 links yourself. The item is marked as waiting on you.[0m
+[0m[38;2;168;168;168m    3. [0mTry one more run
+       [0m[38;2;168;168;168mOne more read-only run in the sample-reader pane. You may need to answer a permission[0m
+       [0m[38;2;168;168;168mprompt there.[0m
+[0m[38;2;168;168;168m    4. Type something else[0m
+
+  [0m[38;2;168;168;168m↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel[0m
