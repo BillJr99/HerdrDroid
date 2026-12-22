@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
+import com.billmongan.herdrdroid.herdr.Pane
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,14 +31,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.herdr.isPasteLabelOnly
+import com.billmongan.herdrdroid.herdr.sameDraftText
+import com.billmongan.herdrdroid.herdr.sameKeyOccupant
+import com.billmongan.herdrdroid.herdr.sameShownDraft
 
 /**
  * A draft typed in the pane's input box at the computer (2.1.0, the user: "show it in chat view and
  * give me the option to send or clear it there in the app"). Send draft presses Enter once; Clear
  * draft asks first, then presses only Backspace. Neither runs without a tap.
  *
- * [canAct] is false when the app can't see where the draft ends or who is in the pane: the text is
- * shown with the way to the terminal and no buttons that type. [canClear] is false for agents whose
+ * [canAct] is false when the app can't see where the draft ends or who is in the pane: Clear draft is off.
+ * Send draft stays on, since the tap reads the pane again and says why if it stops. [canClear] is false for agents whose
  * input box the app hasn't checked for a safe clear. [sendNote], when set, says why Send draft is off.
  *
  * The confirmation holds the [draft] as it was when Clear draft was tapped, shows its text, and is
@@ -59,15 +63,21 @@ internal fun <T> PaneDraftCard(
     blockedNote: String? = null,
     lastVerified: Boolean = false,
     literalLabel: Boolean = false,
+    /** Whether two drafts are of the same pane, so an open Send question may send the newer one. */
+    sameTarget: (T, T) -> Boolean = { a, b -> a == b },
 ) {
     var confirmClear by remember { mutableStateOf<Pair<T, String>?>(null) }
     var confirmSend by remember { mutableStateOf<Pair<T, String>?>(null) }
     val labelOnly = isPasteLabelOnly(text)
-    val interact = canAct && draft != null && text != null && blockedNote == null && !lastVerified
+    val canSend = draft != null && text != null && blockedNote == null && !lastVerified
+    val interact = canAct && canSend
     LaunchedEffect(draft, text, interact, canClear, sendNote) {
         if (!interact || !canClear || confirmClear?.let { it.first != draft || it.second != text } == true)
             confirmClear = null
-        if (!interact || sendNote != null || confirmSend?.let { it.first != draft || it.second != text } == true)
+        // A redraw that only wraps the same words again keeps the question open.
+        if (!canSend || sendNote != null || confirmSend?.let {
+                !sameConfirmed(it.second, text.orEmpty()) || draft == null || !sameTarget(it.first, draft)
+            } == true)
             confirmSend = null
     }
     Surface(
@@ -106,17 +116,16 @@ internal fun <T> PaneDraftCard(
             }
             val reason = blockedNote ?: when {
                 draft == null || text == null -> "Waiting for a verified view of the draft."
-                !canAct -> "The app can't verify the complete draft or its pane occupant."
                 else -> null
             }
             if (reason != null) Text(reason, color = Palette.Muted, fontSize = 12.5.sp)
             if (sendNote != null && reason == null) Text(sendNote, color = Palette.Muted, fontSize = 12.5.sp)
-            if (!canClear && reason == null)
-                Text("Clear draft is unavailable because the app can't verify a safe clear for this draft.",
+            if ((!canClear || !canAct) && reason == null)
+                Text("Clear draft is off for this draft. Clear it at the computer.",
                     color = Palette.Muted, fontSize = 12.5.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { if (interact && sendNote == null && draft != null && text != null) confirmSend = draft to text },
-                    enabled = interact && sendNote == null && busy == null,
+                Button(onClick = { if (canSend && sendNote == null && draft != null && text != null) confirmSend = draft to text },
+                    enabled = canSend && sendNote == null && busy == null,
                     modifier = Modifier.testTag("pane-draft-send")) {
                     Text(if (busy == "send") "Sending…" else "Send draft")
                 }
@@ -148,7 +157,9 @@ internal fun <T> PaneDraftCard(
             dismissButton = { TextButton(onClick = { confirmClear = null }) { Text("Keep it") } },
         )
     }
-    confirmSend?.takeIf { interact && sendNote == null && it.first == draft && it.second == text }?.let { (captured, capturedText) ->
+    confirmSend?.takeIf {
+        canSend && sendNote == null && sameConfirmed(it.second, text.orEmpty()) && draft != null && sameTarget(it.first, draft)
+    }?.let { (_, capturedText) ->
         AlertDialog(
             onDismissRequest = { confirmSend = null },
             title = { Text("Send the draft?") },
@@ -163,12 +174,19 @@ internal fun <T> PaneDraftCard(
                 }
             },
             confirmButton = {
-                Button(onClick = { confirmSend = null; onSend(captured) }, modifier = Modifier.testTag("pane-draft-confirm-send")) { Text("Send draft") }
+                Button(onClick = { confirmSend = null; draft?.let(onSend) }, modifier = Modifier.testTag("pane-draft-confirm-send")) { Text("Send draft") }
             },
             dismissButton = { TextButton(onClick = { confirmSend = null }) { Text("Cancel") } },
         )
     }
 }
+
+/** Whether a draft now on the card is of the pane, and the agent in it, that an open Send question was asked about. */
+internal fun sameDraftPane(serverA: String, a: Pane, serverB: String, b: Pane): Boolean =
+    serverA == serverB && a.id == b.id && sameKeyOccupant(a, b)
+
+/** The draft still says what the open Send question shows: a redraw may wrap it, but no typed character may differ. */
+private fun sameConfirmed(shown: String, now: String): Boolean = sameDraftText(shown, now) && sameShownDraft(shown, now)
 
 /**
  * 2.2.20: Force send on Oh My Pi or Copilot presses Ctrl+U first, which would delete a folded paste in the box. This asks

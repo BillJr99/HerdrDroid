@@ -1,0 +1,28 @@
+ Building the image and running the checks.
+
+ $ git status --short
+
+ Took 0.1s
+
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+
+ Run this shell command? (needs User: core list 2: root on the host (a bind mount of the Docker
+ socket, or a privileged container))
+ cd /work/project; timeout 900 docker run --rm --memory=5g --cpus=4 -e HOME=/tmp -e
+ GRADLE_USER_HOME=/cache/gradle -v demo-gradle-cache:/cache -v
+ /var/run/docker.sock:/var/run/docker.sock -v /work/project:/src -w /src demo/build:latest
+ bash -lc "./gradlew --no-daemon --offline -Pflavor=release -Pabi=arm64-v8a
+ :app:testDebugUnitTest --tests com.example.demo.ParserTest --tests
+ com.example.demo.ScreenTest --tests com.example.demo.CardTest --tests
+ com.example.demo.AlertTest --tests com.example.demo.StatusTest --tests
+ com.example.demo.FooterTest --tests com.example.demo.DialogTest --tests
+ com.example.demo.HintTest --rerun-tasks --stacktrace --warning-mode all" 2>&1 | tail -50
+
+ → Yes
+   No
+
+
+
+
+~/agents/pi (branch)

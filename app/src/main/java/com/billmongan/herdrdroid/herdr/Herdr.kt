@@ -4228,14 +4228,14 @@ internal fun codexNeedsYouReason(tail: String): String? {
 }
 
 /** A row of pi's dialog border (its DynamicBorder): one run of "─" across the pane. */
-private val PI_DIALOG_RULE = Regex("""^\s*─{3,}\s*$""")
+internal val PI_DIALOG_RULE = Regex("""^\s*─{3,}\s*$""")
 /** pi 1.6.0's footer folder row: the folder ("~/…" or "/…"), then its git branch and session name. */
-private val PI_FOOTER_FOLDER = Regex("""^(?:~|/)\S*(?:\s.*)?$""")
+internal val PI_FOOTER_FOLDER = Regex("""^(?:~|/)\S*(?:\s.*)?$""")
 /** pi 1.6.0's footer stats row: "↑3.9M ↓143k R16M W2k CH99.8% 76.2%/128k (auto)  (provider) model". */
-private val PI_FOOTER_STATS = Regex(
+internal val PI_FOOTER_STATS = Regex(
     """^(?:(?:(?:↑|↓|R|W|CH)[0-9.]+[kM%]?|\$[0-9.]+(?:\s+\(sub\))?)\s+)*(?:\d+(?:\.\d+)?%|\?)/\d+(?:\.\d+)?[kM]?(?:\s.*)?$""")
 /** The same row cut to the pane's width by pi ("truncateToWidth(..., "...")"): a stats token first, "..." last. */
-private val PI_FOOTER_STATS_CUT = Regex("""^(?:↑|↓|R\d|W\d|CH\d|\$\d|\d+(?:\.\d+)?%/)\S*(?:\s.*)?\.\.\.$""")
+internal val PI_FOOTER_STATS_CUT = Regex("""^(?:↑|↓|R\d|W\d|CH\d|\$\d|\d+(?:\.\d+)?%/)\S*(?:\s.*)?\.\.\.$""")
 /** pi's select title while a timeout runs: " (30s)" is added each second (extension-selector.js). */
 private val PI_COUNTDOWN = Regex("""\s*\(\d+s\)\s*$""")
 private fun stripPiCountdown(s: String) = s.replace(PI_COUNTDOWN, "")
@@ -4245,7 +4245,7 @@ private fun stripPiCountdown(s: String) = s.replace(PI_COUNTDOWN, "")
  * then up to three more rows (extension statuses or a widget under the editor). The caller has already
  * seen the dialog's closing rule first and no further rule below.
  */
-private fun onlyPiFooter(rows: List<String>): Boolean {
+internal fun onlyPiFooter(rows: List<String>): Boolean {
     val r = rows.map { it.trim() }.filter { it.isNotEmpty() }
     return r.size in 2..5 && PI_FOOTER_FOLDER.matches(r[0]) &&
         (PI_FOOTER_STATS.matches(r[1]) || PI_FOOTER_STATS_CUT.matches(r[1])) &&
@@ -4298,8 +4298,8 @@ internal fun piDialogQuestion(plain: String, p: Prompt): Prompt? {
     while (optEnd >= 0 && (rows[optEnd].isBlank() || Regex("""^\s*\(\d+/\d+\)\s*$""").matches(rows[optEnd]))) optEnd--
     if (optEnd < 0) return null
     var opt = optEnd
-    while (opt - 1 >= 0 && rows[opt - 1].isNotBlank() && !PI_DIALOG_RULE.matches(rows[opt - 1])) opt--
-    val top = (opt - 1 downTo maxOf(0, opt - TALL_QUESTION_ROWS)).firstOrNull { PI_DIALOG_RULE.matches(rows[it]) } ?: (if (opt <= TALL_QUESTION_ROWS) -1 else return null)
+    while (opt - 1 >= 0 && rows[opt - 1].isNotBlank() && !PI_TOP_RULE.matches(rows[opt - 1])) opt--
+    val top = (opt - 1 downTo maxOf(0, opt - TALL_QUESTION_ROWS)).firstOrNull { PI_TOP_RULE.matches(rows[it]) } ?: (if (opt <= TALL_QUESTION_ROWS) -1 else return null)
     val title = rows.subList(top + 1, opt).map { it.removePrefix(" ").trimEnd() }.dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }
     if (title.isEmpty()) return null
     // pi puts a blank row between the title and a separate description; a message folded into the title
@@ -4329,6 +4329,7 @@ internal fun activePiQuestion(text: String, version: String?): Prompt? {
     // 2.2.7 (Grok's review): pi's Ask dialog is a live question too, whatever its footer.
     val plain = stripAnsi(text)
     OmpAsk.prompt(plain)?.let { return it }
+    piCutPrompt(plain)?.let { return it }
     if (piLiveSelectHint(plain) < 0) return null
     return detectPrompt(text, blocked = false, agent = "pi", version = version)?.takeIf { it.choices.isNotEmpty() }
 }
@@ -5964,12 +5965,15 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     rebuiltClippedDialog(text, blocked, agent, version)?.let { return it }
     val unstyled = stripAnsi(text).let { if (isOpenCode(agent)) openCodeGettingStartedColumn(it) else it }
     if (agent.equals("codex", true)) CodexQueuedQuestion.detect(unstyled)?.let { return it }
+    if (agent.equals("pi", true)) piCutPrompt(unstyled)?.let { return it }
     val queueRows = if (agent.equals("codex", true)) codexFollowUpRows(unstyled) else emptySet()
     val plain = when {
         agent.equals("pi", true) -> joinPiHint(unstyled)
         queueRows.isNotEmpty() -> unstyled.lines().mapIndexed { index, row ->
             if (index in queueRows) "" else row
         }.joinToString("\n")
+        // 2.2.32: a running or finished tool's box is never a prompt ([ompWithoutToolBoxes]).
+        agent.equals("omp", true) -> ompWithoutToolBoxes(unstyled)
         // A pending Copilot follow-up has an indented recall hint under its echoed input.
         // This row is queue chrome and must not become an unnumbered menu choice.
         agent?.let(::canonicalAgent) == "copilot" -> unstyled.lines().joinToString("\n") { row ->

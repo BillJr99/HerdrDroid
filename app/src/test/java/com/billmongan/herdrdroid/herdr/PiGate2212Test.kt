@@ -134,13 +134,14 @@ class PiGate2212Test {
             p.parts!!.blocks.first { it.kind == QKind.HEADING }.text)
     }
 
-    @Test fun aTopRuleOffTheScreenStillReadsTheOptions() {
+    /** 2.2.32: without the rule the read cannot prove where the dialog starts: the rows are shown, never answered. */
+    @Test fun aTopRuleOffTheScreenIsShownButNotAnswerable() {
         val rows = screen("approval-134").lines()
         val yes = rows.indexOfFirst { it.contains("→ Yes") }
         val rule = (yes downTo 0).first { rows[it].startsWith("─") }
         val cut = rows.drop(rule + 1).joinToString("\n")
         val p = checkNotNull(activePiQuestion(cut, null))
-        assertEquals(listOf("Yes", "No"), p.choices.map { it.label })
+        assertTrue(p.topOffScreen && p.terminalReview && p.choices.isEmpty())
         assertTrue(shown(p), "Run this shell command?" in shown(p))
         assertTrue(shown(p), "demo-send.py" in shown(p))
     }

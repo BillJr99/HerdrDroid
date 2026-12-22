@@ -183,6 +183,16 @@ internal fun AppViewModel.answeredElsewhere(server: String, paneId: String) {
     heldAnswer(server, paneId)?.takeIf { it.phase == AnswerPhase.HELD }?.let { it.job?.cancel(); forget(it) }
 }
 
+/**
+ * 2.2.32: a live read of [pane] showed [screen], with no question. Herdr must also say that the agent no longer waits, since
+ * a redraw can hide a question for a moment. An answer that may have been sent was, so its note goes. A new tap on the same
+ * card is still refused for as long as before ([recentAnswerAge]).
+ */
+internal fun AppViewModel.questionClosed(server: String, pane: Pane, screen: String) {
+    if (screen.isBlank() || pane.status == com.billmongan.herdrdroid.herdr.Status.NEEDS_YOU) return
+    heldAnswer(server, pane.id)?.takeIf { it.mayHaveGone && it.pane.sameCardOccupant(pane) }?.let(::forget)
+}
+
 /** Takes a tapped answer. A new one replaces one that still waits; one being sent can't be changed. */
 internal fun AppViewModel.giveAnswer(a: HeldAnswer, confirmed: Boolean = false) {
     val key = a.server to a.pane.id
@@ -303,7 +313,7 @@ private suspend fun AppViewModel.attempt(a: HeldAnswer, target: AppViewModel.Car
 }
 
 /** Something was typed, or may have been: the answer is spent, whatever came after. */
-private fun AppViewModel.sent(a: HeldAnswer, t: AnswerAttempt) {
+private suspend fun AppViewModel.sent(a: HeldAnswer, t: AnswerAttempt) {
     cardCache.drop(a.server, a.pane.id)
     val said = t.said
     if (said == null || said.startsWith("Sent ") || t.delivered) {
@@ -311,6 +321,13 @@ private fun AppViewModel.sent(a: HeldAnswer, t: AnswerAttempt) {
         said?.let(::flash)
     } else {
         a.mayHaveGone = true
+        // 2.2.32: this note asks for another tap, so it and the buttons come once a tap is taken again. Another question ends the wait.
+        if (said.startsWith(com.billmongan.herdrdroid.herdr.SUBMIT_UNSURE)) while (recentAnswerAge(a.server, a.pane.id) { true } != null) {
+            if (cardCache.get(a.server, a.pane.id, null) != null) return forget(a)
+            heldAnswerPause(HELD_LOOK_MS)
+            // The question closed meanwhile ([questionClosed]).
+            if (heldAnswer(a.server, a.pane.id) !== a) return
+        }
         drop(a, if (said == ANSWER_UNCONFIRMED) CARD_MAY_HAVE_SENT else said)
     }
 }
