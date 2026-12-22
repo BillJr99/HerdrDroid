@@ -23,6 +23,7 @@ import java.time.Duration
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -217,6 +218,60 @@ class AwayReturn2233Test {
         settle(1)
         val e = checkNotNull(vm.away.card).events.single()
         assertEquals(AwayKind.FINISHED to "", e.kind to e.text)
+    }
+
+    /** The pane is done before and after, but the screen may show the turn in between. */
+    @Test fun aWholeTurnDuringTheLookIsNoticedToo() {
+        val gate = CompletableDeferred<Unit>()
+        val client = Fake(done(now + 20 * min), "Words of the next turn.") { gate.await() }.client
+        list(a, Status.WORKING)
+        awayFor(60)
+        list(a, Status.IDLE, client)
+        settle(1)
+        list(a, Status.WORKING, client); list(a, Status.IDLE, client)
+        gate.complete(Unit)
+        settle(1)
+        val e = checkNotNull(vm.away.card).events.single()
+        assertEquals(AwayKind.FINISHED to "", e.kind to e.text)
+    }
+
+    @Test fun aClientReplacedDuringTheLookIsNotUsed() {
+        val gate = CompletableDeferred<Unit>()
+        list(a, Status.WORKING)
+        awayFor(60)
+        var client = Fake(done(now - 20 * min), "Old connection.") { gate.await() }.client
+        vm.noticeChanges(a.id, a.label, listOf(pane(Status.IDLE)), complete = true) { client }
+        settle(1)
+        client = Fake("", "").client
+        gate.complete(Unit)
+        settle(1)
+        val e = checkNotNull(vm.away.card).events.single()
+        assertEquals(AwayKind.FINISHED to "", e.kind to e.text)
+    }
+
+    @Test fun aCardOnlyAboutAGapGoesWhenThatServerIsReadAndNothingHappened() {
+        list(a, Status.IDLE)
+        awayFor(60)
+        settle(50)
+        assertEquals(1, checkNotNull(vm.away.card).gaps.size)
+        list(a, Status.IDLE)
+        settle(1)
+        assertNull(vm.away.card)
+        assertEquals("", AppPrefs(app).awayCard)
+    }
+
+    /** The tap may come before the card is drawn again. */
+    @Test fun aTapOpensOnlyTheAgentItsLineNames() {
+        list(a, Status.WORKING)
+        awayFor(60)
+        list(a, Status.DONE)
+        settle(1)
+        val e = checkNotNull(vm.away.card).events.single()
+        state("current", a)
+        state("panes", listOf(pane(Status.DONE).copy(terminalId = "term-2")))
+        assertFalse(vm.away.open(e))
+        state("panes", listOf(pane(Status.DONE)))
+        assertTrue(vm.away.open(e))
     }
 
     /** With no gap the card is up at once; the screen is read five seconds later. */
