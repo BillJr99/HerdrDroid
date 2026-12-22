@@ -966,10 +966,13 @@ object Notify {
         agg: QuestionsAggregator,
         locked: Boolean = com.billmongan.herdrdroid.store.Vaults.locked(),
         originFor: (com.billmongan.herdrdroid.questions.QuestionEntry) -> String? = { null },
+        /** 2.2.33: approvals in the servers' queues: counted, never named, and with no button. */
+        queued: Int = 0,
     ): android.app.Notification? {
         if (!allowed(ctx)) return null
-        val count = agg.openCount()
+        val count = agg.openCount() + queued
         WaitingTileState.aggregator = agg
+        WaitingTileState.queued = queued
         WaitingTileState.count = count
         if (count == 0) {
             clearWaiting(ctx)
@@ -985,7 +988,8 @@ object Notify {
         )
         // Numbered entries, and a proposed command contributes only the generic notice: its text
         // (which may carry a token) never goes on the lock screen.
-        val privateText = if (locked) LOCKED_TEXT else entries.mapIndexed { index, e ->
+        val inQueue = if (queued == 0) emptyList() else listOf(if (queued == 1) "1 approval in the queue" else "$queued approvals in the queue")
+        val privateText = if (locked) LOCKED_TEXT else (entries.mapIndexed { index, e ->
             if (proposesCommand(e.prompt?.question.orEmpty())) return@mapIndexed COMMAND_NOTICE
             val pane = e.source.pane
             // Release audit M1 (2.2.17): masked before it is cut, like every other command view.
@@ -993,7 +997,7 @@ object Notify {
             val cmd = (if (e.prompt?.junieDialog == true || e.prompt?.freehandPicker == true) maskDialogText(text) else redactCommandText(text)).take(80)
             val number = if (entries.size == 1) "" else "#${index + 1} "
             "$number${pane.agentName ?: "agent"} · ${e.source.serverLabel}: $cmd"
-        }.joinToString("\n")
+        } + inQueue).joinToString("\n")
         // 2.2.18: a lock-screen Approve only for a LOW-risk, non-approve-from-now-on entry with an exact
         // verified origin token. HIGH items, standing approvals and unbound entries open the card instead.
         // hd2218-lows-4 L3: the three action slots go to the first rows that can be approved, and each
@@ -1050,8 +1054,9 @@ object Notify {
         agg: QuestionsAggregator,
         locked: Boolean = com.billmongan.herdrdroid.store.Vaults.locked(),
         originFor: (com.billmongan.herdrdroid.questions.QuestionEntry) -> String? = { null },
+        queued: Int = 0,
     ): Boolean {
-        val n = waitingSummary(ctx, agg, locked = locked, originFor = originFor) ?: return false
+        val n = waitingSummary(ctx, agg, locked = locked, originFor = originFor, queued = queued) ?: return false
         return post(ctx, WAITING_NOTIFICATION_ID, n)
     }
 

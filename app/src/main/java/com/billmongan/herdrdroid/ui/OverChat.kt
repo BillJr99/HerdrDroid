@@ -20,11 +20,17 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.billmongan.herdrdroid.herdr.Prompt
+
+/** A screen reader says this text when it comes, once it is done with what it is saying. */
+internal fun Modifier.polite(): Modifier = semantics { liveRegion = LiveRegionMode.Polite }
 
 /**
  * 2.2.20: the notices that come and go by themselves, drawn over the top of the chat that follows in the column. They
@@ -54,7 +60,7 @@ internal fun OverChat(notice: String?, onDismiss: () -> Unit, notes: List<String
             notice?.let { ErrorBanner(it, onAction = onDismiss) }
             notes.forEach {
                 Text(it, color = Palette.Muted, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth().background(Palette.Ground).padding(horizontal = 16.dp, vertical = 2.dp))
+                    modifier = Modifier.fillMaxWidth().background(Palette.Ground).padding(horizontal = 16.dp, vertical = 2.dp).polite())
             }
         } else Box(Modifier.fillMaxWidth().height(with(LocalDensity.current) { size[0].toDp() }).pointerInput(Unit) {
             awaitEachGesture { awaitPointerEvent().changes.forEach { it.consume() } }

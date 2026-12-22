@@ -249,6 +249,7 @@
     }
   ],
   "loop_key_exceptions": [
+    {"file": "QuestionsScreen.kt", "loop": "rows.forEachIndexed { index, w", "reason": "builds the list's items, each with its own key; they are drawn by items(slots, key = ...) below it"},
     {"file": "AgentScreen.kt", "loop": "efforts.forEach", "reason": "a fixed list: no row ever goes or moves"},
     {"file": "AgentScreen.kt", "loop": "shown.forEach { m", "reason": "changes only when the user types in the search box above it"},
     {"file": "AgentScreen.kt", "loop": "parts.tabs.forEachIndexed", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},

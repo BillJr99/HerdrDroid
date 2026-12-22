@@ -3339,22 +3339,29 @@ internal fun ApproveAllDialog(vm: AppViewModel, pending: AppViewModel.ApproveAll
         pending.choice.changes -> "It changes or removes files, a conversation or settings. Nothing is sent until you confirm."
         else -> "${agentName ?: "The agent"} will do this again without asking you. Nothing is sent until you confirm."
     }
+    ConfirmActionDialog(title, ask.label, ask.reason ?: explanation, refused = ask.reason != null,
+        onConfirm = { vm.confirmApproveAll() }, onCancel = { vm.cancelApproveAll() })
+}
+
+/** The one confirmation for an answer that can do harm: [label] is what was tapped. [refused]: it only says why nothing is sent. */
+@Composable
+internal fun ConfirmActionDialog(title: String, label: String, text: String, refused: Boolean, onConfirm: () -> Unit, onCancel: () -> Unit) {
     androidx.compose.material3.AlertDialog(
-        onDismissRequest = { vm.cancelApproveAll() },
+        onDismissRequest = onCancel,
         modifier = Modifier.semantics { contentDescription = title.removeSuffix("?") }.testTag("approve-all-dialog"),
-        title = { Text(if (ask.reason == null) title else "Not sent from here") },
+        title = { Text(if (!refused) title else "Not sent from here") },
         text = {
             Column {
-                Text("\u201c${ask.label}\u201d", color = Palette.Ink, fontWeight = FontWeight.SemiBold)
+                Text("\u201c$label\u201d", color = Palette.Ink, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
-                Text(ask.reason ?: explanation, color = Palette.Ink)
+                Text(text, color = Palette.Ink)
             }
         },
         confirmButton = {
-            if (ask.reason == null) TextButton(onClick = { vm.confirmApproveAll() }, modifier = Modifier.testTag("approve-all-confirm")) { Text("Confirm") }
-            else TextButton(onClick = { vm.cancelApproveAll() }, modifier = Modifier.testTag("approve-all-close")) { Text("Close") }
+            if (!refused) TextButton(onClick = onConfirm, modifier = Modifier.testTag("approve-all-confirm")) { Text("Confirm") }
+            else TextButton(onClick = onCancel, modifier = Modifier.testTag("approve-all-close")) { Text("Close") }
         },
-        dismissButton = if (ask.reason == null) ({ TextButton(onClick = { vm.cancelApproveAll() }, modifier = Modifier.testTag("approve-all-cancel")) { Text("Cancel") } }) else null,
+        dismissButton = if (!refused) ({ TextButton(onClick = onCancel, modifier = Modifier.testTag("approve-all-cancel")) { Text("Cancel") } }) else null,
     )
 }
 

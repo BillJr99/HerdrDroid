@@ -79,7 +79,7 @@ internal fun bangStateText(card: BangCard, run: BangRun): String = when (run.sta
  * ([identity]) while the finger was down, or a moment before, takes no tap (2.2.20).
  */
 @Composable
-private fun Modifier.tapsOnlyAtRest(identity: Any): Modifier {
+internal fun Modifier.tapsOnlyAtRest(identity: Any): Modifier {
     val now = rememberUpdatedState(identity)
     val slop = with(LocalDensity.current) { 8.dp.toPx() }
     val place = remember { floatArrayOf(Float.NaN) }

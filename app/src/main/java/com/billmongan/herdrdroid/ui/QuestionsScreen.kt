@@ -46,6 +46,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,7 +70,13 @@ import com.billmongan.herdrdroid.questions.HermesPromptCard
 import com.billmongan.herdrdroid.questions.QuestionEntry
 import com.billmongan.herdrdroid.questions.Risk
 import com.billmongan.herdrdroid.questions.riskOf
+import com.billmongan.herdrdroid.questions.waitingOrder
+import com.billmongan.herdrdroid.questions.AskRow
+import com.billmongan.herdrdroid.questions.StuckMessage
+import com.billmongan.herdrdroid.questions.Waiting
+import com.billmongan.herdrdroid.questions.WaitingPlace
 import com.billmongan.herdrdroid.questions.approvalChoices
+import com.billmongan.herdrdroid.questions.askConfirmWhy
 import com.billmongan.herdrdroid.questions.bangCardsShown
 import com.billmongan.herdrdroid.questions.PolicyProposer
 import com.billmongan.herdrdroid.questions.policyPaneLabel
@@ -82,19 +89,23 @@ import kotlinx.coroutines.delay
  * 2.2.8 (the user, 2026-11-24): the Questions view, opened from the drawer's Questions item. Every open
  * question or approval on the servers the app can see, oldest waiting first, grouped by server, each
  * with the answers its pane's own card shows ([PromptCard]), sent through the same checks.
+ *
+ * 2.2.33: it is the "Waiting on you" list now, over all servers: what stops an agent first, then the approval queues, the
+ * messages that need a tap and the commands to run, the longest wait on top in each part ([waitingOrder]). An answered
+ * row goes, and the next one takes its place.
  */
 
-/** The drawer's Questions item and its waiting count. */
+/** The drawer's "Waiting on you" item and its waiting count. */
 @Composable
 internal fun QuestionsDrawerItem(count: Int, selected: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(if (selected) Palette.BlueSoft else Palette.Ground)
             .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp)
             .testTag("drawer-questions")
-            .semantics { contentDescription = if (count == 0) "Questions, none open" else "Questions, $count open" },
+            .semantics { contentDescription = if (count == 0) "Waiting on you, nothing" else "Waiting on you, $count" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Questions", color = Palette.Ink, fontSize = 15.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+        Text("Waiting on you", color = Palette.Ink, fontSize = 15.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             modifier = Modifier.weight(1f))
         if (count > 0) Text(
             count.toString(), color = Palette.OnBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold,
@@ -147,12 +158,13 @@ fun QuestionsScreen(vm: AppViewModel) {
     // The dialog's snapshot of the inbox, taken when the button is tapped (H1): the confirm
     // sends that snapshot, so cards that change while the sheet is open are skipped, not answered.
     var takeAll by remember { mutableStateOf<List<QuestionEntry>?>(null) }
+    var asking by remember { mutableStateOf<AskConfirm?>(null) }
     // Hidden (the app went behind): the list, its targets and holds are forgotten, so the typed-answer box goes too.
-    LaunchedEffect(front) { if (!front) { typing = null; takeAll = null } }
+    LaunchedEffect(front) { if (!front) { typing = null; takeAll = null; asking = null } }
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.drawerOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "All agents", tint = Palette.Ink) }
-            Text("Questions", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+            Text("Waiting on you", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(start = 10.dp).weight(1f))
             // The shared picker trusts the highlight; the notification's Recommended button does not (L5).
             TextButton(
@@ -160,10 +172,10 @@ fun QuestionsScreen(vm: AppViewModel) {
                 enabled = inbox.any { e -> e.prompt != null && recommendedChoice(e.prompt) != null },
                 modifier = Modifier.testTag("questions-take-all"),
             ) { Text("Take all recommended") }
-            IconButton(onClick = { feed.poke() }) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh questions", tint = Palette.Ink) }
+            IconButton(onClick = { feed.poke(); vm.waiting.poke() }) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh the list", tint = Palette.Ink) }
         }
         CommandOutput(vm)
-        OverChat(vm.notice, onDismiss = { vm.notice = null })
+        OverChat(vm.notice, onDismiss = { vm.notice = null }, notes = listOfNotNull(vm.waiting.said))
         QuestionsList(
             entries = vm.visibleInboxQuestions(), now = now,
             policyProposer = { sid -> vm.policyProposerFor(sid) },
@@ -176,7 +188,7 @@ fun QuestionsScreen(vm: AppViewModel) {
             whole = { e -> vm.wholeQuestionFor(e.source.serverId, e.source.pane.id, null) },
             scanningTallAsk = { vm.isScanningTallAsk(it.source.serverId, it.source.pane.id) },
             onScanTallAsk = { vm.scanTallClaudeAskForQuestion(it) },
-            onOpen = { e -> vm.drawerOpen = false; vm.switchTo(e.source.serverId, e.source.pane.id) },
+            onOpen = { e -> vm.openFromWaiting(e.source.serverId, e.source.pane.id) },
             onPress = { e, down -> if (down) feed.holdPress(e.key) else feed.releasePress(e.key) },
             timedRemainingMs = { e -> vm.timedDefaultRemainingMs(e) },
             onKeepWaiting = { e -> vm.vetoTimedDefault(e.key, e.generation) },
@@ -238,11 +250,26 @@ fun QuestionsScreen(vm: AppViewModel) {
             bangCard = { card ->
                 Column(Modifier.padding(horizontal = 12.dp)) {
                     BangCommandCardFor(vm, card)
-                    TextButton(onClick = { vm.drawerOpen = false; vm.switchTo(card.serverId, card.paneId) },
+                    TextButton(onClick = { vm.openFromWaiting(card.serverId, card.paneId) },
                         modifier = Modifier.testTag("bang-open")) { Text("Open ${card.agentName}'s chat") }
                 }
             },
+            gatewaySince = vm.waiting::gatewaySince,
+            asks = vm.waiting.open(),
+            askView = { r -> AskView(vm.waiting.wholeOf(r), vm.waiting.noteOf(r), vm.waiting.busy(r)) },
+            onAskOpen = vm.waiting::openWhole,
+            onAskApprove = { r -> if (askConfirmWhy(r.item) == null) vm.waiting.decide(r, true) else asking = AskConfirm.One(r) },
+            onAskDeny = { r -> vm.waiting.decide(r, false) },
+            asksTogether = { rows -> rows.filter(vm.waiting::together) },
+            onAskTogether = { asking = AskConfirm.Several(it) },
+            messages = vm.waiting.messages(),
+            onMessageSend = { m -> m.queued?.let(vm::sendQueuedImmediately) },
+            onMessageOpen = { m -> vm.openFromWaiting(m.serverId, m.paneId) },
+            place = vm.waiting.place,
         )
+    }
+    asking?.let { c ->
+        AskConfirmDialog(c, onOne = { vm.waiting.decide(it, true) }, onSeveral = { vm.waiting.approveTogether(it) }, onDismiss = { asking = null })
     }
     takeAll?.let { snapshot ->
         // Same split as the notification: the shared picker trusts the highlight, the alert does not (L5).
@@ -372,80 +399,139 @@ internal fun QuestionsList(
     policyProposer: (String) -> PolicyProposer? = { null },
     /** Active board card id for (serverId, paneLabel), included in proposals when present. */
     policyCard: (String, String) -> String = { _, _ -> "" },
+    /** 2.2.33: when each Hermes gateway prompt was first seen; it has no time of its own. */
+    gatewaySince: (com.billmongan.herdrdroid.hermes.GatewayPrompt) -> Long = { 0L },
+    /** 2.2.33: requests in the servers' approval queues. */
+    asks: List<AskRow> = emptyList(),
+    askView: (AskRow) -> AskView = { AskView(it.item.command) },
+    onAskOpen: (AskRow) -> Unit = {},
+    onAskApprove: (AskRow) -> Unit = {},
+    onAskDeny: (AskRow) -> Unit = {},
+    /** The rows that one confirmation may approve together. */
+    asksTogether: (List<AskRow>) -> List<AskRow> = { emptyList() },
+    onAskTogether: (List<AskRow>) -> Unit = {},
+    /** 2.2.33: messages that nothing sends without you. */
+    messages: List<StuckMessage> = emptyList(),
+    onMessageSend: (StuckMessage) -> Unit = {},
+    onMessageOpen: (StuckMessage) -> Unit = {},
+    place: WaitingPlace = remember { WaitingPlace() },
 ) {
-    if (entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && serverProblems.isEmpty()) {
+    val nothing = entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && asks.isEmpty() && messages.isEmpty()
+    if (nothing && serverProblems.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("No open questions", color = Palette.Muted, fontSize = 16.sp, modifier = Modifier.testTag("questions-empty"))
+            NothingWaits()
             if (hermesActivity.isNotEmpty()) HermesPromptActivityList(hermesActivity, now)
         }
         return
     }
+    val rows = waitingOrder(buildList<Waiting> {
+        entries.mapTo(this) { Waiting.Question(it) }
+        gateway.mapTo(this) { Waiting.Gateway(it, gatewaySince(it)) }
+        hermes.mapTo(this) { Waiting.Hermes(it) }
+        asks.mapTo(this) { Waiting.Approval(it) }
+        messages.mapTo(this) { Waiting.Message(it) }
+        bang.mapTo(this) { Waiting.Command(it) }
+    })
+    val together = asksTogether(rows.mapNotNull { (it as? Waiting.Approval)?.row })
+    val slots = buildList<Slot> {
+        if (nothing) add(Slot("nothing") { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { NothingWaits() } })
+        var lastHeader: String? = null
+        rows.forEachIndexed { index, w ->
+            val header = when (w) {
+                is Waiting.Question -> w.entry.source.serverLabel.uppercase()
+                is Waiting.Gateway, is Waiting.Hermes -> "HERMES CONVERSATIONS"
+                is Waiting.Approval -> "APPROVAL QUEUE"
+                is Waiting.Message -> "MESSAGES THAT NEED A TAP"
+                is Waiting.Command -> "COMMANDS TO RUN"
+            }
+            if (header != lastHeader) {
+                lastHeader = header
+                add(Slot("h:$header:$index") {
+                    Text(header, color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 16.dp, top = 8.dp).semantics { heading() })
+                })
+            }
+            if (together.size > 1 && w is Waiting.Approval && rows.getOrNull(index - 1) !is Waiting.Approval && rows.take(index).none { it is Waiting.Approval })
+                add(Slot("ask-together") {
+                    OutlinedButton(onClick = { onAskTogether(together) }, modifier = Modifier.padding(horizontal = 12.dp).testTag("ask-together")) {
+                        Text("Approve the ${together.size} that can be undone…")
+                    }
+                })
+            add(Slot(w.key) { when (w) {
+                is Waiting.Question -> KeepGuard { w.entry.let { e ->
+                    QuestionEntryCard(e, now, sending(e), whole = remember(e.prompt, e.state, e.readAt, now) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
+                        carried = carriedAnswer(e),
+                        onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
+                        onReconnect = if (needsReconnect(e)) ({ onReconnect(e.source.serverId) }) else null,
+                        onOpen = { onOpen(e) }, onPress = { onPress(e, it) },
+                        onChoice = { p, c -> onChoice(e, p, c) }, onKey = { p, k -> onKey(e, p, k) }, onType = { p, c -> onType(e, p, c) },
+                        onSwipeRejected = { note -> onSwipeRejected(e, note) },
+                        timedRemainingMs = timedRemainingMs(e),
+                        onKeepWaiting = { onKeepWaiting(e) },
+                        onStep = onStep?.let { step -> { i, t -> step(e, i, t) } },
+                        onBack = onBack?.let { back -> { back(e) } }, held = held(e), canWait = { canWait(e, it) })
+                } }
+                is Waiting.Gateway -> Box(Modifier.padding(horizontal = 12.dp)) {
+                    HermesGatewayCard(w.prompt, sending = gatewaySending) { choice, answer, confirmed -> onGateway(w.prompt, choice, answer, confirmed) }
+                }
+                is Waiting.Hermes -> hermesCard(w.card)
+                is Waiting.Approval -> AskCard(w.row, askView(w.row), now, onOpenWhole = { onAskOpen(w.row) },
+                    onApprove = { onAskApprove(w.row) }, onDeny = { onAskDeny(w.row) })
+                is Waiting.Message -> StuckMessageCard(w.message, now, onSend = if (w.message.queued != null) ({ onMessageSend(w.message) }) else null,
+                    onOpen = { onMessageOpen(w.message) })
+                is Waiting.Command -> bangCard(w.card)
+            } })
+        }
+        if (hermesActivity.isNotEmpty()) add(Slot("hermes-activity") { HermesPromptActivityList(hermesActivity, now) })
+        // A server that is off is one quiet line under what waits: its rows just are not there.
+        serverProblems.forEach { p -> add(Slot("problem:" + p.serverId) { ServerProblemLine(p) { onReconnect(p.serverId) } }) }
+    }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    KeepWaitingPlace(place, listState, slots.map { it.key })
     // Several cards share this list: the first on screen is held in place, and one that moves ignores taps ([PressGuard]).
-    val place = rememberCardPlace(listState)
-    HeldInPlace(place) { LazyColumn(Modifier.fillMaxSize().cardView(place).testTag("questions-list"), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        items(serverProblems, key = { "problem:" + it.serverId }) { p ->
-            Surface(shape = RoundedCornerShape(16.dp), color = Palette.Card,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("server-problem")) {
-                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("${p.label} isn't connected", color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text(p.reason, color = Palette.Muted, fontSize = 13.sp)
-                    OutlinedButton(onClick = { onReconnect(p.serverId) }, modifier = Modifier.testTag("server-reconnect")) { Text("Reconnect") }
-                }
+    val cards = rememberCardPlace(listState)
+    HeldInPlace(cards) { LazyColumn(Modifier.fillMaxSize().cardView(cards).testTag("questions-list"), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(slots, key = { it.key }) { slot ->
+            Column {
+                slot.content()
+                // In the last item itself: an item of its own below the view would never be drawn.
+                if (slot === slots.last() && cards.room > 0) CardRoom(cards)
             }
         }
-        if (gateway.isNotEmpty()) {
-            if (hermes.isEmpty()) item(key = "h:hermes-gateway") {
-                Text("HERMES CONVERSATIONS", color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp))
-            }
-            items(gateway, key = { "g:${it.sessionId}:${it.promptId}" }) { g ->
-                Box(Modifier.padding(horizontal = 12.dp)) {
-                    HermesGatewayCard(g, sending = gatewaySending) { choice, answer, confirmed -> onGateway(g, choice, answer, confirmed) }
-                }
-            }
+    } }
+}
+
+/** One item of the list. */
+private class Slot(val key: String, val content: @Composable () -> Unit)
+
+@Composable
+private fun NothingWaits() = Text("Nothing is waiting", color = Palette.Muted, fontSize = 16.sp, modifier = Modifier.testTag("questions-empty"))
+
+@Composable
+private fun ServerProblemLine(p: AppViewModel.ServerProblem, onReconnect: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("server-problem"), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text("${p.label} isn't connected", color = Palette.Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(p.reason, color = Palette.Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        if (hermes.isNotEmpty()) {
-            item(key = "hermes-header") {
-                Text("HERMES CONVERSATIONS", color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp))
-            }
-            items(hermes, key = { "hermes:" + it.id }) { hermesCard(it) }
-        }
-        if (hermesActivity.isNotEmpty()) item(key = "hermes-activity") { HermesPromptActivityList(hermesActivity, now) }
-        if (bang.isNotEmpty()) {
-            item(key = "bang-header") {
-                Text("COMMANDS TO RUN", color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp))
-            }
-            items(bang, key = { "bang:" + it.key }) { bangCard(it) }
-        }
-        var lastServerId: String? = null
-        entries.forEachIndexed { index, e ->
-            if (e.source.serverId != lastServerId) {
-                lastServerId = e.source.serverId
-                item(key = "h:${e.source.serverId}:$index") {
-                    Text(e.source.serverLabel.uppercase(), color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 16.dp, top = 8.dp))
-                }
-            }
-            item(key = e.key) { Column { KeepGuard {
-                QuestionEntryCard(e, now, sending(e), whole = remember(e.prompt, e.state, e.readAt, now) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
-                    carried = carriedAnswer(e),
-                    onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
-                    onReconnect = if (needsReconnect(e)) ({ onReconnect(e.source.serverId) }) else null,
-                    onOpen = { onOpen(e) }, onPress = { onPress(e, it) },
-                    onChoice = { p, c -> onChoice(e, p, c) }, onKey = { p, k -> onKey(e, p, k) }, onType = { p, c -> onType(e, p, c) },
-                    onSwipeRejected = { note -> onSwipeRejected(e, note) },
-                    timedRemainingMs = timedRemainingMs(e),
-                    onKeepWaiting = { onKeepWaiting(e) },
-                    onStep = onStep?.let { step -> { i, t -> step(e, i, t) } },
-                    onBack = onBack?.let { back -> { back(e) } }, held = held(e), canWait = { canWait(e, it) })
-            }
-                // In the last entry's own item: an item of its own below the view would never be drawn.
-                if (index == entries.lastIndex && place.room > 0) CardRoom(place)
-            } }
-        }
+        TextButton(onClick = onReconnect, modifier = Modifier.testTag("server-reconnect")) { Text("Reconnect") }
+    }
+}
+
+/** Leaves the list's place in [place], and goes back to it once that row is listed again; a scroll by hand, or a few seconds, end the wait. */
+@Composable
+private fun KeepWaitingPlace(place: WaitingPlace, state: androidx.compose.foundation.lazy.LazyListState, keys: List<String>) {
+    LaunchedEffect(keys) {
+        val at = place.key ?: return@LaunchedEffect
+        if (state.isScrollInProgress) { place.key = null; return@LaunchedEffect }
+        val index = keys.indexOf(at)
+        if (index >= 0) { place.key = null; state.scrollToItem(index, place.offset) }
+    }
+    LaunchedEffect(Unit) { delay(5_000); place.key = null }
+    DisposableEffect(state) { onDispose {
+        place.key = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == state.firstVisibleItemIndex }?.key as? String
+        place.offset = state.firstVisibleItemScrollOffset
     } }
 }
 

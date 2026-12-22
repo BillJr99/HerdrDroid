@@ -320,6 +320,7 @@ internal fun AppScreens(vm: AppViewModel) {
             // 2.2.7: Back on the wide main screen (agent or Home) stays in the app: the drawer is
             // already out here, so there is nothing to open or close, and the app never closes from it.
             com.billmongan.herdrdroid.ui.StayInApp()
+            com.billmongan.herdrdroid.ui.BackToWaiting(vm, s0)
             Row(Modifier.fillMaxSize()) {
                 com.billmongan.herdrdroid.ui.SessionDrawer(vm)
                 VerticalDivider(color = Palette.Line)
@@ -416,6 +417,7 @@ private fun SessionDrawerScreen(vm: AppViewModel, s: Screen) {
         if (s == Screen.Cogload && !vm.drawerOpen) vm.goHome()
         else vm.drawerOpen = !vm.drawerOpen
     }
+    com.billmongan.herdrdroid.ui.BackToWaiting(vm, s)
     androidx.compose.material3.ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {

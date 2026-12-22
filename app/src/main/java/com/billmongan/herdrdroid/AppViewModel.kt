@@ -905,6 +905,8 @@ class AppViewModel internal constructor(
      * because `init` reaches [ensureFleet], which reads it.
      */
     private var drawerShown by mutableStateOf(false)
+    /** 2.2.33: the servers' approval queues and the messages that went nowhere. Before `init`, which starts its reads. */
+    internal val waiting by lazy { com.billmongan.herdrdroid.questions.WaitingOnYou(this) }
     /** The app is in front (the screens' own loops read nothing while it isn't, 1.4.0). */
     val inFront: Boolean get() = foreground
 
@@ -1565,6 +1567,7 @@ class AppViewModel internal constructor(
     fun startBackgroundChecks() {
         if (backgroundChecks?.isActive == true || locked) return
         ensureFleet()
+        waiting.watch()
         backgroundChecks = viewModelScope.launch {
             while (isActive) {
                 if (foreground) runCatching { checkServers() }
@@ -2560,7 +2563,9 @@ class AppViewModel internal constructor(
         val app = getApplication<Application>()
         val agg = questionsFeed.aggregator
         com.billmongan.herdrdroid.notify.WaitingTileState.aggregator = agg
-        com.billmongan.herdrdroid.notify.WaitingTileState.count = agg.openCount()
+        val queued = waiting.open().size
+        com.billmongan.herdrdroid.notify.WaitingTileState.queued = queued
+        com.billmongan.herdrdroid.notify.WaitingTileState.count = agg.openCount() + queued
         runCatching {
             android.service.quicksettings.TileService.requestListeningState(
                 app,
@@ -2574,7 +2579,7 @@ class AppViewModel internal constructor(
         com.billmongan.herdrdroid.notify.Notify.postWaiting(
             app, agg,
             locked = locked || hideWhileAway || Vaults.locked(),
-            originFor = ::waitingSummaryOrigin,
+            originFor = ::waitingSummaryOrigin, queued = queued,
         )
     }
 
@@ -5286,7 +5291,7 @@ class AppViewModel internal constructor(
     private fun showUnavailableHermesPrompt() {
         drawerOpen = false
         screen = Screen.Questions
-        notice = "That Hermes question is no longer available. Refresh Questions to see what is waiting."
+        notice = "That Hermes question is no longer available. Refresh the list to see what is waiting."
     }
 
     fun pane(id: String): Pane? = panes.firstOrNull { it.id == id }
@@ -7705,7 +7710,7 @@ class AppViewModel internal constructor(
      */
     fun openQuestionCount(): Int = maxOf(sessions().count { !it.pane.isProbe && it.status == Status.NEEDS_YOU },
         visibleQuestions().count { it.state != com.billmongan.herdrdroid.questions.EntryState.ANSWERED }) +
-        hermesPromptCards.size + additionalGatewayPrompts.size + bangCardsWaiting()
+        hermesPromptCards.size + additionalGatewayPrompts.size + bangCardsWaiting() + waiting.count()
 
     internal fun visibleQuestions() = questionsFeed.entries.filterNot { probePane(it.source.serverId, it.source.pane.id) }
 
@@ -7754,6 +7759,7 @@ class AppViewModel internal constructor(
     /** The Questions view is on screen (and the app in front): reads run, and the watched servers are read as often as with the drawer out. */
     internal fun questionsShown() {
         questionsFeed.show()
+        waiting.show()
         tuneFleet()
         fleet?.poke()
     }
@@ -7765,6 +7771,7 @@ class AppViewModel internal constructor(
         if (carriedAnswer?.target?.questionsVisit?.let { it >= 0 } == true) carriedAnswer = null
         summaryOrigins.clear()
         questionsFeed.hide()
+        waiting.hide()
         refreshWaitingSummaryAndTile()
         tuneFleet()
     }

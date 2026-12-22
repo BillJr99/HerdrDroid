@@ -184,7 +184,7 @@ fun TabsScreen(vm: AppViewModel) {
                         )
                         // 2.2.12 (the user): Board and Questions above Settings, which is last.
                         if (board) DropdownMenuItem(text = { Text("Board") }, enabled = vm.boardPageAvailable, onClick = { menu = false; vm.openBoard() })
-                        DropdownMenuItem(text = { Text("Questions") }, onClick = { menu = false; vm.screen = Screen.Questions })
+                        DropdownMenuItem(text = { Text("Waiting on you") }, onClick = { menu = false; vm.screen = Screen.Questions })
                         DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; vm.screen = Screen.Settings(Screen.Tabs) })
                     }
                 }
@@ -192,6 +192,7 @@ fun TabsScreen(vm: AppViewModel) {
             }
         }
         ServerBanners(vm)
+        WaitingBar(vm.openQuestionCount()) { vm.screen = Screen.Questions }
         FlowRow(
             Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
