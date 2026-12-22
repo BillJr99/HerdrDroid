@@ -1023,6 +1023,7 @@ class AppViewModel internal constructor(
         }
         paneReader.screens.dropServer(server.id)
         viewPlaces.dropServer(server.id)
+        forgetTerminalPicks(server.id)
         questionLogs.keys.filter { it.startsWith("${server.id}|") }.forEach { questionLogs.remove(it) }
         boardProbeJobs.remove(server.id)?.cancel()
         boardProbeRetry.remove(server.id)
@@ -1916,6 +1917,7 @@ class AppViewModel internal constructor(
         agentMessagingForeground = false
         updateAgentMessagingSession()
         foreground = false
+        stashOpenChat() // Android may end the app while it is away
         // The vault can lock while the app is away (release audit L3): engage the app lock here too,
         // so the waiting summary is reposted with its public body instead of keeping the private one.
         refreshAppLock()
@@ -3489,7 +3491,8 @@ class AppViewModel internal constructor(
         current?.id?.let { questions(it, paneId) }
         // 2.2.2: reopening the pane whose log already answered in this app run (its alert, its drawer
         // row) keeps that answer: the chat, or the screen view of a pane with no log, shows at once.
-        val logKnown = transcriptPane == paneId && transcriptState != TranscriptMode.UNKNOWN
+        val logKnown = transcriptPane == paneId && transcriptState != TranscriptMode.UNKNOWN && !transcriptSaved
+        transcriptMisses = 0
         resetTranscript(paneId)
         screen = Screen.Agent(paneId)
         if (logKnown) transcriptAnsweredVisit = paneVisit
@@ -3498,7 +3501,6 @@ class AppViewModel internal constructor(
         paneViewSettled = false
         transcriptGaveUp = false
         transcriptWaitReads = 0
-        transcriptSlowReads = 0
         takePanePreview(paneId)
         // 2.2.12: this visit's token exists now. A cached stale reading that a reopen finds unchanged never
         // reaches the changed-session branch of applyTranscript, so the poll is armed here too.
@@ -3568,25 +3570,20 @@ class AppViewModel internal constructor(
     internal var transcriptGaveUp by mutableStateOf(false)
         private set
     private var transcriptWaitReads = 0
-    /** A chat log read is running (2.2.2), and the settled screen reads taken while it ran this visit. */
-    private var transcriptReadInFlight = false
-    private var transcriptSlowReads = 0
+    private var transcriptMisses = 0
+    private var unlistedPane: String? = null
+    /** The open chat is the kept copy, not yet confirmed by a read of its log (2.2.32). */
+    internal var transcriptSaved by mutableStateOf(false)
+        private set
 
     /** Each pane's last settled screen, "server|pane" to text; memory only, a few panes. */
     private val settledScreens = LinkedHashMap<String, String>()
 
-    internal fun noteSettledScreen(serverId: String?, paneId: String, text: String, visit: Long) {
+    internal fun noteSettledScreen(serverId: String?, paneId: String, text: String) {
         val key = "$serverId|$paneId"
         settledScreens.remove(key)
         settledScreens[key] = text
         if (settledScreens.size > 12) settledScreens.remove(settledScreens.keys.first())
-        // 2.2.2: a log read that hangs (it can wait on its 60 s timeout) gives way to the screen view
-        // after a bounded number of settled screen reads taken while it runs.
-        if (hasTranscriptReader(paneId) && transcriptReadInFlight && transcriptAnsweredVisit != visit && !transcriptGaveUp &&
-            ++transcriptSlowReads >= com.billmongan.herdrdroid.herdr.TRANSCRIPT_SLOW_READS) {
-            transcriptGaveUp = true
-            DiagLog.log("chat", "$paneId: the log reader is still running after $transcriptSlowReads screen reads; showing the screen view")
-        }
     }
 
     /**
@@ -3618,8 +3615,12 @@ class AppViewModel internal constructor(
     fun resetTranscript(paneId: String) {
         settleHermesResume(paneId)
         if (transcriptPane == paneId) {
-            if (hermesRebindHold.containsKey(ck(paneId)) && transcriptItems.isNotEmpty()) {
-                blankTranscript(paneId)
+            if (hermesRebindHold.containsKey(ck(paneId))) {
+                if (transcriptItems.isNotEmpty()) blankTranscript(paneId)
+            }
+            else if (unlistedPane == paneId && pane(paneId) != null) {
+                unlistedPane = null
+                if (transcriptItems.isEmpty()) cachedChat(paneId)?.let(::showKeptChat)
             }
             return
         }
@@ -3627,6 +3628,7 @@ class AppViewModel internal constructor(
         stashOpenChat()
         transcriptPane = paneId
         transcriptOwner = null
+        transcriptMisses = 0
         // An expired Hermes resume hid this chat until a read of herdr's session lands. Do not
         // put the old one back from the cache while sends are still held for that rebind.
         if (hermesRebindHold.containsKey(ck(paneId))) {
@@ -3635,23 +3637,11 @@ class AppViewModel internal constructor(
         }
         val c = cachedChat(paneId)
         if (c != null) {
-            // Read ahead on connect (or kept from before): shown at once, then caught up from its cursor.
-            transcriptCursor = c.cursor
-            transcriptItems = c.items
-            transcriptTimes = c.times
-            transcriptLogTimes = c.logTimes
-            // A chat kept before 1.4.3 has no item times: read it again from the start, so every item
-            // gets its log time before questions are placed among them (1.4.3, from review).
-            if (c.items.isNotEmpty() && c.times.isEmpty()) transcriptCursor = ""
-            transcriptSeen = c.seen
-            transcriptShown = c.shown
-            transcriptMore = c.more
-            transcriptTitle = c.title
-            transcriptStart = c.start
-            transcriptFile = c.file
-            transcriptState = TranscriptMode.ON
+            showKeptChat(c)
             return
         }
+        unlistedPane = paneId.takeIf { pane(it) == null }
+        transcriptSaved = false
         transcriptCursor = ""
         transcriptItems = emptyList()
         transcriptTimes = emptyMap()
@@ -3663,6 +3653,24 @@ class AppViewModel internal constructor(
         transcriptStart = -1L
         transcriptFile = null
         transcriptState = if (hasTranscriptReader(paneId)) TranscriptMode.UNKNOWN else TranscriptMode.OFF
+    }
+
+    private fun showKeptChat(c: CachedChat) {
+        transcriptCursor = c.cursor
+        transcriptItems = c.items
+        transcriptTimes = c.times
+        transcriptLogTimes = c.logTimes
+        // A chat kept before 1.4.3 has no item times: read it again from the start, so every item
+        // gets its log time before questions are placed among them (1.4.3, from review).
+        if (c.items.isNotEmpty() && c.times.isEmpty()) transcriptCursor = ""
+        transcriptSeen = c.seen
+        transcriptShown = c.shown
+        transcriptMore = c.more
+        transcriptTitle = c.title
+        transcriptStart = c.start
+        transcriptFile = c.file
+        transcriptSaved = true
+        transcriptState = TranscriptMode.ON
     }
 
     /**
@@ -3709,13 +3717,7 @@ class AppViewModel internal constructor(
     private fun ck(paneId: String) = "${current?.id}|$paneId"
 
     /** The chats kept in the app's private storage, sealed with a Keystore key; null if that can't be set up. */
-    private val realChatStore: com.billmongan.herdrdroid.transcript.ChatStore? by lazy {
-        runCatching {
-            com.billmongan.herdrdroid.transcript.ChatStore(java.io.File(getApplication<Application>().noBackupFilesDir, "chats"),
-                { b, ad -> com.billmongan.herdrdroid.store.ChatVault.seal(b, ad) }, { b, ad -> com.billmongan.herdrdroid.store.ChatVault.open(b, ad) },
-                { com.billmongan.herdrdroid.store.ChatVault.isBound(it) })
-        }.getOrNull()
-    }
+    private val realChatStore by lazy { sealedChatStore(getApplication()) }
     internal var chatStoreForTest: com.billmongan.herdrdroid.transcript.ChatStore? = null
     private val chatStore: com.billmongan.herdrdroid.transcript.ChatStore? get() = chatStoreForTest ?: realChatStore
     private val persistedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -3831,7 +3833,8 @@ class AppViewModel internal constructor(
     private fun cachedChat(paneId: String): CachedChat? {
         val sid = current?.id ?: return null
         val ckKey = ck(paneId)
-        val agent = pane(paneId)?.agent?.lowercase()
+        val p = pane(paneId) ?: return null
+        val agent = p.agent?.lowercase()
         val evictBefore = chatDiskEvictEpoch[ckKey]
         val c = transcriptCache[ckKey]
             ?: if (chatDiskEvicting.containsKey(ckKey)) null
@@ -3840,6 +3843,12 @@ class AppViewModel internal constructor(
                 ?.also { transcriptCache[ckKey] = it }
         if (c != null && c.agent != null && agent != null && c.agent != agent) {
             forgetChat(sid, paneId)
+            return null
+        }
+        if (c != null && otherSession(c, p)) {
+            DiagLog.log("chat", "$paneId: another session; its kept chat is dropped")
+            transcriptCache.remove(ckKey)
+            clearPersistedChat(sid, paneId, questions = false)
             return null
         }
         return c
@@ -3873,7 +3882,8 @@ class AppViewModel internal constructor(
 
     /** The open chat as it is now. */
     private fun openChatNow(paneId: String) = CachedChat(transcriptItems, transcriptCursor, transcriptMore, transcriptTitle,
-        transcriptStart, transcriptFile, pane(paneId)?.agent?.lowercase(), transcriptTimes, transcriptSeen, transcriptLogTimes, transcriptShown)
+        transcriptStart, transcriptFile, pane(paneId)?.agent?.lowercase(), transcriptTimes, transcriptSeen, transcriptLogTimes, transcriptShown,
+        pane(paneId)?.sessionId)
 
     /** Keeps the open chat, in memory and on the phone, before it is left (another agent, a reconnect, a server switch). */
     private fun stashOpenChat() {
@@ -3905,6 +3915,7 @@ class AppViewModel internal constructor(
         }
         if (keptIds[sid] != ids) {
             keptIds[sid] = ids
+            forgetTerminalPicks(sid, ids)
             // A pane's screen times (2.1.4) are kept beside its chat, and go with it.
             viewModelScope.launch(Dispatchers.IO) { chatStore?.keepOnly(sid, ids + ids.map(::screenPane)) }
         }
@@ -3934,7 +3945,7 @@ class AppViewModel internal constructor(
             hermesResumeWait.containsKey(key) || hermesRebindHold.containsKey(key) ||
             transcriptCache[key] !== c || !logBoundCurrent(p.id, bound)
         ) return
-        val next = mergeRead(c, r)
+        val next = mergeRead(c, r).copy(session = currentPane.sessionId)
         transcriptCache[key] = next
         persistChat(sid, p.id, next)
         readBangCards(sid, currentPane, next)
@@ -3981,7 +3992,7 @@ class AppViewModel internal constructor(
                 }?.takeIf {
                     !chatDiskEvicting.containsKey(ckKey) &&
                         chatDiskEvictEpoch[ckKey] == evictBefore &&
-                        (it.agent == null || p.agent == null || it.agent == p.agent.lowercase())
+                        (it.agent == null || p.agent == null || it.agent == p.agent.lowercase()) && !otherSession(it, p)
                 }
                 if (current?.id != sid) return@launch
                 settleHermesResume(p.id)
@@ -4011,7 +4022,7 @@ class AppViewModel internal constructor(
                     transcriptCache[ckKey] !== expectedCache || !logBoundCurrent(p.id, bound)
                 ) continue
                 val base = kept ?: CachedChat(emptyList(), "", false, null, -1L, null, p.agent?.lowercase())
-                val next = mergeRead(base, if (kept == null) r.copy(reset = true) else r)
+                val next = mergeRead(base, if (kept == null) r.copy(reset = true) else r).copy(session = curPane.sessionId)
                 transcriptCache[ckKey] = next
                 if (sid != null && (kept == null || r.reset || r.items.isNotEmpty())) persistChat(sid, p.id, next)
             }
@@ -4032,16 +4043,16 @@ class AppViewModel internal constructor(
         val visit = paneVisit
         val client = herdr
         val cursor = transcriptCursor
-        transcriptReadInFlight = true
         val reading = paneForLogRead(p)
         val bound = logBound(p, reading)
-        val r = try { quietly(allowBackground) { it.transcript(reading, cursor, transcriptScript) } } finally { transcriptReadInFlight = false }
+        val couldRead = canPoll
+        val r = quietly(allowBackground) { it.transcript(reading, cursor, transcriptScript) }
         if (r == null) {
             DiagLog.log("chat", "$paneId: the log reader didn't run (${p.agent}, link $link)")
             settleHermesResume(paneId)
             // 2.2.2: a reader that keeps failing to run this visit shows the screen view instead (counted
             // in the reader's own answers, not in screen reads, which came in faster than a slow log).
-            if (paneVisit == visit && herdr === client && (screen as? Screen.Agent)?.paneId == paneId &&
+            if (couldRead && canPoll && paneVisit == visit && herdr === client && (screen as? Screen.Agent)?.paneId == paneId &&
                 logBoundCurrent(paneId, bound) && transcriptAnsweredVisit != visit && !transcriptGaveUp &&
                 ++transcriptWaitReads >= com.billmongan.herdrdroid.herdr.TRANSCRIPT_READER_FAILURES) {
                 transcriptGaveUp = true
@@ -4121,7 +4132,10 @@ class AppViewModel internal constructor(
     private fun applyTranscript(paneId: String, r: TranscriptRead, bound: LogBound) {
         if (transcriptPane != paneId) return
         // 2.2.0: the log answered for this visit (with its chat or with none), so the view may settle.
-        if ((screen as? Screen.Agent)?.paneId == paneId) transcriptAnsweredVisit = paneVisit
+        // 2.2.32: "no log" counts when said twice; a kept copy stays Updating until a read confirms it.
+        val shownHere = (screen as? Screen.Agent)?.paneId == paneId
+        if (shownHere && (r.ok || transcriptItems.isEmpty() && ++transcriptMisses >= com.billmongan.herdrdroid.herdr.TRANSCRIPT_MISSING_ANSWERS))
+            transcriptAnsweredVisit = paneVisit
         if (!r.ok) {
             // Why the chat view stays off is worth a line in the diagnostics (1.4.1).
             if (transcriptItems.isEmpty()) {
@@ -4190,6 +4204,7 @@ class AppViewModel internal constructor(
             }
             if (plan.pollHerdr) pollStaleHerdr(paneId) else staleJobs.remove(liveKey)?.second?.cancel()
         }
+        transcriptSaved = false
         transcriptState = TranscriptMode.ON
         releaseHermesRebind(paneId, bound)
         if (chatShownVisit != paneVisit) {
@@ -8266,7 +8281,7 @@ class AppViewModel internal constructor(
      * ([com.billmongan.herdrdroid.herdr.claudeAskLogHistory]).
      */
     internal fun pendingClaudeAsk(serverId: String?, paneId: String): com.billmongan.herdrdroid.herdr.LoggedAsk? {
-        val items = if (serverId == current?.id && transcriptPane == paneId) transcriptItems
+        val items = if (serverId == current?.id && transcriptPane == paneId) liveItems
             else transcriptCache["$serverId|$paneId"]?.items ?: return null
         val call = items.lastOrNull { it is ToolItem && it.name == "AskUserQuestion" }
             as? ToolItem ?: return null
@@ -8276,7 +8291,7 @@ class AppViewModel internal constructor(
 
     /** The tool call the agent's log has open on [paneId], if the app has read that far. */
     internal fun runningCall(serverId: String, paneId: String): String? {
-        val items = if (serverId == current?.id && transcriptPane == paneId) transcriptItems else transcriptCache["$serverId|$paneId"]?.items
+        val items = if (serverId == current?.id && transcriptPane == paneId) liveItems else transcriptCache["$serverId|$paneId"]?.items
         return items?.lastOrNull { it is ToolItem && it.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING }
             ?.let { (it as ToolItem).id }
     }
@@ -8286,7 +8301,7 @@ class AppViewModel internal constructor(
      * rows of the visible screen prove a question: one above them may be answered already.
      */
     internal fun wholeQuestionFor(serverId: String?, paneId: String, screen: String?): com.billmongan.herdrdroid.herdr.LoggedQuestion? {
-        val items = if (serverId == current?.id && transcriptPane == paneId) transcriptItems
+        val items = if (serverId == current?.id && transcriptPane == paneId) liveItems
             else transcriptCache["$serverId|$paneId"]?.items ?: return null
         val at = items.indexOfLast { it is ToolItem && com.billmongan.herdrdroid.herdr.loggedAskOf(it.input) != null }
         val call = items.getOrNull(at) as? ToolItem ?: return null
@@ -8301,7 +8316,7 @@ class AppViewModel internal constructor(
     }
 
     private fun pendingClaudeToolUse(serverId: String?, paneId: String): com.billmongan.herdrdroid.herdr.LoggedToolUse? {
-        val items = if (serverId == current?.id && transcriptPane == paneId) transcriptItems
+        val items = if (serverId == current?.id && transcriptPane == paneId) liveItems
             else transcriptCache["$serverId|$paneId"]?.items ?: return null
         val call = items.lastOrNull { it is ToolItem && it.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING && it.name != "AskUserQuestion" }
             as? ToolItem ?: return null
@@ -14912,6 +14927,7 @@ class AppViewModel internal constructor(
     }
 
     private fun blankTranscript(paneId: String) {
+        transcriptSaved = false
         transcriptCursor = ""
         transcriptItems = emptyList()
         transcriptTimes = emptyMap()
@@ -14924,7 +14940,6 @@ class AppViewModel internal constructor(
         transcriptFile = null
         transcriptAnsweredVisit = -1L
         transcriptWaitReads = 0
-        transcriptSlowReads = 0
         transcriptGaveUp = false
         transcriptState = if (hasTranscriptReader(paneId)) TranscriptMode.UNKNOWN else TranscriptMode.OFF
     }

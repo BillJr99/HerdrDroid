@@ -122,6 +122,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.liveItems
+import com.billmongan.herdrdroid.pickTerminal
+import com.billmongan.herdrdroid.terminalPicked
 import com.billmongan.herdrdroid.TranscriptMode
 import com.billmongan.herdrdroid.transcript.rowsOf
 import com.billmongan.herdrdroid.Link
@@ -170,7 +173,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // silently become an unbound answer or be sent as chat after losing its target.
     val answerDraft = vm.chatAnswerDraft(draftServer, paneId)
     fun setAnswerDraft(draft: AppViewModel.ChatAnswerDraft?) = vm.setChatAnswerDraft(draftServer, paneId, draft)
-    var fullTerminal by rememberSaveable { mutableStateOf(false) }
+    var fullTerminal by rememberSaveable(vm.current?.id, paneId) { mutableStateOf(vm.terminalPicked(paneId)) }
     // Terminal view shows the strip by default; Hide keys sets this so it stays hidden there. It is
     // reset on entering Terminal view, so each visit starts with the keys a key-driven screen needs.
     var keysHidden by rememberSaveable(paneId) { mutableStateOf(false) }
@@ -301,7 +304,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 // Once the log is found, stream it (replies show within about a third of a
                 // second); if streaming doesn't work here, poll every 1.5 seconds instead.
                 // A follow that returns at once waits out the same gap, so a dead stream cannot spin.
-                if (vm.transcriptState == TranscriptMode.ON && streamFailures < 3) {
+                // 2.2.32: a kept copy is confirmed by one read first: a stream may say nothing until the log grows.
+                if (vm.transcriptState == TranscriptMode.ON && !vm.transcriptSaved && streamFailures < 3) {
                     followed = vm.followTranscript(paneId)
                     if (followed) streamFailures = 0 else streamFailures++
                 }
@@ -502,7 +506,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         vm.paneReadProblem == null && ChatFallback.promptLike(screenText, pane?.agent)
     }
     // A question dialog the log says is open is never left as chat text only, whatever the screen read gave.
-    val logItems = if (vm.transcriptPane == paneId) vm.transcriptItems else emptyList()
+    val logItems = if (vm.transcriptPane == paneId) vm.liveItems else emptyList()
     val promptLike = promptOnScreen || remember(logItems, status) { TextQuestion.dialogOpenInLog(logItems, status) }
     val rawArmed = vm.rawAnswerNote(paneId) != null
     // 2.2.20 (the user: the fallback "comes up when not needed just the card hasn't finished rendering yet"): only once
@@ -1073,7 +1077,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 ChatOverflowMenu(menu, menuItems, onDismiss = { menu = false }) { item ->
                     menu = false
                     when (item.key) {
-                        ChatMenuKeys.VIEW -> { fullTerminal = !fullTerminal; if (fullTerminal) follow.reopen() }
+                        ChatMenuKeys.VIEW -> { fullTerminal = !fullTerminal; vm.pickTerminal(paneId, fullTerminal); if (fullTerminal) follow.reopen() }
                         ChatMenuKeys.FIND -> finding = true
                         ChatMenuKeys.HISTORY -> vm.screen = Screen.History(paneId)
                         ChatMenuKeys.FILES -> pane?.let { vm.openFiles(it.cwd.ifBlank { "~" }) }
@@ -1435,9 +1439,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 } else if (!vm.screenViewReady(paneId) && vm.paneReadProblem == null) {
                     // 2.2.0: an agent with a chat log shows that log; the terminal parsed into a chat showed
                     // here for a moment first, then jumped to the chat. The card below still shows at once.
+                    // 2.2.32: never the terminal here first; "Terminal view" in the menu shows it.
                     Text("Loading the chat…", color = Palette.Muted, fontSize = 15.sp)
-                    // 2.2.20: what the agent shows now is readable meanwhile, as the terminal it is.
-                    if (text.isNotBlank()) { TerminalView(text, null, liveSize); CarryPlaceIntoChat(scroll, chatFollow) }
                 } else if (text.isBlank()) {
                     // Say why the screen isn't there, rather than "Loading…" for ever (1.4.2).
                     Text(vm.terminalReadProblem?.let { "The app couldn't read this pane's screen yet ($it). It keeps trying." } ?: "Loading…",
@@ -1552,7 +1555,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // With a question open, its card is one tap away.
-                        if (commandScreen != null || prompt != null) ComposerChip("Back to chat", false) { fullTerminal = false }
+                        if (commandScreen != null || prompt != null) ComposerChip("Back to chat", false) { fullTerminal = false; vm.pickTerminal(paneId, false) }
                         commandScreen?.let { c ->
                             Text(if (c == "/usage" && pane?.agent == "hermes") "$c: usage report" else "$c: use the keys to choose",
                                 color = Palette.Muted, fontSize = 12.5.sp, maxLines = 1, softWrap = false)

@@ -653,7 +653,7 @@ internal suspend fun AppViewModel.readPaneImpl(paneId: String, forceLive: Boolea
             codexSteeringTarget = null
             return
         }
-        noteSettledScreen(serverId, paneId, text, visit)
+        noteSettledScreen(serverId, paneId, text)
         lastAppliedPaneRead = attempt
         paneReadsApplied++
         openingPanePreview = null
@@ -963,7 +963,7 @@ private fun AppViewModel.noteQuestionState(serverId: String?, paneId: String, sc
     // Another pane, another visit or a reconnect starts again.
     if (was == null || was.server != serverId || was.pane != paneId || was.visit != paneVisit || was.connection !== link) questionReads.clear()
     val status = pane?.let(::cardStatus)
-    val logged = transcriptPane == paneId && com.billmongan.herdrdroid.ui.TextQuestion.dialogOpenInLog(transcriptItems, status)
+    val logged = transcriptPane == paneId && com.billmongan.herdrdroid.ui.TextQuestion.dialogOpenInLog(liveItems, status)
     val state = questionReads.onRead("$serverId|$paneId", screen, pane?.agent, parsed, confirmed, status == Status.NEEDS_YOU, logged,
         mayWait = status != Status.WORKING)
     if (state == com.billmongan.herdrdroid.herdr.QuestionState.FAILED && (was?.state != state || was.pane != paneId))

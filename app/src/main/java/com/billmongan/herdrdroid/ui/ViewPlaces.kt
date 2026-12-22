@@ -1,11 +1,8 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import com.billmongan.herdrdroid.herdr.Pane
 
 /** Where one pane's chat and terminal were left, and whether each follows the bottom. */
@@ -25,18 +22,6 @@ internal class ViewPlace {
         if (terminalFollow.following || live.isBlank()) frozenRows = null
         else if (frozenRows == null || readingDialog != dialog) { frozenRows = live; readingDialog = dialog }
         return frozenRows ?: live
-    }
-}
-
-/** Drawn with the kept rows while the chat loads: scrolled up there, the chat that takes their place opens as far up. */
-@Composable
-internal fun CarryPlaceIntoChat(scroll: ScrollState, chat: ChatFollow) {
-    DisposableEffect(scroll, chat) {
-        onDispose { if (chat.draggedWhileLoading) chat.openAbove(scroll.maxValue - scroll.value) }
-    }
-    LaunchedEffect(scroll, chat) {
-        chat.draggedWhileLoading = false
-        scroll.interactionSource.interactions.collect { if (it is DragInteraction.Start) chat.draggedWhileLoading = true }
     }
 }
 

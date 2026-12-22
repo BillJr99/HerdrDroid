@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.liveItems
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.questions.BangCard
@@ -224,7 +225,7 @@ internal class BangPlaces(val scrolledUp: () -> Boolean) { val below = HashMap<S
 internal fun PaneBangCards(vm: AppViewModel, paneId: String, pane: Pane?, questionOpen: Boolean, places: BangPlaces, below: Boolean = false) {
     val server = vm.current?.id ?: return
     if (pane == null) return
-    val items = vm.transcriptItems
+    val items = vm.liveItems
     if (!below && vm.transcriptPaneId == paneId) LaunchedEffect(server, paneId, items, pane.sessionId, pane.terminalId, pane.cwd, pane.agent) {
         vm.readBangCards(server, pane, items)
     }
