@@ -226,22 +226,23 @@ fun QuestionsScreen(vm: AppViewModel) {
             hermesCard = { card ->
                 // Answers go only through the app's chat attached to this conversation (bridge check, mark tokens, confirms).
                 val chat = card.native?.let { vm.existingHermesChat() }?.takeIf { it.externalSession?.id == card.session.id }
-                HermesQuestionCard(
+                ReportScope(vm, vm.current?.id, vm.panes.firstOrNull { it.agent.equals("hermes", true) }?.id) { HermesQuestionCard(
                     card.takeIf { chat != null } ?: card.copy(native = null), now,
                     status = card.native?.let { p -> chat?.nativePromptStatus(p.target) },
                     actionsAvailable = chat?.nativePromptActionsAvailable == true,
                     onShow = { vm.loadHermesPrompt(card) },
                     onOpen = { vm.openHermesConversation(card.session) },
-                ) { value, confirmed -> card.native?.let { p -> chat?.nativePromptAnswer(p.target, value, confirmed) } }
+                ) { value, confirmed -> card.native?.let { p -> chat?.nativePromptAnswer(p.target, value, confirmed) } } }
             },
             bang = vm.bangCardsShown(),
-            bangCard = { card ->
+            entryScope = { e, card -> ReportScope(vm, e.source.serverId, e.source.pane.id, card) },
+            bangCard = { card -> ReportScope(vm, card.serverId, card.paneId) {
                 Column(Modifier.padding(horizontal = 12.dp)) {
                     BangCommandCardFor(vm, card)
                     TextButton(onClick = { vm.drawerOpen = false; vm.switchTo(card.serverId, card.paneId) },
                         modifier = Modifier.testTag("bang-open")) { Text("Open ${card.agentName}'s chat") }
                 }
-            },
+            } },
         )
     }
     takeAll?.let { snapshot ->
@@ -364,6 +365,8 @@ internal fun QuestionsList(
     /** 2.2.15: "!" commands agents asked you to run on the open server, each drawn by [bangCard]. */
     bang: List<com.billmongan.herdrdroid.questions.BangCard> = emptyList(),
     bangCard: @Composable (com.billmongan.herdrdroid.questions.BangCard) -> Unit = {},
+    /** 2.2.33: wraps each entry's card, so Report this knows its pane ([ReportScope]). */
+    entryScope: @Composable (QuestionEntry, @Composable () -> Unit) -> Unit = { _, card -> card() },
     /** 2.2.17 timed default: ms until [entry] is due (null when never), for the countdown line. */
     timedRemainingMs: (QuestionEntry) -> Long? = { null },
     /** Vetoes [entry] from the timed default ("Keep waiting"). */
@@ -429,7 +432,7 @@ internal fun QuestionsList(
                         modifier = Modifier.padding(start = 16.dp, top = 8.dp))
                 }
             }
-            item(key = e.key) { Column { KeepGuard {
+            item(key = e.key) { Column { KeepGuard { entryScope(e) {
                 QuestionEntryCard(e, now, sending(e), whole = remember(e.prompt, e.state, e.readAt, now) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
                     carried = carriedAnswer(e),
                     onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
@@ -441,7 +444,7 @@ internal fun QuestionsList(
                     onKeepWaiting = { onKeepWaiting(e) },
                     onStep = onStep?.let { step -> { i, t -> step(e, i, t) } },
                     onBack = onBack?.let { back -> { back(e) } }, held = held(e), canWait = { canWait(e, it) })
-            }
+            } }
                 // In the last entry's own item: an item of its own below the view would never be drawn.
                 if (index == entries.lastIndex && place.room > 0) CardRoom(place)
             } }
@@ -668,7 +671,7 @@ private fun QuestionEntryCardContent(
                 if (e.state == EntryState.ANSWERED) Text("Answered", color = Palette.Green, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.testTag("question-answered"))
             }
-            e.note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("question-note")) }
+            e.note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("question-note")); ReportButton(it) }
             timedRemainingMs?.let { remaining ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -686,6 +689,7 @@ private fun QuestionEntryCardContent(
                 e.state == EntryState.READING -> Text("Reading the question…", color = Palette.Muted, fontSize = 13.sp)
                 e.state == EntryState.UNREAD || p == null -> {
                     Text("The app couldn't read a question on this pane's screen.", color = Palette.Muted, fontSize = 13.sp)
+                    ReportButton(com.billmongan.herdrdroid.NO_CARD, known = true, mark = "${e.key}|${e.since}")
                     OutlinedButton(onClick = onOpen) { Text("Open pane") }
                 }
                 else -> {

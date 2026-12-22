@@ -76,7 +76,7 @@ internal fun ExternalHermesApproval(
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(label) }
         }
-        status?.let { Text(it, color = Palette.Muted) }
+        status?.let { Text(it, color = Palette.Muted); ReportButton(it) }
     }
     confirm?.let { choice ->
         AlertDialog(
@@ -157,7 +157,7 @@ internal fun ExternalHermesClarify(
             },
         ) { Text("Answer") }
         TextButton(enabled = enabled, onClick = { answer("") }) { Text("Skip") }
-        status?.let { Text(it, color = Palette.Muted) }
+        status?.let { Text(it, color = Palette.Muted); ReportButton(it) }
     }
 }
 

@@ -98,6 +98,8 @@ data class TmpProbe(
     val tmp: List<TmpPaneEntry>,
     /** The server's one-line caveat about its pane setup (today: no never_open list configured). */
     val warning: String? = null,
+    /** 2.2.33: the agents this server keeps private (its never_open list). */
+    val privateAgents: List<String> = emptyList(),
 )
 
 /**
@@ -106,7 +108,7 @@ data class TmpProbe(
  * not clean JSON, is not an object, or lacks `ok:true` gives null (unsupported/unknown, never empty). Agent rows
  * with a blank or missing name are dropped; a non-boolean `model_flag` or non-string `default_model` reads null; a
  * missing `workspace` reads null; the `tmp` rows use the same rules as the status parser; an optional
- * `warning` string is carried through verbatim. Nothing is invented.
+ * `warning` string is carried through verbatim, and `private` names the agents the server keeps private. Nothing is invented.
  */
 internal fun parseTmpProbe(text: String): TmpProbe? {
     if (text.length > TMP_STATUS_OUTPUT_LIMIT) return null
@@ -139,6 +141,7 @@ internal fun parseTmpProbe(text: String): TmpProbe? {
         workspace = (doc.opt("workspace") as? String)?.takeIf { it.isNotBlank() },
         tmp = tmp,
         warning = (doc.opt("warning") as? String)?.takeIf { it.isNotBlank() },
+        privateAgents = doc.optJSONArray("private")?.let { a -> List(a.length()) { a.opt(it) as? String }.filterNotNull().filter { it.isNotBlank() } }.orEmpty(),
     )
 }
 

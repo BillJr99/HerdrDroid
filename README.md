@@ -84,6 +84,12 @@ Taken on an Android emulator against a demo computer ("demo-box") running herdr 
   - **Grok, Copilot and Claude.** Grok's row leaves out its weekly limit and approval mode. Copilot's model shows in a narrow pane too, where its footer is cut short. Two Claude panes in one folder each show the model of their own session.
 - **An open question is never red (2.2.32).** When an answer was not sent, or may not have arrived, the agent's card and drawer row showed a red "!" even though the agent was still asking. While the agent waits for an answer they now show a yellow "?" in the very color of the question card, whether or not the app could make a card. Red stays for an answer that failed with no question left to answer, an agent that stopped on an error and a server the app can't reach.
 - **Report a screen parsing problem (2.2.17).** Long-press a session in the drawer and choose **Capture screen as fixture**. Review the visible screen and up to 200 recent lines. The app masks known names, addresses and paths, but other private text can remain. Cancel to discard the report or tap **Share report** to choose where to send the text file.
+- **Report this (2.2.33).** A note that says a message or an answer was not sent, or could not be confirmed, has a **Report this** button. So does a question the app could not turn into a card. For a card that shows the wrong thing, open the menu at its top right and choose **Report this card**.
+  - **What it holds.** The app keeps the pane as it was when the failure happened: up to 200 rows of the screen, the exact reason, the log lines about that pane, the agent and its version, the pane's size and the app version. If the app was not reading that pane then, the report says so. Known names, addresses, paths and secrets are masked, but other private text can remain.
+  - **Review it first.** Tap a line to take it out, and add a sentence if you like. **Save** puts the text file in `~/.herdrdroid/inbox` on the server the pane is on. **Share report** opens Android's share sheet. The report stays on the phone until you tap one of them. If the server is not connected, the report is kept on the phone and you can save it later.
+  - **Private panes.** For Hermes, and for the agents in the `never_open` list of the server's pane setup file, the report says that the screen was left out. **Add the screen text** puts it in. The app also leaves the screen out until the server has answered whether the pane is private.
+  - **The same failure again** raises the count on its report and does not make a second one.
+  - **Settings › Diagnostics › Reports** lists the last 50 reports you saved or shared. View, share or delete them there. Deleting a report removes it from the phone only.
 - **A working pane that stops moving (2.2.17).** When herdr says a pane on the open server is working but its screen has not changed for 10 minutes, the pane's card, its drawer row and its chat header show an orange **stale** badge. The badge is display only: herdr's own Working status is unchanged, and any new output or a status change clears it. Spinner glyphs, elapsed timers and token rates are left out of the comparison, so a pane whose agent is merely ticking its spinner is not called stale.
 - **Starting and closing sessions.** **New session** starts an agent in a folder you choose on the computer; **Close session** ends one.
 - **New temporary pane (2.2.17).** On a server whose pane setup file is in place, the drawer shows **＋ New temporary pane**. The sheet lists the agents that server allows, takes an optional model (only for agents that accept one at launch) and an optional card, and shows the server it will use. Create opens the pane and takes you to its chat. A server that has no pane setup says that temporary panes are not set up there. Copilot and Hermes are never offered, and a server can hide more agents with a `never_open` list (see [How the app treats the panes](#how-the-app-treats-the-panes)).
@@ -1054,6 +1060,11 @@ To keep a new test class safe:
 - **The APK won't install over the old app.** It was signed with a different key. See [Installing](#installing).
 
 ## Version history
+
+### 2.2.33
+
+- **Report this** opens a report from any note that says a message or an answer was not sent or not confirmed, from a question the app could not turn into a card, and from the menu of a card that looks wrong. It holds the screen and the reason from the moment of the failure, with names, addresses and paths masked. You review it before you save or share it.
+- **Reports** in Settings lists the reports you saved or shared.
 
 ### 2.2.32
 

@@ -1,7 +1,5 @@
 package com.billmongan.herdrdroid.ui
 
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
@@ -106,31 +104,35 @@ internal fun ScreenFixtureDialog(vm: AppViewModel, session: AppViewModel.Session
             failed = true
         }
     }
-    ScreenFixturePreview(file, failed, onDone) {
+    ScreenFixturePreview(file, failed, onDone, onShare = {
         shareBytes(context, it.bytes, it.fileName, "text/plain", open = false)
-    }
+    })
 }
 
+/** The check before a report leaves the phone. [body] replaces the plain text where the report can be edited and saved. */
 @Composable
 internal fun ScreenFixturePreview(
     file: PaneScreenExport?, failed: Boolean, onDone: () -> Unit, onShare: (PaneScreenExport) -> Unit,
+    onSave: (() -> Unit)? = null, doneLabel: String = "Cancel", body: (@Composable () -> Unit)? = null,
 ) {
-    AlertDialog(
+    FieldDialog(
         onDismissRequest = onDone,
         title = { Text("Report a problem") },
         text = {
-            Column {
-                Text("Check the attachment for personal details before sharing. Cancel if anything private remains.")
+            Text(if (body == null) "Check the attachment for personal details before sharing. Cancel if anything private remains."
+                else "Check the report for personal details before you save or share it.")
+            if (body != null) body() else {
                 Text(file?.fileName ?: if (failed) "Could not read this session." else "Reading the screen…")
-                file?.let { Text(it.text, Modifier.verticalScroll(rememberScrollState())) }
+                file?.let { Text(it.text) }
             }
         },
         confirmButton = {
+            onSave?.let { TextButton(onClick = it) { Text("Save") } }
             TextButton(enabled = file != null, onClick = {
                 file?.let(onShare)
-                onDone()
+                if (body == null) onDone()
             }) { Text("Share report") }
         },
-        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDone) { Text(doneLabel) } },
     )
 }

@@ -46,7 +46,7 @@ internal fun PromptRelayDialog(
                     !available -> "Destination unavailable. Check Fleet and reopen this dialog."
                     else -> result?.feedback
                 }
-                feedback?.let { Text(it) }
+                feedback?.let { Text(it); ReportButton(it) }
             }
         },
         confirmButton = {

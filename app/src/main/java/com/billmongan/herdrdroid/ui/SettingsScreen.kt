@@ -288,6 +288,7 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                 )
             }
             Section("Diagnostics") {
+                ReportsSetting(vm)
                 PaneDiagnostics(vm, back)
                 Diagnostics()
                 OutlinedButton(

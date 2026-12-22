@@ -1295,6 +1295,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     },
                     text = p.text,
                     chatBubble = inChat && p.awaitingLink,
+                    report = com.billmongan.herdrdroid.rowFailure(p),
                     note = p.said ?: com.billmongan.herdrdroid.shownHold(p.held, p.at)?.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
                     onRemove = { vm.removeHeld(p.id) },
                     onEdit = if (p.canResend || p.bound?.restoreDraft == false || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(p.text)) null
@@ -1349,6 +1350,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         text = q.text,
                         chatBubble = inChat,
                         needsTap = q.stuck,
+                        report = com.billmongan.herdrdroid.rowFailure(q),
                         note = if (!q.stuck && !q.inFlight() && (idleQueue.take(i).any { it.stuck } || vm.heldNeedsTap(q.paneId))) QUEUED_BEHIND
                             else if (q.note == null) QUEUED_FOR_QUESTION.takeIf { questionCard != null && !q.inFlight() }
                             else q.note.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
@@ -2137,6 +2139,8 @@ internal fun PendingMessageRow(
     /** 2.2.20: only a tap can send it, and later messages wait for it: the row stands out. */
     needsTap: Boolean = false,
     chatBubble: Boolean = false,
+    /** 2.2.33: what failed, once the message is not going by itself ([com.billmongan.herdrdroid.rowFailure]). */
+    report: String? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     // 2.2.20: the open menu keeps the items it opened with, so none moves under a finger; one that no longer applies is grey.
@@ -2188,6 +2192,7 @@ internal fun PendingMessageRow(
                 }
             }
         }
+        ReportButton(report ?: note, known = report != null)
         // 2.2.20: on a narrow phone with large text, Remove goes to a second line and no label is cut.
         if (!chatBubble) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             if (sendLabel != null && onSend != null) {
@@ -2621,6 +2626,10 @@ internal fun PromptCard(
                     modifier = Modifier.testTag("card-updated"))
                 if (checking && !sending && held?.title == null) Text("Checking", color = Palette.Muted, fontSize = 12.sp, maxLines = 1,
                     modifier = Modifier.testTag("card-checking"))
+                if (!p.readingQuestion && !readOnlyPreview && LocalReportThis.current != null) {
+                    Spacer(Modifier.weight(1f))
+                    CardReportMenu(p)
+                }
             }
             if (readOnlyPreview) {
                 onShowTerminal?.let { show ->
@@ -2647,6 +2656,7 @@ internal fun PromptCard(
                     else -> "The app couldn't verify all the details needed to answer this question."
                 },
                     color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-review-note"))
+                if (!p.readingQuestion) ReportButton(com.billmongan.herdrdroid.NO_CARD, known = true)
                 val visibleReview = p.region?.filter { it.isNotBlank() }?.takeIf {
                     p.choices.isEmpty() && p.parts?.blocks.isNullOrEmpty() && it.isNotEmpty() &&
                         it != listOf(com.billmongan.herdrdroid.herdr.UNREAD_SCREEN)

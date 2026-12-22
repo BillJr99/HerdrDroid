@@ -234,7 +234,7 @@ internal fun CrossServerCardView(
             }
             else -> {}
         }
-        note?.let { Text(it, color = Palette.Ink, fontSize = 13.sp) }
+        note?.let { Text(it, color = Palette.Ink, fontSize = 13.sp); ReportButton(it) }
         Row {
             when (state) {
                 CrossServerState.PENDING -> {

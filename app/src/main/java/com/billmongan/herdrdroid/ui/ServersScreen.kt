@@ -768,10 +768,13 @@ fun ErrorBanner(
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
     ) {
-        Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(message, color = Palette.OrangeInk, fontSize = 14.sp, modifier = Modifier.weight(1f))
-            if (secondLabel != null && onSecond != null) TextButton(onClick = onSecond) { Text(secondLabel, color = Palette.OrangeInk) }
-            TextButton(onClick = onAction) { Text(actionLabel, color = Palette.OrangeInk) }
+        Column {
+            Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(message, color = Palette.OrangeInk, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                if (secondLabel != null && onSecond != null) TextButton(onClick = onSecond) { Text(secondLabel, color = Palette.OrangeInk) }
+                TextButton(onClick = onAction) { Text(actionLabel, color = Palette.OrangeInk) }
+            }
+            ReportButton(message)
         }
     }
 }
