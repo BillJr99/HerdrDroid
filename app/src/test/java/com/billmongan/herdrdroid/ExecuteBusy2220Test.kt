@@ -203,6 +203,8 @@ class ExecuteBusy2220Test {
         vm.runCommand("p1", "/model sonnet")
         settle(1_500)
         assertEquals("waits=${vm.menuWaitWhy("p1")}", listOf("prompt|/model sonnet"), prompts())
+        // The first change is checked on the screen for a moment before the next one goes.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)); settle(500)
         file("title").writeText("Fixture")
         state("panes", listOf(pane)); state("paneTextPane", "p1"); state("paneText", res("idle").replace("@@", "11"))
         vm.runCommand("p1", "/model opus")

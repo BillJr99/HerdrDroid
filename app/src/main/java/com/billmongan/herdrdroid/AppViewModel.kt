@@ -1933,7 +1933,7 @@ class AppViewModel internal constructor(
 
     internal fun linkLostForPaneRead(e: Exception?, reason: String? = null) = linkLost(e, reason)
 
-    internal fun linkLost(e: Exception?, reason: String? = null) {
+    private fun linkLost(e: Exception?, reason: String? = null) {
         if (herdr == null) return
         // 2.2.6: soon after sign-in, a drop may be large replies lost on the Wi-Fi; the reconnect
         // below then uses small packets (once per sign-in). Every caller has checked that the

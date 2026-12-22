@@ -68,7 +68,7 @@ class HeldLows2233Test {
     @Test fun aSecondCopyThatWaitsIsMarkedSoTheLogCanEndIt() {
         rig.open("claude", Status.IDLE, claudeFrame("⏵⏵ auto mode on", working = false))
         val shown = checkNotNull(vm.pane(pane.id))
-        rig.state("screen", Screen.Agent(pane.id))
+        vm.screen = Screen.Agent(pane.id)
         rig.state("pendingSends", listOf(AppViewModel.PendingSend(5, pane.id, "hello", System.currentTimeMillis(), 0, undelivered = true,
             held = MAY_HAVE_SENT, serverId = rig.server.id, recipient = shown)))
         rig.state("link", Link.RECONNECTING)

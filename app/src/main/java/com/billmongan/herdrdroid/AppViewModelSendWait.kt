@@ -180,6 +180,8 @@ internal fun AppViewModel.backgroundWhenAble(paneId: String, occupant: Pane, tas
                 }
                 val why = first.await()
                 if (!why.startsWith("Not sent")) return@launch
+                // This try still holds the pane for a moment; a call before it lets go would say nothing.
+                while (paneId in backgroundingPanes) delay(50)
                 if (last || why !in PASSING_KEYS && why != KEY_TASK_MOVED) return@launch claudeTaskKey(paneId, key, { true }, expectTask = task, expect = occupant)
             }
             delay(2_000)

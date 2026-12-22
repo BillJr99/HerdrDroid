@@ -151,8 +151,10 @@ private fun AppViewModel.waitThenRun(paneId: String, what: String, why: String, 
     // A new or another session ends what still waited for this one.
     if (control == PaneControl.SESSION) controls.rows.keys.filter { it.startsWith("$busyKey|") && it != key }.forEach(::cancelControlWait)
     // Its own retry keeps its place; a newer action goes after what was sent since the one it replaces.
-    if (controls.waits[key] != null || key !in controls.place) controls.place[key] = System.nanoTime()
-    controls.waits.remove(key)?.cancel()
+    // The older one's end clears its place, so the new place is taken after it.
+    val older = controls.waits.remove(key)
+    older?.cancel()
+    if (older != null || key !in controls.place) controls.place[key] = System.nanoTime()
     controls.rows = controls.rows + (key to PaneControlState.ControlRow(key, control, what, why))
     DiagLog.log("menu", "$paneId: $what waits: $why")
     val job = viewModelScope.launch {
@@ -304,7 +306,7 @@ internal suspend fun AppViewModel.menuWrite(
     var r = once()
     // Another write is in the pane's lane: it is over in a moment.
     for (i in 0 until 10) if (r.stop == LocalPromptSend.Stop.LANE) { delay(200); r = once() }
-    (r.failure as? LinkDown)?.let { if (herdr === t.h) linkLost(it) }
+    (r.failure as? LinkDown)?.let { if (herdr === t.h) linkLostForPaneRead(it) }
     val name = pane(paneId)?.agentName ?: "the agent"
     return when (r.outcome) {
         LocalPromptSend.Outcome.SENT -> { (input as? MenuInput.Command)?.let { c -> pane(paneId)?.let { noteOwnCommand(t.server, it, c.text) } }; null }
