@@ -256,15 +256,11 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
             stopNote.remove(key)
             var outcome = Outcome.REFUSED
             var why = "Not sent: the pane didn't answer, so tap Send again."
-            var last = ""
-            var seen = 0
             var accepted = false
-            // True once the same stopping reason was read twice running: one odd frame of a redraw never stops a send.
-            fun twice(reason: String): Boolean {
-                seen = if (reason == last) seen + 1 else 1
-                last = reason
-                return seen >= 2
-            }
+            // True once a stopping reason was read twice: one odd frame of a redraw never stops a send, and a pane that
+            // flickers still stops with that reason.
+            val seen = HashSet<String>()
+            fun twice(reason: String): Boolean = !seen.add(reason)
             repeat(SEND_READS) { read ->
                 if (read > 0) port.pause(SETTLE_MS)
                 if (!allowed() || gate.isClosing(key)) return stop(Outcome.REFUSED, "Not sent: the app left this pane, so open it and tap Send again.")
@@ -301,8 +297,8 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                     return@repeat
                 }
                 if (!sameShownDraft(shownText, draft.text)) {
-                    val other = draft.text.lineSequence().joinToString(" ") { it.trim() }.take(60)
-                    if (halt(Outcome.CHANGED, "Not sent: the box now says \"$other\", so check it and tap Send again.")) return stop(outcome, why)
+                    // The box's words are not repeated here: they may be a pasted secret, and the card shows them anyway.
+                    if (halt(Outcome.CHANGED, "Not sent: the box now holds other text than the card showed, so read it and tap Send again.")) return stop(outcome, why)
                     return@repeat
                 }
                 if (draftSendBlock(draft, Status.IDLE, name) != null) {
@@ -312,7 +308,6 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                     halt(Outcome.NOT_SENDABLE, "Not sent: $name is busy, so tap Send again when it is idle.")
                     return@repeat
                 }
-                last = ""
                 val suggestion = harnessSuggestionShown(visible, pane.agent)
                 if (suggestion && accepted) return@repeat
                 val went = keyOnTap(key, shown, if (suggestion) "tab" else "enter", visible, allowed, port)
@@ -362,12 +357,15 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
             repeat(CONFIRM_READS) {
                 port.pause(SETTLE_MS)
                 val after = readOrNull { port.viewport(shown.id) }
-                val pane = readOrNull { port.pane(shown.id) } ?: shown
-                if (emptyBox(pane, after, display = true)) return Outcome.SENT
+                val read = readOrNull { port.pane(shown.id) }
+                if (emptyBox(read ?: shown, after, display = true)) return Outcome.SENT
+                // A second Enter needs the pane read too: without it nothing says who is there.
+                val pane = read ?: run { still = null; return@repeat }
                 still = after?.takeIf { screen ->
                     sameKeyOccupant(shown, pane) && (pane.scrollOffset ?: 0) == 0 &&
                         effectiveStatus(pane, screen).let { it == Status.IDLE || it == Status.DONE } &&
                         detectPrompt(forPhone(screen), false, pane.agent) == null && !hasRealDialogSignal(screen, pane.agent) &&
+                        dismissibleUsageFrame(pane.agent, screen) == null &&
                         paneDraftOf(screen, pane.agent)?.let { it.bounded && !it.menu && sameShownDraft(shownText, it.text) } == true &&
                         !harnessSuggestionShown(screen, pane.agent)
                 }?.let { pane to it }
@@ -540,14 +538,19 @@ internal fun isVibeStuckDraftStatusOverride(agent: String?, status: Status?, vis
         detectPrompt(forPhone(visible), true, agent) == null &&
         dismissibleUsageFrame(agent, visible) == null
 
+/** The bottom edge of an input box: a framed box's corner row, or a plain rule. */
+private val INPUT_BOX_BOTTOM = Regex("""^\s*(?:[╰└]|─{20,}\s*$)""")
 private val GROK_SUGGESTION_FOOTER = Regex("""^\s*Tab/→:accept suggestion\b""")
 
 /**
  * The box shows the harness's own suggested message, which Enter would not send until Tab accepts it. Only Grok says so:
- * its footer, the last row, reads "Tab/→:accept suggestion" (typed text gets "Enter:send").
+ * its footer, the last row, right under the input box, reads "Tab/→:accept suggestion" (typed text gets "Enter:send").
  */
-internal fun harnessSuggestionShown(screen: String, agent: String?): Boolean = agent.equals("grok", true) &&
-    GROK_SUGGESTION_FOOTER.containsMatchIn(stripAnsi(screen).lines().lastOrNull { it.isNotBlank() }.orEmpty())
+internal fun harnessSuggestionShown(screen: String, agent: String?): Boolean {
+    if (!agent.equals("grok", true)) return false
+    val rows = stripAnsi(screen).lines().filter { it.isNotBlank() }
+    return rows.size > 1 && GROK_SUGGESTION_FOOTER.containsMatchIn(rows.last()) && INPUT_BOX_BOTTOM.containsMatchIn(rows[rows.size - 2])
+}
 
 /** What the chat says after Send draft or Clear draft (2.1.0). */
 internal fun draftOutcomeText(outcome: PaneDraftAction.Outcome, agent: String, clear: Boolean, change: String? = null): String = when (outcome) {

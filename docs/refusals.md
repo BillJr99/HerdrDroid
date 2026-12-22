@@ -96,7 +96,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent: another send to this pane is still running, so wait for it to finish.` | A-guard | Guard 1: two writes into one input box would mix their text. |
 | `Not sent: the app left this pane, so open it and tap Send again.` | A-guard | The target is gone from the app: the lock, the background or a lost link. |
 | `Not sent: the box holds more than the screen shows, so send it at the computer.` | A-guard | Guard 1: the app cannot see all the text Enter would send. |
-| `Not sent: the box now says \"{}\", so check it and tap Send again.` | A-guard | Guard 1: the box holds other words than the card showed, seen on two reads; the card shows the new text. |
+| `Not sent: the box now holds other text than the card showed, so read it and tap Send again.` | A-guard | Guard 1: the box holds other words than the card showed, seen on two reads; the card shows the new text. |
 | `Not sent: the pane didn't answer, so tap Send again.` | B-soft | Send draft reads again for several tries first; the card stays and Send goes on the next tap. |
 | `Not sent: the pane is scrolled back at the computer, so scroll it to the bottom.` | B-soft | Send draft reads again for several tries first, then says what to do; the draft stays. |
 | `Not sent: the screen at the computer kept changing, so tap Send again.` | B-soft | The computer's check before the key turned down every try; the draft stays. |
