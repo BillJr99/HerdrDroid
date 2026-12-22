@@ -66,7 +66,7 @@ class QuietAlerts2233Test {
     @Test fun aFinishedAgentIsAQuietLine() {
         turn("All done.")
         assertTrue(titles().toString(), titles().isEmpty())
-        assertEquals("claude finished · fixture · Fixture", lines().single())
+        assertEquals("Claude finished · fixture · Fixture", lines().single())
     }
 
     @Test fun aPauseBetweenTwoTurnsIsNotAFinish() {
@@ -81,7 +81,7 @@ class QuietAlerts2233Test {
         Follows.set(prefs, server.id, pane, true)
         turn("Release 1.2 is published and every check passed.")
         val n = manager.activeNotifications.single { it.tag == null }.notification
-        assertTrue(n.extras.getCharSequence("android.title").toString().startsWith("claude finished"))
+        assertTrue(n.extras.getCharSequence("android.title").toString().startsWith("Claude finished"))
         assertTrue(n.extras.getCharSequence("android.text").toString().contains("every check passed"))
         assertFalse(n.group == NotificationCompat.GROUP_KEY_SILENT)
         assertTrue(lines().isEmpty())
