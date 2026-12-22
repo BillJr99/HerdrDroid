@@ -157,7 +157,8 @@ $holds""").panes.single()
         org.junit.Assert.assertEquals("Held until " + com.billmongan.herdrdroid.herdr.shortReset(Instant.ofEpochSecond(1798298280).toString(), now), label(0, "agy"))
         org.junit.Assert.assertNull(label(80, "agy"))
         org.junit.Assert.assertEquals("Held", label(80, "custom"))
-        org.junit.Assert.assertNull(label(120, "custom"))
+        // 2.2.32: a hold not read again for two minutes stays, with its age.
+        org.junit.Assert.assertEquals("Held · 2m ago", label(120, "custom"))
         org.junit.Assert.assertNull(label(0, "agy-tmp1"))
     }
 
@@ -210,7 +211,8 @@ $holds""").panes.single()
         val reading = quotas(42.0, null).getValue("claude").copy(at = old.toEpochMilli())
         rule.setContent { AgentQuota(PaneQuotaReading(42.0, old), reading, null, null) }
         rule.onNodeWithText("Quota 42% · 3h ago").assertIsDisplayed()
-        rule.onNodeWithText("Hold unknown").assertIsDisplayed()
+        rule.onNodeWithText("Was below limit").assertIsDisplayed()
+        rule.onNodeWithText("Below limit").assertDoesNotExist()
     }
 
     @Test fun aFreeRouteNeedsNoPlanFigureButCanStillBeHeld() {
