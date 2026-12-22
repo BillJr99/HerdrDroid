@@ -4337,7 +4337,9 @@ private val OPENCODE_AGENT_ROW = Regex("""^\s*[┃│]\s+(Build|Plan)\s+·\s+\S"
  * Claude in its default mode shows none, which reads as "default"; other agents return null.
  */
 fun agentMode(agent: String?, screen: String): String? {
-    val tail = screen.lines().filter { it.isNotBlank() }.takeLast(8).joinToString("\n")
+    // 2.2.33: Claude's mode row stands right under its input box, over any list of helper agents.
+    val under = if (agent.equals("claude", true)) claudeBoxRegion(screen)?.let { screen.lines().drop(it.last + 1).filter { r -> r.isNotBlank() }.take(2) } else null
+    val tail = (under ?: screen.lines().filter { it.isNotBlank() }.takeLast(8)).joinToString("\n")
     // 2.2.0: OpenCode's agent ("Build" or "Plan"), on its input box's bottom row: "┃  Build · <model>".
     if (isOpenCode(agent)) return stripAnsi(screen).lines().takeLast(12)
         .asReversed().firstNotNullOfOrNull { OPENCODE_AGENT_ROW.find(it)?.groupValues?.get(1)?.lowercase() }

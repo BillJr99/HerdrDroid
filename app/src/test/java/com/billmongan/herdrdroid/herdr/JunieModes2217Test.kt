@@ -87,7 +87,7 @@ class JunieBraveDialog2217Test {
     @Test fun enablingBraveWaitsForConfirmation() {
         val picked = mutableListOf<String>()
         val spec = checkNotNull(PaneControls.approvals("junie"))
-        rule.setContent { ModeDialog("Junie", spec, "off", idle = true, onPick = { picked += it }, onDismiss = {}) }
+        rule.setContent { ModeDialog("Junie", spec, "off", onPick = { picked += it }, onDismiss = {}) }
         rule.onNodeWithText("Brave auto (approves every tool)").performClick()
         rule.runOnIdle { assertTrue(picked.isEmpty()) }
         rule.onNodeWithText("Turn it on").performClick()

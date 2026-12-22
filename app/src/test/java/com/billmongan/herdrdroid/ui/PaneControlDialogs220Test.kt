@@ -24,7 +24,7 @@ class PaneControlDialogs220Test {
 
     @Test fun claudesBypassAsksFirst() {
         val picked = mutableListOf<String>()
-        rule.setContent { ModeDialog("Claude", PaneControls.modes("claude")!!, "default", idle = true, onPick = { picked += it }, onDismiss = {}) }
+        rule.setContent { ModeDialog("Claude", PaneControls.modes("claude")!!, "default", onPick = { picked += it }, onDismiss = {}) }
         rule.onNodeWithText("Default (asks before edits and commands)  (now)").assertIsDisplayed()
         rule.onNodeWithText("Plan mode").performClick()
         rule.runOnIdle { assertEquals(listOf("plan"), picked) }
@@ -32,7 +32,7 @@ class PaneControlDialogs220Test {
 
     @Test fun bypassNeedsTheConfirmation() {
         val picked = mutableListOf<String>()
-        rule.setContent { ModeDialog("Claude", PaneControls.modes("claude")!!, "default", idle = true, onPick = { picked += it }, onDismiss = {}) }
+        rule.setContent { ModeDialog("Claude", PaneControls.modes("claude")!!, "default", onPick = { picked += it }, onDismiss = {}) }
         rule.onNodeWithText("Bypass permissions (approves every tool)").performClick()
         rule.runOnIdle { assertEquals(emptyList<String>(), picked) }
         rule.onNodeWithText("Turn it on").performClick()
@@ -40,14 +40,14 @@ class PaneControlDialogs220Test {
     }
 
     @Test fun vibeNeverListsAutoApprove() {
-        rule.setContent { ModeDialog("Vibe", PaneControls.modes("vibe")!!, "default", idle = true, onPick = {}, onDismiss = {}) }
+        rule.setContent { ModeDialog("Vibe", PaneControls.modes("vibe")!!, "default", onPick = {}, onDismiss = {}) }
         rule.onNodeWithText("Accept edits").assertIsDisplayed()
         rule.onNodeWithText("Auto approve (approves every tool)").assertDoesNotExist()
     }
 
     @Test fun thinkingSendsTheLevel() {
         val picked = mutableListOf<String>()
-        rule.setContent { ThinkingDialog("Grok", PaneControls.thinking("grok")!!, "high", idle = true, onPick = { picked += it }, onDismiss = {}) }
+        rule.setContent { ThinkingDialog("Grok", PaneControls.thinking("grok")!!, "high", onPick = { picked += it }, onDismiss = {}) }
         rule.onNodeWithText("Now: high").assertIsDisplayed()
         rule.onNodeWithText("xhigh").performClick()
         rule.runOnIdle { assertEquals(listOf("xhigh"), picked) }

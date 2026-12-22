@@ -128,6 +128,13 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.cancelPaneDraft
+import com.billmongan.herdrdroid.closeAgentMenu
+import com.billmongan.herdrdroid.controlRows
+import com.billmongan.herdrdroid.resumeHermesWhenReady
+import com.billmongan.herdrdroid.runCommand
+import com.billmongan.herdrdroid.setThinking
+import com.billmongan.herdrdroid.switchMode
+import com.billmongan.herdrdroid.herdr.PaneControl
 import com.billmongan.herdrdroid.liveItems
 import com.billmongan.herdrdroid.pickTerminal
 import com.billmongan.herdrdroid.terminalPicked
@@ -1528,8 +1535,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
-            val linkWait = vm.linkWaitFor(paneId)
-            if ((!inChat && idleQueue.isNotEmpty()) || heldSends.isNotEmpty() || linkWait != null) {
+            val controlRows = vm.controlRows(paneId)
+            if ((!inChat && idleQueue.isNotEmpty()) || heldSends.isNotEmpty() || controlRows.isNotEmpty()) {
                 val rows = rememberScrollState()
                 Column(
                     Modifier.heightIn(max = 160.dp).scrollMark(rows).verticalScroll(rows),
@@ -1538,13 +1545,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     if (!inChat) queuedMessages()
                     heldSends.forEach { pendingRow(it) }
                     // 2.2.20: a menu action (a model change, a new session) that waits for its pane.
-                    linkWait?.let {
-                        androidx.compose.runtime.key(it) {
-                            PendingMessageRow(title = queuedTitle(vm.linkDown), text = it, note = vm.menuWaitWhy(paneId),
-                                onRemove = { if (vm.linkWaitFor(paneId) == it) vm.cancelLinkWait(paneId) },
-                                sendLabel = null, onSend = null, forceSendMenu = true)
-                        }
-                    }
+                    controlRows.forEach { androidx.compose.runtime.key(it.key, it.what) { ControlWaitRow(vm, paneId, it) } }
                 }
             }
             // 2.2.19: Claude never draws the cut-off top of a tall permission, so Terminal view shows the whole of it here.
@@ -1758,16 +1759,17 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
         }
 
+        ControlStopDialogs(vm, paneId)
         if (choosingModel && pane != null) AgentModelDialog(vm, paneId, pane, status,
             onClose = { choosingModel = false }, onPicker = { pickerWhat = "model"; readingPicker = true })
 
         if (choosingMode != null && pane != null) com.billmongan.herdrdroid.herdr.PaneControls.modeMenus(pane.agent).firstOrNull { it.title == choosingMode }?.let { spec ->
             ModeDialog(pane.agentName, spec, spec.read(liveScreenText),
-                idle = status == Status.IDLE || status == Status.DONE, onPick = { vm.switchMode(paneId, it, spec.title) }, onDismiss = { choosingMode = null })
+                busyNote = controlBusyNote(pane, status, if (spec.title == "Mode") PaneControl.MODE else PaneControl.APPROVALS), onPick = { vm.switchMode(paneId, it, spec.title) }, onDismiss = { choosingMode = null })
         }
         if (choosingThinking && pane != null) com.billmongan.herdrdroid.herdr.PaneControls.thinking(pane.agent)?.let { spec ->
             ThinkingDialog(pane.agentName, spec, spec.shown(liveScreenText) ?: vm.efforts[paneId],
-                idle = status == Status.IDLE || status == Status.DONE, onPick = { vm.setThinking(paneId, it) }, onDismiss = { choosingThinking = false })
+                busyNote = controlBusyNote(pane, status, PaneControl.THINKING), onPick = { vm.setThinking(paneId, it) }, onDismiss = { choosingThinking = false })
         }
         if (choosingSession && pane != null) com.billmongan.herdrdroid.herdr.SessionControls.forAgent(pane.agent)?.let { spec ->
             AgentSessionsDialog(vm, paneId, pane, spec, status, onClose = { choosingSession = false },
@@ -1794,7 +1796,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         }
         pickerMenu?.let { menuNow ->
             AlertDialog(
-                onDismissRequest = { pickerMenu = null },
+                // 2.2.33: left without a choice, the agent's own list is closed in the pane too.
+                onDismissRequest = { pickerMenu = null; vm.closeAgentMenu(paneId) },
                 title = { Text(menuNow.question.lines().firstOrNull()?.take(80)?.ifBlank { null } ?: if (pickerWhat == "session") "Choose a session" else "Choose a model") },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1888,9 +1891,7 @@ private fun AgentModelDialog(vm: AppViewModel, paneId: String, pane: com.billmon
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Now: " + (vm.modelLine(paneId) ?: "not known yet"), color = Palette.Muted, fontSize = 13.sp)
-                if (!idle) {
-                    Text("${pane.agentName} is working. A model you pick here is changed once it's done.", color = Palette.OrangeInk, fontSize = 14.sp)
-                }
+                controlBusyNote(pane, if (idle) Status.IDLE else status, PaneControl.MODEL, "/model name")?.let { Text(it, color = Palette.OrangeInk, fontSize = 14.sp) }
                 val choice: @Composable (String, String, Boolean) -> Unit = { label, cmd, current ->
                     Surface(
                         shape = RoundedCornerShape(12.dp), color = if (current) Palette.BlueSoft else Palette.Card,
@@ -2023,7 +2024,10 @@ private fun AgentSessionsDialog(vm: AppViewModel, paneId: String, pane: com.bill
         checking = menu.picking,
         onNew = { vm.newSession(paneId) },
         onPick = { s ->
-            if (hermesMenu && !menu.picking) {
+            if (hermesMenu && !menu.picking && status != Status.IDLE && status != Status.DONE) {
+                onClose()
+                vm.resumeHermesWhenReady(paneId, s)
+            } else if (hermesMenu && !menu.picking) {
                 menu.beginPick()
                 sessionScope.launch {
                     try {
