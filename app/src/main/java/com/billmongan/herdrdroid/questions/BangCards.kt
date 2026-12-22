@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid.questions
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Link
@@ -21,6 +22,9 @@ import com.billmongan.herdrdroid.diag.DiagLog
 import com.billmongan.herdrdroid.diag.Redact
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.UserItem
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /*
@@ -29,7 +33,8 @@ import kotlinx.coroutines.launch
  * stays, whatever the agent does meanwhile,
  * until you run or dismiss it or the agent takes it back. An answered request is remembered by a hash of where it was
  * asked, on the phone, so it does not come back after a restart; the command itself is not stored.
- * Nothing here runs anything by itself: one tap on Run is one run ([runBangCommand]).
+ * One tap on Run is one run ([runBangCommand]). What can't go yet waits and goes by itself (2.2.33); what may have
+ * started is never sent again without another tap.
  */
 
 /** One command an agent asked you to run, in [pane] as it was at the last read (its occupant and folder). */
@@ -70,16 +75,22 @@ internal data class BangCard(
 /** What became of a tap on Run (2.2.20). */
 internal enum class BangState { READY, QUEUED, SENDING, RAN, MAYBE, FAILED }
 
-/** [rowId] is the command's row in the app's queue, which says how it stands until it left; [tab] is where a script runs. */
-internal data class BangRun(val state: BangState, val rowId: Long? = null, val note: String? = null, val tab: CommandTab? = null) {
-    val deliveredToPane: Boolean get() = state == BangState.RAN && tab == null
+/**
+ * [rowId] is the command's row in the app's queue, which says how it stands until it left; [tab] is where a script runs.
+ * 2.2.33: [askedAt] and [tries] are for a new Command tab that could not open yet: when you tapped, and how often it was tried.
+ */
+internal data class BangRun(val state: BangState, val rowId: Long? = null, val note: String? = null, val tab: CommandTab? = null,
+    val askedAt: Long = 0, val tries: Int = 0) {
+    /** You tapped Run and the app has the rest to do: nothing waits for you. */
+    val tapped: Boolean get() = state == BangState.QUEUED || state == BangState.SENDING || state == BangState.RAN
 }
 
 /** [load] and [save] keep the answered requests on the phone: one "<kind> <hash>" a line, no command. */
 internal class BangCardStore(load: () -> String? = { null }, private val save: (String) -> Unit = {}) {
-    /** The Command tab whose output is offered, and whether it opens at once (View output on a card). */
+    /** The Command tab whose output is offered. */
     var output by mutableStateOf<CommandTab?>(null)
-    var showOutput = false
+    /** Opens the Command tabs that wait, while any does (2.2.33). */
+    var opener: Job? = null
     /** The open cards: each pane's oldest request last, so a new one never moves the others off the bottom of the chat. */
     var cards by mutableStateOf<List<BangCard>>(emptyList())
         private set
@@ -208,25 +219,15 @@ internal fun AppViewModel.heldBangs(paneId: String): List<String> =
     if (paneTextPane == paneId && pane(paneId)?.agent?.let(::canonicalAgent) == "claude") claudeWaitingBangs(paneText) else emptyList()
 
 /**
- * 2.2.22 (run dismiss): a card you tapped Run on is queued or on its way, so the views dismiss it at once. The store
- * keeps it, so a run that fails brings it back; one that may have run stays ([BangState.MAYBE]), and the guards in
- * [runBangCommand] are unchanged.
+ * 2.2.33: a card closes once its agent or its new Command tab has the command. Until then it says that the command runs or
+ * waits, so a tap never leaves you guessing. No card shows either for what the agent holds already (typed at the computer, say).
  */
-internal fun AppViewModel.bangCardDismissed(card: BangCard): Boolean {
-    val run = bangRun(card)
-    // 2.2.33: the agent holds it already (typed at the computer, say): no card while it does.
-    if (run.state != BangState.RAN && card.request.sendText?.let { c -> heldBangs(card.paneId).any { sameBang(it, c) } } == true) return true
-    return when (run.state) {
-        BangState.QUEUED, BangState.SENDING -> true
-        // Composer output appears in chat. A separate Command tab needs its View output button.
-        BangState.RAN -> run.deliveredToPane
-        else -> false
-    }
-}
+internal fun AppViewModel.bangCardDismissed(card: BangCard): Boolean = bangRun(card).state == BangState.RAN ||
+    card.request.sendText?.let { c -> heldBangs(card.paneId).any { sameBang(it, c) } } == true
 
 /**
- * The cards the Questions view and the drawer badge count: on the open server, for a pane that is still there with the
- * same agent session, whatever it is doing (2.2.20), without the ones already queued or on their way (2.2.22).
+ * The cards the Questions view shows: on the open server, for a pane that is still there with the same agent session,
+ * whatever it is doing (2.2.20).
  */
 internal fun AppViewModel.bangCardsShown(): List<BangCard> {
     val server = current?.id ?: return emptyList()
@@ -237,7 +238,7 @@ internal fun AppViewModel.bangCardsShown(): List<BangCard> {
         .filterNot { bangCardDismissed(it) }
 }
 
-/** The open cards of [pane] in the Chat: its cards, without the ones already queued or on their way (2.2.22). */
+/** The open cards of [pane] in the Chat. */
 internal fun AppViewModel.bangCardsInPane(pane: Pane): List<BangCard> {
     val server = current?.id ?: return emptyList()
     return bangCards.cards.filter { it.serverId == server && it.paneId == pane.id && it.sameOccupant(pane) }
@@ -245,7 +246,7 @@ internal fun AppViewModel.bangCardsInPane(pane: Pane): List<BangCard> {
 }
 
 /** The cards that still wait for you: not the ones that ran, nor the ones already queued or sending (2.2.22). */
-internal fun AppViewModel.bangCardsWaiting(): Int = bangCardsShown().count { bangRun(it).state != BangState.RAN }
+internal fun AppViewModel.bangCardsWaiting(): Int = bangCardsShown().count { !bangRun(it).tapped }
 
 /**
  * 2.2.22: whether [pane] on [serverId] still has a command card waiting for you, whatever its own status. The Agents
@@ -255,7 +256,7 @@ internal fun AppViewModel.waitingBangCard(serverId: String, pane: Pane): Boolean
     if (pane.isProbe) return false
     return bangCards.cards.any { c ->
         c.serverId == serverId && c.paneId == pane.id && c.sameOccupant(pane) &&
-            !bangCardDismissed(c) && bangRun(c).state != BangState.RAN
+            !bangCardDismissed(c) && !bangRun(c).tapped
     }
 }
 
@@ -263,14 +264,16 @@ internal fun AppViewModel.waitingBangCard(serverId: String, pane: Pane): Boolean
 internal fun AppViewModel.bangRun(card: BangCard): BangRun {
     val ready = BangRun(BangState.READY, note = if (bangCards.begun(card)) MAY_HAVE_RUN else null)
     val run = bangCards.runs[card.key] ?: return ready
-    if (run.rowId == null) return run
-    val row = queued.firstOrNull { it.id == run.rowId } ?: return ready
-    return run.copy(note = row.note, state = when {
-        row.inFlight() -> BangState.SENDING
-        row.mayHaveSent -> BangState.MAYBE
-        row.needsTap -> BangState.FAILED
-        else -> BangState.QUEUED
-    })
+    val now = if (run.rowId == null) run else {
+        val row = queued.firstOrNull { it.id == run.rowId } ?: return ready
+        run.copy(note = row.note, state = when {
+            row.inFlight() -> BangState.SENDING
+            row.mayHaveSent -> BangState.MAYBE
+            row.needsTap -> BangState.FAILED
+            else -> BangState.QUEUED
+        })
+    }
+    return if (now.state == BangState.QUEUED && linkDown) now.copy(note = "It runs by itself once the app is connected again.") else now
 }
 
 private const val MAY_HAVE_RUN = "This may already have run. Check the chat before you run it again."
@@ -289,12 +292,16 @@ internal fun bangRefusal(result: AppViewModel.LoginResult, why: Herdr.BangSend?,
 /**
  * Run on a card: one tap, one run, of exactly the command the card shows. For the agent's own shell mode it becomes a row
  * in the app's queue, which goes at once or waits for the agent; a script, or an agent without that mode, gets a new
- * Command tab ([newTab] asks for that too). Nothing happens for a card that changed, was answered, or is already on its way.
+ * Command tab ([newTab] asks for that too). Nothing runs for a card that changed or was answered, and the app says so
+ * (2.2.33); one that is already on its way shows that.
  */
 internal fun AppViewModel.runBangCommand(card: BangCard, newTab: Boolean = false) {
-    if (card.masked || !card.runnable || card.serverId != current?.id) return
-    val shown = bangCards.cards.firstOrNull { it.key == card.key && it.sameOccupant(card.pane) && it.displayed == card.displayed && it.folder == card.folder } ?: return
-    val live = pane(card.paneId)?.takeIf { card.sameOccupant(it) && !it.isProbe } ?: return
+    // Such a card has no Run.
+    if (card.masked || !card.runnable) return
+    val shown = bangCards.cards.firstOrNull { it.key == card.key && it.sameOccupant(card.pane) && it.displayed == card.displayed && it.folder == card.folder }
+        ?.takeIf { it.serverId == current?.id } ?: return flashNote("Not run: this request was answered or has changed.")
+    val live = pane(card.paneId)?.takeIf { card.sameOccupant(it) && !it.isProbe }
+        ?: return flashNote("Not run: that pane is gone or holds another session now.")
     val now = bangRun(shown)
     when (now.state) {
         BangState.SENDING, BangState.RAN -> return
@@ -312,22 +319,70 @@ internal fun AppViewModel.runBangCommand(card: BangCard, newTab: Boolean = false
             ?: bangCards.put(shown, BangRun(BangState.FAILED, note = "Not sent: the app could not queue it for this pane."))
         return
     }
-    bangCards.put(shown, BangRun(BangState.SENDING))
-    bangCards.begin(shown)
-    runInNewTab(shown) { tab, sent, why ->
+    openTab(shown, BangRun(BangState.QUEUED, askedAt = android.os.SystemClock.elapsedRealtime()))
+}
+
+/** How often a Command tab that provably did not start is tried, and how far apart (2.2.33). */
+private const val TAB_TRIES = 3
+private const val TAB_RETRY_MS = 3_000L
+
+/** 2.2.33: opens the Command tab for [card] now, or keeps it waiting as [asked] while nothing can reach the pane. */
+private fun AppViewModel.openTab(card: BangCard, asked: BangRun) {
+    if (android.os.SystemClock.elapsedRealtime() - asked.askedAt > AppViewModel.QueuedPrompt.COMMAND_WAIT_MS)
+        return bangCards.put(card, BangRun(BangState.FAILED, note = "Not run: it waited for over an hour. Tap Run to run it now."))
+    if (!canOpenTabs() || current?.id != card.serverId || pane(card.paneId) == null) {
+        bangCards.put(card, asked)
+        return openWaitingTabs()
+    }
+    bangCards.put(card, asked.copy(state = BangState.SENDING))
+    bangCards.begin(card)
+    runInNewTab(card) { tab, sent, why ->
         when {
-            sent == true -> bangCards.end(shown, ran = true, tab = tab)
-            sent == null -> bangCards.put(shown, BangRun(BangState.MAYBE, note = why))
-            else -> { bangCards.end(shown, ran = false); bangCards.put(shown, BangRun(BangState.FAILED, note = why)) }
+            sent == true -> {
+                bangCards.end(card, ran = true, tab = tab)
+                bangCards.output = tab
+                flashNote("Running in Command tab ${tab?.tab}.")
+            }
+            // Dismissed meanwhile: the card stays closed, and nothing is tried again.
+            bangCards.isSettled(card) -> if (sent == null) flashNote(checkNotNull(why))
+            sent == null -> bangCards.put(card, BangRun(BangState.MAYBE, note = why))
+            else -> {
+                bangCards.end(card, ran = false)
+                val tries = asked.tries + 1
+                if (tries < TAB_TRIES) {
+                    bangCards.put(card, asked.copy(tries = tries, note = "The computer could not open a new tab yet. The app tries again by itself."))
+                    openWaitingTabs()
+                } else {
+                    bangCards.put(card, BangRun(BangState.FAILED, note = why))
+                    // The pane holds another session by now, so its card shows nowhere.
+                    if (bangCardsShown().none { it.key == card.key }) flashNote(checkNotNull(why))
+                }
+            }
         }
     }
 }
 
-/** Dismiss: a command still waiting in the queue goes with its card; one on its way can't be called back. */
+private fun AppViewModel.canOpenTabs() = !linkDown && foreground && !locked
+
+/** Tries the Command tabs that wait again, until none does. Each is one card, so none ever starts twice. */
+private fun AppViewModel.openWaitingTabs() {
+    fun waiting() = bangCards.cards.filter { c -> bangCards.runs[c.key]?.let { it.state == BangState.QUEUED && it.rowId == null } == true }
+    if (bangCards.opener?.isActive == true) return
+    bangCards.opener = viewModelScope.launch {
+        while (waiting().isNotEmpty()) {
+            delay(TAB_RETRY_MS)
+            snapshotFlow { canOpenTabs() }.first { it }
+            for (card in waiting()) bangCards.runs[card.key]?.let { openTab(card, it) }
+        }
+    }
+}
+
+/** Dismiss always closes the card (2.2.33). A command that still waits goes with it; one on its way can't be called back, and the app says so. */
 internal fun AppViewModel.dismissBangCard(card: BangCard) {
     val run = bangRun(card)
-    if (run.state == BangState.SENDING) return
-    queued.firstOrNull { it.id == run.rowId }?.let { if (!cancelQueued(it)) return }
+    val row = queued.firstOrNull { it.id == run.rowId }
+    val late = if (row != null) !cancelQueued(row) else run.state == BangState.SENDING
+    if (late) flashNote("The command was already on its way, so it may still run.")
     bangCards.settle(card)
 }
 
@@ -351,7 +406,7 @@ internal fun AppViewModel.runChosen(pane: Pane, request: BangRequest, onRefused:
         else onRefused("Not run: the app could not queue it for this pane.")
     runInNewTab(card) { tab, sent, why ->
         when (sent) {
-            true -> { bangCards.showOutput = false; bangCards.output = tab; onStarted() }
+            true -> { bangCards.output = tab; onStarted() }
             false -> onRefused(checkNotNull(why))
             null -> { flashNote(checkNotNull(why)); onStarted() }
         }

@@ -72,20 +72,22 @@ internal fun bangStateText(card: BangCard, run: BangRun): String = when (run.sta
     BangState.READY -> run.note ?: if (card.composer) "Run sends it to ${card.agentName}, at once or as soon as ${card.agentName} can take it."
         else "Run opens a new Command tab for it."
     BangState.QUEUED -> "Queued. " + (run.note ?: "It runs as soon as ${card.agentName} can take it.")
-    BangState.SENDING -> "Sending…"
-    BangState.RAN -> "Running in Command tab ${run.tab?.tab}."
+    BangState.SENDING, BangState.RAN -> "Running…"
     BangState.MAYBE, BangState.FAILED -> run.note ?: "Not run."
 }
 
 /**
  * A tap counts only for what was under the finger: a card that has just appeared, moved, or changed what it would do
- * ([identity]) while the finger was down, or a moment before, takes no tap (2.2.20).
+ * ([identity]) while the finger was down, or a moment before, takes no tap (2.2.20). [onMissed] hears of a tap that did
+ * not count, so that it can be said (2.2.33).
  */
 @Composable
-internal fun Modifier.tapsOnlyAtRest(identity: Any): Modifier {
+internal fun Modifier.tapsOnlyAtRest(identity: Any, onMissed: () -> Unit = {}): Modifier {
     val now = rememberUpdatedState(identity)
+    val missed = rememberUpdatedState(onMissed)
     val slop = with(LocalDensity.current) { 8.dp.toPx() }
-    val place = remember { floatArrayOf(Float.NaN) }
+    /** Where the card counts as standing, and where it is now. */
+    val place = remember { floatArrayOf(Float.NaN, 0f) }
     var moves by remember { mutableIntStateOf(0) }
     val rest = remember { mutableStateOf<Any?>(null) }
     LaunchedEffect(identity, moves) {
@@ -96,6 +98,7 @@ internal fun Modifier.tapsOnlyAtRest(identity: Any): Modifier {
     }
     return onGloballyPositioned {
         val y = it.positionInRoot().y
+        place[1] = y
         if (!(abs(y - place[0]) <= slop)) { place[0] = y; rest.value = null; moves++ }
     }.pointerInput(Unit) {
         awaitEachGesture {
@@ -103,10 +106,17 @@ internal fun Modifier.tapsOnlyAtRest(identity: Any): Modifier {
             val aimed = now.value
             val still = rest.value == aimed
             if (!still) down.consume()
+            // A drag is no tap: judged by where the finger is on the screen, for a scrolled card follows it.
+            val x = down.position.x
+            val y = down.position.y + place[1]
+            var tap = true
+            var refused = false
             do {
                 val e = awaitPointerEvent(PointerEventPass.Initial)
-                if (!still || now.value != aimed || rest.value != aimed) e.changes.forEach { if (it.changedToUpIgnoreConsumed()) it.consume() }
+                if (e.changes.any { abs(it.position.x - x) > slop || abs(it.position.y + place[1] - y) > slop }) tap = false
+                if (!still || now.value != aimed || rest.value != aimed) e.changes.forEach { if (it.changedToUpIgnoreConsumed()) { it.consume(); refused = true } }
             } while (e.changes.any { it.pressed })
+            if (tap && refused) missed.value()
         }
     }
 }
@@ -129,9 +139,9 @@ internal fun BangCommandCard(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     onNewTab: () -> Unit = {},
-    onOutput: () -> Unit = {},
+    onMissed: () -> Unit = {},
 ) {
-    if (run.deliveredToPane) return
+    if (run.state == BangState.RAN) return
     val copyOnly = bangCopyOnlyWhy(card)
     var opened by remember(card.displayed) { mutableStateOf(false) }
     /** Lines below the edge of the box; null until it is laid out. */
@@ -139,7 +149,7 @@ internal fun BangCommandCard(
     val seen = opened || more == 0
     val offersRun = run.state == BangState.READY || run.state == BangState.FAILED || run.state == BangState.MAYBE
     Surface(shape = RoundedCornerShape(14.dp), color = Palette.Card, border = BorderStroke(1.5.dp, Palette.Orange),
-        modifier = modifier.fillMaxWidth().tapsOnlyAtRest(Triple(card.key, card.displayed, card.folder to offersRun)).testTag("bang-card")) {
+        modifier = modifier.fillMaxWidth().tapsOnlyAtRest(Triple(card.key, card.displayed, card.folder to offersRun)) { if (offersRun) onMissed() }.testTag("bang-card")) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(card.title, color = Palette.OrangeInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.testTag("bang-title"))
@@ -171,16 +181,14 @@ internal fun BangCommandCard(
                             BangState.READY, BangState.FAILED -> "Run"
                             BangState.MAYBE -> "Run again"
                             BangState.QUEUED -> "Queued"
-                            BangState.SENDING -> "Sending…"
-                            BangState.RAN -> "Running"
+                            BangState.SENDING, BangState.RAN -> "Running"
                         }, maxLines = 1)
                     }
                 }
                 OutlinedButton(onClick = onCopy, modifier = Modifier.testTag("bang-copy")) { Text("Copy") }
-                OutlinedButton(onClick = onDismiss, enabled = run.state != BangState.SENDING, modifier = Modifier.testTag("bang-dismiss")) { Text("Dismiss") }
-                // A script's own tab has its output; until then the agent's own shell may be passed over for a new tab.
-                if (run.tab != null) TextButton(onClick = onOutput, modifier = Modifier.testTag("bang-output")) { Text("View output") }
-                else if (copyOnly == null && card.composer) TextButton(onClick = onNewTab, enabled = (offersRun || run.state == BangState.QUEUED) && seen,
+                OutlinedButton(onClick = onDismiss, modifier = Modifier.testTag("bang-dismiss")) { Text("Dismiss") }
+                // The agent's own shell may be passed over for a new tab.
+                if (copyOnly == null && card.composer) TextButton(onClick = onNewTab, enabled = (offersRun || run.state == BangState.QUEUED) && seen,
                     modifier = Modifier.testTag("bang-new-tab")) { Text("Run now in a new tab") }
             }
         }
@@ -210,7 +218,7 @@ internal fun BangCommandCardFor(vm: AppViewModel, card: BangCard, modifier: Modi
         onDismiss = { vm.dismissBangCard(card) },
         modifier = modifier,
         onNewTab = { vm.runBangCommand(card, newTab = true) },
-        onOutput = { vm.bangCards.output = null; vm.bangCards.showOutput = true; vm.bangCards.output = run.tab })
+        onMissed = { vm.flashNote("The card moved as you tapped, so nothing happened. Tap again.") })
 }
 
 /** 2.2.33: the commands [agentName] has taken and runs by itself once its turn ends. The chat shows each one when it starts. */
