@@ -1,0 +1,30 @@
+package com.billmongan.herdrdroid
+
+import android.app.Application
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.notify.AgentsWidget
+import com.billmongan.herdrdroid.notify.WidgetState
+import com.billmongan.herdrdroid.store.AppPrefs
+import java.time.Instant
+
+/** 2.2.33: one server's list as the app shows it, for the home-screen widget. Only a list just read ([complete]) moves its time. */
+internal fun AppViewModel.widgetSeen(serverId: String, list: List<Pane>, complete: Boolean, now: Long = System.currentTimeMillis()) {
+    val label = servers.firstOrNull { it.id == serverId }?.label ?: return
+    val app = getApplication<Application>()
+    val prefs = AppPrefs(app)
+    val before = WidgetState.read(prefs.widgetState)
+    val was = before.servers[serverId]
+    if (!complete && (was == null || list.isEmpty())) return
+    val next = before.seen(serverId, label, list, if (complete) now else was!!.at) { holdFor(serverId, it)?.active(Instant.now()) == true }
+        .let { s -> s.copy(servers = s.servers.filterKeys { id -> servers.any { it.id == id } }) }
+    val same = next.servers.keys == before.servers.keys && next.servers.getValue(serverId).same(was)
+    // The same again: its new time is written once a minute, before the widget would call it old.
+    if (same && next.servers.getValue(serverId).at - was!!.at < 60_000L) return
+    prefs.widgetState = next.save()
+    if (!same || before.stale(now) != null) redrawWidget()
+}
+
+internal fun AppViewModel.redrawWidget() {
+    AgentsWidget.appLocked = locked
+    runCatching { AgentsWidget.update(getApplication()) }
+}

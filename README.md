@@ -318,6 +318,8 @@ If the question disappeared or changed, another agent took the pane, or the app 
 
 ### Alerts and Watching
 
+<a id="widget"></a>**Home-screen widget (2.2.33).** Long-press your home screen, choose Widgets and place **HerdrDroid**. It counts the agents waiting on you, working and held by a usage limit, over every server the app reads. At 2x1 it shows the counts; from 3x2 it also names up to three waiting agents, the longest wait first. It follows the phone's light or dark theme. While the app is locked it shows only the counts. When a server has not been read for five minutes the widget says so, for example "Last seen 10 min ago". It never opens a connection or wakes the phone: the app updates it on each reading, and the ages in it are redrawn about every ten minutes while the phone is awake anyway. Tap it to open the list of agents.
+
 - **Watching.** With **Tell me when an agent needs me** on, the app keeps watching your agents in the background (a quiet "Watching" notification shows) and alerts you when one starts waiting on a question. It can watch your other saved servers too.
 - **No alert for the agent you are looking at (2.2.20).** While the app is open and unlocked on an agent's chat or terminal, its question raises no alert, and an alert already showing for it goes away. If you leave that agent, switch servers, go to another app or lock the phone with the question still open, the alert comes then, once. The Questions view shows the question too, so going there brings the alert only when you leave that view. The alert waits for an answer you just gave on the card or in the terminal, and an error you already saw does not sound again. When the app has no connection to read the screen, as on a WebSocket server in the background, the alert says only that the agent may need you; it is silent when the last screen showed that nothing was being asked, or when you had just answered. Alerts for other agents don't change.
 - **Answering from the alert.** The alert comes at once and first says only that the agent is asking a question; once the app has read the same complete dialog twice it updates the same alert, silently, to the question and its options, unless you already opened or dismissed it. A question's alert has its first two options and Esc, and a **Reply** button when the question takes typed text (**Type answer** for OpenCode's own-answer row). A tapped button turns the alert into "Sending your answer", then "Answered". A button answers only if the same question, with the same option, is still on screen; otherwise the alert says to open the app.
@@ -1061,6 +1063,10 @@ To keep a new test class safe:
 - **The APK won't install over the old app.** It was signed with a different key. See [Installing](#installing).
 
 ## Version history
+
+### 2.2.33
+
+- The home-screen widget covers every server: how many agents wait on you, work or are held by a usage limit, and which one has waited longest. See [Home-screen widget](#widget).
 
 ### 2.2.32
 

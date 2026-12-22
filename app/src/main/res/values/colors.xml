@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The home-screen widget follows the phone's own light or dark theme, not the app's setting. -->
+<resources>
+    <color name="widget_ground">#F7FFFFFF</color>
+    <color name="widget_text">#FF1B1F27</color>
+    <color name="widget_muted">#FF545C6B</color>
+    <color name="widget_needs">#FF9A4A00</color>
+</resources>
