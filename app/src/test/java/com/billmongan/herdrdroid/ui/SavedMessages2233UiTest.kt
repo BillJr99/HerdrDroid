@@ -23,6 +23,7 @@ import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.SavedMessage
 import com.billmongan.herdrdroid.SavedMessages
+import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import org.junit.After
