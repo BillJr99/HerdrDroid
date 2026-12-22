@@ -105,6 +105,7 @@ import com.billmongan.herdrdroid.herdr.PastSession
 import com.billmongan.herdrdroid.herdr.PaneClose
 import com.billmongan.herdrdroid.herdr.forPhone
 import com.billmongan.herdrdroid.transcript.lastReply
+import com.billmongan.herdrdroid.transcript.thisSession
 import com.billmongan.herdrdroid.transcript.toMarkdown
 import com.billmongan.herdrdroid.herdr.clippedDialogReview
 import com.billmongan.herdrdroid.herdr.completeClippedDialog
@@ -3908,6 +3909,7 @@ class AppViewModel internal constructor(
      */
     private fun maintainChats(before: Map<String, Pane>, fresh: List<Pane>) {
         val sid = current?.id ?: return
+        noteSessions(sid, fresh)
         shownSeat.replaced(sid, transcriptPane, before, fresh, itemsFrom.session, liveSessions)?.let { forgetChat(sid, it); blankTranscript(it) }
         val ids = fresh.map { it.id }.toSet()
         for (k in transcriptCache.keys.filter { it.startsWith("$sid|") }) {
@@ -3959,7 +3961,7 @@ class AppViewModel internal constructor(
 
     /** 2.2.20: the commands a chat read in the background asks you to run; one asked more than a day ago is not news. */
     private fun readBangCards(sid: String, p: Pane, c: CachedChat) =
-        readBangCards(sid, p, c.items) { r -> (c.logTimes[r.item] ?: 0L) > seenNow() - 86_400_000L }
+        readBangCards(sid, p, c.items.thisSession()) { r -> (c.logTimes[r.item] ?: 0L) > seenNow() - 86_400_000L }
 
     /** Folds a background read in, its computer clock noted first so the app's own times use it (1.4.3, from review). */
     private fun mergeRead(c: CachedChat, r: TranscriptRead): CachedChat {
@@ -4189,8 +4191,7 @@ class AppViewModel internal constructor(
         }
         if (r.reset) {
             transcriptMore = r.more
-            transcriptStart = runCatching { org.json.JSONObject(r.cursor).optLong("start", -1L) }.getOrDefault(-1L)
-            transcriptFile = runCatching { org.json.JSONObject(r.cursor).optString("file").ifBlank { null } }.getOrNull()
+            Transcript.startOf(r.cursor).let { transcriptFile = it.first; transcriptStart = it.second }
         }
         r.title?.let { transcriptTitle = it }
         // 2.2.0: the session the terminal is really in, as the reader found it (the chat already follows it).
@@ -4229,7 +4230,7 @@ class AppViewModel internal constructor(
         }
         lastSent?.let { (pid, text) ->
             val want = text.filterNot { it.isWhitespace() }.take(60)
-            if (pid == paneId && transcriptItems.takeLast(16).any { it is UserItem && com.billmongan.herdrdroid.herdr.hermesTypedTextOf(it.text).filterNot { c -> c.isWhitespace() }.take(60) == want }) {
+            if (pid == paneId && transcriptItems.thisSession().takeLast(16).any { it is UserItem && com.billmongan.herdrdroid.herdr.hermesTypedTextOf(it.text).filterNot { c -> c.isWhitespace() }.take(60) == want }) {
                 lastSentMark = null
             }
         }
@@ -4238,7 +4239,7 @@ class AppViewModel internal constructor(
         if (mine.isNotEmpty()) {
             // A slash command is logged as a note naming it ("/model opus" shows as "model opus" or
             // "/model opus"), not as your message: a note that came in after it was sent clears it.
-            val notes = transcriptItems.takeLast(30).filterIsInstance<com.billmongan.herdrdroid.transcript.NoteItem>().map { norm(it.text.removePrefix("/")) }
+            val notes = transcriptItems.thisSession().takeLast(30).filterIsInstance<com.billmongan.herdrdroid.transcript.NoteItem>().map { norm(it.text.removePrefix("/")) }
             // A send still waiting (1.4.4) was never typed: a copy of it in the log is another message (from Grok's review).
             val seen = mine.filter { p -> !p.waiting && !p.awaitingLink && (
                 sameTextCount(p.text) > p.seenBefore ||
@@ -4276,21 +4277,20 @@ class AppViewModel internal constructor(
         private set
 
     /** True when the open chat's log can be read further back (logs kept as files). */
-    val canLoadEarlier: Boolean get() = transcriptMore && transcriptStart > 0 && transcriptFile != null
+    val canLoadEarlier: Boolean get() = transcriptMore && earlierPoint() != null
+    private fun earlierPoint() = Transcript.earlierPoint(transcriptItems, transcriptCursor, transcriptFile, transcriptStart)
 
     /** Reads the 1.5 MB of the log before what is shown and adds it at the top of the chat. */
     fun loadEarlier(paneId: String) {
         val p = pane(paneId) ?: return
-        val file = transcriptFile ?: return
-        if (loadingEarlier || transcriptStart <= 0) return
+        val (file, start) = earlierPoint() ?: return
+        if (loadingEarlier) return
         loadingEarlier = true
         viewModelScope.launch {
             try {
                 // The same session as on screen (1.3.0, from a code review): pin the shown file and keep the
                 // live cursor's pin fields, or the reader opens the newest session for the folder instead.
-                val live = runCatching { org.json.JSONObject(transcriptCursor) }.getOrNull()
-                val cur = org.json.JSONObject().put("file", file).put("earlier", transcriptStart).put("pin", live?.optString("pin")?.ifBlank { null } ?: file)
-                    .apply { for (k in listOf("pin_sid", "db")) live?.optString(k)?.ifBlank { null }?.let { put(k, it) } }.toString()
+                val cur = Transcript.earlierCursor(file, start, transcriptCursor, withChain(p).chain)
                 val r = quietly { it.transcript(p, cur, transcriptScript) } ?: return@launch
                 if (!r.ok || transcriptPane != paneId) return@launch
                 val older = Transcript.merge(emptyList(), r.items, true)
@@ -4301,7 +4301,7 @@ class AppViewModel internal constructor(
                 transcriptTimes = recorded + transcriptTimes
                 transcriptSeen = Transcript.markSeen(transcriptSeen, transcriptItems, Transcript.keysOf(r.items), transcriptTimes, seenNow(), bulk = true)
                 transcriptShown = Transcript.stampShown(transcriptShown, transcriptItems, transcriptLogTimes, transcriptTimes, seenNow())
-                transcriptStart = runCatching { org.json.JSONObject(r.cursor).optLong("start", 0L) }.getOrDefault(0L)
+                Transcript.startOf(r.cursor).let { transcriptFile = it.first ?: file; transcriptStart = it.second }
                 transcriptMore = r.more
             } finally {
                 loadingEarlier = false
@@ -4598,7 +4598,7 @@ class AppViewModel internal constructor(
     private fun sameTextCount(text: String): Int {
         val want = norm(text)
         // 2.2.17: Hermes logs a typed file path (a Send a secret path) as "[User attached file: <path>]".
-        return transcriptItems.count { it is UserItem && norm(com.billmongan.herdrdroid.herdr.hermesTypedTextOf(it.text)) == want }
+        return transcriptItems.thisSession().count { it is UserItem && norm(com.billmongan.herdrdroid.herdr.hermesTypedTextOf(it.text)) == want }
     }
 
     /**
@@ -8281,18 +8281,20 @@ class AppViewModel internal constructor(
      * ([com.billmongan.herdrdroid.herdr.claudeAskLogHistory]).
      */
     internal fun pendingClaudeAsk(serverId: String?, paneId: String): com.billmongan.herdrdroid.herdr.LoggedAsk? {
-        val items = if (serverId == current?.id && transcriptPane == paneId) liveItems
-            else transcriptCache["$serverId|$paneId"]?.items ?: return null
+        val items = cardItems(serverId, paneId) ?: return null
         val call = items.lastOrNull { it is ToolItem && it.name == "AskUserQuestion" }
             as? ToolItem ?: return null
         if (call.state != com.billmongan.herdrdroid.transcript.ToolState.RUNNING) return null
         return com.billmongan.herdrdroid.herdr.LoggedAsk.parse(call.input)
     }
 
+    /** The log items a pane's card may be made from: never an earlier session's (2.2.32). */
+    private fun cardItems(serverId: String?, paneId: String): List<Item>? =
+        if (serverId == current?.id && transcriptPane == paneId) liveItems else transcriptCache["$serverId|$paneId"]?.items?.thisSession()
+
     /** The tool call the agent's log has open on [paneId], if the app has read that far. */
     internal fun runningCall(serverId: String, paneId: String): String? {
-        val items = if (serverId == current?.id && transcriptPane == paneId) liveItems else transcriptCache["$serverId|$paneId"]?.items
-        return items?.lastOrNull { it is ToolItem && it.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING }
+        return cardItems(serverId, paneId)?.lastOrNull { it is ToolItem && it.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING }
             ?.let { (it as ToolItem).id }
     }
     /**
@@ -8301,8 +8303,7 @@ class AppViewModel internal constructor(
      * rows of the visible screen prove a question: one above them may be answered already.
      */
     internal fun wholeQuestionFor(serverId: String?, paneId: String, screen: String?): com.billmongan.herdrdroid.herdr.LoggedQuestion? {
-        val items = if (serverId == current?.id && transcriptPane == paneId) liveItems
-            else transcriptCache["$serverId|$paneId"]?.items ?: return null
+        val items = cardItems(serverId, paneId) ?: return null
         val at = items.indexOfLast { it is ToolItem && com.billmongan.herdrdroid.herdr.loggedAskOf(it.input) != null }
         val call = items.getOrNull(at) as? ToolItem ?: return null
         // Codex logs a result for its asking call before the answer; your next message ends it.
@@ -8316,8 +8317,7 @@ class AppViewModel internal constructor(
     }
 
     private fun pendingClaudeToolUse(serverId: String?, paneId: String): com.billmongan.herdrdroid.herdr.LoggedToolUse? {
-        val items = if (serverId == current?.id && transcriptPane == paneId) liveItems
-            else transcriptCache["$serverId|$paneId"]?.items ?: return null
+        val items = cardItems(serverId, paneId) ?: return null
         val call = items.lastOrNull { it is ToolItem && it.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING && it.name != "AskUserQuestion" }
             as? ToolItem ?: return null
         return com.billmongan.herdrdroid.herdr.LoggedToolUse.fromToolItem(call.name, call.input, call.diff?.old, call.diff?.new, call.patch)
@@ -15006,7 +15006,7 @@ class AppViewModel internal constructor(
 
     /** The pane the log reader follows. After an app /resume, that is the resumed session until the guess ends. */
     internal fun paneForLogRead(p: Pane): Pane {
-        if (p.agent != "hermes") return p
+        if (p.agent != "hermes") return withChain(p)
         val shown = hermesPendingSession(p.id) ?: return p
         if (shown == p.sessionId) return p
         return p.copy(sessionId = shown)

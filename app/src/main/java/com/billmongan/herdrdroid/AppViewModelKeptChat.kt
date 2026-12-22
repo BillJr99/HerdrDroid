@@ -8,11 +8,14 @@ import com.billmongan.herdrdroid.transcript.ChatStore
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.LiveSession
 import com.billmongan.herdrdroid.transcript.TranscriptRead
+import com.billmongan.herdrdroid.transcript.thisSession
+import org.json.JSONArray
+import org.json.JSONObject
 
 // 2.2.32: the chat draws first. What that needs beyond the view model's own private state.
 
-/** The open chat's items that a card or a button may be made from: none of a kept, unconfirmed copy. */
-internal val AppViewModel.liveItems: List<Item> get() = if (transcriptSaved) emptyList() else transcriptItems
+/** The open chat's items that a card or a button may be made from: none of a kept, unconfirmed copy, nor an earlier session's. */
+internal val AppViewModel.liveItems: List<Item> get() = if (transcriptSaved) emptyList() else transcriptItems.thisSession()
 
 /** The user picked the Terminal view for this pane, kept across restarts. */
 internal fun AppViewModel.terminalPicked(paneId: String): Boolean = current?.id?.let { "$it|$paneId" in prefs.terminalPanes } == true
@@ -26,6 +29,56 @@ internal fun AppViewModel.pickTerminal(paneId: String, terminal: Boolean) {
 internal fun AppViewModel.forgetTerminalPicks(serverId: String, keep: Set<String> = emptySet()) {
     val gone = prefs.terminalPanes.filter { it.startsWith("$serverId|") && it.removePrefix("$serverId|") !in keep }
     if (gone.isNotEmpty()) prefs.terminalPanes -= gone.toSet()
+    prefs.paneSessions = SessionChain.keep(prefs.paneSessions, serverId, keep)
+}
+
+/** Notes the session herdr names for each of the server's panes, so a chat can go on above a restart. */
+internal fun AppViewModel.noteSessions(serverId: String, panes: List<Pane>) {
+    val was = prefs.paneSessions
+    val now = SessionChain.note(was, serverId, panes)
+    if (now != was) prefs.paneSessions = now
+}
+
+/** [p] with the sessions it was seen in, for reading its chat. */
+internal fun AppViewModel.withChain(p: Pane): Pane = p.copy(chain = SessionChain.of(prefs.paneSessions, current?.id, p))
+
+/**
+ * The sessions herdr named for each pane, oldest first (2.2.32): {"server|pane": {"t": terminal, "a": agent,
+ * "s": [ids]}}. A planned restart starts a new log, and only the pane says which session came before it: several
+ * panes can work in one folder. Another terminal or agent in the pane starts over.
+ */
+internal object SessionChain {
+    private const val MAX = 8
+    private val AGENTS = setOf("claude", "codex", "pi", "omp")
+    private fun parse(s: String) = runCatching { JSONObject(s) }.getOrDefault(JSONObject())
+    private fun ids(o: JSONObject?, p: Pane): List<String> = o?.takeIf { it.optString("t") == p.terminalId && it.optString("a") == p.agent?.lowercase() }
+        ?.optJSONArray("s")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty()
+
+    fun note(stored: String, serverId: String, panes: List<Pane>): String {
+        val all = parse(stored)
+        var changed = false
+        for (p in panes) {
+            val agent = p.agent?.lowercase()?.takeIf { it in AGENTS } ?: continue
+            val sid = p.sessionId ?: continue
+            val terminal = p.terminalId ?: continue
+            val had = ids(all.optJSONObject("$serverId|${p.id}"), p)
+            if (had.lastOrNull() == sid) continue
+            all.put("$serverId|${p.id}", JSONObject().put("t", terminal).put("a", agent).put("s", JSONArray((had - sid + sid).takeLast(MAX))))
+            changed = true
+        }
+        return if (changed) all.toString() else stored
+    }
+
+    fun of(stored: String, serverId: String?, p: Pane): List<String> =
+        if (p.agent?.lowercase() in AGENTS) ids(parse(stored).optJSONObject("$serverId|${p.id}"), p) else emptyList()
+
+    /** Without the server's panes that are not in [panes]. */
+    fun keep(stored: String, serverId: String, panes: Set<String>): String {
+        val all = parse(stored)
+        val gone = all.keys().asSequence().filter { it.startsWith("$serverId|") && it.removePrefix("$serverId|") !in panes }.toList()
+        gone.forEach(all::remove)
+        return if (gone.isEmpty()) stored else all.toString()
+    }
 }
 
 /** The session [r]'s items came from: the terminal's own while herdr is behind it, else the one asked for, or found. */

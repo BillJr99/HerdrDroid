@@ -49,6 +49,8 @@ data class Pane(
     val serverTabLabel: String? = null,
     /** 2.2.32: the session log file herdr names for agents it knows by a path (pi), not by an id. */
     val sessionLog: String? = null,
+    /** 2.2.32: the sessions herdr named for this pane, oldest first; set only on the copy a chat read is made with. */
+    val chain: List<String> = emptyList(),
 ) {
     /** Disposable probes use a reserved tab label, independent of pane titles and agent output. */
     val isProbe: Boolean get() = tabLabel.startsWith("probe-")

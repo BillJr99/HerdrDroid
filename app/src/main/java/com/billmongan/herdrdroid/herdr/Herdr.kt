@@ -191,7 +191,7 @@ class Herdr internal constructor(
      */
     suspend fun followTranscript(pane: Pane, cursor: String, script: ByteArray, seconds: Int, onRead: suspend (TranscriptRead) -> Unit) {
         val agent = pane.agent ?: return
-        val live = Transcript.withLive(cursor, pane.id, pane.sessionId)
+        val live = Transcript.withLive(cursor, pane.id, pane.sessionId, pane.chain)
         val command = "$PYZ __follow__ ${shq(agent)} ${shq(pane.cwd)} ${shq(live)} $seconds"
         val scriptBytes = z(script)
         val deliver: suspend (String) -> Unit = { line ->
@@ -1531,7 +1531,7 @@ class Herdr internal constructor(
 
     private suspend fun transcriptRead(pane: Pane, cursor: String, script: ByteArray): TranscriptRead? {
         val agent = pane.agent ?: return null
-        val command = "$PYZ ${shq(agent)} ${shq(pane.cwd)} ${shq(Transcript.withLive(cursor, pane.id, pane.sessionId))}"
+        val command = "$PYZ ${shq(agent)} ${shq(pane.cwd)} ${shq(Transcript.withLive(cursor, pane.id, pane.sessionId, pane.chain))}"
         val scriptBytes = z(script)
         val seam = commands
         val r = if (seam != null) seam.input(command, scriptBytes, checkNotNull(seam.connection))

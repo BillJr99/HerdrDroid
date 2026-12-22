@@ -267,7 +267,7 @@ def read_jsonl(path, cur):
     size = os.path.getsize(path)
     if cur.get("file") == path and isinstance(cur.get("earlier"), int):
         end_at = min(cur["earlier"], size)
-        start = max(0, end_at - TAIL_BYTES)
+        start = max(0, end_at - min(TAIL_BYTES, cur.get("page") or TAIL_BYTES))
         with open(path, "rb") as f:
             f.seek(start)
             data = f.read(end_at - start)
@@ -566,11 +566,18 @@ def codex(cwd, cur):
     recs, ncur, reset, more = read_jsonl(path, cur)
     items = []
     for off, r in stamped(recs, items):
+        k = "x%d" % off
+        if r.get("type") == "event_msg":
+            # 2.2.32: a message Codex sends you while it goes on working is logged only as this event.
+            it = (r.get("payload") or {}).get("item")
+            if isinstance(it, dict) and it.get("type") == "AgentMessage" and it.get("delivery") == "async":
+                txt = text_of(it.get("content"))
+                if txt.strip():
+                    items.append({"k": k, "t": "text", "text": txt})
         if r.get("type") != "response_item":
             continue
         p = r.get("payload") or {}
         pt = p.get("type")
-        k = "x%d" % off
         if pt == "message":
             role = p.get("role")
             txt = text_of(p.get("content"))
@@ -2418,6 +2425,116 @@ def live_report(found, hsid):
     return out
 
 
+CHAINED = ("claude", "codex", "pi", "omp")  # agents whose logs are one JSONL file per session, named by its id
+JOIN_MIN = 100_000  # with less room than this left in a first read, the earlier session waits for Load earlier
+
+
+def log_head(path):
+    """A session log's first record and the time of its first record that has one (epoch ms)."""
+    head = None
+    with open(path, "rb") as f:
+        for _ in range(50):
+            try:
+                r = json.loads(f.readline() or b"{}")
+            except Exception:
+                continue
+            head = r if head is None else head
+            t = ts_of(r)
+            if t:
+                return head, t
+    return head or {}, None
+
+
+def earlier_log(agent, cwd, path, chain):
+    """The log of the session this pane was in just before the one in [path] (2.2.32), or None.
+
+    [chain] is the ids the app saw herdr name for this very pane, so another pane's session in the same
+    folder is never a candidate. Its log must also be from the same folder, be a main session and not a
+    subagent's, and have ended before this one began; a fork already holds the history it was made from.
+    """
+    try:
+        head, began = log_head(path)
+    except OSError:
+        return None
+    if not began or (agent == "codex" and (head.get("payload") or {}).get("forked_from_id")):
+        return None
+    best = None
+    for sid in chain:
+        ref = (live_session(agent, cwd, None, sid) or {}).get("ref")
+        if not ref or ref == path:
+            continue
+        try:
+            head, first = log_head(ref)
+        except OSError:
+            continue
+        p = head.get("payload") or {}
+        if agent == "codex" and (p.get("id") != sid or p.get("cwd") != cwd or p.get("parent_thread_id") or not isinstance(p.get("source", ""), str)):
+            continue
+        ended = mtime(ref)
+        # A log may get its last record moments after the next session starts (/new).
+        if first and first < began and ended * 1000 <= began + 10_000 and (best is None or ended > best[0]):
+            best = (ended, ref)
+    return best[1] if best else None
+
+
+def log_sid(path):
+    return re.split(r"[_/]", path[:-6])[-1][-36:]
+
+
+def join_earlier(agent, cwd, res, chain, live):
+    """Continues a chat above its session's first message with the pane's session before it (2.2.32).
+
+    A read from the start that reaches the session's beginning brings the end of the earlier one with it,
+    in the same 1.5 MB; a Load earlier read that reaches it points at the earlier log, for the next one.
+    Either way a divider stands between them. "from" and "start" say where the shown part begins. The keys
+    of an earlier session's items carry its id, since each log's keys are offsets that start over.
+    """
+    cur = res.get("cur") or {}
+    path = cur.get("file")
+    page = cur.get("earlier") is True
+    if agent not in CHAINED or not path or not (page or res.get("reset")):
+        return
+    if page and live and path != live:
+        for it in res["items"]:
+            it["k"] = "%s:%s" % (log_sid(path), it["k"])
+    if res.get("more") or not chain:
+        return
+    older = earlier_log(agent, cwd, path, chain)
+    if not older:
+        return
+    size = os.path.getsize(older)
+    began = log_head(path)[1]
+    clock = lambda s: time.strftime("%b %d, %H:%M", time.localtime(s))
+    res["items"].insert(0, {"k": "new:" + log_sid(path), "t": "note", "ts": began,
+                            "text": "Earlier session ended %s\nNew session started %s" % (clock(mtime(older)), clock(began / 1000))})
+    res["more"] = True
+    cur.update({"from": older, "start": size})
+    room = TAIL_BYTES - os.path.getsize(path)
+    if page or room < JOIN_MIN:
+        return
+    was = PIN.get("pin")
+    PIN["pin"] = older
+    try:
+        got = READERS[agent](cwd, {"file": older, "earlier": size, "page": room})
+    finally:
+        PIN.pop("pin") if was is None else PIN.update(pin=was)
+    if got and got["items"]:
+        join_earlier(agent, cwd, got, chain, path)
+        res["items"][:0] = got["items"]
+        res["more"] = got["more"]
+        cur.update({"from": got["cur"].get("from") or older, "start": got["cur"]["start"]})
+
+
+def with_earlier(agent, cwd, res, chain, live):
+    """[join_earlier], never at the cost of the chat itself."""
+    try:
+        if res and res.get("ok") is not False:
+            join_earlier(agent, cwd, res, chain, live)
+    except Exception:
+        pass
+    return res
+
+
 def reader_kind(agent):
     """2.2.7: a named launch of OpenCode ("opencode-<name>") reads as OpenCode; its log is found the same way."""
     a = (agent or "").lower()
@@ -3706,6 +3823,9 @@ def main():
     # session the terminal is really in. Never with a pin (a history view stays on its session).
     pane = cur.pop("pane", None) if isinstance(cur.get("pane"), str) else None
     hsid = cur.pop("hsid", None) if isinstance(cur.get("hsid"), str) else None
+    # 2.2.32: the sessions the app saw this pane in, and the live session's log for a Load earlier read.
+    chain = [s for s in cur.pop("chain", None) or [] if isinstance(s, str) and SAFE_ID.fullmatch(s)]
+    live_log = cur.pop("live", None)
     live = {"at": 0.0, "report": None}
 
     def refresh_live(force=False):
@@ -3734,7 +3854,7 @@ def main():
         while time.time() < end:
             refresh_live(first)
             try:
-                res = reader(cwd.rstrip("/") or "/", cur)
+                res = with_earlier(agent, cwd.rstrip("/") or "/", reader(cwd.rstrip("/") or "/", cur), chain, live_log)
             except Exception as e:
                 res = {"ok": False, "why": "%s: %s" % (type(e).__name__, str(e)[:200])}
             if res is None:
@@ -3764,7 +3884,7 @@ def main():
         return
     refresh_live(True)
     try:
-        res = reader(cwd.rstrip("/") or "/", cur)
+        res = with_earlier(agent, cwd.rstrip("/") or "/", reader(cwd.rstrip("/") or "/", cur), chain, live_log)
     except Exception as e:
         done({"ok": False, "why": "%s: %s" % (type(e).__name__, str(e)[:200])})
     if res is None:
