@@ -705,9 +705,10 @@ internal fun buildClaudeAskPrompt(
             // 2.2.32: a long answer wraps, and Claude's tick stays at the end of its first row.
             val first = CLAUDE_TABBED_CHOICE.matchEntire(beforeRule.first { it.index == custom.rowIndex }.value)!!.groupValues[3].trimEnd()
             val checked = parts.tabs.any { it.current && it.done } && first.endsWith(" ✔")
-            if ((!checked && !nativeEditor) || custom.descParts.isNotEmpty()) return review()
-            val value = if (checked) first.removeSuffix(" ✔").trimEnd() + custom.label.removePrefix(first) else custom.label
-            if (value.isBlank() || value.any(Char::isISOControl) || custom.lastLabelRowLen >= wrapWidth - 1) return review()
+            if (!checked && !nativeEditor) return review()
+            val value = (listOf(if (checked) first.removeSuffix(" ✔").trimEnd() else first) +
+                beforeRule.filter { it.index > custom.rowIndex }.map { it.value.trim() }).joinToString(" ")
+            if (value.isBlank() || value.any(Char::isISOControl) || beforeRule.last().value.trimEnd().length >= wrapWidth - 1) return review()
             writeIn = value.takeUnless { isClaudeTypeSomethingLabel(it) && nativeEditor }
             writeInMax = (wrapWidth - 9).coerceAtLeast(1)
             custom.label = "Type something."

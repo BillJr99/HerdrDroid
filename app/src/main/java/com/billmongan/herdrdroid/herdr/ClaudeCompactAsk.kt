@@ -100,7 +100,8 @@ internal object ClaudeCompactAsk {
             (if (topShown) text == lead else text.endsWith(lead)) && (lead.isNotEmpty() || named > 0) &&
                 q.multi == (actionAt != null) && numbers.all { it in 1..typedRow } && options.all { (_, m) ->
                     val n = m.groupValues[2].toInt()
-                    m.groupValues[3].isNotEmpty() == q.multi &&
+                    // An empty typed row of a multi-select may have no box yet.
+                    (m.groupValues[3].isNotEmpty() == q.multi || any && n == typedRow) &&
                         (n == typedRow || folded(m.groupValues[4]).let { it.isNotEmpty() && folded(q.labels[n - 1]).startsWith(it) })
                 }
         }.singleOrNull() ?: return null
@@ -234,7 +235,7 @@ internal object ClaudeCompactAsk {
                 toggle -> after != null && after.focus == goal && after.ticks[goal] == ticked
                 // Twice in a row: a half-drawn screen is not an answered question.
                 after == null -> ++gone == 2
-                else -> { gone = 0; want.question.multi && text != null && after.focus == want.actionRow && after.ticks[goal] == true }
+                else -> { gone = 0; want.question.multi && text != null && after.focus == want.actionRow && after.ticks[goal] != false }
             }
         }
         if (!took) return Outcome(false, "Couldn't confirm that Claude took the answer. Check the question before you answer again.")

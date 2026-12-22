@@ -93,8 +93,8 @@ class TypedAnswer2232Test {
 
     /** Back on a question answered with a long text: the old words go row by row, then the new ones are typed. */
     @Test fun aWrappedAnswerCanBeReplaced() {
-        fun at(typed: String, tick: Boolean, second: String = "") = raw("r1-0open").replaceFirst("❯", " ").lines().let { rows ->
-            val row = rows.indexOfFirst { "4. " in it }
+        fun at(typed: String, tick: Boolean, second: String = "") = raw("r1-0open").let { it.substringBeforeLast("❯") + " " + it.substringAfterLast("❯") }.lines().let { rows ->
+            val row = rows.indexOfLast { "4. " in it }
             (rows.take(row) + "  ❯ 4. $typed${if (tick) " ✔" else ""}" + listOfNotNull(second.takeIf(String::isNotEmpty)?.let { "       $it" }) +
                 "" + "  ↑/↓ to navigate · enter to submit · ctrl+g to edit in Vim · esc to cancel").joinToString("\n")
         }
