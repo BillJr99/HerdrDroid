@@ -134,4 +134,23 @@ class PiDoneGate2232Test {
         for (whole in listOf(screen, bare)) assertReviewOnly(whole.substring(whole.indexOf(" com.example.demo.HintTest")))
         assertReviewOnly(" ls\n\n \u2192 Yes\n   No\n$folder\n")
     }
+
+    /** pi 1.10.0, captured live: a dialog a little taller than the screen loses its hint and rule at the bottom. */
+    @Test fun aLiveClippedDialogKeepsItsCard() {
+        val text = read("live-1.10.0-clipped-94x28")
+        assertCard(text)
+        assertTrue(activePiQuestion(text, "1.10.0")!!.question.startsWith("Run this shell command?"))
+    }
+
+    /** pi passes a command's cursor escapes and backspaces through, so a row of it can start at column 0. */
+    @Test fun aCutPromptWithAnUnpaddedRowIsNotAnswerable() {
+        for (whole in listOf(screen, bare)) {
+            val odd = whole.replace("\n com.example.demo.HintTest", "\ncol-one-by-escape\n com.example.demo.HintTest")
+            assertNotEquals(whole, odd)
+            assertReviewOnly(odd.substring(odd.indexOf(" cd /work/project")))
+            val p = checkNotNull(activePiQuestion(odd, "1.10.0"))
+            assertEquals(listOf("Yes", "No"), p.choices.map { it.label })
+            assertTrue(p.question, p.question.startsWith("Run this shell command?") && "col-one-by-escape" in p.question)
+        }
+    }
 }
