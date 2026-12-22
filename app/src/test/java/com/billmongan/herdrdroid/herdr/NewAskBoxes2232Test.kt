@@ -105,3 +105,34 @@ class NewAskBoxes2232Test {
         assertNull(detectMuseAsk("  Which one?\n\n    1. Red\n    2. Blue\n\n❯"))
     }
 }
+
+/** 2.2.32: a question the app can't read always offers the terminal's keys beside its text. */
+class UnreadKeys2232Test {
+    private fun state(screen: String, agent: String, card: Prompt?, waits: Boolean): QuestionState {
+        val reads = QuestionReads()
+        return (1..10).map { reads.onRead("p", screen, agent, card, confirmed = true, waits = waits) }.last()
+    }
+
+    @Test fun anOpenCodeFormWithoutButtonsOffersTheKeys() {
+        val review = Prompt("Which color do you prefer?", emptyList(), terminalReview = true, openCodeForm = true)
+        val screen = "  ┃  Questions\n  ┃\n  ┃  Which color do you prefer?\n  ┃\n  ┃  1. Red\n  ┃  2. Green\n  ┃\n  ┃  ↑↓ select  enter submit  esc dismiss"
+        assertEquals(QuestionState.FAILED, state(screen, "opencode", review, waits = true))
+        // Its own "Review answers" step with a tab still open keeps its tabs and no keys.
+        val unanswered = Prompt("Review answers", emptyList(), openCodeForm = true, openCodeQuestionFrame = "x")
+        assertEquals(QuestionState.READ, state(screen, "opencode", unanswered, waits = true))
+    }
+
+    @Test fun aMenuOnAWorkingPaneOffersTheKeys() {
+        val menu = "  Which one next?\n\n  › 1. The first\n    2. The second\n\n  enter to submit answer | tab to add\n  notes | esc to interrupt"
+        assertTrue(showsOpenMenu(menu, "codex"))
+        assertEquals(QuestionState.FAILED, state(menu, "codex", null, waits = false))
+    }
+
+    @Test fun outputAndAQueuedMessageAreNoMenu() {
+        val quoted = "• The menu says:\n  1. First\n  2. Second\n  Enter to select · Esc to cancel\n\n❯ \n  ⏵⏵ auto mode on"
+        assertFalse(showsOpenMenu(quoted, "claude"))
+        assertEquals(QuestionState.NONE, state(quoted, "claude", null, waits = false))
+        assertFalse(showsOpenMenu("• Working (28s • esc to interrupt)\n\n› Ask for a change\n\n  ? for shortcuts", "codex"))
+        assertFalse(showsOpenMenu("1. First\n2. Second\nAll done.", "pi"))
+    }
+}

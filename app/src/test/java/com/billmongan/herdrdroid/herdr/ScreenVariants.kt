@@ -78,6 +78,13 @@ internal object ScreenVariants {
         }
     }
 
+    /** Whether [raw] can be redrawn at [width]: rows that were wrapped already can't be joined again for a wider terminal. */
+    fun canBe(raw: String, width: Int): Boolean {
+        val rows = cells(raw).map { plain(it).trimEnd() }
+        val had = rows.maxOf { it.length }
+        return width <= had || rows.none { r -> r.length > had * 7 / 10 && r.count { it in RULES } < 12 }
+    }
+
     /** [raw] in a terminal [width] columns wide: its rules and boxes redrawn, its long rows wrapped under their text. */
     fun atWidth(raw: String, width: Int): String {
         val rows = cells(raw).map { it.dropLastWhile { c -> c.c == ' ' } }
