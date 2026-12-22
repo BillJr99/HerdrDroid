@@ -1,13 +1,13 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * "Send now" on a message queued until the pane is idle (2.2.7, Bill: "if a message queues because
+ * "Send immediately" on a message queued until the pane is ready (2.2.7: "if a message queues because
  * of a pane being busy it should allow me to long press the queued message and pick send
  * immediately which should background the task if possible and then send").
  *
  * The route is chosen from the pane's status and its latest screen:
  * - [SendNowRoute.NORMAL]: the agent is not working; an ordinary send with every guard.
- * - Claude Code never gets Ctrl+B from Send now (2.2.13): the Background button is the one place the app sends it, once per tap.
+ * - Claude Code never gets Ctrl+B from Send immediately (2.2.13): the Background button is the one place the app sends it, once per tap.
  * - [SendNowRoute.FORCE_CONFIRM]: Claude Code is working with no such hint: the 2.2.2 Force Send
  *   confirmation, since Claude takes text typed during a turn after its current step.
  *   Codex also supports confirmed steering from its verified working composer.
@@ -47,7 +47,7 @@ private val TITLE_TIMER_TAIL = Regex("""\s*·\s*(?:\d+h )?(?:\d+m )?\d+(?:\.\d+)
 internal fun claudeBackgroundHint(screen: String): Boolean = claudeRunningTask(screen) != null
 
 /**
- * 2.2.13 (Bill: "backgrounding a task in Claude didn't move it ... running view changed"): the identity of
+ * 2.2.13 (the user: "backgrounding a task in Claude didn't move it ... running view changed"): the identity of
  * the foreground task the hint belongs to, with every ticking number removed (the row's "(13s · 8 lines)"
  * and the title row's "· 12s"), or null when no hint shows. The key is allowed while this is unchanged,
  * however the task's own output scrolls; the check on the computer ([BACKGROUND_CHECK]) mirrors it.
@@ -95,20 +95,44 @@ internal fun sendNowRoute(agent: String?, status: Status, screen: String,
     else -> SendNowRoute.WAIT_FOR_IDLE
 }
 
-/** Why Send now keeps a message queued for an agent that takes no input while it works. */
+/** Why Send immediately keeps a message queued for an agent that takes no input while it works. */
 internal fun sendNowWaitText(agentName: String) =
-    "$agentName can't take a message while it works, so this one stays queued and goes when $agentName is idle."
+    "$agentName can't take a message while it works, so this one stays queued and goes when it is ready."
 
-internal val CODEX_WORKING_ROW = Regex("""^[•◦] Working \(([0-9]+h )?([0-9]+m )?[0-9]+s • esc to interrupt\)$""")
+private val CODEX_WORKING_ROW = Regex("""^[•◦] Working \(([0-9]+h )?([0-9]+m )?[0-9]+s • esc to interrupt\)(?: · [1-9][0-9]* background terminals? running(.*))?$""")
+
+private fun workingClock(row: String): Boolean {
+    val hint = CODEX_WORKING_ROW.matchEntire(row)?.groupValues?.get(3) ?: return false
+    val full = " · /ps to view · /stop to close"
+    return hint.isEmpty() || hint == full || hint == " · /ps to view" ||
+        (hint.endsWith("…") && full.startsWith(hint.dropLast(1)))
+}
+
+/** Compare everything except the verified Codex working clock and its spinner. */
+internal fun codexSteeringGuard(raw: String): String? {
+    if ('\u0000' in raw || !codexSteeringReady(raw)) return null
+    val rows = cardRows(raw)
+    val at = rows.indexOfLast { workingClock(stripAnsi(it).trimEnd()) }
+    if (at < 0) return null
+    val payload = rows.mapIndexed { i, row -> if (i == at) "<codex-working>" + stripAnsi(row).trimEnd().substringAfter("interrupt)") else row }
+        .joinToString("\n", postfix = "\n")
+    return "c:${rows.lastIndex - at}:${sha256Hex(payload.toByteArray(Charsets.UTF_8))}"
+}
 
 /** Installed Codex 0.172.0 uses Enter to steer and Tab to queue during this working composer view. */
 internal fun codexSteeringReady(screen: String): Boolean {
     val raw = screen.trimEnd().lines().takeLast(12)
     val rows = raw.map { stripAnsi(it).trimEnd() }
     val input = rows.indexOfLast { it.startsWith("›") }
-    if (input < 1 || rows.getOrNull(input + 1)?.isBlank() != true) return false
-    val above = rows.take(input).lastOrNull { it.isNotBlank() } ?: return false
-    if (!CODEX_WORKING_ROW.matches(above)) return false
+    if (input < 1) return false
+    val below = rows.getOrNull(input + 1) ?: return false
+    // Codex 0.179 draws matching rules around the prompt and may show a tip under the clock.
+    val ruled = below.length >= 20 && below.all { it == '─' } && rows[input - 1] == below
+    if (!ruled && below.isNotBlank()) return false
+    val above = rows.take(if (ruled) input - 1 else input).filter { it.isNotBlank() }
+    val clock = if (ruled && above.lastOrNull()?.startsWith("  └ Tip: ") == true)
+        above.getOrNull(above.lastIndex - 1) else above.lastOrNull()
+    if (clock == null || !workingClock(clock)) return false
     val footer = rows.drop(input + 2).filter { it.isNotBlank() }
     if (footer.size !in 1..3 || footer.any { !it.startsWith("  ") } ||
         !footer.last().trimStart().startsWith("← for agents")) return false

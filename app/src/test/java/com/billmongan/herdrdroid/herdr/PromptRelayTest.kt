@@ -84,6 +84,17 @@ class PromptRelayTest {
         assertTrue(remote.writes.isEmpty())
     }
 
+    /** Behind an empty "!" the shell would run it. */
+    @Test fun `a Claude in its shell mode takes no message`() = runBlocking {
+        val claude = pane.copy(agent = "claude")
+        remote.pane = claude
+        val target = checkNotNull(relay.bind("remote", claude))
+        val rule = "─".repeat(60)
+        remote.viewport = "● Done.\n\n$rule\n! \n$rule\n  ! for shell mode"
+        assertEquals(RelayResult.DRAFT, relay.send(target, "not now") { true })
+        assertTrue(remote.writes.isEmpty())
+    }
+
     @Test fun `unclear input busy status background work queued input and expiry refuse`() = runBlocking {
         val target = checkNotNull(relay.bind("remote", pane))
         for (status in listOf(Status.NEEDS_YOU, Status.WORKING, Status.UNKNOWN)) {
@@ -120,5 +131,23 @@ class PromptRelayTest {
         assertEquals(RelayResult.UNCERTAIN, relay.send(target, "test") { true })
         assertEquals(listOf(pane.id to "test"), remote.writes)
         checkNotNull(dispatch.tryAcquire("remote" to pane.id)).invoke()
+    }
+
+    @Test fun `a relayed message with no visible body is refused and nothing is typed`() = runBlocking {
+        val target = checkNotNull(relay.bind("remote", pane))
+        for (body in listOf("\u200B", "\u2060\u200B", " \u2028 \u2029 ", "\u200B\n\u200B")) {
+            var why: RelayRefusal? = null
+            assertEquals(body, RelayResult.REFUSED, relay.send(target, body, refused = { why = it }, from = "Agent A") { true })
+            assertEquals(body, RelayRefusal.TEXT, why)
+        }
+        assertTrue(remote.writes.isEmpty())
+        assertTrue(local.writes.isEmpty())
+    }
+
+    @Test fun `a relayed message with a visible body is still typed as one framed line`() = runBlocking {
+        val target = checkNotNull(relay.bind("remote", pane))
+        assertEquals(RelayResult.SENT, relay.send(target, "ok", from = "Agent A") { true })
+        assertEquals(RelayResult.SENT, relay.send(target, "\u200Bok", from = "Agent A") { true })
+        assertEquals(listOf(pane.id to "[Relay from Agent A] ok", pane.id to "[Relay from Agent A] ok"), remote.writes)
     }
 }

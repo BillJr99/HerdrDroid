@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.13 (Bill, 2026-11-30: omp's pre-filled "what are the 3 gaps and which can we fix without the radio?" is
+ * 2.2.13 (the user, 2026-11-30: omp's pre-filled "what are the 3 gaps and which can we fix without the radio?" is
  * its own suggestion, "a template response not real"; "make sure herdrdroid parses that correctly too", "for
  * all panes"): the muted suggestion or placeholder in an agent's input box is not a draft, and text typed in
  * the normal colour is, for all 13 harnesses. Captures are read-only styled reads of the real panes

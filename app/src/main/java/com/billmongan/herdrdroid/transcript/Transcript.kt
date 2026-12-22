@@ -101,7 +101,7 @@ data class TranscriptRead(
 )
 
 /**
- * 2.2.0 (Bill: "the pane should match the actual terminal session in use"): the session the reader
+ * 2.2.0 (the user: "the pane should match the actual terminal session in use"): the session the reader
  * found the pane's agent in. [ref] is its log file, or [sid] in [db] for OpenCode and Hermes; [how]
  * says where it was read ("claude-pid", "codex-open", ..., or "herdr" for herdr's agent_session).
  * [herdrStale]: the agent's own record names another session than herdr's agent_session.
@@ -160,7 +160,7 @@ object Transcript {
     const val MAX_TIMES = 3000
 
     /**
-     * [times] with a time for every item that has none (1.4.3, Bill: "you do know the time ... so you
+     * [times] with a time for every item that has none (1.4.3, the user: "you do know the time ... so you
      * can maintain that time yourself"): the app's own clock, [seenAt] (when it first saw the item, on
      * the computer's clock), but never later than the next item that already has a time, so items
      * that appear above known ones (Load earlier, a session read again) stay older than them. Times
@@ -195,7 +195,7 @@ object Transcript {
     }
 
     /**
-     * [seen] with the time the app first saw each item it hasn't seen before (1.4.3, Bill: "new
+     * [seen] with the time the app first saw each item it hasn't seen before (1.4.3, the user: "new
      * messages should go below it even if we don't know the timestamp"), on the computer's clock. In a
      * [bulk] read (the log read from the start, or Load earlier) an item may be history the app never
      * showed, so it takes its log time if that is earlier, and none without one; an item above ones
@@ -262,7 +262,7 @@ object Transcript {
         }.toMap()
 
     /**
-     * [shown] with a time for every item that has no label of its own (2.1.4, Bill: "make sure all panes
+     * [shown] with a time for every item that has no label of its own (2.1.4, the user: "make sure all panes
      * do in chat"): the time the app first saw it ([first], [stampSeen]'s times) where there is one;
      * for history read in bulk, which the app never saw arrive, the time of the nearest item above it
      * that has one (its turn's prompt, say), else no later than the item below it, else [now]. A time

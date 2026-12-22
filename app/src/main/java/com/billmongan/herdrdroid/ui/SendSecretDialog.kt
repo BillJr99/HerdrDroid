@@ -14,10 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -27,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,6 +38,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
@@ -54,7 +53,7 @@ const val SEND_SECRET_ITEM = "Send a secret…"
 /** 2.2.7 Send a secret, wired to the view model: the open pane is the default target. */
 @Composable
 fun SendSecretDialog(vm: AppViewModel, paneId: String, onDismiss: () -> Unit) {
-    // 2.2.17 (Bill, 2026-12-08: "one secret upload went to Claude instead of hermes even though I was on hermes"):
+    // 2.2.17 (the user, 2026-12-08: "one secret upload went to Claude instead of hermes even though I was on hermes"):
     // the dialog belongs to the pane and server it was opened on; a different pane or server starts a fresh dialog.
     val serverId = vm.current?.id
     androidx.compose.runtime.key(serverId, paneId) {
@@ -149,7 +148,7 @@ fun SendSecretDialog(
         }
     }
     val close = { secret = ""; onDismiss() }
-    // 2.2.17 (Bill, 2026-12-08: scroll the window behind while the sheet is open): Hide folds the dialog into a small
+    // 2.2.17 (the user, 2026-12-08: scroll the window behind while the sheet is open): Hide folds the dialog into a small
     // bar that does not take touches outside it, so the chat or terminal behind scrolls; Show brings the dialog back
     // with everything entered kept. The screen stays FLAG_SECURE while hidden; the bar shows nothing entered.
     var hidden by remember { mutableStateOf(false) }
@@ -171,7 +170,7 @@ fun SendSecretDialog(
         }
         return
     }
-    AlertDialog(
+    FieldDialog(
         onDismissRequest = close,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         modifier = Modifier.semantics { contentDescription = "Send a secret" },
@@ -184,7 +183,7 @@ fun SendSecretDialog(
                 view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
                 onDispose { view.importantForAutofill = before }
             }
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Saved in ~/.herdrdroid/secrets on the computer, readable only by your account. Only its path is sent, as one message to the pane (or, for Hermes (Telegram), as a reply).",
                     color = Palette.Muted, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -235,22 +234,25 @@ fun SendSecretDialog(
                 ) {
                     Text("Agent: " + (picks.agent ?: "none available") + if (picks.agents.size > 1) (if (choosingAgent) "  \u25b4" else "  \u25be") else "")
                 }
-                if (choosingAgent) picks.agents.filter { it != picks.agent }.forEach { a ->
-                    TextButton(onClick = {
+                // 2.2.20: an open list keeps the rows it opened with, each in its place; one that has gone is grey.
+                if (choosingAgent) rememberSteadyRows(picks.agents.filter { it != picks.agent }, id = { it }).forEach { (a, here) -> key(a) {
+                    TextButton(enabled = here, onClick = {
                         agentChoice = a; chosen = targets.firstOrNull { it.agentLabel == a }; choosingAgent = false
-                    }, modifier = Modifier.fillMaxWidth()) { Text(a, modifier = Modifier.fillMaxWidth()) }
-                }
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (here) a else "$a (no longer available)", modifier = Modifier.fillMaxWidth(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                } }
                 TextButton(
                     onClick = { choosingSession = !choosingSession; choosingAgent = false }, enabled = secretSessionMenuEnabled(picks),
                     modifier = Modifier.semantics { contentDescription = "Session" },
                 ) {
                     Text("Session: " + (target?.let { secretSessionLine(it) } ?: if (picks.lost) "no longer available" else "none open") + if (secretSessionMenuEnabled(picks)) (if (choosingSession) "  \u25b4" else "  \u25be") else "")
                 }
-                if (choosingSession) picks.sessions.filter { it.key != target?.key }.forEach { t ->
-                    TextButton(onClick = { chosen = t; choosingSession = false }, modifier = Modifier.fillMaxWidth()) {
-                        Text(secretSessionLine(t), modifier = Modifier.fillMaxWidth())
+                if (choosingSession) rememberSteadyRows(picks.sessions.filter { it.key != target?.key }, id = { it.key }) { a, b -> a.isSameDestination(b) }.forEach { (t, here) -> key(t.key) {
+                    TextButton(enabled = here, onClick = { chosen = t; choosingSession = false }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (here) secretSessionLine(t) else "No longer available: ${secretSessionLine(t)}", modifier = Modifier.fillMaxWidth(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                }
+                } }
                 if (openPane != null && chosen == null && picks.agents.isNotEmpty()) Text(SECRET_OPEN_PANE_WAIT_TEXT, color = Palette.Muted, fontSize = 13.sp)
                 if (picks.lost) Text(SECRET_DESTINATION_LOST_TEXT, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
                 if (picks.agents.isEmpty()) Text(NO_SECRET_DESTINATION_TEXT, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)

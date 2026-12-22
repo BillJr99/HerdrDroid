@@ -34,6 +34,19 @@ class RawAnswerPanel2219UiTest {
 
     private val menu = checkNotNull(javaClass.getResource("/chat-robust-2219/shell-select-menu.ansi")).readText().replace("\r", "")
 
+    @Test @Config(qualifiers = "w320dp-h900dp")
+    fun arrowsStayTogetherWithNumberedOptions() {
+        val sent = mutableListOf<String>()
+        rule.setContent { RawAnswerPanel(menu, "why", onKey = { sent += it }, onText = {}, onShowTerminal = {}) }
+        val tops = listOf("←", "↑", "↓", "→").map {
+            val key = rule.onNodeWithTag("raw-key-$it").assertIsDisplayed()
+            key.performClick()
+            key.fetchSemanticsNode().boundsInRoot.top
+        }
+        assertEquals(1, tops.distinct().size)
+        assertEquals(listOf("left", "up", "down", "right"), sent)
+    }
+
     @Test fun keysAndTextGoOutAsTyped() {
         val keys = mutableListOf<String>()
         val texts = mutableListOf<String>()

@@ -20,7 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import java.io.File
 
 /**
- * 2.2.13 (Bill, 2026-12-02: "Claude herdrdroid still doesn't parse some questions in chat view"). The 15 real
+ * 2.2.13 (the user, 2026-12-02: "Claude herdrdroid still doesn't parse some questions in chat view"). The 15 real
  * AskUserQuestion inputs the claude pane sent that day (claudecorpus-inputs/q6-recent-1202.json, sanitized with
  * same-length replacements) were replayed byte for byte in a probe tab on Claude Code 2.1.334; the screens are
  * claudecorpus/q6-recent-1202/qNN-wide.* (133 x 47, cancelled with Esc). Every one must parse in both places the

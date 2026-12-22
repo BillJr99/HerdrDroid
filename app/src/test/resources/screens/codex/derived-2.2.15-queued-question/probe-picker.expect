@@ -1,2 +1,3 @@
 blocked: true
-card: terminal-review
+card: options
+options: Small (Recommended) | Large | Other | Skip

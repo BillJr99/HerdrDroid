@@ -266,6 +266,24 @@ GEMINI 4 ARGON
         assertEquals(null, footerModel("opencode", "I used Build · model today"))
     }
 
+    /**
+     * 2.2.22 (hd2222-model-label): a Freehand footer joins the provider alias and the concrete
+     * model with "__" ("longcat__LongCat-2.5 · high", live row). The drawer's Agents row must
+     * show the concrete version, so the 2.5 pane reads differently from the alias-only panes.
+     * The 2.6 row is SYNTHETIC (exact model ID LongCat-2.6-Flash-Preview; no live example yet).
+     * A "__" that names a profile, not a version ("llmproxy/flagship__free"), stays whole.
+     */
+    @Test fun drawerModelFromFreehandAliasConcreteRow() {
+        assertEquals("LongCat-2.5 · high", footerModel("freehand",
+            "  longcat__LongCat-2.5 · high   ? for shortcuts"))
+        assertEquals("LongCat-2.6-Flash-Preview · high", footerModel("freehand",
+            "  longcat__LongCat-2.6-Flash-Preview · high   ? for shortcuts"))
+        assertEquals("llmproxy/flagship__free · high", footerModel("freehand",
+            "  llmproxy/flagship__free · high   ? for shortcuts"))
+        assertEquals("llmproxy/longcat · high", footerModel("freehand",
+            "  llmproxy/longcat · high   ? for shortcuts"))
+    }
+
     @Test fun claudeModelPicker() {
         val screen = """
    Select model
@@ -439,5 +457,26 @@ GEMINI 4 ARGON
         assertEquals("8:00a", shortReset("8am", now.withHour(20)))
         assertEquals("next week", shortReset("next week", now))
     }
-}
 
+    @Test fun temporaryPiPanesReportTheirActualModels() {
+        val model = "LongCat-2.6-Flash-Preview · medium"
+        val row = "↑330k ↓202k R48M CH99.9% 46.8%/1.0M (auto)         longcat__LongCat-2.6-Flash-Preview • medium"
+        for (agent in listOf("pi", "pi-tmp12", "pi-coding-agent")) {
+            assertEquals(model, footerModel(agent, row))
+            assertEquals(model, headerModel(agent, "pi", "\u001b[2m" + row.replace("         ", " ") + "\u001b[0m", "π - pi"))
+        }
+        assertEquals(null, footerModel("pi-tmp2", "longcat__LongCat-2.5 • medium"))
+        assertEquals(null, footerModel("not-pi-tmp2", row))
+    }
+
+    @Test fun concreteProxyNamesKeepTheFullVersionAndEffortAcrossAgents() {
+        val model = "LongCat-2.6-Flash-Preview"
+        val direct = "longcat__$model"
+        assertEquals(model, footerModel("omp", " π > ◑ llmproxy/$direct > 📁 ~/work ▶───"))
+        assertEquals(model, footerModel("omp", " ⠸ 2m > ◑ $direct > 📁 ~/work ▶───"))
+        assertEquals("llmproxy/longcat", footerModel("omp", " π > ◑ llmproxy/longcat > 📁 ~/work ▶───"))
+        assertEquals("$model · medium", footerModel("pi", "2%/128k (auto)    (llmproxy) $direct • medium"))
+        assertEquals(model, footerModel("opencode", "  ┃  Build · llmproxy/$direct (default) llmproxy (local)"))
+        assertEquals("$model · high", footerModel("freehand", "  $direct · high   ? for shortcuts"))
+    }
+}

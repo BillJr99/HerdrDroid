@@ -13,7 +13,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * 1.3.0: questions stay in the chat history as plain text, with the options and the answer (Bill:
+ * 1.3.0: questions stay in the chat history as plain text, with the options and the answer (the user:
  * "the question text and the proposed answers and my actual answer should remain as text in the
  * input output window as part of the chat history ... so I can scroll through and persist it").
  * The screens are the ones the 1.2.9 question-format tests use.
@@ -273,6 +273,25 @@ Ready to submit your answers?
         val q = QuestionLog.gone(log, working = true, 2_000).single()
         assertEquals("make it sub2 instead", q.parts.single().answer)
         assertTrue(QuestionLog.plain(q).contains("Your answer: make it sub2 instead"))
+    }
+
+    @Test fun anAnsweredCardDoesNotReopenOnRedrawOrSupplyTheNextAnswer() {
+        val p = prompt(codex)
+        val open = QuestionLog.seen(emptyList(), p, "Codex", "t1", 1_000)
+        val settled = QuestionLog.gone(QuestionLog.answered(open, p, "First"), true, 2_000)
+        val redraw = QuestionLog.seen(settled, p, "Codex", "t1", 3_000)
+        assertEquals(settled, redraw)
+        assertTrue(QuestionLog.coveredByCard(redraw.single(), p, redraw.last()))
+        assertFalse(QuestionLog.coveredByCard(redraw.single(), prompt(claudeBash), redraw.last()))
+        assertTrue(QuestionLog.coveredByCard(redraw.single().copy(key = "tool:1"), p, redraw.last()))
+        val repeated = QuestionLog.answered(redraw, p, "Second")
+        assertEquals("Second", repeated.last().parts.single().answer)
+        val again = QuestionLog.seen(redraw, p, "Codex", "t2", 4_000)
+        assertEquals(2, again.size)
+        assertEquals("First", again.first().parts.single().answer)
+        assertFalse(QuestionLog.coveredByCard(again.first(), p, again.last()))
+        assertEquals(QState.OPEN, again.last().state)
+        assertNull(again.last().parts.single().answer)
     }
 
     @Test fun theSameCardSeenAgainIsOneRecord() {

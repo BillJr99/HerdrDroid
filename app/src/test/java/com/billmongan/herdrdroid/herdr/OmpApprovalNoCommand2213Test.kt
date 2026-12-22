@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.13 (Bill, 2026-11-30: "it won't let me click approve from herdrdroid"; then the card still showed a
+ * 2.2.13 (the user, 2026-11-30: "it won't let me click approve from herdrdroid"; then the card still showed a
  * question answered at the computer). Oh My Pi's approval box for a tool with nothing to show (commit) has
  * only a blank row above its options, and its status row carries a git segment ("> ⑂ master *1 ▶──").
  * Goldens: live captures from a probe pane (2026-11-30): the box, and the same pane after it was answered.

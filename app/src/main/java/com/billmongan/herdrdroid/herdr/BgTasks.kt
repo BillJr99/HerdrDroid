@@ -8,7 +8,7 @@ import com.billmongan.herdrdroid.transcript.ToolItem
 import com.billmongan.herdrdroid.transcript.UserItem
 
 /*
- * 2.2.15 (Bill, 2026-12-04: "for the background shells and subagents list show the command of each shell and let
+ * 2.2.15 (the user, 2026-12-04: "for the background shells and subagents list show the command of each shell and let
  * me click on them to see a terminal output view of them and same for subagents let me click and see their
  * transcript when possible"). The rules behind the Work screen's shell and subagent rows, kept apart from the
  * Compose code so they can be tested: which command a row shows, which file its output view may read, how a

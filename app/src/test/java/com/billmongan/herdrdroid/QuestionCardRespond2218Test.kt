@@ -21,7 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.18 (Bill, 2026-12-15: "I can't always respond to question cards please fix in 2.2.18"; card
+ * 2.2.18 (the user, 2026-12-15: "I can't always respond to question cards please fix in 2.2.18"; card
  * hd2218-question-card-respond). A tap that met a fresh read differing from the card only in a row that
  * moves by itself (a timer, a spinner, the highlight), or a read taken mid-redraw, sent nothing and said
  * nothing. Keys still go only to the question the card shows.

@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid
 
 /**
- * 2.2.19 (Bill, 2026-12-17: "The last multi question card didn't render fully in chat view and didn't respond to
+ * 2.2.19 (the user, 2026-12-17: "The last multi question card didn't render fully in chat view and didn't respond to
  * arrow keys in terminal view and didn't show my answers in chat history afterward ... really test and make
  * robust"): a model of Claude Code 2.1.351's AskUserQuestion dialog as a state machine, and a renderer that draws
  * its screen the way the real captures in captures/hd2219/claude-ask show it. [ClaudeMultiAskReal2219Test]

@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "Make sure 2.2.15 handles all agent updates robustly by asking the user and executing the
+ * 2.2.15 (the user, 2026-12-04: "Make sure 2.2.15 handles all agent updates robustly by asking the user and executing the
  * update and restarting when approved"). Each harness's own update offer, what its update prints while it runs and
  * when it ends, and the documented launch that resumes the pane's own session afterwards.
  *

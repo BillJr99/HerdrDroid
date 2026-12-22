@@ -1,0 +1,321 @@
+package com.billmongan.herdrdroid
+
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.OmpAsk
+import com.billmongan.herdrdroid.herdr.QuestionReads
+import com.billmongan.herdrdroid.herdr.QuestionState
+import com.billmongan.herdrdroid.ui.AgentScreen
+import com.billmongan.herdrdroid.ui.TabsScreen
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
+import org.robolectric.shadows.ShadowTrace
+import java.time.Duration
+
+/**
+ * 2.2.20: an answer that waited goes to the very question it was given to, not to a later one with the same words, and
+ * one that waits or was dropped can be seen wherever the agent is shown.
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w420dp-h2000dp")
+class HeldAnswers2220UiTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    @Before fun plainSeal() {
+        ShadowTrace.setEnabled(false)
+        DraftSeal.seal = { it }
+        DraftSeal.open = { it }
+    }
+
+    private fun res(path: String) = checkNotNull(javaClass.getResource("/$path")) { "missing fixture $path" }.readText()
+    private val bare get() = res("reverify-2219/perm-before.visible.ansi")
+    private val before = (1..12).joinToString("") { "● Looked at part $it of the folder.\r\n" }
+    private val approval get() = before + bare
+    /** The first one was answered at the computer, and the agent asks to run the same command a second time. */
+    private val askedAgain: String get() {
+        val rows = approval.split("\n")
+        val rule = rows.indexOfFirst { "────────" in it }
+        return (rows.take(rule) + listOf("    a.txt\r", "    b.txt\r", "\r", "● The list looks short, so once more.\r", "● Listing files in current directory, one per line\r", "  ⎿  $ ls -1\r", "\r") + rows.drop(rule)).joinToString("\n")
+    }
+
+    private fun <T> AppViewModel.put(name: String, value: T) {
+        @Suppress("UNCHECKED_CAST")
+        (AppViewModel::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }.get(this) as MutableState<T>).value = value
+    }
+
+    private fun run(frame: String = approval, agent: String = "claude", test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture(agent, frame)
+        try {
+            f.reconnected()
+            f.foreground(true)
+            rule.runOnUiThread {
+                AppViewModel::class.java.getDeclaredField("readers").apply { isAccessible = true }.set(f.vm, emptySet<String>())
+                f.vm.holdReconnectForTest()
+                f.vm.openPane("p1")
+            }
+            f.readSelectedPane()
+            f.readSelectedPane()
+            f.test()
+        } finally {
+            rule.runOnUiThread { f.vm.clearForTest() }
+        }
+    }
+
+    private fun SuccessiveCardAnswerTest.Fixture.show() {
+        rule.setContent { AgentScreen(vm, "p1", readScreen = {}) }
+        rule.waitForIdle()
+        rule.runOnIdle { reconnected() }
+    }
+
+    private fun SuccessiveCardAnswerTest.Fixture.offline() {
+        rule.runOnUiThread { vm.put("link", Link.RECONNECTING) }
+        rule.waitForIdle()
+    }
+
+    private fun SuccessiveCardAnswerTest.Fixture.settle(ms: Long = 2_500) {
+        val end = System.nanoTime() + ms * 1_000_000
+        drainWithTime { System.nanoTime() > end }
+        rule.waitForIdle()
+    }
+
+    private fun option(label: String) = rule.onNode(hasText(label, substring = true) and hasClickAction())
+    private fun shown(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    private fun saysItIsNew() {
+        rule.onNodeWithText("Not sent: the question may be new").assertIsDisplayed()
+        rule.onNodeWithTag("held-answer-note", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        option("Yes").assertIsDisplayed()
+    }
+
+    @Test fun theSameWordsAskedAgainGetNothing() = run {
+        show(); offline()
+        option("Yes").performClick()
+        rule.waitForIdle()
+        frame = askedAgain
+        afterSend = "● Done.\n\n❯ "
+        rule.runOnUiThread { swapConnection(); reconnected() }
+        settle()
+        assertEquals("the second question was never seen", emptyList<String>(), sent)
+        readSelectedPane(); readSelectedPane()
+        rule.waitForIdle()
+        saysItIsNew()
+        // One tap answers the one that is on the screen now.
+        option("Yes").performClick()
+        drainWithTime { sent.isNotEmpty() }
+        settle()
+        assertEquals(listOf("enter"), sent)
+    }
+
+    /** Too few rows above the question to tell this one from the next. */
+    @Test fun withNothingToTellThemApartNothingIsSent() = run(bare) {
+        show(); offline()
+        option("Yes").performClick()
+        rule.waitForIdle()
+        // Said at once, instead of a promise that could not be kept.
+        option("Yes").assertIsDisplayed().assertTextContains("not sent")
+        rule.onNodeWithText("Not sent: needs the connection").assertExists()
+        rule.runOnUiThread { swapConnection(); reconnected() }
+        settle()
+        assertEquals(emptyList<String>(), sent)
+        option("Yes").assertIsDisplayed()
+    }
+
+    /** The agent repeats itself: the rows above look the same whichever of its questions it is. */
+    @Test fun aLoopThatAsksTheSameThingIsNoEvidence() {
+        val round = "● Trying the push again.\r\n  ⎿  Denied, please try again.\r\n"
+        run(round.repeat(8) + approval.split("\n").let { r -> r.drop(r.indexOfFirst { "────────" in it }).joinToString("\n") }) {
+            show(); offline()
+            option("Yes").performClick()
+            rule.waitForIdle()
+            frame = round + frame
+            rule.runOnUiThread { swapConnection(); reconnected() }
+            settle()
+            assertEquals(emptyList<String>(), sent)
+        }
+    }
+
+    @Test fun anAnswerFromTheAlertDropsTheHeldOne() = run {
+        show(); offline()
+        option("Yes").performClick()
+        rule.waitForIdle()
+        foreground(false)
+        rule.runOnUiThread { reconnected() }
+        alert(shown())
+        assertEquals("the alert's own answer", 1, sent.size)
+        assertTrue("the held answer is spent", vm.heldAnswer("fixture", "p1")?.phase != AnswerPhase.HELD)
+        // The agent asks again later, with the same rows on the screen.
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(20))
+        foreground(true)
+        settle()
+        assertEquals(1, sent.size)
+    }
+
+    @Test fun anOldAnswerIsNotEvenTried() = run {
+        show(); offline()
+        option("Yes").performClick()
+        rule.waitForIdle()
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(11))
+        rule.runOnUiThread { reconnected() }
+        settle()
+        assertEquals(emptyList<String>(), sent)
+        rule.onNode(hasText("waited 10 minutes", substring = true)).assertIsDisplayed()
+    }
+
+    /** L1: a second tap while the first answer is still sending says so instead of going quiet. */
+    @Test fun aSecondTapWhileSendingSaysToWait() = run {
+        show(); offline()
+        val card = shown()
+        val pane = checkNotNull(vm.pane("p1"))
+        val said = mutableListOf<String>()
+        val first = HeldAnswer("fixture", pane, card, AnswerAct.Key("enter"), "Enter", feedback = { said += it })
+        val second = HeldAnswer("fixture", pane, card, AnswerAct.Key("enter"), "Enter", feedback = { said += it })
+        rule.runOnUiThread {
+            vm.giveAnswer(first)
+            // carry() runs inline to its first suspension, so pin the sending window the tap must hit.
+            vm.heldAnswer("fixture", "p1")?.phase = AnswerPhase.SENDING
+            vm.giveAnswer(second)
+        }
+        assertEquals(listOf("Already sending this answer."), said)
+    }
+
+    /** L2: answeredElsewhere spends a held answer, but never one with a live answer try. */
+    @Test fun answeredElsewhereKeepsAnAnswerWithALiveTry() = run {
+        show(); offline()
+        val card = shown()
+        val pane = checkNotNull(vm.pane("p1"))
+        rule.runOnUiThread {
+            vm.giveAnswer(HeldAnswer("fixture", pane, card, AnswerAct.Key("enter"), "Enter"))
+            vm.heldAnswer("fixture", "p1")?.phase = AnswerPhase.HELD
+            answerAttempt.set(AnswerAttempt())
+            try {
+                vm.answeredElsewhere("fixture", "p1")
+                assertNotNull("an answer with a live try is kept", vm.heldAnswer("fixture", "p1"))
+            } finally {
+                answerAttempt.remove()
+            }
+            vm.answeredElsewhere("fixture", "p1")
+            assertNull("with no live try the held answer is spent", vm.heldAnswer("fixture", "p1"))
+        }
+    }
+
+    /** Oh My Pi's Submit sits on the card with the options and has no step that shows the answers first. */
+    @Test fun aChangedOptionThenSubmitWithNoLinkSendNothing() = run(res("screens/omp/live-2026-11-24-ask/ask-open-other.ansi"), "omp") {
+        val card = shown()
+        val pane = checkNotNull(vm.pane("p1"))
+        offline()
+        for (c in listOf(card.choices.first(), card.choices.single { it.keys == OmpAsk.SUBMIT })) {
+            rule.runOnUiThread { vm.giveCardAnswer("p1", pane, card, AnswerAct.Pick(c), c.label) }
+            rule.waitForIdle()
+            assertTrue("${c.label} is not held", vm.heldAnswer("fixture", "p1")?.phase != AnswerPhase.HELD)
+        }
+        rule.runOnUiThread { reconnected() }
+        settle()
+        assertEquals(emptyList<String>(), sent)
+    }
+
+    @Test fun theLockClearsTheCardsAndKeepsTheAnswerUntilTheUnlock() = run {
+        show(); offline()
+        assertNotNull(vm.cardCache.get("fixture", "p1", vm.pane("p1")))
+        option("Yes").performClick()
+        rule.waitForIdle()
+        rule.runOnUiThread { vm.refreshAppLock(needsUnlock = true); reconnected() }
+        assertNull("no card is kept behind the lock", vm.cardCache.get("fixture", "p1", vm.pane("p1")))
+        settle()
+        assertEquals("nothing goes while locked", emptyList<String>(), sent)
+        afterSend = "● Done.\n\n❯ "
+        locked(false)
+        drainWithTime { sent.isNotEmpty() }
+        assertEquals(listOf("enter"), sent)
+    }
+
+    @Test fun anAnswerGivenBeforeTheLockNeverGoesToALaterQuestion() = run {
+        show(); offline()
+        option("Yes").performClick()
+        rule.waitForIdle()
+        rule.runOnUiThread { vm.refreshAppLock(needsUnlock = true); reconnected() }
+        frame = askedAgain
+        locked(false)
+        settle()
+        assertEquals(emptyList<String>(), sent)
+    }
+
+    @Test fun disconnectingForgetsCardsAndAnswers() = run {
+        show(); offline()
+        option("Yes").performClick()
+        rule.waitForIdle()
+        rule.runOnUiThread { vm.disconnect() }
+        assertNull(vm.heldAnswer("fixture", "p1"))
+        assertNull(vm.cardCache.get("fixture", "p1", null))
+    }
+
+    @Test fun terminalViewShowsTheAnswerThatWaits() = run {
+        show(); offline()
+        option("Yes").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Show terminal").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("held-answer", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("held-answer-cancel").performClick()
+        rule.waitForIdle()
+        assertNull(vm.heldAnswer("fixture", "p1"))
+        assertTrue(!shown("held-answer"))
+    }
+
+    @Test fun theAgentListMarksTheAnswerAndMovesNothing() = run {
+        rule.runOnUiThread { vm.screen = Screen.Home }
+        offline() // and no reads of the previews
+        rule.mainClock.autoAdvance = false
+        rule.setContent { TabsScreen(vm) }
+        rule.mainClock.advanceTimeBy(200)
+        val name = rule.onNode(hasText("claude", substring = true, ignoreCase = true) and hasClickAction())
+        val was = name.getUnclippedBoundsInRoot()
+        rule.runOnUiThread { vm.giveCardAnswer("p1", vm.pane("p1"), shown(), AnswerAct.Pick(shown().choices.first()), "Yes") }
+        drainWithTime { vm.heldAnswer("fixture", "p1")?.phase == AnswerPhase.HELD }
+        rule.mainClock.advanceTimeBy(200)
+        assertTrue("a mark on the agent's row", shown("held-mark-p1"))
+        assertEquals(was, name.getUnclippedBoundsInRoot())
+        assertNull("no notice", vm.notice)
+    }
+
+    /** A dialog no parser knows, under output that never stops: it is not "reading" for ever. */
+    @Test fun aQuestionUnderRunningOutputIsGivenUpOn() = run {
+        fun odd(n: Int) = (n..n + 12).joinToString("") { "compiled file-${"abcdefghijklmnopqrstuvwxyz".drop(it % 20).take(5)}\n" } +
+            "\n Choose how it folds\n\n   <inward>  <outward>\n\n Enter to select · Esc to cancel"
+        repeat(30) { frame = odd(it); readSelectedPane() }
+        assertEquals(QuestionState.FAILED, vm.openQuestion?.state)
+    }
+
+    /** The unread list reads up to half a minute apart; only the number of reads counts. */
+    @Test fun readsHalfAMinuteApartCountTheSame() {
+        val whole = "────────────\n Choose how it folds\n\n   <inward>  <outward>\n\n Enter to select · Esc to cancel"
+        val r = QuestionReads()
+        fun read(s: String, whole: Boolean) = r.onRead("p", s, "claude", null, confirmed = false, waits = true, whole = whole)
+            .also { ShadowSystemClock.advanceBy(Duration.ofSeconds(30)) }
+        assertEquals(QuestionState.READING, read(whole, true))
+        assertEquals(QuestionState.FAILED, read(whole, true))
+        r.forget("p")
+        assertEquals(QuestionState.READING, read(whole, true))
+        assertEquals(QuestionState.READING, read("$whole\n more", true))
+        assertEquals(QuestionState.FAILED, read("$whole\n more", true))
+    }
+}

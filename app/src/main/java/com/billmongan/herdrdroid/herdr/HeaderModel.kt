@@ -12,7 +12,7 @@ package com.billmongan.herdrdroid.herdr
  * Null when none of them names a model: the line is left off rather than guessed.
  */
 fun headerModel(agent: String?, known: String?, screen: String = "", terminalTitle: String = ""): String? {
-    val found = known?.trim()?.takeIf { it.isNotEmpty() }
+    val found = known?.trim()?.takeIf { it.isNotEmpty() && !(isPiFooterAgent(agent) && isPiFooterAgent(it)) }
         ?: footerModel(agent, screen)
         ?: bannerModel(agent, screen)
         ?: titleModel(terminalTitle)

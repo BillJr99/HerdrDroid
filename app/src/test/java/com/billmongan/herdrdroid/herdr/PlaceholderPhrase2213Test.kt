@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.13 (Bill, 2026-11-30: "Match placeholder text too"): a box counts as empty only when its text is drawn in the
+ * 2.2.13 (the user, 2026-11-30: "Match placeholder text too"): a box counts as empty only when its text is drawn in the
  * agent's placeholder style AND is one of that agent's known placeholder phrases. Text in the placeholder style that
  * is not a known phrase is a draft, and a known phrase in any other style is typing.
  */

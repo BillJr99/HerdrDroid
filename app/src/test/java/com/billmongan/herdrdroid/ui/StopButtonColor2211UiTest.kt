@@ -20,7 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.11 palette tokens, retained after the separate red Stop chip was removed at Bill's request
+ * 2.2.11 palette tokens, retained after the separate red Stop chip was removed at the user's request
  * (HD2217 composer-stop slice): stopping now lives only in the composer (square when the draft is
  * blank, the blue Send menu's Stop when a draft is present). The token values are pinned here so
  * the palette remapping stays honest even though no surface draws them; the question cards keep
@@ -52,11 +52,11 @@ class StopButtonColor2211UiTest {
     /**
      * HD2217 composer-stop: with a draft present while the agent works, the square Stop is hidden
      * and the blue Send menu offers Stop instead, invoking the same guarded onStop exactly once;
-     * "Send when idle" keeps its own callback and Send itself is untouched.
+     * "Steer" keeps its own callback and Send itself is untouched.
      */
     @Test fun workingWithDraftOffersStopOnlyInTheSendMenu() {
         var stops = 0
-        var queued = 0
+        var steered = 0
         var sent = 0
         rule.setContent {
             HerdrTheme(dark = false) {
@@ -68,22 +68,21 @@ class StopButtonColor2211UiTest {
                     onSend = { sent++ },
                     working = true,
                     onStop = { stops++ },
-                    steerLabel = "Steer",
-                    onQueueWhenIdle = { queued++ },
+                    onSteer = { steered++ },
                 )
             }
         }
         // The square Stop is the blue button itself only while the draft is blank: with a draft
-        // the button says Steer and Stop lives behind its menu, never as a second control.
+        // the button says Send and Stop lives behind its menu, never as a second control.
         rule.onNodeWithContentDescription("Send options").assertExists().performClick()
         rule.onNodeWithText("Stop").assertIsDisplayed().performClick()
         assertEquals(1, stops)
-        assertEquals(0, queued)
+        assertEquals(0, steered)
         assertEquals(0, sent)
-        // Send when idle is still offered from the same menu, with its own callback.
+        // Steer is offered from the same menu, with its own callback.
         rule.onNodeWithContentDescription("Send options").performClick()
-        rule.onNodeWithText("Send when idle").assertIsDisplayed().performClick()
-        assertEquals(1, queued)
+        rule.onNodeWithText("Steer (send immediately)").assertIsDisplayed().performClick()
+        assertEquals(1, steered)
         assertEquals(1, stops)
         assertEquals(0, sent)
     }
@@ -115,7 +114,7 @@ class StopButtonColor2211UiTest {
     }
 
     /**
-     * H1: a working draft with no steer label and no queue-when-idle (the Hermes shape, and a
+     * H1: a working draft with no Steer (the Hermes shape, and a
      * non-steer agent chat) still reaches Stop through the split menu, exactly once.
      */
     @Test fun workingDraftWithoutSteerOrQueueStillOffersMenuStop() {
@@ -131,19 +130,18 @@ class StopButtonColor2211UiTest {
                     onSend = { sent++ },
                     working = true,
                     onStop = { stops++ },
-                    steerLabel = null,
-                    onQueueWhenIdle = null,
+                    onSteer = null,
                 )
             }
         }
-        // H3: exactly one accessible Stop. The split surface shows even with neither steer nor
-        // queue (Hermes, full Terminal, an answering chat): its menu Stop fires the guard once,
+        // H3: exactly one accessible Stop. The split surface shows even without
+        // Steer (Hermes, full Terminal, an answering chat): its menu Stop fires the guard once,
         // and there is no second Stop control (no square, no chip) anywhere on the surface.
         rule.onNodeWithContentDescription("Send options").assertExists().performClick()
         rule.onNodeWithText("Stop").assertIsDisplayed().performClick()
         assertEquals(1, stops)
         assertEquals(0, sent)
-        rule.onNodeWithText("Send when idle").assertDoesNotExist()
+        rule.onNodeWithText("Steer (send immediately)").assertDoesNotExist()
         rule.onNodeWithContentDescription("Stop").assertDoesNotExist()
     }
 
@@ -154,7 +152,7 @@ class StopButtonColor2211UiTest {
     @Test fun workingDraftMenuStopWorksWhenSendCannotGo() {
         var stops = 0
         var sent = 0
-        var queued = 0
+        var steered = 0
         rule.setContent {
             HerdrTheme(dark = false) {
                 ChatComposer(
@@ -165,8 +163,7 @@ class StopButtonColor2211UiTest {
                     onSend = { sent++ },
                     working = true,
                     onStop = { stops++ },
-                    steerLabel = "Steer",
-                    onQueueWhenIdle = { queued++ },
+                    onSteer = { steered++ },
                 )
             }
         }
@@ -174,7 +171,7 @@ class StopButtonColor2211UiTest {
         rule.onNodeWithText("Stop").assertIsDisplayed().performClick()
         assertEquals(1, stops)
         assertEquals(0, sent)
-        assertEquals(0, queued)
+        assertEquals(0, steered)
     }
 
     /** Normal Send is untouched: with no work running, Send goes out and Stop never appears. */

@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.0 (Bill: "let me click on the pill buttons for multi question menus to go back to prior
+ * 2.2.0 (the user: "let me click on the pill buttons for multi question menus to go back to prior
  * questions or forth to other questions to revise before submitting"). The screens are the real
  * Claude Code 2.1.329 captures of Leftovers211Test (Right once and twice without answering, Left
  * back, an answered question, Left back to it, the Submit tab), read as the card read gets them:
@@ -87,7 +87,7 @@ class QuestionPills220Test {
         val unmarked = plan(plain("mq-first"), 2)
         assertTrue(unmarked.toString(), unmarked is QuestionPills.Plan.Refuse)
         // The card was read on the first question; the live dialog has since moved on: nothing is sent, and
-        // (2.2.13, Bill: no dead ends) the card is brought up to it, not refused.
+        // (2.2.13, the user: no dead ends) the card is brought up to it, not refused.
         assertEquals(QuestionPills.Plan.Changed, plan(live("mq-first"), 2, live("mq-moved-right1")))
         // A different dialog (the two-question capture) on the same pane: the same.
         val other = resource("/screens/claude/captured-2.1.329-two-questions/q1.txt")

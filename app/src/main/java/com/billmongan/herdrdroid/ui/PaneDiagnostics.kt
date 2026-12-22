@@ -25,7 +25,7 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "Debug bundle menus can go to settings screen with diagnostics instead"): the per-agent
+ * 2.2.15 (the user, 2026-12-04: "Debug bundle menus can go to settings screen with diagnostics instead"): the per-agent
  * debug tools that were in the Chat view's top-right menu, now in Settings, Diagnostics. The agent is the one Settings
  * was opened from (any other on this server can be picked). Each tool works as before:
  *  - Copy debug bundle: [AppViewModel.debugBundle] (secrets redacted) to this phone's clipboard only;
@@ -62,10 +62,10 @@ internal fun PaneDiagnostics(vm: AppViewModel, back: Screen) {
             modifier = Modifier.fillMaxWidth().testTag("diag-agent").semantics { contentDescription = "Agent for debug tools: ${label(paneId)}" },
         ) { Text("Agent: ${label(paneId)}  ▾", maxLines = 1, overflow = TextOverflow.Ellipsis) }
         DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
-            ids.forEach { id ->
+            rememberSteadyRows(ids, id = { it }).forEach { (id, here) -> androidx.compose.runtime.key(id) {
                 DropdownMenuItem(text = { Text((if (id == paneId) "✓ " else "") + label(id), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    onClick = { picking = false; chosen = id; note = null })
-            }
+                    enabled = here, onClick = { picking = false; chosen = id; note = null })
+            } }
         }
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {

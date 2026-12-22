@@ -36,6 +36,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -145,25 +146,49 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
             }
             Section("Coordinator") {
                 val context = androidx.compose.ui.platform.LocalContext.current
-                var quiet by remember { mutableStateOf(com.billmongan.herdrdroid.cogload.CogloadPrefs.quiet(context)) }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Hold automatic messages for 15 minutes", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = quiet, onCheckedChange = {
-                        quiet = it
-                        com.billmongan.herdrdroid.cogload.CogloadPrefs.setQuiet(context, it)
-                        com.billmongan.herdrdroid.cogload.TypingHold.pulse()
-                        vm.cogloadSession.syncTypingHold()
-                    })
+                var pausedUntil by remember { mutableStateOf(com.billmongan.herdrdroid.cogload.CogloadPrefs.quietUntil(context)) }
+                var legacyQuiet by remember { mutableStateOf(com.billmongan.herdrdroid.cogload.CogloadPrefs.legacyQuiet(context)) }
+                val paused = legacyQuiet || pausedUntil > System.currentTimeMillis()
+                if (paused) {
+                    // Refresh the button once at expiry, even if Settings stays open.
+                    val deadline = pausedUntil
+                    if (!legacyQuiet) androidx.compose.runtime.LaunchedEffect(deadline) {
+                        kotlinx.coroutines.delay(deadline - System.currentTimeMillis())
+                        if (pausedUntil == deadline) pausedUntil = 0L
+                    }
+                    Button(
+                        onClick = {
+                            com.billmongan.herdrdroid.cogload.CogloadPrefs.setQuiet(context, false)
+                            legacyQuiet = false
+                            pausedUntil = 0L
+                            vm.cogloadSession.syncTypingHold()
+                        },
+                        modifier = Modifier.testTag("settings-resume-messages"),
+                    ) { Text("Resume messages now") }
+                    Text(
+                        if (legacyQuiet) "Automatic messages are paused until you tap Resume."
+                        else "Automatic messages are paused until ${pauseClock(pausedUntil)}. Tap Resume to let them through again.",
+                        color = Palette.Muted, fontSize = 13.sp,
+                    )
+                } else {
+                    Button(
+                        onClick = {
+                            com.billmongan.herdrdroid.cogload.CogloadPrefs.setQuiet(context, true)
+                            pausedUntil = com.billmongan.herdrdroid.cogload.CogloadPrefs.quietUntil(context)
+                            vm.cogloadSession.syncTypingHold()
+                        },
+                        modifier = Modifier.testTag("settings-pause-messages"),
+                    ) { Text("Pause messages for 15 minutes") }
+                    Text(
+                        "Pausing stops server nudges and automatic kickoffs for 15 minutes, then resumes by itself. Typing anywhere also holds them about 20 s after the last key.",
+                        color = Palette.Muted, fontSize = 13.sp,
+                    )
                 }
-                Text(
-                    "Server nudges and automatic kickoffs wait 15 minutes from switch-on; typing anywhere also holds them about 20 s after the last key.",
-                    color = Palette.Muted, fontSize = 13.sp,
-                )
                 Text(
                     "Each server chooses its own coordinator pane and installs or updates the coordinator plugin from the Coordinator screen.",
                     color = Palette.Muted, fontSize = 13.sp,
                 )
-                OutlinedButton(onClick = { vm.screen = Screen.Cogload }) {
+                OutlinedButton(onClick = { vm.drawerOpen = false; vm.screen = Screen.Cogload }) {
                     Text("Open Coordinator")
                 }
             }
@@ -262,7 +287,14 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     singleLine = true,
                 )
             }
-            Section("Diagnostics") { PaneDiagnostics(vm, back); Diagnostics() }
+            Section("Diagnostics") {
+                PaneDiagnostics(vm, back)
+                Diagnostics()
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { vm.screen = Screen.Bench(Screen.Settings(back)) },
+                ) { Text("Bench mode…") }
+            }
             Section("Reading font") {
                 ReadingFont.entries.forEach { f ->
                     Row(
@@ -388,8 +420,7 @@ fun ServerBanners(vm: AppViewModel) {
     ConnHealthBanner(vm)
     if (vm.link == Link.OFFLINE) {
         ErrorBanner(
-            "Can't reach ${vm.current?.label ?: "the computer"}. " + (vm.linkProblem ?: "") +
-                if (vm.queuedCount > 0) " What you sent will go out when it's back." else "",
+            "Can't reach ${vm.current?.label ?: "the computer"}. " + (vm.linkProblem ?: ""),
             actionLabel = "Retry",
             // Stops the reconnect tries and goes back to the server list.
             secondLabel = "Disconnect", onSecond = { vm.disconnect() },
@@ -657,3 +688,7 @@ internal fun CrossServerNoticeSettings(vm: AppViewModel) {
         color = Palette.Muted, fontSize = 13.sp,
     )
 }
+
+/** A pause end time as a phone shows it, for the Settings resume line. */
+private fun pauseClock(ms: Long): String =
+    java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(ms))

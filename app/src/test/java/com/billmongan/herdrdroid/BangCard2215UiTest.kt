@@ -13,6 +13,8 @@ import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.BangCard
+import com.billmongan.herdrdroid.questions.BangRun
+import com.billmongan.herdrdroid.questions.BangState
 import com.billmongan.herdrdroid.ui.BangCommandCard
 import com.billmongan.herdrdroid.ui.QuestionsList
 import org.junit.Assert.assertEquals
@@ -21,7 +23,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** 2.2.15: the "!" command card as drawn: the whole command, Approve or Copy, Dismiss, and its Questions view entry. */
+/** 2.2.15: the "!" command card as drawn: the whole command, Run, Copy and Dismiss, and its Questions view entry. */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w360dp-h800dp")
 class BangCard2215UiTest {
@@ -33,27 +35,27 @@ class BangCard2215UiTest {
     private fun card(text: String, agent: String = "claude", name: String = "Claude") =
         BangCard("s", Pane("p1", "tab", "w1", agent, Status.IDLE, "", "."), BangCommands.find(text).single(), 1)
 
-    @Test fun aRunnableCardShowsTheWholeCommandAndApprovesOncePerTap() {
+    @Test fun aRunnableCardShowsTheWholeCommandAndRunsOncePerTap() {
         val c = card("Run `! $long` yourself.")
         var runs = 0
         var dismissed = 0
-        rule.setContent { BangCommandCard(c, note = null, sending = false, onRun = { runs++ }, onCopy = {}, onDismiss = { dismissed++ }) }
+        rule.setContent { BangCommandCard(c, BangRun(BangState.READY), onRun = { runs++ }, onCopy = {}, onDismiss = { dismissed++ }) }
         rule.onNodeWithTag("bang-title").assertTextEquals("Claude asks you to run a command")
-        // Never cut: the text node holds every character (it scrolls sideways on screen).
+        // Never cut: the text node holds every character.
         rule.onNodeWithTag("bang-command").assertTextEquals("! $long")
-        rule.onNodeWithText("Approve").assertIsDisplayed()
+        rule.onNodeWithText("Run").assertIsDisplayed()
         rule.onNodeWithTag("bang-run").performClick()
         assertEquals(1, runs)
         rule.onNodeWithTag("bang-dismiss").performClick()
         assertEquals(1, dismissed)
     }
 
-    @Test fun aSecondApproveTapWhileSendingDoesNothing() {
+    @Test fun aSecondRunTapWhileSendingDoesNothing() {
         val c = card("`! make test`")
         var runs = 0
         val sending = androidx.compose.runtime.mutableStateOf(false)
         rule.setContent {
-            BangCommandCard(c, note = null, sending = sending.value,
+            BangCommandCard(c, BangRun(if (sending.value) BangState.SENDING else BangState.READY),
                 onRun = { runs++; sending.value = true }, onCopy = {}, onDismiss = {})
         }
         rule.onNodeWithTag("bang-run").performClick()
@@ -65,50 +67,45 @@ class BangCard2215UiTest {
         assertEquals(1, runs)
     }
 
-    @Test fun whileSendingRunAndDismissAreOffAndANoteShows() {
+    @Test fun whileSendingRunAndDismissAreOffAndTheStateShows() {
         val c = card("`! make test`")
-        rule.setContent { BangCommandCard(c, note = "Not sent: Claude's input box has text in it.", sending = true, onRun = {}, onCopy = {}, onDismiss = {}) }
+        rule.setContent { BangCommandCard(c, BangRun(BangState.SENDING), onRun = {}, onCopy = {}, onDismiss = {}) }
         rule.onNodeWithTag("bang-run").assertIsNotEnabled()
         rule.onNodeWithTag("bang-dismiss").assertIsNotEnabled()
-        rule.onNodeWithTag("bang-note").assertIsDisplayed()
+        rule.onNodeWithTag("bang-state").assertTextEquals("Sending…")
     }
 
-    @Test fun copyOnlyForAnAgentWithNoBangModeAndForSeveralCommands() {
-        val vibe = card("`! make test`", agent = "vibe", name = "Vibe")
-        val many = card("```\n! git status\n! git log -3\n```")
-        var copies = 0
+    @Test fun anAgentWithNoShellModeAndAScriptRunInACommandTab() {
         rule.setContent {
             androidx.compose.foundation.layout.Column {
-                BangCommandCard(vibe, null, false, onRun = { error("no run") }, onCopy = { copies++ }, onDismiss = {})
-                BangCommandCard(many, null, false, onRun = { error("no run") }, onCopy = { copies++ }, onDismiss = {})
+                BangCommandCard(card("`! make test`", agent = "vibe", name = "Vibe"), BangRun(BangState.READY), {}, {}, {})
+                BangCommandCard(card("```\n! git status\n! git log -3\n```"), BangRun(BangState.READY), {}, {}, {})
             }
         }
-        assertEquals(0, rule.onAllNodesWithTag("bang-run").fetchSemanticsNodes().size)
-        assertEquals(2, rule.onAllNodesWithTag("bang-copy-why").fetchSemanticsNodes().size)
-        rule.onAllNodesWithTag("bang-copy")[0].performClick()
-        rule.onAllNodesWithTag("bang-copy")[1].performClick()
-        assertEquals(2, copies)
-        // A block keeps its lines as written.
-        rule.onAllNodesWithTag("bang-command")[1].assertTextEquals("! git status\n! git log -3")
+        assertEquals(2, rule.onAllNodesWithTag("bang-run").fetchSemanticsNodes().size)
+        assertEquals(0, rule.onAllNodesWithTag("bang-copy-why").fetchSemanticsNodes().size)
+        rule.onAllNodesWithTag("bang-command")[0].assertTextEquals("make test")
+        rule.onAllNodesWithTag("bang-command")[1].assertTextEquals("git status\ngit log -3")
+        rule.onAllNodesWithTag("bang-where")[1].assertTextEquals("Folder . · runs in a new Command tab")
     }
 
     @Test fun proposedScriptShowsEveryLineAndTheTargetWithoutRunning() {
         val script = "pwd && date; ls | cat\nprintf $(pwd) `date`"
         val proposal = card("Run:\n```sh\n$script\n```", "pi")
         var runs = 0
-        rule.setContent { BangCommandCard(proposal, null, false, { runs++ }, {}, {}) }
+        rule.setContent { BangCommandCard(proposal, BangRun(BangState.READY), { runs++ }, {}, {}) }
         rule.onNodeWithTag("bang-command").assertTextEquals(script)
+        rule.onNodeWithTag("bang-where").assertTextEquals("Folder . · runs in a new Command tab")
         rule.onNodeWithText("Proposed by p1", substring = true).assertExists()
-        rule.onNodeWithText("New terminal", substring = true).assertExists()
         rule.onNodeWithTag("bang-run").assertExists()
         assertEquals(0, runs)
     }
 
     @Test fun displayMasksAndMarksTokenLikeText() {
         val c = card("Please run `! echo token=" + "sampleValue`")
-        rule.setContent { BangCommandCard(c, null, false, {}, {}, {}) }
+        rule.setContent { BangCommandCard(c, BangRun(BangState.READY), {}, {}, {}) }
         rule.onNodeWithTag("bang-command").assertTextEquals("! echo token=[redacted]")
-        rule.onNodeWithText("Redacted", substring = true).assertExists()
+        rule.onNodeWithText("Part of this is hidden here", substring = true).assertExists()
         rule.onNodeWithTag("bang-copy").assertExists()
         assertEquals(0, rule.onAllNodesWithTag("bang-run").fetchSemanticsNodes().size)
     }
@@ -118,7 +115,7 @@ class BangCard2215UiTest {
         rule.setContent {
             QuestionsList(entries = emptyList(), now = 2, sending = { false }, onOpen = {}, onPress = { _, _ -> },
                 onChoice = { _, _, _ -> }, onKey = { _, _, _ -> }, onType = { _, _, _ -> },
-                bang = listOf(c), bangCard = { BangCommandCard(it, null, false, {}, {}, {}) })
+                bang = listOf(c), bangCard = { BangCommandCard(it, BangRun(BangState.READY), {}, {}, {}) })
         }
         rule.onNodeWithText("COMMANDS TO RUN").assertIsDisplayed()
         rule.onNodeWithTag("bang-card").assertIsDisplayed()

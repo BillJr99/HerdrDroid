@@ -12,7 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.1.4 (Bill, 2026-11-21: "there's a little bit of a delay in lighting up the waiting for you
+ * 2.1.4 (the user, 2026-11-21: "there's a little bit of a delay in lighting up the waiting for you
  * yellow icon in the agents left menu"). While the app is in front, a herdr wait on the open server
  * ends on any state change or on a Claude or OpenCode dialog on screen, and the list (with its
  * screen promotion) is read at once; the polls stay as the safety net, tighter with the drawer out.

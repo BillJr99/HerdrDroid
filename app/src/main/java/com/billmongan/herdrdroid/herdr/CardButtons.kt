@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "Herdrdroid is doing a terrible job letting me hit question card buttons ... please fix
+ * 2.2.15 (the user, 2026-12-04: "Herdrdroid is doing a terrible job letting me hit question card buttons ... please fix
  * for all agents"): which of a card's buttons is the primary (blue) one, and which are shown but cannot be sent, with
  * the reason. The card ([com.billmongan.herdrdroid.ui.PromptCard]) and the answer path
  * ([com.billmongan.herdrdroid.AppViewModel.answerChoice]) use the same rules, so a button never looks live and then
