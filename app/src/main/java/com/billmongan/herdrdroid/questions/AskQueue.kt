@@ -62,9 +62,12 @@ internal fun parseAskWhole(json: String): AskItem? = runCatching {
 /** What the shell answers when the server has no queue tool. */
 internal const val NO_ASK_QUEUE = 127
 
-/** The tool as a shell without the user's own PATH finds it; in sh, whatever the login shell is. */
+/**
+ * The tool as a shell without the user's own PATH finds it: "ask-queue", or the first program in the user's own folders
+ * whose name ends in "-ask-queue"; in sh, whatever the login shell is.
+ */
 internal fun askQueueCommand(vararg args: String): String = "sh -c " + shq(
-    """for q in "${'$'}(command -v bill-ask-queue)" "${'$'}HOME/.local/bin/bill-ask-queue" "${'$'}HOME/bin/bill-ask-queue"; do """ +
+    """for q in "${'$'}(command -v ask-queue)" "${'$'}HOME"/.local/bin/ask-queue "${'$'}HOME"/bin/ask-queue "${'$'}HOME"/.local/bin/*-ask-queue "${'$'}HOME"/bin/*-ask-queue; do """ +
         """if [ -x "${'$'}q" ]; then exec "${'$'}q" "${'$'}@"; fi; done; exit $NO_ASK_QUEUE""",
 ) + " ask-queue " + args.joinToString(" ", transform = ::shq)
 

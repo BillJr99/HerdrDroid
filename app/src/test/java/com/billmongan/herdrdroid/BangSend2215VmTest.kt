@@ -1007,6 +1007,8 @@ class BangSend2215VmTest {
         assertTrue(vm.queued.isEmpty())
         assertEquals(1, writes().size)
         // The second waits behind the first in Claude: no card asks for it again, and nothing is sent twice.
+        // The simulated screen draws a new command on top, so it starts without the first one.
+        viewport = claudeScreen()
         assertEquals(BangState.RAN, run(second))
         assertEquals(2, writes().size)
         read(two, UserItem("u1", "! make install"), waiting = claudeWaitingBangs(holding("! make check")))

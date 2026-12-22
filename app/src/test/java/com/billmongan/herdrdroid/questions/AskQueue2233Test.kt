@@ -93,7 +93,7 @@ class AskQueue2233Test {
         try {
             assertEquals(NO_ASK_QUEUE, run(askQueueCommand("list", "--json")).first)
             File(home, "bin").mkdirs()
-            File(home, "bin/bill-ask-queue").apply { writeText("#!/bin/sh\nprintf '%s|' \"\$@\"\nexit 4\n"); setExecutable(true) }
+            File(home, "bin/demo-ask-queue").apply { writeText("#!/bin/sh\nprintf '%s|' \"\$@\"\nexit 4\n"); setExecutable(true) }
             assertEquals(4 to "decide|it's \$HOME|--digest|", run(askQueueCommand("decide", "it's \$HOME", "--digest")))
         } finally { home.deleteRecursively() }
     }
