@@ -785,7 +785,12 @@ class AppViewModel internal constructor(
     val lastSent: Pair<String, String>?
         get() = lastSentMark?.takeIf { it.serverId == current?.id }?.let { it.paneId to it.text }
 
-    private fun markSent(serverId: String?, paneId: String, text: String) { lastSentMark = SentMark(serverId, paneId, text) }
+    /** When you last sent each pane a command of its own, such as /clear ([sessionReplaced]). */
+    internal val ownCommandAt = java.util.concurrent.ConcurrentHashMap<Pair<String?, String>, Long>()
+    private fun markSent(serverId: String?, paneId: String, text: String) {
+        lastSentMark = SentMark(serverId, paneId, text)
+        if (text.startsWith("/")) ownCommandAt[serverId to paneId] = System.currentTimeMillis()
+    }
     var lastSentAt by mutableStateOf(0L)
         private set
 
@@ -6052,7 +6057,7 @@ class AppViewModel internal constructor(
         var missingSince = 0L
         var busy = p.held == com.billmongan.herdrdroid.herdr.BUSY_HOLD
         var otherAgent = 0
-        fun forOtherAgent(now: Pane?) = p.bound == null && now != null && !p.recipient?.agent.isNullOrBlank() && p.recipient.otherHarness(now)
+        fun forOtherAgent(now: Pane?) = p.bound == null && now != null && !p.recipient?.agent.isNullOrBlank() && (p.recipient.otherHarness(now) || sessionReplaced(p, now))
         var openCodeRead: OpenCodeSendRead? = null
         var clearBashMode = false
         // 2.2.15: each window after the first checks more slowly, and the send waits on instead of giving up.
@@ -6082,8 +6087,10 @@ class AppViewModel internal constructor(
             check = {
                 val h = herdr
                 val pn = pane(p.paneId)
+                val quiet = sendsWait(p)
                 when {
                     link != Link.CONNECTED || h == null -> LINK_HOLD
+                    quiet != null -> quiet
                     p.bound?.keepRow == true && !p.bound.admit() -> LOCK_HOLD
                     pn == null -> UNLISTED_HOLD
                     // A question that came up since is answered first, never typed into (1.4.4); 2.2.14: judged after the
@@ -6103,10 +6110,12 @@ class AppViewModel internal constructor(
                         // question or a usage check that began meanwhile is never typed into. Nothing
                         // suspends from here to the send, so neither can begin in between.
                         val after = pane(p.paneId)
+                        val nowQuiet = sendsWait(p)
                         clearBashMode = com.billmongan.herdrdroid.herdr.claudeEmptyBashMode(after?.agent, screen)
                         when {
                             // Its tab may have been closed during the read.
                             closing() -> "its tab is being closed"
+                            nowQuiet != null -> nowQuiet
                             // 2.2.20: the app was locked while it waited for a channel.
                             busy && locked -> com.billmongan.herdrdroid.herdr.BUSY_HOLD
                             after == null -> UNLISTED_HOLD
@@ -6286,10 +6295,10 @@ class AppViewModel internal constructor(
             throw BoundOccupantChanged()
         } else try {
             withContext(com.billmongan.herdrdroid.ssh.ChannelNow.MARK) {
-                h.sendMessage(target, p.text, expectedConnection = writeConnection, clearBashMode = clearBashMode, admission = p.bound?.admission)
+                h.sendMessage(target, p.text, expectedConnection = writeConnection, clearBashMode = clearBashMode, admission = p.bound?.admission ?: heldAdmission(p))
             }
         } catch (_: WriteRevoked) {
-            throw BoundOccupantChanged()
+            throw if (p.bound == null) SendsWait(LOCK_HOLD) else BoundOccupantChanged()
         }
     }
 

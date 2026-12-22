@@ -82,6 +82,77 @@ class NoRefusalsSend2232Test {
         assertEquals(listOf("prompt:after the answer"), writes)
     }
 
+    @Test fun aHeldMessageWaitsForTheUnlock() = fixture(frame = question, status = Status.NEEDS_YOU) {
+        vm.sendMessage(checkNotNull(vm.pane("p1")), "after the unlock")
+        seconds(5)
+        state("locked", true)
+        frame = idle
+        status(Status.IDLE)
+        seconds(300)
+        assertTrue("nothing goes while locked: $writes", writes.isEmpty())
+        assertTrue(vm.pendingSends.single().waiting)
+        state("locked", false)
+        seconds(60) { writes.isNotEmpty() }
+        seconds(20)
+        assertEquals(listOf("prompt:after the unlock"), writes)
+    }
+
+    @Test fun aLockDuringTheLastReadStopsTheMessage() = fixture(frame = question, status = Status.NEEDS_YOU) {
+        vm.sendMessage(checkNotNull(vm.pane("p1")), "not behind the lock")
+        seconds(5)
+        frame = idle
+        duringRead = { state("locked", true) }
+        status(Status.IDLE)
+        seconds(60)
+        assertNull("the read came", duringRead)
+        assertTrue("$writes", writes.isEmpty())
+        assertTrue(vm.pendingSends.single().waiting)
+    }
+
+    @Test fun aHeldMessageWaitsWhileOnlyTheKeptLinkIsOpen() = fixture(frame = question, status = Status.NEEDS_YOU) {
+        val before = vm.keepConnected
+        vm.changeKeepConnected(true)
+        try {
+            vm.sendMessage(checkNotNull(vm.pane("p1")), "when I am back")
+            seconds(5)
+            state("foreground", false)
+            assertTrue(vm.keptQuiet)
+            frame = idle
+            status(Status.IDLE)
+            seconds(300)
+            assertTrue("nothing goes while away: $writes", writes.isEmpty())
+            state("foreground", true)
+            seconds(60) { writes.isNotEmpty() }
+            seconds(20)
+            assertEquals(listOf("prompt:when I am back"), writes)
+        } finally { vm.changeKeepConnected(before) }
+    }
+
+    @Test fun aHeldMessageNeverReachesANewSessionOfTheSameAgent() = fixture(frame = question, status = Status.NEEDS_YOU) {
+        vm.sendMessage(checkNotNull(vm.pane("p1")), "for the old session")
+        seconds(5)
+        terminal = "restarted"
+        frame = idle
+        status(Status.IDLE)
+        seconds(60)
+        assertTrue("$writes", writes.isEmpty())
+        assertTrue("back in the message box", vm.pendingSends.isEmpty())
+    }
+
+    @Test fun yourOwnClearDoesNotSendTheNextMessageBack() = fixture {
+        vm.sendMessage(checkNotNull(vm.pane("p1")), "/clear")
+        drainUntil { writes.isNotEmpty() }
+        frame = question
+        status(Status.NEEDS_YOU)
+        vm.sendMessage(checkNotNull(vm.pane("p1")), "and now this")
+        seconds(5)
+        terminal = "after the clear"
+        frame = idle
+        status(Status.IDLE)
+        seconds(60) { writes.size > 1 }
+        assertEquals(listOf("prompt:/clear", "prompt:and now this"), writes)
+    }
+
     @Test fun aPaneMissingForAMomentKeepsTheMessage() = fixture(frame = question, status = Status.NEEDS_YOU) {
         vm.sendMessage(checkNotNull(vm.pane("p1")), "short gap")
         drain()

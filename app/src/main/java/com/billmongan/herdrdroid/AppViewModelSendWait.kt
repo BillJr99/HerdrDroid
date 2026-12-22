@@ -21,13 +21,15 @@ import kotlinx.coroutines.launch
 // reason after about two minutes ([typingWaitMs]).
 
 internal const val LOCK_HOLD = "HerdrDroid is locked"
+/** Only the kept link is open: nothing is read or sent until you are back. */
+internal const val AWAY_HOLD = "you are not in the app"
 internal const val LINK_HOLD = "the computer isn't connected"
 internal const val UNLISTED_HOLD = "the pane isn't listed just now"
 internal const val EARLIER_HOLD = "an earlier message to it is still waiting"
 
 /** Reasons that pass without you. Any other one (a question, a draft, an open panel) is shown at once. */
 private val PASSING_HOLDS = setOf(
-    TYPING_HOLD, BUSY_HOLD, LOCK_HOLD, LINK_HOLD, UNLISTED_HOLD, EARLIER_HOLD,
+    TYPING_HOLD, BUSY_HOLD, LOCK_HOLD, AWAY_HOLD, LINK_HOLD, UNLISTED_HOLD, EARLIER_HOLD,
     "its screen couldn't be read", "its screen couldn't be read first", "Hermes's composer isn't visible yet",
     "its screen changed just then", "the agent isn't ready in its pane yet",
 )
@@ -38,12 +40,40 @@ internal fun waitingToSend(why: String): String = "Waiting to send: ${why.trimEn
 
 /** Why a write that proves nothing was typed waits, or null when the text may be in the pane or the failure needs you. */
 internal fun notTypedHold(e: Throwable): String? = when {
+    e is SendsWait -> e.why
     e is HerdrError && e.exit == NO_CHANNEL -> BUSY_HOLD
     e is CardChanged || e is CardCheckFailed -> "its screen changed just then"
     e is ConnectionChanged -> LINK_HOLD
     e is Exception && refusedBeforeInput(e) -> "a question is open in it; answer it first"
     e is Exception && promptTargetNotFound(e) -> "the agent isn't ready in its pane yet"
     else -> null
+}
+
+/** A held message met the app lock right before its write. Nothing was typed. */
+internal class SendsWait(val why: String) : Exception(why)
+
+/** Why held message [p] may not be read for or typed now, or null. An approved one ([AppViewModel.BoundSend.keepRow]) asks its own check about the lock. */
+internal fun AppViewModel.sendsWait(p: AppViewModel.PendingSend): String? {
+    // Away from the app, the lock's time can run out with nothing else noticing.
+    if (!foreground) refreshAppLock()
+    return if (locked && p.bound?.keepRow != true) LOCK_HOLD else if (keptQuiet) AWAY_HOLD else null
+}
+
+/** Asked right before [p]'s write starts, on any thread. Once it has started, its later steps go too: half a message is worse. */
+internal fun AppViewModel.heldAdmission(p: AppViewModel.PendingSend): () -> Boolean {
+    var began = false
+    return { began || (!locked && !keptQuiet).also { began = it } }
+}
+
+/**
+ * Whether [now] runs another session than the one [p] was written for. A session that your own command (/clear, /resume)
+ * may have started is no such change: one sent at most two minutes before [p], or since, counts as yours.
+ */
+internal fun AppViewModel.sessionReplaced(p: AppViewModel.PendingSend, now: Pane): Boolean {
+    val was = p.recipient ?: return false
+    val changed = if (was.sessionId != null && now.sessionId != null) was.sessionId != now.sessionId
+        else was.terminalId != null && now.terminalId != null && was.terminalId != now.terminalId
+    return changed && (ownCommandAt[p.serverId to p.paneId] ?: 0L) < p.at - 120_000L
 }
 
 /** How long a queued message that could not go waits before its next try: 15 seconds, then longer, at most two minutes. */
