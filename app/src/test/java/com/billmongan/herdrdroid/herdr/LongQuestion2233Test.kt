@@ -99,6 +99,7 @@ class LongQuestion2233Test {
                 val need = onScreen || c.log != null || c.history != null && letters(q) in letters(c.history)
                 val state = "$n $w blank=$blank tabs=$tabs ${c.name}: confident=$confident whole=$whole saysCut=$cut notes=$notesWhole need=$need"
                 println("LONG $state")
+                if (!blank && n <= 500) println("SHOWN ${p?.choices?.map { it.label }} review=${p?.terminalReview} unread=${p?.unreadQuestion} clipped=${p?.clipped} title=${p?.question}\nBODY $shown\nNOTES ${p?.choices?.map { it.description }}")
                 if (confident && !whole && !cut || need && !(confident && whole) || !need && p == null || confident && whole && !notesWhole) bad += state
             }
         }
