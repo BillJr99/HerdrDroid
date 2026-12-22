@@ -4,7 +4,7 @@ You can run a shell command from HerdrDroid in three ways: from the card an agen
 
 ## When an agent asks
 
-A clear request gets a card, in Chat and Terminal view above the message box and in the Questions view under **Commands to run**. These count as requests:
+A clear request gets a card, in Chat above the message box and in the Questions view under **Commands to run**. These count as requests:
 
 - `! git status` on its own line, in a code block or in backticks
 - "Please run `git status`", "Run this command:", "run it yourself:" or "Install with:", with the command in backticks or in a shell block

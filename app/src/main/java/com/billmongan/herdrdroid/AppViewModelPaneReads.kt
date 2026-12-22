@@ -977,12 +977,17 @@ private fun AppViewModel.noteQuestionState(serverId: String?, paneId: String, sc
     if (was == null || was.server != serverId || was.pane != paneId || was.visit != paneVisit || was.connection !== link) questionReads.clear()
     val status = pane?.let(::cardStatus)
     val logged = transcriptPane == paneId && com.billmongan.herdrdroid.ui.TextQuestion.dialogOpenInLog(liveItems, status)
+    // 2.2.33: what a short pane hides of a Claude question comes from its log, which a slow link brings after the screen:
+    // no fallback for a moment more, so that it does not flash up before the card.
+    val logComing = parsed?.claudeAsk == true && parsed.topOffScreen && pendingClaudeAsk(serverId, paneId) == null
+    val whole = !logComing && com.billmongan.herdrdroid.herdr.QuestionReads.wholeDialog(screen, pane?.agent)
     val state = questionReads.onRead("$serverId|$paneId", screen, pane?.agent, parsed, confirmed, status == Status.NEEDS_YOU, logged,
-        mayWait = status != Status.WORKING)
+        whole = whole, mayWait = status != Status.WORKING)
     if (state == com.billmongan.herdrdroid.herdr.QuestionState.FAILED && (was?.state != state || was.pane != paneId)) {
         val shown = com.billmongan.herdrdroid.ui.ChatFallback.snapshot(screen, 60)
         com.billmongan.herdrdroid.diag.ParserGaps.add(com.billmongan.herdrdroid.diag.ParserGap(System.currentTimeMillis(),
-            pane?.agent ?: "unknown agent", versionOf(paneId), shown))
+            pane?.agent ?: "unknown agent", versionOf(paneId), shown,
+            com.billmongan.herdrdroid.diag.LinkDiag.serverTag(serverId), height = serverId?.let { screenHeight(it, paneId) } ?: shown.size))
         noteFailure(serverId, paneId, NO_CARD, known = true, screen = screen, mark = shown.joinToString("\n"))
     }
     openQuestion = OpenQuestion(serverId, paneId, paneVisit, link, state)

@@ -442,32 +442,4 @@ class Taps2220UiTest {
     }
     @Test fun aReplacedQuestionTakesATapOnceStillInTheLogChat() = replaced(lazy = true)
     @Test fun aReplacedQuestionTakesATapOnceStillInTheScreenChat() = replaced(lazy = false)
-
-    // ---- the card under the terminal -----------------------------------------------------------------------
-
-    /**
-     * The terminal card is never held in place: when its box moves down, the card goes
-     * with it. (The frame grows while the keyboard is up, as when the keyboard closes
-     * and frees room; the cap stays put so the whole growth lands under the card.)
-     */
-    @Test
-    @Config(qualifiers = "w360dp-h900dp")
-    fun closingTheKeyboardMovesTheTerminalCardWithTheBox() {
-        val ask = Prompt("Pick one", listOf("One", "Two", "Three", "Four", "Five").mapIndexed { i, c -> Choice(c, "${i + 1}", false) })
-        var tall by mutableStateOf(false)
-        rule.setContent {
-            Column(Modifier.size(360.dp, if (tall) 900.dp else 740.dp).testTag("frame")) {
-                Spacer(Modifier.weight(1f))
-                TerminalQuestion(keyboardUp = true) {
-                    PromptCard(ask, agent = "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {}, hold = false)
-                }
-            }
-        }
-        rule.waitForIdle()
-        val was = middle("One")
-        change { tall = true }
-        frames(6)
-        val now = middle("One")
-        assertTrue("first answer follows the box down ($was -> $now)", now > was + 100f && now <= 900f)
-    }
 }

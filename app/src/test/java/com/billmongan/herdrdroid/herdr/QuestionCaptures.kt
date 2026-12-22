@@ -91,7 +91,11 @@ internal object QuestionCaptures {
     }
 
     /** The same steps as the view model's pane and Questions reads, minus the live re-reads and arrow scans. */
-    suspend fun pipelineCard(raw: String, agent: String, blocked: Boolean, version: String?, ask: LoggedAsk?, read: suspend (Int) -> String?): Prompt? {
+    suspend fun pipelineCard(raw: String, agent: String, blocked: Boolean, version: String?, ask: LoggedAsk?, read: suspend (Int) -> String?): Prompt? =
+        pipelineRead(raw, agent, blocked, version, ask, read).first
+
+    /** [pipelineCard] with the text it was read from: a tall dialog's is the rebuilt one, which the app confirms the card from. */
+    suspend fun pipelineRead(raw: String, agent: String, blocked: Boolean, version: String?, ask: LoggedAsk?, read: suspend (Int) -> String?): Pair<Prompt?, String> {
         val claude = agent == "claude"
         var plain = sanitizeLivePaneText(stripUntrustedAnsi(raw))
         var parseText = when {
@@ -116,11 +120,11 @@ internal object QuestionCaptures {
             val recovered = if (rebuilt != raw) detectPrompt(rebuilt, blocked, agent, version)?.takeIf {
                 (it.choices.isNotEmpty() && !it.terminalReview) || it.historyReviewOnly && it.terminalReview || it.recoveredClippedApproval
             } else clippedDialogReview(raw, agent)
-            if (recovered != null) return recovered.forCard()
+            if (recovered != null) return recovered.forCard() to rebuilt
         }
         val card = parsed?.forCard()?.takeIf { it.terminalReview || it.choices.isNotEmpty() }
-        if (claude) withLoggedAskReview(card, raw, ask)?.takeIf { it !== card }?.let { return it.forCard() }
-        return card ?: if (claude) claudeReviewPreview(plain, null) else null
+        if (claude) withLoggedAskReview(card, raw, ask)?.takeIf { it !== card }?.let { return it.forCard() to parseText }
+        return (card ?: if (claude) claudeReviewPreview(plain, null) else null) to parseText
     }
 
     private fun alnum(s: String) = s.lowercase().filter { it.isLetterOrDigit() }

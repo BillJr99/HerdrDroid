@@ -1,7 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
 import com.billmongan.herdrdroid.ui.ChatFallback
-import com.billmongan.herdrdroid.ui.terminalPermissionShown
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,7 +54,6 @@ ${"╌".repeat(94)}
             assertFalse(full.topOffScreen)
             assertEquals(squeeze(fullReported), squeeze(full.shownParts().command.orEmpty()))
             assertTrue("the card's answer is checked against the same screen", tallDialogFits(full, card))
-            assertTrue(terminalPermissionShown(full))
         }
     }
 

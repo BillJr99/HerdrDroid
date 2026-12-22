@@ -63,12 +63,12 @@ class AnswersDelta2220UiTest {
         val end = System.nanoTime() + ms * 1_000_000
         drainWithTime { System.nanoTime() > end }; rule.waitForIdle()
     }
-    private fun cards() = rule.onAllNodesWithTag("terminal-question", useUnmergedTree = true).fetchSemanticsNodes().size
+    private fun cards() = rule.onAllNodesWithTag("card-title", useUnmergedTree = true).fetchSemanticsNodes().size
     private fun has(s: String) = rule.onAllNodes(hasText(s, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun yes() = rule.onNode(hasText("Yes", substring = true) and hasClickAction() and hasAnyAncestor(hasTestTag("terminal-question")))
+    private fun yes() = rule.onNode(hasText("Yes", substring = true) and hasClickAction())
 
     @Test fun cardGoesWhenAnsweredAtTheComputer() = run(approval) {
-        terminal(); assertEquals(1, cards())
+        terminal(); assertEquals("no card in Terminal view", 0, cards())
         val was = chatReads
         frame = "● Done.\n\n❯ "; status(Status.IDLE)
         live()
@@ -83,16 +83,18 @@ class AnswersDelta2220UiTest {
     @Test fun aTapOnTheStaleCardTypesNothing() = run(approval) {
         // No clock runs between the new frame and the tap, so the card still shows the old question
         // while the check reads the new one: a stale tap within seconds must be refused, not answered.
-        terminal(); frame = other
+        chat(); frame = other
         yes().performScrollTo().performClick(); settle()
         assertEquals(emptyList<String>(), sent)
     }
-    @Test fun aQuestionThatComesUpInTerminalViewGetsItsCard() = run(approval) {
+    @Test fun aQuestionThatComesUpInTerminalViewGetsItsCardInChat() = run(approval) {
         terminal()
         rule.runOnUiThread { frame = "● Working on it.\n\n❯ "; status(Status.WORKING) }
         readSelectedPane(); rule.waitForIdle(); assertEquals(0, cards())
         frame = other; status(Status.NEEDS_YOU); live()
-        assertEquals("terminalShows=${vm.terminalFrame("p1")?.text?.contains("rm -r old")} cards", 1, cards())
+        assertEquals("terminalShows=${vm.terminalFrame("p1")?.text?.contains("rm -r old")} cards", 0, cards())
+        rule.onNodeWithText("Back to chat").performScrollTo().performClick(); rule.waitForIdle()
+        assertEquals("its card is in Chat", 1, cards())
     }
     @Test fun keysThatMayHaveGoneAreNotCalledNotSent() = run(approval) {
         rule.setContent { AgentScreen(vm, "p1", readScreen = {}) }
