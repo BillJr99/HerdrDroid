@@ -108,7 +108,7 @@ internal object ScreenVariants {
             if (edge != null) {
                 val left = row.take(lead + 1)
                 val inner = (if (closed) row.drop(lead + 1).dropLast(1) else row.drop(lead + 1)).dropLastWhile { it.c == ' ' }
-                val room = width - (had - t.length).coerceAtLeast(0) - left.size - if (closed) 2 else 0
+                val room = maxOf(12, width - (if (closed) (had - t.length).coerceAtLeast(0) else 0) - left.size - if (closed) 2 else 0)
                 val hang = MARKER.find(plain(inner))!!.value.length.coerceAtMost(room / 2)
                 for (r in wrap(inner, room, hang))
                     out += if (closed) left + r + List((room + 1 - r.size).coerceAtLeast(0)) { Cell(' ', "") } + row.last() else left + r
