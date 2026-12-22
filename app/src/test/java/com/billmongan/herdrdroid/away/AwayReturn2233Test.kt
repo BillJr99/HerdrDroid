@@ -20,6 +20,7 @@ import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.AppPrefs
 import com.billmongan.herdrdroid.store.Server
 import java.time.Duration
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -153,6 +154,90 @@ class AwayReturn2233Test {
         assertNotNull("the card too, until it is dismissed", vm.away.card)
     }
 
+    /** Android may end the app between your return and the card. */
+    @Test fun aReturnCutOffBeforeItsCardIsTakenUpAgain() {
+        list(a, Status.WORKING); list(b, Status.WORKING)
+        awayFor(60)
+        list(a, Status.DONE)
+        assertNull(vm.away.card)
+        vm.clearForTest()
+        vm = AppViewModel(app)
+        prepare()
+        vm.onForeground()
+        list(a, Status.DONE); list(b, Status.DONE)
+        settle(1)
+        assertEquals(2, checkNotNull(vm.away.card).events.size)
+    }
+
+    @Test fun nothingToSayEndsTheTimeAwayToo() {
+        list(a, Status.IDLE)
+        awayFor(60)
+        list(a, Status.IDLE)
+        settle(1)
+        assertNull(vm.away.card)
+        assertEquals(AwayLog(), AwayLog.read(AppPrefs(app).awayLog))
+    }
+
+    @Test fun aLookThatEndsAfterDismissOrTheNextLeaveBringsNothing() {
+        for (leave in listOf(false, true)) {
+            val gate = CompletableDeferred<Unit>()
+            val end = now + 20 * min
+            list(a, Status.WORKING); list(b, Status.WORKING)
+            awayFor(60)
+            list(b, Status.DONE)
+            list(a, Status.IDLE, Fake(done(end), "Old words.") { gate.await() }.client)
+            settle(2)
+            if (leave) { vm.onBackground(); idle() } else vm.away.dismiss()
+            val saved = AppPrefs(app).awayLog
+            gate.complete(Unit)
+            settle(2)
+            assertNull("leave: $leave", vm.away.card)
+            assertEquals("leave: $leave", saved, AppPrefs(app).awayLog)
+        }
+    }
+
+    @Test fun whatWasWrittenAfterYourReturnIsNotFromYourAbsence() {
+        list(a, Status.IDLE)
+        awayFor(60)
+        val back = now
+        now += min
+        list(a, Status.IDLE, Fake(done(back + min / 2), "After.").client)
+        settle(1)
+        assertNull(vm.away.card)
+    }
+
+    @Test fun anAgentThatWorksAgainDuringTheLookIsNotReadForIt() {
+        val gate = CompletableDeferred<Unit>()
+        list(a, Status.WORKING)
+        awayFor(60)
+        list(a, Status.IDLE, Fake(done(now - 20 * min), "Words of the next turn.") { gate.await() }.client)
+        settle(1)
+        list(a, Status.WORKING)
+        gate.complete(Unit)
+        settle(1)
+        val e = checkNotNull(vm.away.card).events.single()
+        assertEquals(AwayKind.FINISHED to "", e.kind to e.text)
+    }
+
+    /** With no gap the card is up at once; the screen is read five seconds later. */
+    @Test fun anErrorFoundAfterTheCardIsUpChangesItsLine() {
+        val screen = checkNotNull(javaClass.getResource("/screens/claude/errors-1.4.2/rate.txt")).readText()
+        vm.changeWatching(true)
+        list(a, Status.WORKING)
+        vm.onBackground()
+        now += 60 * min
+        list(a, Status.WORKING)
+        vm.onForeground()
+        idle()
+        now += min
+        list(a, Status.IDLE, Fake("", screen).client)
+        settle(1)
+        assertEquals(AwayKind.FINISHED, checkNotNull(vm.away.card).events.single().kind)
+        settle(21)
+        assertEquals(AwayKind.FAILED, checkNotNull(vm.away.card).events.single().kind)
+        assertEquals(AwayKind.FAILED, checkNotNull(readAwaySummary(AppPrefs(app).awayCard)).events.single().kind)
+    }
+
     @Test fun leavingAgainBeforeAServerWasReadKeepsTheFirstLeave() {
         list(a, Status.WORKING)
         awayFor(60)
@@ -173,12 +258,15 @@ class AwayReturn2233Test {
         Thread.sleep(5)
     }
 
-    private class Fake(private val log: String, private val screen: String) : Herdr.Commands {
+    /** A log whose last output was at [end]. */
+    private fun done(end: Long) = """{"ok":true,"now":$now,"items":[{"k":"1","t":"text","text":"done","ts":$end}]}"""
+
+    private class Fake(private val log: String, private val screen: String, private val wait: suspend () -> Unit = {}) : Herdr.Commands {
         val client = Herdr(HerdrSsh("127.0.0.1", 2, "fake", Credentials(null, null), null, { null }), "/fixture/herdr", Backend.TUI, null, this)
         override var connection: Any? = Any()
         override suspend fun bulk(command: String) = answer(command)
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = answer(command)
-        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any) = ExecResult(0, log, "")
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult { wait(); return ExecResult(0, log, "") }
         private fun answer(command: String) =
             if ("'--source'" in command) ExecResult(0, screen, "") else ExecResult(1, "", "not in the fake")
     }

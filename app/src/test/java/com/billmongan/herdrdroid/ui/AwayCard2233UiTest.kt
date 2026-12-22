@@ -72,6 +72,11 @@ class AwayCard2233UiTest {
         rule.onNodeWithTag("away-card").assertDoesNotExist()
     }
 
+    @Test fun aFailedMessageAndAFinishInOnePaneAreTwoRows() {
+        show(AwaySummary(at, at, listOf(event(1, AwayKind.SEND_FAILED), event(1)), emptyList()))
+        assertEquals(2, rule.onAllNodesWithTag("away-row").fetchSemanticsNodes().size)
+    }
+
     @Test fun aClosedPaneCanNotBeOpened() {
         show(AwaySummary(at, at, listOf(event(1, closed = true)), emptyList()))
         rule.onNodeWithText("tab closed since", substring = true).assertIsNotEnabled()
