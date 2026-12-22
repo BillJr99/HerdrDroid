@@ -1015,8 +1015,8 @@ internal fun AppViewModel.linkedReportDue(id: String, now: Long, backgroundTry: 
 internal data class SourcedQuota(val serverId: String, val reading: QuotaReading)
 
 /**
- * The readings that stand for [serverId]'s accounts, each still current at [now]: the server's
- * [own], plus, when it is set to share another saved server's accounts, the newest usable plan per
+ * The readings that stand for [serverId]'s accounts at [now]: the server's [own], each current or
+ * else the last known, plus, when it is set to share another saved server's accounts, the newest usable plan per
  * agent kind. Only the linked server's own readings are read, never a server it shares with, so a
  * chain or a loop cannot pass a figure on; a link to a server that is gone is treated as none.
  */
@@ -1025,7 +1025,7 @@ internal fun AppViewModel.effectiveReadings(
     own: Map<String, QuotaReading>,
     now: Long,
 ): Map<String, SourcedQuota> {
-    val readings = own.current(now).mapValuesTo(mutableMapOf()) { SourcedQuota(serverId, it.value) }
+    val readings = own.lastKnown(now).mapValuesTo(mutableMapOf()) { SourcedQuota(serverId, it.value) }
     val target = servers.firstOrNull { it.id == serverId }?.sameAccountsAs
     val linkedId = servers.accountLink(serverId, target) ?: return readings
     val linked = if (linkedId == current?.id) quotas else serverQuotas[linkedId].orEmpty()

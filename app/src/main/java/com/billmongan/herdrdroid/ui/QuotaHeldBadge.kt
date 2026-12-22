@@ -12,6 +12,7 @@ import com.billmongan.herdrdroid.herdr.PaneQuotaReading
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.quotaGroupNote
 import com.billmongan.herdrdroid.herdr.quotaHeldLabel
+import com.billmongan.herdrdroid.quota.QUOTA_HOLD_PERCENT
 import java.time.ZonedDateTime
 import kotlinx.coroutines.delay
 
@@ -30,7 +31,7 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
     if (held == null) {
         Text(quotaStatus(figure, reading, held, now, agent), color = Palette.Muted, fontSize = 12.sp)
     } else {
-        if (figure == null && !QuotaProfiles.noPlan(agent)) Text("Quota unknown", color = Palette.Muted, fontSize = 12.sp)
+        if (figure == null && !QuotaProfiles.noPlan(agent)) Text(quotaMissing(reading), color = Palette.Muted, fontSize = 12.sp)
         HeldText(held)
     }
     quotaGroupNote(reading, model)?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
@@ -39,10 +40,15 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
 internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held: String?, now: java.time.Instant = java.time.Instant.now(), agent: String? = null): String = when {
     held != null -> held
     figure == null && QuotaProfiles.noPlan(agent) -> "No plan quota"
-    figure == null -> "Quota unknown · Hold unknown"
-    reading?.plan == null || quotaAge(figure, now) != null -> "Hold unknown"
+    figure == null -> quotaMissing(reading) + if (reading?.plan == null) " · Hold unknown" else ""
+    reading?.plan == null -> "Hold unknown"
+    // 2.2.32: an old figure stands beside this with its age, so it says what was so then.
+    quotaAge(figure, now) != null -> if (figure.usedPercent >= QUOTA_HOLD_PERCENT) "Was at limit" else "Was below limit"
     else -> "Below limit"
 }
+
+/** Why a pane has no figure: nothing was ever read, or its account has a figure per model group and its model isn't known. */
+internal fun quotaMissing(reading: QuotaReading?): String = if (reading?.plan == null) "Quota unknown" else "Quota depends on the model"
 
 @Composable
 internal fun QuotaHeldBadge(reading: QuotaReading?, model: String? = null, hold: PaneQuotaHold? = null) {

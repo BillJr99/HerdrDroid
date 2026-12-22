@@ -274,6 +274,9 @@ class Herdr internal constructor(
         return parseTuiPaneList(run(paneTabListCommand() + projection))
     }
 
+    /** The holds last read, for a list whose hold file could not be read (2.2.32). */
+    @Volatile private var lastHolds: Map<String, PaneQuotaHold> = emptyMap()
+
     private suspend fun panesRead(): PaneSnapshot {
         if (core) {
             val panes = corePanes(run(hcCmd("ls", "--json")))
@@ -326,7 +329,7 @@ class Herdr internal constructor(
         if (status != null && status != 0) throw HerdrError("herdr pane list exited $status", status)
         val tabsText = if (status != null) after.substringAfter('\n', "") else after
         val marker = "\n$HOLDS_MARK\n"
-        val holds = paneHolds(tabsText.substringAfter(marker, ""), java.time.Instant.now())
+        val holds = paneHolds(tabsText.substringAfter(marker, ""), java.time.Instant.now())?.also { lastHolds = it } ?: lastHolds
         val labels = runCatching {
             val tabs = JSONObject(tabsText.substringBefore(marker).trim()).getJSONObject("result").getJSONArray("tabs")
             (0 until tabs.length()).associate { tabs.getJSONObject(it).let { t -> t.optString("tab_id") to t.optString("label") } }

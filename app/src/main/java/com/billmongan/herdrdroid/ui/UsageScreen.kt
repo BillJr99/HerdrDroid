@@ -85,7 +85,7 @@ fun UsageScreen(vm: AppViewModel) {
                                     Text(i.label, color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
                                     Text("${quotaPercent(i.usedPercent)} used", color = if (i.usedPercent >= 80) Palette.OrangeInk else Palette.Muted, fontSize = 13.sp)
                                 }
-                                i.resets?.let { Text("Resets ${shortReset(it)}", color = Palette.Muted, fontSize = 12.sp) }
+                                i.resets?.takeUnless { r.past }?.let { Text("Resets ${shortReset(it)}", color = Palette.Muted, fontSize = 12.sp) }
                                 val points = hist.mapNotNull { pt -> pt.used[i.label]?.let { pt.at to it } }
                                 if (points.size >= 2) WeekChart(points) else Text("Not enough readings for a chart yet.", color = Palette.Muted, fontSize = 12.sp)
                             }

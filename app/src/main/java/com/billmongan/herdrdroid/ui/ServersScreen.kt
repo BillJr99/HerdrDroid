@@ -236,7 +236,7 @@ fun ServersScreen(vm: AppViewModel) {
                                             val held = quotaHeldLabel(r, maxOf(quotasNow, java.time.ZonedDateTime.now()), vm.holdFor(s.id, p), vm.modelFor(s.id, p.id))
                                             val figure = com.billmongan.herdrdroid.herdr.shownPaneQuota(r, p, vm.modelFor(s.id, p.id))
                                             p.agentName + (figure?.let { f -> " ${quotaFigure(f)}" +
-                                                quotaAge(f, java.time.Instant.now())?.let { " ($it)" }.orEmpty() } ?: if (held != null && !com.billmongan.herdrdroid.herdr.QuotaProfiles.noPlan(p.agent)) " · Quota unknown" else "") +
+                                                quotaAge(f, java.time.Instant.now())?.let { " ($it)" }.orEmpty() } ?: if (held != null && !com.billmongan.herdrdroid.herdr.QuotaProfiles.noPlan(p.agent)) " · " + quotaMissing(r) else "") +
                                                 " · " + quotaStatus(figure, r, held, agent = p.agent)
                                         },
                                         color = Palette.Muted, fontSize = 12.sp,

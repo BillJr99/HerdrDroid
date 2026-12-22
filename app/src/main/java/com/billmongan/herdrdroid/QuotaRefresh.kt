@@ -1,0 +1,61 @@
+package com.billmongan.herdrdroid
+
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.QuotaProfiles
+import com.billmongan.herdrdroid.herdr.QuotaReading
+import com.billmongan.herdrdroid.herdr.resetsInZone
+import com.billmongan.herdrdroid.herdr.supersedes
+import com.billmongan.herdrdroid.herdr.withNewest
+import com.billmongan.herdrdroid.quota.readQuotaReport
+import com.billmongan.herdrdroid.store.Server
+import kotlinx.coroutines.CancellationException
+
+/**
+ * Whether to read [serverId]'s saved quota report on this round (2.2.32): every minute (the client keeps one read that
+ * long for every place) while the app is in front with the screen on, on a server whose report has given a figure
+ * before ([known]). Any other server is asked at each agent's own pace, so one without a report is not asked in vain.
+ */
+internal fun AppViewModel.reportDue(serverId: String, now: Long, known: Map<String, QuotaReading>): Boolean =
+    (showQuotas && inFront && screenOn() && known.keys.any { QuotaProfiles.forAgent(it)?.reportOnly == true }) ||
+        linkedReportDue(serverId, now, backgroundTry)
+
+/** Reads what is due of [s]'s usage on [h], a connection the app already has, and keeps whatever is newer than what is shown. */
+internal suspend fun AppViewModel.readServerQuotas(s: Server, h: Herdr, fresh: List<Pane>) {
+    val stored = prefs.quotas(s.id).toMutableMap()
+    val now = System.currentTimeMillis()
+    if (reportDue(s.id, now, stored)) {
+        val report = h.readQuotaReport().readings.mapValues { (_, r) -> r.resetsInZone(hostTzs[s.id]) }
+        for ((key, reading) in report) {
+            if (!reading.supersedes(stored[key], now)) continue
+            stored[key] = reading
+            recordQuota(s.id, key, reading)
+        }
+    }
+    val byAgent = fresh.mapNotNull { p -> QuotaProfiles.key(p.agent)?.let { it to p } }.groupBy({ it.first }, { it.second })
+    for ((agentKey, list) in byAgent) {
+        val profile = QuotaProfiles.forAgent(list.first().agent) ?: continue
+        if (maxOf(stored[agentKey]?.at ?: 0L, backgroundTry["${s.id}/$agentKey"] ?: 0L) > now - profile.everyMs(inFront)) continue
+        if (!profile.hasPassiveSource) continue
+        // Let the open server collect its own footer readings.
+        if (s.id == current?.id && profile.screenUsage != null) continue
+        backgroundTry["${s.id}/$agentKey"] = now
+        val r = try {
+            h.readQuota(list.map { it.id }, profile)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        if (r != null) {
+            if (stored.withNewest(mapOf(agentKey to r), now)[agentKey] != r) continue
+            stored[agentKey] = r
+            recordQuota(s.id, agentKey, r)
+        }
+    }
+    // The open server's own round may have saved newer readings meanwhile.
+    prefs.saveQuotas(s.id, prefs.quotas(s.id).withNewest(stored, now))
+    serverQuotas = serverQuotas + (s.id to serverQuotas[s.id].orEmpty().withNewest(stored, now))
+    // The open server's cards take the new readings at once.
+    if (s.id == current?.id) quotas = quotas.withNewest(stored, now)
+}
