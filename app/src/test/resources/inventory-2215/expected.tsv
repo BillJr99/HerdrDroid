@@ -43,6 +43,24 @@ captures/claude-2214/long-three-wide	CARD	The sample export has two sections (a 
 captures/claude-2214/multi-four-narrow	CARD	Which fictional fields should appear in the sample export (c	[ ] Title | [ ] Summary | [ ] Example rows | [ ] Totals | [ ] Type something | Chat about this	
 captures/claude-2214/preview-two-narrow	CARD	Which view should the fictional widget report use (the displ	Plain list | Small table | Chat about this	
 captures/claude-2214/preview-two-wide	CARD	Which fictional sample card should the demo show?	Compact card | Detailed card | Chat about this	
+captures/claude-2232-multiq/helper-tall	CARD		Yes | No	
+captures/claude-2232-multiq/helper-wide	CARD		Yes | No	
+captures/claude-2232-multiq/marks-q1	CARD	Is the sample page ready to go?	Yes | Not yet | Type something else	
+captures/claude-2232-multiq/marks-q2	CARD	Which parts of the sample should be kept?	[ ] Header | [ ] Footer | [ ] Type something else	
+captures/claude-2232-multiq/marks-q3	CARD	When should the sample start?	Now | Later | Type something else	
+captures/claude-2232-multiq/marks-review	CARD	Review your answers	Submit answers | Cancel	
+captures/claude-2232-multiq/q1-94-answered	CARD	Harbor record check (harbor-sweep-1204): both ledgers match	Close it (Recommended) ✔ | I'll check the links | Try one more run | Type something else	
+captures/claude-2232-multiq/q1-94	CARD	Harbor record check (harbor-sweep-1204): both ledgers match	Close it (Recommended) | I'll check the links | Try one more run | Type something else	
+captures/claude-2232-multiq/q1-narrow	CARD	Harbor record check (harbor-sweep-1204): both ledgers match	Close it (Recommended) ✔ | I'll check the links | Try one more run | Type something else	
+captures/claude-2232-multiq/q1-short	REVIEW			
+captures/claude-2232-multiq/q2-94	CARD	Meadow offline trail map: which area should the built-in pat	North valley, zone 4 (Recommended) | Whole ridge region | No built-in map | Type something else	
+captures/claude-2232-multiq/q2-narrow	CARD	Meadow offline trail map: which area should the built-in pat	North valley, zone 4 (Recommended) | Whole ridge region ✔ | No built-in map | Type something else	
+captures/claude-2232-multiq/q3-94	CARD	Meadow is based on the Tidal library, and Tidal 1.7 changes	Wait for next release (Recommended) | Full update now | Type something else	
+captures/claude-2232-multiq/q3-narrow	CARD	Meadow is based on the Tidal library, and Tidal 1.7 changes	Wait for next release (Recommended) ✔ | Full update now | Type something else	
+captures/claude-2232-multiq/q4-94	CARD	Which of these extras should go into the next Meadow version	[ ] 5-minute display limit | [ ] Louder sample sound | [ ] Longer names in lists | [ ] Quiet start option | [ ] Type something else	
+captures/claude-2232-multiq/q4-narrow	CARD	Which of these extras should go into the next Meadow version	[ ] 5-minute display limit | [ ] Louder sample sound | [ ] Longer names in lists | [ ] Quiet start option | [ ] Type something else	
+captures/claude-2232-multiq/q4-short	REVIEW			
+captures/claude-2232-multiq/review-94	CARD	Review your answers	Submit answers | Cancel	
 captures/grok-4.7-2213/grok-prompt-auto-review	CARD	Copy report screenshots and rerun host checks: cd /work/agen	Yes, proceed | No, reject (type to add feedback) | Yes, and don't ask again for anything (always-approve mode)	
 captures/grok-4.7-2213/grok-prompt-permission-rule	CARD	Watch bug-report run until it exits: EXIT=/tmp/sample-bugrep	Yes, proceed | No, reject (type to add feedback) | Yes, and don't ask again for anything (always-approve mode)	
 captures/hd2214-keys/codex/02-question	CARD	Which color do you prefer?	Red | Green | Blue | None of the above	

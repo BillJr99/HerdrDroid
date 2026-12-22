@@ -7836,8 +7836,10 @@ internal fun cardScreenDigest(raw: String, agent: String? = null): String {
 internal data class CardRegion(val below: Int, val count: Int)
 
 /** A read's rows as the checks count them: split at each newline, with no empty row after the last one. */
-internal fun cardRows(raw: String): List<String> =
-    unwrapClaudeAskBarRows(raw.split("\n").let { if (raw.endsWith("\n")) it.dropLast(1) else it })
+internal fun cardRows(raw: String): List<String> = unwrapClaudeAskBarRows(cardRawRows(raw))
+
+/** [cardRows] as they are on the screen: the digests' rows, since the check on the computer never joins a wrapped tab bar. */
+private fun cardRawRows(raw: String): List<String> = raw.split("\n").let { if (raw.endsWith("\n")) it.dropLast(1) else it }
 
 /**
  * One dialog row as the region digest takes it: only its ends trimmed, every space inside kept (Grok's
@@ -7991,7 +7993,7 @@ internal const val CARD_UNDER_MARK = "@@under@@"
 /** The digest of [r]'s rows in [raw], as [CARD_SEND_CHECK] and card-check.sh compute it; null when they aren't there. */
 internal fun cardRegionDigest(raw: String, r: CardRegion, agent: String? = null): String? {
     if ('\u0000' in raw) return null
-    val rows = cardScreenRows(cardRows(raw), agent)
+    val rows = cardScreenRows(cardRawRows(raw), agent)
     val start = rows.size - r.below - r.count
     if (r.count < 1 || r.below < 0 || start < 0) return null
     val t = rows.subList(start, rows.size - r.below).joinToString("") { cardRegionRow(it) + "\n" } +

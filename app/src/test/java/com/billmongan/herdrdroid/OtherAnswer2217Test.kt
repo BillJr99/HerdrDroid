@@ -122,6 +122,26 @@ class OtherAnswer2217Test {
         assertTrue("the answer was delivered: $sent", done)
     }
 
+    /** 2.2.32: with a tab titled "Tidal 1.7" the first question could not be answered from Chat, and the next one had no card. */
+    @Test fun firstQuestionOfAMenuWithAFullStopInATitleIsAnswered() = fixture {
+        fun menu(n: String) = checkNotNull(OtherAnswer2217Test::class.java.getResource("/captures/claude-2232-multiq/$n.ansi")).readText()
+        frame = menu("q1-94"); recent = frame
+        onSendKeys = { frame = menu("q2-94"); recent = frame }
+        vm.questionsFeed.hide()
+        vm.screen = Screen.Agent("p1")
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
+        val said = mutableListOf<String>()
+        var delivered = false
+        vm.answerChoice("p1", card, card.choices[0], target = checkNotNull(vm.cardTarget("p1")), feedback = { said += it }, onDelivered = { delivered = true })
+        settle()
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+        val next = vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText)
+        val why = "sent=$sent delivered=$delivered said=$said notice=${vm.notice} first=${card.question.take(60)} next=${next?.question?.take(60)}"
+        assertTrue(why, delivered && sent == listOf("enter") && card.question.startsWith("Harbor record check") &&
+            next?.question?.startsWith("Meadow offline trail map") == true)
+    }
+
     private val noArrows = "↑/↓ to navigate · ←/→ to switch · Enter to select"
 
     /** Review H2: the Type row's footer has no arrows, and the bar's "Ask" is followed by a reset, as the real capture draws it. */
@@ -156,7 +176,7 @@ class OtherAnswer2217Test {
 
     /** Review M2: prose and look-alikes are no tab bar. */
     @Test fun ordinaryLinesAreNoPlainTabBar() {
-        for (line in listOf("Ask  confirm your changes before you  submit", "Ask  Colour   Shape   submit", "Ask  Why not?   Shape   Submit",
+        for (line in listOf("Ask  confirm your changes before you  submit", "Ask  Colour   Shape   submit", "Ask  Why not?  Shape  Submit",
             "Ask  Colour   Shape   Submit   Submit", "Ask  Submit")) {
             assertNull(line, com.billmongan.herdrdroid.herdr.parseTabBar(line))
         }

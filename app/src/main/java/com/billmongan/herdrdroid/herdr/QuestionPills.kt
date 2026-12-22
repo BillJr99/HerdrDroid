@@ -46,7 +46,7 @@ internal object QuestionPills {
 
     /** The last tab bar on [text] (as [stripAnsi] gives it, with [TAB_CURRENT_MARK] kept), or null. */
     fun bar(text: String): Bar? {
-        val rows = stripAnsi(text).lines().takeLast(if (isVerifiedTallAsk(text)) TALL_DIALOG_MAX_LINES else 80)
+        val rows = stripAnsi(unwrapClaudeAskBar(text)).lines().takeLast(if (isVerifiedTallAsk(text)) TALL_DIALOG_MAX_LINES else 80)
         // A plain bar needs its dialog's top rule above it; a prose look-alike must not displace the real bar.
         val line = rows.withIndex().lastOrNull { (i, r) -> liveTabBarAt(rows, i) { it.trim() } }?.value
         if (line != null) {

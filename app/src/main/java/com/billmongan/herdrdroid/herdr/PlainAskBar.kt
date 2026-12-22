@@ -7,6 +7,10 @@ package com.billmongan.herdrdroid.herdr
 private val PLAIN_TAB_ITEM = Regex("""\S+(?: \S+)*""")
 private const val PLAIN_TAB_MAX = 6
 private const val PLAIN_TITLE_MAX = 25
+/** A mark that ends a sentence: at the end of the text, or before a space. The full stop in "Tidal 1.7" is none. */
+private val SENTENCE_MARK = Regex("""[.?!:](?:\s|$)""")
+/** The blanks Claude draws between two tabs (each tab's own margin and one between). Prose has at most two after a sentence. */
+private const val PLAIN_TAB_GAP = 3
 
 /** Any SGR that turns reverse video on, alone or combined ("ESC[7m", "ESC[1;7m"). */
 internal val SGR_REVERSE = Regex("\u001B\\[(?:[0-9]+;)*7(?:;[0-9]+)*m")
@@ -36,17 +40,20 @@ internal fun lastLiveTabBar(rows: List<String>, cleanRow: (String) -> String): I
 /**
  * The tabs of a plain bar, each with its start in the trimmed row; null when it is no such bar: it starts "Ask  ",
  * ends in an exact "Submit", has one to five questions, and no title is long or reads as a sentence.
+ * 2.2.32: a title may hold a mark ("Tidal 1.7"; before, one such title cost the whole menu its cards), and end in one
+ * ("Ready?") when the row has Claude's own gaps between its tabs.
  */
 internal fun parsePlainAskBar(row: String): List<Pair<QTab, Int>>? {
     val t = row.trim()
     if (!t.startsWith("Ask  ")) return null
     val items = PLAIN_TAB_ITEM.findAll(t).toList().drop(1)
     if (items.size !in 2..PLAIN_TAB_MAX || items.last().value != "Submit" || items.dropLast(1).any { it.value == "Submit" }) return null
+    val drawn = items.zipWithNext().all { (a, b) -> b.range.first - a.range.last > PLAIN_TAB_GAP }
     return items.map { m ->
         val sub = m.value == "Submit"
         val title = m.value.trimEnd('✔', '✓', ' ')
         QTab(title, done = !sub && title != m.value, current = false, submit = sub) to m.range.first
-    }.takeIf { tabs -> tabs.all { (q, _) -> q.title.isNotEmpty() && q.title.length <= PLAIN_TITLE_MAX && q.title.none { it in ".?!:" } } }
+    }.takeIf { tabs -> tabs.all { (q, _) -> q.title.isNotEmpty() && q.title.length <= PLAIN_TITLE_MAX && (drawn || !SENTENCE_MARK.containsMatchIn(q.title)) } }
 }
 
 /**
@@ -55,10 +62,10 @@ internal fun parsePlainAskBar(row: String): List<Pair<QTab, Int>>? {
  * was a bar on its own, so a four-question dialog on a phone-width pane had no card at all. A row under the
  * dialog's top rule that starts "Ask  " and becomes a whole plain bar with the next row joined to it is
  * joined, and the next row is left blank, so every other row keeps its index ([cardRows] does the same, so
- * the card's guard compares like with like). Styles are kept; any other screen comes back unchanged.
+ * the parser's rows are found where they are). Styles are kept; any other screen comes back unchanged.
  */
 internal fun unwrapClaudeAskBarRows(rows: List<String>): List<String> {
-    var out: MutableList<String>? = null
+    var out: MutableList<String>? = withClaudeAskTopRule(rows)
     for (i in 1 until rows.size - 1) {
         val plain = stripAnsi(rows[i]).trimEnd()
         if (!plain.trimStart().startsWith("Ask  ") || parsePlainAskBar(plain) != null) continue
@@ -70,6 +77,28 @@ internal fun unwrapClaudeAskBarRows(rows: List<String>): List<String> {
         o[i + 1] = ""
     }
     return out ?: rows
+}
+
+/**
+ * 2.2.32: a menu one row taller than its pane loses only its top rule ("↑ 1 more line" over the footer, the tab bar on
+ * the screen's first row). Every option shows, yet the multi-select had no card, nor had any question under a wrapped
+ * bar. The rule goes back in the bar's place and the bar in the row under it (its second half, or the blank row), so
+ * every other row keeps its index. Null when more is off the screen, or the first row is no such bar.
+ */
+private fun withClaudeAskTopRule(rows: List<String>): MutableList<String>? {
+    if (rows.size < 6 || !stripAnsi(rows[0]).trimStart().startsWith("Ask  ")) return null
+    val plain = rows.map { stripAnsi(it).trimEnd() }
+    val clip = claudeAskFooterStart(plain) - 1
+    if (clip < 2 || plain[clip].trim() != "↑ 1 more line") return null
+    val whole = parsePlainAskBar(plain[0]) != null
+    // A single choice under a whole bar is read as it is ([claudeGutteredTabAsk]).
+    if (whole && (plain[1].isNotEmpty() || plain.none(CLAUDE_CLIPPED_CHECKBOX::matches))) return null
+    if (!whole && parsePlainAskBar(plain[0] + "   " + plain[1].trim()) == null) return null
+    return rows.toMutableList().also {
+        it[0] = "─".repeat(maxOf(20, plain.maxOf(String::length)))
+        it[1] = if (whole) rows[0] else rows[0].trimEnd() + "   " + rows[1].trimStart()
+        it[clip] = ""
+    }
 }
 
 /** [unwrapClaudeAskBarRows] over a whole screen's text. */
