@@ -27,7 +27,7 @@ internal enum class AnswerStop {
 }
 
 private const val LOOK_MS = 60_000L
-private const val SETTLE_TRIES = 3
+private const val SETTLE_TRIES = 2
 private const val SETTLE_MS = 2_000L
 
 private val WAITS = setOf(ANSWER_NO_LINK, ANSWER_LANE_BUSY, ANSWER_LINK_CHANGED, LOCKED_ANSWER_NOTE)

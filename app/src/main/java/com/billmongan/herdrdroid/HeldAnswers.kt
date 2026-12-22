@@ -99,7 +99,8 @@ internal class AnswerAttempt {
             if (keys.all { it in EDITS } || keys == listOf("z") && of?.prompt?.grokAsk == true && of?.act is AnswerAct.Typed) { wrote = true; return }
         }
         wrote = true
-        if (input is CardInput.Text && !input.enter) text = true else committed = true
+        // Text for a tapped row, such as the number of a listed option, is the answer too.
+        if (input is CardInput.Text && !input.enter && of?.act is AnswerAct.Typed) text = true else committed = true
     }
 
     /** The state to go [back] to when the computer refused the input before typing any of it. */
@@ -146,7 +147,7 @@ internal fun AppViewModel.heldAnswer(server: String?, paneId: String): HeldAnswe
 
 /** What the card's title says while [a] is on its way or after it was dropped; null with no answer. */
 internal fun AppViewModel.heldTitle(a: HeldAnswer?): String? = when (a?.phase) {
-    AnswerPhase.SENDING -> if (a.mayHaveGone && !serverLive(a.server)) "May have been sent" else "Sending"
+    AnswerPhase.SENDING -> "Sending"
     AnswerPhase.HELD -> if (serverLive(a.server)) QUEUED_SENDS_WHEN_READY else WILL_SEND_WHEN_CONNECTED
     // In the title, which is in view: the whole reason is under the options, and may be below the end of the chat.
     AnswerPhase.DROPPED -> when {

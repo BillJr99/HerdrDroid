@@ -8411,10 +8411,10 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * 2.2.18 ("I can't always respond to question cards"): [freshAnswerGuarded], read once more when the
+     * 2.2.18 ("I can't always respond to question cards"): [freshAnswerGuarded], read again when the
      * first fresh read doesn't fit the card (a read taken mid-redraw, or with no dialog at all), so a tap is not
-     * lost to one unlucky read. The second read gets every check the first did; keys still go only when a read
-     * fits the question the card shows. [onGone] is told only when the last read found no dialog; no second
+     * lost to an unlucky read. Each read gets every check the first did; keys still go only when a read
+     * fits the question the card shows. [onGone] is told only when the last read found no dialog; no other
      * read is taken when a guard prevents verification ([onUnavailable]) or the target is no longer current.
      */
     /** hd2219: how many more reads a tap takes when its fresh read can't be checked, and how far apart. */
@@ -8440,7 +8440,7 @@ class AppViewModel internal constructor(
     /** Whether the pane of [t] shows [shown] now, by [same]; null when the read could not tell. */
     internal suspend fun stillShows(t: CardTarget, shown: Prompt, same: (Prompt, Prompt) -> Boolean): Boolean? {
         var asked: Boolean? = null
-        readOrNull { t.freshAnswerGuarded(t.client, shown, onGone = { asked = false }, fits = { was, live -> asked = same(was, live); false }) }
+        readOrNull { t.freshAnswerGuarded(t.client, shown, onGone = { asked = false }, onReplaced = { asked = false }, fits = { was, live -> asked = same(was, live); false }) }
         return asked
     }
 
@@ -8473,9 +8473,9 @@ class AppViewModel internal constructor(
         // hd2219 ("it says it can't verify the question instead it should just verify the question and send
         // automatically"): a read that could not be checked at all (blank mid-redraw, a dialog still drawing) is
         // read again too, a little later, up to [answerRereads] times. Another occupant is never read again.
-        // A read that didn't fit (or found no dialog) still gets its one more read, as in 2.2.18.
+        // 2.2.32: so is one that didn't fit or found no dialog, the first time at once: a dialog can be half drawn.
         var rereads = answerRereads
-        var fitReread = false
+        var fitRereads = 0
         while (!otherOccupant && !locked && isCurrent(h)) {
             if (!gone && !mismatch) {
                 if (rereads-- <= 0) break
@@ -8484,8 +8484,9 @@ class AppViewModel internal constructor(
                 // Locked during the wait: nothing more is read or sent.
                 if (locked) break
             } else {
-                if (fitReread) break
-                fitReread = true
+                if (fitRereads > answerRereads) break
+                if (fitRereads++ > 0) withContext(Dispatchers.Default) { delay(answerRereadMs) }
+                if (locked) break
             }
             DiagLog.log("answer", "${pane.id}: the fresh read didn't fit the card; reading once more")
             gone = false
