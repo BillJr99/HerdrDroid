@@ -5,6 +5,8 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.transcript.CachedChat
 import com.billmongan.herdrdroid.transcript.ChatStore
 import com.billmongan.herdrdroid.transcript.Item
+import com.billmongan.herdrdroid.transcript.LiveSession
+import com.billmongan.herdrdroid.transcript.TranscriptRead
 
 // 2.2.32: the chat draws first. What that needs beyond the view model's own private state.
 
@@ -25,8 +27,15 @@ internal fun AppViewModel.forgetTerminalPicks(serverId: String, keep: Set<String
     if (gone.isNotEmpty()) prefs.terminalPanes -= gone.toSet()
 }
 
-/** herdr named a session when [c] was kept, and names a different one now. */
-internal fun otherSession(c: CachedChat, p: Pane) = c.session != null && p.sessionId != null && c.session != p.sessionId
+/** The session [r]'s items came from: the one asked for, or the terminal's own while herdr is behind it. */
+internal fun readSession(r: TranscriptRead, asked: String?): String? = r.live?.takeIf { it.herdrStale }?.sid ?: asked
+
+/**
+ * herdr names a session for [p] and the kept chat stamped [kept] is not known to be its: another one, or
+ * unnamed (kept before 2.2.32). While herdr is behind the terminal ([live]), the terminal's own also counts.
+ */
+internal fun otherSession(kept: String?, p: Pane, live: LiveSession?): Boolean =
+    p.sessionId != null && kept != p.sessionId && (kept == null || live?.takeIf { it.herdrStale }?.sid != kept)
 
 /** The chats kept in the app's private storage, sealed with a Keystore key; null if that can't be set up. */
 internal fun sealedChatStore(app: Application): ChatStore? = runCatching {
