@@ -459,6 +459,17 @@ class PaneDraftTest {
         assertTrue("asking a question" in act.stopNote["srv" to shown.id].orEmpty())
     }
 
+    @Test fun `a reason seen only once is not named when the reads run out`() {
+        val question = "Proceed?\n❯ 1. Yes\n  2. No"
+        for (odd in listOf(question, emptyScreen)) {
+            val act = action()
+            val live = Live(shown, listOf(odd, ""), listOf(emptyScreen))
+            assertEquals(PaneDraftAction.Outcome.REFUSED, tap(live, act = act))
+            assertEquals(emptyList<String>(), live.keys)
+            assertEquals("Not sent: the pane didn't answer, so tap Send again.", act.stopNote["srv" to shown.id])
+        }
+    }
+
     @Test fun `no second Enter when a usage overlay appears or the pane can't be read`() {
         val agy = shown.copy(agent = "agy")
         val line = "─".repeat(60)
@@ -478,6 +489,7 @@ class PaneDraftTest {
     @Test fun `the suggestion footer counts only right under the input box`() {
         assertTrue(harnessSuggestionShown(grokSuggested, "grok"))
         assertFalse(harnessSuggestionShown(grokTyped + "\n  The footer reads\n  Tab/→:accept suggestion", "grok"))
+        assertFalse(harnessSuggestionShown("  The footer under the box\n  " + "─".repeat(40) + "\n  Tab/→:accept suggestion", "grok"))
     }
 
     @Test fun `clear probes with a few Backspaces, reads back, then sends the rest`() = runBlocking {
