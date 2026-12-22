@@ -1,0 +1,125 @@
+package com.billmongan.herdrdroid
+
+import android.app.Application
+import android.os.Looper
+import androidx.compose.runtime.MutableState
+import androidx.lifecycle.viewModelScope
+import androidx.test.core.app.ApplicationProvider
+import com.billmongan.herdrdroid.fleet.Fleet
+import com.billmongan.herdrdroid.fleet.FleetState
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.questions.AskRow
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.Server
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.robolectric.Shadows.shadowOf
+
+/** One made-up server with an approval queue, as its tool answers. */
+internal class AskSide(id: String) : Herdr.Commands {
+    val server = Server(id = id, name = id, host = "127.0.0.1", port = 1, user = "fix$id", herdrPath = "/fixture/herdr")
+    val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
+    override var connection: Any? = Any()
+    val client = Herdr(ssh, server.herdrPath, Backend.TUI, null, this)
+
+    /** Id to its row; the whole command of a shortened one is in [whole]. */
+    val items = LinkedHashMap<String, JSONObject>()
+    val whole = HashMap<String, String>()
+    var hasTool = true
+    var hasShow = true
+    var garbage = false
+    /** The exit code of the next decisions; null: the connection breaks after the command left. */
+    var decideExit: Int? = 0
+    var lists = 0
+    val decided = mutableListOf<List<String>>()
+
+    fun ask(id: String, command: String = "touch $id.txt", undo: String = "yes", age: Long = 60, cut: Boolean = false, digest: String = digestOf(id + command),
+            tab: String = "tab", summary: String = "Makes $id.") {
+        val now = System.currentTimeMillis() / 1000
+        items[id] = JSONObject().put("id", id).put("status", "open").put("created", now - age).put("expires", now - age + 86_400)
+            .put("pane", "worker").put("tab", tab).put("agent", "claude").put("host", "builder").put("cwd", "/work/demo").put("card", "")
+            .put("command", command).put("cut", cut).put("summary", summary).put("reason", "The rules ask first.").put("undo", undo).put("digest", digest)
+    }
+
+    fun pane() = Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/work", tabLabel = "worker", scrollOffset = 0, terminalId = "t-${server.id}")
+
+    override suspend fun bulk(command: String): ExecResult = ExecResult(0, "", "")
+
+    override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+        if (" ask-queue " !in command) return ExecResult(0, "", "")
+        check(expectedConnection === connection) { "a queue command on another connection" }
+        val args = Regex("'([^']*)'").findAll(command.substringAfterLast(" ask-queue ")).map { it.groupValues[1] }.toList()
+        val now = System.currentTimeMillis() / 1000
+        if (args.first() == "list") lists++
+        if (!hasTool) return ExecResult(127, "", "")
+        return when (args.first()) {
+            "list" -> ExecResult(0, if (garbage) "Welcome to builder\n{" else JSONObject().put("v", 1).put("now", now).put("items", JSONArray(items.values)).toString(), "")
+            "show" -> {
+                val item = items[args[1]]
+                when {
+                    !hasShow -> ExecResult(2, "", "unknown command")
+                    item == null || item.getString("digest") != args[3] -> ExecResult(3, "", "")
+                    else -> ExecResult(0, JSONObject().put("v", 1).put("now", now).put("item",
+                        JSONObject(item.toString()).put("command", whole.getValue(args[1])).put("cut", false)).toString(), "")
+                }
+            }
+            "decide" -> {
+                decided += args.drop(1)
+                val exit = decideExit ?: throw java.io.IOException("broken pipe")
+                if (exit == 0 || exit == 4) items.remove(args[1])
+                ExecResult(exit, "", "")
+            }
+            else -> ExecResult(2, "", "")
+        }
+    }
+
+    companion object {
+        fun digestOf(text: String) = java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+}
+
+/** The open server [a] and a watched server [b] in one view model. */
+internal class AskRig(val a: AskSide = AskSide("fixture-a"), val b: AskSide = AskSide("fixture-b")) {
+    val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+
+    private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
+    @Suppress("UNCHECKED_CAST")
+    fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
+
+    private val fleet = Fleet(vm.viewModelScope, { Credentials(null, null) }, { null }, { })
+
+    init {
+        field("herdr").set(vm, a.client)
+        state("current", a.server)
+        state("servers", listOf(a.server, b.server))
+        state("panes", listOf(a.pane()))
+        seed(error = null)
+        field("fleet").set(vm, fleet)
+        field("lastWorkAt").setLong(vm, Long.MAX_VALUE)
+        field("lastPreviewsAt").setLong(vm, Long.MAX_VALUE)
+        vm.screen = Screen.Questions
+        idle()
+    }
+
+    /** The watcher's last look at [b]: its panes, or why it could not be reached. */
+    fun seed(error: String?) =
+        fleet.seedForTest(b.server, b.ssh, b.client, FleetState(b.server, if (error == null) listOf(b.pane()) else emptyList(), error, System.currentTimeMillis()))
+
+    fun idle() = shadowOf(Looper.getMainLooper()).idle()
+    fun read(): List<AskRow> { runBlocking { vm.waiting.round() }; return vm.waiting.open() }
+    fun row(id: String, side: AskSide = a) = vm.waiting.open().single { it.item.id == id && it.serverId == side.server.id }
+    fun decide(row: AskRow, approve: Boolean = true) { vm.waiting.decide(row, approve); idle() }
+
+    fun close() {
+        vm.questionsFeed.hide()
+        vm.viewModelScope.cancel()
+        idle()
+    }
+}

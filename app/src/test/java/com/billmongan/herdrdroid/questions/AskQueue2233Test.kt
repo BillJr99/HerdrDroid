@@ -1,0 +1,180 @@
+package com.billmongan.herdrdroid.questions
+
+import android.Manifest
+import android.app.Application
+import androidx.core.app.NotificationCompat
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.QBlock
+import com.billmongan.herdrdroid.herdr.QKind
+import com.billmongan.herdrdroid.herdr.QuestionParts
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.notify.Notify
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/** 2.2.33: reading a server's approval queue, the list's order, and what makes a request the same as a card on screen. */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34])
+class AskQueue2233Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+
+    private val sample = checkNotNull(javaClass.getResource("/ask-queue/list.json")).readText()
+    private fun list() = checkNotNull(parseAskList(sample))
+    private fun item(id: String) = list().items.single { it.id == id }
+    private val digest = "a".repeat(64)
+    private fun one(fields: String) = """{"v":1,"now":100,"items":[{"id":"Q-1","status":"open","digest":"$digest",$fields}]}"""
+
+    // ---- reading ----
+
+    @Test fun onlyOpenRequestsAreRead() {
+        assertEquals(listOf("Q-merge", "Q-publish", "Q-private", "Q-long", "Q-tag"), list().items.map { it.id })
+        assertEquals(Undo.NO, item("Q-publish").undo)
+        assertEquals(Undo.UNKNOWN, item("Q-merge").undo)
+        assertTrue(item("Q-long").cut)
+        assertEquals("", item("Q-private").command)
+    }
+
+    @Test fun whatIsNoListIsNothing() {
+        for (bad in listOf("", "not json", "{}", """{"v":2,"now":1,"items":[]}""", """{"v":1,"items":[]}""", "[]")) assertNull(bad, parseAskList(bad))
+    }
+
+    @Test fun aRequestThatCannotBeDecidedSafelyIsLeftOut() {
+        fun ids(json: String) = parseAskList(json)?.items?.map { it.id }
+        assertEquals(listOf("Q-1"), ids(one(""""cut":false""")))
+        assertEquals(emptyList<String>(), ids(one(""""cut":false""").replace("Q-1", "Q 1; rm")))
+        assertEquals(emptyList<String>(), ids(one(""""cut":false""").replace(digest, "")))
+        assertEquals(emptyList<String>(), ids(one(""""cut":false""").replace("\"open\"", "\"new\"")))
+    }
+
+    @Test fun aMissingFieldIsTakenOnTheSafeSide() {
+        val i = checkNotNull(parseAskList(one(""""command":"ls","undo":null,"cwd":null"""))).items.single()
+        assertTrue("no word about being shortened counts as shortened", i.cut)
+        assertEquals(Undo.UNKNOWN, i.undo)
+        assertEquals("", i.cwd)
+    }
+
+    @Test fun theWholeCommandIsReadFromItsOwnAnswer() {
+        val whole = parseAskWhole("""{"v":1,"now":1,"item":{"id":"Q-1","status":"open","digest":"$digest","command":"all of it","cut":false}}""")
+        assertEquals("all of it", whole?.command)
+        assertNull(parseAskWhole(sample))
+    }
+
+    /** Run by a real shell: a home without the tool answers 127, one with it gets the arguments as they are. */
+    @Test fun theToolIsFoundInTheHomeAndItsAbsenceIsSaid() {
+        val home = kotlin.io.path.createTempDirectory("ask-queue").toFile()
+        fun run(command: String): Pair<Int, String> {
+            val p = ProcessBuilder("sh", "-c", command).redirectErrorStream(true).apply { environment()["HOME"] = home.path; environment()["PATH"] = "/usr/bin:/bin" }.start()
+            val out = p.inputStream.bufferedReader().readText()
+            assertTrue(p.waitFor(20, TimeUnit.SECONDS))
+            return p.exitValue() to out
+        }
+        try {
+            assertEquals(NO_ASK_QUEUE, run(askQueueCommand("list", "--json")).first)
+            File(home, "bin").mkdirs()
+            File(home, "bin/bill-ask-queue").apply { writeText("#!/bin/sh\nprintf '%s|' \"\$@\"\nexit 4\n"); setExecutable(true) }
+            assertEquals(4 to "decide|it's \$HOME|--digest|", run(askQueueCommand("decide", "it's \$HOME", "--digest")))
+        } finally { home.deleteRecursively() }
+    }
+
+    // ---- order ----
+
+    private fun pane(id: String, tab: String = "w1:t1", label: String = "worker-a") =
+        Pane(id, tab, "w1", "claude", Status.NEEDS_YOU, "", "/work", tabLabel = label, terminalId = "t-$id")
+    private fun question(id: String, since: Long) =
+        Waiting.Question(QuestionEntry(QuestionSource("s1", "One", true, pane(id)), EntryState.READY, since))
+    private fun ask(id: String, since: Long, server: String = "s1") =
+        Waiting.Approval(AskRow(server, server, item("Q-tag").copy(id = id, created = since), 0))
+
+    @Test fun whatStopsAnAgentComesFirstAndTheLongestWaitOnTop() {
+        val rows = waitingOrder(listOf(ask("a-new", 5), question("q-new", 9_000), ask("a-old", 1), question("q-old", 8_000)))
+        assertEquals(listOf("s1|q-old", "s1|q-new"), rows.take(2).map { it.key })
+        assertEquals(listOf("a-old", "a-new"), rows.drop(2).map { (it as Waiting.Approval).row.item.id })
+    }
+
+    @Test fun equalWaitsKeepOneOrderAndTwoServersKeepTheirOwnRows() {
+        val a = ask("same", 5, "s1"); val b = ask("same", 5, "s2")
+        assertEquals(waitingOrder(listOf(a, b)).map { it.key }, waitingOrder(listOf(b, a)).map { it.key })
+        assertEquals(2, waitingOrder(listOf(a, b)).map { it.key }.distinct().size)
+    }
+
+    @Test fun theWaitIsMeasuredOnThePhonesClock() {
+        // The server's clock is an hour ahead: a request made there a minute ago waited a minute.
+        val row = AskRow("s1", "One", item("Q-tag").copy(created = 7_200 - 60, expires = 7_200 + 10), skew = 3_600_000)
+        assertEquals(3_600_000L - 60_000, row.since)
+        assertFalse(row.expired(3_600_000))
+        assertTrue(row.expired(3_600_000 + 11_000))
+    }
+
+    // ---- the same question once ----
+
+    private fun card(command: String?, pane: Pane = pane("p1"), question: String = "Run this?") = ShownCard("s1", pane,
+        Prompt(question, listOf(Choice("Yes", "1", false), Choice("No", "2", false)),
+            parts = command?.let { QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, it))) }))
+    private fun row(id: String) = AskRow("s1", "One", item(id), 0)
+
+    @Test fun theSameCommandInTheSamePaneIsOneRow() {
+        assertTrue(row("Q-merge").shownAs(card("gh pr merge 12\n  --squash -R example/demo")))
+        assertTrue("a masked part stands for any text", row("Q-publish").shownAs(card("./scripts/publish.sh --token=abc\necho done", pane("p2", "w1:t2"))))
+        assertTrue("a shortened one is the beginning", row("Q-long").shownAs(card("echo " + "x".repeat(5000))))
+        assertTrue("a card with no command of its own", row("Q-merge").shownAs(card(null, question = "│ gh pr merge 12 --squash │\n│ -R example/demo         │\nProceed?")))
+    }
+
+    @Test fun anotherCommandPaneOrServerIsAnotherRow() {
+        assertFalse(row("Q-merge").shownAs(card("gh pr merge 13 --squash -R example/demo")))
+        assertFalse(row("Q-merge").shownAs(card("gh pr merge 12 --squash -R example/demo --admin")))
+        assertFalse(row("Q-merge").shownAs(card("gh pr merge 12 --squash -R example/demo", pane("p2", "w1:t2"))))
+        assertFalse(row("Q-merge").shownAs(card("gh pr merge 12 --squash -R example/demo").copy(serverId = "s2")))
+        assertFalse("a private request has no text to compare", row("Q-private").shownAs(card("", pane("p3", "w1:t3"))))
+        assertFalse("a short command in a screen proves nothing",
+            AskRow("s1", "One", item("Q-tag").copy(command = "ls"), 0).shownAs(card(null, question = "Also see: tools")))
+    }
+
+    // ---- a second look ----
+
+    @Test fun onlyAPlainUndoableRequestNeedsNoSecondLook() {
+        val plain = item("Q-tag").copy(command = "touch notes.txt", summary = "Makes a file.")
+        assertNull(askConfirmWhy(plain))
+        assertNotNull(askConfirmWhy(plain.copy(undo = Undo.NO)))
+        assertNotNull(askConfirmWhy(plain.copy(undo = Undo.UNKNOWN)))
+        assertNotNull("a high-risk word", askConfirmWhy(plain.copy(command = "rm notes.txt")))
+        assertEquals("text that can't be seen", ODD_COMMAND, askConfirmWhy(plain.copy(command = "echo a\u202Eb")))
+    }
+
+    // ---- never by voice, never from a notification ----
+
+    @Test fun nothingInVoiceOrNotificationsCanDecideARequest() {
+        val main = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "app/src/main/java") }.first { it.isDirectory }
+        val names = Regex("""\baskQueueDecide\b|\bapproveTogether\b|\bwaiting\.decide\b""")
+        val users = main.walkTopDown().filter { it.extension == "kt" && names.containsMatchIn(it.readText()) }.map { it.name }.toSet()
+        assertEquals(setOf("AskQueue.kt", "WaitingOnYou.kt", "QuestionsScreen.kt"), users)
+    }
+
+    @Test fun theWaitingNotificationCountsTheQueueAndNamesNothing() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val agg = QuestionsAggregator { 0L }
+        val open = checkNotNull(Notify.waitingSummary(app, agg, locked = false, queued = 2))
+        assertEquals("2 waiting", open.extras.getCharSequence(NotificationCompat.EXTRA_TITLE).toString())
+        assertEquals("2 approvals in the queue", open.extras.getCharSequence(NotificationCompat.EXTRA_BIG_TEXT).toString())
+        assertEquals("no button decides one", 0, open.actions.orEmpty().size)
+        assertEquals("2 waiting", checkNotNull(open.publicVersion).extras.getCharSequence(NotificationCompat.EXTRA_TEXT).toString())
+        val locked = checkNotNull(Notify.waitingSummary(app, agg, locked = true, queued = 2))
+        assertEquals(Notify.LOCKED_TEXT, locked.extras.getCharSequence(NotificationCompat.EXTRA_BIG_TEXT).toString())
+        assertNull(Notify.waitingSummary(app, agg, locked = false, queued = 0))
+    }
+}
