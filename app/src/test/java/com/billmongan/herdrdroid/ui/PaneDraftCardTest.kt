@@ -4,6 +4,7 @@ import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -61,6 +62,57 @@ class PaneDraftCardTest {
         assertEquals(listOf("/exit"), cleared)
     }
 
+    @Test fun theOpenSendQuestionSendsTheCurrentDraftAndClosesForAnotherPane() {
+        val held = androidx.compose.runtime.mutableStateOf("pane1:old link")
+        val sent = mutableListOf<String>()
+        rule.setContent {
+            PaneDraftCard("Hermes", draft = held.value, text = "hello there", canAct = true, canClear = true, busy = null, sendNote = null,
+                onSend = { sent += it }, onClear = {}, onShowTerminal = {},
+                sameTarget = { a, b -> a.substringBefore(':') == b.substringBefore(':') })
+        }
+        rule.onNodeWithTag("pane-draft-send").performClick()
+        held.value = "pane1:new link"
+        rule.onNodeWithTag("pane-draft-confirm-send").performClick()
+        assertEquals(listOf("pane1:new link"), sent)
+        rule.onNodeWithTag("pane-draft-send").performClick()
+        held.value = "pane2:new link"
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Send the draft?").assertCountEquals(0)
+    }
+
+    @Test fun theOpenSendQuestionClosesWhenAnotherAgentTakesThePane() {
+        val claude = com.billmongan.herdrdroid.herdr.Pane("p1", "t1", "w1", "claude", com.billmongan.herdrdroid.herdr.Status.IDLE, "demo", "/tmp/demo")
+        val held = androidx.compose.runtime.mutableStateOf("srv" to claude)
+        var sent = 0
+        rule.setContent {
+            PaneDraftCard("Claude", draft = held.value, text = "continue", canAct = true, canClear = true, busy = null, sendNote = null,
+                onSend = { sent++ }, onClear = {}, onShowTerminal = {},
+                sameTarget = { a, b -> sameDraftPane(a.first, a.second, b.first, b.second) })
+        }
+        rule.onNodeWithTag("pane-draft-send").performClick()
+        held.value = "srv" to claude.copy(agent = "codex")
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Send the draft?").assertCountEquals(0)
+        assertEquals(0, sent)
+    }
+
+    @Test fun theOpenSendQuestionClosesWhenATypedRuleGrowsButNotForARedraw() {
+        val words = androidx.compose.runtime.mutableStateOf("draw A─B")
+        var sent = 0
+        rule.setContent {
+            PaneDraftCard("Claude", draft = "pane", text = words.value, canAct = true, canClear = true, busy = null, sendNote = null,
+                onSend = { sent++ }, onClear = {}, onShowTerminal = {}, sameTarget = { _, _ -> true })
+        }
+        rule.onNodeWithTag("pane-draft-send").performClick()
+        words.value = "draw\nA─B"
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Send the draft?").assertCountEquals(1)
+        words.value = "draw A──B"
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Send the draft?").assertCountEquals(0)
+        assertEquals(0, sent)
+    }
+
     @Test fun aSendNoteDisablesSendDraft() {
         show(sendNote = "Send draft is off: Enter could pick a highlighted command or suggestion instead.")
         rule.onNodeWithTag("pane-draft-send").assertIsNotEnabled()
@@ -110,10 +162,11 @@ class PaneDraftCardTest {
         rule.onNodeWithTag("pane-draft-clear").assertIsNotEnabled()
     }
 
-    @Test fun anUnboundedDraftOffersDisabledActionsAndTheTerminal() {
+    @Test fun anUnboundedDraftStillOffersSendAndTheTerminal() {
         show(canAct = false)
         rule.onNodeWithText("Show terminal").assertIsDisplayed()
-        rule.onNodeWithTag("pane-draft-send").assertIsNotEnabled()
+        rule.onNodeWithTag("pane-draft-send").assertIsEnabled()
+        rule.onAllNodesWithText("verify", substring = true).assertCountEquals(0)
         rule.onNodeWithTag("pane-draft-clear").assertIsNotEnabled()
     }
 

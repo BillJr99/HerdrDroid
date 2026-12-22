@@ -120,7 +120,7 @@ internal fun claudeBashModeDraft(screen: String): ComposerDraft? {
  * A row of Claude's own spinner while a turn runs: "✶ Crafting… (11s · ↓ 166 tokens)", "✻ Crafting… (thinking)".
  * "Waiting for 1 background agent to finish" has no "…". At the left edge: the text of a message is indented.
  */
-private val CLAUDE_SPINNER_ROW = Regex("""^[*·✢✳✶✻✽]\s+\S.*…(?:\s+\(.*|\s*)$""")
+internal val CLAUDE_SPINNER_ROW = Regex("""^[*·✢✳✶✻✽]\s+\S.*…(?:\s+\(.*|\s*)$""")
 /** Where a message or a tool call starts: nothing above the newest one is the spinner. Your own rows do not count, for queued ones stand under it. */
 private val CLAUDE_ENTRY_ROW = Regex("""^[●⏺]\s""")
 

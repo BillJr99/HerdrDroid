@@ -2413,6 +2413,8 @@ def live_report(found, hsid):
     if found.get("db"):
         out["db"] = found["db"]
     out["herdr_stale"] = bool(hsid) and found.get("how") in OWN_RECORD and found.get("sid") != hsid
+    if out["herdr_stale"]:
+        out["herdr"] = hsid  # the session herdr was behind with: the app trusts the report for that one only
     return out
 
 
