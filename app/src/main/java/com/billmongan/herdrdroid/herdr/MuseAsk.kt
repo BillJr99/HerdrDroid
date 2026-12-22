@@ -27,21 +27,18 @@ private val MUSE_SUBMIT_COUNT = Regex("""^(Submit answer) \(\d+ checked\)$""")
 private val MUSE_REVIEW_ROW = Regex("""^ {1,4}(⟩ | {2})(\S.*)$""")
 internal const val MUSE_REVIEW = "Review answers before submit"
 private val MUSE_BOX_RULE = Regex("""^\s*─{8,}\s*$""")
-private val MUSE_STATUS = Regex("""^\s*muse-\S+ · .*$""")
 
-/** Whether only Muse's own input box and status row stand under the dialog, so that it is the one the keys go to. */
-private fun onlyMuseBox(under: List<String>): Boolean {
-    val rows = under.filter { it.isNotBlank() }.map { it.trim() }
-    if (rows.isEmpty()) return true
-    val box = rows.takeWhile { !MUSE_STATUS.matches(it) }
-    return rows.size - box.size <= 2 && box.size <= 3 && box.all { MUSE_BOX_RULE.matches(it) || it == "❯" || it == "⟩" }
+/** The last row over Muse's empty input box, or the last row of all with no box; null when more than its status is under it. */
+private fun museDialogEnd(rows: List<String>): Int? {
+    val box = (rows.size - 2 downTo 1).firstOrNull { (rows[it].trim() == "❯" || rows[it].trim() == "⟩") && MUSE_BOX_RULE.matches(rows[it - 1]) && MUSE_BOX_RULE.matches(rows[it + 1]) }
+    if (box != null && rows.drop(box + 2).count { it.isNotBlank() } > 4) return null
+    return (if (box != null) box - 2 else rows.lastIndex).downTo(0).firstOrNull { rows[it].isNotBlank() }
 }
 
 /** Muse's open question or its review step on [plain], or null. One the app can't read whole shows its rows and no choices. */
 internal fun detectMuseAsk(plain: String): Prompt? {
     val rows = plain.lines().map { it.trimEnd() }
-    val end = rows.indexOfLast { it.isNotBlank() && !MUSE_BOX_RULE.matches(it) && it.trim() != "❯" && !MUSE_STATUS.matches(it) }
-    if (end < 0 || !onlyMuseBox(rows.drop(end + 1))) return null
+    val end = museDialogEnd(rows) ?: return null
     return museQuestion(rows, end) ?: museReview(rows, end)
 }
 

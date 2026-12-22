@@ -8,18 +8,27 @@ package com.billmongan.herdrdroid.herdr
 
 private const val HINT_KEY = """(?:enter|esc|tab|space|return|⏎|⎋|↑/?↓|↑↓|⇆|←/→|ctrl\+\w)"""
 private const val HINT_DOES =
-    """(?:select|confirm|submit|dismiss|cancel|toggle|navigate|move|skip|deny|choose|continue|switch|interrupt|go back|close)"""
+    """(?:select|confirm|submit|dismiss|cancel|toggle|navigate|move|skip|deny|choose|continue|switch|add|go back|close)"""
 private val MENU_HINT = Regex("$HINT_KEY(?: to| again to|:)? ?$HINT_DOES", RegexOption.IGNORE_CASE)
-private val MENU_FOCUS = Regex("""^[\s│┃║|]*[❯›>⟩▸→▶]\s*(?:\d{1,2}[.)]?\s|[○◉●☐☑\[]).*""")
+private val MENU_FOCUS = Regex("""^[\s│┃║|]*(?:[❯›>⟩▸→▶]\s*(?:\d{1,2}[.)]?\s|[○◉●☐☑\[])|[❯›⟩▸→▶]\s\S).*""")
 private val MENU_NUMBER = Regex("""^[\s│┃║|]*(?:[❯›>⟩▸→▶]\s*)?(\d{1,2})[.)]\s.*""")
 private val MENU_INPUT = Regex("""^[\s│┃║|]*[❯›>⟩](?:\s.*)?$""")
 private const val HERMES_ASKS = "Hermes Agent needs your input ─"
+private val OMP_ASKS = Regex("""^╭─ Ask(?: · .*)? ─+╮$""")
+private val OMP_SUBMIT = Regex("""^│ [❯ ] Submit +│$""")
+private const val CLAUDE_KEY_ASK = "Do you want to use this API key?"
 
 /** Whether [screen] ends on an open menu, read from its own rows alone. */
 internal fun showsOpenMenu(screen: String, agent: String?): Boolean {
     fun inner(row: String) = row.trim { it.isWhitespace() || it in "│┃║|" }
     val rows = stripAnsi(screen).replace("\r", "").lines().filter { inner(it).isNotEmpty() }.takeLast(60)
     if (agent.equals("hermes", true) && rows.takeLast(24).any { HERMES_ASKS in it }) return true
+    // These three draw no key hints.
+    if (agent.equals("claude", true) && rows.takeLast(4).any { it.trim() == CLAUDE_KEY_ASK }) return true
+    if (agent.equals("omp", true)) rows.takeLast(40).map { it.trim() }.let { all ->
+        val ask = all.indexOfLast(OMP_ASKS::matches)
+        if (ask >= 0 && all.drop(ask).any(OMP_SUBMIT::matches)) return true
+    }
     // The hints wrap in a narrow pane, so each row is read with the next one.
     val foot = rows.indices.reversed().take(8)
         .firstOrNull { MENU_HINT.findAll(rows.subList(it, minOf(it + 2, rows.size)).joinToString(" ", transform = ::inner)).count() >= 2 } ?: return false
