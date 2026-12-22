@@ -206,6 +206,45 @@ class SendNowHelpers2232Test {
         }
     }
 
+    private fun assertNoSendNow(name: String, s: String, saw: String = s) {
+        assertNull(name, queue(s))
+        assertFalse(name, backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, s))
+        assertEquals(name, BACKGROUND_REFUSED_EXIT, guard(s, saw))
+    }
+
+    /** Captured: Down pressed at the computer. The task row under the box has the keyboard, drawn in reverse video; vim mode says so in no words. */
+    @Test fun aFocusedTaskRowRefusesSendNow() {
+        for (n in listOf("task-row-focused-vim", "task-row-focused-vim-46-columns", "task-row-focused-46-columns", "task-row-focused-56-columns"))
+            assertNoSendNow(n, cap(n))
+    }
+
+    /** Simulated: other footer words, styles left out, and a cut "Waiting for" row. */
+    @Test fun aHiddenHintIsOnlyACutEscToInterrupt() {
+        val cut = cap("footer-cut-45-columns")
+        val vim = cap("vim-insert")
+        for (words in listOf("enter to view tasks", "enter to vi…", "en…", "esc to stop", "esc to st…", "/ta…", "…"))
+            assertNoSendNow(words, cut.replace("· e…", "· $words").also { assertNotEquals(cut, it) }, saw = cut)
+        for (words in listOf("enter to view tasks", "en…", "esc to stop"))
+            assertNoSendNow("vim, $words", vim.replace("(shift+tab to cycle)", "· $words").also { assertNotEquals(vim, it) }, saw = vim)
+        for ((n, s) in listOf("cut" to cut, "vim" to vim)) {
+            // Without styles a focused task row can't be told from the input box.
+            assertFalse(n, backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, stripAnsi(s)))
+            val rows = s.split("\n").toMutableList()
+            rows[rows.indexOfLast { Regex("^[*·✢✳✶✻✽] .*… \\(").containsMatchIn(stripAnsi(it)) }] = "✻ Waiting for 3 background agents to fini…"
+            assertNoSendNow("$n: only helpers run", rows.joinToString("\n"), saw = s)
+        }
+    }
+
+    /** Captured: Ctrl+B in vim mode with helpers. Pressed live on both screens, Claude said "command moved to the background". */
+    @Test fun backgroundWorksInVimModeWithHelpers() {
+        for (n in listOf("vim-running-task", "vim-running-task-row-focused")) {
+            val s = cap(n)
+            assertTrue(n, claudeKeyOffer(s, null, false) is ClaudeOffer.Ready)
+            assertTrue(n, backgroundCheckPasses(BackgroundStep.CLAUDE, s))
+            assertEquals(n, 0, guard(s, step = BackgroundStep.CLAUDE))
+        }
+    }
+
     @Test fun afterTheKeyTheQueueIsReadAgainNotAssumed() {
         assertEquals(2, claudeQueueHeld(two))
         assertEquals(0, claudeQueueHeld(taken))
