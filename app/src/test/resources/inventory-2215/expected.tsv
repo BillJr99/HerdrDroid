@@ -673,3 +673,25 @@ captures/hd2232/typed-answer/t1-0open	NONE			the menu's top rows are off the scr
 captures/hd2232/typed-answer/t1-1focus	NONE			the menu's top rows are off the screen, and no history was kept with this capture
 captures/hd2232/typed-answer/t1-2typed	NONE			the menu's top rows are off the screen, and no history was kept with this capture
 captures/hd2232/typed-answer/t1-3after	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232-render/omp/two-q1	CARD	Which snack should the sample picnic have	Apples — Crisp and easy to pack for a long walk in the park | Pretzels — Salty | Popcorn — Light | Other: type your own | Cancel the questions (Esc)	
+captures/hd2232-render/omp/two-q1-down	CARD	Which snack should the sample picnic have	Apples — Crisp and easy to pack for a long walk in the park | Pretzels — Salty | Popcorn — Light | Other: type your own | Cancel the questions (Esc)	
+captures/hd2232-render/omp/two-q2	CARD	Which games should we bring?	[ ] Chess | [ ] Cards | [ ] Kites | [ ] Other: type your own | Cancel the questions (Esc)	
+captures/hd2232-render/omp/two-q2-ticked	CARD	Which games should we bring?	[x] Chess | [ ] Cards | [ ] Kites | [ ] Other: type your own | Submit all answers | Cancel the questions (Esc)	
+captures/hd2232-render/omp/two-q2-other	CARD	Which games should we bring?	[x] Chess | [ ] Cards | [ ] Kites | [ ] Other: type your own | Submit all answers | Cancel the questions (Esc)	
+captures/hd2232-render/omp/two-q2-other-open	CARD	Which games should we bring?	[x] Chess | [ ] Cards | [ ] Kites | [ ] Other: | Submit all answers | Cancel the questions (Esc)	
+captures/hd2232-render/omp/two-q2-other-typed	CARD	Which games should we bring?	[x] Chess | [ ] Cards | [ ] Kites | [x] Other: Marbles | Cancel the questions (Esc)	
+captures/hd2232-render/omp/two-submit	CARD		Submit all answers | Cancel the questions (Esc)	
+captures/hd2232-render/omp/two-submit-typed	CARD		Cancel the questions (Esc)	
+captures/hd2232-render/omp/single	CARD	Which lamp colour suits the sample room?	Red — warm and cosy for late evenings. | Blue — cool and calm for a focused atmosphere. | Other: type your own | Submit all answers | Cancel the questions (Esc)	
+captures/hd2232-render/muse/trust	CARD	Do you trust this workspace?	Trust and continue | Quit	
+captures/hd2232-render/muse/two-q1	CARD	Which snack should the sample picnic have	Apples (Recommended) | Pretzels | Popcorn | None of the above | Tell Muse what to do instead	
+captures/hd2232-render/muse/two-q1-down	CARD	Which snack should the sample picnic have	Apples (Recommended) | Pretzels | Popcorn | None of the above | Tell Muse what to do instead	
+captures/hd2232-render/muse/two-q2	CARD	Which games should we bring?	[ ] Cards (Recommended) | [ ] Chess | [ ] Kites | [ ] None of the above | Submit answer | Tell Muse what to do instead	
+captures/hd2232-render/muse/two-q2-ticked	CARD	Which games should we bring?	[x] Cards (Recommended) | [ ] Chess | [ ] Kites | [ ] None of the above | Submit answer | Tell Muse what to do instead	
+captures/hd2232-render/muse/two-q2-submit-row	CARD	Which games should we bring?	[ ] Cards (Recommended) | [ ] Chess | [x] Kites | [ ] None of the above | Submit answer | Tell Muse what to do instead	
+captures/hd2232-render/muse/two-q2-note	CARD	Which games should we bring?		
+captures/hd2232-render/muse/two-review	CARD	Review answers before submit	Snack: Pretzels | Games: Kites | Submit answers | Interrupt turn	
+captures/hd2232-render/opencode/two-q1	CARD	Which snack should the sample picnic have	Apples | Pretzels | Popcorn | Type your own answer	
+captures/hd2232-render/opencode/two-q2	CARD	Which games should we bring?	[ ] Chess | [ ] Cards | [ ] Kites | [ ] Type your own answer	
+captures/hd2232-render/opencode/two-q2-ticked	CARD	Which games should we bring?	[✓] Chess | [ ] Cards | [ ] Kites | [ ] Type your own answer	
+captures/hd2232-render/opencode/two-review	CARD		Submit	
