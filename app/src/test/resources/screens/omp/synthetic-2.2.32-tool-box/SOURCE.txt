@@ -1,0 +1,2 @@
+Synthesized for 2.2.32 from two screens of Oh My Pi running a command: the tool box with the running-command mark,
+an "Output" rule and its footer. Layout and glyphs as seen; every command, path, name and label replaced with neutral text.
