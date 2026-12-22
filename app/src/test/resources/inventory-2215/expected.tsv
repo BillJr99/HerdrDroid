@@ -695,3 +695,7 @@ captures/hd2232-render/opencode/two-q1	CARD	Which snack should the sample picnic
 captures/hd2232-render/opencode/two-q2	CARD	Which games should we bring?	[ ] Chess | [ ] Cards | [ ] Kites | [ ] Type your own answer	
 captures/hd2232-render/opencode/two-q2-ticked	CARD	Which games should we bring?	[✓] Chess | [ ] Cards | [ ] Kites | [ ] Type your own answer	
 captures/hd2232-render/opencode/two-review	CARD		Submit answers	
+captures/hd2232-render/muse/narrow-q1	CARD	Which snack should the sample picnic have	Apples | Pretzels with a long name that needs two rows | Popcorn | None of the above | Tell Muse what to do instead	
+captures/hd2232-render/muse/narrow-q2	CARD	Which games should we bring?	[ ] Chess | [ ] Cards | [ ] Kites | [ ] None of the above | Submit answer | Tell Muse what to do instead	
+captures/hd2232-render/muse/narrow-q2-submit	CARD	Which games should we bring?	[x] Chess | [ ] Cards | [ ] Kites | [ ] None of the above | Submit answer | Tell Muse what to do instead	
+captures/hd2232-render/muse/narrow-review	CARD	Review answers before submit	Snack: Apples | Games: Chess | Submit answers | Interrupt turn	

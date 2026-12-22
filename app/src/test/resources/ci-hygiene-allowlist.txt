@@ -255,3 +255,7 @@ em-dash | app/src/test/resources/captures/hd2232-render/omp/two-q2-ticked.ansi |
 em-dash | app/src/test/resources/captures/hd2232-render/omp/two-q2.ansi | 15 | 3 | Captured external agent CLI terminal output preserved verbatim for parser tests
 em-dash | app/src/test/resources/captures/hd2232-render/omp/two-submit-typed.ansi | 15 | 3 | Captured external agent CLI terminal output preserved verbatim for parser tests
 em-dash | app/src/test/resources/captures/hd2232-render/omp/two-submit.ansi | 15 | 3 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/muse/narrow-q1.ansi | 1 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/muse/narrow-q2.ansi | 2 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/muse/narrow-q2-submit.ansi | 2 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/muse/narrow-review.ansi | 15 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests

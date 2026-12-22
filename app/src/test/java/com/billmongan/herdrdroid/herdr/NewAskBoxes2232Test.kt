@@ -82,6 +82,15 @@ class NewAskBoxes2232Test {
         assertEquals("5", card("muse/two-q2-submit-row")!!.selected)
     }
 
+    @Test fun museInANarrowPaneKeepsLabelsApartFromDescriptions() {
+        val p = card("muse/narrow-q1")!!
+        assertEquals("Pretzels with a long name that needs two rows", p.choices[1].label)
+        assertEquals("Salty and crunchy", p.choices[1].description)
+        assertEquals("Crisp and easy to pack for a long walk in the park", p.choices[0].description)
+        assertEquals("5", card("muse/narrow-q2-submit")!!.selected)
+        assertEquals(listOf("Snack: Apples", "Games: Chess", "Submit answers", "Interrupt turn"), labels(card("muse/narrow-review")))
+    }
+
     @Test fun museReviewAndOpenNote() {
         val review = card("muse/two-review")!!
         assertEquals(listOf("Snack: Pretzels", "Games: Kites", "Submit answers", "Interrupt turn"), labels(review))
@@ -93,7 +102,7 @@ class NewAskBoxes2232Test {
     }
 
     @Test fun theDialogsRowsGuardTheAnswerWhateverTicksOverIt() {
-        for (n in listOf("muse/two-q1", "muse/two-q2", "muse/two-review", "omp/two-q2")) assertNotNull(n, cardRegion(raw(n), card(n)!!))
+        for (n in listOf("muse/two-q1", "muse/two-q2", "muse/two-review", "muse/narrow-q1", "muse/narrow-q2", "omp/two-q2")) assertNotNull(n, cardRegion(raw(n), card(n)!!))
     }
 
     @Test fun anAnsweredOrQuotedMuseQuestionIsNoCard() {
