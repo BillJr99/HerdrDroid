@@ -114,8 +114,9 @@ class ReviewSending2232Test {
         release?.invoke()
         assertTrue(writes.isEmpty())
         assertEquals(listOf("waits its turn"), vm.pendingSends.map { it.text })
-        var n = 0
-        while (writes.isEmpty() && n++ < 20) second()
+        // The typing guard reads the real clock, so this waits in real time.
+        val deadline = System.nanoTime() + 20_000_000_000L
+        while (writes.isEmpty() && System.nanoTime() < deadline) second()
         assertEquals(listOf("prompt:waits its turn"), writes)
     }
 
