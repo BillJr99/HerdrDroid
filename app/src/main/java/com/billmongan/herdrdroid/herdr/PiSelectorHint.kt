@@ -2,13 +2,13 @@ package com.billmongan.herdrdroid.herdr
 
 internal val PI_SELECT_FOOTER = Regex("""↑↓\s+navigate\s+enter\s+select\s+escape/ctrl\+c\s+cancel""", RegexOption.IGNORE_CASE)
 
-/** Pi wraps its selector help at word boundaries. Keep row indices for the original pane read. */
-/** The rule over a pi dialog starts at column 0; pi pads its text, so a rule a command prints never does. */
+/** The rule over a pi dialog starts at column 0; pi pads its text, so a rule in a command's plain text never does. */
 internal val PI_TOP_RULE = Regex("""^─{3,}\s*$""")
 
 /** The "(3/12)" row under a scrolled select. */
 private val PI_SCROLL_ROW = Regex("""\s*\(\d+/\d+\)\s*""")
 
+/** Pi wraps its selector help at word boundaries. Keep row indices for the original pane read. */
 internal fun joinPiHint(read: String): String {
     // First: arrows anywhere in the read must not stop the live prompt at the bottom from being restored.
     val screen = restorePiHint(read)
@@ -57,8 +57,10 @@ internal fun restorePiHint(screen: String): String {
 
 /**
  * A dialog so tall (or a pane so short) that its top rule is outside the read, with or without its hint:
- * no rule starts at column 0 and every row over the options is the dialog's own padded text. It is
- * shown, with its top marked as not shown, and never answered from a card.
+ * no rule over the options starts at column 0. It is shown, with its top marked as not shown, and never
+ * answered from a card. Rows need not be padded: pi passes a command's cursor escapes and backspaces
+ * through (seen live, 1.10.0). A command that uses them to draw a rule at column 0 cannot be told from
+ * the dialog's own.
  */
 internal fun piCutPrompt(plain: String): Prompt? {
     val rows = joinPiHint(plain).lines()
@@ -69,7 +71,7 @@ internal fun piCutPrompt(plain: String): Prompt? {
     while (first > 0 && rows[first - 1].isNotBlank()) first--
     if (first < 0 || rows.subList(first, last + 1).none { it.startsWith(" → ") }) return null
     val read = rows.take(last + 1)
-    if (read.any { it.isNotBlank() && !it.startsWith(" ") }) return null
+    if (read.any { PI_TOP_RULE.matches(it) }) return null
     val title = "pi asks for an answer; the top of its question is not shown"
     val shown = read.take(first).joinToString("\n") { it.removePrefix(" ").trimEnd() }.trim('\n')
     return Prompt(title, emptyList(), region = rows.take(last + 1), terminalReview = true, topOffScreen = true,
