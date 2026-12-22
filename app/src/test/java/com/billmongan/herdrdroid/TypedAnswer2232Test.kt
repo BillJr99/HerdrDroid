@@ -89,7 +89,7 @@ class TypedAnswer2232Test {
     @Test fun aWrappedAnswerInANarrowPane() { submits("n1", "ask2", long); submits("n2", "ask2", long) }
     /** The menu fits its pane until the text wraps. (The top rows are put back by hand: the capture had lost them already.) */
     @Test fun aWrappedAnswerThatPushesTheMenuOffTheScreen() = submits("t1", "ask2", long, frame =
-        "─".repeat(40) + "\n  Ask  Budget \$240   Expiry date \n   Submit\n" + raw("t1-0open").replace(Regex("""(?m)^.*↑ 3 more lines.*\n"""), "\n"))
+        "─".repeat(40) + "\n  Ask  Budget \$240   Expiry date \n   Submit\n" + raw("t1-0open").lines().joinToString("\n") { if ("↑" in it) "" else it })
 
     /** Back on a question answered with a long text: the old words go row by row, then the new ones are typed. */
     @Test fun aWrappedAnswerCanBeReplaced() {

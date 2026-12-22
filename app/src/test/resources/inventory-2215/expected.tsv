@@ -614,3 +614,44 @@ captures/hd2219/opencode/251-permission-wide	CARD	Permission required	Allow once
 captures/hd2219/opencode/251-permission-wrapped	CARD	Permission required	Allow once | Always allow | Reject	
 captures/hd2219/opencode/251-permission-mount	CARD	Permission required	Allow once | Always allow | Reject	
 captures/hd2220/opencode/permission-blocked-longchain	CARD	Permission required	Allow once | Always allow | Reject
+captures/hd2232/typed-answer/b1-0open	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something else	
+captures/hd2232/typed-answer/b1-1focus	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something else	
+captures/hd2232/typed-answer/b1-2typed	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something.	
+captures/hd2232/typed-answer/b1-3after	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/b2-0open	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/b2-1focus	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/b2-2typed	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something.	
+captures/hd2232/typed-answer/b2-3after	NONE			the menu is answered: Claude shows its review or the chat
+captures/hd2232/typed-answer/c1-0open	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something else	
+captures/hd2232/typed-answer/c1-1focus	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something else	
+captures/hd2232/typed-answer/c1-2typed	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something.	
+captures/hd2232/typed-answer/c1-3after	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/c2-0open	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/c2-1focus	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/c2-2typed	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something.	
+captures/hd2232/typed-answer/c2-3after	CARD	Which papers should the desk stock?	[ ] Matte | [ ] Gloss | [ ] Card | [ ] Type something else	
+captures/hd2232/typed-answer/c3-0open	CARD	Which papers should the desk stock?	[ ] Matte | [ ] Gloss | [ ] Card | [ ] Type something else	
+captures/hd2232/typed-answer/c3-1focus	CARD	Which papers should the desk stock?	[ ] Matte | [ ] Gloss | [ ] Card | [ ] Type something else	
+captures/hd2232/typed-answer/c3-2typed	CARD	Which papers should the desk stock?	[ ] Matte | [ ] Gloss | [ ] Card | [✔] Type something.	
+captures/hd2232/typed-answer/c3-3after	CARD	Which papers should the desk stock?	[ ] Matte | [ ] Gloss | [ ] Card | [✔] Type something else	
+captures/hd2232/typed-answer/c4-0open	CARD	Where should the prints be picked up?	Front desk | Side door | Type something else	
+captures/hd2232/typed-answer/c4-1focus	CARD	Where should the prints be picked up?	Front desk | Side door | Type something else	
+captures/hd2232/typed-answer/c4-2typed	CARD	Where should the prints be picked up?	Front desk | Side door | Type something.	
+captures/hd2232/typed-answer/c4-3after	NONE			the menu is answered: Claude shows its review or the chat
+captures/hd2232/typed-answer/n1-0open	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something else	
+captures/hd2232/typed-answer/n1-1focus	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something else	
+captures/hd2232/typed-answer/n1-2typed	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something.	
+captures/hd2232/typed-answer/n1-3after	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/n2-0open	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/n2-1focus	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/n2-2typed	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something.	
+captures/hd2232/typed-answer/n2-3after	NONE			the menu is answered: Claude shows its review or the chat
+captures/hd2232/typed-answer/r1-0open	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something.	
+captures/hd2232/typed-answer/s1-0open	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/s1-1focus	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/s1-2typed	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something.	
+captures/hd2232/typed-answer/s1-3after	NONE			the menu is answered: Claude shows its review or the chat
+captures/hd2232/typed-answer/t1-0open	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something else	
+captures/hd2232/typed-answer/t1-1focus	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something else	
+captures/hd2232/typed-answer/t1-2typed	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something.	
+captures/hd2232/typed-answer/t1-3after	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	

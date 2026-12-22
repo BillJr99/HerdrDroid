@@ -9842,9 +9842,9 @@ class AppViewModel internal constructor(
             return
         }
         if (prompt.codexQueued) { answerCodexQueued(target, prompt, choice, text, feedback, delivered); return }
-        if (prompt.compactAsk != null) { answerCompactAsk(target, prompt, choice, text, feedback, delivered); return }
+        if (prompt.compactAsk != null) { answerCompactAsk(target, prompt, choice, text, feedback, delivered = delivered); return }
         if (prompt.guardedShortcutApproval && !(prompt.recoveredClaudeAsk && prompt.isClaudeWriteInChoice(choice))) return
-        prompt.typedAsk(choice, text)?.let { answerCompactAsk(target, prompt, choice, text, feedback, delivered, it); return }
+        prompt.typedAsk(choice, text)?.let { answerCompactAsk(target, prompt, choice, text, feedback, it, delivered); return }
         val useClaudeWriteIn = prompt.claudeWriteIn != null ||
             (prompt.isClaudeWriteInChoice(choice) && prompt.shownParts().tabs.isNotEmpty() &&
                 (prompt.claudeCheckboxAction == null || prompt.claudeWriteInMax > 0))
@@ -10040,7 +10040,7 @@ class AppViewModel internal constructor(
      * A stop says why in words that arm Chat's raw-key panel ([com.billmongan.herdrdroid.ui.ChatFallback.isRefusal]).
      */
     private fun answerCompactAsk(target: CardTarget?, shown: Prompt, choice: Choice?, text: String?,
-        feedback: ((String) -> Unit)?, delivered: () -> Unit, typed: com.billmongan.herdrdroid.herdr.CompactAsk? = null) {
+        feedback: ((String) -> Unit)?, typed: com.billmongan.herdrdroid.herdr.CompactAsk? = null, delivered: () -> Unit) {
         val compact = com.billmongan.herdrdroid.herdr.ClaudeCompactAsk
         val want = typed ?: shown.compactAsk ?: return
         fun refuse(why: String) { flash(why); feedback?.invoke(why) }
