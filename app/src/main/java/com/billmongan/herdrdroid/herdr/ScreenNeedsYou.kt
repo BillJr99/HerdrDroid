@@ -6,8 +6,8 @@ internal fun extraScreenWakeRegex(agent: String?): String? = when (agent?.let(::
     "agy" -> """(?im)(?:Allow (?:access to|creation of) this file\?|needs approval for|has a question)"""
     "kiro" -> """(?im)^\s*(?:❯\s*)?Trust, continue\s*$"""
     "copilot" -> """(?im)Hook permission request"""
-    // 2.2.32: a marked "Yes" or "No" row too, for a prompt read without its hint.
-    "pi" -> """(?im)escape/ctrl\+c cancel|^\s*→ (?:Yes|No)\s*$"""
+    // 2.2.32: a marked "Yes" or "No" row, or the gate's title, for a prompt clipped before its hint.
+    "pi" -> """(?im)escape/ctrl\+c cancel|^\s*→ (?:Yes|No)\s*$|^ Run this shell command\?"""
     // 2.2.15: Oh My Pi's tool approval box runs while its tool does, so herdr can call the pane working.
     // 2.2.17: herdr calls Muse done while its quota warning or trust dialog is up.
     "muse" -> """(?i)You.re using your quota fast|Do you trust this workspace"""

@@ -81,7 +81,7 @@ class PiDoneGate2232Test {
             assertTrue(p.topOffScreen)
             assertTrue(p.terminalReview)
             assertTrue(p.choices.isEmpty())
-            assertTrue(p.question, "top" in p.question)
+            assertTrue(p.question, "off screen" in p.question)
         }
     }
 
@@ -152,5 +152,48 @@ class PiDoneGate2232Test {
             assertEquals(listOf("Yes", "No"), p.choices.map { it.label })
             assertTrue(p.question, p.question.startsWith("Run this shell command?") && "col-one-by-escape" in p.question)
         }
+    }
+
+    /** pi 1.10.0, live, 28 rows: n command rows. A dialog taller than its space is clipped at the bottom. */
+    private fun live(n: Int) = read("live-1.10.0-h$n-94x28")
+
+    /** The rule, the stats row or the hint are clipped, but the question and both options are whole. */
+    @Test fun aDialogClippedUnderItsOptionsIsStillAnswerable() {
+        for (n in listOf(10, 16, 18, 19)) {
+            assertCard(live(n))
+            val p = activePiQuestion(live(n), "1.10.0")!!
+            assertTrue("$n", p.question.startsWith("Run this shell command?") && "step-${n - 1}" in p.question)
+        }
+    }
+
+    @Test fun aDialogClippedIntoItsOptionsOrCommandIsReviewOnly() {
+        for (n in listOf(21, 22, 40)) {
+            val text = live(n)
+            for (s in listOf(Status.DONE, Status.IDLE, Status.WORKING)) assertEquals("$n $s", Status.NEEDS_YOU, marked(text, s))
+            for (p in listOf(activePiQuestion(text, "1.10.0"), detectPrompt(text, blocked = false, agent = "pi"))) {
+                checkNotNull(p) { "$n" }
+                assertTrue("$n", p.terminalReview && p.choices.isEmpty() && !p.topOffScreen)
+                assertTrue(p.question, "off screen" in p.question && "Terminal" in p.question)
+            }
+            assertTrue("$n", Regex(checkNotNull(screenWakeRegex("pi"))).containsMatchIn(text))
+        }
+    }
+
+    @Test fun ordinaryOutputAndOldPromptsAreNoClippedCard() {
+        val r = "\u2500".repeat(94)
+        val footer = "~/work/demo\n0.0%/1.0M (auto)   demo-model\n"
+        val editor = "$r\n\n$r\n$footer"
+        val history = live(22).substringBeforeLast("~/work/demo")
+        for (text in listOf(
+            editor,
+            "$history\n Done.\n\n$editor",
+            "$history\n$editor",
+            " The prompt said:\n\n Run this shell command?\n echo step-0\n\n$editor",
+            "$r\n\n Which one should I use?\n\n\u2500\u2500 \u2838 Working \u2500\u2500\u2500\u2500\n\n$editor",
+            "$r\n\n$r\n~/work/demo\n",
+            "$r\n Is this a draft?\n~/work/demo\n",
+            "$r\n\n Listing the files.\n~/work/demo\n",
+            " Run this shell command?\n echo step-0\n~/work/demo\n",
+        )) assertNoCard(text)
     }
 }
