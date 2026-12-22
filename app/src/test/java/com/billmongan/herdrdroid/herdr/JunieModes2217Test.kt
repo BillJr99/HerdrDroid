@@ -35,7 +35,7 @@ class JunieModes2217Test {
     }
 
     @Test fun braveOnWithWrappedGaugeKeepsTheEnabledApprovalState() {
-        val wrapped = screen("brave-on")
+        val wrapped = screen("brave-on").replace("ctrl + b", "alt + b")
         for (name in listOf("junie", "junie-cli", "jetbrains-junie", "junie_cli")) {
             val brave = checkNotNull(PaneControls.approvals(name))
             assertEquals("on", brave.read(wrapped))
@@ -55,6 +55,17 @@ class JunieModes2217Test {
             assertNull(PaneControls.approvals("junie")?.read(text))
             assertNull(PaneControls.modes("junie")?.read(text))
         }
+    }
+
+    /** 2.2.33: the footer names the key, and before 26.12.2 Brave had only on and off. */
+    @Test fun braveUsesTheKeyItsFooterNames() {
+        val brave = checkNotNull(PaneControls.approvals("junie"))
+        val new = screen("brave-on").replace("ctrl + b", "alt + b")
+        val old = new.replace("alt + b", "ctrl + b")
+        assertEquals("on", brave.read(new))
+        assertEquals("alt+b", brave.keyOn?.invoke(new) ?: brave.key)
+        assertEquals("auto", brave.read(old))
+        assertEquals("ctrl+b", brave.keyOn?.invoke(old))
     }
 
     @Test fun planAndBraveUseSeparateKeysAndUnknownStateCannotToggle() {

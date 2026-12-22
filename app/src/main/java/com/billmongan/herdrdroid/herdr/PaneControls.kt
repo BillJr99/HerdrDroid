@@ -80,6 +80,8 @@ object PaneControls {
         val absolute: Boolean = false,
         /** 2.2.2: after a press that didn't reach the target, stop where it is instead of pressing on round the cycle. */
         val returnByKey: Boolean = true,
+        /** 2.2.33: the key the screen names for this switch, where versions differ; null uses [key]. */
+        val keyOn: ((String) -> String?)? = null,
     ) {
         /**
          * The mode on [screen]. A custom reader still yields to [footerBypass] (2.2.2, from review): a
@@ -107,6 +109,8 @@ object PaneControls {
     fun keyLabel(key: String) = when (key) { "shift+tab" -> "Shift+Tab"; "alt+b" -> "Alt+B"; else -> key }
 
     private fun junieMode(screen: String): String? = junieFooter(screen)?.groupValues?.get(1)
+    /** A Junie before 26.12.2: its footer names Ctrl+B, and Brave is only on or off. */
+    private fun junieCtrlB(screen: String) = junieFooter(screen)?.value?.contains(Regex("""ctrl \+ b""")) == true
     /** 2.2.33: Junie 26.12.2 names plan mode in its input row ("Plan >"), and its footer keeps the Brave flag. */
     private val JUNIE_PLAN_ROW = Regex("""^\s*Plan\s+>\s""")
     private fun juniePlans(screen: String) = stripAnsi(screen).lines().filter { it.isNotBlank() }.takeLast(4).any { JUNIE_PLAN_ROW.containsMatchIn("$it ") }
@@ -299,7 +303,8 @@ object PaneControls {
             listOf(ModeOption("off", "Off"), ModeOption("auto", "Brave auto (approves every tool)", approvesAll = true),
                 ModeOption("on", "Brave on (approves every tool)", approvesAll = true, offered = false)),
             maxPresses = 2, crossesApproveAll = true, returnByKey = false, title = "Brave",
-            reader = { when (junieMode(it)) { "Brave auto" -> "auto"; "Brave on" -> "on"; "Brave off" -> "off"; else -> null } },
+            reader = { when (junieMode(it)) { "Brave auto" -> "auto"; "Brave on" -> if (junieCtrlB(it)) "auto" else "on"; "Brave off" -> "off"; else -> null } },
+            keyOn = { if (junieCtrlB(it)) "ctrl+b" else null },
         )
         "copilot" -> ModeSpec(
             "copilot", "", null,
@@ -356,6 +361,16 @@ object PaneControls {
     fun canSwitch(spec: ModeSpec, current: String?): Boolean =
         (current == null && spec.absolute) || current != null && (spec.crossesApproveAll || spec.options.none { it.approvesAll && it.name == current }) &&
             spec.options.any { it.name == current }
+
+    /**
+     * 2.2.33: whether the key's way from [from] to [to] can pass a mode that approves everything. Claude's cycle has the
+     * order of its options, and the screen never says whether Bypass is in it. Leaving such a mode passes nothing new.
+     */
+    fun mayPassApproveAll(spec: ModeSpec, from: String, to: String): Boolean {
+        val order = spec.cycle ?: spec.options.map { it.name }.takeIf { spec.crossesApproveAll } ?: return false
+        val all = spec.options.filter { it.approvesAll }.map { it.name }.toSet()
+        return from !in all && from != to && all.any { it in order } && pressesOnCycle(order, from, to, all) == null
+    }
 
     /**
      * The presses from [from] to [to] on a known cycle, or null when the order is unknown or either

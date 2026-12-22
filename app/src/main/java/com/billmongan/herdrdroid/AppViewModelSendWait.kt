@@ -171,6 +171,7 @@ internal fun AppViewModel.backgroundWhenAble(paneId: String, occupant: Pane, tas
         while (current?.id == server) {
             val asks = pane(paneId)?.let(::hasPendingQuestion) == true
             val last = android.os.SystemClock.elapsedRealtime() >= until
+            if (linkDown && last) return@launch flash(KEY_NOT_CONNECTED)
             if (asks && last) return@launch flash("Not sent: ${occupant.agentName} has a question open. Answer it first.")
             if (!asks && !linkDown) {
                 val first = CompletableDeferred<String>()

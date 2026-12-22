@@ -32,3 +32,25 @@ fun takesWhileWorking(agent: String?, control: PaneControl, command: String? = n
         else -> false
     }
 }
+
+/** The heading of an agent's own list ("Select model", "Switch Model", "Choose model", pi's "Model Name: ..."). */
+private val AGENT_LIST_ROW = Regex("""(?i)^[\s│┃|/]*(?:(?:select|choose|switch|change|search)\s+(?:an?\s+|the\s+)?(?:models?|efforts?|variant|sessions?)\b.{0,30}|model name:.*)$""")
+
+/**
+ * 2.2.33: the agent's own list of models, levels or sessions that is open on [text], as its heading and rows, or null. The
+ * heading must belong to the open menu: right above its first row, with no question between, or (pi) right under its last.
+ * An older list further up the screen never makes a permission look like one.
+ */
+internal fun agentListOn(text: String, agent: String?): List<String>? {
+    val menu = detectPrompt(text, blocked = true, agent = agent)?.takeIf { it.choices.size >= 2 } ?: detectUnnumberedMenu(text) ?: return null
+    val labels = menu.choices.map { it.label }
+    val rows = text.lines().filter { it.isNotBlank() }
+    fun has(row: String, label: String) = label.isNotBlank() && (label.trim() in row || label.length > 24 && label.trim().take(24) in row)
+    val last = rows.indexOfLast { has(it, labels.last()) }
+    val first = rows.subList(0, last + 1).indexOfLast { has(it, labels.first()) }
+    if (first < 0) return null
+    val above = (first - 1 downTo maxOf(0, first - 5)).takeWhile { !rows[it].trimEnd(' ', '│', '┃', '|').endsWith("?") }
+        .firstOrNull { AGENT_LIST_ROW.containsMatchIn(rows[it]) }
+    val heading = above ?: (last + 1..minOf(rows.lastIndex, last + 3)).firstOrNull { AGENT_LIST_ROW.containsMatchIn(rows[it]) } ?: return null
+    return listOf(rows[heading].trim()) + labels
+}

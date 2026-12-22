@@ -17,10 +17,9 @@ import com.billmongan.herdrdroid.herdr.PanelState
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.UsageOverlay
 import com.billmongan.herdrdroid.herdr.WritePermit
+import com.billmongan.herdrdroid.herdr.agentListOn
 import com.billmongan.herdrdroid.herdr.closePanelAndVerify
 import com.billmongan.herdrdroid.herdr.controlOfCommand
-import com.billmongan.herdrdroid.herdr.detectPrompt
-import com.billmongan.herdrdroid.herdr.detectUnnumberedMenu
 import com.billmongan.herdrdroid.herdr.forPhone
 import com.billmongan.herdrdroid.herdr.infoPanelOn
 import com.billmongan.herdrdroid.herdr.inputLineOf
@@ -107,7 +106,7 @@ private fun AppViewModel.controlHold(p: Pane, control: PaneControl, now: Boolean
         locked -> LOCK_HOLD
         keptQuiet -> AWAY_HOLD
         // 2.2.15: a Claude pane whose only activity is a background task or shell is idle for this.
-        status == Status.WORKING && !now -> "${p.agentName} is working"
+        status == Status.WORKING && !now -> p.agentName + IS_WORKING
         status == Status.NEEDS_YOU -> "${p.agentName} is waiting for an answer"
         paneControlBusy[ck(p.id)] != null -> "the last change is still being checked"
         // What the agent takes mid-turn never stands behind a message that waits for the turn to end, and a mode behind none.
@@ -130,7 +129,7 @@ internal fun AppViewModel.paneReady(paneId: String, what: String, control: PaneC
 internal fun AppViewModel.paneIdle(paneId: String, what: String, control: PaneControl = PaneControl.SESSION, now: Boolean = false, retry: () -> Unit): Pane? {
     val p = pane(paneId) ?: return null
     val why = controlHold(p, control, now)
-    if (why != null) { waitThenRun(paneId, what, why, control, now, retry); return null }
+    if (why != null) { waitThenRun(current?.id ?: return null, p, what, why, control, now, retry); return null }
     // This choice is the newest: an older one that still waits is over.
     val key = controlKey(paneId, control)
     if (controls.waits[key] != null) cancelControlWait(key)
@@ -142,12 +141,12 @@ internal fun AppViewModel.paneIdle(paneId: String, what: String, control: PaneCo
  * [action] once the pane is ready, still on this server and with the same agent and session. [action] runs every check again
  * (a fresh read, no draft, no question or panel); if one still holds, it waits again. 2.2.33: like a held message, it stays
  * through a lost link, the app lock, time away and a long turn, until it goes, you remove it or another session is there.
+ * [server] and [occupant] are those it was chosen for, also when another server is open by the time a check holds it.
  */
-private fun AppViewModel.waitThenRun(paneId: String, what: String, why: String, control: PaneControl, now: Boolean, action: () -> Unit) {
-    val server = current?.id ?: return
-    val key = controlKey(paneId, control)
-    val busyKey = ck(paneId)
-    val occupant = pane(paneId)
+private fun AppViewModel.waitThenRun(server: String, occupant: Pane, what: String, why: String, control: PaneControl, now: Boolean, action: () -> Unit) {
+    val paneId = occupant.id
+    val busyKey = "$server|$paneId"
+    val key = "$busyKey|$control"
     // A new or another session ends what still waited for this one.
     if (control == PaneControl.SESSION) controls.rows.keys.filter { it.startsWith("$busyKey|") && it != key }.forEach(::cancelControlWait)
     // Its own retry keeps its place; a newer action goes after what was sent since the one it replaces.
@@ -164,16 +163,19 @@ private fun AppViewModel.waitThenRun(paneId: String, what: String, why: String, 
             if (current?.id != server) continue
             if (!foreground) refreshAppLock()
             val p = pane(paneId) ?: continue
-            if (occupant != null && !p.sameCardOccupant(occupant)) {
+            if (!p.sameCardOccupant(occupant)) {
                 controls.stopped.remove(key)
                 error = "$what: not done, because another agent or session is in the pane now."
                 return@launch
             }
             val hold = controlHold(p, control, now) ?: break
-            controls.rows[key]?.takeIf { it.why != hold }?.let { controls.rows = controls.rows + (key to it.copy(why = hold)) }
+            val say = if (why == MODE_PASSES && hold.endsWith(IS_WORKING)) why else hold
+            controls.rows[key]?.takeIf { it.why != say }?.let { controls.rows = controls.rows + (key to it.copy(why = say)) }
         }
         if (!isActive) return@launch
         controls.waits.remove(key)
+        // From here Remove could not stop it, so its row goes. A check that holds it brings the row back.
+        controls.rows = controls.rows - key
         DiagLog.log("menu", "$paneId: $what: the pane is ready, running it now")
         action()
         // It keeps its place until it ran: what was sent after it goes after it, also when it has to wait again.
@@ -213,11 +215,13 @@ internal fun AppViewModel.confirmControlNow() {
     val ask = controls.stopAsk ?: return
     controls.stopAsk = null
     val h = herdr
+    val connection = h?.connectionIdentity
     if (h == null || linkDown || current?.id != ask.server || controls.waits[ask.key]?.isActive != true) return
     viewModelScope.launch {
         val fresh = quietly { if (it === h) it.panes().singleOrNull { p -> p.id == ask.pane.id } else null }
         when {
-            fresh == null -> flash("Not stopped: the pane couldn't be read just then. The change still waits.")
+            // Another server or connection came up during the read: its pane of the same id is not the one you confirmed.
+            current?.id != ask.server || herdr !== h || h.connectionIdentity !== connection || fresh == null -> flash("Not stopped: the pane couldn't be read just then. The change still waits.")
             !fresh.sameCardOccupant(ask.pane) || controls.waits[ask.key]?.isActive != true -> {}
             // The turn ended meanwhile: the change goes by itself, and nothing is lost.
             inputStatus(fresh) != Status.WORKING -> {}
@@ -252,6 +256,10 @@ internal sealed interface MenuInput {
     data class Keys(val keys: List<String>) : MenuInput
     data class Command(val text: String) : MenuInput
 }
+
+private const val IS_WORKING = " is working"
+/** A mode key that could land on an approve-all mode mid-turn (Claude's Bypass) would let the turn's tools run unasked. */
+private const val MODE_PASSES = "the way there can pass a mode that approves everything, so it goes when the turn is over"
 
 /** Menu-write outcomes that are never retried by themselves (it may have gone in; it can't be checked; it isn't yours any more). */
 private const val MENU_UNCERTAIN = "the app couldn't confirm it went in; check the pane"
@@ -291,7 +299,7 @@ internal suspend fun AppViewModel.menuWrite(
         override suspend fun viewport(id: String) = quietScreen(id, styled(id)) { styled(id) }
         override fun blocked(fresh: Pane, viewport: String): Boolean {
             // 2.2.2: [check] judges the same fresh read (a toggle's mode must still be the one it was chosen for).
-            why = (if (own != null) ownTextHold(fresh, viewport, own) else menuWriteBlock(fresh, viewport, now)) ?: check?.invoke(viewport)
+            why = (if (own != null) ownTextHold(fresh, viewport, own) ?: QUESTION_OPEN.takeIf { blocksNormalSend(fresh, viewport) } else menuWriteBlock(fresh, viewport, now)) ?: check?.invoke(viewport)
             return why != null
         }
         override suspend fun send(fresh: Pane, text: String, permit: WritePermit) = when (input) {
@@ -319,7 +327,7 @@ internal suspend fun AppViewModel.menuWrite(
             LocalPromptSend.Stop.NOT_ALLOWED -> appHold() ?: "the app was busy with it just then"
             LocalPromptSend.Stop.NO_PANE -> "herdr didn't list its pane just then"
             LocalPromptSend.Stop.OTHER_SESSION -> MENU_OTHER_SESSION
-            LocalPromptSend.Stop.WORKING -> "$name is working"
+            LocalPromptSend.Stop.WORKING -> name + IS_WORKING
             LocalPromptSend.Stop.QUESTION -> "$name is waiting for an answer"
             LocalPromptSend.Stop.SCROLLED -> "its terminal is scrolled back"
             LocalPromptSend.Stop.NO_SCREEN -> "its screen couldn't be read just then"
@@ -336,6 +344,8 @@ private fun ownTextHold(fresh: Pane, viewport: String, own: String): String? {
     return if (squeezed(inputLineOf(viewport, fresh.agent, menuWrite = true)) == squeezed(own)) null else PaneControls.TYPED
 }
 
+private const val QUESTION_OPEN = "a question, dialog or usage panel is open in it"
+
 /** Why a menu write must wait, from the fresh read: the checks of a normal send, said plainly. */
 private fun AppViewModel.menuWriteBlock(fresh: Pane, viewport: String, now: Boolean): String? {
     // 2.2.15: Claude Code's composer stays live while its background tasks and shells run.
@@ -343,27 +353,29 @@ private fun AppViewModel.menuWriteBlock(fresh: Pane, viewport: String, now: Bool
     // 2.2.1: an informational panel over the composer is closed first when it is positively known.
     if (infoPanelOn(fresh.agent, viewport) != null) return panelHold(current?.id, fresh, viewport)
     PaneControls.writeBlock(fresh.agent, viewport)?.let { return it }
-    if (blocksNormalSend(fresh, viewport)) return "a question, dialog or usage panel is open in it"
+    if (blocksNormalSend(fresh, viewport)) return QUESTION_OPEN
     // 2.2.15: a command that may be typed (Vibe) goes only into a box positively read as empty.
     if (typedPromptFallback(fresh.agent) && !paneBoxEmpty(viewport, fresh.agent)) return "its input box couldn't be read as empty"
     return holdReasonFor(fresh.id, viewport, menuWrite = true)
 }
 
 /** A menu write that didn't go. A check that can clear holds the action (2.2.15); the few that can't are said, nothing sent. */
-internal fun AppViewModel.menuRefused(paneId: String, what: String, why: String, control: PaneControl = PaneControl.SESSION, now: Boolean = false, retry: () -> Unit) {
-    if (waitsOut(why)) return waitThenRun(paneId, what, why, control, now, retry)
+internal fun AppViewModel.menuRefused(t: MenuTarget, what: String, why: String, control: PaneControl = PaneControl.SESSION, now: Boolean = false, retry: () -> Unit) {
+    if (waitsOut(why)) return waitThenRun(t.server, t.pane, what, why, control, now, retry)
     error = "$what: not sent, because $why."
-    DiagLog.log("menu", "$paneId: $what refused: $why")
+    DiagLog.log("menu", "${t.pane.id}: $what refused: $why")
 }
 
 /** The guarded identity a menu action keeps: this server, this client and connection, this occupant. */
-internal data class MenuTarget(val server: String, val h: Herdr, val connection: Any, val occupant: Occupant)
+internal data class MenuTarget(val server: String, val h: Herdr, val connection: Any, val pane: Pane) {
+    val occupant = Occupant.of(pane)
+}
 
 internal fun AppViewModel.menuTarget(p: Pane): MenuTarget? {
     val h = herdr ?: return null
     val connection = h.connectionIdentity ?: return null
     val server = current?.id ?: return null
-    return MenuTarget(server, h, connection, Occupant.of(p))
+    return MenuTarget(server, h, connection, p)
 }
 
 /**
@@ -436,8 +448,9 @@ internal fun AppViewModel.switchMode(paneId: String, target: String, title: Stri
             val cmd = spec.commandFor(mode, target)?.takeIf { mode != null || spec.absolute }
             if (cmd != null) {
                 val from = mode
-                menuCommand(paneId, t, cmd, now) { v -> if (spec.read(v) != from) "the ${title.lowercase()} is changing at the computer" else null }
-                    ?.let { return ModeEnd(it, waits = waitsOut(it)) }
+                val held = menuCommand(paneId, t, cmd, now) { v -> if (spec.read(v) != from) "the ${title.lowercase()} is changing at the computer" else null }
+                // One that may have gone in is read like one that did.
+                if (held != null && held != MENU_UNCERTAIN) return ModeEnd(held, waits = waitsOut(held))
                 for (i in 0 until 16) {
                     delay(300)
                     val after = look() ?: continue
@@ -448,6 +461,7 @@ internal fun AppViewModel.switchMode(paneId: String, target: String, title: Stri
                     if (PaneControls.unconfirmedApproveAll(spec, seen, target)) return ModeEnd("it shows $seen after $cmd")
                     if (said != null) return ModeEnd("${p.agentName} replied with another mode after $cmd")
                 }
+                unread = held != null
                 // Nothing confirmed: if the command opened the agent's own picker, close it.
                 closeOpenedPicker(paneId, t, p.agentName)?.let { return ModeEnd("the screen didn't confirm it after $cmd; $it") }
                 return ModeEnd("the screen didn't confirm it after $cmd")
@@ -456,6 +470,7 @@ internal fun AppViewModel.switchMode(paneId: String, target: String, title: Stri
             if (spec.key.isEmpty()) return ModeEnd("the app has no command from ${labelOf(begin)} to $label; change it at the computer")
             val sw = PaneControls.ModeSwitcher(spec, begin, target)
             var step = sw.next(mode)
+            val key = spec.keyOn?.invoke(first) ?: spec.key
             var pressed = false
             while (true) {
                 when (val s = step) {
@@ -463,13 +478,17 @@ internal fun AppViewModel.switchMode(paneId: String, target: String, title: Stri
                     is PaneControls.Step.Stop -> return ModeEnd(s.why)
                     PaneControls.Step.Press -> {
                         val before = mode
-                        var held = menuWrite(paneId, t, MenuInput.Keys(listOf(spec.key)), now, begun = pressed)
+                        // 2.2.33: never over an approve-all mode while a turn runs; from one, away from it at once.
+                        val passes = now && PaneControls.mayPassApproveAll(spec, before ?: begin, target)
+                        suspend fun press() = menuWrite(paneId, t, MenuInput.Keys(listOf(key)), now && !passes, begun = pressed)
+                        var held = press()
                         // Between two modes it doesn't stop for what is over in a moment.
                         if (pressed) for (i in 0 until MODE_KEY_TRIES) if (held != null && waitsOut(held)) {
                             delay(300)
-                            held = menuWrite(paneId, t, MenuInput.Keys(listOf(spec.key)), now, begun = true)
+                            held = press()
                         }
-                        if (held != null) return ModeEnd(held, waits = !pressed && waitsOut(held))
+                        if (passes && held?.endsWith(IS_WORKING) == true) held = MODE_PASSES
+                        if (held != null && held != MENU_UNCERTAIN) return ModeEnd(held, waits = !pressed && waitsOut(held))
                         pressed = true
                         // The footer redraws after the key; wait for it to change, up to 4 s. No mode on it is a redraw.
                         var seen: String? = null
@@ -484,8 +503,10 @@ internal fun AppViewModel.switchMode(paneId: String, target: String, title: Stri
                             // 2.2.2 (from review): an unreadable mode after a press is unknown, never
                             // safe: no more presses, and the alarm below says to check at the computer.
                             unread = true
-                            return ModeEnd("the mode couldn't be read after ${spec.key}")
+                            return ModeEnd("the mode couldn't be read after $key")
                         }
+                        // It may have gone in, and may still land: the mode on the screen is not certain.
+                        if (held != null && seen == before) { unread = true; return ModeEnd(held) }
                         step = if (seen == before) sw.unchanged(seen) else sw.next(seen)
                     }
                 }
@@ -495,7 +516,7 @@ internal fun AppViewModel.switchMode(paneId: String, target: String, title: Stri
             val end = change()
             when {
                 end == null -> notice = "$title: ${spec.options.firstOrNull { it.name == target }?.label ?: target} (confirmed on screen)"
-                end.waits -> menuRefused(paneId, what, end.why, control, now, again)
+                end.waits -> menuRefused(t, what, end.why, control, now && end.why != MODE_PASSES, again)
                 PaneControls.unconfirmedApproveAll(spec, last, target) && last != start ->
                     modeAlarm(paneId, p, spec.options.firstOrNull { it.name == last }?.label ?: last.orEmpty(), end.why)
                 unread -> modeUnknownAlarm(paneId, p, end.why)
@@ -527,21 +548,20 @@ private fun AppViewModel.modeUnknownAlarm(paneId: String, p: Pane, why: String) 
  */
 private suspend fun AppViewModel.closeOpenedPicker(paneId: String, t: MenuTarget, agentName: String): String? {
     val agent = pane(paneId)?.agent ?: return null
-    fun menuOf(v: String) = (detectPrompt(forPhone(v), blocked = true, agent = agent) ?: detectUnnumberedMenu(forPhone(v)))?.choices?.map { it.label }
-    fun pickerOn(v: String): Boolean {
+    // 2.2.33: only the agent's own list of models, levels or sessions. A permission that opened meanwhile has an Esc too.
+    fun listOn(v: String): List<String>? {
         val text = forPhone(v)
-        val menuOpen = detectPrompt(text, blocked = true, agent = agent)?.takeIf { it.choices.size >= 2 } != null ||
-            detectUnnumberedMenu(text) != null
         val escHint = text.lines().filter { it.isNotBlank() }.takeLast(6).any { Regex("""(?i)\besc\b""").containsMatchIn(it) }
-        // 2.2.33: only the agent's own list of models, levels or sessions. A permission that opened meanwhile has an Esc too.
-        return menuOpen && escHint && text.lines().any(AGENT_LIST_ROW::containsMatchIn)
+        return if (escHint) agentListOn(text, agent) else null
     }
+    fun pickerOn(v: String) = listOn(v) != null
+    fun current() = current?.id == t.server && herdr === t.h && t.h.connectionIdentity === t.connection && pane(paneId)?.agent == agent
     val firstLook = runCatching { readPaneScreen(t.h, paneId, 60) }.getOrNull() ?: return null
     if (inputLineOf(firstLook, agent, menuWrite = true) == "" && !pickerOn(firstLook)) return null
     if (!pickerOn(firstLook)) return "something else is on its screen; check the pane"
     val occupant = t.occupant.toString()
     val outcome = closePanelAndVerify(
-        stillCurrent = { current?.id == t.server && herdr === t.h && t.h.connectionIdentity === t.connection && pane(paneId)?.agent == agent },
+        stillCurrent = { current() },
         readState = {
             val v = readPaneScreen(t.h, paneId, 60)
             when {
@@ -553,7 +573,7 @@ private suspend fun AppViewModel.closeOpenedPicker(paneId: String, t: MenuTarget
         sendEscape = { shown ->
             // 2.2.33: while the agent works the rest of the screen moves on, so the open menu itself is compared.
             val again = readPaneScreen(t.h, paneId, 60)
-            if (!pickerOn(again) || again != shown.visible && menuOf(again) != menuOf(shown.visible) || hermesUnconfirmed(paneId)) false else { t.h.sendKeys(paneId, "esc"); true }
+            if (!current() || !pickerOn(again) || listOn(again) != listOn(shown.visible) || hermesUnconfirmed(paneId)) false else { t.h.sendKeys(paneId, "esc"); true }
         },
         settle = { delay(PANEL_SETTLE_MS) },
     )
@@ -575,9 +595,6 @@ private fun AppViewModel.modeAlarm(paneId: String, p: Pane, mode: String, why: S
         Notify.agentError(app, current?.id.orEmpty(), current?.name.orEmpty(), paneId, p.agentName, text)
     }
 }
-
-/** The heading of an agent's own list ("Select model", "Switch Model", "Choose model", pi's "Model Name: ..."). */
-private val AGENT_LIST_ROW = Regex("""(?i)^[\s│┃|/]*(?:(?:select|choose|switch|change|search)\s+(?:an?\s+|the\s+)?(?:models?|efforts?|variant|sessions?)\b.{0,30}|model name:.*)$""")
 
 /** 2.2.33: the app's list of the agent's own menu was left without a choice: the menu is closed in the pane too. */
 internal fun AppViewModel.closeAgentMenu(paneId: String) {
@@ -614,7 +631,7 @@ internal fun AppViewModel.setThinking(paneId: String, level: String) {
             suspend fun look() = try { readPaneScreen(t.h, paneId, 80) } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
             val before = look()
             val held = if (before == null) "its screen couldn't be read just then" else menuCommand(paneId, t, cmd, now)
-            if (held != null) { menuRefused(paneId, what, held, PaneControl.THINKING, now, again); return@controlling }
+            if (held != null) { menuRefused(t, what, held, PaneControl.THINKING, now, again); return@controlling }
             suspend fun seen(): Boolean {
                 for (i in 0 until 16) {
                     delay(300)
@@ -647,7 +664,7 @@ internal fun AppViewModel.runCommand(paneId: String, command: String, sent: () -
             menuWrite(paneId, t, MenuInput.Command(command), now)
                 .also { if (it == null && value.isNotEmpty()) { delay(700); finishTyped(paneId, t, command, now) } }
         }
-        if (why != null) { menuRefused(paneId, what, why, control, now, again); return@launch }
+        if (why != null) { menuRefused(t, what, why, control, now, again); return@launch }
         if (herdr === t.h && t.connection === t.h.connectionIdentity && (screen as? Screen.Agent)?.paneId == paneId) sent()
     }
 }

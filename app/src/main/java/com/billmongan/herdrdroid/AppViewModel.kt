@@ -14635,7 +14635,7 @@ class AppViewModel internal constructor(
         viewModelScope.launch {
             controlling(paneId, "$what…") {
                 val refused = menuCommand(paneId, t, cmd)
-                if (refused != null) { menuRefused(paneId, what, refused, retry = retry); return@controlling }
+                if (refused != null) { menuRefused(t, what, refused, retry = retry); return@controlling }
                 // A new session or picker switch sent before herdr reports an app resume supersedes that resume:
                 // drop its wait so the log read and the pending session follow this command, not the old guess.
                 hermesResumeWait = hermesResumeWait - ck(paneId)

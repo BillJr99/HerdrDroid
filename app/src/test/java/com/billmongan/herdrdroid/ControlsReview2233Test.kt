@@ -1,0 +1,212 @@
+package com.billmongan.herdrdroid
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.PaneControls
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.agentListOn
+import com.billmongan.herdrdroid.herdr.forPhone
+import com.billmongan.herdrdroid.herdr.stripAnsi
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+
+/** 2.2.33, from the review of the busy-pane changes: approve-all modes, other servers, permissions and lost replies. */
+@RunWith(AndroidJUnit4::class)
+class ControlsReview2233Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    private val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>()).also { it.menuWaitPollMs = 300 }
+    private val rig = ControlRig(vm)
+    private val w = "w1:p1"
+
+    @After fun close() = rig.close()
+
+    private val rows = listOf("⏵⏵ bypass permissions on", "⏵⏵ auto mode on", "⏸ manual mode on", "⏵⏵ accept edits on", "⏸ plan mode on")
+    private fun frames(from: String, working: Boolean = true): List<String> {
+        val at = rows.indexOfFirst { from in it }
+        return (1..rows.size).map { claudeFrame(rows[(at + it) % rows.size], working) }
+    }
+    private fun claude(from: String, status: Status) =
+        rig.open("claude", status, claudeFrame(rows.single { from in it }, status == Status.WORKING), frames(from, status == Status.WORKING))
+    private fun mode() = PaneControls.modes("claude")!!.read(rig.fake.screen)
+
+    // ---- Bypass --------------------------------------------------------------------------------
+
+    @Test fun aWayPastBypassWaitsForTheTurnAndSaysWhy() {
+        for ((from, to) in listOf("plan mode" to "auto", "accept edits" to "default")) {
+            claude(from, Status.WORKING)
+            vm.switchMode(w, to)
+            rig.settle(20)
+            assertEquals("$from: no key while it works", 0, rig.keys())
+            assertTrue(vm.menuWaitWhy(w).orEmpty(), vm.menuWaitWhy(w).orEmpty().contains("approves everything"))
+            assertNull(vm.error, vm.error)
+            vm.cancelControlWait(vm.controlRows(w).single().key)
+        }
+    }
+
+    @Test fun itGoesByItselfWhenTheTurnIsOver() {
+        claude("plan mode", Status.IDLE)
+        rig.status(Status.WORKING)
+        val idle = rig.fake.screen
+        rig.fake.screen = claudeFrame("⏸ plan mode on")
+        vm.switchMode(w, "auto")
+        rig.settle(10)
+        assertEquals(0, rig.keys())
+        rig.fake.screen = idle
+        rig.status(Status.IDLE)
+        rig.settle(60)
+        assertEquals("${vm.error} ${vm.menuWaitWhy(w)}", 2, rig.keys())
+        assertEquals("auto", mode())
+        assertNull(vm.error, vm.error)
+    }
+
+    @Test fun leavingBypassAndTheBypassYouConfirmedGoAtOnce() {
+        claude("bypass", Status.WORKING)
+        vm.switchMode(w, "plan")
+        rig.settle(60)
+        assertEquals("${vm.error}", 4, rig.keys())
+        assertEquals("plan", mode())
+        claude("plan mode", Status.WORKING)
+        vm.switchMode(w, "bypass")
+        rig.settle(20)
+        assertEquals("${vm.error}", 1, rig.keys())
+        assertEquals("bypass", mode())
+    }
+
+    @Test fun whichWaysCanPassAnApproveAllMode() {
+        val claude = PaneControls.modes("claude")!!
+        fun passes(from: String, to: String) = PaneControls.mayPassApproveAll(claude, from, to)
+        for (to in listOf("default", "accept edits", "auto")) assertTrue(to, passes("plan", to))
+        for (from in listOf("auto", "default", "accept edits")) assertFalse(from, passes(from, "plan"))
+        for (to in listOf("default", "accept edits", "plan", "auto")) assertFalse(to, passes("bypass", to))
+        assertFalse(passes("plan", "bypass"))
+        assertTrue(PaneControls.mayPassApproveAll(PaneControls.modes("vibe")!!, "accept edits", "default"))
+        for (a in listOf("agy", "opencode")) assertFalse(a, PaneControls.mayPassApproveAll(PaneControls.modes(a)!!, "plan", "default"))
+    }
+
+    // ---- Another server ------------------------------------------------------------------------
+
+    @Test fun aChangeHeldAfterTheServerChangedNeverGoesToTheOtherOne() {
+        claude("auto mode", Status.WORKING)
+        val read = CompletableDeferred<Unit>()
+        rig.fake.hold = Pair({ c: String -> "'--source'" in c }, read)
+        vm.switchMode(w, "plan")
+        rig.idle()
+        val other = rig.otherServer()
+        read.completeExceptionally(IllegalStateException("read failed"))
+        rig.settle(40)
+        assertTrue("${other.commands}", other.commands.none { "'send-keys'" in it })
+        assertEquals(0, rig.keys())
+        rig.fake.hold = null
+        rig.back()
+        rig.settle(60)
+        assertEquals("${vm.error} ${vm.menuWaitWhy(w)}", 3, rig.keys())
+        assertTrue("${other.commands}", other.commands.none { "'send-keys'" in it })
+    }
+
+    @Test fun aConfirmedStopNeverGoesToTheOtherServer() {
+        rig.open("kiro", Status.WORKING, box("kiro"))
+        vm.runCommand(w, "/model sample")
+        rig.settle(1)
+        vm.askControlNow(vm.controlRows(w).single(), w)
+        val read = CompletableDeferred<Unit>()
+        rig.fake.hold = Pair({ c: String -> "'pane' 'list'" in c }, read)
+        vm.confirmControlNow()
+        rig.idle()
+        val other = rig.otherServer()
+        read.complete(Unit)
+        rig.settle(4)
+        assertTrue("${other.commands}", other.commands.none { "'send-keys'" in it })
+        assertEquals(0, rig.keys())
+    }
+
+    // ---- Permissions ---------------------------------------------------------------------------
+
+    private val permission = "  Bash command\n\n    ls sample\n\n  Do you want to proceed?\n  ❯ 1. Yes\n    2. No\n\n  Esc to cancel"
+
+    @Test fun anOlderListOnTheScreenNeverMakesAPermissionAList() {
+        val list = "  Select model\n\n  ❯ 1. Sample one\n    2. Sample two\n\n  Enter to confirm · Esc to exit"
+        assertNotNull(agentListOn(list, "claude"))
+        for (old in listOf("  Select model\n", "$list\n\n", "  Switch model\n\n● Done.\n\n")) {
+            assertNull(old, agentListOn(old + permission, "claude"))
+            rig.open("claude", Status.WORKING, old + permission)
+            vm.closeAgentMenu(w)
+            rig.settle(12)
+            assertTrue("${rig.writes()}", rig.writes().isEmpty())
+        }
+    }
+
+    @Test fun theAgentsRealListsAreStillKnown() {
+        for (a in listOf("claude", "codex", "muse", "agy", "kiro", "pi", "vibe", "hermes")) {
+            val f = checkNotNull(javaClass.getResource("/screens/$a/live-2026-12-04-2215/$a-model-picker.ansi")).readText().replace("\r", "")
+            // Hermes's first page picks a provider and has no such heading.
+            assertEquals(a, a != "hermes", agentListOn(forPhone(stripAnsi(f)), a) != null)
+        }
+    }
+
+    /** The command still stands in the box when a permission opens over it: no Enter. */
+    @Test fun theSecondEnterNeverAnswersAQuestion() {
+        val typed = claudeFrame("⏵⏵ auto mode on", box = "/model sample")
+        rig.open("claude", Status.WORKING, claudeFrame("⏵⏵ auto mode on"))
+        rig.fake.onPrompt = { rig.fake.screen = typed; rig.fake.status = Status.NEEDS_YOU }
+        vm.runCommand(w, "/model sample")
+        rig.settle(12)
+        assertEquals("${rig.writes()}", 0, rig.keys())
+    }
+
+    // ---- Remove, lost replies, deadline --------------------------------------------------------
+
+    @Test fun aChangeThatRunsHasNoRemove() {
+        rig.open("kiro", Status.WORKING, box("kiro"))
+        vm.runCommand(w, "/model sample")
+        rig.settle(2)
+        assertEquals(1, vm.controlRows(w).size)
+        val read = CompletableDeferred<Unit>()
+        rig.fake.hold = Pair({ c: String -> "'pane' 'list'" in c }, read)
+        rig.status(Status.IDLE)
+        rig.settle(3)
+        assertEquals("nothing went yet", 0, rig.prompts().size)
+        assertTrue("${vm.controlRows(w)}", vm.controlRows(w).isEmpty())
+        read.complete(Unit)
+        rig.settle(12)
+        assertEquals("${vm.error}", 1, rig.prompts().size)
+    }
+
+    @Test fun aKeyWhoseReplyWasLostLeavesTheModeUnconfirmed() {
+        rig.open("claude", Status.WORKING, claudeFrame("⏵⏵ auto mode on"))
+        rig.fake.keyReplyLost = true
+        vm.switchMode(w, "plan")
+        rig.settle(40)
+        assertEquals(1, rig.keys())
+        assertTrue(vm.error.orEmpty(), vm.error.orEmpty().contains("mode is not confirmed"))
+        assertFalse(vm.error.orEmpty(), vm.error.orEmpty().contains("It is in"))
+    }
+
+    @Test fun backgroundEndsAfterTwoMinutesWithoutALink() {
+        rig.open("claude", Status.WORKING, claudeFrame("⏵⏵ auto mode on"))
+        rig.state("link", Link.RECONNECTING)
+        vm.backgroundCommand(w, checkNotNull(vm.pane(w)), "sample task")
+        rig.idle()
+        assertNull(vm.notice)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMinutes(3))
+        rig.idle()
+        assertEquals(KEY_NOT_CONNECTED, vm.notice)
+        vm.notice = null
+        rig.state("link", Link.CONNECTED)
+        rig.settle(20)
+        assertEquals(0, rig.keys())
+        assertNull(vm.notice)
+    }
+
+    private fun box(agent: String) =
+        checkNotNull(javaClass.getResource("/screens/$agent/live-2026-11-20-composer/empty.ansi")).readText().replace("\r", "")
+}
