@@ -54,7 +54,7 @@ captures/claude-2232-multiq/q1-94	CARD	Harbor record check (harbor-sweep-1204): 
 captures/claude-2232-multiq/q1-narrow	CARD	Harbor record check (harbor-sweep-1204): both ledgers match	Close it (Recommended) ✔ | I'll check the links | Try one more run | Type something else	
 captures/claude-2232-multiq/q1-short	REVIEW			
 captures/claude-2232-multiq/q2-94	CARD	Meadow offline trail map: which area should the built-in pat	North valley, zone 4 (Recommended) | Whole ridge region | No built-in map | Type something else	
-captures/claude-2232-multiq/q2-narrow	CARD	Meadow offline trail map: which area should the built-in pat	North valley, zone 4 (Recommended) ✔ | Whole ridge region | No built-in map | Type something else	
+captures/claude-2232-multiq/q2-narrow	CARD	Meadow offline trail map: which area should the built-in pat	North valley, zone 4 (Recommended) | Whole ridge region ✔ | No built-in map | Type something else	
 captures/claude-2232-multiq/q3-94	CARD	Meadow is based on the Tidal library, and Tidal 1.7 changes	Wait for next release (Recommended) | Full update now | Type something else	
 captures/claude-2232-multiq/q3-narrow	CARD	Meadow is based on the Tidal library, and Tidal 1.7 changes	Wait for next release (Recommended) ✔ | Full update now | Type something else	
 captures/claude-2232-multiq/q4-94	CARD	Which of these extras should go into the next Meadow version	[ ] 5-minute display limit | [ ] Louder sample sound | [ ] Longer names in lists | [ ] Quiet start option | [ ] Type something else	
