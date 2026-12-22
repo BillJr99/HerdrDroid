@@ -34,7 +34,7 @@ import org.robolectric.Shadows.shadowOf
 class ReportThisVm2233Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
 
-    private val screen = "\u001b[1mfixture@127.0.0.1\u001b[0m /home/sample/work\nAllow this action?\n"
+    private val screen = "\u001b[1mfixture@127.0.0.1\u001b[0m /home/demo/work\nAllow this action?\n"
 
     private fun fixture(agent: String = "claude", probe: TmpProbeResult? = TmpProbeResult.Unsupported, test: SendNowVm227Test.Fixture.() -> Unit) {
         val f = SendNowVm227Test.Fixture(agent, screen)
@@ -65,9 +65,9 @@ class ReportThisVm2233Test {
     }
 
     @Test fun namesAddressesAndPathsAreMasked() = fixture {
-        com.billmongan.herdrdroid.diag.DiagLog.log("send", "to p1: held on 127.0.0.1 for /home/sample/work")
+        com.billmongan.herdrdroid.diag.DiagLog.log("send", "to p1: held on 127.0.0.1 for /home/demo/work")
         val text = checkNotNull(vm.noteFailure("fixture", "p1", "Not sent to fixture@127.0.0.1.")).text()
-        for (value in listOf("fixture", "127.0.0.1", "/home/", "sample")) assertFalse("$value in $text", value in text)
+        for (value in listOf("fixture", "127.0.0.1", "/home/", "demo")) assertFalse("$value in $text", value in text)
         assertTrue(text, "What the app tried:" in text)
     }
 
