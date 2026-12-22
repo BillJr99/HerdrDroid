@@ -11273,7 +11273,7 @@ class AppViewModel internal constructor(
                     lookAgain -= key
                     alertJobs.remove(key)?.cancel()
                     Notify.withdrawWaiting(getApplication(), key.first, key.second)
-                    Notify.clearSendFailed(getApplication(), key.first, key.second)
+                    failedSendSeen(key)
                     lastOnScreen = panes.firstOrNull { it.id == key.second }?.let { key to it }
                     shownStateAt = 0L
                 }
