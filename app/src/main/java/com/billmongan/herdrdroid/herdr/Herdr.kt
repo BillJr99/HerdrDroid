@@ -5967,6 +5967,8 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
         queueRows.isNotEmpty() -> unstyled.lines().mapIndexed { index, row ->
             if (index in queueRows) "" else row
         }.joinToString("\n")
+        // 2.2.32: a running or finished tool's box is never a prompt ([ompWithoutToolBoxes]).
+        agent.equals("omp", true) -> ompWithoutToolBoxes(unstyled)
         // A pending Copilot follow-up has an indented recall hint under its echoed input.
         // This row is queue chrome and must not become an unnumbered menu choice.
         agent?.let(::canonicalAgent) == "copilot" -> unstyled.lines().joinToString("\n") { row ->
