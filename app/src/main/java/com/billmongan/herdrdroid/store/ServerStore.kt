@@ -316,12 +316,12 @@ class AppPrefs(context: Context) {
         null
     }
 
-    /** The last agent opened, "serverId|paneId", which the app opens again at startup. */
     /** 2.2.32: "server|pane" of the panes the user switched to the Terminal view. */
     var terminalPanes: Set<String>
         get() = prefs.getStringSet("terminalPanes", null)?.toSet().orEmpty()
         set(v) = prefs.edit().putStringSet("terminalPanes", v).apply()
 
+    /** The last agent opened, "serverId|paneId", which the app opens again at startup. */
     var lastAgent: String?
         get() = optionalString("lastAgent", "")
         set(v) = prefs.edit().putString("lastAgent", v).apply()

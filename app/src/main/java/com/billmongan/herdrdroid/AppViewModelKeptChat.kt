@@ -5,6 +5,8 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.transcript.CachedChat
 import com.billmongan.herdrdroid.transcript.ChatStore
 import com.billmongan.herdrdroid.transcript.Item
+import com.billmongan.herdrdroid.transcript.LiveSession
+import com.billmongan.herdrdroid.transcript.TranscriptRead
 
 // 2.2.32: the chat draws first. What that needs beyond the view model's own private state.
 
@@ -25,8 +27,54 @@ internal fun AppViewModel.forgetTerminalPicks(serverId: String, keep: Set<String
     if (gone.isNotEmpty()) prefs.terminalPanes -= gone.toSet()
 }
 
-/** herdr named a session when [c] was kept, and names a different one now. */
-internal fun otherSession(c: CachedChat, p: Pane) = c.session != null && p.sessionId != null && c.session != p.sessionId
+/** The session [r]'s items came from: the terminal's own while herdr is behind it, else the one asked for, or found. */
+internal fun readSession(r: TranscriptRead, asked: String?): String? = r.live?.takeIf { it.herdrStale }?.sid ?: asked ?: r.live?.sid
+
+/**
+ * herdr names a session for [p] and the kept chat stamped [kept] is not known to be its: another one, or
+ * unnamed (kept before 2.2.32). While herdr is behind the terminal ([live]), the terminal's own also counts,
+ * but only while herdr names the session, in the
+ * terminal, that the report was made about.
+ */
+internal fun otherSession(kept: String?, p: Pane, live: LiveSession?): Boolean =
+    p.sessionId != null && kept != p.sessionId && (kept == null || live?.takeIf { it.herdrStale && it.herdrSid == p.sessionId && it.terminal == p.terminalId }?.sid != kept)
+
+/**
+ * The occupant of the pane on screen as last known, so another one taking it over drops the shown chat. A
+ * pane list that is missing a field keeps the value known before.
+ */
+internal class ShownSeat {
+    private var key: String? = null
+    private var terminal: String? = null
+    private var agent: String? = null
+    private var session: String? = null
+
+    /**
+     * [pane], if the fresh list shows another terminal or agent in it, or herdr names a different session
+     * that the shown chat (read from [items]) is not. Naming the first session, catching up with the one
+     * the chat was read from, or being behind a terminal whose own report ([live]) confirms it, is no
+     * replacement.
+     */
+    fun replaced(server: String, pane: String?, before: Map<String, Pane>, fresh: List<Pane>, items: String?,
+        live: Map<String, LiveSession>): String? {
+        if (key != "$server|$pane") { key = "$server|$pane"; terminal = null; agent = null; session = null }
+        before[pane]?.let(::note)
+        val p = fresh.firstOrNull { it.id == pane } ?: return null
+        fun other(was: String?, now: String?) = was != null && now != null && was != now
+        val replaced = other(terminal, p.terminalId) || other(agent, p.agent?.lowercase()) ||
+            p.sessionId != session && (session != null || items != null) &&
+            otherSession(items, p.copy(terminalId = p.terminalId ?: terminal), live["$server|$pane"])
+        if (replaced) { terminal = null; agent = null; session = null }
+        note(p)
+        return pane.takeIf { replaced }
+    }
+
+    private fun note(p: Pane) {
+        terminal = p.terminalId ?: terminal
+        agent = p.agent?.lowercase() ?: agent
+        session = p.sessionId ?: session
+    }
+}
 
 /** The chats kept in the app's private storage, sealed with a Keystore key; null if that can't be set up. */
 internal fun sealedChatStore(app: Application): ChatStore? = runCatching {

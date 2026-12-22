@@ -195,7 +195,7 @@ class Herdr internal constructor(
         val command = "$PYZ __follow__ ${shq(agent)} ${shq(pane.cwd)} ${shq(live)} $seconds"
         val scriptBytes = z(script)
         val deliver: suspend (String) -> Unit = { line ->
-            runCatching { Transcript.parseRead(line) }.getOrNull()?.let { onRead(it) }
+            runCatching { Transcript.parseRead(line).readIn(pane) }.getOrNull()?.let { onRead(it) }
         }
         val seam = commands
         if (seam != null) seam.follow(command, scriptBytes, deliver) else ssh.execStream(command, scriptBytes, deliver)
@@ -1538,8 +1538,11 @@ class Herdr internal constructor(
             val why = r.err.trim().lines().lastOrNull { it.isNotBlank() } ?: "the reader exited ${r.exit}"
             return TranscriptRead(false, why, "", false, false, null, emptyList())
         }
-        return Transcript.parseRead(r.out)
+        return Transcript.parseRead(r.out).readIn(pane)
     }
+
+    /** The report of the live session, marked with the terminal it was read in. */
+    private fun TranscriptRead.readIn(pane: Pane) = copy(live = live?.copy(terminal = pane.terminalId))
 
     /** A short receipt read bound to the notice's connection, with no automatic reconnect. */
     internal suspend fun noticeHistory(pane: Pane, cursor: String, script: ByteArray, connection: Any): TranscriptRead? {

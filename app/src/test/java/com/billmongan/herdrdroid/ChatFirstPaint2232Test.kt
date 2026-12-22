@@ -9,6 +9,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -211,6 +214,215 @@ class ChatFirstPaint2232Test {
         rule.runOnUiThread { vm.openPane("p1") }
         assertEquals(emptyList<Any>(), vm.transcriptItems)
         gone("p1")
+    }
+
+    private fun listed(vararg panes: Pane) = rule.runOnUiThread { state("panes", panes.toList()) }
+
+    /** Review M1, path A: the pane list names a new session before the log is read again. */
+    @Test fun aKeptChatIsStampedWithTheSessionItWasReadFrom() {
+        start(listOf(pane("p1", session = "a"), pane("p2")))
+        computer.log.complete(answer("reply of a"))
+        rule.runOnUiThread { vm.openPane("p1"); runBlocking { assertTrue(vm.readTranscript("p1")) } }
+        listed(pane("p1", session = "b"), pane("p2"))
+        rule.runOnUiThread { vm.openPane("p2") }
+        val end = System.currentTimeMillis() + 5_000
+        while (store.load("paint", "p1") == null && System.currentTimeMillis() < end) Thread.sleep(20)
+        assertEquals("a", store.load("paint", "p1")!!.session)
+        rule.runOnUiThread { vm.openPane("p1") }
+        assertEquals(emptyList<Any>(), vm.transcriptItems)
+    }
+
+    /** Review M1, path B: a copy with no session name (kept before 2.2.32). */
+    @Test fun aKeptChatWithNoSessionNameIsNotShownForANamedSession() {
+        start(listOf(pane("p1", session = "b")))
+        keep("p1")
+        rule.runOnUiThread { vm.openPane("p1") }
+        assertEquals(emptyList<Any>(), vm.transcriptItems)
+    }
+
+    @Test fun anUnconfirmedKeptChatGoesWhenHerdrNamesASession() {
+        start(listOf(pane("p1")))
+        keep("p1")
+        computer.log.complete(noLog)
+        rule.runOnUiThread { vm.openPane("p1") }
+        assertEquals(1, vm.transcriptItems.size)
+        listed(pane("p1", session = "b"))
+        rule.runOnUiThread { vm.resetTranscript("p1") }
+        assertEquals(emptyList<Any>(), vm.transcriptItems)
+    }
+
+    /** Review M2. */
+    @Test fun aDeletedServersOpenChatIsNotSavedAgain() {
+        start(listOf(pane("p1")))
+        computer.log.complete(answer("live reply"))
+        rule.runOnUiThread { vm.openPane("p1"); runBlocking { assertTrue(vm.readTranscript("p1")) } }
+        rule.runOnUiThread { vm.deleteServer(server); vm.onBackground() }
+        Thread.sleep(500)
+        assertNull(store.load("paint", "p1"))
+    }
+
+    /** Reads [id]'s log once, the answer naming [live] the terminal's session, then leaves for p2. */
+    private fun readThenLeave(id: String, live: String) {
+        computer.log.complete(answer("live reply").dropLast(1) + ""","live":$live}""")
+        rule.runOnUiThread { vm.openPane(id); runBlocking { assertTrue(vm.readTranscript(id)) } }
+        rule.runOnUiThread { vm.openPane("p2") }
+        computer.log = CompletableDeferred()
+    }
+
+    /** Delta review M1: "herdr is behind" was said of herdr's session a, not of the one it names later. */
+    @Test fun anOldReportThatHerdrIsBehindDoesNotPassItsChatForALaterSession() {
+        start(listOf(pane("p1", session = "a"), pane("p2")))
+        readThenLeave("p1", """{"sid":"b","how":"codex-open","herdr_stale":true,"herdr":"a"}""")
+        rule.runOnUiThread { vm.openPane("p1") }
+        assertEquals("still behind the same session: the terminal's chat", 1, vm.transcriptItems.size)
+        rule.runOnUiThread { vm.openPane("p2") }
+        listed(pane("p1", session = "c"), pane("p2"))
+        rule.runOnUiThread { vm.openPane("p1") }
+        assertEquals(emptyList<Any>(), vm.transcriptItems)
+    }
+
+    /** Second delta review: another terminal resumed into herdr's session is not the one the report was about. */
+    @Test fun anOldReportThatHerdrIsBehindDoesNotPassItsChatForAnotherTerminal() {
+        start(listOf(pane("p1", session = "a"), pane("p2")))
+        readThenLeave("p1", """{"sid":"b","how":"codex-open","herdr_stale":true,"herdr":"a"}""")
+        listed(pane("p1", session = "a").copy(terminalId = "t-new"), pane("p2"))
+        rule.runOnUiThread { vm.openPane("p1") }
+        assertEquals(emptyList<Any>(), vm.transcriptItems)
+    }
+
+    /** Review of 30f77db: the place read in the kept copy stays when the log answers with more. */
+    @Test fun aKeptChatScrolledUpStaysThereWhenTheLogAnswers() {
+        start(listOf(pane("p1")))
+        assertTrue(store.save("paint", "p1", CachedChat((1..80).map { TextItem("k$it", "message $it") }, """{"off":1}""", false, null,
+            agent = "codex", times = (1..80).associate { "k$it" to it.toLong() })))
+        content()
+        open("p1")
+        rule.onRoot().performTouchInput { swipeDown(startY = centerY, endY = centerY + 300f) }
+        rule.waitForIdle()
+        val chat = vm.viewPlaces.of("paint", "p1", vm.pane("p1")).chat
+        val at = rule.runOnIdle { assertTrue("scrolled up", chat.canScrollForward); chat.firstVisibleItemIndex to chat.firstVisibleItemScrollOffset }
+        computer.log.complete(answer("live reply"))
+        repeat(60) { tick(100) }
+        assertEquals("the log answered", 81, vm.transcriptItems.size)
+        rule.runOnIdle { assertEquals(at, chat.firstVisibleItemIndex to chat.firstVisibleItemScrollOffset) }
+    }
+
+    /** A pane list arrives: [now] replaces [was] for the pane on screen. */
+    private fun refresh(was: Pane, now: Pane) = rule.runOnUiThread {
+        state("panes", listOf(now))
+        AppViewModel::class.java.declaredMethods.single { it.name == "maintainChats" }.apply { isAccessible = true }
+            .invoke(vm, mapOf(was.id to was), listOf(now))
+    }
+
+    /** Opens p1 as [p] and reads its chat, then every later log read finds no log. */
+    private fun readThenLoseTheLog(p: Pane) {
+        start(listOf(p))
+        computer.log = CompletableDeferred(answer("reply of a"))
+        rule.runOnUiThread { vm.openPane(p.id); runBlocking { assertTrue(vm.readTranscript(p.id)) } }
+        computer.log = CompletableDeferred(noLog)
+    }
+
+    private fun readTwice(id: String) = rule.runOnUiThread { runBlocking { repeat(2) { vm.readTranscript(id) } } }
+
+    /** Third delta review: the pane stays on screen while its occupant is replaced. */
+    @Test fun anOpenPanesChatGoesWhenItsOccupantIsReplaced() {
+        val a = pane("p1", session = "a")
+        for (c in listOf(a.copy(agent = "claude", terminalId = "t-c", sessionId = "c"), a.copy(terminalId = "t-c"),
+            a.copy(agent = "claude"), a.copy(sessionId = "c"))) {
+            readThenLoseTheLog(a)
+            refresh(a, c)
+            readTwice("p1")
+            assertEquals("$c", emptyList<Any>(), vm.transcriptItems)
+            assertTrue("$c: the terminal is available", vm.screenViewReady("p1"))
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun anOpenPanesChatStaysForTheSameOccupantWhoseLogCannotBeFound() {
+        val a = pane("p1", session = "a")
+        readThenLoseTheLog(a)
+        refresh(a, a.copy(status = Status.WORKING))
+        readTwice("p1")
+        assertEquals(1, vm.transcriptItems.size)
+        // One list without the terminal and session, then the whole one again.
+        val bare = a.copy(terminalId = null, sessionId = null, agent = null)
+        refresh(a, bare)
+        refresh(bare, a)
+        assertEquals(1, vm.transcriptItems.size)
+        // The missing list does not hide a replacement that follows it.
+        refresh(a, bare)
+        refresh(bare, a.copy(terminalId = "t-c", sessionId = "c"))
+        assertEquals(emptyList<Any>(), vm.transcriptItems)
+    }
+
+    /** One ok read of p1 whose report puts the terminal in [sid] with herdr behind at [herdr]. */
+    private fun readBehind(sid: String, herdr: String, vararg texts: String) {
+        computer.log = CompletableDeferred(answer(*texts).dropLast(1) +
+            ""","live":{"sid":"$sid","how":"codex-open","herdr_stale":true,"herdr":"$herdr"}}""")
+        rule.runOnUiThread { runBlocking { assertTrue(vm.readTranscript("p1")) } }
+    }
+
+    /** Fourth delta review: the terminal's own report confirms the shown chat while herdr is behind. */
+    @Test fun aChatTheTerminalConfirmsStaysWhileHerdrIsBehind() {
+        val a = pane("p1", session = "a")
+        start(listOf(a))
+        rule.runOnUiThread { vm.openPane("p1") }
+        readBehind("b", "a", "reply of b")
+        refresh(a, a)
+        // herdr names another session, still not the terminal's.
+        val c = a.copy(sessionId = "c")
+        listed(c)
+        readBehind("b", "c")
+        refresh(a, c)
+        assertEquals(1, vm.transcriptItems.size)
+    }
+
+    /** Fourth delta review: a read that changes nothing does not make the old chat the new session's. */
+    @Test fun anEmptyReadDoesNotStampTheShownChatWithANewSession() {
+        val a = pane("p1", session = "a")
+        start(listOf(a))
+        computer.log.complete(answer("reply of a"))
+        rule.runOnUiThread { vm.openPane("p1"); runBlocking { assertTrue(vm.readTranscript("p1")) } }
+        refresh(a, a)
+        readBehind("c", "a")
+        assertEquals(1, vm.transcriptItems.size)
+        refresh(a, a.copy(sessionId = "c"))
+        assertEquals(emptyList<Any>(), vm.transcriptItems)
+    }
+
+    /** Delta review M2: the reader knew the session before herdr named it. */
+    @Test fun aChatReadBeforeHerdrNamedItsSessionIsKeptForThatSessionOnly() {
+        start(listOf(pane("p1"), pane("p2")))
+        readThenLeave("p1", """{"sid":"b","how":"codex-open","herdr_stale":false}""")
+        listed(pane("p1", session = "b"), pane("p2"))
+        rule.runOnUiThread { vm.openPane("p1") }
+        assertEquals(1, vm.transcriptItems.size)
+        rule.runOnUiThread { vm.openPane("p2") }
+        listed(pane("p1", session = "c"), pane("p2"))
+        rule.runOnUiThread { vm.openPane("p1") }
+        assertEquals(emptyList<Any>(), vm.transcriptItems)
+    }
+
+    /** Review L1: leaving a copy no read confirmed does not make it newer. */
+    @Test fun leavingAnUnconfirmedKeptChatDoesNotRenewItsAge() {
+        start(listOf(pane("p1"), pane("p2")))
+        keep("p1")
+        val file = dir.listFiles()!!.single()
+        val day = System.currentTimeMillis() / 1000 * 1000 - 24L * 60 * 60 * 1000
+        assertTrue(file.setLastModified(day))
+        rule.runOnUiThread { vm.openPane("p1"); vm.openPane("p2") }
+        Thread.sleep(500)
+        assertEquals(day, file.lastModified())
+    }
+
+    /** Review L1: the age limit holds for a file under the 1.4.0 name too. */
+    @Test fun anOldNamedKeptChatNotSavedForAMonthIsRemoved() {
+        fun part(s: String) = s + "-" + Integer.toHexString(s.hashCode())
+        val old = java.io.File(dir, part("paint") + "__" + part("p1") + ".chat")
+        old.writeText(com.billmongan.herdrdroid.transcript.ChatCodec.encode(CachedChat(listOf(TextItem("k", "old")), "c", false, null)))
+        old.setLastModified(System.currentTimeMillis() - 31L * 24 * 60 * 60 * 1000)
+        assertNull(store.load("paint", "p1"))
+        assertFalse(old.exists())
     }
 
     @Test fun aPaneOpenedBeforeItIsListedShowsItsKeptChatOnceItIs() {

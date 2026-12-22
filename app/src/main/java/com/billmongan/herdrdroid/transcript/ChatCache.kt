@@ -324,7 +324,7 @@ class ChatStore(
 
     @Synchronized fun load(serverId: String, paneId: String): CachedChat? {
         val f = file(serverId, paneId)
-        if (f.isFile && tooOld(f) && f.delete()) return null
+        listOf(f, oldFile(serverId, paneId, ".chat")).forEach { if (it.isFile && tooOld(it)) it.delete() }
         return loadPane(serverId, paneId, "chat", ".chat", f) { ChatCodec.decode(it) }
     }
 
@@ -377,7 +377,7 @@ class ChatStore(
         var total = 0L
         for (f in files) {
             total += f.length()
-            if ((total > maxTotal || tooOld(f)) && f.name.endsWith(".chat") && f.name != keep?.name && !isOldName(f.name)) f.delete()
+            if ((total > maxTotal && !isOldName(f.name) || tooOld(f)) && f.name.endsWith(".chat") && f.name != keep?.name) f.delete()
         }
     }
 
