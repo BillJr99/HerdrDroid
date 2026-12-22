@@ -1,4 +1,4 @@
 <resources>
     <string name="app_name">HerdrDroid</string>
-    <string name="widget_description">Agents that need you and agents that are working, on the server you last opened.</string>
+    <string name="widget_description">How many agents wait on you, work or are held, and which one has waited longest.</string>
 </resources>

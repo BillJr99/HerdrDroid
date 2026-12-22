@@ -58,7 +58,7 @@
         <receiver
             android:name=".update.UpdateInstallReceiver"
             android:exported="false" />
-        <!-- The home-screen widget: what the app last saw on the open server. -->
+        <!-- The home-screen widget: what the app last saw on every server. -->
         <receiver
             android:name=".notify.AgentsWidget"
             android:exported="false">

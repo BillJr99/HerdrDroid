@@ -1,27 +1,52 @@
 package com.billmongan.herdrdroid.notify
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.util.SizeF
+import android.view.View
 import android.widget.RemoteViews
 import com.billmongan.herdrdroid.MainActivity
 import com.billmongan.herdrdroid.R
 import com.billmongan.herdrdroid.store.AppPrefs
-import org.json.JSONObject
-import java.text.DateFormat
-import java.util.Date
+import com.billmongan.herdrdroid.store.Vaults
 
 /**
- * The home-screen widget. It never connects by itself: the app writes what it last saw (the
- * server, how many agents need you or work, and the first few agents) and asks it to redraw.
+ * The home-screen widget. It never connects by itself: the app writes what it last saw ([WidgetState]) and asks it
+ * to redraw. Between two readings only the ages in it change; an alarm that does not wake the phone redraws those.
  */
 class AgentsWidget : AppWidgetProvider() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == TICK) update(context) else super.onReceive(context, intent)
+    }
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = draw(context, manager, ids)
 
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
+        draw(context, manager, intArrayOf(id))
+
+    override fun onDisabled(context: Context) = context.getSystemService(AlarmManager::class.java).cancel(tick(context))
+
     companion object {
+        internal const val TICK = "herdrdroid.WIDGET_TICK"
+        internal const val TICK_MS = 10 * 60_000L
+        /** After a day unread the age hardly changes, so it is no longer redrawn until the app reads again. */
+        private const val TICK_UNTIL_MS = 24 * 60 * 60_000L
+        /** From this size on (dp) the widget names the waiting agents: 4x2, and the 3x2 of before 2.2.33. */
+        internal const val WIDE_DP = 180
+        internal const val WIDE_HIGH_DP = 100
+        private const val ROWS = 3
+
+        /** Whether the running app is locked; null while it is not running, when its lock counts as on. */
+        @Volatile internal var appLocked: Boolean? = null
+
         /** Redraws every placed widget from the saved state. */
         fun update(context: Context) {
             val m = AppWidgetManager.getInstance(context)
@@ -29,30 +54,60 @@ class AgentsWidget : AppWidgetProvider() {
             if (ids.isNotEmpty()) draw(context, m, ids)
         }
 
+        private fun locked(context: Context) = Vaults.locked() || (appLocked ?: (AppPrefs(context).appLock == true))
+
         private fun draw(context: Context, manager: AppWidgetManager, ids: IntArray) {
-            val o = runCatching { JSONObject(AppPrefs(context).widgetState) }.getOrDefault(JSONObject())
-            val v = RemoteViews(context.packageName, R.layout.widget_agents)
-            if (o.has("server")) {
-                v.setTextViewText(R.id.widget_title, o.optString("server"))
-                val needs = o.optInt("needs")
-                val pending = o.optInt("pending")
-                val working = o.optInt("working")
-                v.setTextViewText(R.id.widget_summary, when {
-                    needs > 0 -> "$needs need you · $working working"
-                    pending > 0 -> "$pending with messages waiting · $working working"
-                    working > 0 -> "$working working · none need you"
-                    else -> "All agents idle"
+            val state = WidgetState.read(AppPrefs(context).widgetState)
+            val now = System.currentTimeMillis()
+            val locked = locked(context)
+            fun views(wide: Boolean) = views(context, state, now, locked, wide)
+            ids.forEach { id ->
+                manager.updateAppWidget(id, if (Build.VERSION.SDK_INT >= 31) {
+                    RemoteViews(mapOf(SizeF(110f, 40f) to views(false), SizeF(WIDE_DP.toFloat(), WIDE_HIGH_DP.toFloat()) to views(true)))
+                } else {
+                    val o = manager.getAppWidgetOptions(id)
+                    views(wide(o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH), o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)))
                 })
-                v.setTextViewText(R.id.widget_list, o.optString("lines"))
-                val at = o.optLong("at")
-                v.setTextViewText(R.id.widget_when, if (at > 0) "Seen " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at)) else "")
             }
-            val open = PendingIntent.getActivity(
-                context, 11, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            val alarm = context.getSystemService(AlarmManager::class.java)
+            val newest = state.servers.values.maxOfOrNull { it.at } ?: 0L
+            if (now - newest < TICK_UNTIL_MS) alarm.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + TICK_MS, tick(context))
+            else alarm.cancel(tick(context))
+        }
+
+        internal fun wide(width: Int, height: Int) = width >= WIDE_DP && height >= WIDE_HIGH_DP
+
+        private fun tick(context: Context) = PendingIntent.getBroadcast(context, 12,
+            Intent(context, AgentsWidget::class.java).setAction(TICK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+        /** One size of the widget. [locked]: only the counts, with no name of an agent or a server. */
+        internal fun views(context: Context, state: WidgetState, now: Long, locked: Boolean, wide: Boolean): RemoteViews {
+            val v = RemoteViews(context.packageName, if (wide) R.layout.widget_agents else R.layout.widget_small)
+            val none = state.servers.isEmpty()
+            val waiting = state.waiting
+            val counts = "${state.working} working · ${state.held} held"
+            val seen = if (none) "Open the app to connect" else state.stale(now)?.let { (n, at) ->
+                (if (n == state.servers.size) "Last seen " else if (n == 1) "1 server last seen " else "$n servers last seen ") + "${WidgetState.age(now - at)} ago"
+            }.orEmpty()
+            val rows = if (locked) emptyList() else state.queue().take(ROWS).map { (a, server) ->
+                "${a.name} on $server" + (WidgetState.age(now - a.since)?.let { ", waiting $it" } ?: ", waiting")
+            }
+            v.setTextViewText(R.id.widget_count, if (none) "–" else "$waiting")
+            v.setTextViewText(R.id.widget_title, if (none) "HerdrDroid" else "waiting on you")
+            v.setTextViewText(R.id.widget_summary, if (none) "" else counts)
+            v.setTextViewText(R.id.widget_when, seen)
+            v.setViewVisibility(R.id.widget_when, if (seen.isEmpty()) View.GONE else View.VISIBLE)
+            v.setTextColor(R.id.widget_count, context.getColor(if (waiting > 0) R.color.widget_needs else R.color.widget_text))
+            if (wide) v.setTextViewText(R.id.widget_list, if (rows.isEmpty() && waiting > 0) "Unlock the app to see which agents" else rows.joinToString("\n"))
+            // One sentence for a screen reader, in place of the pieces.
+            v.setContentDescription(R.id.widget_root, (if (none) "HerdrDroid. $seen" else
+                listOf("HerdrDroid. $waiting waiting on you, ${state.working} working, ${state.held} held", rows.firstOrNull()?.let { "Longest: $it" }, seen.ifEmpty { null })
+                    .filterNotNull().joinToString(". ")) + ". Opens the agent list.")
+            v.setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(
+                context, 11, Intent(context, MainActivity::class.java).putExtra(Notify.EXTRA_AGENT_LIST, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-            v.setOnClickPendingIntent(R.id.widget_root, open)
-            ids.forEach { manager.updateAppWidget(it, v) }
+            ))
+            return v
         }
     }
 }

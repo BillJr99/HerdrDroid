@@ -694,6 +694,7 @@ class AppViewModel internal constructor(
 
     private fun noteLastActivity(serverId: String, list: List<Pane>, hashes: Map<String, String>, complete: Boolean = true) {
         if (lastActivity.observeAll(serverId, list, hashes, complete)) lastActivityVersion++
+        widgetSeen(serverId, list, complete)
     }
 
     /** "active 4m ago" / "idle 2h ago" for a drawer row, or null while its last change is unknown. */
@@ -2549,30 +2550,18 @@ class AppViewModel internal constructor(
 
     private var widgetSig = ""
 
-    /** Saves what the home-screen widget shows and redraws it, when something changed. */
+    /** Refreshes the tile, the waiting summary and the home-screen widget when something they show changed. */
     private fun updateWidget(fresh: List<Pane>) {
         val s = current ?: return
-        val agents = fresh.filter { it.agent != null }
-        val pending = pendingMessagePaneIds(s.id)
-        val lines = agents.sortedBy { paneAttention(it.status, it.id in pending) }.take(5).joinToString("\n") { p ->
-            val mark = when (p.status) { Status.NEEDS_YOU -> "● "; Status.WORKING -> "◐ "; else -> "○ " }
-            mark + p.agentName + (if (p.folder.isNotBlank()) " · " + p.folder else "") + " · " + com.billmongan.herdrdroid.ui.look(p.status, p.backgroundBusy, p.updatePrompt, chatDraft = p.id in pending).label
-        }
-        val needs = agents.count { it.status == Status.NEEDS_YOU }
-        val working = agents.count { paneAttention(it.status, it.id in pending) == com.billmongan.herdrdroid.ui.PaneAttention.WORKING }
-        val waiting = agents.count { paneAttention(it.status, it.id in pending) == com.billmongan.herdrdroid.ui.PaneAttention.PENDING }
-        val openQuestions = questionsFeed.aggregator.openCount()
-        val sig = "${s.id}|$needs|$waiting|$working|$openQuestions|$locked|$lines"
+        val sig = "${s.id}|${questionsFeed.aggregator.openCount()}|$locked|" + fresh.joinToString { it.id + it.status }
         if (sig == widgetSig) return
         widgetSig = sig
-        prefs.widgetState = org.json.JSONObject().put("server", s.label).put("needs", needs).put("working", working)
-            .put("pending", waiting).put("lines", lines).put("at", System.currentTimeMillis()).toString()
-        runCatching { com.billmongan.herdrdroid.notify.AgentsWidget.update(getApplication()) }
         refreshWaitingSummaryAndTile()
     }
 
     /** Keep the quick-settings tile and the waiting summary notification current across feed and lock transitions. */
     internal fun refreshWaitingSummaryAndTile() {
+        redrawWidget()
         val app = getApplication<Application>()
         val agg = questionsFeed.aggregator
         com.billmongan.herdrdroid.notify.WaitingTileState.aggregator = agg

@@ -249,6 +249,11 @@ class MainActivity : FragmentActivity() {
             vm.screen = Screen.Questions
             return
         }
+        if (intent?.getBooleanExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_AGENT_LIST, false) == true) {
+            intent.removeExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_AGENT_LIST)
+            vm.drawerOpen = true
+            return
+        }
         val server = intent?.getStringExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_SERVER) ?: return
         val pane = intent.getStringExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_PANE) ?: return
         intent.removeExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_SERVER)
