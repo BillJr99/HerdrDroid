@@ -130,6 +130,20 @@ internal const val DRAFT_UNCHANGED = "unchanged"
 /** Two reads of a draft that say the same thing: the same words, however the box wrapped them ([regionWords]). */
 internal fun sameDraftText(a: String, b: String): Boolean = regionWords(a.lines()) == regionWords(b.lines())
 
+private val DRAFT_SPACING = Regex("[\\s\u00A0\u2588\u258C\u2590\u2595\u258F]+")
+private const val CLIPPED_STEM = 20
+
+/**
+ * The text on screen is the text the card showed, apart from how it is drawn: wrapping, spacing, a cursor block, or one
+ * of the two cut short with "…" (2.2.32).
+ */
+internal fun sameShownDraft(shown: String, now: String): Boolean {
+    val a = shown.replace(DRAFT_SPACING, "")
+    val b = now.replace(DRAFT_SPACING, "")
+    fun clipped(short: String, full: String) = short.endsWith("…") && short.length > CLIPPED_STEM && full.startsWith(short.dropLast(1))
+    return a == b || clipped(a, b) || clipped(b, a)
+}
+
 /**
  * What changed between the draft shown and the one on screen now, in a few words, for the refusal: where the words
  * first differ and how they read now (or that the box is empty, or text was added or removed at the end).

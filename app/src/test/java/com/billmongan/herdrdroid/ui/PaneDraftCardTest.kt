@@ -4,6 +4,7 @@ import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -110,10 +111,11 @@ class PaneDraftCardTest {
         rule.onNodeWithTag("pane-draft-clear").assertIsNotEnabled()
     }
 
-    @Test fun anUnboundedDraftOffersDisabledActionsAndTheTerminal() {
+    @Test fun anUnboundedDraftStillOffersSendAndTheTerminal() {
         show(canAct = false)
         rule.onNodeWithText("Show terminal").assertIsDisplayed()
-        rule.onNodeWithTag("pane-draft-send").assertIsNotEnabled()
+        rule.onNodeWithTag("pane-draft-send").assertIsEnabled()
+        rule.onAllNodesWithText("verify", substring = true).assertCountEquals(0)
         rule.onNodeWithTag("pane-draft-clear").assertIsNotEnabled()
     }
 

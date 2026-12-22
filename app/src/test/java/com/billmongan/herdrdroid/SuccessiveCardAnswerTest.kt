@@ -2919,7 +2919,9 @@ class SuccessiveCardAnswerTest {
         vm.sendPaneDraft(draft)
         waitForDraftAction()
         assertTrue(sent.isEmpty())
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent: the draft changed"))
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent: the box now holds other text"))
+        // The reason is said once and not kept per pane.
+        assertTrue(vm.paneDraftAction.stopNote.isEmpty())
     }
 
     /** Review r1 B1: the computer's box check failing once on a draft that reads the same is read again, and one Enter goes. */
@@ -2927,24 +2929,24 @@ class SuccessiveCardAnswerTest {
         status(Status.IDLE)
         readSelectedPane()
         val draft = checkNotNull(vm.paneDraft)
-        refuseDraftChecks = 1
+        refuseDraftChecks = 2
         vm.sendPaneDraft(draft)
         waitForDraftAction()
         assertEquals(vm.notice.orEmpty(), 0, refuseDraftChecks.coerceAtLeast(0))
-        assertEquals(vm.notice.orEmpty(), 1, sent.count { it == "enter" })
+        // This computer never empties the box, so Enter goes once more and no further (2.2.32).
+        assertEquals(vm.notice.orEmpty(), 2, sent.count { it == "enter" })
         assertNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask)
-        // Refused on both reads: the unchanged-draft message, with the dialog (Show terminal only), and no Enter.
+        // Turned down on every read: one plain sentence, no dialog and no Enter.
         frame = hermesBox("❯ second draft")
         readSelectedPane()
         val second = checkNotNull(vm.paneDraft)
         sent.clear()
-        refuseDraftChecks = 2
+        refuseDraftChecks = 100
         vm.sendPaneDraft(second)
         waitForDraftAction()
         assertTrue(sent.isEmpty())
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("the draft is unchanged"))
-        assertNull(checkNotNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask).onConfirm)
-        com.billmongan.herdrdroid.herdr.SendAnyway.dismiss()
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("kept changing"))
+        assertNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask)
     }
 
     @Test fun sendDraftRefusesAReplacementAtTheHostGuard() = fixture("hermes", hermesBox("❯ first draft")) {
@@ -2956,7 +2958,7 @@ class SuccessiveCardAnswerTest {
         waitForDraftAction()
         assertNull(beforeDraftCheck)
         assertTrue(sent.isEmpty())
-        assertTrue(vm.notice.orEmpty().startsWith("Not sent: the draft changed"))
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent: the box now holds other text"))
     }
 
     @Test fun noDraftNoCardAndNoExtraRead() = fixture("hermes", hermesBox("❯ ")) {

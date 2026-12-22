@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -284,6 +285,130 @@ class PaneDraftTest {
             return true
         }
         override suspend fun pause(ms: Long) {}
+    }
+
+    // ---- Send on the card (2.2.32) -------------------------------------------------------------
+
+    /** Screens in read order; a key moves to [after]'s next screen. */
+    private class Live(var pane: Pane?, val before: List<String?>, val after: List<String>) : PaneDraftAction.Port {
+        val keys = mutableListOf<String>()
+        var reads = 0
+        var turnDown = 0
+        var paneLostAfterKey = false
+        override suspend fun pane(id: String) = pane.takeUnless { paneLostAfterKey && keys.isNotEmpty() }
+        override suspend fun viewport(id: String): String? =
+            if (keys.isEmpty()) before[minOf(reads++, before.size - 1)] else after[minOf(keys.size, after.size) - 1]
+        override suspend fun checkedKeys(id: String, keys: List<String>, viewport: String, permit: WritePermit): Boolean {
+            if (turnDown-- > 0) return false
+            permit.admit()
+            this.keys += keys
+            return true
+        }
+        override suspend fun pause(ms: Long) {}
+    }
+
+    private fun tap(live: Live, text: String = draftText, pane: Pane = shown, act: PaneDraftAction = action()) =
+        runBlocking { act.sendOnTap("srv", pane, text, { true }, live) }
+
+    @Test fun `a missing or settling read and a turned down key are read again`() {
+        val live = Live(shown, listOf(null, "", "starting", draftScreen), listOf(emptyScreen)).apply { turnDown = 1 }
+        assertEquals(PaneDraftAction.Outcome.SENT, tap(live))
+        assertEquals(listOf("enter"), live.keys)
+    }
+
+    @Test fun `text that differs only by wrapping, spacing, cursor or clipping is sent`() {
+        for (screen in listOf(
+            hermes("❯ Please draft the", "reply about the vault push"),
+            hermes("❯ Please draft the reply", "about the  vault push█"),
+            hermes("❯ Please draft the reply", "about the vau", "lt push"),
+            hermes("❯ Please draft the reply", "about the va…"),
+        )) {
+            val live = Live(shown, listOf(screen), listOf(emptyScreen))
+            assertEquals(screen, PaneDraftAction.Outcome.SENT, tap(live))
+        }
+    }
+
+    private val grokText = "Don't stop. Write the five reviews and send the report."
+    private fun grok(footer: String, text: String = grokText) =
+        "  ╭" + "─".repeat(70) + "╮\n  │ ❯ " + text.padEnd(66) + "│\n  ╰" + "─".repeat(52) +
+            " Grok 4.7 (high) ─╯\n\n  " + footer
+    private val grokSuggested = grok("Tab/→:accept suggestion │ Shift+Tab:mode │ Ctrl+.:shortcuts")
+    private val grokTyped = grok("Enter:send │ Shift+Enter/Alt+Enter:newline │ Ctrl+.:shortcuts")
+    private val grokPane = shown.copy(agent = "grok")
+
+    @Test fun `Grok's suggestion is accepted with Tab, seen as text, then sent with Enter`() {
+        val live = Live(grokPane, listOf(grokSuggested), listOf(grokTyped, grok("Ctrl+.:shortcuts", "")))
+        assertEquals(PaneDraftAction.Outcome.SENT, tap(live, grokText, grokPane))
+        assertEquals(listOf("tab", "enter"), live.keys)
+    }
+
+    @Test fun `a suggestion that never becomes text gets no Enter`() {
+        val act = action()
+        val live = Live(grokPane, listOf(grokSuggested), listOf(grokSuggested))
+        assertEquals(PaneDraftAction.Outcome.REFUSED, tap(live, grokText, grokPane, act))
+        assertEquals(listOf("tab"), live.keys)
+    }
+
+    @Test fun `Enter goes once more only when the same text is still there`() {
+        val once = Live(shown, listOf(draftScreen), listOf(draftScreen, emptyScreen))
+        assertEquals(PaneDraftAction.Outcome.SENT, tap(once))
+        assertEquals(listOf("enter", "enter"), once.keys)
+        val never = Live(shown, listOf(draftScreen), listOf(draftScreen))
+        assertEquals(PaneDraftAction.Outcome.UNCERTAIN, tap(never))
+        assertEquals(listOf("enter", "enter"), never.keys)
+        val other = Live(shown, listOf(draftScreen), listOf(hermes("❯ something new")))
+        assertEquals(PaneDraftAction.Outcome.UNCERTAIN, tap(other))
+        assertEquals(listOf("enter"), other.keys)
+    }
+
+    @Test fun `send stops with one plain sentence when sending would be wrong`() {
+        for ((pane, screen, said) in listOf(
+            Triple(shown.copy(agent = "claude"), draftScreen, "another agent is in this pane"),
+            Triple(shown, "Proceed?\n❯ 1. Yes\n  2. No", "asking a question"),
+            Triple(shown.copy(status = Status.NEEDS_YOU), draftScreen, "asking a question"),
+            Triple(shown, emptyScreen, "input box is empty"),
+            Triple(shown, hermes("❯ delete the branch"), "holds other text"),
+            Triple(shown.copy(status = Status.WORKING), draftScreen, "is busy"),
+            Triple(shown.copy(scrollOffset = 3), draftScreen, "scrolled back"),
+        )) {
+            val act = action()
+            val live = Live(pane, listOf(screen), listOf(emptyScreen))
+            val outcome = tap(live, act = act)
+            val note = act.stopNote["srv" to shown.id].orEmpty()
+            assertTrue("$outcome $note", note.startsWith("Not sent: ") && said in note && "verif" !in note)
+            assertTrue(said, live.keys.isEmpty())
+            assertTrue(note, "delete the branch" !in note)
+        }
+    }
+
+    @Test fun `a reason seen twice stops the send even with other reads between`() {
+        val question = "Proceed?\n❯ 1. Yes\n  2. No"
+        val act = action()
+        val live = Live(shown, listOf(question, draftScreen, question, draftScreen), listOf(emptyScreen)).apply { turnDown = 100 }
+        assertEquals(PaneDraftAction.Outcome.REFUSED, tap(live, act = act))
+        assertEquals(3, live.reads)
+        assertTrue("asking a question" in act.stopNote["srv" to shown.id].orEmpty())
+    }
+
+    @Test fun `no second Enter when a usage overlay appears or the pane can't be read`() {
+        val agy = shown.copy(agent = "agy")
+        val line = "─".repeat(60)
+        val box = "$line\n> Please draft the reply\n$line"
+        val overlay = "$box\n  Gemini Pro        ██████░░░░  62%\n  Resets in 4h 12m\n" +
+            "  ↑/↓ Scroll · pgup/pgdown Page · ctrl+end Bottom · ctrl+home Top · esc Close"
+        assertEquals("Please draft the reply", paneDraftOf(overlay, "agy")?.text)
+        assertNotNull(dismissibleUsageFrame("agy", overlay))
+        val covered = Live(agy, listOf(box), listOf(overlay))
+        assertEquals(PaneDraftAction.Outcome.UNCERTAIN, tap(covered, "Please draft the reply", agy))
+        assertEquals(listOf("enter"), covered.keys)
+        val lost = Live(shown, listOf(draftScreen), listOf(draftScreen)).apply { paneLostAfterKey = true }
+        assertEquals(PaneDraftAction.Outcome.UNCERTAIN, tap(lost))
+        assertEquals(listOf("enter"), lost.keys)
+    }
+
+    @Test fun `the suggestion footer counts only right under the input box`() {
+        assertTrue(harnessSuggestionShown(grokSuggested, "grok"))
+        assertFalse(harnessSuggestionShown(grokTyped + "\n  The footer reads\n  Tab/→:accept suggestion", "grok"))
     }
 
     @Test fun `clear probes with a few Backspaces, reads back, then sends the rest`() = runBlocking {

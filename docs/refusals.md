@@ -91,6 +91,19 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent: Claude's queued messages couldn't be read whole.` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
 | `Not sent: Claude's screen changed (a different or second task, text in the input box, or a dialog).` | B-open | Claude Background flow; owned by hd2215-background-occupant. |
 | `Not sent: Claude's screen changed (its queued messages, a task, text in the input box, or a dialog).` | B-open | Claude Send now queued-offer flow; owned by hd2215-background-occupant. |
+| `Not sent: Enter would pick a command or list entry in {}, so finish it at the computer.` | A-guard | Guard 3: Send draft on the card; Enter would run the highlighted entry instead of sending the text. |
+| `Not sent: another agent is in this pane now, so open its chat instead.` | A-guard | Guard 2: Send draft on the card saw another agent on two reads. |
+| `Not sent: another send to this pane is still running, so wait for it to finish.` | A-guard | Guard 1: two writes into one input box would mix their text. |
+| `Not sent: the app left this pane, so open it and tap Send again.` | A-guard | The target is gone from the app: the lock, the background or a lost link. |
+| `Not sent: the box holds more than the screen shows, so send it at the computer.` | A-guard | Guard 1: the app cannot see all the text Enter would send. |
+| `Not sent: the box now holds other text than the card showed, so read it and tap Send again.` | A-guard | Guard 1: the box holds other words than the card showed, seen on two reads; the card shows the new text. |
+| `Not sent: the pane didn't answer, so tap Send again.` | B-soft | Send draft reads again for several tries first; the card stays and Send goes on the next tap. |
+| `Not sent: the pane is scrolled back at the computer, so scroll it to the bottom.` | B-soft | Send draft reads again for several tries first, then says what to do; the draft stays. |
+| `Not sent: the screen at the computer kept changing, so tap Send again.` | B-soft | The computer's check before the key turned down every try; the draft stays. |
+| `Not sent: {} did not take its own suggestion as text, so press Tab at the computer.` | A-guard | Enter before the suggestion is real text would send nothing or something else. |
+| `Not sent: {} is asking a question, so answer it first.` | A-guard | Guard 3: Enter would answer the question. |
+| `Not sent: {} is busy, so tap Send again when it is idle.` | B-soft | Send draft waits through several reads; the draft stays for the next tap. |
+| `Not sent: {}'s input box is empty now, so there is nothing to send.` | A-guard | The target is gone: the draft was sent or cleared at the computer. |
 | `Not sent: Enter could pick a highlighted command or suggestion instead, or {} isn't idle. Nothing was typed.` | A-guard | Guard 3: Enter with a highlighted command or suggestion would pick it instead of sending the draft; the draft card offers the terminal. |
 | `Not sent: Hermes has not confirmed that session yet.` | B-open | Hermes session not yet confirmed; the draft is kept. To convert (re-read, then go) in hd2215-refusal-audit follow-up. |
 | `Not sent: another action on this pane is still running. Check the pane.` | B-open | Claude Background lane busy; owned by hd2215-background-occupant. |

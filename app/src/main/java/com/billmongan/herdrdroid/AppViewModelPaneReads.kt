@@ -827,7 +827,8 @@ private fun AppViewModel.paneDraftAct(shown: PaneDraftShown, clear: Boolean, onC
         flash("Wait: the last Send draft or Clear draft for this pane is still running.")
         return
     }
-    if (!shown.actionable || (clear && !shown.clearable)) return flash(DRAFT_NOT_OFFERED)
+    // Send checks the pane itself at the tap; only Clear depends on what the card's last read could tell.
+    if (clear && (!shown.actionable || !shown.clearable)) return flash(DRAFT_NOT_OFFERED)
     val h = target.client
     val agentName = target.pane.agentName
     draftActions = draftActions + (lane to if (clear) "clear" else "send")
@@ -857,18 +858,19 @@ private fun AppViewModel.paneDraftAct(shown: PaneDraftShown, clear: Boolean, onC
         fun soft(o: com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome) = o == refused ||
             o == com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.CHANGED && paneDraftAction.lastChange[lane] == com.billmongan.herdrdroid.herdr.DRAFT_UNCHANGED
         val outcome = try {
-            RefusalPolicy.rereadOnce(::soft) {
-                if (clear) paneDraftAction.clear(target.server, target.pane, shown.text, ::allowed, port)
-                else paneDraftAction.send(target.server, target.pane, shown.text, ::allowed, port)
-            }
+            if (clear) RefusalPolicy.rereadOnce(::soft) { paneDraftAction.clear(target.server, target.pane, shown.text, ::allowed, port) }
+            else paneDraftAction.sendOnTap(target.server, target.pane, shown.text, ::allowed, port)
         } finally {
             draftActions = draftActions - lane
             draftReadFor = null
         }
         com.billmongan.herdrdroid.diag.DiagLog.log("draft", "${target.pane.id}: ${if (clear) "clear" else "send"} ${outcome.name.lowercase()} (${shown.text.length} chars)")
-        val said = com.billmongan.herdrdroid.herdr.draftOutcomeText(outcome, agentName, clear, paneDraftAction.lastChange[lane])
+        // Send says for itself why it stopped; every other result has the outcome's own words.
+        // Taken out as it is read, so a closed pane leaves nothing behind.
+        val said = paneDraftAction.stopNote.remove(lane)?.takeIf { !clear && outcome != com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.SENT && outcome != com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.UNCERTAIN }
+            ?: com.billmongan.herdrdroid.herdr.draftOutcomeText(outcome, agentName, clear, paneDraftAction.lastChange[lane])
         // A bare Enter could pick a question's row (review), so only Show terminal.
-        if (soft(outcome)) SendAnyway.offer(SendAnywayAsk(target.pane.id, draftUncertainTitle(agentName, clear),
+        if (clear && soft(outcome)) SendAnyway.offer(SendAnywayAsk(target.pane.id, draftUncertainTitle(agentName, clear),
             listOf("$said (read twice)"), onConfirm = null, valid = on(target.server)))
         when (outcome) {
             com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.CLEARED -> onCleared?.invoke() ?: flash(said)
