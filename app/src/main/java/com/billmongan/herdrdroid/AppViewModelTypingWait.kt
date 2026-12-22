@@ -10,13 +10,17 @@ internal const val TYPING_HOLD = "someone was typing in it a moment ago"
 internal var typingWaitMs = 120_000L
 private const val TYPING_POLL_MS = 1_000L
 
+/** One window of the held queue. */
+internal var heldWindowMs = 120_000L
+
 /**
  * [first] unless recent typing is all that holds [paneId]: then the screen is [read] again each second until the pane
  * has been quiet, and that read is returned for the caller's own checks. Null when another computer was opened
  * meanwhile, so nothing is judged by another computer's pane of the same id.
  */
-internal suspend fun AppViewModel.quietScreen(paneId: String, first: String?, read: suspend () -> String?): String? {
-    val server = current?.id
+internal suspend fun AppViewModel.quietScreen(
+    paneId: String, first: String?, server: String? = current?.id, read: suspend () -> String?,
+): String? {
     val until = System.currentTimeMillis() + typingWaitMs
     var screen = first
     // [first] is not noted here: only the chat's polling and the reads made while waiting count as seeing typing.

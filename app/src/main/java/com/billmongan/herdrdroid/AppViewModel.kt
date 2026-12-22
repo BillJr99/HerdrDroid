@@ -6050,7 +6050,7 @@ class AppViewModel internal constructor(
         // 2.2.15: each window after the first checks more slowly, and the send waits on instead of giving up.
         val round = (heldRounds[p.id] ?: 0) + 1
         heldRounds[p.id] = round
-        val outcome = com.billmongan.herdrdroid.herdr.HeldSendRetry(everyMs = HeldRearm.everyMs(round)).run(
+        val outcome = com.billmongan.herdrdroid.herdr.HeldSendRetry(heldWindowMs, HeldRearm.everyMs(round)).run(
             // The 2 minutes start when it reaches the front of the pane's queue (from Grok's review).
             startedAt = com.billmongan.herdrdroid.herdr.HeldSendRetry.monotonicMillis(),
             firstWhy = p.held ?: "held",
