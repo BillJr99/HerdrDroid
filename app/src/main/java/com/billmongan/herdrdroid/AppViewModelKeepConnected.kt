@@ -66,9 +66,13 @@ internal fun AppViewModel.keptMayReconnect(): Boolean {
 
 /** Back in front. True when the kept link is used, so the usual reset and reconnect must not run. */
 internal fun AppViewModel.resumeKeptLink(awayMs: Long): Boolean {
-    if (!keepsCurrent || !WatchService.running || link != Link.CONNECTED) return false
+    if (!keepsCurrent || !WatchService.running || link != Link.CONNECTED && !keptCheckDue) return false
     if (awayMs <= 8_000 && queuedCount == 0 && !keptCheckDue) return true
-    if (locked) keptCheckDue = true else checkKeptLink()
+    if (locked) {
+        // Nothing is read or sent until the unlock checks the link; a message waits in the queue.
+        keptCheckDue = true
+        linkTo(Link.RECONNECTING, "kept-link-locked")
+    } else checkKeptLink()
     return true
 }
 

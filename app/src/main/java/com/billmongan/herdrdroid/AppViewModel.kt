@@ -1845,7 +1845,7 @@ class AppViewModel internal constructor(
         // Keystore authentication and any lock already in effect are unchanged.
         if (!handsFreeActive) refreshAppLock()
         if (backgroundAt > 0 && !locked) refreshWaitingSummaryAndTile()
-        if (backgroundAt > 0) refreshQuotasOnReturn()
+        if (backgroundAt > 0 && !(locked && keepsCurrent)) refreshQuotasOnReturn()
         if (watchOthers && herdr != null) fleet?.watch(watchable())
         if (herdr != null && backgroundAt > 0) {
             if (current?.overWebSocket == true) {
