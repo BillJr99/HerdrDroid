@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.notify
 
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
@@ -17,6 +18,14 @@ object WaitingTileState {
     @Volatile var count: Int = 0
     /** 2.2.33: approvals in the servers' queues, which the aggregator does not know. */
     @Volatile var queued: Int = 0
+
+    /** Notes the counts and asks Android to draw the tile again. */
+    internal fun show(app: Context, agg: QuestionsAggregator, queued: Int) {
+        aggregator = agg
+        this.queued = queued
+        count = agg.openCount() + queued
+        runCatching { TileService.requestListeningState(app, ComponentName(app, WaitingTile::class.java)) }
+    }
 }
 
 /** The quick-settings tile: it reads the waiting count and opens the Questions screen. */

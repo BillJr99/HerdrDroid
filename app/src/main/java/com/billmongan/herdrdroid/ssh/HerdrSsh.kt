@@ -359,6 +359,8 @@ class HerdrSsh(
     private val bulkLock = Mutex()
     @Volatile private var client: SSHClient? = null
     internal val connectionIdentity: Any? get() = client
+    /** 2.2.32: the connection still looks up from here. Nothing is sent, so a silent loss does not show. */
+    internal val looksUp: Boolean get() = client?.let { it.isConnected && it.isAuthenticated && bridge?.isOpen != false } == true
     @Volatile private var bridge: WsBridge? = null
 
     /** Commands running on each connection, and the replaced connections that close when their last one ends. */

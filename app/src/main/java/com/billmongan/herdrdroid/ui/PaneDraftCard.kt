@@ -59,6 +59,8 @@ internal fun <T> PaneDraftCard(
     onSend: (T) -> Unit,
     onClear: (T) -> Unit,
     onShowTerminal: () -> Unit,
+    /** 2.2.32: ends a send or a clear that waits to be tried again. */
+    onCancel: () -> Unit = {},
     holdNote: String? = null,
     blockedNote: String? = null,
     lastVerified: Boolean = false,
@@ -133,6 +135,10 @@ internal fun <T> PaneDraftCard(
                     enabled = interact && canClear && busy == null, modifier = Modifier.testTag("pane-draft-clear")) {
                     Text(if (busy == "clear") "Clearing…" else "Clear draft")
                 }
+            }
+            if (busy == com.billmongan.herdrdroid.DRAFT_WAITS) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Waiting for the pane. It goes by itself.", color = Palette.Muted, fontSize = 12.5.sp)
+                TextButton(onClick = onCancel, modifier = Modifier.testTag("pane-draft-cancel")) { Text("Cancel") }
             }
             TextButton(onClick = onShowTerminal, modifier = Modifier.testTag("pane-draft-terminal")) { Text("Show terminal") }
         }

@@ -18,7 +18,7 @@ class QuestionInventory2215Test {
     private data class Row(val id: String, val verdict: String, val question: String, val labels: List<String>, val why: String)
 
     private val expected: Map<String, Row> by lazy {
-        checkNotNull(javaClass.getResource("/inventory-2215/expected.tsv")).readText().lines()
+        checkNotNull(javaClass.getResource("/inventory-2215/expected.tsv")).readText().replace("\\u2014", "\u2014").lines()
             .filter { it.isNotBlank() && !it.startsWith("#") }
             .map { line ->
                 val f = line.split('\t')

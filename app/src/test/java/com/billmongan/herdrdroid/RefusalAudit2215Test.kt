@@ -76,18 +76,6 @@ class RefusalAudit2215Test {
         assertNull("a same-agent first read never waits", harnessChanged(pane("claude"), { error("no pause") }) { pane("claude", session = "x") })
     }
 
-    @Test fun rereadOnceRetriesOnlyAnUncertainResultAndOnlyOnce() = runBlocking {
-        var calls = 0
-        assertEquals("ok", RefusalPolicy.rereadOnce<String>({ it == "refused" }, {}) { calls++; if (calls == 1) "refused" else "ok" })
-        assertEquals(2, calls)
-        calls = 0
-        assertEquals("refused", RefusalPolicy.rereadOnce<String>({ it == "refused" }, {}) { calls++; "refused" })
-        assertEquals("one re-read, not a loop", 2, calls)
-        calls = 0
-        assertEquals("sent", RefusalPolicy.rereadOnce<String>({ it == "refused" }, { error("no pause") }) { calls++; "sent" })
-        assertEquals(1, calls)
-    }
-
     @Test fun sendAnywayRunsTheActionOnlyOnConfirmAndShowTerminalOpensTheTerminal() {
         var ran = 0
         val first = SendAnywayAsk("p1", "t", listOf("a", "b"), onConfirm = { ran++ })

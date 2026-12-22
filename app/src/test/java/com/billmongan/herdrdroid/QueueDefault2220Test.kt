@@ -473,9 +473,11 @@ class QueueDefault2220Test {
         failSends = true
         up()
         rule.runOnUiThread { vm.sendQueuedNow(vm.queued.single()) }
-        until("refused") { vm.queued.singleOrNull()?.note != null }
-        rule.onNodeWithText("Not sent", substring = false).assertExists()
-        rule.onNodeWithText("Still queued.", substring = true).assertExists()
+        until("refused") { vm.queued.singleOrNull()?.let { it.tries > 0 && !it.sending } == true }
+        // 2.2.32: it waits and is tried again by itself, with no refusal on it.
+        rule.onNodeWithText("will be refused").assertExists()
+        rule.onNodeWithText("Not sent", substring = true).assertDoesNotExist()
+        rule.runOnUiThread { assertFalse(vm.queued.single().needsTap) }
     }
 
     // -- No link ("waiting to connect should just show up as queued no need for a toast box") --
