@@ -37,7 +37,7 @@ class AwayLog2233Test {
         val e = left(pane("a", Status.WORKING)).then(1_050, pane("a", Status.IDLE)).only()
         assertEquals(AwayWhen.AFTER, e.on)
         assertEquals(1_000 * min, e.at)
-        assertEquals("claude finished some time after 1000", awayLine(e, false) { "${it / min}" })
+        assertEquals("Claude finished some time after 1000", awayLine(e, false) { "${it / min}" })
     }
 
     @Test fun aPauseBetweenTwoTurnsIsNotAFinish() {
@@ -55,7 +55,7 @@ class AwayLog2233Test {
 
     @Test fun aQuestionFromBeforeYouLeftIsStillNamed() {
         val e = left(pane("a", Status.NEEDS_YOU)).then(1_050, pane("a", Status.NEEDS_YOU)).only()
-        assertEquals("claude still needs you", awayLine(e, false) { "" })
+        assertEquals("Claude still needs you", awayLine(e, false) { "" })
     }
 
     @Test fun anotherAgentWithTheSamePaneIdIsNotComparedWithTheOldOne() {
