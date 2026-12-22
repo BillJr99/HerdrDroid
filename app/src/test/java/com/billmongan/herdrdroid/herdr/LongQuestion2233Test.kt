@@ -91,7 +91,7 @@ class LongQuestion2233Test {
             val full = old(q, w, tabs)
             cases += Case("old in a tall pane", full, null, full)
             cases += Case("old, scrollback", full.lines().takeLast(29).joinToString("\n"), null, full)
-            cases += Case("old, log", full.lines().takeLast(29).joinToString("\n"), ask(q, tabs, false), null)
+            cases += Case("old, scrollback and log", full.lines().takeLast(29).joinToString("\n"), ask(q, tabs, false), full)
             cases += Case("old, neither", full.lines().takeLast(29).joinToString("\n"), null, null)
             for (c in cases.distinctBy { it.name }) {
                 val (p, text) = runBlocking { QuestionCaptures.pipelineRead(c.raw, "claude", true, "2.1.354", c.log) { c.history } }
@@ -105,9 +105,11 @@ class LongQuestion2233Test {
                 // What the app has to read: the screen, the scrollback, or the log. "+3 more options" with neither can't be answered.
                 fun holds(t: String) = letters(t.lines().joinToString("") { it.replace("│", "") }).let { l -> letters(q) in l && (labels + notes).all { letters(it) in l } }
                 val tall = c.raw.lines().count { it.isNotBlank() } > 80
-                val need = !tall && (holds(c.raw) || c.log != null || c.history != null && holds(c.history))
+                // With its top cut and no log the menu is read, and answered with the terminal's keys, in Chat.
+                val top = "↑" in c.raw.lines().takeLast(6).joinToString("").substringBefore("↑/↓")
+                val need = !tall && !(top && c.log == null) && (holds(c.raw) || c.log != null || c.history != null && holds(c.history))
                 // A list to tick that stands alone, or whose top is cut, is read in Chat and answered with the terminal's keys there.
-                val keys = c.multi && (!tabs || "↑" in c.raw.lines().takeLast(6).joinToString("").substringBefore("↑/↓"))
+                val keys = c.multi && (!tabs || top)
                 val state = "$n $w blank=$blank tabs=$tabs ${c.name}: confident=$confident whole=$whole saysCut=$cut notes=$notesWhole need=$need"
                 println("LONG $state")
                 if (confident && !whole && !cut || need && !(whole && (confident || keys)) || !need && p == null || confident && whole && !notesWhole) bad += state +

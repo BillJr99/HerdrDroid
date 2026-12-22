@@ -56,4 +56,26 @@ class DottedTabs2233Test {
         val whole = (1..3).map { read(drawn) }
         assertEquals("$whole", QuestionState.READ, whole.last())
     }
+
+    /** The same menu in a narrower pane, in a shorter one and with rows under it: its card when all of it shows, else the keys. */
+    @Test fun atOtherSizesItIsACardOrTheKeys() {
+        val raw = drawn.trimEnd('\n')
+        val menu = raw.lines().let { rows -> rows.drop(rows.indexOfLast { "Ask  1.4" in stripAnsi(it) } - 1) }.joinToString("\n")
+        val bad = mutableListOf<String>()
+        fun see(name: String, screen: String, whole: Boolean) {
+            val (card, state) = state(screen)
+            println("DOTTED $name: $state ${card?.choices?.size} options, tabs ${card?.shownParts()?.tabs?.map { it.title }}")
+            if (if (whole) state != QuestionState.READ || card?.shownParts()?.tabs?.size != 5 else state != QuestionState.READ && state != QuestionState.FAILED) bad += "$name $state"
+        }
+        for (w in listOf(40, 60, 80, 94)) {
+            val s = ScreenVariants.atWidth(menu, w)
+            see("width $w", s, whole = w >= 60)
+            see("width $w with a notice", s + "\n" + "  ✔ Update installed · restart to apply".take(w), whole = w >= 60)
+            see("width $w with agents", s + "\n  ● main\n  ◯ general-purpose  Checking    2m 4s", whole = w >= 60)
+            val rows = s.lines()
+            for (cut in listOf(1, 2, 3, 5, 8)) see("width $w top $cut off",
+                (rows.drop(cut).dropLast(2) + " ↑ $cut more line${if (cut > 1) "s" else ""}" + rows.takeLast(1)).joinToString("\n"), whole = false)
+        }
+        assertTrue(bad.joinToString("\n"), bad.isEmpty())
+    }
 }
