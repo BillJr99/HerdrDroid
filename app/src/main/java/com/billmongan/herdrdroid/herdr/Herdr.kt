@@ -4225,14 +4225,14 @@ internal fun codexNeedsYouReason(tail: String): String? {
 }
 
 /** A row of pi's dialog border (its DynamicBorder): one run of "─" across the pane. */
-private val PI_DIALOG_RULE = Regex("""^\s*─{3,}\s*$""")
+internal val PI_DIALOG_RULE = Regex("""^\s*─{3,}\s*$""")
 /** pi 1.6.0's footer folder row: the folder ("~/…" or "/…"), then its git branch and session name. */
-private val PI_FOOTER_FOLDER = Regex("""^(?:~|/)\S*(?:\s.*)?$""")
+internal val PI_FOOTER_FOLDER = Regex("""^(?:~|/)\S*(?:\s.*)?$""")
 /** pi 1.6.0's footer stats row: "↑3.9M ↓143k R16M W2k CH99.8% 76.2%/128k (auto)  (provider) model". */
-private val PI_FOOTER_STATS = Regex(
+internal val PI_FOOTER_STATS = Regex(
     """^(?:(?:(?:↑|↓|R|W|CH)[0-9.]+[kM%]?|\$[0-9.]+(?:\s+\(sub\))?)\s+)*(?:\d+(?:\.\d+)?%|\?)/\d+(?:\.\d+)?[kM]?(?:\s.*)?$""")
 /** The same row cut to the pane's width by pi ("truncateToWidth(..., "...")"): a stats token first, "..." last. */
-private val PI_FOOTER_STATS_CUT = Regex("""^(?:↑|↓|R\d|W\d|CH\d|\$\d|\d+(?:\.\d+)?%/)\S*(?:\s.*)?\.\.\.$""")
+internal val PI_FOOTER_STATS_CUT = Regex("""^(?:↑|↓|R\d|W\d|CH\d|\$\d|\d+(?:\.\d+)?%/)\S*(?:\s.*)?\.\.\.$""")
 /** pi's select title while a timeout runs: " (30s)" is added each second (extension-selector.js). */
 private val PI_COUNTDOWN = Regex("""\s*\(\d+s\)\s*$""")
 private fun stripPiCountdown(s: String) = s.replace(PI_COUNTDOWN, "")
@@ -4247,27 +4247,6 @@ private fun onlyPiFooter(rows: List<String>): Boolean {
     return r.size in 2..5 && PI_FOOTER_FOLDER.matches(r[0]) &&
         (PI_FOOTER_STATS.matches(r[1]) || PI_FOOTER_STATS_CUT.matches(r[1])) &&
         r.drop(2).all { it.startsWith("widget: ") || it.startsWith("status: ") }
-}
-
-/**
- * 2.2.32: a live pi confirm read without its hint and closing rule: under its dialog's rule, "Yes" and
- * "No" (one of them marked) sit directly over pi's folder row, with at most the stats row after it. pi's
- * editor always draws rules between its transcript and that row, so quoted or scrolled output never has
- * this shape. The hint is put back under the options so the usual parsers and answer checks read it.
- */
-internal fun restorePiHint(screen: String): String {
-    val rows = screen.lines()
-    val text = rows.indices.filter { rows[it].isNotBlank() }
-    fun row(back: Int) = text.getOrNull(text.size - back)?.let { rows[it].trim() }.orEmpty()
-    val under = if (PI_FOOTER_STATS.matches(row(1)) || PI_FOOTER_STATS_CUT.matches(row(1))) 2 else 1
-    if (!PI_FOOTER_FOLDER.matches(row(under))) return screen
-    val yes = row(under + 2)
-    val no = row(under + 1)
-    if (!(yes == "→ Yes" && no == "No" || yes == "Yes" && no == "→ No")) return screen
-    val last = text[text.size - under - 1]
-    if (text[text.size - under - 2] != last - 1) return screen
-    if (rows.subList(maxOf(0, last - TALL_QUESTION_ROWS), last).none { PI_DIALOG_RULE.matches(it) }) return screen
-    return (rows.take(last + 1) + "" + "↑↓ navigate  enter select  escape/ctrl+c cancel").joinToString("\n")
 }
 
 private var piTailDiag = ""

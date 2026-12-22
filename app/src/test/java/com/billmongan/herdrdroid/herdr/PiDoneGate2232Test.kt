@@ -10,7 +10,7 @@ import org.junit.Test
 class PiDoneGate2232Test {
     private fun read(name: String) = checkNotNull(javaClass.getResource("/screens/pi/hd2232/$name.txt")).readText()
     private val screen = read("done-gate-94")
-    private fun pane(status: Status) = Pane(id = "p1", tabId = "t1", agent = "pi", status = status, title = "pi", cwd = "/work")
+    private fun pane(status: Status) = Pane(id = "p1", tabId = "t1", workspaceId = "w1", agent = "pi", status = status, title = "pi", cwd = "/work")
     private fun marked(text: String, status: Status) = markScreenNeedsYou(listOf(pane(status)), mapOf("p1" to text)).single().status
 
     @Test fun aLivePromptNeedsYouWhileHerdrSaysDoneOrIdle() {
