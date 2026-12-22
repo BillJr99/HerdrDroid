@@ -13,6 +13,8 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -1126,9 +1128,9 @@ class ActionReceiver : BroadcastReceiver() {
 }
 
 /**
- * Keeps HerdrDroid running while it watches agents in the background (the view model does the
- * watching). Shown as a quiet "Watching" notification; stopped from Settings or when the app
- * disconnects.
+ * Keeps HerdrDroid running while it watches agents, or only keeps its connection (2.2.32), in the
+ * background; the view model does the work. Shown as a quiet notification; stopped from Settings or
+ * when the app disconnects.
  */
 class WatchService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
@@ -1140,19 +1142,49 @@ class WatchService : Service() {
         )
         val n = NotificationCompat.Builder(this, Notify.WATCHING)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("Watching your agents")
+            .setContentTitle(intent?.getStringExtra("title") ?: "Watching your agents")
             .setContentText(intent?.getStringExtra("text") ?: "HerdrDroid will tell you when one needs you or finishes.")
             .setContentIntent(open)
             .setOngoing(true)
             .build()
         val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
-        ServiceCompat.startForeground(this, 7, n, type)
+        // Android can refuse it (2.2.32): the day's time for this kind of service is used up.
+        running = runCatching { ServiceCompat.startForeground(this, 7, n, type) }
+            .onFailure { com.billmongan.herdrdroid.diag.DiagLog.log("link", "background service refused (${it.javaClass.simpleName})") }.isSuccess
+        if (!running) stopSelf()
         return START_NOT_STICKY
     }
 
+    /**
+     * Android 15 and later: the service's time is up (6 hours in 24 for an app that targets Android 15), and it must
+     * stop within seconds or the app is crashed. The app compiles against Android 14, which has no such method to
+     * override; Android still calls this one, by its name and parameters.
+     */
+    @androidx.annotation.Keep
+    @Suppress("unused", "UNUSED_PARAMETER")
+    fun onTimeout(startId: Int, fgsType: Int) {
+        com.billmongan.herdrdroid.diag.DiagLog.log("link", "background service time limit reached")
+        timedOut = true
+        running = false
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        running = false
+        super.onDestroy()
+    }
+
     companion object {
-        fun start(ctx: Context, text: String) {
-            val i = Intent(ctx, WatchService::class.java).putExtra("text", text)
+        /** The service is in the foreground state, so Android lets the app go on behind. */
+        var running by androidx.compose.runtime.mutableStateOf(false)
+            internal set
+        /** Android ended it for its time limit since the app was last left. */
+        var timedOut by androidx.compose.runtime.mutableStateOf(false)
+            internal set
+
+        fun start(ctx: Context, text: String, title: String? = null) {
+            val i = Intent(ctx, WatchService::class.java).putExtra("text", text).putExtra("title", title)
             runCatching { ContextCompat.startForegroundService(ctx, i) }
         }
 

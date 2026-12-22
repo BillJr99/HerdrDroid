@@ -254,6 +254,7 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     color = Palette.Muted, fontSize = 13.sp,
                 )
             }
+            Section("Connection") { KeepConnectedSetting(vm) }
             Section("Usage alerts") {
                 Row(Modifier.fillMaxWidth().clickable { vm.changeAlertUsage(!vm.alertUsage) }, verticalAlignment = Alignment.CenterVertically) {
                     Text("Tell me when a limit passes 80% or 95%, or resets", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
