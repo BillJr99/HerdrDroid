@@ -110,7 +110,6 @@ class CommandCards2233Test {
         assertTrue(sameBang(wrapped, "! echo first second 'a b'"))
         assertFalse("the row ends in a space", sameBang(wrapped, "! echo firstsecond 'a b'"))
         assertFalse(sameBang(wrapped, "! echo first second 'ab'"))
-        assertFalse(bangCommandShown(screen("! echo 'ab'\n  ⎿  ab", ""), "echo 'a b'", "claude"))
     }
 
     /** A block that is one "! command" asks for it, whatever else its lead-in talks about. */

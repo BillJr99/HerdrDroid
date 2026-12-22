@@ -494,6 +494,16 @@ def background_ends(key, text, waiting, out):
         out.append({"k": "%s.b%d" % (key, n), "t": "note", "text": "Background command (ID %s) %s." % (tid, how)})
 
 
+def claude_user_text(key, text, waiting, out, via=None):
+    """A user text of Claude's log, wherever it stands; it may move a "!" command to the background or end one ([waiting])."""
+    text = text if isinstance(text, str) else ""
+    user_items(key, text, out, via=via)
+    moved = BASH_MOVED.search(text.replace("<bash-stdout>", "\n")) if text.startswith("<bash-stdout>") else None
+    if moved:
+        waiting.append(moved.group(1))
+    background_ends(key, text, waiting, out)
+
+
 def is_subagent_log(path):
     """A Claude subagent's log: .../.claude/projects/<project>/<session>/subagents/agent-<id>.jsonl."""
     parts = os.path.realpath(path).split(os.sep)
@@ -525,18 +535,13 @@ def claude(cwd, cur):
         # user record: Claude logs it as a queued_command attachment when it takes it in.
         att = r.get("attachment") if isinstance(r.get("attachment"), dict) else None
         if t == "attachment" and att and att.get("type") == "queued_command":
-            user_items("q%d" % off, att.get("prompt") if isinstance(att.get("prompt"), str) else text_of(att.get("prompt")), items, via="while working")
-            background_ends("q%d" % off, att.get("prompt") if isinstance(att.get("prompt"), str) else "", waiting, items)
+            claude_user_text("q%d" % off, att.get("prompt") if isinstance(att.get("prompt"), str) else text_of(att.get("prompt")), waiting, items, via="while working")
             continue
         m = r.get("message") if isinstance(r.get("message"), dict) else {}
         c = m.get("content")
         if t == "user":
             if isinstance(c, str):
-                user_items("c%d" % off, c, items)
-                moved = BASH_MOVED.search(c.replace("<bash-stdout>", "\n")) if c.startswith("<bash-stdout>") else None
-                if moved:
-                    waiting.append(moved.group(1))
-                background_ends("c%d" % off, c, waiting, items)
+                claude_user_text("c%d" % off, c, waiting, items)
             elif isinstance(c, list):
                 for i, b in enumerate(c):
                     if not isinstance(b, dict):
@@ -549,7 +554,7 @@ def claude(cwd, cur):
                                 if im:
                                     items.append(im)
                     elif b.get("type") == "text":
-                        user_items("c%d.%d" % (off, i), b.get("text"), items)
+                        claude_user_text("c%d.%d" % (off, i), b.get("text"), waiting, items)
                     elif b.get("type") == "image":
                         im = image_item("c%d.%d" % (off, i), path, off, [i], b)
                         if im:

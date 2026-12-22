@@ -224,7 +224,7 @@ internal fun BangCommandCardFor(vm: AppViewModel, card: BangCard, modifier: Modi
 /** 2.2.33: the commands [agentName] has taken and runs by itself once its turn ends. The chat shows each one when it starts. */
 @Composable
 internal fun HeldCommands(agentName: String, commands: List<String>) {
-    for (command in commands) Text("Waits for $agentName to finish: ${BangCommands.shown(command)}", color = Palette.Muted, fontSize = 13.sp,
+    for (command in commands) Text("Waits for $agentName to finish: ${BangCommands.shown(command.replace(" \n", " ").replace('\n', ' '))}", color = Palette.Muted, fontSize = 13.sp,
         maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).testTag("bang-held"))
 }

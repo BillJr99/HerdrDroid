@@ -482,12 +482,10 @@ def command_tab():
                 or source["tab_id"] != data["tab"]):
             raise Fail("refused", "source changed")
 
-    tab = focused = None
     try:
         check_source()
         tab, pane = create_tab(ws, cwd, "Command")
         if pane == data["source"] or tab == data["tab"]:
-            tab = None
             raise Fail("refused", "no new pane")
         # A new shell runs helpers beside itself while it reads its startup files: wait until it stands alone.
         deadline = time.monotonic() + 10
@@ -496,19 +494,13 @@ def command_tab():
                 raise Fail("refused", "no shell")
             time.sleep(0.1)
         fresh = herdr("pane", "get", pane)["pane"]
-        focused = fresh.get("focused")
-        if (not fg <= SHELLS or fresh.get("agent") or focused or fresh["pane_id"] != pane
+        if (not fg <= SHELLS or fresh.get("agent") or fresh.get("focused") or fresh["pane_id"] != pane
                 or fresh["tab_id"] != tab or fresh["workspace_id"] != ws
                 or (fresh.get("foreground_cwd") or fresh.get("cwd")) != cwd):
             raise Fail("refused", "new terminal changed")
         check_source()
     except Exception as e:
-        # Nothing was typed yet. The empty tab goes again, unless someone is looking at it.
-        if tab and not focused:
-            try:
-                herdr("tab", "close", tab)
-            except Exception:
-                pass
+        # Nothing was typed yet. A new tab stays open: someone may be using it by now.
         raise e if isinstance(e, Fail) else Fail("refused", "herdr failed before the command")
     # Only the destination shell interprets the script. A single terminal line preserves newlines and quotes.
     payload = base64.b64encode(command.encode()).decode()
