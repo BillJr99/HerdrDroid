@@ -26,6 +26,7 @@ import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.clearForTest
+import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
@@ -43,7 +44,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * 2.2.32 ("Agent list shows questions as red"): an answer that was not sent, or may not have been, put a red "!" over an
- * agent that still asks its question. While the agent asks, its card and drawer row are orange like the question card;
+ * agent that still asks its question. While the agent asks, its card and drawer row are yellow like the question card;
  * red is for a failure with no question left to answer. The pictures land in build/reports/tests/question-yellow.
  */
 @OptIn(ExperimentalRoborazziApi::class)
@@ -61,12 +62,16 @@ class QuestionYellow2232UiTest {
     private fun dropped(gone: Boolean) = HeldAnswer(server.id, pane(), Prompt("Continue?", emptyList()), AnswerAct.Key("esc"), "Esc")
         .apply { phase = AnswerPhase.DROPPED; mayHaveGone = gone }
 
-    /** Which of the two colours the drawn [name] has. */
-    private fun colours(name: String): Set<String> {
+    private fun picture(name: String): android.graphics.Bitmap {
         rule.waitForIdle()
         val path = "build/reports/tests/question-yellow/$name-${status.name}${if (dark) "-dark" else ""}.png"
         rule.onNodeWithTag("phone").captureRoboImage(path, roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
-        val b = checkNotNull(BitmapFactory.decodeFile(path)) { path }
+        return checkNotNull(BitmapFactory.decodeFile(path)) { path }
+    }
+
+    /** Which of the two colours the drawn [name] has. */
+    private fun colours(name: String): Set<String> {
+        val b = picture(name)
         val pixels = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
         // The mark is a disc 30 pixels wide, so its colour is there many times over.
         return mapOf("red" to Palette.Red, "orange" to Palette.Orange).filterValues { c -> pixels.count { it == c.toArgb() } > 50 }.keys
@@ -79,6 +84,25 @@ class QuestionYellow2232UiTest {
             assertEquals("$name asks, dark $d", setOf("orange"), colours(name))
             rule.runOnIdle { status = Status.WORKING; onStatus() }
             assertEquals("$name no longer asks, dark $d", setOf("red"), colours(name))
+        }
+    }
+
+    /** The mark and the question card's own border, both as drawn, whatever the palette calls them. */
+    @Test fun theMarkHasTheQuestionCardsColour() {
+        rule.setContent { HerdrTheme(dark = dark) { androidx.compose.foundation.layout.Column(Modifier.width(360.dp).height(800.dp).testTag("phone")) {
+            Box(Modifier.testTag("question")) {
+                PromptCard(Prompt("Continue?", listOf(Choice("Yes", "1", false), Choice("No", "2", false))), "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {})
+            }
+            PaneCard(pane(), "", null, null, checking = false, answer = dropped(false)) {}
+        } } }
+        for (d in listOf(false, true)) {
+            rule.runOnIdle { dark = d }
+            val b = picture("same-colour")
+            val card = rule.onNodeWithTag("question", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val mark = rule.onNodeWithTag("held-mark-p1", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            // Inside the 4 pixel border, and inside the disc clear of its glyph.
+            assertEquals("dark $d", Integer.toHexString(b.getPixel(card.left.toInt() + 2, card.center.y.toInt())),
+                Integer.toHexString(b.getPixel(mark.left.toInt() + 4, mark.center.y.toInt())))
         }
     }
 

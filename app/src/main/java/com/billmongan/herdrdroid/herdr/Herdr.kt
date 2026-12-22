@@ -1967,44 +1967,8 @@ class Herdr internal constructor(
         val logs = panes.filter { isPiFooterAgent(it.agent) && it.sessionLog != null }.associate { it.id to it.sessionLog!! }
         val want = panes.filter { it.id in logs || it.agent?.lowercase() == "claude" && it.cwd.isNotBlank() }
         if (want.isEmpty()) return emptyMap()
-        val py = """
-import glob, json, os, re, sys
-out = {}
-for arg in sys.argv[1:]:
-    pid, cwd, session = arg.split("\t", 2)
-    if session.endswith(".jsonl"):
-        if not os.path.isfile(session):
-            continue
-        with open(session, "rb") as h:
-            h.seek(max(0, os.path.getsize(session) - 262144))
-            tail = h.read().decode("utf-8", "replace").splitlines()
-        for line in reversed(tail):
-            if '"responseModel"' not in line:
-                continue
-            try:
-                m = json.loads(line)["message"]
-                if m["role"] == "assistant" and m["responseModel"]:
-                    out[pid] = [str(m["model"]), str(m["responseModel"])]
-                    break
-            except (ValueError, KeyError, TypeError):
-                continue
-        continue
-    d = os.path.join(os.path.expanduser("~"), ".claude", "projects", re.sub(r"[^A-Za-z0-9]", "-", cwd))
-    fs = glob.glob(os.path.join(d, "*.jsonl"))
-    if not fs:
-        continue
-    own = os.path.join(d, session + ".jsonl")
-    f = own if own in fs else max(fs, key=os.path.getmtime)
-    with open(f, "rb") as h:
-        h.seek(max(0, os.path.getsize(f) - 262144))
-        tail = h.read().decode("utf-8", "replace")
-    ms = [m for m in re.findall(r'"model"\s*:\s*"([^"]+)"', tail) if m.startswith("claude")]
-    if ms:
-        out[pid] = ms[-1]
-print(json.dumps(out))
-""".trimIndent()
         val args = want.joinToString(" ") { shq(it.id + "\t" + it.cwd + "\t" + (logs[it.id] ?: it.sessionId.orEmpty())) }
-        val r = pollInput("$PY - $args", py.toByteArray())
+        val r = pollInput("$PY - $args", LOG_MODELS_PY.toByteArray())
         if (r.exit != 0) return emptyMap()
         val o = runCatching { JSONObject(r.out.trim()) }.getOrNull() ?: return emptyMap()
         for ((id, log) in logs) o.optJSONArray(id)?.let { answeredModels[log] = AnsweredModel(it.getString(0), it.getString(1).take(128)) }

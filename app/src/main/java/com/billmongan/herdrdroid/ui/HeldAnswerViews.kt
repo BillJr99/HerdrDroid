@@ -62,7 +62,7 @@ internal fun HeldAnswerRow(held: HeldCard) {
 /**
  * The agent lists' mark for an answer that waits or was not sent, over the agent's tile or dot. It takes no room there,
  * so nothing moves when it comes or goes. 2.2.32: while the agent is still [asking], an answer that didn't go is a
- * question to answer, in the question card's orange; red is for one with no question left on the screen.
+ * question to answer, in the question card's own colour (its yellow, [Palette.Orange]); red is for one with no question left on the screen.
  */
 @Composable
 internal fun BoxScope.HeldAnswerMark(answer: HeldAnswer?, paneId: String, asking: Boolean, size: Dp = 15.dp, at: Alignment = Alignment.Center) {

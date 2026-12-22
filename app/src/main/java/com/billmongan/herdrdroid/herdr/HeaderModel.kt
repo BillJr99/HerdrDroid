@@ -19,6 +19,44 @@ fun headerModel(agent: String?, known: String?, screen: String = "", terminalTit
     return found?.let { tidyHeaderModel(agent, it) }?.takeIf { it.isNotBlank() }
 }
 
+/** [Herdr.logModels]'s reader: each argument is a pane, its folder and its session (an id, or a log file), tab-separated. */
+internal val LOG_MODELS_PY = """
+import glob, json, os, re, sys
+out = {}
+for arg in sys.argv[1:]:
+    pid, cwd, session = arg.split("\t", 2)
+    if session.endswith(".jsonl"):
+        if not os.path.isfile(session):
+            continue
+        with open(session, "rb") as h:
+            h.seek(max(0, os.path.getsize(session) - 262144))
+            tail = h.read().decode("utf-8", "replace").splitlines()
+        for line in reversed(tail):
+            if '"responseModel"' not in line:
+                continue
+            try:
+                m = json.loads(line)["message"]
+                if m["role"] == "assistant" and m["responseModel"]:
+                    out[pid] = [str(m["model"]), str(m["responseModel"])]
+                    break
+            except (ValueError, KeyError, TypeError):
+                continue
+        continue
+    d = os.path.join(os.path.expanduser("~"), ".claude", "projects", re.sub(r"[^A-Za-z0-9]", "-", cwd))
+    fs = glob.glob(os.path.join(d, "*.jsonl"))
+    if not fs:
+        continue
+    own = os.path.join(d, session + ".jsonl")
+    f = own if own in fs else max(fs, key=os.path.getmtime)
+    with open(f, "rb") as h:
+        h.seek(max(0, os.path.getsize(f) - 262144))
+        tail = h.read().decode("utf-8", "replace")
+    ms = [m for m in re.findall(r'"model"\s*:\s*"([^"]+)"', tail) if m.startswith("claude")]
+    if ms:
+        out[pid] = ms[-1]
+print(json.dumps(out))
+""".trimIndent()
+
 /** What a pi session log says of its newest reply: the model it was [asked] of, and the one that [answered]. */
 internal data class AnsweredModel(val asked: String, val answered: String)
 
