@@ -191,11 +191,15 @@ class InstantCards2220UiTest {
         option("Yes").performClick()
         drainWithTime { !vm.answerInFlight("p1") }
         rule.waitForIdle()
-        // 2.2.20: the title says it may have gone, not "not sent". 2.2.32: the app then reads the screen once it can.
-        rule.onNodeWithTag("card-title", useUnmergedTree = true).assertTextContains("May have been sent", substring = true)
+        // 2.2.32: nothing can tell yet, so the card says only that the app checks.
+        rule.onNodeWithTag("card-title", useUnmergedTree = true).assertTextContains("Checking", substring = true)
         // The same question is still there after the reconnect: still nothing more goes.
         rule.runOnUiThread { reconnected() }
-        settle()
+        drainWithTime { rule.waitForIdle(); vm.heldAnswer("fixture", "p1")?.phase == AnswerPhase.DROPPED }
+        rule.waitForIdle()
+        // 2.2.20: both the title and the tapped option say it may have gone, not "not sent".
+        rule.onNodeWithTag("card-title", useUnmergedTree = true).assertTextContains("May have been sent", substring = true)
+        option("Yes").assertTextContains("may have been sent", substring = true)
         assertEquals(listOf("enter"), sent)
     }
 

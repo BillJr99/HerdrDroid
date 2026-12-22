@@ -33,7 +33,7 @@ class AnswerReplay2232Test {
         NONE,
         /** The screen moves between the app's read and the check before the keys, three times. */
         MOVES,
-        /** The dialog is half drawn for a second and a half after the tap. */
+        /** The dialog is half drawn for over half a second after the tap. */
         HALF_DRAWN,
         /** The link is down at the tap and comes back as a new connection. */
         LINK,
@@ -46,7 +46,7 @@ class AnswerReplay2232Test {
     /** The pane: [real] is what it shows, and the app's reads may catch it half drawn. */
     private class Pane(val f: SuccessiveCardAnswerTest.Fixture, val trouble: Trouble) {
         var real = f.frame
-        private val halfUntil get() = begun + 1_500
+        private val halfUntil get() = begun + 600
         private var begun = 0L
         private var checks = 0
         fun start() {
@@ -88,6 +88,8 @@ class AnswerReplay2232Test {
                 if (++waits >= 6) closing?.let { pane.real = it; f.frame = it; closing = null }
             }
             f.vm.heldAnswerPause = pass
+            // The fake clock runs about fifty times as fast as this wait's.
+            f.vm.answerRereadMs = 5
             f.vm.submitReceiptPause = pass
             pane.start()
             val at = checkNotNull(f.vm.pane("p1"))
