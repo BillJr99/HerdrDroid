@@ -27,6 +27,11 @@ data class CachedChat(
     val logTimes: Map<String, Long> = emptyMap(),
     /** The time shown on each item with no label of its own (2.1.4, [Transcript.stampShown]); kept so it doesn't change on reload. */
     val shown: Map<String, Long> = emptyMap(),
+    /** The session herdr named for the pane when this was kept (2.2.32); a copy for another one is not shown. */
+    val session: String? = null,
+    /** The pane's terminal and a digest of the computer it was read on (2.2.32); what tells it apart with no session. */
+    val terminal: String? = null,
+    val host: String? = null,
 )
 
 /**
@@ -48,7 +53,7 @@ fun CachedChat.withRead(r: TranscriptRead, seenAt: Long = System.currentTimeMill
     val oldLogTimes = if (!same) emptyMap() else if (r.reset) Transcript.keptAcrossReset(logTimes, items, fresh) else logTimes
     val oldShown = if (!same) emptyMap() else if (r.reset) Transcript.keptAcrossReset(shown, items, fresh) else shown
     val next = if (r.reset) CachedChat(Transcript.merge(emptyList(), r.items, true), r.cursor, r.more, r.title ?: title,
-        cj?.optLong("start", -1L) ?: -1L, cj?.optString("file")?.ifBlank { null }, agent, logged)
+        cj?.optLong("start", -1L) ?: -1L, cj?.optString("file")?.ifBlank { null }, agent, logged, session = session, terminal = terminal, host = host)
     else copy(items = if (r.items.isEmpty()) items else Transcript.merge(items, r.items, false), cursor = r.cursor, title = r.title ?: title,
         times = logged)
     // A bulk read (from the start) makes up no times: only a live read's new items take the app's clock.
@@ -120,7 +125,8 @@ object ChatCodec {
         return JSONObject().put("v", 1).put("items", JSONArray(keep)).put("cursor", c.cursor).put("times", times).put("seen", seen)
             .put("shown", shown)
             .put("more", c.more || dropped).putOpt("title", c.title)
-            .put("start", if (dropped) -1L else c.start).putOpt("file", c.file).putOpt("agent", c.agent).toString()
+            .put("start", if (dropped) -1L else c.start).putOpt("file", c.file).putOpt("agent", c.agent).putOpt("session", c.session)
+            .putOpt("terminal", c.terminal).putOpt("host", c.host).toString()
     }
 
     fun decode(s: String): CachedChat? = runCatching {
@@ -136,6 +142,9 @@ object ChatCodec {
             start = o.optLong("start", -1L),
             file = if (o.isNull("file")) null else o.optString("file").ifBlank { null },
             agent = if (o.isNull("agent")) null else o.optString("agent").ifBlank { null },
+            session = o.optString("session").ifBlank { null },
+            terminal = o.optString("terminal").ifBlank { null },
+            host = o.optString("host").ifBlank { null },
             times = o.optJSONObject("times")?.let { t -> t.keys().asSequence().associateWith { t.optLong(it) }.filterValues { it > 0 } }.orEmpty(),
             seen = o.optJSONObject("seen")?.let { t -> t.keys().asSequence().associateWith { t.optLong(it) }.filterValues { it > 0 } }.orEmpty(),
             logTimes = Transcript.timesOf(raw),
@@ -156,6 +165,8 @@ class ChatStore(
     /** True for a file already bound to its pane (ChatVault's "HDv3"); others are bound at their next load. */
     private val bound: (ByteArray) -> Boolean = { true },
     private val maxTotal: Long = 8L * 1024 * 1024,
+    /** A chat not saved for this long is removed (2.2.32). Question histories are not. */
+    private val maxAgeMs: Long = 30L * 24 * 60 * 60 * 1000,
 ) {
     /** For callers (and tests) whose seal takes no associated data. */
     constructor(dir: File, seal: (ByteArray) -> ByteArray, open: (ByteArray) -> ByteArray, maxTotal: Long = 8L * 1024 * 1024) :
@@ -317,8 +328,13 @@ class ChatStore(
         if (!f.renameTo(File(bin, f.name))) DiagLog.log("chat", "a file that can't be opened stays where it is")
     }
 
-    @Synchronized fun load(serverId: String, paneId: String): CachedChat? =
-        loadPane(serverId, paneId, "chat", ".chat", file(serverId, paneId)) { ChatCodec.decode(it) }
+    @Synchronized fun load(serverId: String, paneId: String): CachedChat? {
+        val f = file(serverId, paneId)
+        listOf(f, oldFile(serverId, paneId, ".chat")).forEach { if (it.isFile && tooOld(it)) it.delete() }
+        return loadPane(serverId, paneId, "chat", ".chat", f) { ChatCodec.decode(it) }
+    }
+
+    private fun tooOld(f: File) = System.currentTimeMillis() - f.lastModified() > maxAgeMs
 
     /** True when the pane has a question history on the phone, whether or not it can be opened now (1.3.2). */
     @Synchronized fun hasQuestions(serverId: String, paneId: String): Boolean =
@@ -367,7 +383,7 @@ class ChatStore(
         var total = 0L
         for (f in files) {
             total += f.length()
-            if (total > maxTotal && f.name.endsWith(".chat") && f.name != keep?.name && !isOldName(f.name)) f.delete()
+            if ((total > maxTotal && !isOldName(f.name) || tooOld(f)) && f.name.endsWith(".chat") && f.name != keep?.name) f.delete()
         }
     }
 

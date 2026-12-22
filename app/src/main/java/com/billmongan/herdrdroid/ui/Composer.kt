@@ -166,8 +166,10 @@ fun ChatComposer(
     working: Boolean = false,
     onStop: (() -> Unit)? = null,
     steerLabel: String? = null,
-    /** 2.2.20: Send waits here until a working agent is ready; this menu item sends to it now. */
+    /** 2.2.20: the button queues the message until a working agent is ready; this menu item sends to it now. */
     onSteer: (() -> Unit)? = null,
+    /** 2.2.32: the button sends into the running turn; this menu item leaves the message in the app's queue instead. */
+    onQueue: (() -> Unit)? = null,
     onAttach: ((Uri) -> Unit)? = null,
     attachBusy: Boolean = false,
     commands: List<SlashCommand> = emptyList(),
@@ -190,6 +192,7 @@ fun ChatComposer(
     var sendOptions by remember { mutableStateOf(false) }
     // 2.2.20: the open menu keeps the items it opened with, so Stop never takes another item's place.
     var menuSteer by remember { mutableStateOf(false) }
+    var menuQueue by remember { mutableStateOf(false) }
     var menuStop by remember { mutableStateOf(false) }
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK) {
@@ -225,7 +228,7 @@ fun ChatComposer(
         // it a working draft in Hermes, full Terminal, or an answering chat (no Steer) would have no Stop at all; with it, Stop is always exactly one
         // accessible control: the square when blank, this menu when a draft is present.
         val showSplit = working && value.isNotBlank() &&
-            (onStop != null || onSteer != null)
+            (onStop != null || onSteer != null || onQueue != null)
         Spacer(Modifier.width(if (compact) 4.dp else 8.dp))
         // While the agent works, a message steers it: the send button says so itself.
         if (showSplit) {
@@ -249,7 +252,7 @@ fun ChatComposer(
                         Box(
                             // Stop must stay reachable even when Send itself cannot go right now.
                             Modifier.size(48.dp).clickable(enabled = canSend || onStop != null, role = androidx.compose.ui.semantics.Role.Button,
-                                onClick = { menuSteer = onSteer != null; menuStop = onStop != null; sendOptions = true }),
+                                onClick = { menuSteer = onSteer != null; menuQueue = onQueue != null; menuStop = onStop != null; sendOptions = true }),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Send options", modifier = Modifier.size(20.dp))
@@ -265,6 +268,9 @@ fun ChatComposer(
                     if (menuSteer) androidx.compose.material3.DropdownMenuItem(text = { Text("Steer (send immediately)") },
                         enabled = canSend && onSteer != null,
                         onClick = { sendOptions = false; onSteer?.invoke() })
+                    if (menuQueue) androidx.compose.material3.DropdownMenuItem(text = { Text("Queue (send when ready)") },
+                        enabled = canSend && onQueue != null,
+                        onClick = { sendOptions = false; onQueue?.invoke() })
                     // The split surface is only here while the draft is non-blank, so the square
                     // Stop (blank draft) is hidden: offer the same guarded Stop here, never both.
                     // It stays enabled even when Send cannot go right now: stopping is always allowed.

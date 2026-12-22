@@ -170,9 +170,9 @@ class SettledSwitch220Test {
         override var connection: Any? = Any()
         val screens = mutableMapOf<String, String>()
 
-        /** The chat log's answer for [paneId] arriving: no log for this agent (as a reader says). */
+        /** The chat log's answer for [paneId] arriving: no log for this agent (said twice, 2.2.32). */
         suspend fun answerLog(paneId: String) {
-            assertFalse(vm.readTranscript(paneId))
+            repeat(com.billmongan.herdrdroid.herdr.TRANSCRIPT_MISSING_ANSWERS) { assertFalse(vm.readTranscript(paneId)) }
         }
 
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {

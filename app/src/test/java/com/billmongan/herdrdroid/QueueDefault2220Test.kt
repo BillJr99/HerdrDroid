@@ -55,6 +55,7 @@ class QueueDefault2220Test {
         const val TITLE = "Queued: sends when ready"
         const val ON_ITS_WAY = "already on its way"
         const val WAITING = "Queued, waiting to connect"
+        const val QUEUE = "Queue (send when ready)"
     }
 
     @org.junit.Before fun plainSeal() {
@@ -123,14 +124,26 @@ class QueueDefault2220Test {
         fail("$what: writes=$writes queued=${vm.queued} pending=${vm.pendingSends}")
     }
 
-    /** Types [text] in the message box and taps the primary Send, whichever form it has. */
-    private fun SendNowVm227Test.Fixture.send(text: String) {
-        rule.runOnUiThread { vm.setComposerDraft("p1", text) }
-        up()
+    private fun SendNowVm227Test.Fixture.type(text: String) { rule.runOnUiThread { vm.setComposerDraft("p1", text) }; up() }
+
+    /** Types [text] in the message box and taps the blue button, whichever form it has. */
+    private fun SendNowVm227Test.Fixture.tapBlue(text: String) {
+        type(text)
         val round = rule.onAllNodes(hasContentDescription("Send") and hasClickAction())
         if (round.fetchSemanticsNodes().isNotEmpty()) round.onFirst().performClick()
-        else rule.onNode((hasText("Send") or hasText("Steer")) and hasClickAction()).performClick()
+        else rule.onNode((hasText("Send") or hasText("Queue")) and hasClickAction()).performClick()
         rule.waitForIdle()
+    }
+
+    /** Leaves [text] for when the agent is ready: Queue in the send menu (2.2.32), or the button when it queues by itself. */
+    private fun SendNowVm227Test.Fixture.send(text: String) {
+        type(text)
+        val arrow = rule.onAllNodes(hasContentDescription("Send options"))
+        if (arrow.fetchSemanticsNodes().isEmpty()) return tapBlue(text)
+        arrow.onFirst().performClick()
+        val queue = rule.onAllNodes(hasText(QUEUE) and hasAnyAncestor(isPopup()))
+        if (queue.fetchSemanticsNodes().isNotEmpty()) { queue.onFirst().performClick(); rule.waitForIdle() }
+        else { arrow.onFirst().performClick(); tapBlue(text) }
     }
 
     private fun row(text: String) = rule.onNode(hasText(text) and
@@ -219,14 +232,83 @@ class QueueDefault2220Test {
         assertEquals(listOf("prompt:right away"), prompts())
     }
 
-    @Test fun steerInTheArrowMenuStillReachesAWorkingClaudeNow() = screen {
-        rule.runOnUiThread { vm.setComposerDraft("p1", "change course") }
-        up()
-        rule.onNodeWithContentDescription("Send options").performClick()
-        menu("Steer (send immediately)").performClick()
+    /** 2.2.32: the blue button reaches a working agent now, and Queue is in the menu. */
+    @Test fun theBlueButtonSteersAWorkingClaude() = screen {
+        tapBlue("change course")
         until("steered") { prompts().isNotEmpty() }
         assertEquals(listOf("prompt:change course"), prompts())
         assertTrue(vm.queued.isEmpty())
+        assertEquals("no question", 0, rule.onAllNodes(isDialog()).fetchSemanticsNodes().size)
+    }
+
+    @Test fun theBlueButtonSteersAWorkingPi() = screen(agent = "pi", frame = "pi is working") {
+        tapBlue("look here first")
+        until("steered") { prompts().isNotEmpty() }
+        assertEquals(listOf("prompt:look here first"), prompts())
+        assertTrue(vm.queued.isEmpty())
+    }
+
+    @Test fun theBlueButtonSteersAWorkingCodex() = screen(agent = "codex", frame = "Codex is working") {
+        tapBlue("two lines\nof guidance")
+        until("steered") { prompts().isNotEmpty() }
+        assertEquals(1, prompts().size)
+        assertTrue(vm.queued.isEmpty())
+    }
+
+    @Test fun queueInTheMenuWaitsForTheTurnToEnd() = screen {
+        type("after this")
+        rule.onNodeWithContentDescription("Send options").performClick()
+        menu(QUEUE).performClick()
+        passes(2)
+        assertTrue("nothing typed while it works: $writes", writes.isEmpty())
+        assertInlineOnly("after this")
+        assertEquals("", vm.composerDraft("p1"))
+        becomes(Status.IDLE)
+        until("sent once ready") { prompts().isNotEmpty() }
+        assertEquals(listOf("prompt:after this"), prompts())
+    }
+
+    /** A Codex row the user queued on purpose is not steered by the queue's own passes. */
+    @Test fun queueInTheMenuKeepsACodexMessageForTheNextTurn() = screen(agent = "codex",
+        frame = res("/screens/codex/live-2026-11-26-busy/empty.ansi")) {
+        type("after this turn")
+        rule.onNodeWithContentDescription("Send options").performClick()
+        menu(QUEUE).performClick()
+        rule.runOnUiThread { state("foreground", true); vm.queuePass() }
+        passes(2)
+        assertTrue("not steered: $writes", writes.isEmpty())
+        assertEquals(listOf("after this turn"), vm.queued.map { it.text })
+    }
+
+    /** Grok holds a typed message until its turn ends, and its only faster key cancels the turn: the app's queue keeps it. */
+    @Test fun anAgentWithNoSteerPathSaysQueueOnTheButton() = screen(agent = "grok", frame = "grok is working") {
+        type("later on grok")
+        rule.onNode(hasText("Queue") and hasClickAction()).performClick()
+        rule.waitForIdle()
+        assertInlineOnly("later on grok")
+        passes(2)
+        assertTrue("nothing typed: $writes", writes.isEmpty())
+    }
+
+    /** Agents refuse or misread most slash commands mid-turn, so one still waits. */
+    @Test fun aSlashCommandStillWaitsForAWorkingAgent() = screen {
+        type("/compact")
+        rule.onNode(hasText("Queue") and hasClickAction()).performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("/compact"), vm.queued.map { it.text })
+        assertTrue(writes.isEmpty())
+    }
+
+    /** A question that is open on the fresh read holds a steered message: nothing is typed, and it goes after the answer. */
+    @Test fun aSteerThatMeetsAQuestionIsKeptAndGoesAfterIt() = screen {
+        rule.runOnUiThread { frame = question }
+        tapBlue("not into the dialog")
+        passes(1)
+        assertTrue("never typed into the prompt: $writes", writes.isEmpty())
+        rule.onAllNodesWithText("not into the dialog").assertCountEquals(1)
+        becomes(Status.IDLE)
+        until("after the answer") { prompts().isNotEmpty() }
+        assertEquals(listOf("prompt:not into the dialog"), prompts())
     }
 
     @Test fun severalMessagesGoInTheOrderWritten() = screen {

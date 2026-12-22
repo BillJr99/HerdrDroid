@@ -204,11 +204,11 @@ class RefusalAudit2215Test {
         assertEquals(listOf("esc"), sent)
     }
 
-    /** R123 (silent drop): a Send draft tap on a draft the card no longer offers now says why. */
+    /** R123 (silent drop): a Clear draft tap on a draft the card no longer offers says why (Send checks for itself, 2.2.32). */
     @Test fun aDraftTapThatCannotActSaysSo() = fixture("claude", "working on it") {
         status(Status.IDLE)
         val target = checkNotNull(vm.cardTarget("p1"))
-        vm.sendPaneDraft(AppViewModel.PaneDraftShown(target, "half typed", actionable = false, clearable = false))
+        vm.clearPaneDraftImpl(AppViewModel.PaneDraftShown(target, "half typed", actionable = false, clearable = false))
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(DRAFT_NOT_OFFERED, vm.notice)
         assertTrue(sent.isEmpty())

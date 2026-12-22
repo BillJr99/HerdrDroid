@@ -57,7 +57,7 @@ class DrawerModelLabel2215UiTest {
             record(vm, pi, "\u001b[2m↑330k ↓202k R48M CH99.9% 46.8%/1.0M (auto) longcat__LongCat-2.6-Flash-Preview • medium\u001b[0m", 1)
             assertEquals("LongCat-2.6-Flash-Preview · medium", vm.modelLine(pi.id))
             rule.setContent { SessionDrawer(vm) }
-            checkRow("Lab · LongCat-2.6-Flash-Preview · medium · pi")
+            checkRow("LongCat-2.6-Flash-Preview · medium")
         } finally {
             vm.clearForTest()
         }
@@ -80,9 +80,9 @@ class DrawerModelLabel2215UiTest {
             assertEquals("Mistral Medium 3.5 · high", vm.modelFor(server.id, "2"))
             assertEquals("llmproxy/flagship__free · medium", vm.modelFor(server.id, "3"))
             rule.setContent { SessionDrawer(vm) }
-            checkRow("Lab · llmproxy/flagship__free · omp")
-            checkRow("Lab · Mistral Medium 3.5 · high · vibe")
-            checkRow("Lab · llmproxy/flagship__free · medium · pi")
+            checkRow("llmproxy/flagship__free")
+            checkRow("Mistral Medium 3.5 · high")
+            checkRow("llmproxy/flagship__free · medium")
             // No row carries another pane's model.
             assertEquals(1, rule.onAllNodesWithText("Mistral Medium", substring = true).fetchSemanticsNodes().size)
 
@@ -97,7 +97,7 @@ class DrawerModelLabel2215UiTest {
             assertEquals("llmproxy/flagship__free", vm.modelFor(server.id, "1"))
             // ... and the new session's own footer names its model on the next read.
             rule.runOnIdle { record(vm, restarted, res("/screens/vibe/live-2026-12-04-2215/vibe-idle-empty.ansi"), 4) }
-            checkRow("Lab · GLM 5.3 Flash (Mistral Hosted) · high · vibe")
+            checkRow("GLM 5.3 Flash (Mistral Hosted) · high")
         } finally {
             vm.clearForTest()
         }

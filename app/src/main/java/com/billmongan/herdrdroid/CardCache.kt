@@ -84,7 +84,10 @@ internal fun AppViewModel.rememberCard(server: String, pane: Pane, prompt: Promp
 internal fun AppViewModel.rememberOpenCard(server: String?, paneId: String, prompt: Prompt?, shows: CardShows, screen: String) {
     val pane = server?.let { paneOn(it, paneId) } ?: return
     when (shows) {
-        CardShows.CARD, CardShows.NONE -> rememberCard(server, pane, prompt, screen)
+        CardShows.CARD, CardShows.NONE -> {
+            rememberCard(server, pane, prompt, screen)
+            if (prompt == null) questionClosed(server, pane, screen)
+        }
         // Another question is being drawn: the old one is over, whatever the next read says.
         CardShows.READING -> cardCache.get(server, paneId, pane)?.let { old ->
             if (prompt != null && prompt.worthKeeping() && !sameAsk(old.prompt, prompt)) cardCache.drop(server, paneId)
@@ -108,7 +111,7 @@ internal fun AppViewModel.onPaneText(server: String, pane: Pane, occupant: Occup
     val blocked = pane.status == Status.NEEDS_YOU
     val screen = sanitizeLivePaneText(rows)
     val version = versionFor(server, pane.agent)
-    val prompt = detectPrompt(screen, blocked, pane.agent, version)?.forCard() ?: return
+    val prompt = detectPrompt(screen, blocked, pane.agent, version)?.forCard() ?: return questionClosed(server, pane, screen)
     val read = questionRead(screen, prompt, pane.agent, version, blocked)
     if (read.topped && read.complete && !read.refused && prompt.worthKeeping()) rememberCard(server, pane, prompt, screen, readAt)
 }

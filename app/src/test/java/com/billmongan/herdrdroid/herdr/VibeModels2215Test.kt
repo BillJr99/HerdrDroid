@@ -140,7 +140,7 @@ class VibeModels2215Test {
     @Test fun `each harness's footer names its model, from a live capture`() {
         val want = mapOf(
             "codex" to ("codex-start" to "GPT-6.2-Sol · default"),
-            "grok" to ("grok-idle" to "Grok 4.7 (high) · auto-review"),
+            "grok" to ("grok-idle" to "Grok 4.7 (high)"),
             "opencode" to ("opencode-idle" to "Big Pickle OpenCode"),
             "omp" to ("omp-idle" to "llmproxy/flagship__free"),
             "pi" to ("pi-idle" to "llmproxy/flagship__free · medium"),

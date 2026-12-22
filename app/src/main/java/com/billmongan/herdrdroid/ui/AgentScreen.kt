@@ -8,9 +8,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import com.billmongan.herdrdroid.queueFromMenu
+import com.billmongan.herdrdroid.steerClaude
+import com.billmongan.herdrdroid.steersNow
 import com.billmongan.herdrdroid.AnswerAct
 import com.billmongan.herdrdroid.AnswerPhase
 import com.billmongan.herdrdroid.HeldAnswer
+import com.billmongan.herdrdroid.heldAnswer
 import com.billmongan.herdrdroid.HeldCard
 import com.billmongan.herdrdroid.cachedPaneRows
 import com.billmongan.herdrdroid.giveCardAnswer
@@ -122,6 +126,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.liveItems
+import com.billmongan.herdrdroid.pickTerminal
+import com.billmongan.herdrdroid.terminalPicked
 import com.billmongan.herdrdroid.TranscriptMode
 import com.billmongan.herdrdroid.transcript.rowsOf
 import com.billmongan.herdrdroid.Link
@@ -170,7 +177,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // silently become an unbound answer or be sent as chat after losing its target.
     val answerDraft = vm.chatAnswerDraft(draftServer, paneId)
     fun setAnswerDraft(draft: AppViewModel.ChatAnswerDraft?) = vm.setChatAnswerDraft(draftServer, paneId, draft)
-    var fullTerminal by rememberSaveable { mutableStateOf(false) }
+    var fullTerminal by rememberSaveable(vm.current?.id, paneId) { mutableStateOf(vm.terminalPicked(paneId)) }
     // Terminal view shows the strip by default; Hide keys sets this so it stays hidden there. It is
     // reset on entering Terminal view, so each visit starts with the keys a key-driven screen needs.
     var keysHidden by rememberSaveable(paneId) { mutableStateOf(false) }
@@ -301,7 +308,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 // Once the log is found, stream it (replies show within about a third of a
                 // second); if streaming doesn't work here, poll every 1.5 seconds instead.
                 // A follow that returns at once waits out the same gap, so a dead stream cannot spin.
-                if (vm.transcriptState == TranscriptMode.ON && streamFailures < 3) {
+                // 2.2.32: a kept copy is confirmed by one read first: a stream may say nothing until the log grows.
+                if (vm.transcriptState == TranscriptMode.ON && !vm.transcriptSaved && streamFailures < 3) {
                     followed = vm.followTranscript(paneId)
                     if (followed) streamFailures = 0 else streamFailures++
                 }
@@ -502,7 +510,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         vm.paneReadProblem == null && ChatFallback.promptLike(screenText, pane?.agent)
     }
     // A question dialog the log says is open is never left as chat text only, whatever the screen read gave.
-    val logItems = if (vm.transcriptPane == paneId) vm.transcriptItems else emptyList()
+    val logItems = if (vm.transcriptPane == paneId) vm.liveItems else emptyList()
     val promptLike = promptOnScreen || remember(logItems, status) { TextQuestion.dialogOpenInLog(logItems, status) }
     val rawArmed = vm.rawAnswerNote(paneId) != null
     // 2.2.20 (the user: the fallback "comes up when not needed just the card hasn't finished rendering yet"): only once
@@ -587,6 +595,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 val snapshot = normalMessage
                 vm.sendToFreshClaudeComposer(vm.cardTarget(paneId), text) {
                     if (draftServer == vm.current?.id && vm.composerDraft(paneId) == snapshot) vm.clearComposerDraft(paneId)
+                    if (steer) vm.steerClaude(pane, text)
                 }
                 return
             }
@@ -865,6 +874,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 busy = vm.paneDraftBusy(paneId),
                 sendNote = checked?.sendNote,
                 onSend = vm::sendPaneDraft,
+                sameTarget = { a, b -> sameDraftPane(a.target.server, a.target.pane, b.target.server, b.target.pane) },
                 onClear = vm::clearPaneDraft,
                 onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
                 holdNote = reason,
@@ -1073,7 +1083,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 ChatOverflowMenu(menu, menuItems, onDismiss = { menu = false }) { item ->
                     menu = false
                     when (item.key) {
-                        ChatMenuKeys.VIEW -> { fullTerminal = !fullTerminal; if (fullTerminal) follow.reopen() }
+                        ChatMenuKeys.VIEW -> { fullTerminal = !fullTerminal; vm.pickTerminal(paneId, fullTerminal); if (fullTerminal) follow.reopen() }
                         ChatMenuKeys.FIND -> finding = true
                         ChatMenuKeys.HISTORY -> vm.screen = Screen.History(paneId)
                         ChatMenuKeys.FILES -> pane?.let { vm.openFiles(it.cwd.ifBlank { "~" }) }
@@ -1435,9 +1445,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 } else if (!vm.screenViewReady(paneId) && vm.paneReadProblem == null) {
                     // 2.2.0: an agent with a chat log shows that log; the terminal parsed into a chat showed
                     // here for a moment first, then jumped to the chat. The card below still shows at once.
+                    // 2.2.32: never the terminal here first; "Terminal view" in the menu shows it.
                     Text("Loading the chat…", color = Palette.Muted, fontSize = 15.sp)
-                    // 2.2.20: what the agent shows now is readable meanwhile, as the terminal it is.
-                    if (text.isNotBlank()) { TerminalView(text, null, liveSize); CarryPlaceIntoChat(scroll, chatFollow) }
                 } else if (text.isBlank()) {
                     // Say why the screen isn't there, rather than "Loading…" for ever (1.4.2).
                     Text(vm.terminalReadProblem?.let { "The app couldn't read this pane's screen yet ($it). It keeps trying." } ?: "Loading…",
@@ -1539,7 +1548,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // 2.2.20: every other question the app can answer, with the card it has in Chat.
             if (fullTerminal) prompt?.takeIf(::terminalQuestionShown)?.let { p -> TerminalQuestion(keyboardUp) { questionCardBody(p, false) } }
             if (fullTerminal) prompt?.takeIf(::terminalPermissionShown)?.let { p ->
-                TerminalPermission(p, sending = vm.answerInFlight(paneId)) { c ->
+                TerminalPermission(p, sending = vm.answerInFlight(paneId) ||
+                    vm.heldAnswer(vm.current?.id, paneId)?.phase == AnswerPhase.SENDING) { c ->
                     vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Pick(c), c.label)
                 }
             }
@@ -1552,7 +1562,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // With a question open, its card is one tap away.
-                        if (commandScreen != null || prompt != null) ComposerChip("Back to chat", false) { fullTerminal = false }
+                        if (commandScreen != null || prompt != null) ComposerChip("Back to chat", false) { fullTerminal = false; vm.pickTerminal(paneId, false) }
                         commandScreen?.let { c ->
                             Text(if (c == "/usage" && pane?.agent == "hermes") "$c: usage report" else "$c: use the keys to choose",
                                 color = Palette.Muted, fontSize = 12.5.sp, maxLines = 1, softWrap = false)
@@ -1602,7 +1612,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     onSend = { send() },
                     onCancel = { setAnswerDraft(null) },
                 )
-            } else ChatComposer(
+            } else {
+            // 2.2.32: in Chat the blue button sends into a working agent's turn, and Queue is in the arrow's menu. A message
+            // that can't steer (see [steersNow]) waits in the app as before, and the button says Queue. Terminal view keeps
+            // Send when ready on the button and Steer in the menu.
+            val waits = pane?.agent != null && !vm.linkDown && vm.sendWaits(pane) && !typingAnswer && prompt == null && !usageBlocksInput && !backgroundDrawer
+            val steers = waits && !fullTerminal && pane != null && vm.steersNow(pane, message)
+            ChatComposer(
                 value = message,
                 onValueChange = { new ->
                     // With Ctrl or Alt on, a typed character becomes a key chord instead of text.
@@ -1620,7 +1636,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 else if (waitingForHermes) "Send when Hermes is ready"
                 else if (questionCard?.claudeAsk == true && questionCard.choices.any { questionCard.isClaudeWriteInChoice(it) }) "Type your answer"
                 else if (questionCard != null) "Send after answer"
-                else if (pane != null && vm.sendWaits(pane)) "Send when ${pane.agentName} is ready"
+                else if (pane != null && vm.sendWaits(pane) && !steers) "Send when ${pane.agentName} is ready"
                 else "Message ${pane?.agentName ?: "this tab"}",
                 // 2.2.8 (the user: "I can't send a message while a question card is open ... let me send it
                 // from the app at least"): Send stays on while a question is open; the message waits in
@@ -1630,12 +1646,12 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     !((usageBlocksInput || backgroundDrawer) && typingAnswer) &&
                     (composerBangSendLabel(false, typingAnswer, questionCard, pane.agent, normalMessage) == null ||
                         (!usageBlocksInput && !backgroundDrawer && com.billmongan.herdrdroid.herdr.isTypedBangCommand(pane.agent, normalMessage))),
-                onSend = { send() },
+                onSend = { send(steer = steers) },
                 working = status == Status.WORKING,
                 onStop = pane?.let { p -> { vm.stopPane(p) } },
-                // 2.2.20: Send waits in the app while the agent works; Steer, in the arrow's menu, reaches it
-                // now (herdr's agent prompt reaches a working agent).
-                onSteer = if (pane?.agent != null && !vm.linkDown && vm.sendWaits(pane) && !typingAnswer && prompt == null && !usageBlocksInput && !backgroundDrawer) ({ send(steer = true) }) else null,
+                steerLabel = if (waits && !fullTerminal && !steers) "Queue" else null,
+                onSteer = if (waits && !steers) ({ send(steer = true) }) else null,
+                onQueue = if (steers) ({ vm.queueFromMenu(pane, message, draftServer) }) else null,
                 onAttach = { uri -> vm.attach(uri, paneId) },
                 attachBusy = vm.uploading,
                 commands = SlashCommands.forAgent(pane?.agent),
@@ -1690,6 +1706,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     })
                 },
             )
+            }
         }
     }
 

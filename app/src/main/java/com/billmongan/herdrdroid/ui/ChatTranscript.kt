@@ -157,16 +157,6 @@ class ChatFollow {
     val first = androidx.compose.runtime.mutableStateOf(true)
     /** The question card last shown here, so one that came while you were on another pane still counts as new (2.2.20). */
     internal var footerKey: Any? = UNSEEN
-    internal var draggedWhileLoading = false
-    internal var above = 0
-    /** Opens the chat [px] above its end (2.2.20). */
-    internal fun openAbove(px: Int) {
-        draggedWhileLoading = false
-        if (px <= TERMINAL_BOTTOM_SLOP) return
-        above = px
-        first.value = true
-        stick.value = false
-    }
     internal companion object { val UNSEEN = Any() }
 }
 
@@ -281,8 +271,6 @@ fun TranscriptChat(
         if (first) {
             first = false
             state.scrollToItem(total - 1)
-            if (follow.above > 0) state.scrollBy(-follow.above.toFloat())
-            follow.above = 0
         } else if (!state.isScrollInProgress && !place.stands && (stick || atBottom || pendingGrew)) {
             if (pendingGrew) stick = true
             state.animateScrollToItem(total - 1)

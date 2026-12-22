@@ -254,10 +254,11 @@ fun TabsScreen(vm: AppViewModel) {
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                 Text("${p.agentName} · ${p.folder}", color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text("on ${server.label} · tap to switch", color = Palette.Muted, fontSize = 12.5.sp)
+                                val model = vm.modelFor(server.id, p.id)
+                                model?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                                 val saved = vm.servers.firstOrNull { it.id == server.id }
                                 if (vm.showQuotas && saved?.paneQuotaCommand == server.paneQuotaCommand && saved != null) {
                                     val usage = vm.quotaFor(server.id, p, false)
-                                    val model = vm.modelFor(server.id, p.id)
                                     AgentQuota(com.billmongan.herdrdroid.herdr.shownPaneQuota(usage, p, model), usage, model, vm.holdFor(server.id, p), p.agent)
                                 }
                             }
@@ -392,15 +393,16 @@ internal fun PaneCard(
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.Top) {
             Box {
                 AgentTile(p.initial, p.status, size = 40, draft = draft, chatDraft = chatDraft, blocked = blocked, command = commandPending)
-                HeldAnswerMark(answer, p.id, at = Alignment.TopEnd)
+                HeldAnswerMark(answer, p.id, asking = p.status == Status.NEEDS_YOU || commandPending, at = Alignment.TopEnd)
             }
             Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // 2.2.32: badges with no room beside the name go under it, so neither is cut at a large font size.
+                NameAndBadges({
                     Text(
                         if (p.folder.isNotBlank()) "${p.agentName} · ${p.folder}" else p.agentName,
-                        fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = Palette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                        fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = Palette.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
+                }) {
                     warningCount?.let { PaneWarningBadge(it) }
                     if (chatDraft) {
                         ChatDraftBadge(
@@ -422,6 +424,16 @@ internal fun PaneCard(
                 } else if (showQuotas) paneQuota?.let { PaneQuotaText(it) }
             }
         }
+    }
+}
+
+/** An agent's name with its badges at the right, or under it when they don't fit on one line. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun NameAndBadges(name: @Composable () -> Unit, badges: @Composable () -> Unit) {
+    androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Box(Modifier.padding(end = 6.dp)) { name() }
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) { badges() }
     }
 }
 

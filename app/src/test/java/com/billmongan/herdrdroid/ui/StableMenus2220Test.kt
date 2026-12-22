@@ -111,4 +111,24 @@ class StableMenus2220Test {
         rule.onNodeWithContentDescription("Send options").performClick()
         item("Stop").assertExists()
     }
+
+    /** 2.2.32: the button sends now, and Queue is a menu item that stays in place, grey, once it no longer applies. */
+    @Test fun queueIsInTheMenuWhenTheButtonSendsNow() {
+        rule.setContent {
+            ChatComposer(value = "a draft", onValueChange = {}, placeholder = "Message", canSend = true, onSend = { fired += "steer" },
+                working = working, onStop = { fired += "stop" }, onQueue = if (steers) ({ fired += "queue" }) else null, compact = true)
+        }
+        val button = rule.onNodeWithText("Send")
+        assertEquals("Send immediately", button.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].label)
+        button.performClick()
+        rule.onNodeWithContentDescription("Send options").performClick()
+        item("Steer (send immediately)").assertDoesNotExist()
+        item("Queue (send when ready)").performClick()
+        rule.runOnIdle { assertEquals(listOf("steer", "queue"), fired.toList()) }
+        rule.onNodeWithContentDescription("Send options").performClick()
+        val stop = item("Stop").place()
+        changed { steers = false }
+        assertEquals(stop, item("Stop").place())
+        item("Queue (send when ready)").assertIsNotEnabled()
+    }
 }

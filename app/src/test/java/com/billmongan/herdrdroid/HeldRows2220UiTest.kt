@@ -7,9 +7,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Backend
@@ -136,28 +133,10 @@ class HeldRows2220UiTest {
         assertFalse("it must not bring up the raw keys", ChatFallback.isRefusal(HELD_KEY_REFUSAL))
     }
 
-    @Test fun aPlaceScrolledToWhileTheChatLoadsIsTheChatsPlace() {
-        show(terminal = false, rows = (1..150).map { "row $it" })
-        rule.onRoot().performTouchInput { swipeDown(startY = centerY, endY = centerY + 300f) }
-        rule.waitForIdle()
-        rule.runOnUiThread {
-            state("transcriptItems", (1..80).map { com.billmongan.herdrdroid.transcript.UserItem("u$it", "message $it") })
-            vm.transcriptPane = "p1"
-            state("transcriptState", TranscriptMode.ON)
-        }
-        repeat(20) { rule.mainClock.advanceTimeBy(50) }
-        rule.waitForIdle()
-        val place = vm.viewPlaces.of("held", "p1", vm.pane("p1"))
-        rule.runOnIdle {
-            assertTrue("scrolled up", place.chat.canScrollForward)
-            assertTrue("but not to the start", place.chat.firstVisibleItemIndex > 0)
-            assertFalse(place.chatFollow.stick.value)
-        }
-    }
-
-    @Test fun theChatShowsWhatTheAppHoldsWhileItsLogIsRead() {
+    // 2.2.32 (the user: chat rendering first, not the terminal view): the kept rows no longer stand in for a chat.
+    @Test fun theChatDrawsNoTerminalRowsWhileItsLogIsRead() {
         show(terminal = false)
         assertEquals(1, count("Loading the chat"))
-        assertEquals(1, count("row two"))
+        assertEquals(0, count("row two"))
     }
 }
