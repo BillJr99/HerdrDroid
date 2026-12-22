@@ -58,7 +58,7 @@ class AgentsWidget2233Test {
     @Test fun everyServerCountsAndTheLongestWaitComesFirst() {
         val s = two()
         assertEquals(listOf(2, 1, 1), listOf(s.waiting, s.working, s.held))
-        assertEquals(listOf("claude" to "Alpha", "Pi" to "Beta").map { it.second }, s.queue().map { it.second })
+        assertEquals(listOf("Claude" to "Alpha", "pi" to "Beta"), s.queue().map { it.first.name to it.second })
         assertEquals("the wait goes on from when it was first seen", now - 12 * min, s.queue().first().first.since)
     }
 
@@ -102,7 +102,7 @@ class AgentsWidget2233Test {
             val said = listOfNotNull(v.text(R.id.widget_count), v.text(R.id.widget_summary), v.text(R.id.widget_when),
                 v.findViewById<TextView>(R.id.widget_list)?.text, v.contentDescription).joinToString()
             assertTrue(said, "2" in said && "1 working" in said)
-            for (name in listOf("claude", "Pi", "Alpha", "Beta")) assertFalse("$name in $said", name in said)
+            for (name in listOf("Claude", "pi", "Alpha", "Beta")) assertFalse("$name in $said", name in said)
         }
     }
 
