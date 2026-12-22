@@ -1073,6 +1073,7 @@ To keep a new test class safe:
 - When someone was typing in a pane a moment ago, Send waits until the typing stops and then sends by itself. It no longer shows a warning, and it no longer takes the app's own text or an agent's suggestion for typing. A draft left in the box still holds the message.
 - The title bar, the agent list and the drawer show quota and hold for every agent pane on every server. The app checks about once a minute while it is open, and a failed read keeps the last figure with its age. A figure that comes from another server names that server. A pane shows Held only when its own server says so, or its own account is at 95%.
 - In a Claude question, a long typed answer that wraps over several rows is now submitted, also when it replaces an earlier answer. A moving spinner, a re-wrapped line or a slow tap no longer makes the app say that the question may be new.
+- A Pi or Oh My Pi pane that has just started a session shows an empty chat until its first reply, not another pane's chat. A message sent to one of these panes from another server is now confirmed there.
 
 ### 2.2.31
 
