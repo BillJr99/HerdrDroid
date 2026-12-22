@@ -189,11 +189,14 @@ internal object BangCommands {
     private val ORDER_TAIL = Regex("""(?i)^\s*(?:[.:!]?\s*$|[.!]\s|yourself\b|(?:in|from|on) (?:a|your|the)\b|and (?:then )?(?:tell|let|send|paste|reply|share|report|say)\b|,? (?:then|and then)\b|(?:when|once) you\b|now\b|for me\b)""")
     /** An example, a report of what ran, someone's output or a file's content: never a request. */
     private val NOT_ORDER = Regex("""(?i)\bfor (?:example|instance)\b|\be\.g\.|\bexamples?\b|\bme to (?:run|execute)\b|\bsuch as\b|\b(?:I|we|it|he|she|they|you|CI|which|that|script|hook|job|workflow|test|step|agent)(?:'ve|'ll|'d| have| has| had| will| would| just| already| also| then| can| could)* (?:run|ran|runs|executed?s?|typed?|used|installed)\b(?! it yourself)|\b(?:do not|don't|never|avoid|instead of|rather than|without|if you (?:ever|want(?! me to)|like|prefer|would))\b|\b(?:contains?|contents?|reads|outputs?|prints?|printed|shows?|showed|says|said|returns?|returned|results?|looks? like|logs?|failed|see|quoted?)\b[^.]*:\W*$""")
+    /** "I already ran", "we have run", and what may stand between that and the colon: "this command", "it earlier". */
+    private const val HAS_RUN = """\b(?:(?:I|we|you|it|this|that|they|command)(?:['\u2019](?:ve|d)| have| had| has| was| already| just)* (?:ran|executed)|(?:I|we)(?:['\u2019]ve| have)(?: already| just)* run)"""
+    private const val WHAT_RAN = """(?: (?:this|that|it|these|those|the))?(?: (?:following|same|exact|shell))?(?: (?:command|one|line|script)s?)?(?: (?:already|earlier|before|successfully|for you|myself))*"""
     /**
      * 2.2.33: the words right above a block or a line that is one "! command", when they show it as output or as something
      * that ran, or forbid it. No other words about it keep its card away.
      */
-    private val REPORTED = Regex("""(?i)\b(?:contains?|reads|prints?|printed|shows?|showed|says|said|returns?|returned|(?:I|we|you|it|this|that|they)(?: have| had| already| just)* ran)(?: (?:this|that|it|the following))?\s*:\W*$|^\W*(?:the )?(?:\w+ )?(?:output|log|result|error)s?\s*:\W*$|^\W*(?:please )?(?:do not|don['\u2019]t|never) (?:run|execute|type|paste|use)\b""")
+    private val REPORTED = Regex("""(?i)(?:\b(?:contains?|reads|prints?|printed|shows?|showed|says|said|returns?|returned)|$HAS_RUN)$WHAT_RAN\s*:\W*$|^\W*(?:the )?(?:\w+ )?(?:output|log|result|error)s?\s*:\W*$|^\W*(?:please )?(?:do not|don['\u2019]t|never) (?:run|execute|type|paste|use)\b""")
     private fun reported(before: String) = REPORTED.containsMatchIn(lastSentence(before))
     private val YOU_RUN = Regex("""(?i)\b(?:can|could|would|will) you (?:please )?(?:run|execute)\b|\byou (?:can|could|will|'ll) (?:now |then )?(?:run|execute)\b|\byou(?:'ll| will)? (?:need|have) to (?:run|execute|type|paste)\b""")
     private val ASKED_AFTER = Regex("""(?i)^\W*(?:please )?run (?:it|that|this|them|these)\b(?! (?:to|will|would))""")
@@ -617,10 +620,10 @@ internal fun bangCommandShown(screen: String, command: String, agent: String?): 
         return rest.isEmpty()
     }
     // 2.2.33: Claude Code draws a command as its own "! " row, over its result or "Queued". The first word may stand further
-    // down as well ("permissions" in the footer holds "rm"), so the newest such row is judged first.
+    // down as well ("permissions" in the footer holds "rm"), so the newest such row alone decides.
     if (agent?.let(::canonicalAgent) == "claude") {
         val own = rows.indexOfLast { it.startsWith("! ") }
-        if (own >= 0 && sameBang(bangRow(rows, own), "! ${command.trim()}")) return true
+        if (own >= 0) return sameBang(bangRow(rows, own).drop(2).trimStart(), command)
     }
     val flat = rows.map { it.replace(" ", "") }
     // The command's first word, as drawn: "python3" from "python3 -I ...", so a wrap that splits the path still finds
