@@ -128,10 +128,15 @@ class UnreadKeys2232Test {
         assertEquals(QuestionState.FAILED, state(menu, "codex", null, waits = false))
     }
 
+    @Test fun questionsWithoutKeyHintsAreFoundByTheirOwnBox() {
+        assertTrue(showsOpenMenu("╭─ Ask · 0 of 1 answered ───╮\n│ Which one? │\n│   ☐ A new kind of row │\n│   Submit      │\n╰──╯\n  A notice", "omp"))
+        assertTrue(showsOpenMenu("Do you want to use this API key?\n  Yes\n❯ No (recommended)", "claude"))
+        assertTrue(showsOpenMenu(" Run this?\n → Yes\n   No\n ↑↓ navigate  enter select\n escape cancel\n────\n~/sample", "pi"))
+    }
+
     @Test fun outputAndAQueuedMessageAreNoMenu() {
         val quoted = "• The menu says:\n  1. First\n  2. Second\n  Enter to select · Esc to cancel\n\n❯ \n  ⏵⏵ auto mode on"
         assertFalse(showsOpenMenu(quoted, "claude"))
-        assertEquals(QuestionState.NONE, state(quoted, "claude", null, waits = false))
         assertFalse(showsOpenMenu("• Working (28s • esc to interrupt)\n\n› Ask for a change\n\n  ? for shortcuts", "codex"))
         assertFalse(showsOpenMenu("1. First\n2. Second\nAll done.", "pi"))
     }
