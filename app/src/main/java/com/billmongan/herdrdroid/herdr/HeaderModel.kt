@@ -19,6 +19,23 @@ fun headerModel(agent: String?, known: String?, screen: String = "", terminalTit
     return found?.let { tidyHeaderModel(agent, it) }?.takeIf { it.isNotBlank() }
 }
 
+/** What a pi session log says of its newest reply: the model it was [asked] of, and the one that [answered]. */
+internal data class AnsweredModel(val asked: String, val answered: String)
+
+/** By session log file, as [Herdr.logModels] last read it. */
+internal val answeredModels = androidx.compose.runtime.mutableStateMapOf<String, AnsweredModel>()
+
+/**
+ * 2.2.32: [model] as the lists show it. A route such as "llmproxy/longcat · medium" doesn't say which model
+ * answers, so the one that answered the pane's last reply on that same route comes first:
+ * "LongCat-2.5 · medium · via llmproxy/longcat".
+ */
+internal fun withAnsweredModel(pane: Pane?, model: String?): String? {
+    val reply = pane?.sessionLog?.let { answeredModels[it] } ?: return model
+    val route = model?.substringBefore(" · ")
+    return if (route != reply.asked || route == reply.answered) model else "${reply.answered}${model.removePrefix(route)} · via $route"
+}
+
 /**
  * Grok's composer footer carries its approval mode after the model ("Grok 4.7 (high) ·
  * auto-review"); the title bar shows the model and its effort only ("Grok 4.7 (high)").

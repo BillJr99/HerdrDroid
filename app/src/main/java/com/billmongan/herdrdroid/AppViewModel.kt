@@ -218,6 +218,7 @@ import com.billmongan.herdrdroid.herdr.visiblePaneWarnings
 import com.billmongan.herdrdroid.herdr.paneWarningGuidance
 import com.billmongan.herdrdroid.herdr.DeliveryUncertain
 import com.billmongan.herdrdroid.herdr.footerModel
+import com.billmongan.herdrdroid.herdr.withAnsweredModel
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.codexHooksBrowserPassive
 import com.billmongan.herdrdroid.herdr.RelayResult
@@ -720,7 +721,7 @@ class AppViewModel internal constructor(
     private fun noteModels() { mergeSeenModelsJson(prefs.seenModels, panes, models)?.let { prefs.seenModels = it } }
 
     /** The model line for a card: the model, plus the effort when it isn't already part of it. */
-    fun modelLine(paneId: String): String? = formatModelLine(models[paneId], efforts[paneId])
+    fun modelLine(paneId: String): String? = formatModelLine(withAnsweredModel(pane(paneId), models[paneId]), efforts[paneId])
     var paneText by mutableStateOf("")
         private set
     /** When the successful read that produced [paneText] happened (epoch millis); 0 when none. */
@@ -1451,6 +1452,7 @@ class AppViewModel internal constructor(
                 val blockedIds = listed.filter { it.status == Status.NEEDS_YOU }.map { it.id }.toSet()
                 serverPaneDrafts[s.id]?.minus(blockedIds)?.let { serverPaneDrafts = serverPaneDrafts + (s.id to it) }
             }
+            runCatching { watched.logModels(eligible.filter { it.sessionLog != null }) }
             withBusy(listed, runCatching { watched.workCounts(watched.panes0Cache, transcriptScript).second }.getOrDefault(emptyMap()))
         }.getOrNull()
         else runCatching {
@@ -1621,7 +1623,7 @@ class AppViewModel internal constructor(
         val withAgent = fresh.filter { it.agent != null && (it.scrollOffset ?: 0) == 0 }
         val sequence = ++modelReadSequence
         val footers = runCatching { h.previews(withAgent.map { it.id }) }.getOrNull().orEmpty()
-        val fromLogs = runCatching { h.logModels(withAgent.filter { it.id !in footers ||
+        val fromLogs = runCatching { h.logModels(withAgent.filter { it.sessionLog != null || it.id !in footers ||
             footerModel(it.agent, footers.getValue(it.id).tail) == null }) }.getOrNull().orEmpty()
         if (s.id != current?.id) {
             val fallback = fromLogs.filterKeys { id ->
@@ -3309,9 +3311,7 @@ class AppViewModel internal constructor(
             }
         }
         // Claude can report the model in its own reply log, when the current screen has no footer.
-        val unproven = snapshot.values.filter { p ->
-            lastModelFooter[server to p.id]?.first?.sameCardOccupant(p) != true
-        }
+        val unproven = snapshot.values.filter { p -> p.sessionLog != null || lastModelFooter[server to p.id]?.first?.sameCardOccupant(p) != true }
         quietly { it.logModels(unproven) }?.let { fromLog ->
             if (!currentRead()) return
             val applicable = fromLog.filterKeys { id ->
@@ -12141,7 +12141,7 @@ class AppViewModel internal constructor(
 
     /** The model an agent last used, on any server, when the app knows it. */
     fun modelFor(serverId: String, paneId: String): String? =
-        if (serverId == current?.id) modelLine(paneId) else modelCache[serverId]?.get(paneId)
+        if (serverId == current?.id) modelLine(paneId) else withAnsweredModel(serverPanes[serverId]?.firstOrNull { it.id == paneId }, modelCache[serverId]?.get(paneId))
 
     /** Bumped when another server's models are read, so the drawer redraws. */
     var modelsVersion by mutableStateOf(0)

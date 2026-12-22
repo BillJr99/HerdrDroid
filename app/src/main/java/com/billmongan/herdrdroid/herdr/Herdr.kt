@@ -388,6 +388,8 @@ class Herdr internal constructor(
             } ?: "junie".takeIf { agent == "junie" }?.let {
                 p.optJSONObject("tokens")?.optString("bill_session")?.takeIf { it.isNotBlank() }
             },
+            sessionLog = p.optJSONObject("agent_session")?.takeIf { it.optString("kind") == "path" && it.optString("agent") == p.optString("agent") }
+                ?.optString("value")?.takeIf { it.endsWith(".jsonl") },
             focused = p.optBoolean("focused", false),
             // 2.2.20: herdr says working for Claude's background agents too; its title shows "✳" then, a spinner in a turn.
             backgroundBusy = agent == "claude" && p.optString("agent_status") == "working" && p.optString("terminal_title").startsWith("✳ "),
@@ -1958,20 +1960,41 @@ class Herdr internal constructor(
      * The model each Claude pane last answered with, read from the end of its newest session log
      * ("message":{"model":"claude-…"}), since Claude's footer doesn't show it. One short python3
      * run for all of them; nothing is written. Panes without a log are left out.
+     * 2.2.32: a pi pane's footer names only its route, so the model that answered its last reply is read
+     * from its log in the same run and kept in [answeredModels].
      */
     suspend fun logModels(panes: List<Pane>): Map<String, String> {
-        val want = panes.filter { it.agent?.lowercase() == "claude" && it.cwd.isNotBlank() }
+        val logs = panes.filter { isPiFooterAgent(it.agent) && it.sessionLog != null }.associate { it.id to it.sessionLog!! }
+        val want = panes.filter { it.id in logs || it.agent?.lowercase() == "claude" && it.cwd.isNotBlank() }
         if (want.isEmpty()) return emptyMap()
         val py = """
 import glob, json, os, re, sys
 out = {}
 for arg in sys.argv[1:]:
-    pid, cwd = arg.split("\t", 1)
+    pid, cwd, session = arg.split("\t", 2)
+    if session.endswith(".jsonl"):
+        if not os.path.isfile(session):
+            continue
+        with open(session, "rb") as h:
+            h.seek(max(0, os.path.getsize(session) - 262144))
+            tail = h.read().decode("utf-8", "replace").splitlines()
+        for line in reversed(tail):
+            if '"responseModel"' not in line:
+                continue
+            try:
+                m = json.loads(line)["message"]
+                if m["role"] == "assistant" and m["responseModel"]:
+                    out[pid] = [str(m["model"]), str(m["responseModel"])]
+                    break
+            except (ValueError, KeyError, TypeError):
+                continue
+        continue
     d = os.path.join(os.path.expanduser("~"), ".claude", "projects", re.sub(r"[^A-Za-z0-9]", "-", cwd))
     fs = glob.glob(os.path.join(d, "*.jsonl"))
     if not fs:
         continue
-    f = max(fs, key=os.path.getmtime)
+    own = os.path.join(d, session + ".jsonl")
+    f = own if own in fs else max(fs, key=os.path.getmtime)
     with open(f, "rb") as h:
         h.seek(max(0, os.path.getsize(f) - 262144))
         tail = h.read().decode("utf-8", "replace")
@@ -1980,11 +2003,12 @@ for arg in sys.argv[1:]:
         out[pid] = ms[-1]
 print(json.dumps(out))
 """.trimIndent()
-        val args = want.joinToString(" ") { shq(it.id + "\t" + it.cwd) }
+        val args = want.joinToString(" ") { shq(it.id + "\t" + it.cwd + "\t" + (logs[it.id] ?: it.sessionId.orEmpty())) }
         val r = pollInput("$PY - $args", py.toByteArray())
         if (r.exit != 0) return emptyMap()
         val o = runCatching { JSONObject(r.out.trim()) }.getOrNull() ?: return emptyMap()
-        return o.keys().asSequence().associateWith { prettyClaudeModel(o.getString(it)) }
+        for ((id, log) in logs) o.optJSONArray(id)?.let { answeredModels[log] = AnsweredModel(it.getString(0), it.getString(1).take(128)) }
+        return o.keys().asSequence().filter { it !in logs }.associateWith { prettyClaudeModel(o.getString(it)) }
     }
 
     // ---- Work under a pane (the reader's __work__, __workcounts__, __tail__ and __stop__ modes) ----
