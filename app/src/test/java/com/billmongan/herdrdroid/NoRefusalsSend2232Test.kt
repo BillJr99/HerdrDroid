@@ -125,6 +125,9 @@ class NoRefusalsSend2232Test {
             assertTrue("nothing goes while away: $writes", writes.isEmpty())
             state("foreground", true)
             state("locked", false)      // the app lock may have come on meanwhile: you unlock
+            seconds(10)                 // coming back asks the kept link for an answer, which this link never gives
+            state("link", Link.CONNECTED)
+            vm.viewModelScope.launch { vm.flushQueue() }
             seconds(60) { writes.isNotEmpty() }
             seconds(20)
             assertEquals("locked=${vm.locked} quiet=${vm.keptQuiet} link=${vm.link} pane=${vm.pane("p1")?.status} ${vm.pendingSends}", listOf("prompt:when I am back"), writes)
