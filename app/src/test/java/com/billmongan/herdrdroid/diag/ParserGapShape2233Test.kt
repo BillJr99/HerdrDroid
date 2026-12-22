@@ -7,11 +7,11 @@ import org.junit.Test
 
 /** 2.2.33: a menu the app can't read is in the log as a shape, with nothing of what it said. */
 class ParserGapShape2233Test {
-    private val rows = listOf("  Ask  Plan 1.7 ✔   Größe   Submit", "  │ Deploy to alpha.example.org at 10:45?", "  ❯ 1. Yes, use code AB12",
+    private val rows = listOf("● I sent your answer to more people, no more about this", "", "  Ask  Plan 1.7 ✔   Größe   Submit", "  │ Deploy to alpha.example.org at 10:45?", "  ❯ 1. Yes, use code AB12",
         "       See /srv/data/secret.txt 😀", "    2. Type something else", "  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel")
 
-    @Test fun onlyTheMenusOwnWordsAreKept() = assertEquals(listOf("  Ask  xxxx 0.0 ✔   xxxxx   Submit", "  │ xxxxxx to xxxxx.xxxxxxx.xxx xx 00:00?",
-        "  ❯ 1. Yes, xxx xxxx xx00", "       xxx /xxx/xxxx/xxxxxx.xxx xx", "    2. Type something else",
+    @Test fun onlyTheMenusOwnWordsAreKept() = assertEquals(listOf("  Ask  xxxx 0.0 ✔   xxxxx   Submit", "  │ xxxxxx xx xxxxx.xxxxxxx.xxx xx 00:00?",
+        "  ❯ 1. xxx, xxx xxxx xx00", "       xxx /xxx/xxxx/xxxxxx.xxx xx", "    2. Type something else",
         "  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel"), ParserGap(0, "claude", "1", rows).shape())
 
     @Test fun theLogHasTheServerTagTheVersionAndTheSize() {

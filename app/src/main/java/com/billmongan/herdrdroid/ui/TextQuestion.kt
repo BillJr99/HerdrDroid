@@ -176,7 +176,8 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
     }
     if (q == null || q.message != settled || q.message == repliedTo || vm.pendingFor(paneId).isNotEmpty()) return
     var sending by remember(paneId, q.message) { mutableStateOf(false) }
-    TextQuestionCard(q, sending, onDismiss = { repliedTo = q.message }, onSend = { text ->
+    // 2.2.33: keyed, so that a reply kept while Terminal showed never comes back under another question.
+    androidx.compose.runtime.key(q.message) { TextQuestionCard(q, sending, onDismiss = { repliedTo = q.message }, onSend = { text ->
         val pane = vm.pane(paneId)
         if (pane != null && !sending) {
             sending = true
@@ -189,7 +190,7 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
                 repliedTo = q.message
             }
         }
-    })
+    }) }
 }
 
 /**

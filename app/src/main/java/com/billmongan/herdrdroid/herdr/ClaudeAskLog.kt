@@ -513,13 +513,24 @@ internal fun enrichAskWithLog(card: Prompt, ask: LoggedAsk?): Prompt {
 
 /**
  * 2.2.33: [card] with the whole text of its question when the screen has only the end of it and the log has one question
- * with that end. Its options, its keys and the question it is compared by stay those of the screen.
+ * with that end and those options (on a slow link the log may still have the question before, with the same last words). Its options, its keys and the question it is compared by stay those of the screen.
  */
 private fun withWholeText(card: Prompt, screen: String, ask: LoggedAsk?): Prompt {
     val end = squash(card.question)
     if (ask == null || !card.claudeAsk || card.preview != null || card.choices.isEmpty() || end.length < 12 || !claudeAskMissingHeader(screen)) return card
-    val q = ask.questions.singleOrNull { squash(it.question).let { all -> all != end && all.endsWith(end) } } ?: return card
+    val q = ask.questions.singleOrNull { squash(it.question).let { all -> all != end && all.endsWith(end) } && optionsOf(it, card) } ?: return card
     return card.copy(parts = card.shownParts().copy(blocks = listOf(QBlock(QKind.TEXT, q.question)))).withSpanOf(card)
+}
+
+/** Whether every option [card] shows is one of [q]'s, but for the row of a typed answer, Chat and the buttons. */
+private fun optionsOf(q: LoggedQuestion, card: Prompt): Boolean {
+    val live = card.choices.map { it.label.replace(CHECKBOX_LABEL, "") }
+        .filterNot { isClaudeTypeSomethingLabel(it) || it == "Chat about this" || it == "Next" || it.startsWith("Submit") }
+        .map(::parseLiveTruncatedLabel)
+    val found = live.count { (label, cut) -> q.labels.any { squash(it) == squash(label) || cut && squash(it).startsWith(squash(label)) } }
+    // One row may hold what was typed instead of "Type something".
+    val typed = if (card.choices.any { isClaudeTypeSomethingLabel(it.label.replace(CHECKBOX_LABEL, "")) }) 0 else 1
+    return found > 0 && found >= live.size - typed
 }
 
 /** 2.2.15: [card] for a Claude pane, or the log's read-only card when [card] is missing or only the top-off review. */

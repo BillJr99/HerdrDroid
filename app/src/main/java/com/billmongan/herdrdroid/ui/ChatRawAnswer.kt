@@ -24,6 +24,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -242,6 +243,16 @@ internal fun RawAnswerPanel(
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     val rows = remember(screen) { screen?.let { ChatFallback.snapshot(it) } }
+    // 2.2.33: text kept while Terminal showed belongs to the menu it was typed for; for another question it is dropped.
+    var typedFor by rememberSaveable { mutableStateOf("") }
+    val menu = remember(rows) { rows?.let { menuRows(it).joinToString("\n") } }
+    var checked by remember { mutableStateOf(text.isEmpty()) }
+    LaunchedEffect(menu) {
+        if (!checked && menu != null) {
+            if (menu != typedFor) { text = ""; onTyping(false) }
+            checked = true
+        }
+    }
     val ready = rows != null
     // 2.2.20: a menu that changed or keys that moved ignore taps for a moment; a running timer above them does not count.
     val guard = rememberPressGuard(rows?.let(::menuRows).orEmpty())
@@ -280,11 +291,11 @@ internal fun RawAnswerPanel(
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = text, onValueChange = { text = it; onTyping(it.isNotEmpty()) }, singleLine = true, enabled = ready,
+                    value = text, onValueChange = { text = it; typedFor = menu.orEmpty(); onTyping(it.isNotEmpty()) }, singleLine = true, enabled = ready && checked,
                     placeholder = { Text("Type an answer") },
                     modifier = Modifier.weight(1f).testTag("raw-answer-text"),
                 )
-                Button(enabled = ready && text.isNotEmpty(), onClick = { val t = text; text = ""; onTyping(false); onText(t) },
+                Button(enabled = ready && checked && text.isNotEmpty(), onClick = { val t = text; text = ""; onTyping(false); onText(t) },
                     modifier = Modifier.testTag("raw-answer-send")) { Text("Send") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

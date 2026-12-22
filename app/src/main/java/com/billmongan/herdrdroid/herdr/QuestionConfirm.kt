@@ -176,7 +176,7 @@ private val NUMBERED_ECHO_ROW = Regex("""^[❯›]\s+\d{1,2}[.)]\s""")
 
 private val NUMBERED_ROW = Regex("""^[\s│┃]*[❯›>]?\s*(\d{1,2})[.)]\s""")
 
-private val CHECKBOX_LABEL = Regex("""^\[[ xX✓✔]]\s+""")
+internal val CHECKBOX_LABEL = Regex("""^\[[ xX✓✔]]\s+""")
 
 /** How many rows with text may sit between a dialog's last option and its footer. */
 private const val FOOTER_WITHIN = 8
