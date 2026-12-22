@@ -142,12 +142,12 @@ class QuietAlerts2233Test {
     @Test fun theWaitStartsAgainWithEachTurn() {
         poll(pane)
         poll(pane.copy(status = Status.DONE))
-        wait(3)
+        pass(3)
         poll(pane)
         poll(pane.copy(status = Status.DONE))
-        wait(3)
+        pass(3)
         assertTrue("only three seconds done", lines().isEmpty())
-        wait(3)
+        pass(3)
         assertEquals(1, lines().size)
     }
 
@@ -155,12 +155,12 @@ class QuietAlerts2233Test {
         val stuck = Fake("All done.") { awaitCancellation() }.client
         poll(pane) { stuck }
         poll(pane.copy(status = Status.DONE)) { stuck }
-        wait(6)
+        pass(6)
         // Both lists before the cancelled read can run again.
         for (s in listOf(Status.WORKING, Status.DONE)) vm.noticeChanges(server.id, server.label, listOf(pane.copy(status = s))) { null }
-        wait(1)
+        pass(1)
         assertTrue("the first turn's read is over", lines().isEmpty())
-        wait(5)
+        pass(5)
         assertEquals(1, lines().size)
     }
 
@@ -168,9 +168,9 @@ class QuietAlerts2233Test {
         val stuck = Fake("All done.") { awaitCancellation() }.client
         poll(pane) { stuck }
         poll(pane.copy(status = Status.DONE)) { stuck }
-        wait(6)
+        pass(6)
         vm.clearForTest()
-        wait(1)
+        pass(1)
         assertTrue(lines().isEmpty())
     }
 
@@ -254,7 +254,7 @@ class QuietAlerts2233Test {
         idle()
     }
 
-    private fun wait(seconds: Long) {
+    private fun pass(seconds: Long) {
         idle()
         repeat(5) { Thread.sleep(5); shadowOf(Looper.getMainLooper()).idle() }
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(seconds))
