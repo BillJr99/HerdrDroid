@@ -47,6 +47,8 @@ data class Pane(
     val quotaHold: PaneQuotaHold? = null,
     /** The server tab name when a pane nickname replaces it in the display. */
     val serverTabLabel: String? = null,
+    /** 2.2.32: the sessions herdr named for this pane, oldest first; set only on the copy a chat read is made with. */
+    val chain: List<String> = emptyList(),
 ) {
     /** Disposable probes use a reserved tab label, independent of pane titles and agent output. */
     val isProbe: Boolean get() = tabLabel.startsWith("probe-")

@@ -37,7 +37,7 @@ data class CachedChat(
  * replaces it all.
  */
 fun CachedChat.withRead(r: TranscriptRead, seenAt: Long = System.currentTimeMillis()): CachedChat {
-    val cj = runCatching { JSONObject(r.cursor) }.getOrNull()
+    val (from, start) = Transcript.startOf(r.cursor)
     // Times are kept across a reset of the same session (1.4.3): an item seen before keeps the time it
     // was first seen. Another session or file starts afresh, since its keys start over (from review).
     val same = !r.reset || Transcript.sessionOf(cursor) == Transcript.sessionOf(r.cursor)
@@ -50,7 +50,7 @@ fun CachedChat.withRead(r: TranscriptRead, seenAt: Long = System.currentTimeMill
     val oldLogTimes = if (!same) emptyMap() else if (r.reset) Transcript.keptAcrossReset(logTimes, items, fresh) else logTimes
     val oldShown = if (!same) emptyMap() else if (r.reset) Transcript.keptAcrossReset(shown, items, fresh) else shown
     val next = if (r.reset) CachedChat(Transcript.merge(emptyList(), r.items, true), r.cursor, r.more, r.title ?: title,
-        cj?.optLong("start", -1L) ?: -1L, cj?.optString("file")?.ifBlank { null }, agent, logged, session = session)
+        start, from, agent, logged, session = session)
     else copy(items = if (r.items.isEmpty()) items else Transcript.merge(items, r.items, false), cursor = r.cursor, title = r.title ?: title,
         times = logged)
     // A bulk read (from the start) makes up no times: only a live read's new items take the app's clock.
@@ -98,7 +98,7 @@ object ChatCodec {
     /**
      * The newest items that fit [MAX_ITEMS] and [MAX_CHARS]. When older ones are left out the copy
      * says there is more and forgets where the shown part began, so "earlier" is never read across
-     * a gap.
+     * a gap; [Transcript.earlierPoint] finds the place again.
      */
     fun encode(c: CachedChat): String {
         val keep = ArrayList<JSONObject>()

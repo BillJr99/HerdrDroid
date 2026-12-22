@@ -149,12 +149,14 @@ object Transcript {
     /**
      * 2.2.0: [cursor] with the pane and herdr's session id added, so the reader follows the session the
      * terminal is in. A pinned cursor (the history view) is left alone; it stays on its session.
+     * [chain]: the sessions the pane was seen in, so the chat can go on above this one's start (2.2.32).
      */
-    fun withLive(cursor: String, paneId: String, herdrSession: String?): String = runCatching {
+    fun withLive(cursor: String, paneId: String, herdrSession: String?, chain: List<String> = emptyList()): String = runCatching {
         val o = if (cursor.isBlank()) JSONObject() else JSONObject(cursor)
         if (o.has("pin") || o.has("pin_sid")) return cursor
         o.put("pane", paneId)
         if (!herdrSession.isNullOrBlank()) o.put("hsid", herdrSession)
+        if (chain.isNotEmpty()) o.put("chain", JSONArray(chain))
         o.toString()
     }.getOrDefault(cursor)
 
@@ -223,6 +225,40 @@ object Transcript {
             next = minOf(next, mine)
         }
         return capped(out, items)
+    }
+
+    /** Where the part of the log a read brought begins: the file, an earlier session's perhaps, and the offset in it (2.2.32). */
+    fun startOf(cursor: String): Pair<String?, Long> = runCatching {
+        val o = JSONObject(cursor)
+        o.optString("from").ifBlank { o.optString("file") }.ifBlank { null } to o.optLong("start", -1L)
+    }.getOrDefault(null to -1L)
+
+    /** An item's key in a log kept as lines: the session's id when it is an earlier one's, and the line's offset. */
+    private val LINE_KEY = Regex("""(?:([\w-]+):)?[cqxpgokmf](\d+)(?:\.\d+)*""")
+
+    /**
+     * Where Load earlier reads up to: [start] in [file]. A chat kept on the phone without its oldest items
+     * has no [start], and could never be read further back; its first line's key says where that is (2.2.32).
+     * That line is read again, since only some of its items may be kept.
+     */
+    fun earlierPoint(items: List<Item>, cursor: String, file: String?, start: Long): Pair<String, Long>? {
+        if (file == null) return null
+        if (start > 0) return file to start
+        val lines = items.asSequence().mapNotNull { LINE_KEY.matchEntire(it.key)?.destructured }.map { (sid, off) -> sid to off.toLong() }
+        val (sid, first) = lines.firstOrNull() ?: return null
+        val at = if (sid.isEmpty()) runCatching { JSONObject(cursor).optString("file") }.getOrDefault("") else file.takeIf { sid in it }.orEmpty()
+        val end = lines.takeWhile { it.first == sid }.firstOrNull { it.second > first }?.second ?: first
+        return if (at.isBlank() || first <= 0) null else at to end
+    }
+
+    /** The cursor of a Load earlier read of [file] up to [start], in the chat [live] reads (its pin fields kept). */
+    fun earlierCursor(file: String, start: Long, live: String, chain: List<String>): String {
+        val l = runCatching { JSONObject(live) }.getOrNull()
+        val o = JSONObject().put("file", file).put("earlier", start).put("pin", l?.optString("pin")?.ifBlank { null } ?: file)
+        for (k in listOf("pin_sid", "db")) l?.optString(k)?.ifBlank { null }?.let { o.put(k, it) }
+        if (chain.isNotEmpty() && l?.has("pin") != true) o.put("chain", JSONArray(chain))
+        l?.optString("file")?.ifBlank { null }?.let { o.put("live", it) }
+        return o.toString()
     }
 
     /** Which session and file a cursor reads (1.4.3): a reset to another one starts its times afresh. */
@@ -419,6 +455,9 @@ object Transcript {
         }
     }
 }
+
+/** The items of the session the pane is in, without an earlier one's shown above the divider (2.2.32). */
+fun List<Item>.thisSession(): List<Item> = drop(indexOfLast { it is NoteItem && it.key.startsWith("new:") } + 1)
 
 /**
  * The chat broken into turns for drawing: your message, then everything the agent did in reply.
