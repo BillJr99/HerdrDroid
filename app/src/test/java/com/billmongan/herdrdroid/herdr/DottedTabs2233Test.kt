@@ -62,16 +62,19 @@ class DottedTabs2233Test {
         val raw = drawn.trimEnd('\n')
         val menu = raw.lines().let { rows -> rows.drop(rows.indexOfLast { "Ask  1.4" in stripAnsi(it) } - 1) }.joinToString("\n")
         val bad = mutableListOf<String>()
+        // The redraw splits a title at 40 columns, which Claude does not, so only its options are checked there.
         fun see(name: String, screen: String, whole: Boolean) {
             val (card, state) = state(screen)
             println("DOTTED $name: $state ${card?.choices?.size} options, tabs ${card?.shownParts()?.tabs?.map { it.title }}")
-            if (if (whole) state != QuestionState.READ || card?.shownParts()?.tabs?.size != 5 else state != QuestionState.READ && state != QuestionState.FAILED) bad += "$name $state"
+            val ok = if (whole) state == QuestionState.READ && card?.choices?.size == 4 && ("width 40" in name || card.shownParts().tabs.size == 5)
+                else state == QuestionState.READ || state == QuestionState.FAILED
+            if (!ok) bad += "$name $state"
         }
         for (w in listOf(40, 60, 80, 94)) {
             val s = ScreenVariants.atWidth(menu, w)
-            see("width $w", s, whole = w >= 60)
-            see("width $w with a notice", s + "\n" + "  ✔ Update installed · restart to apply".take(w), whole = w >= 60)
-            see("width $w with agents", s + "\n  ● main\n  ◯ general-purpose  Checking    2m 4s", whole = w >= 60)
+            see("width $w", s, whole = true)
+            see("width $w with a notice", s + "\n" + "  ✔ Update installed · restart to apply".take(w), whole = true)
+            see("width $w with agents", s + "\n  ● main\n  ◯ general-purpose  Checking    2m 4s", whole = true)
             val rows = s.lines()
             for (cut in listOf(1, 2, 3, 5, 8)) see("width $w top $cut off",
                 (rows.drop(cut).dropLast(2) + " ↑ $cut more line${if (cut > 1) "s" else ""}" + rows.takeLast(1)).joinToString("\n"), whole = false)

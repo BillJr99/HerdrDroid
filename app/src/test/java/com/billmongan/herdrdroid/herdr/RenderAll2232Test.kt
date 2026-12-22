@@ -92,10 +92,16 @@ class RenderAll2232Test {
                 val got = labels(card)
                 val want = labels(t.base)
                 val part = v.cut && got.isNotEmpty() && (want.containsAll(got) || got.zip(want).all { (a, b) -> a.isNotEmpty() && b.startsWith(a) })
-                val q = letters(card!!.question)
+                val q = letters(card.question)
                 val b = letters(t.base.question)
+                // 2.2.33: a label captured already wrapped and wrapped again breaks where no terminal breaks it, and its end is read
+                // as the start of the description: every word and the key are there.
+                val shownChoices = card!!.choices.filter { it.keys != "esc" && it.keys != OmpAsk.SUBMIT }
+                val split = got.size == want.size && shownChoices.withIndex().all { (i, c) ->
+                    got[i] == want[i] || got[i].isNotEmpty() && want[i].startsWith(got[i]) && (got[i] + letters(c.description.orEmpty())).startsWith(want[i])
+                }
                 when {
-                    got != want && !part -> Outcome(Shown.WRONG, "options ${card.choices.map { it.label }}")
+                    got != want && !part && !split -> Outcome(Shown.WRONG, "options ${card.choices.map { it.label }}")
                     !v.cut && q != b && q !in b && b !in q -> Outcome(Shown.WRONG, "question \"${card.question.take(90)}\"")
                     else -> Outcome(Shown.RIGHT, "")
                 }

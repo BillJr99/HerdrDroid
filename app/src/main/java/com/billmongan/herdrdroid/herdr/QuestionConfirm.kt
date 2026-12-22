@@ -214,11 +214,14 @@ internal fun dialogRead(
     val last = at
     // 2.2.33: the row with the option's own number first. A description that names the option ("Continue fixing lane-a")
     // stood in for it, and the real first row above then read as an echoed prompt.
+    // Only over the dialog's own footer: a screen that lost it proves nothing new.
     val keys = p.choices.filter { it.keys != OMP_STEER }.map { it.keys }
+    val footed = (last + 1..rows.lastIndex).filter { rows[it].isNotBlank() }.take(FOOTER_WITHIN)
+        .any { isDialogFooterRow(rows[it], agent) || claudeAskFooterAt(rows, it) }
     for ((i, h) in heads.withIndex().toList().dropLast(1).asReversed()) {
         val from = if (p.horizontal) at else at - 1
         val near = (from downTo maxOf(0, at - 12)).filter { letters(rows[it]).contains(h) }
-        at = near.firstOrNull { NUMBERED_ROW.find(rows[it])?.groupValues?.get(1) == keys[i] } ?: near.firstOrNull() ?: return unproven
+        at = near.firstOrNull { footed && NUMBERED_ROW.find(rows[it])?.groupValues?.get(1) == keys[i] } ?: near.firstOrNull() ?: return unproven
     }
     val first = at
     val footer = (last + (if (p.horizontal) 0 else 1)..rows.lastIndex).filter { rows[it].isNotBlank() }
@@ -480,7 +483,9 @@ private fun claudeAskHasAskCue(rows: List<String>, before: Int): Boolean {
 internal fun claudeAskFooterStart(rows: List<String>): Int {
     val last = rows.indexOfLast { it.isNotBlank() }
     if (last < 0) return -1
-    for (start in last downTo maxOf(0, last - 2)) {
+    // 2.2.33: the longest one first. "enter to select · esc to cancel" is a whole footer by itself, so at 40 columns the row
+    // above it ("↑/↓ to navigate · ←/→ to switch ·") was read as part of the last option.
+    for (start in maxOf(0, last - 2)..last) {
         val span = claudeAskFooterSpan(rows, start)
         if (span > 0 && start + span - 1 == last) {
             val footer = rows.subList(start, last + 1).joinToString(" ").lowercase()
