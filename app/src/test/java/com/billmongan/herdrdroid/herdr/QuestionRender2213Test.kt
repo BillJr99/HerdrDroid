@@ -8,7 +8,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 2.2.13 (Bill, 2026-12-01: "That last question didn't render in chat"): a real Claude 2.1.333
+ * 2.2.13 (the user, 2026-12-01: "That last question didn't render in chat"): a real Claude 2.1.333
  * AskUserQuestion whose question is several paragraphs, with blank lines (bare "│" rows), a markdown
  * heading and a numbered list. Capture: claudecorpus/q5-heading-numbered (133 x 47).
  */

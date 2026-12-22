@@ -52,9 +52,7 @@ import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Status
-import com.billmongan.herdrdroid.quota.QuotaHold
 import com.billmongan.herdrdroid.quota.QuotaReport
-import com.billmongan.herdrdroid.quota.readQuotaReport
 import com.billmongan.herdrdroid.store.Server
 
 /**
@@ -101,13 +99,16 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
     }
     // 2.2.18: plain shell tabs too, so a tab made with `herdr tab create` shows on the next poll.
     val all = vm.sessions(includeShells = true)
+    val coordinators = all.groupBy { it.server.id }.mapValues { (id, rows) ->
+        vm.coordinatorSync.markedPane(id, rows.map { it.pane })
+    }
     val shown = all.filter { s ->
         (onlyServer == null || s.server.id == onlyServer) &&
             (filter.isBlank() || listOf(s.pane.agentName, s.pane.tabLabel, s.pane.folder, s.server.label).any { it.contains(filter, ignoreCase = true) })
     }
     val openId = (vm.screen as? Screen.Agent)?.paneId
-    val quotaReport by produceState(QuotaReport(), opening, vm.link, vm.current?.id) {
-        value = if (opening && vm.link == Link.CONNECTED && vm.current != null) vm.herdr?.readQuotaReport() ?: QuotaReport() else QuotaReport()
+    val quotaReport by produceState(QuotaReport(), opening, vm.link, vm.current?.id, vm.showQuotas) {
+        value = if (opening && vm.showQuotas && vm.link == Link.CONNECTED && vm.current != null) vm.savedQuotaReport() else QuotaReport()
     }
     Column(Modifier.fillMaxHeight().width(320.dp).background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -134,26 +135,29 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             placeholder = { Text("Search sessions") },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         )
+        if (quotaReport.shown) QuotaReportNote(quotaReport, activityNowMs)
         vm.sessionBusy?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("session-drawer-list"), state = listState) {
             val groups = listOf(
                 "Unavailable" to setOf(PaneAttention.BLOCKED),
+                "Draft in pane" to setOf(PaneAttention.DRAFT),
                 "Needs you" to setOf(PaneAttention.QUESTION),
                 "Messages waiting" to setOf(PaneAttention.PENDING),
                 "Working" to setOf(PaneAttention.WORKING),
                 "Done and idle" to setOf(PaneAttention.DONE, PaneAttention.IDLE, PaneAttention.UNKNOWN),
             )
             for ((title, statuses) in groups) {
-                val rows = shown.filter { paneAttention(it.status, it.pending, it.blocked) in statuses }
+                val rows = shown.filter { paneAttention(it.status, it.pending, it.blocked, it.commandPending, it.paneDraft) in statuses }
                 if (rows.isEmpty()) continue
                 item(key = "h:$title") { GroupLabel(title) }
                 items(rows, key = { it.server.id + "|" + it.pane.id }) { s ->
                     SessionRow(
-                        vm, s, open = s.current && s.pane.id == openId, model = vm.modelFor(s.server.id, s.pane.id),
+                        vm, s, marked = coordinators[s.server.id] == s.pane.id, open = s.current && s.pane.id == openId, model = vm.modelFor(s.server.id, s.pane.id),
                         quota = vm.quotaFor(s.server.id, s.pane, s.current),
                         lastActivity = vm.lastActivityText(s.server.id, s.pane, activityNowMs, shownStatus = s.status),
-                        warningCount = vm.warningFor(s.pane, s.server.id), draft = s.current && s.pane.id in vm.paneDrafts,
+                        warningCount = vm.warningFor(s.pane, s.server.id), draft = s.paneDraft,
                         chatDraft = s.pending,
+                        commandPending = s.commandPending,
                         onOpen = { vm.drawerOpen = false; vm.switchTo(s.server.id, s.pane.id) },
                         onRelay = if (!s.current) ({ relaying = s }) else null,
                         onRename = if (vm.canRename(s.server.id)) ({ renaming = s }) else null, onPin = { vm.togglePin(s.server, s.pane) }, onClose = { closing = s },
@@ -209,10 +213,6 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                     )
                 }
             }
-            if (quotaReport.shown) item(key = "quota-holds") {
-                HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(top = 8.dp))
-                QuotaHoldsSection(quotaReport, activityNowMs)
-            }
             item(key = "links") {
                 HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(top = 8.dp))
             }
@@ -226,7 +226,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                     vm.screen = Screen.Cogload
                 }
             }
-            // 2.2.12 (Bill): Board and Questions above Settings, which is last.
+            // 2.2.12 (the user): Board and Questions above Settings, which is last.
             if (vm.boardPageAvailable) item(key = "board") {
                 BoardDrawerItem(selected = vm.screen == Screen.Board, onClick = vm::openBoard)
             }
@@ -283,38 +283,11 @@ private fun GroupLabel(text: String) {
     Text(text.uppercase(), color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
 }
 
-/** The drawer's "Quota holds" from the server's saved quota report. */
 @Composable
-internal fun QuotaHoldsSection(report: QuotaReport, nowMs: Long) {
-    Column {
-        GroupLabel("Quota holds")
-        val note = report.note(nowMs)
-        if (note != null) Text(note, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        for (hold in report.holds) QuotaHoldRow(hold, current = note == null)
+internal fun QuotaReportNote(report: QuotaReport, nowMs: Long) {
+    report.note(nowMs)?.let {
+        Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
     }
-}
-
-@Composable
-private fun QuotaHoldRow(hold: QuotaHold, current: Boolean) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(hold.pane, color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        Text(percentText(hold.usedPercent), color = Palette.Muted, fontSize = 13.sp)
-        // An old or failed report can't say whether the pane is held now.
-        if (current) Text(
-            if (hold.held) "yes" else "no",
-            color = if (hold.held) Palette.OrangeInk else Palette.Muted,
-            fontSize = 13.sp,
-            modifier = Modifier.padding(start = 8.dp),
-        )
-    }
-}
-
-private fun percentText(percent: Double): String {
-    val format = java.text.NumberFormat.getNumberInstance(java.util.Locale.US).apply { maximumFractionDigits = 1 }
-    return format.format(percent) + "%"
 }
 
 @Composable
@@ -331,7 +304,7 @@ internal fun sessionName(p: Pane): String {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 // Keeps both release-base lastActivity and guarded tmp-pane close (vm + onCloseTmp).
-private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean, model: String?, quota: QuotaReading? = null, warningCount: Int?, draft: Boolean, chatDraft: Boolean = false, lastActivity: String? = null, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit, onCloseTmp: (() -> Unit)?, onCapture: () -> Unit) {
+private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolean, open: Boolean, model: String?, quota: QuotaReading? = null, warningCount: Int?, draft: Boolean, chatDraft: Boolean = false, commandPending: Boolean = false, lastActivity: String? = null, onOpen: () -> Unit, onRelay: (() -> Unit)?, onRename: (() -> Unit)?, onPin: () -> Unit, onClose: () -> Unit, onCloseTmp: (() -> Unit)?, onCapture: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     // The temporary close is offered only after a fresh pinned status match on this row's exact
     // label and tab id; anything less (unknown registry, unregistered pair) offers nothing.
@@ -342,9 +315,9 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean,
             tmpOffered = vm.refreshTmpClose(s.server.id, s.pane)
         }
     }
-    val paneName = sessionName(s.pane)
-    val status = look(s.status, draft = draft, chatDraft = chatDraft, blocked = s.blocked)
-    val pink = paneAttention(s.status, chatDraft, s.blocked) == PaneAttention.PENDING
+    val paneName = (if (marked) "◆ " else "") + sessionName(s.pane)
+    val status = look(s.status, draft = draft, chatDraft = chatDraft, blocked = s.blocked, command = commandPending)
+    val pink = paneAttention(s.status, chatDraft, s.blocked, commandPending, draft) == PaneAttention.PENDING
     val statusDot = if (pink) Palette.DraftPink else status.ink
     val statusDesc = if (pink) "$paneName: message waiting" else status.label
     Box {
@@ -357,7 +330,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean,
             Box(
                 Modifier.size(9.dp).background(statusDot, CircleShape)
                     .semantics { contentDescription = statusDesc },
-            )
+            ) { HeldAnswerMark(vm.heldAnswers[s.server.id to s.pane.id], s.pane.id) }
             Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     (if (s.status == Status.NEEDS_YOU) "! " else "") + paneName + (if (s.pinned) "  ★" else ""),
@@ -366,14 +339,15 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean,
                 )
                 Text(
                     listOfNotNull(s.server.label, model, s.pane.folder).filter { it.isNotBlank() }.joinToString(" · "),
-                    color = Palette.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = Palette.Muted, fontSize = 12.sp,
                 )
                 // Both lines read the app's usage reading, so the percent and the badge cannot
                 // disagree about the same pane; the pane's own reading is the fallback when the
                 // app has none.
-                val paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(quota, s.pane)
-                paneQuota?.let { PaneQuotaText(it) }
-                if (quota != null) QuotaHeldBadge(quota)
+                val paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(quota, s.pane, model)
+                if (vm.showQuotas && s.pane.agent != null) {
+                    AgentQuota(paneQuota, quota, model, vm.holdFor(s.server.id, s.pane), s.pane.agent)
+                } else if (vm.showQuotas) paneQuota?.let { PaneQuotaText(it) }
                 if (s.pane.stale) StaleBadge(Modifier.padding(top = 2.dp).testTag("drawer-pane-stale-${s.server.id}-${s.pane.id}"))
                 lastActivity?.let { Text(it, color = Palette.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
@@ -385,7 +359,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, open: Boolean,
                 )
             }
             warningCount?.let { PaneWarningBadge(it, Modifier.padding(end = 6.dp)) }
-            // The session on screen now (Bill asked what the old blue check meant: it read as "done").
+            // The session on screen now (the user asked what the old blue check meant: it read as "done").
             if (open) Text("open", color = Palette.Blue, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -437,7 +411,7 @@ internal fun CloseSessionDialog(s: AppViewModel.Session, temporary: Boolean = fa
 @Composable
 private fun RenameDialog(s: AppViewModel.Session, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var name by remember { mutableStateOf(s.pane.tabLabel) }
-    AlertDialog(
+    FieldDialog(
         onDismissRequest = onDismiss,
         title = { Text("Rename session") },
         text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }) },
@@ -466,7 +440,7 @@ internal fun NewSessionDialog(vm: AppViewModel, onDismiss: () -> Unit) {
         server?.let { s -> agents = vm.installedAgents(s.id).also { kind = it.firstOrNull() } }
     }
     val recent = vm.sessions().filter { it.server.id == server?.id }.map { it.pane.cwd }.filter { it.isNotBlank() }.distinct().take(5)
-    AlertDialog(
+    FieldDialog(
         onDismissRequest = onDismiss,
         title = { Text("New session") },
         text = {
@@ -476,7 +450,11 @@ internal fun NewSessionDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                     OutlinedTextField(server?.label ?: "No server reachable", {}, readOnly = true, label = { Text("Server") },
                         trailingIcon = { TextButton(onClick = { pickServer = true }) { Text("Change") } })
                     DropdownMenu(expanded = pickServer, onDismissRequest = { pickServer = false }) {
-                        reachable.forEach { s -> DropdownMenuItem(text = { Text(s.label) }, onClick = { pickServer = false; server = s }) }
+                        reachable.forEach { s ->
+                            androidx.compose.runtime.key(s.id) {
+                                DropdownMenuItem(text = { Text(s.label) }, onClick = { pickServer = false; server = s })
+                            }
+                        }
                     }
                 }
                 Box {
@@ -485,12 +463,20 @@ internal fun NewSessionDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                         trailingIcon = { if (!agents.isNullOrEmpty()) TextButton(onClick = { pickAgent = true }) { Text("Change") } },
                     )
                     DropdownMenu(expanded = pickAgent, onDismissRequest = { pickAgent = false }) {
-                        agents.orEmpty().forEach { a -> DropdownMenuItem(text = { Text(a) }, onClick = { pickAgent = false; kind = a }) }
+                        agents.orEmpty().forEach { a ->
+                            androidx.compose.runtime.key(server?.id, a) {
+                                DropdownMenuItem(text = { Text(a) }, onClick = { pickAgent = false; kind = a })
+                            }
+                        }
                     }
                 }
                 OutlinedTextField(folder, { folder = it }, singleLine = true, label = { Text("Folder") })
                 if (recent.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    recent.take(3).forEach { r -> ComposerChip(r.substringAfterLast('/').ifBlank { r }, folder == r) { folder = r } }
+                    recent.take(3).forEach { r ->
+                        androidx.compose.runtime.key(server?.id, r) {
+                            ComposerChip(r.substringAfterLast('/').ifBlank { r }, folder == r) { folder = r }
+                        }
+                    }
                 }
                 OutlinedTextField(first, { first = it }, label = { Text("First message (optional)") }, maxLines = 4)
                 Text("A new tab on that server. Closing the session later never deletes the folder.", color = Palette.Muted, fontSize = 12.sp)

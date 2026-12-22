@@ -72,7 +72,7 @@ class QuotaFalseAlarm2213Test {
             assertNull(row, detectAgentError(screen("● Running the tests", row)))
     }
 
-    // 2.2.13 (Bill, 2026-12-03): his own typed "out of credits" raised a red card.
+    // 2.2.13 (the user, 2026-12-03): his own typed "out of credits" raised a red card.
     @Test fun yourOwnMessageAboutCreditsIsNotAnError() {
         for (user in listOf("> Openai says out of credits for api", "› Openai says out of credits for api", "❯ Openai says out of credits for api")) {
             val s = screen(user, "", "● Understood, checking the balance.")

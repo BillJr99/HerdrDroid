@@ -6,6 +6,8 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.viewModelScope
@@ -153,7 +155,7 @@ class ClaudeViewSwitch2217UiTest {
                     AgentScreen(h.vm, "p1", readScreen = {})
                 }
             }
-            rule.onNodeWithText("Input: general-purpose").assertIsDisplayed().performClick()
+            rule.onNodeWithContentDescription("Input: general-purpose").assertIsDisplayed().performClick()
             h.state("foreground", true)
             rule.onNodeWithText("main").assertIsDisplayed().performClick()
             val deadline = System.currentTimeMillis() + 5_000L
@@ -294,7 +296,7 @@ class ClaudeViewSwitch2217UiTest {
                     AgentScreen(h.vm, "p1", readScreen = {})
                 }
             }
-            rule.onNodeWithText("Input: general-purpose").assertIsDisplayed().performClick()
+            rule.onNodeWithContentDescription("Input: general-purpose").assertIsDisplayed().performClick()
             // L1: verify the dropdown actually opened in null-frame chat before swapping occupants.
             rule.onNodeWithText("main").assertIsDisplayed()
             // Inventory and transport both switch to session B (term-2) before the user taps main.
@@ -340,9 +342,9 @@ class ClaudeViewSwitch2217UiTest {
             // Labels must come from the same read as the owner (session B's terminalFrame), never A's stale paneText.
             assertTrue(
                 "stale session A chip must not render with session B as owner",
-                rule.onAllNodesWithText("Input: helper-a").fetchSemanticsNodes().isEmpty(),
+                rule.onAllNodesWithContentDescription("Input: helper-a").fetchSemanticsNodes().isEmpty(),
             )
-            rule.onNodeWithText("Input: helper-b").assertIsDisplayed()
+            rule.onNodeWithContentDescription("Input: helper-b").assertIsDisplayed()
         } finally {
             rule.runOnUiThread { h.close() }
         }

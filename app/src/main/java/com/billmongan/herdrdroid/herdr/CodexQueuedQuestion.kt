@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.15 (Bill, 2026-12-05: "Herdrdroid thinks there is a question on codex but there is not", then "Please fix
+ * 2.2.15 (the user, 2026-12-05: "Herdrdroid thinks there is a question on codex but there is not", then "Please fix
  * herdrdroid so it renders those hidden questions"): Codex 0.174 asks a question while a task keeps running by
  * queueing it. The question text sits in the transcript as a "? ..." block with bullet options (also the
  * `request_user_input_async` call in the session JSONL), and the only trace under the working line is
@@ -22,8 +22,8 @@ package com.billmongan.herdrdroid.herdr
  *
  *       enter submit   ^] skip   shift+→ main prompt
  *
- * Captures: screens/codex/derived-2.2.15-queued-question. The card is built from the "? " block (the picker is
- * only read after shift+Left, and the answer goes only when it shows the same question and options).
+ * Captures: screens/codex/derived-2.2.15-queued-question. The card uses the "? " block or a complete open picker.
+ * Before answering, read the live picker again and check the question and options.
  */
 internal object CodexQueuedQuestion {
     const val SKIP_KEYS = "queued-skip"
@@ -50,6 +50,8 @@ internal object CodexQueuedQuestion {
 
     private fun blockAbove(rows: List<String>, title: Int): Block? {
         val start = (title - 1 downTo 0).firstOrNull { rows[it].startsWith("? ") } ?: return null
+        // A reply marks the end of the previous question, even if its options remain visible.
+        if ((start + 1 until title).any { rows[it].startsWith("↪ Re: ") }) return null
         val text = mutableListOf(rows[start].removePrefix("? ").trim())
         var i = start + 1
         while (i < rows.size && rows[i].isNotBlank() && rows[i].startsWith("  ") && !rows[i].trimStart().startsWith("•")) {
@@ -70,13 +72,20 @@ internal object CodexQueuedQuestion {
         return Block(norm(text.joinToString(" ")), options, start, i - 1)
     }
 
-    /** The card for a queued entry (or a terminal-only card for a picker or an entry that can't be read whole), else null. */
+    /** Offer choices for a complete question and terminal review for an incomplete one. */
     fun detect(plain: String): Prompt? {
         val rows = plain.lines().map { it.trimEnd() }
         val title = rows.indexOfLast { it == TITLE }
         if (title < 0) return null
-        // The picker, opened in the terminal: shown for reading only, never given the generic menu's keys.
+        // A complete picker can use the same guarded answer path without opening it again.
         pickerAt(rows, title)?.let { p ->
+            if (p.options.last() == OTHER_LABEL && p.options.none { it.isBlank() }) {
+                val choices = p.options.dropLast(1).mapIndexed { i, label -> Choice(label, "${i + 1}", false) } +
+                    Choice(OTHER_LABEL, OTHER_KEYS, false) + Choice(SKIP_LABEL, SKIP_KEYS, false)
+                return Prompt(p.question, choices, selected = choices[p.cursor - 1].keys,
+                    parts = questionParts(listOf(QLine(p.question))), codexQuestion = true,
+                    codexQueued = true, codexPickerOpen = true)
+            }
             return Prompt(p.question, emptyList(), terminalReview = true, codexQuestion = true,
                 parts = questionParts(listOf(QLine(p.question))).let { q ->
                     q.copy(blocks = q.blocks + p.options.mapIndexed { n, o -> QBlock(QKind.TEXT, "${n + 1}. $o") })
@@ -99,8 +108,24 @@ internal object CodexQueuedQuestion {
             codexQuestion = true, codexQueued = true)
     }
 
+    // A narrow terminal can wrap the footer. Include each physical row in the write guard.
+    private fun pickerFooter(rows: List<String>, title: Int): IntRange? {
+        for (start in title + 1..rows.lastIndex) {
+            if (!rows[start].trimStart().startsWith("enter")) continue
+            var candidates = listOf(rows[start])
+            for (end in start..minOf(start + 2, rows.lastIndex)) {
+                val row = rows[end]
+                if (row.isBlank()) break
+                // A hard wrap can split a word or consume the space at the right edge.
+                if (end > start) candidates = candidates.flatMap { listOf(it + row, it + " " + row) }
+                if (candidates.any(PICKER_FOOTER::matches)) return start..end
+            }
+        }
+        return null
+    }
+
     private fun pickerAt(rows: List<String>, title: Int): Picker? {
-        val footer = (title + 1 until rows.size).firstOrNull { PICKER_FOOTER.matches(rows[it]) } ?: return null
+        val footer = pickerFooter(rows, title)?.first ?: return null
         val body = rows.subList(title + 1, footer)
         val firstOpt = body.indexOfFirst { PICKER_OPTION.matches(it) }
         if (firstOpt < 0) return null
@@ -136,7 +161,7 @@ internal object CodexQueuedQuestion {
      */
     fun matches(shown: Prompt, p: Picker): Boolean {
         val options = shown.choices.filter { it.keys != SKIP_KEYS && it.keys != OTHER_KEYS }.map { it.label }
-        return norm(shown.question) == norm(p.question) && (p.options == options || p.options == options + OTHER_LABEL)
+        return norm(shown.question) == norm(p.question) && (p.options == options + OTHER_LABEL || (!shown.codexPickerOpen && p.options == options))
     }
 
     private fun viewportRows(raw: String): List<String> =
@@ -152,11 +177,13 @@ internal object CodexQueuedQuestion {
     }
 
     /**
-     * 2.2.17 (Bill: "Please fix herdrdroid so it renders those hidden questions"): the three-row
-     * indicator when it is whole, exactly one question is queued, no picker is open, and the question
-     * block above cannot be read whole. That is the one screen where a single `shift+left` may reveal
-     * the picker. The guard is these three rows only: the live working clock above them can tick
-     * without changing this digest, and a whole block or the 2.2.8 edit-queue form is never this case.
+     * 2.2.17 (the user: "Please fix herdrdroid so it renders those hidden questions"): the three-row
+     * indicator when it is whole, no picker is open, and the question block above cannot be read
+     * whole. That is the one screen where a single `shift+left` may reveal the picker. The guard is
+     * these three rows only: the live working clock above them can tick without changing this digest,
+     * and a whole block or the 2.2.8 edit-queue form is never this case.
+     * 2.2.20 (the user: plural queues are unreachable on the phone): any real count reveals the current
+     * picker, one question at a time; malformed screens (no count, no hint, open picker) stay silent.
      */
     fun revealRegion(raw: String): CardRegion? {
         val rows = viewportRows(raw)
@@ -165,12 +192,65 @@ internal object CodexQueuedQuestion {
         val count = (title + 1 until rows.size).firstOrNull { rows[it].isNotBlank() } ?: return null
         val m = COUNT.matchEntire(rows[count]) ?: return null
         if (count + 1 >= rows.size || !HINT.matches(rows[count + 1])) return null
-        if (m.groupValues[1].toIntOrNull() != 1) return null
+        val size = m.groupValues[1].toIntOrNull() ?: return null
+        if (size < 1) return null
         if (pickerAt(rows, title) != null) return null
         val block = blockAbove(rows, title)
-        if (block != null && block.text.isNotBlank() && block.options.isNotEmpty() &&
+        // A visible block identifies a single question only. A plural queue needs the live picker.
+        if (size == 1 && block != null && block.text.isNotBlank() && block.options.isNotEmpty() &&
             block.options.none { it.isBlank() }) return null
         return CardRegion(rows.lastIndex - (count + 1), count + 2 - title)
+    }
+
+    internal data class RevealFingerprint(val content: Int, val count: Int)
+
+    /** Keep the queue length separate from the visible question and choices. Ignore the live age. */
+    internal fun revealFingerprint(raw: String): RevealFingerprint {
+        val rows = viewportRows(raw)
+        // The last queue on the screen is the one this indicator points at.
+        val count = rows.indexOfLast { COUNT.matches(it) }
+        val above = if (count < 0) rows else rows.subList(0, count)
+        val last = above.indexOfLast { it.startsWith("  • ") }
+        val length = rows.getOrNull(count)?.let { COUNT.matchEntire(it) }?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        if (last < 0) return RevealFingerprint(TITLE.hashCode(), length)
+        var start = last
+        while (start - 1 >= 0) {
+            val r = above[start - 1]
+            if (r.startsWith("  • ") || (r.startsWith("    ") && r.isNotBlank() && !r.trimStart().startsWith("▸"))) start--
+            else break
+        }
+        var end = last
+        while (end + 1 < above.size && above[end + 1].startsWith("    ") && above[end + 1].isNotBlank() &&
+            !above[end + 1].trimStart().startsWith("▸")) end++
+        var q = start - 1
+        while (q >= 0 && above[q].isBlank()) q--
+        val tail = q
+        while (q >= 0) {
+            val row = above[q]
+            if (!row.startsWith("  ") || row.isBlank() || row.startsWith("  • ") || row.startsWith("    ")) break
+            q--
+        }
+        // A clipped paragraph needs a blank boundary. At the viewport edge, indented tool
+        // output is indistinguishable from a continuation, so an unbounded run hashes nothing.
+        // Within a bounded run whose bottom row ends in '?' (a question), a row above it that
+        // ends in '?' is a complete sentence (transcript noise), not a continuation, so the
+        // block stops below it. A bounded run whose bottom row does not end in '?' is tool
+        // noise, and the whole run above the blank hashes.
+        val bounded = q >= 0 && (above[q].isBlank() || above[q].startsWith("? "))
+        val questionEnding = bounded && tail > q && above[tail].last() in "?？؟"
+        val first = when {
+            q >= 0 && above[q].startsWith("? ") -> q
+            questionEnding -> {
+                var f = tail
+                while (f - 1 > q && above[f - 1].last() !in "?？؟") f--
+                f
+            }
+            bounded && tail > q -> q + 1
+            else -> tail + 1
+        }
+        val question = above.subList(first, tail + 1).map { it.removePrefix("? ").trim() }
+        val specific = question + above.subList(start, end + 1).map { it.trim() }
+        return RevealFingerprint(specific.joinToString("\n").hashCode(), length)
     }
 
     /** The picker has its own static title-to-footer region, below the live working clock. */
@@ -178,7 +258,7 @@ internal object CodexQueuedQuestion {
         val rows = viewportRows(raw)
         val title = rows.indexOfLast { it == TITLE }
         if (title < 0 || pickerAt(rows, title) == null) return null
-        val footer = (title + 1 until rows.size).first { PICKER_FOOTER.matches(rows[it]) }
+        val footer = pickerFooter(rows, title)?.last ?: return null
         return CardRegion(rows.lastIndex - footer, footer - title + 1)
     }
 
@@ -200,13 +280,15 @@ internal object CodexQueuedQuestion {
     /**
      * The answer sequence, each step under the check of the read before it; the refusal text when it stopped
      * (the picker may then still be open in the terminal), null when Enter went:
-     *  1. shift+Left opens the picker; a fresh read must show the same question and options as [fresh];
+     *  1. Open a collapsed picker with Shift+Left. Verify the same question and options as [fresh].
      *  2. down or up from the cursor's row to the chosen row; a fresh read must show the cursor on it;
      *  3. Enter; for Other the typed [text] first, a fresh read showing it on the Other row, then Enter; Skip is ctrl+].
      */
     suspend fun answer(fresh: Prompt, choice: Choice, text: String?, first: CardGuard, io: Io): String? {
-        io.send(CardInput.Keys(listOf("shift+left")), first)
-        kotlinx.coroutines.delay(400)
+        if (!fresh.codexPickerOpen) {
+            io.send(CardInput.Keys(listOf("shift+left")), first)
+            kotlinx.coroutines.delay(400)
+        }
         suspend fun look(accept: (Picker) -> Boolean): Pair<Picker, CardGuard>? {
             val (plain, g) = io.look() ?: return null
             return picker(plain)?.takeIf(accept)?.let { it to g }

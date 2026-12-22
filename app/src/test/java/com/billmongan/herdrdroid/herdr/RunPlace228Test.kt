@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.8 (Bill, 2026-11-25: "figure out which shell is the foreground shell and be certain, and then
+ * 2.2.8 (the user, 2026-11-25: "figure out which shell is the foreground shell and be certain, and then
  * mark that"): the Running under page's Foreground and Background marks. A throwaway Claude Code pane
  * (2026-11-25) ran `! sleep 301`, moved it with Ctrl+B, then ran `! sleep 122` in the foreground. Both
  * shells had their own session and process group and no terminal, so /proc can't tell them apart; the

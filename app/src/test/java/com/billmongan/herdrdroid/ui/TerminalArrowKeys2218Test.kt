@@ -486,7 +486,7 @@ class TerminalArrowKeys2218Test {
     }
 
     /**
-     * 2.2.19 (Bill: "I couldn't down arrow in terminal view for that question"): the card was read with the
+     * 2.2.19 (the user: "I couldn't down arrow in terminal view for that question"): the card was read with the
      * highlight on Yes; an earlier key moved it to No, and a tall-Ask scan cleared the painted frame. The card
      * path checked the fresh read against the card exactly, highlight included, so every further arrow was
      * refused. Arrows and Space only move the highlight or tick a box: they need the same occupant, not the same

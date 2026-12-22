@@ -5,6 +5,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WorkTest {
+    @Test fun versionedKiroHelpersAreProtectedButTheirCommandsStillCount() {
+        val base = "/home/user/.local/share/kiro-cli/runtime/3.10.2-915c798b7412724c/"
+        fun row(id: Int, name: String, cmd: String) = ProcInfo(id, id - 1, id - 1, name, cmd, 0L, 0.0, 0L)
+        val idle = WorkInfo(listOf(row(1, "kiro-cli", "kiro-cli"), row(2, "bun", base + "bun"),
+            row(3, "node", base + "node --flag")), emptyList(), emptyList())
+        assertEquals(0, idle.shellCount("kiro"))
+        val active = idle.copy(procs = idle.procs + row(4, "bash", "bash -c make"))
+        assertEquals(setOf(1, 2, 3), protectedPids(active, "kiro"))
+        assertEquals(1, active.shellCount("kiro"))
+        assertEquals(listOf(4), active.activeProcs("kiro").map { it.pid })
+    }
+
     @Test fun classifiedWorkDoesNotReinferHiddenLauncherOrRuntime() {
         val w = parseWork("""{"ok":true,"active_procs":[{"pid":7,"ppid":5,"depth":4,"name":"sh","cmd":"sh"}],"procs":[{"pid":1,"name":"bash"}]}""")
         assertEquals(listOf(7), w.activeProcs("opencode").map { it.pid })

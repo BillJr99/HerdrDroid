@@ -519,7 +519,7 @@ class SimMatrixTest {
 
     /**
      * Quota versus context: the usage limit is a gauge of its own and the token window is never one.
-     * `parseQuota` drops a context-window gauge on purpose (Bill: quota never counts context), so a
+     * `parseQuota` drops a context-window gauge on purpose (the user: quota never counts context), so a
      * screen showing both yields the limit only; a row's `context_pct` is the context gauge's own
      * reading on the screen, asserted from the screen and never from the usage gauge.
      */

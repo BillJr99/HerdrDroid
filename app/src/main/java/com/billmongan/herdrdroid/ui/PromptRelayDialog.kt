@@ -3,7 +3,6 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -33,7 +32,7 @@ internal fun PromptRelayDialog(
     var result by remember(destination) { mutableStateOf<RelayResult?>(null) }
     val scope = rememberCoroutineScope()
     val enabled = available && !sending && result != RelayResult.UNCERTAIN && draft.isNotBlank()
-    AlertDialog(
+    FieldDialog(
         onDismissRequest = { if (!sending) onDismiss() },
         title = { Text("Send prompt to $destination") },
         text = {

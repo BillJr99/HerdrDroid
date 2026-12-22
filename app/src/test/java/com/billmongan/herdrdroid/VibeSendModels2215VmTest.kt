@@ -25,7 +25,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.15 (Bill, 2026-12-04: Vibe's sends and its model picker "couldn't verify"): herdr refuses `agent
+ * 2.2.15 (the user, 2026-12-04: Vibe's sends and its model picker "couldn't verify"): herdr refuses `agent
  * prompt` for Vibe ("agent_not_ready", seen live on Vibe 3.2.1), so a menu command, a bound send or a
  * message to Vibe goes in one command that types it with `pane run` only after that refusal. Screens are
  * live captures from a throwaway pane.
@@ -69,7 +69,7 @@ class VibeSendModels2215VmTest {
         // for the box to clear, through every guard again.
         assertEquals(emptyList<String>(), fake.writes())
         assertTrue(vm.menuActionWaiting("w1:p1"))
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("waiting, because"))
+        assertTrue(vm.menuWaitWhy("w1:p1").orEmpty(), vm.menuWaitWhy("w1:p1").orEmpty().startsWith("Waits because"))
     }
 
     @Test fun otherAgentsKeepHerdrsPromptAlone() {
@@ -85,7 +85,7 @@ class VibeSendModels2215VmTest {
 
     @Test fun aBoundSendToVibeUsesTheSameTypedFallbackBehindTheOccupantCheck() = runBlocking {
         val fake = Fake("vibe", live("vibe", "vibe-idle-empty"))
-        fake.client.sendMessage(pane("vibe"), "hello there", expectedConnection = fake.connection, occupant = "digest")
+        fake.client.sendMessage(pane("vibe"), "hello there", expectedConnection = fake.connection, occupant = "digest", clearBashMode = false)
         val w = fake.commands.filter { "'agent' 'prompt'" in it }
         assertEquals(w.toString(), 1, w.size)
         assertTrue(w.single(), "'pane' 'run' 'w1:p1' 'hello there'" in w.single())

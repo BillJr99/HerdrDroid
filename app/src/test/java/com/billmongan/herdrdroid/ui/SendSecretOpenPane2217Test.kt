@@ -29,7 +29,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.17 (Bill, 2026-12-08: "one secret upload went to Claude instead of hermes even though I was on hermes").
+ * 2.2.17 (the user, 2026-12-08: "one secret upload went to Claude instead of hermes even though I was on hermes").
  * Opened from a pane, the dialog took the first listed target when the open pane was not listed yet (its server
  * still reconnecting, so only another server's panes were listed): a Claude pane elsewhere. Now only the open pane,
  * or a destination the user picks, is ever the target.
@@ -119,7 +119,7 @@ class SendSecretOpenPane2217Test {
         rule.runOnIdle { assertEquals(claudeHere, sent) }
     }
 
-    /** 2.2.17 (Bill, 2026-12-08): with the dialog open he wants to scroll the screen behind to see the latest output. */
+    /** 2.2.17 (the user, 2026-12-08): with the dialog open he wants to scroll the screen behind to see the latest output. */
     @Test fun hidingTheDialogLetsTheScreenBehindScrollAndKeepsTheSecret() {
         var sent: String? = null
         rule.setContent {

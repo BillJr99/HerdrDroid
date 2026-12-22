@@ -31,7 +31,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.7, from Bill's log over cellular plus a VPN: the reconnect signed in, then the pane list read
+ * 2.2.7, from the user's log over cellular plus a VPN: the reconnect signed in, then the pane list read
  * got no byte for 26.5 s before the link was declared lost; with small packets every read came in
  * 1 to 2 s, while the server list still said "Can't reach it" from a check made with normal packets.
  */

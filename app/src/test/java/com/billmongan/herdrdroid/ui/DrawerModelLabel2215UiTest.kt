@@ -5,7 +5,10 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel
@@ -23,7 +26,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "in the provider menu on the left ... it doesn't say what model oh my pi is
+ * 2.2.15 (the user, 2026-12-04: "in the provider menu on the left ... it doesn't say what model oh my pi is
  * using like it does for the others"; the Vibe row kept another model): each drawer row shows the model
  * its own pane's footer names, read from live captures, and a label goes when another occupant is in the pane.
  */
@@ -36,6 +39,29 @@ class DrawerModelLabel2215UiTest {
     private val server = Server(id = "fixture-d", name = "Lab", host = "127.0.0.1", port = 1, user = "fixd", herdrPath = "/fixture/herdr")
     private fun pane(id: String, agent: String, session: String) =
         Pane(id, "w1:t$id", "w1", agent, Status.IDLE, "", "/fixture/$agent", tabLabel = agent, sessionId = session, terminalId = "t$id")
+
+    // Quota and hold labels can put later rows below the fold on a short screen.
+    private fun checkRow(label: String) {
+        rule.onNodeWithTag("session-drawer-list").performScrollToNode(hasText(label))
+        rule.onNodeWithText(label).assertIsDisplayed()
+    }
+
+    @Test fun temporaryPiLabelUsesItsOwnCompactFooter() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        try {
+            val pi = pane("3", "pi", "s3").copy(tabLabel = "pi-tmp3")
+            state(vm, "servers", listOf(server))
+            state(vm, "current", server)
+            state(vm, "link", Link.CONNECTED)
+            state(vm, "panes", listOf(pi))
+            record(vm, pi, "\u001b[2m↑330k ↓202k R48M CH99.9% 46.8%/1.0M (auto) longcat__LongCat-2.6-Flash-Preview • medium\u001b[0m", 1)
+            assertEquals("LongCat-2.6-Flash-Preview · medium", vm.modelLine(pi.id))
+            rule.setContent { SessionDrawer(vm) }
+            checkRow("Lab · LongCat-2.6-Flash-Preview · medium · pi")
+        } finally {
+            vm.clearForTest()
+        }
+    }
 
     @Test fun everyRowShowsItsOwnPanesModelAndAReplacedOccupantLosesIt() {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
@@ -54,9 +80,9 @@ class DrawerModelLabel2215UiTest {
             assertEquals("Mistral Medium 3.5 · high", vm.modelFor(server.id, "2"))
             assertEquals("llmproxy/flagship__free · medium", vm.modelFor(server.id, "3"))
             rule.setContent { SessionDrawer(vm) }
-            rule.onNodeWithText("Lab · llmproxy/flagship__free · omp").assertIsDisplayed()
-            rule.onNodeWithText("Lab · Mistral Medium 3.5 · high · vibe").assertIsDisplayed()
-            rule.onNodeWithText("Lab · llmproxy/flagship__free · medium · pi").assertIsDisplayed()
+            checkRow("Lab · llmproxy/flagship__free · omp")
+            checkRow("Lab · Mistral Medium 3.5 · high · vibe")
+            checkRow("Lab · llmproxy/flagship__free · medium · pi")
             // No row carries another pane's model.
             assertEquals(1, rule.onAllNodesWithText("Mistral Medium", substring = true).fetchSemanticsNodes().size)
 
@@ -67,11 +93,11 @@ class DrawerModelLabel2215UiTest {
                 vm.forgetReplacedModels(server.id, listOf(omp, restarted, pi))
             }
             rule.runOnIdle { assertNull(vm.modelFor(server.id, "2")) }
-            rule.onNodeWithText("Lab · vibe").assertIsDisplayed()
+            checkRow("Lab · vibe")
             assertEquals("llmproxy/flagship__free", vm.modelFor(server.id, "1"))
             // ... and the new session's own footer names its model on the next read.
             rule.runOnIdle { record(vm, restarted, res("/screens/vibe/live-2026-12-04-2215/vibe-idle-empty.ansi"), 4) }
-            rule.onNodeWithText("Lab · GLM 5.3 Flash (Mistral Hosted) · high · vibe").assertIsDisplayed()
+            checkRow("Lab · GLM 5.3 Flash (Mistral Hosted) · high · vibe")
         } finally {
             vm.clearForTest()
         }

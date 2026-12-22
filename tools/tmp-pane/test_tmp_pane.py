@@ -145,7 +145,7 @@ class CommandTab(unittest.TestCase):
         state["panes"][0].update(workspace_id="w2", cwd=str(e.home))
         (e.fake / "state.json").write_text(json.dumps(state))
         payload = dict(workspace="w2", cwd=str(e.home), command=body, source="w2:p2",
-                       tab=state["panes"][0]["tab_id"], status="idle")
+                       tab=state["panes"][0]["tab_id"])
         return subprocess.run([sys.executable, "-I", "-B", str(SCRIPT), "command"],
                               input=json.dumps(payload), capture_output=True, text=True, timeout=20,
                               env=dict(PATH="/usr/bin:/bin", HOME=str(e.home), FAKE_DIR=str(e.fake),
@@ -174,6 +174,12 @@ class CommandTab(unittest.TestCase):
         self.assertNotEqual(self.invoke(e, "pwd", FAKE_BUSY="1").returncode, 0)
         self.assertTrue(any(a[:2] == ["tab", "create"] for a in e.log()))
         self.assertFalse(any(a[:2] == ["pane", "run"] for a in e.log()))
+
+    def test_refusals_before_the_command_say_so(self):
+        # The app shows "not run" only for this phase; anything else may have started.
+        for body, extra in (("pwd", {"FAKE_BUSY": "1"}), ("x" * 4001, {})):
+            r = self.invoke(Env(), body, **extra)
+            self.assertEqual(json.loads(r.stdout), {"ok": False, "phase": "refused"})
 
     def test_long_command_cannot_create_a_tab(self):
         e = Env()

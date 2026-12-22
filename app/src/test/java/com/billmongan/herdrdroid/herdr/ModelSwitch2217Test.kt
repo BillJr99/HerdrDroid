@@ -6,7 +6,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.17 (Bill, 2026-12-08: "model picker isn't in the three dot menu ... for all agents"): the per-agent model
+ * 2.2.17 (the user, 2026-12-08: "model picker isn't in the three dot menu ... for all agents"): the per-agent model
  * change table, OpenCode's list read off a real capture, and the read-back that never reports a false "changed".
  */
 class ModelSwitch2217Test {

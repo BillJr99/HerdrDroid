@@ -11,7 +11,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 2.2.7 (Bill, "check right before send"): a card's keys go in one command that first checks, on
+ * 2.2.7 (the user, "check right before send"): a card's keys go in one command that first checks, on
  * the computer, that the pane's occupant and screen are the ones the card was checked against.
  */
 class CardSendCheck227Test {
@@ -171,6 +171,23 @@ class CardSendCheck227Test {
                 assertTrue(refused.sent.isEmpty())
             }
             assertEquals(3, runReal(g, json.replace("term-1", "term-2"), tick, mode = mode).exit)
+        }
+    }
+
+    @Test fun codexBackgroundHintAllowsTicksButStillChecksTheComposerAndSession() {
+        val raw = checkNotNull(javaClass.getResource("/screens/codex/live-2026-11-26-busy/empty.ansi")).readText()
+        val json = getJson.replace("hermes", "codex")
+        for (suffix in listOf("1 background terminal running · /ps to view · /stop t…",
+                "2 background terminals running · /ps to view · /stop to close")) {
+            val view = raw.replace("to interrupt)", "to interrupt) · $suffix")
+            val g = CardGuard(guard(json).occupant, checkNotNull(codexSteeringGuard(view)))
+            val tick = view.replace("0s", "12s")
+            bothChecks { mode ->
+                assertEquals(0, runReal(g, json, tick, mode = mode).exit)
+                assertEquals(3, runReal(g, json, raw, mode = mode).exit)
+                assertEquals(3, runReal(g, json, tick.replace("Ask Codex to do anything", "draft"), mode = mode).exit)
+                assertEquals(3, runReal(g, json.replace("term-1", "term-2"), tick, mode = mode).exit)
+            }
         }
     }
 
@@ -387,7 +404,7 @@ class CardSendCheck227Test {
     }
 
     /**
-     * 2.2.12 (Bill: tapping a button on an OpenCode card said the question changed and sent nothing): the
+     * 2.2.12 (the user: tapping a button on an OpenCode card said the question changed and sent nothing): the
      * spinner row, the background hint, the status footer and the sidebar counters redraw while the dialog
      * waits. The guard reads the dialog's rows, and the rows under its last hint count as fixed ones.
      */
@@ -523,7 +540,7 @@ class CardSendCheck227Test {
         .replace("── ⠹ Working… · 1m 2s ", "── ⠼ Working… · 1m 3s ").replace("◷ 3.1s", "◷ 3.2s").replace("⏲ 1m ·", "⏲ 2m ·")
 
     /**
-     * 2.2.8 (Bill: "Hermes will ask a question occasionally that does not render in chat"): while a clarify
+     * 2.2.8 (the user: "Hermes will ask a question occasionally that does not render in chat"): while a clarify
      * or approval waits, Hermes redraws its hint countdown, its composer's top rule (spinner and turn time)
      * and its footer every second. Only those rows may change in all three digests, and only when the
      * composer is proven under a live prompt; the panel, the hint's words and the input row still count.

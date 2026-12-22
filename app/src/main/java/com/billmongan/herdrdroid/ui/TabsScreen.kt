@@ -47,6 +47,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,14 +65,16 @@ import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.sameOccupant
+import com.billmongan.herdrdroid.questions.waitingBangCard
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class Filter(val label: String) { ALL("All"), NEEDS("Needs you"), WORKING("Working"), IDLE("Idle") }
 
-private fun Filter.matches(p: Pane) = when (this) {
+private fun Filter.matches(p: Pane, command: Boolean = false) = when (this) {
     Filter.ALL -> true
-    Filter.NEEDS -> p.status == Status.NEEDS_YOU
+    Filter.NEEDS -> p.status == Status.NEEDS_YOU || command
     Filter.WORKING -> p.status == Status.WORKING
     Filter.IDLE -> p.status == Status.IDLE || p.status == Status.DONE || p.status == Status.UNKNOWN
 }
@@ -100,10 +103,13 @@ fun TabsScreen(vm: AppViewModel) {
     // Done turns idle once opened here or after 30 minutes.
     val serverId = vm.current?.id
     val pending = serverId?.let { vm.pendingMessagePaneIds(it) }.orEmpty()
+    val drafts = serverId?.let { vm.stuckPaneDraftIds(it) }.orEmpty()
+    val commandPending = serverId?.let { sid -> commandPaneIds(vm.panes) { vm.waitingBangCard(sid, it) } }.orEmpty()
     val blocked = serverId?.let(vm::paneBadgesBlocked) == true
     val panes = vm.panes.map { p -> vm.shownStatus(p).let { s -> (if (s != p.status) p.copy(status = s) else p).copy(stale = "${vm.current?.id}|${p.id}" in vm.stalePanes) } }
-        .sortedWith(compareBy({ paneAttention(it.status, it.id in pending, blocked) }, { it.id }))
-    var confirmStopAll by remember { mutableStateOf(false) }
+        .sortedWith(compareBy({ paneAttention(it.status, it.id in pending, blocked, it.id in commandPending, it.id in drafts) }, { it.id }))
+    // 2.2.20: the agents "Stop everything…" listed when it was tapped, for this server; null while it is closed.
+    var stopAll by remember(serverId) { mutableStateOf<List<Pane>?>(null) }
     var boardSetupConfirmation by remember { mutableStateOf<AppViewModel.BoardSetupTarget?>(null) }
 
     Box(Modifier.fillMaxSize()) {
@@ -126,18 +132,21 @@ fun TabsScreen(vm: AppViewModel) {
                             Text(" ▾", fontSize = 18.sp, color = Palette.Muted)
                         }
                         DropdownMenu(expanded = machines, onDismissRequest = { machines = false }) {
-                            vm.servers.filter { it.id != vm.current?.id }.forEach { s ->
+                            rememberSteadyRows(vm.servers.filter { it.id != vm.current?.id }, id = { it.id }).forEach { (s, here) -> key(s.id) {
                                 val h = vm.healthFor(s.id)
                                 DropdownMenuItem(
                                     text = {
                                         Column {
                                             Text(s.label)
-                                            h?.let { Text(it.line, fontSize = 12.sp, color = Palette.Muted) }
+                                            // Always one line (an empty text is lower than a line), so a check that comes in does not move the rows below.
+                                            Text(if (here) h?.line?.ifBlank { null } ?: " " else "No longer in the list", fontSize = 12.sp, color = Palette.Muted,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     },
+                                    enabled = here,
                                     onClick = { machines = false; vm.switchServer(s) },
                                 )
-                            }
+                            } }
                             // 2.2.5: the list opens over this server, so Back returns here instead of leaving the app.
                             DropdownMenuItem(text = { Text("All servers…") }, onClick = { machines = false; vm.showAllServers() })
                         }
@@ -154,22 +163,27 @@ fun TabsScreen(vm: AppViewModel) {
                         DropdownMenuItem(text = { Text("Files") }, onClick = { menu = false; vm.openFiles("~") })
                         DropdownMenuItem(text = { Text("Search conversations") }, onClick = { menu = false; vm.screen = Screen.Search })
                         DropdownMenuItem(text = { Text("Usage") }, onClick = { menu = false; vm.screen = Screen.Usage })
-                        vm.servers.firstOrNull { it.id == vm.current?.id }?.let(vm::boardSetupTarget)?.let { target ->
+                        // 2.2.20: the open menu keeps the items it opened with; one that no longer applies is grey.
+                        val setup = vm.servers.firstOrNull { it.id == vm.current?.id }?.let(vm::boardSetupTarget)
+                        val board = remember { vm.boardPageAvailable }
+                        remember { setup }?.let { target ->
                             DropdownMenuItem(
                                 text = { Text((target.kind.action ?: "Set up a board") + " on this server") },
+                                enabled = setup != null,
                                 onClick = { menu = false; boardSetupConfirmation = target },
                             )
                         }
                         // Greyed and saying why when nothing is working (1.2.7: it stayed orange while
                         // disabled, so it looked like a button that did nothing).
-                        val anyWorking = panes.any { it.status == Status.WORKING && it.agent != null }
+                        val anyWorking = panes.any(::stopsWithEverything)
                         DropdownMenuItem(
-                            text = { Text(if (anyWorking) "Stop everything…" else "Stop everything (nothing is working)", color = if (anyWorking) Palette.OrangeInk else Palette.Muted) },
+                            text = { Text(if (anyWorking) "Stop everything…" else "Stop everything (nothing is working)", color = if (anyWorking) Palette.OrangeInk else Palette.Muted,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             enabled = anyWorking,
-                            onClick = { menu = false; confirmStopAll = true },
+                            onClick = { menu = false; stopAll = panes.filter(::stopsWithEverything) },
                         )
-                        // 2.2.12 (Bill): Board and Questions above Settings, which is last.
-                        if (vm.boardPageAvailable) DropdownMenuItem(text = { Text("Board") }, onClick = { menu = false; vm.openBoard() })
+                        // 2.2.12 (the user): Board and Questions above Settings, which is last.
+                        if (board) DropdownMenuItem(text = { Text("Board") }, enabled = vm.boardPageAvailable, onClick = { menu = false; vm.openBoard() })
                         DropdownMenuItem(text = { Text("Questions") }, onClick = { menu = false; vm.screen = Screen.Questions })
                         DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; vm.screen = Screen.Settings(Screen.Tabs) })
                     }
@@ -241,15 +255,17 @@ fun TabsScreen(vm: AppViewModel) {
                                 Text("${p.agentName} · ${p.folder}", color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text("on ${server.label} · tap to switch", color = Palette.Muted, fontSize = 12.5.sp)
                                 val saved = vm.servers.firstOrNull { it.id == server.id }
-                                if (saved?.paneQuotaCommand == server.paneQuotaCommand && saved != null) {
-                                    com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(server.id, p, false), p)?.let { PaneQuotaText(it) }
+                                if (vm.showQuotas && saved?.paneQuotaCommand == server.paneQuotaCommand && saved != null) {
+                                    val usage = vm.quotaFor(server.id, p, false)
+                                    val model = vm.modelFor(server.id, p.id)
+                                    AgentQuota(com.billmongan.herdrdroid.herdr.shownPaneQuota(usage, p, model), usage, model, vm.holdFor(server.id, p), p.agent)
                                 }
                             }
                         }
                     }
                 }
             }
-            val shown = panes.filter { filter.matches(it) }
+            val shown = panes.filter { filter.matches(it, it.id in commandPending) }
             val byWorkspace = shown.groupBy { it.workspaceId }
             byWorkspace.forEach { (ws, list) ->
                 if (byWorkspace.size > 1) {
@@ -258,18 +274,21 @@ fun TabsScreen(vm: AppViewModel) {
                         val urgent = list.first()
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                             Text("Workspace $ws  ", color = Palette.Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            StatusPill(urgent.status, chatDraft = urgent.id in pending, blocked = blocked)
+                            StatusPill(urgent.status, draft = urgent.id in drafts, chatDraft = urgent.id in pending, blocked = blocked, command = urgent.id in commandPending)
                         }
                     }
                 }
                 items(list, key = { it.id }) { p ->
                     PaneCard(
-                        p, vm.previews[p.id].orEmpty(), model = vm.modelLine(p.id), quota = vm.quotaFor(p),
-                        paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(p), p)?.takeIf { vm.link == Link.CONNECTED },
+                        if (vm.link == Link.CONNECTED && vm.showQuotas && !blocked) p else p.copy(quotaHold = null),
+                        vm.previews[p.id].orEmpty(), model = vm.modelLine(p.id), quota = vm.quotaFor(p),
+                        showQuotas = vm.showQuotas,
+                        paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(p), p, vm.modelLine(p.id))?.takeIf { vm.link == Link.CONNECTED },
                         checking = false, warningCount = vm.warningFor(p),
                         underneath = vm.workCounts[p.id] ?: 0,
-                        git = vm.gitInfo[p.cwd], draft = p.id in vm.paneDrafts,
-                        chatDraft = p.id in pending, blocked = blocked,
+                        git = vm.gitInfo[p.cwd], draft = p.id in drafts,
+                        chatDraft = p.id in pending, blocked = blocked, commandPending = p.id in commandPending,
+                        answer = vm.heldAnswers[vm.current?.id.orEmpty() to p.id],
                     ) { vm.openPane(p.id) }
                 }
             }
@@ -304,22 +323,42 @@ fun TabsScreen(vm: AppViewModel) {
         }
     }
 
-    if (confirmStopAll) {
-        val working = panes.filter { it.status == Status.WORKING && it.agent != null }
+    stopAll?.let { listed ->
+        // What has finished once stays left out: its next turn began after this question.
+        val left = remember(listed) { listed.toMutableList() }
+        val still = stillToStop(left, panes).also { s -> left.retainAll { l -> s.any { it.id == l.id } } }
         AlertDialog(
-            onDismissRequest = { confirmStopAll = false },
+            onDismissRequest = { stopAll = null },
             title = { Text("Stop every working agent?") },
             text = {
-                Text("Each of these gets its own stop key (Esc, or Ctrl+C for Hermes), which ends its current turn:\n\n" +
-                    working.joinToString("\n") { "• ${it.agentName} · ${it.folder}" })
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Each of these gets its own stop key (Esc, or Ctrl+C for Hermes), which ends its current turn. " +
+                        "One that finishes, or that starts after this opened, is not stopped.")
+                    Text("${still.size} of ${listed.size} will be stopped.", color = Palette.Ink)
+                    // One line each, whatever happens to the agent, so the buttons stay where they are.
+                    Column {
+                        listed.forEach { p ->
+                            Text(if (still.any { it.id == p.id }) "• ${p.agentName} · ${p.folder}" else "Left out: ${p.agentName} · ${p.folder}",
+                                color = if (still.any { it.id == p.id }) Palette.Ink else Palette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
             },
             confirmButton = {
-                TextButton(onClick = { confirmStopAll = false; working.forEach { vm.stopPane(it) } }) { Text("Stop ${working.size}", color = Palette.OrangeInk) }
+                TextButton(enabled = still.isNotEmpty(), onClick = { stopAll = null; still.forEach { vm.stopPane(it) } }) {
+                    Text("Stop", color = if (still.isEmpty()) Palette.Muted else Palette.OrangeInk)
+                }
             },
-            dismissButton = { TextButton(onClick = { confirmStopAll = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { stopAll = null }) { Text("Cancel") } },
         )
     }
 }
+
+private fun stopsWithEverything(p: Pane) = p.status == Status.WORKING && p.agent != null
+
+/** 2.2.20: of the agents "Stop everything" [listed], those [now] shows still at work, with the same session in the pane. */
+internal fun stillToStop(listed: List<Pane>, now: List<Pane>): List<Pane> =
+    now.filter { p -> stopsWithEverything(p) && listed.any { sameOccupant(it, p) } }
 
 @Composable
 internal fun PaneCard(
@@ -332,9 +371,12 @@ internal fun PaneCard(
     draft: Boolean = false,
     chatDraft: Boolean = false,
     blocked: Boolean = false,
+    commandPending: Boolean = false,
+    answer: com.billmongan.herdrdroid.HeldAnswer? = null,
+    showQuotas: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val attention = paneAttention(p.status, chatDraft, blocked)
+    val attention = paneAttention(p.status, chatDraft, blocked, commandPending, draft)
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = Palette.Card,
@@ -348,7 +390,10 @@ internal fun PaneCard(
         // Just what matters at a glance: who and where (the title), how it is (the status), its
         // model and reasoning (blue), and its usage limits, one per line.
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.Top) {
-            AgentTile(p.initial, p.status, size = 40, chatDraft = chatDraft, blocked = blocked)
+            Box {
+                AgentTile(p.initial, p.status, size = 40, draft = draft, chatDraft = chatDraft, blocked = blocked, command = commandPending)
+                HeldAnswerMark(answer, p.id, at = Alignment.TopEnd)
+            }
             Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -364,15 +409,17 @@ internal fun PaneCard(
                             modifier = Modifier.testTag("pane-draft-badge-${p.id}"),
                         )
                     }
-                    if (attention != PaneAttention.PENDING) StatusPill(p.status, p.backgroundBusy, p.updatePrompt, draft, blocked = blocked)
+                    if (attention != PaneAttention.PENDING && attention != PaneAttention.DRAFT) StatusPill(p.status, p.backgroundBusy, p.updatePrompt, draft, blocked = blocked, command = commandPending)
                     if (p.stale) StaleBadge(Modifier.testTag("pane-stale-${p.id}"))
                     if (onClose != null && p.status != Status.WORKING) {
                         Text("✕", color = Palette.Muted, fontSize = 15.sp, modifier = Modifier.clickable { onClose() }.padding(start = 2.dp))
                     }
                 }
-                model?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                model?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                 quota?.let { QuotaChips(it, Modifier.padding(top = 2.dp)) }
-                paneQuota?.let { PaneQuotaText(it) }
+                if (showQuotas && p.agent != null) {
+                    AgentQuota(paneQuota, quota, model, p.quotaHold, p.agent)
+                } else if (showQuotas) paneQuota?.let { PaneQuotaText(it) }
             }
         }
     }
@@ -414,3 +461,6 @@ fun cardLine(preview: String): String {
     if (inner.isEmpty()) return ""
     return if (chrome.any { it.containsMatchIn(inner) } || inner.count { it.isLetterOrDigit() } < 3) "" else inner
 }
+
+internal fun commandPaneIds(panes: List<Pane>, waiting: (Pane) -> Boolean): Set<String> =
+    panes.filter(waiting).map { it.id }.toSet()

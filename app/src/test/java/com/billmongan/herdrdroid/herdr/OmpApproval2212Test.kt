@@ -9,7 +9,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 2.2.12 (Bill, 2026-11-28: approving Oh My Pi's tool approval from the card says the question was
+ * 2.2.12 (the user, 2026-11-28: approving Oh My Pi's tool approval from the card says the question was
  * updated, or already sent, and only goes through after several tries): the card and its guard are
  * the approval box itself ("╭─ Allow tool: bash ─", its Command, its options, its footer), so the
  * spinner, the running times, a running tool's output and the "⎋ …" row around it never stop an

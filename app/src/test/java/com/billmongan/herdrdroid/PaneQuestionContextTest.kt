@@ -112,7 +112,7 @@ class PaneQuestionContextTest {
         items = listOf(reply), checkedTarget = true,
     ) {
         rule.onNodeWithText("npm install --prefix", substring = true).performScrollTo().assertIsDisplayed()
-        // 2.1.2 (Bill): every button the dialog shows, Always allow included.
+        // 2.1.2 (the user): every button the dialog shows, Always allow included.
         for (label in listOf("Allow once", "Always allow", "Reject", "Show terminal")) {
             rule.onNode(hasText(label) and hasClickAction()).performScrollTo().assertIsDisplayed()
         }

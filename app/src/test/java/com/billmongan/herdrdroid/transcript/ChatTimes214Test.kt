@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.1.4 (Bill: "Also for 2.1.4 grok isn't showing timestamps make sure all panes do in chat").
+ * 2.1.4 (the user: "Also for 2.1.4 grok isn't showing timestamps make sure all panes do in chat").
  * One synthetic reader output per agent with a log reader (chat-times/<agent>.json, in the shape its
  * reader emits): a read from the start with history that has no times, then a live read whose new
  * items have none. Every message must show a time; an agent's own time goes first; a time the app

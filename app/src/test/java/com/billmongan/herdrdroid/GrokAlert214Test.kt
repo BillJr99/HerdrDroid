@@ -23,7 +23,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.1.4: the "needs you" alert for Bill's Grok permission (screens/grok/live-2026-11-21b). Its text
+ * 2.1.4: the "needs you" alert for the user's Grok permission (screens/grok/live-2026-11-21b). Its text
  * is the title, then the command on a line of its own, in order, with no gutter or wrap mark. The
  * question text the alert's identity is made from changed with that read (2.1.3 kept the gutters and
  * marks in it), so an alert posted by 2.1.3 for the same prompt no longer fits it: its tap does

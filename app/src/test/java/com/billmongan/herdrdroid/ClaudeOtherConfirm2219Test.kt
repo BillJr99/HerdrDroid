@@ -42,7 +42,7 @@ class ClaudeOtherConfirm2219Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
 
     /**
-     * hd2219-custom-answer-confirm (Bill, 2026-12-17: "Typing a custom answer to a question seemed to work. But then
+     * hd2219-custom-answer-confirm (the user, 2026-12-17: "Typing a custom answer to a question seemed to work. But then
      * herdrdroid said it couldn't confirm it was sent and wanted to send it again"). Real Claude Code 2.1.352 screens:
      * the question, its "Type something else" row focused, the typed answer, and the screen right after Enter. herdr
      * still says blocked for a moment after the answer goes, so the screen after Enter is read as a blocked pane.

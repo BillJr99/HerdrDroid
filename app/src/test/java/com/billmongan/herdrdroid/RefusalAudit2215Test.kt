@@ -30,7 +30,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.15 refusal audit (Bill, 2026-12-04: "Really make 2.2.15 robust against these silly refusals I hate them").
+ * 2.2.15 refusal audit (the user, 2026-12-04: "Really make 2.2.15 robust against these silly refusals I hate them").
  * Each converted site: the false-refusal scenario now proceeds, and the real guard still holds with Send anyway.
  * The registry of every refusal message is docs/refusals.md (tools/refusal-registry in CI).
  */

@@ -29,7 +29,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.7, Bill: "unsent text typed into the message box can disappear when switching screens
+ * 2.2.7, the user: "unsent text typed into the message box can disappear when switching screens
  * briefly and returning". The draft is kept by server and pane, survives navigation and a new
  * process, never shows elsewhere, and ends only once delivered (or cleared).
  */
@@ -134,6 +134,8 @@ class ComposerDraft227Test {
     }
 
     @Test fun aDeliveredSendClearsItAndAFailedOneKeepsIt() {
+        // Start the Compose snapshot observer before the first view-model write, even in isolation.
+        rule.setContent { Text("Draft delivery") }
         val ok = Quiet()
         val vm = newVm(ok)
         rule.runOnUiThread {

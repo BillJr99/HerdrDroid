@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /*
- * Question history in the chat (1.3.0, Bill: "when I get asked a question by an agent the question
+ * Question history in the chat (1.3.0, the user: "when I get asked a question by an agent the question
  * text and the proposed answers and my actual answer should remain as text in the input output
  * window as part of the chat history doesn't have to be in an orange card or anything like that
  * but it should still be there so I can scroll through and persist it").
@@ -63,7 +63,7 @@ data class QuestionItem(
     val recorded: String? = null,
     /**
      * The screen just before the question, for panes shown as a screen (Antigravity, and any agent
-     * whose log the app can't read) (1.4.3, Bill): kept with the question, so the screen view becomes
+     * whose log the app can't read) (1.4.3, the user): kept with the question, so the screen view becomes
      * a history of snapshots with each question between them. Only the part not already in the
      * snapshot before it, at most [SNAPSHOT_LINES] lines.
      */
@@ -214,7 +214,7 @@ object QuestionLog {
         // Muse's "Stage 1/2": the next stage of a command asks with the same heading and options (1.4.8).
         val stage = STAGE.find((parts.details + p.question).joinToString(" "))?.let { "${it.groupValues[1]}/${it.groupValues[2]}" }.orEmpty()
         val tail = "|st=$stage|op=$options"
-        // A card about a command is told by its whole command (1.4.8, Bill: Muse's card seemed to be two
+        // A card about a command is told by its whole command (1.4.8, the user: Muse's card seemed to be two
         // questions): a tall card's heading can scroll off the read window and come back.
         val cmd = parts.blocks.filter { it.kind == com.billmongan.herdrdroid.herdr.QKind.COMMAND }.joinToString(" ") { it.text }.takeIf { it.isNotBlank() }
         // The heading goes last, as a question only ("?"), so a read that missed it still matches (see [sameCard]).
@@ -249,13 +249,25 @@ object QuestionLog {
         }
     }
 
+    /** Keep older answers in chat when a new turn asks the same question. */
+    fun coveredByCard(item: Item, prompt: Prompt?, latest: QuestionItem?): Boolean =
+        item is QuestionItem && (item.state == QState.OPEN ||
+            item.state == QState.ANSWERED && latest != null && prompt != null &&
+                (item.key == latest.key || item.at > 0 && item.at == latest.at && item.doneAt == latest.doneAt) &&
+                sameCard(latest.sig, signature(prompt)))
+
     /** The log after a question card was seen on screen. */
     fun seen(log: List<QuestionItem>, p: Prompt, agent: String?, anchor: String?, now: Long, screen: String? = null): List<QuestionItem> {
         val sig = signature(p)
         val last = log.lastOrNull()
         if (last != null && sameCard(last.sig, sig) && (last.state == QState.OPEN || now - last.doneAt < SAME_WINDOW_MS)) {
-            val upd = last.copy(parts = partsOf(p, last.parts), state = QState.OPEN, doneAt = 0L, sig = if (sig.startsWith("c:")) sig else last.sig)
-            return if (upd == last) log else log.dropLast(1) + upd
+            if (last.state == QState.ANSWERED) {
+                // A redraw cannot undo a receipt. A later turn needs its own blank answer.
+                if (anchor == last.after) return log
+            } else {
+                val upd = last.copy(parts = partsOf(p, last.parts), state = QState.OPEN, doneAt = 0L, sig = if (sig.startsWith("c:")) sig else last.sig)
+                return if (upd == last) log else log.dropLast(1) + upd
+            }
         }
         // A different question while one is still open: the open one went without an answer from here.
         val settled = if (last != null && last.state == QState.OPEN) log.dropLast(1) + settle(last, working = true, now) else log
@@ -290,7 +302,12 @@ object QuestionLog {
      */
     fun answered(log: List<QuestionItem>, p: Prompt?, answer: String): List<QuestionItem> {
         val i = log.indexOfLast { it.state == QState.OPEN && (p == null || sameCard(it.sig, signature(p))) }
-        if (i < 0) return log
+        if (i < 0) {
+            val last = log.lastOrNull() ?: return log
+            if (p == null || last.state != QState.ANSWERED || !sameCard(last.sig, signature(p))) return log
+            // A confirmed answer can arrive after the screen has already settled.
+            return gone(answered(log.dropLast(1) + last.copy(state = QState.OPEN), p, answer), true, last.doneAt)
+        }
         val q = log[i]
         val qp = p?.shownParts()
         val current = qp?.tabs?.firstOrNull { it.current }
@@ -322,7 +339,7 @@ object QuestionLog {
 
     /**
      * Claude's AskUserQuestion tool call as a question item, with the answers its result recorded; null if it isn't one.
-     * 2.2.13 (Bill: OpenCode's question "doesn't render in chat view"): OpenCode's own "question" tool has the same
+     * 2.2.13 (the user: OpenCode's question "doesn't render in chat view"): OpenCode's own "question" tool has the same
      * input ({"questions":[{question, header, options:[{label, description}]}]}) and records its answers the same
      * way ("User has answered your questions: "Q"="A""), so it is the same kind of item, named for OpenCode.
      */
@@ -356,7 +373,7 @@ object QuestionLog {
     }
 
     /**
-     * 2.2.19 (Bill, 2026-12-17: the 4-question menu's answers did not show in chat history): the answers in Claude's
+     * 2.2.19 (the user, 2026-12-17: the 4-question menu's answers did not show in chat history): the answers in Claude's
      * tool result, keyed by [norm] of each question. The result quotes every question and answer as it was given
      * ("Q1"="A1", "Q2"="A2"), without escaping, so a question with its own quotes ("Keep the hold") broke the plain
      * pair pattern: its answer was lost. The questions are known from the call, so each answer is read from right
@@ -493,7 +510,7 @@ object QuestionLog {
     private fun isAgentRow(label: String) = norm(label).let { it.isEmpty() || it == "typesomething" || it == "chataboutthis" }
 
     /**
-     * 2.2.13 (Bill: "still doesn't parse some questions in chat view"): a card seen on screen ([partsOf]) keeps
+     * 2.2.13 (the user: "still doesn't parse some questions in chat view"): a card seen on screen ([partsOf]) keeps
      * only part of the text, so the chat showed the same question twice. Its question is the heading
      * [questionParts] picked (the first paragraph with a question, which may be the last one) or the first
      * line, and in a multi-question dialog only the current step has text and options (the others only a title).
@@ -562,7 +579,7 @@ object QuestionLog {
      * with no log) goes at the end, oldest first.
      */
     /**
-     * The chat with each recorded question placed where it happened (1.4.3, Bill: answered questions
+     * The chat with each recorded question placed where it happened (1.4.3, the user: answered questions
      * sat at the bottom, under newer messages). Claude's AskUserQuestion is merged into its tool call.
      * Every other question goes after the last item whose time ([times], the computer's clock) is at
      * or before the question's ([QuestionItem.at] on the phone's clock, less [hostOffsetMs], the phone
@@ -636,7 +653,7 @@ object QuestionLog {
                 else -> items.size - 1
             }
             // Never below an item the app first saw after the question was settled (answered, or
-            // gone): that message is newer than the answer, whatever its log time says (1.4.3, Bill).
+            // gone): that message is newer than the answer, whatever its log time says (1.4.3, the user).
             val settled = if (q.doneAt > 0) q.doneAt - hostOffsetMs else Long.MAX_VALUE
             val firstAfter = items.indices.firstOrNull { i -> seen[items[i].key]?.let { it > settled } == true } ?: items.size
             at.getOrPut(maxOf(anchor, minOf(pos, firstAfter - 1))) { mutableListOf() } += q

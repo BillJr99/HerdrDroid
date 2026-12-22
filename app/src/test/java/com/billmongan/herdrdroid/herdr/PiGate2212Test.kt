@@ -5,7 +5,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 2.2.12 (Bill: pi's question did not show in the chat or the terminal view; he answered it by hand):
+ * 2.2.12 (the user: pi's question did not show in the chat or the terminal view; he answered it by hand):
  * pi's approval gate. The gate extensions ask through ctx.ui.confirm, which pi 1.6.0 draws with its
  * ExtensionSelectorComponent in place of the editor: a rule, the title and message, "→ Yes" over
  * "  No", the "↑↓ navigate  enter select  escape/ctrl+c cancel" hint, a rule, and then pi's own footer

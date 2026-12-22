@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "able to recover when panes are stuck automatically preferably by auto
+ * 2.2.15 (the user, 2026-12-04: "able to recover when panes are stuck automatically preferably by auto
  * detecting and responding automatically"). The decisions behind the app's automatic recoveries, kept
  * free of Android and the connection so each one is tested on its own against real screens.
  *
@@ -46,8 +46,17 @@ internal object LostEnter {
     /** The sent text and a box's text are the same message once runs of whitespace (wrapping) are set aside. */
     fun same(sent: String, boxText: String): Boolean {
         val a = squash(sent)
-        return a.isNotEmpty() && a == squash(boxText)
+        // 2.2.20: a box cuts a path that is too long for one row, so where it wraps says nothing.
+        return a.isNotEmpty() && (a == squash(boxText) || typedPath(sent) && sent.filterNot(Char::isWhitespace) == boxText.filterNot(Char::isWhitespace))
     }
+
+    private val OWN_FILE = Regex("""\s/\S*/\.herdrdroid/inbox/\S""")
+
+    /**
+     * 2.2.20: [sent] is or names the path of a file the app saved (a secret, an attachment, a long text), so that "/"
+     * word is not a command or a suggestion to pick.
+     */
+    fun typedPath(sent: String): Boolean = sent.trim().let { SecretDrop.isSecretPath(it) || eligible(it) && OWN_FILE.containsMatchIn(it) }
 
     private fun squash(t: String) = t.trim().replace(Regex("""\s+"""), " ")
 
@@ -63,7 +72,7 @@ internal object LostEnter {
         if (!draft.bounded || draft.menu) return Verdict.BLOCKED
         if (!same(sent, draft.text)) return Verdict.OTHER_TEXT
         if (status != Status.IDLE && status != Status.DONE) return Verdict.WAIT
-        if (draftSendBlock(draft, status, agent ?: "the agent") != null) return Verdict.BLOCKED
+        if (draftSendBlock(draft, status, agent ?: "the agent", sent) != null) return Verdict.BLOCKED
         return Verdict.SUBMIT
     }
 

@@ -10,7 +10,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.15 (card hd2215-auto-recover, Bill 2026-12-04: "able to recover when panes are stuck automatically
+ * 2.2.15 (card hd2215-auto-recover, the user 2026-12-04: "able to recover when panes are stuck automatically
  * preferably by auto detecting and responding automatically"). A message herdr took whose Enter the agent
  * never saw is found by reading the pane and submitted with one guarded Enter; when what the box shows is
  * anything other than exactly that text with the agent idle and nothing open, no key goes.
@@ -44,6 +44,42 @@ class AutoRecoverVm2215Test {
         assertNull(vm.sendNoticeFor("p1"))
     }
 
+    /** 2.2.20: the path message of Send a secret ends in a "/" word, which Send draft refuses; its lost Enter is pressed all the same. */
+    @Test fun aLostEnterOnASecretPathIsPressedOnce() = lostEnterOnAPath("Secret file: /home/u/.herdrdroid/secrets/20260101-000000-0a1b2c3d.txt") { it }
+
+    @Test fun aLostEnterOnASecretPathWrappedAfterTheColonIsPressedOnce() =
+        lostEnterOnAPath("Secret file: /home/u/.herdrdroid/secrets/20260101-000000-0a1b2c3d-a-label-for-it.txt") { it.replace(": ", ":\n  ") }
+
+    @Test fun aLostEnterOnASecretPathWrappedInsideThePathIsPressedOnce() =
+        lostEnterOnAPath("Secret file: /home/u/.herdrdroid/secrets/20260101-000000-0a1b2c3d-a-label-for-it.txt") { it.replace(": ", ":\n  ").replace("secrets/", "sec\n  rets/") }
+
+    @Test fun aLostEnterOnAnAttachedFileIsPressedOnce() =
+        lostEnterOnAPath("Attached file: /home/u/.herdrdroid/inbox/20260101-000000-0a1b2c3d.png") { it.replace("inbox/", "in\n  box/") }
+
+    private fun lostEnterOnAPath(message: String, box: (String) -> String) = fixture("claude", empty) {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        afterSend = left(box(message))
+        afterKeys = { keys -> if (keys == "enter") empty else null }
+        vm.sendMessage(checkNotNull(vm.pane("p1")), message)
+        drainUntil { sent.isNotEmpty() }
+        drainWithTime { !vm.lostEnterWatching("p1") }
+        assertEquals(listOf("prompt:$message", "enter"), sent)
+    }
+
+    /** Any other message that ends in a "/" word may have a list open: it is left to the user, as before. */
+    @Test fun aLostEnterOnAnotherPathIsNotPressed() = fixture("claude", empty) {
+        acceptAgentPrompt = true
+        status(Status.IDLE)
+        readSelectedPane()
+        afterSend = left("look in /tmp/notes.txt")
+        vm.sendMessage(checkNotNull(vm.pane("p1")), "look in /tmp/notes.txt")
+        drainUntil { sent.isNotEmpty() }
+        drainWithTime { !vm.lostEnterWatching("p1") }
+        assertEquals(listOf("prompt:look in /tmp/notes.txt"), sent)
+    }
+
     @Test fun aMessageThatWentInIsLeftAlone() = fixture("claude", empty) {
         acceptAgentPrompt = true
         status(Status.IDLE)
@@ -59,7 +95,7 @@ class AutoRecoverVm2215Test {
         acceptAgentPrompt = true
         status(Status.IDLE)
         readSelectedPane()
-        // Bill typed something else at the computer before the app looked.
+        // The user typed something else at the computer before the app looked.
         afterSend = left("something Bill is typing")
         vm.sendMessage(checkNotNull(vm.pane("p1")), "please run the tests")
         drainWithTime { sent.isNotEmpty() && !vm.lostEnterWatching("p1") }
@@ -89,7 +125,7 @@ class AutoRecoverVm2215Test {
         vm.sendMessage(checkNotNull(vm.pane("p1")), "please run the tests")
         drainWithTime { sent.isNotEmpty() && !vm.lostEnterWatching("p1") }
         assertEquals(listOf("prompt:please run the tests"), sent)
-        // Recovery ran out: Bill is told why, with Send draft as the way on.
+        // Recovery ran out: the user is told why, with Send draft as the way on.
         assertEquals(com.billmongan.herdrdroid.herdr.LostEnter.exhausted("Claude", "still not settled after 5 looks"),
             vm.sendNoticeFor("p1"))
     }

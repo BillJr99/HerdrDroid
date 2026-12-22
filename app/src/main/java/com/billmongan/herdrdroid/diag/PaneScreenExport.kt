@@ -8,7 +8,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * 2.2.7 (Bill: "at the very least the diagnostic logs could allow exporting a pane data"): one
+ * 2.2.7 (the user: "at the very least the diagnostic logs could allow exporting a pane data"): one
  * pane's visible screen, as herdr returns it in plain text and in ANSI, with the agent, its status
  * and what the app's parser made of the screen (a question card and its fields, or none), as one
  * text file. It is built only after an explicit tap on Export pane screen, and goes only to the

@@ -13,7 +13,7 @@ data class CompactAsk(val index: Int, val question: LoggedQuestion) {
 }
 
 /**
- * 2.2.19 (Bill, 2026-12-17: "no refusals no failed renders"): a Claude question too tall for its pane, answered from
+ * 2.2.19 (the user, 2026-12-17: "no refusals no failed renders"): a Claude question too tall for its pane, answered from
  * Chat. Claude Code 2.1.352 then hides options in one of two ways, both captured in captures/hd2219/compact-answer:
  *  - "↑ 3 more lines · +3 more options" over the footer, with the highlighted option and perhaps a neighbour drawn;
  *  - "↑ 1 more" and "↓ 3 more" rows inside the options list.

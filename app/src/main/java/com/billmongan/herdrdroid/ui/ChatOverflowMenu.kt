@@ -5,11 +5,12 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "the 3 dot menu in the top right in chat view is kind of a mess"): the Chat and
+ * 2.2.15 (the user, 2026-12-04: "the 3 dot menu in the top right in chat view is kind of a mess"): the Chat and
  * Terminal views' top-right menu, short and in three groups with a divider between them, most used first:
  *  1. this chat: switch view, find, history, files;
  *  2. the agent's settings: change model (every agent pane, also with a model in the header), sessions, thinking, modes;
@@ -70,6 +71,8 @@ internal data class ChatMenuState(
     val modeInfo: String?,
     val modeMenus: List<Pair<String, String>>,
     val warningDetails: Boolean,
+    /** 2.2.20: the pane's warnings are hidden by hand, so the menu offers Show warnings. */
+    val warningsHidden: Boolean = false,
     /** The verified temporary offer for the open pane, or null (not offered). */
     val registeredTmp: TmpCloseOffer? = null,
     /** The agent's name when it has no model change in [com.billmongan.herdrdroid.herdr.ModelSwitch]; null when it has one. */
@@ -83,7 +86,7 @@ internal fun chatMenuItems(s: ChatMenuState): List<ChatMenuItem> = buildList {
     if (s.hasHistory) add(ChatMenuItem(ChatMenuKeys.HISTORY, "History", 1))
     if (s.hasPane) add(ChatMenuItem(ChatMenuKeys.FILES, "Files", 1))
     // 2. The agent's settings. Model… only where the header has no model line to tap (the same dialog).
-    // 2.2.17 (Bill: "model picker isn't in the three dot menu", "for all agents"): always there for an agent pane, also
+    // 2.2.17 (the user: "model picker isn't in the three dot menu", "for all agents"): always there for an agent pane, also
     // when the header shows the model; where the agent has no model change it says so, greyed, never nothing.
     if (!s.live && s.hasAgent) add(
         if (s.noModelChange == null) ChatMenuItem(ChatMenuKeys.MODEL, "Change model…", 2)
@@ -94,7 +97,8 @@ internal fun chatMenuItems(s: ChatMenuState): List<ChatMenuItem> = buildList {
     if (!s.live) s.modeMenus.forEach { (title, label) -> add(ChatMenuItem(ChatMenuKeys.MODE_PREFIX + title, label, 2)) }
     // 3. The rest.
     if (s.canFind) add(ChatMenuItem(ChatMenuKeys.EXPORT_MARKDOWN, "Export as Markdown", 3))
-    if (s.warningDetails) add(ChatMenuItem(ChatMenuKeys.WARNINGS, "Warning details", 3))
+    if (s.warningsHidden) add(ChatMenuItem(ChatMenuKeys.WARNINGS, "Show warnings", 3))
+    else if (s.warningDetails) add(ChatMenuItem(ChatMenuKeys.WARNINGS, "Warning details", 3))
     add(ChatMenuItem(ChatMenuKeys.USAGE, "Usage history, all agents", 3))
     // S2 (PLAN 3.2): the guarded temporary close, only for a verified registered temporary pane.
     // The guarded route re-checks the registry before any write; this item is only an offer.
@@ -127,14 +131,17 @@ internal fun chatMenuModeMenus(agent: String?, screen: String): List<Pair<String
 @Composable
 internal fun ChatOverflowMenu(expanded: Boolean, items: List<ChatMenuItem>, onDismiss: () -> Unit, onPick: (ChatMenuItem) -> Unit) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        items.forEachIndexed { k, item ->
-            if (k > 0 && items[k - 1].group != item.group) HorizontalDivider(color = Palette.Line, modifier = Modifier.testTag("chat-menu-divider"))
+        // 2.2.20: an open menu keeps its items in place: one that no longer applies is grey, and one that comes later
+        // (the checked "Close temporary pane…") goes at the end.
+        val rows = rememberSteadyRows(items, id = { it.key }, late = true)
+        rows.forEachIndexed { k, (item, here) -> key(item.key) {
+            if (k > 0 && rows[k - 1].item.group != item.group) HorizontalDivider(color = Palette.Line, modifier = Modifier.testTag("chat-menu-divider"))
             DropdownMenuItem(
                 text = { Text(item.label) },
-                enabled = item.enabled,
+                enabled = here && item.enabled,
                 modifier = Modifier.testTag("chat-menu-" + item.key),
-                onClick = { if (item.enabled) onPick(item) },
+                onClick = { if (here && item.enabled) onPick(item) },
             )
-        }
+        } }
     }
 }

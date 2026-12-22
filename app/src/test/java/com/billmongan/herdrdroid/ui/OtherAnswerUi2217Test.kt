@@ -15,7 +15,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.17 (Bill, 2026-12-08, on 2.2.16: "It wouldn't let me type an answer in chat view the button did nothing"):
+ * 2.2.17 (the user, 2026-12-08, on 2.2.16: "It wouldn't let me type an answer in chat view the button did nothing"):
  * the card's "Type something else" row, from a real Claude Code 2.1.339 multi-question capture, opens the answer
  * field and never sends a key.
  */

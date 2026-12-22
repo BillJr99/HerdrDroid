@@ -14,7 +14,6 @@ import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.cogload.CogloadAction
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,15 +25,13 @@ class CogloadScreen2215UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
 
-    @Test fun statusSummaryQuietSwitchAndBlankSend() {
+    @Test fun statusSummaryAndBlankSend() {
         var section by mutableStateOf("Status")
-        var quiet by mutableStateOf(false)
         var sendEnabled by mutableStateOf(false)
         var sent = 0
         rule.setContent {
             CogloadBody(
                 coordinator = "claude",
-                quiet = quiet,
                 section = section,
                 summary = "Needs you: 1. Doing: 0. Blocked: 0. Waiting: 0 (0 ready). Review: 0. Done: 0.",
                 lines = emptyList(),
@@ -44,24 +41,19 @@ class CogloadScreen2215UiTest {
                 pluginNote = null,
                 sendEnabled = sendEnabled,
                 onSection = { section = it },
-                onQuiet = { quiet = it },
                 onCoordinator = {},
                 onDraft = {},
                 onSend = { sent += 1 },
-                onDictate = {},
                 onRefresh = {},
                 onMark = {},
                 onCancel = {},
                 onMerge = {},
                 onMenu = {},
-                onBack = {},
             )
         }
         rule.onNodeWithText("Coordinator").assertExists()
         rule.onNodeWithTag("cogload-summary").assertExists()
         rule.onNodeWithText("Needs you: 1. Doing: 0. Blocked: 0. Waiting: 0 (0 ready). Review: 0. Done: 0.").assertExists()
-        rule.onNodeWithTag("cogload-quiet-switch").performClick()
-        rule.runOnIdle { assertTrue(quiet) }
         rule.onNodeWithText("To coordinator").performClick()
         rule.onNodeWithTag("cogload-send").assertIsNotEnabled()
         rule.runOnIdle { assertEquals(0, sent) }
@@ -76,7 +68,6 @@ class CogloadScreen2215UiTest {
         rule.setContent {
             CogloadBody(
                 coordinator = "claude",
-                quiet = false,
                 section = section,
                 summary = "",
                 lines = listOf("Queue worker: running"),
@@ -86,17 +77,14 @@ class CogloadScreen2215UiTest {
                 pluginNote = null,
                 sendEnabled = false,
                 onSection = { section = it },
-                onQuiet = {},
                 onCoordinator = {},
                 onDraft = {},
                 onSend = {},
-                onDictate = {},
                 onRefresh = {},
                 onMark = {},
                 onCancel = {},
                 onMerge = {},
                 onMenu = {},
-                onBack = {},
             )
         }
         rule.onNodeWithText("Cancel q1").assertExists()

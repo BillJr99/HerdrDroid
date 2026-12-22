@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.15 (Bill: "It still doesn't render all questions please fix 2.2.15"): Vibe's ask_user_question box on a
+ * 2.2.15 (the user: "It still doesn't render all questions please fix 2.2.15"): Vibe's ask_user_question box on a
  * pane too short for it. Vibe then scrolls inside the box (a scroll bar of "█" in its right column) and its
  * key hint row ("↑↓/jk navigate  Enter select  Esc cancel") is below the visible part, so no parser took it
  * and the chat showed nothing. This reads the box that shows "User input required" above it: its question and

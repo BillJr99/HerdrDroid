@@ -33,7 +33,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "... rendering them properly in chat view please fix for all agents"): every answerable
+ * 2.2.15 (the user, 2026-12-04: "... rendering them properly in chat view please fix for all agents"): every answerable
  * card of [CardMatrix2215] drawn by the Chat view's question and card at a phone width. Each card must draw every word
  * of its question and of each option's label and description, no text may be cut (no overflow, no ellipsis), every
  * option must be its own button (no two options in one button), and a tap on each button must hand the card exactly

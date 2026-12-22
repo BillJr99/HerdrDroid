@@ -27,6 +27,8 @@ internal fun recordQuotaHistory(
         val all = JSONObject(prefs.quotaHistory)
         val k = "$serverId|$agentKey"
         val arr = all.optJSONArray(k) ?: JSONArray()
+        // The same saved report read again is the same reading, not a new point.
+        if (arr.length() > 0 && arr.getJSONObject(arr.length() - 1).optLong("at") == r.at) return
         val prev = if (arr.length() > 0) arr.getJSONObject(arr.length() - 1).optJSONObject("used") else null
         if (prev != null) postUsageAlerts(app, servers, alertUsage, serverId, agentKey, prev, r)
         arr.put(JSONObject().put("at", r.at).put("used", JSONObject(r.items.associate { it.label to it.usedPercent })))
@@ -81,12 +83,11 @@ private fun postUsageAlerts(
 
 /** Every agent with readings on the open server: its latest reading and its history. */
 internal fun buildUsageOverview(
-    serverId: String?,
-    quotas: Map<String, QuotaReading>,
+    quotas: Map<String, SourcedQuota>,
     quotaHistory: String,
 ): List<Triple<String, QuotaReading, List<AppViewModel.QuotaPoint>>> {
-    val sid = serverId ?: return emptyList()
-    return quotas.entries.sortedBy { it.key }.map { (k, r) ->
+    return quotas.entries.sortedBy { it.key }.map { (k, source) ->
+        val (sid, r) = source
         val hist = runCatching {
             val arr = JSONObject(quotaHistory).optJSONArray("$sid|$k") ?: JSONArray()
             (0 until arr.length()).map { n ->

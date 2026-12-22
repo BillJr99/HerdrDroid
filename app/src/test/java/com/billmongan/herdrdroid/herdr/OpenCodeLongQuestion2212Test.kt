@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.12 (Bill: "long question cards must show the whole question and be answerable, for all
+ * 2.2.12 (the user: "long question cards must show the whole question and be answerable, for all
  * panes"): OpenCode 2.3.2's question tool with a 1200+ character question (paragraphs, a fenced
  * code block, a markdown table) and three options with long descriptions, captured live in the
  * agent lab (screens/opencode/lab-2.3.2-long-question). Before the fix the wide card showed only
@@ -111,7 +111,7 @@ class OpenCodeLongQuestion2212Test {
             assertTrue("card text lacks \"$want\":\n$t", t.contains(want))
         for (chrome in listOf("Database  Cache  Submit", "Questions", "┃"))
             assertFalse("card text has \"$chrome\":\n$t", t.contains(chrome))
-        // 2.2.15 (Bill: "It still doesn't render all questions"): the options it shows are listed too, to read.
+        // 2.2.15 (the user: "It still doesn't render all questions"): the options it shows are listed too, to read.
         assertTrue("card text lacks the options:\n$t", t.contains("1. SQLite (Recommended)") && t.contains("2. Postgres"))
     }
 
