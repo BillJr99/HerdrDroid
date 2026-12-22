@@ -25,8 +25,8 @@ internal fun AppViewModel.steersNow(pane: Pane, text: String): Boolean {
  * 2.2.32: Queue in the send menu: the message waits until the agent is ready. A Codex row is bound to its session, which
  * also keeps the queue's own passes from steering it ([canSteer]).
  */
-internal fun AppViewModel.queueFromMenu(pane: Pane, text: String, preview: Boolean, server: String?): Boolean {
-    if (pane.agent != "codex" || !Occupant.of(pane).stable) return queueComposerWhenIdle(pane, text, null, preview, server)
+internal fun AppViewModel.queueFromMenu(pane: Pane, text: String, server: String?): Boolean {
+    if (pane.agent != "codex" || !Occupant.of(pane).stable) return queueComposerWhenIdle(pane, text, null, preview = false, displayedServer = server)
     if (!enqueue(pane.id, text.trim(), behindQuestion = true, displayedPane = pane, displayedServer = server)) return false
     clearComposerDraft(pane.id)
     return true

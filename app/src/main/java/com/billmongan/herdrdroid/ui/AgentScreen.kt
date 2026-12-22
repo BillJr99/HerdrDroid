@@ -1645,7 +1645,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onStop = pane?.let { p -> { vm.stopPane(p) } },
                 steerLabel = if (waits && !fullTerminal && !steers) "Queue" else null,
                 onSteer = if (waits && !steers) ({ send(steer = true) }) else null,
-                onQueue = if (steers) ({ vm.queueFromMenu(pane, message, openingPreview != null, draftServer) }) else null,
+                onQueue = if (steers) ({ vm.queueFromMenu(pane, message, draftServer) }) else null,
                 onAttach = { uri -> vm.attach(uri, paneId) },
                 attachBusy = vm.uploading,
                 commands = SlashCommands.forAgent(pane?.agent),
