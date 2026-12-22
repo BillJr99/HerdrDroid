@@ -332,11 +332,24 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolea
                     .semantics { contentDescription = statusDesc },
             ) { HeldAnswerMark(vm.heldAnswers[s.server.id to s.pane.id], s.pane.id) }
             Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    (if (s.status == Status.NEEDS_YOU) "! " else "") + paneName + (if (s.pinned) "  ★" else ""),
-                    color = Palette.Ink, fontSize = 14.5.sp, fontWeight = if (open) FontWeight.Bold else FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                NameAndBadges({
+                    Text(
+                        (if (s.status == Status.NEEDS_YOU) "! " else "") + paneName + (if (s.pinned) "  ★" else ""),
+                        color = Palette.Ink, fontSize = 14.5.sp, fontWeight = if (open) FontWeight.Bold else FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }) {
+                    if (chatDraft) {
+                        ChatDraftBadge(
+                            "Draft",
+                            paneChatDraftDescription(paneName),
+                            modifier = Modifier.testTag("drawer-pane-draft-${s.server.id}-${s.pane.id}"),
+                        )
+                    }
+                    warningCount?.let { PaneWarningBadge(it) }
+                    // The session on screen now (the user asked what the old blue check meant: it read as "done").
+                    if (open) Text("open", color = Palette.Blue, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
                 Text(
                     listOfNotNull(s.server.label, s.pane.folder).filter { it.isNotBlank() }.joinToString(" · "),
                     color = Palette.Muted, fontSize = 12.sp,
@@ -351,18 +364,8 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolea
                     AgentQuota(paneQuota, quota, model, vm.holdFor(s.server.id, s.pane), s.pane.agent)
                 } else if (vm.showQuotas) paneQuota?.let { PaneQuotaText(it) }
                 if (s.pane.stale) StaleBadge(Modifier.padding(top = 2.dp).testTag("drawer-pane-stale-${s.server.id}-${s.pane.id}"))
-                lastActivity?.let { Text(it, color = Palette.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                lastActivity?.let { Text(it, color = Palette.Muted, fontSize = 11.sp) }
             }
-            if (chatDraft) {
-                ChatDraftBadge(
-                    "Draft",
-                    paneChatDraftDescription(paneName),
-                    modifier = Modifier.padding(end = 6.dp).testTag("drawer-pane-draft-${s.server.id}-${s.pane.id}"),
-                )
-            }
-            warningCount?.let { PaneWarningBadge(it, Modifier.padding(end = 6.dp)) }
-            // The session on screen now (the user asked what the old blue check meant: it read as "done").
-            if (open) Text("open", color = Palette.Blue, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("Capture screen as fixture") }, onClick = { menu = false; onCapture() })

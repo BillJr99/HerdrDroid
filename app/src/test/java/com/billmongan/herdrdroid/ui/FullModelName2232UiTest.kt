@@ -191,7 +191,7 @@ class FullModelName2232UiTest {
         val out = mutableListOf<TextLayoutResult>()
         n[0].config[SemanticsActions.GetTextLayoutResult].action?.invoke(out)
         val l = out.first()
-        if (l.hasVisualOverflow || (0 until l.lineCount).any { l.isLineEllipsized(it) }) wrong += "$at: \"$text\" is cut"
+        if (l.didOverflowHeight || (0 until l.lineCount).any { l.isLineEllipsized(it) || l.getLineRight(it) > l.size.width + 1 }) wrong += "$at: \"$text\" is cut"
         // Twelve letters a line at the least: a narrower column is a stack of scraps.
         if (l.lineCount > 1 + text.length / 12) wrong += "$at: \"$text\" takes ${l.lineCount} lines"
         if (n[0].boundsInRoot.right > phone * 2 + 1) wrong += "$at: \"$text\" runs off the phone"
@@ -237,6 +237,7 @@ class FullModelName2232UiTest {
                     whole(model, at)
                     if (id == "p1") {
                         beside(hasTestTag("drawer-pane-draft-${server.id}-p1"), "Draft", model, at)
+                        whole("open", at); whole("Draft", at)
                         beside(hasText("open"), "open", model, at)
                     }
                 }
@@ -256,6 +257,8 @@ class FullModelName2232UiTest {
             }
         }) { at ->
             for ((_, model) in cards) whole(model, at)
+            for (name in listOf("pi", "Claude", "Vibe")) whole("$name · sample", at)
+            for (badge in listOf("⚠ 2", "Working", "stale", "Needs you", "Idle")) whole(badge, at)
             beside(hasTestTag("pane-stale-p1"), "stale", longest, at)
             beside(hasText("Working"), "Working", longest, at)
             beside(hasText("Needs you"), "Needs you", "Opus 5.6 (1M)", at)

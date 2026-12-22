@@ -396,12 +396,13 @@ internal fun PaneCard(
                 HeldAnswerMark(answer, p.id, at = Alignment.TopEnd)
             }
             Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // 2.2.32: badges with no room beside the name go under it, so neither is cut at a large font size.
+                NameAndBadges({
                     Text(
                         if (p.folder.isNotBlank()) "${p.agentName} · ${p.folder}" else p.agentName,
                         fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = Palette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
                     )
+                }) {
                     warningCount?.let { PaneWarningBadge(it) }
                     if (chatDraft) {
                         ChatDraftBadge(
@@ -423,6 +424,16 @@ internal fun PaneCard(
                 } else if (showQuotas) paneQuota?.let { PaneQuotaText(it) }
             }
         }
+    }
+}
+
+/** An agent's name with its badges at the right, or under it when they don't fit on one line. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun NameAndBadges(name: @Composable () -> Unit, badges: @Composable () -> Unit) {
+    androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Box(Modifier.padding(end = 6.dp)) { name() }
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) { badges() }
     }
 }
 
