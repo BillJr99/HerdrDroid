@@ -1108,6 +1108,24 @@ class BangSend2215VmTest {
         }
     }
 
+    /** 2.2.33: the same command asked for in an earlier reply, whose card you closed, gets a card and a run of its own. */
+    @Test fun aCommandAskedForAgainInALaterReplyOpensANewCard() = forgetful("omp", "idle") {
+        val ask = "Please run this one line:\n\n`! make x > out.txt && cp 'out.txt' kept`\n\nIt keeps a backup."
+        val items = listOf(com.billmongan.herdrdroid.transcript.UserItem("u1", "one"), com.billmongan.herdrdroid.transcript.TextItem("a", ask))
+        vm.readBangCards("bang", pane, items)
+        val first = vm.bangCardsShown().single()
+        vm.dismissBangCard(first)
+        vm.readBangCards("bang", pane, items)
+        assertTrue("closed", vm.bangCardsShown().isEmpty())
+        vm.readBangCards("bang", pane, items + com.billmongan.herdrdroid.transcript.UserItem("u2", "two") + com.billmongan.herdrdroid.transcript.TextItem("b", ask))
+        val again = vm.bangCardsShown().single()
+        assertEquals(first.request.command, again.request.command)
+        vm.runBangCommand(again)
+        assertEquals(BangState.RAN, settled(again))
+        assertEquals("once", 1, inputs.size)
+        assertTrue("gone", vm.bangCardsShown().isEmpty())
+    }
+
     @Test fun aTapWithTheLinkDownWaitsAndRunsOnceByItself() {
         for (agent in tabAgents) forgetful(agent, "idle") {
             vm.holdReconnectForTest()
