@@ -47,17 +47,22 @@ class CommandAgain2233Test {
 
     @Test fun aCommandThatRanIsAskedForAgainByALaterReply() {
         val ran = UserItem("r", "! $command")
+        settled += requests(*ask1).single().ids
         assertEquals(emptyList<BangRequest>(), requests(*ask1, ran))
         assertEquals("a2", requests(*ask1, ran, *ask2).single().item)
         assertEquals("ran after the last request", emptyList<BangRequest>(), requests(*ask1, ran, *ask2, UserItem("r2", "! $command")))
         // The same on a bare line.
+        settled += requests(TextItem("a", "Run `! make x`.")).single().ids
         assertEquals("make x", requests(TextItem("a", "Run `! make x`."), UserItem("r3", "! make x"), UserItem("u", "ok"),
             TextItem("a3", "Please run this for the new file:\n\n! make x\n\nThen tell me.")).single().command)
     }
 
     /** What names an answered command without asking for it still opens nothing. */
     @Test fun aMentionOfAnAnsweredCommandOpensNoCard() {
-        val before = arrayOf(TextItem("a", "Run `! make x`."), UserItem("r", "! make x"), UserItem("u", "ok"))
+        val ask = TextItem("a", "Run `! make x`.")
+        val before = arrayOf(ask, UserItem("r", "! make x"), UserItem("u", "ok"))
+        // The app remembers a request that ran.
+        settled += requests(ask).single().ids
         for (text in listOf("`! make x` worked.", "Good: `! make x` did it, so nothing is left.", "You ran:\n\n`! make x`", "That ran:\n\n! make x", "Done so far:\n\n- `! make x`",
             "Type `! <command>` in the box.", "To undo it, run this:\n\n`! make x`"))
             assertEquals(text, emptyList<BangRequest>(), requests(*before, TextItem("b", text)))
