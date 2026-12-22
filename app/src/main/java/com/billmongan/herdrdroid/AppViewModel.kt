@@ -4289,11 +4289,9 @@ class AppViewModel internal constructor(
                            /** 2.2.8: a message queued behind a question, for its pane's occupant only (see [BoundSend]). */
                            internal val bound: BoundSend? = null,
                            internal val recipient: Pane? = null,
-                           internal val onDelivered: () -> Unit = {}) {
-        internal fun stashFailed(uncertain: Boolean) = copy(
-            waiting = false, undelivered = true,
-            held = if (uncertain) MAY_HAVE_SENT else "the send failed after saving the draft",
-        )
+                           internal val onDelivered: () -> Unit = {}, internal val wrote: java.util.concurrent.atomic.AtomicLong = java.util.concurrent.atomic.AtomicLong()) {
+        internal fun stashFailed(uncertain: Boolean) =
+            copy(waiting = false, undelivered = true, held = if (uncertain) MAY_HAVE_SENT else "the send failed after saving the draft")
 
         val canResend: Boolean get() = undelivered && !waiting && !awaitingLink
         val removable: Boolean get() = waiting || awaitingLink || undelivered
@@ -4582,7 +4580,7 @@ class AppViewModel internal constructor(
     fun heldNoteFor(paneId: String): String? {
         val held = pendingSends.filter { it.isFor(current?.id, paneId) && it.waiting && it.held != null }
             .minByOrNull { it.at }
-        return held?.held?.takeIf { it != TYPING_HOLD }?.let { "Not sent yet: $it" }
+        return held?.let { shownHold(it.held, it.at) }?.let { "Not sent yet: $it" }
     }
 
 
@@ -5779,6 +5777,7 @@ class AppViewModel internal constructor(
             try {
                 val checked = openCodeRead
                 val writeConnection = bound?.connection ?: checked?.connection
+                pendingSends.firstOrNull { it.id == pendingId }?.wrote?.set(System.currentTimeMillis())
                 if (bound != null && h.backend == Backend.TUI) {
                     // 2.2.8 (Codex's re-review 2): the occupant read again on the pinned connection, never
                     // from the app's list, then checked once more on the computer in the write's own command.
@@ -6051,7 +6050,7 @@ class AppViewModel internal constructor(
         // 2.2.15: each window after the first checks more slowly, and the send waits on instead of giving up.
         val round = (heldRounds[p.id] ?: 0) + 1
         heldRounds[p.id] = round
-        val outcome = com.billmongan.herdrdroid.herdr.HeldSendRetry(everyMs = HeldRearm.everyMs(round)).run(
+        val outcome = com.billmongan.herdrdroid.herdr.HeldSendRetry(heldWindowMs, HeldRearm.everyMs(round)).run(
             // The 2 minutes start when it reaches the front of the pane's queue (from Grok's review).
             startedAt = com.billmongan.herdrdroid.herdr.HeldSendRetry.monotonicMillis(),
             firstWhy = p.held ?: "held",
@@ -6125,13 +6124,13 @@ class AppViewModel internal constructor(
             log = log,
             acquire = { paneDispatch.acquire(server to p.paneId) },
         )
-        if (outcome !is HeldOutcome.TimedOut || outcome.why == TYPING_HOLD) {
+        if (outcome !is HeldOutcome.TimedOut) {
             heldRounds.remove(p.id)
             noteRecovery(server, p.paneId, null)
         }
         when (outcome) {
             is HeldOutcome.Delivered -> markHeldDelivered(p, server, log)
-            is HeldOutcome.TimedOut -> if (outcome.why != TYPING_HOLD) {
+            is HeldOutcome.TimedOut -> {
                 if (pendingSends.none { it.id == p.id && it.waiting }) { heldRounds.remove(p.id); noteRecovery(server, p.paneId, null); return }
                 // 2.2.17: a draft that has held the send for a whole window and been unchanged is stashed.
                 fun stopStashedSend(uncertain: Boolean) {
@@ -6274,6 +6273,7 @@ class AppViewModel internal constructor(
             ))
             throw BoundOccupantChanged()
         val writeConnection = p.bound?.connection ?: checked?.connection
+        p.wrote.set(System.currentTimeMillis())
         if (p.bound != null && h.backend == Backend.TUI) {
             if (!sendBound(h, p.bound, target, p.text, writeConnection, clearBashMode)) throw BoundOccupantChanged()
         } else if (p.bound != null && !p.bound.restoreDraft) {
@@ -13702,9 +13702,9 @@ class AppViewModel internal constructor(
                               /** 2.2.32: hears every result instead of the pane's note ([steerClaude]). */
                               tell: ((String) -> Unit)? = null) {
         // 2.2.15: [expect] is the occupant a row or a confirmation was shown for; the fresh reads below decide, not the list.
-        val p = expect ?: pane(paneId) ?: return flash(PANE_NOT_LISTED)
-        val client = herdr ?: return
-        if (paneId in backgroundingPanes) return
+        val p = expect ?: pane(paneId) ?: return tell?.invoke("Not sent: $PANE_NOT_LISTED") ?: flash(PANE_NOT_LISTED)
+        val client = herdr ?: return tell?.invoke("Not sent: not connected.") ?: Unit
+        if (paneId in backgroundingPanes) return tell?.invoke("Not sent: an earlier key is still being checked.") ?: Unit
         val server = current?.id
         // 2.2.20: what a queued message's Send now comes to is said in its own pane, whichever pane is open by then.
         fun say(why: String, was: Pane? = pane(paneId)) = tell?.invoke(why) ?: if (queuedOnly) paneFlash(server, paneId, why, was) else flash(why)
@@ -15307,7 +15307,7 @@ class AppViewModel internal constructor(
             // fresh read still holds it for a dialog. The Terminal view keeps its own draft.
             if (question == null && !holdForAgent) {
                 if (refuseUnconfirmedSend(pane.id, trimmed)) return ComposerRoute.NONE
-                if (!steer && sendWaits(pane)) return if (enqueue(pane.id, trimmed)) ComposerRoute.QUEUED else ComposerRoute.NONE
+                if (goesBehind(pane) || !steer && sendWaits(pane)) return if (enqueue(pane.id, trimmed)) ComposerRoute.QUEUED else ComposerRoute.NONE
                 sendMessage(pane, trimmed) { if (steer) steerClaude(pane, trimmed) }
                 if (!steer) handOver(pane)
                 return ComposerRoute.SENT
@@ -15369,7 +15369,7 @@ class AppViewModel internal constructor(
             }
             return ComposerRoute.NONE
         }
-        if (!steer && sendWaits(pane))
+        if (goesBehind(pane) || !steer && sendWaits(pane))
             return if (queueComposerWhenIdle(pane, trimmed, null, preview, displayedServer)) ComposerRoute.QUEUED else ComposerRoute.NONE
         sendFromComposer(pane, trimmed, trimmed) { if (steer) steerClaude(pane, trimmed) }
         if (!steer) handOver(pane)

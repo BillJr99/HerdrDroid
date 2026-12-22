@@ -897,7 +897,7 @@ internal suspend fun AppViewModel.deliverPaneRead(
         override suspend fun pane(id: String) =
             quietly(allowBackground = true) { if (it === h) it.cardPane(id, source.connection) else null }
         override suspend fun viewport(id: String) =
-            quietScreen(id, quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(source.pane.agent)) else null }) { quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(source.pane.agent)) else null } }
+            quietScreen(id, quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(source.pane.agent)) else null }, source.server) { quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(source.pane.agent)) else null } }
         override fun blocked(fresh: Pane, viewport: String): Boolean {
             if ((fresh.backgroundBusy && !takesInputDuringBackgroundWork(fresh.agent)) || blocksNormalSend(fresh, viewport)) return true
             if (com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(viewport, fresh.agent)) return true

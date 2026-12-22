@@ -592,7 +592,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 }
                 return
             }
-            if (pane.agent == "claude" && questionCard == null && (steer || !vm.sendWaits(pane)) && (openingPreview != null || vm.hasPendingQuestion(pane))) {
+            if (pane.agent == "claude" && questionCard == null && !vm.goesBehind(pane) && (steer || !vm.sendWaits(pane)) && (openingPreview != null || vm.hasPendingQuestion(pane))) {
                 val snapshot = normalMessage
                 vm.sendToFreshClaudeComposer(vm.cardTarget(paneId), text) {
                     if (draftServer == vm.current?.id && vm.composerDraft(paneId) == snapshot) vm.clearComposerDraft(paneId)
@@ -1295,7 +1295,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     },
                     text = p.text,
                     chatBubble = inChat && p.awaitingLink,
-                    note = p.said ?: p.held?.takeUnless { it == com.billmongan.herdrdroid.TYPING_HOLD || showChatDraft && vm.isPaneDraftHold(it) },
+                    note = p.said ?: com.billmongan.herdrdroid.shownHold(p.held, p.at)?.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
                     onRemove = { vm.removeHeld(p.id) },
                     onEdit = if (p.canResend || p.bound?.restoreDraft == false || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(p.text)) null
                         else ({ vm.editHeld(p.id)?.let(::backToBox) }),
@@ -1650,7 +1650,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     !((usageBlocksInput || backgroundDrawer) && typingAnswer) &&
                     (composerBangSendLabel(false, typingAnswer, questionCard, pane.agent, normalMessage) == null ||
                         (!usageBlocksInput && !backgroundDrawer && com.billmongan.herdrdroid.herdr.isTypedBangCommand(pane.agent, normalMessage))),
-                onSend = { send(steer = steers) },
+                onSend = { send(steer = steers && vm.steersNow(pane, message)) },
                 working = status == Status.WORKING,
                 onStop = pane?.let { p -> { vm.stopPane(p) } },
                 steerLabel = if (waits && !fullTerminal && !steers) "Queue" else null,
