@@ -102,7 +102,7 @@ class PaneDraftCardTest {
         rule.onNodeWithTag("pane-draft-send").performClick()
         text.value = "draw\nA─B"
         rule.waitForIdle()
-        rule.onNodeWithText("Send the draft?").assertIsDisplayed()
+        rule.onAllNodesWithText("Send the draft?").assertCountEquals(1)
         text.value = "draw A──B"
         rule.waitForIdle()
         rule.onAllNodesWithText("Send the draft?").assertCountEquals(0)
