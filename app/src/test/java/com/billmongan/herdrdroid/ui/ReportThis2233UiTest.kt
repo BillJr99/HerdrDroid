@@ -30,9 +30,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** 2.2.33: the Report this button, the review of a report, and the Reports list. */
+/**
+ * 2.2.33: the Report this button, the review of a report, and the Reports list.
+ * Runs at 320 dp wide: under Robolectric a dialog with a wider text field never goes idle.
+ */
 @RunWith(AndroidJUnit4::class)
-@Config(sdk = [34], qualifiers = "w392dp-h760dp")
+@Config(sdk = [34], qualifiers = "w320dp-h760dp")
 class ReportThis2233UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
