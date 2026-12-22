@@ -206,7 +206,7 @@ private val HELPER_LIST_ROW = Regex("""^ {2}(?:[●◯○◉✓✔✗✘] \S.*? 
  * [screen] without the list of Claude's helpers under its input box, main selected: the rows the computer's check
  * judges (2.2.32). Every row must have the list's own shape, so a panel that only begins like it stays.
  */
-private fun withoutHelperList(screen: String): String {
+internal fun withoutHelperList(screen: String): String {
     val raw = screen.replace("\r", "").split("\n")
     val rows = raw.map { stripAnsi(it).trimEnd() }
     val main = rows.indexOfLast { it.isNotBlank() && !HELPER_LIST_ROW.matches(it) }

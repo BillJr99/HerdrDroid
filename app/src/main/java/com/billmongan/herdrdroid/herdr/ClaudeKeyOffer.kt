@@ -164,7 +164,7 @@ private fun claudeQueuedOrNull(screen: String): ClaudeQueue? {
 internal fun claudeQueueHeld(screen: String): Int? {
     claudeQueuedMessages(screen).size.takeIf { it > 0 }?.let { return it }
     val box = stripAnsi(claudeComposerRegion(screen) ?: return null)
-    val below = stripAnsi(screen).replace("\r", "").split("\n").takeLastWhile { !it.trimStart().startsWith("❯") }
+    val below = stripAnsi(withoutHelperList(screen)).replace("\r", "").split("\n").takeLastWhile { !it.trimStart().startsWith("❯") }
     if (backgroundDialogShown((listOf(box) + below).joinToString("\n")) || claudeSubagentView(screen) != null) return null
     return if ("Press up to edit queued messages" in box) CLAUDE_HELD_UNCOUNTED else 0
 }
