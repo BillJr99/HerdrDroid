@@ -39,8 +39,10 @@ internal fun AppViewModel.noteSessions(serverId: String, panes: List<Pane>) {
     if (now != was) prefs.paneSessions = now
 }
 
-/** [p] with the sessions it was seen in, for reading its chat. */
-internal fun AppViewModel.withChain(p: Pane): Pane = p.copy(chain = SessionChain.of(prefs.paneSessions, current?.id, p))
+/** [p] with the sessions it was seen in, the one it is in now last, for reading its chat. */
+internal fun AppViewModel.withChain(p: Pane): Pane = p.copy(chain = current?.id?.let {
+    SessionChain.of(SessionChain.note(prefs.paneSessions, it, listOf(p)), it, p)
+}.orEmpty())
 
 /**
  * The sessions herdr named for each pane, oldest first (2.2.32): {"server|pane": {"t": terminal, "a": agent,
@@ -51,6 +53,11 @@ internal object SessionChain {
     private const val MAX = 8
     private val AGENTS = setOf("claude", "codex", "pi", "omp")
     private fun parse(s: String) = runCatching { JSONObject(s) }.getOrDefault(JSONObject())
+
+    /** The session herdr names for [p]. pi and Oh My Pi are named by their log's path, whose file name ends in the id. */
+    private fun sessionOf(p: Pane): String? =
+        p.sessionId ?: p.sessionLog?.substringAfterLast('/')?.removeSuffix(".jsonl")?.substringAfterLast('_', "")?.ifBlank { null }
+
     private fun ids(o: JSONObject?, p: Pane): List<String> = o?.takeIf { it.optString("t") == p.terminalId && it.optString("a") == p.agent?.lowercase() }
         ?.optJSONArray("s")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty()
 
@@ -59,7 +66,7 @@ internal object SessionChain {
         var changed = false
         for (p in panes) {
             val agent = p.agent?.lowercase()?.takeIf { it in AGENTS } ?: continue
-            val sid = p.sessionId ?: continue
+            val sid = sessionOf(p) ?: continue
             val terminal = p.terminalId ?: continue
             val had = ids(all.optJSONObject("$serverId|${p.id}"), p)
             if (had.lastOrNull() == sid) continue

@@ -31,8 +31,9 @@ internal fun joinPiHint(read: String): String {
 }
 
 /**
- * 2.2.32: a live pi confirm read without its hint and closing rule: under pi's spacer row, "Yes" and "No"
- * (one of them marked) sit directly over pi's own footer, its folder row unindented. pi's editor always
+ * 2.2.32: a live pi confirm read without its closing rule, and maybe its hint: under pi's spacer row, "Yes"
+ * and "No" (one of them marked) sit over pi's own footer, its folder row unindented, with at most the hint
+ * between (pi clips a dialog taller than its space from the bottom; seen live, 1.10.0). pi's editor always
  * draws rules between its transcript and that footer, so quoted or scrolled output never has this shape.
  * Only Yes and No: pi's gates ask through ctx.ui.confirm. Returns the "No" row, or null.
  */
@@ -41,7 +42,9 @@ private fun piBareOptions(rows: List<String>): Int? {
     if (no < 2 || rows[no - 2].isNotBlank()) return null
     val pair = rows[no - 1].trimEnd() to rows[no].trimEnd()
     if (pair != (" → Yes" to "   No") && pair != ("   Yes" to " → No")) return null
-    val under = rows.drop(no + 1).filter { it.isNotBlank() }
+    val under = rows.drop(no + 1).filter { it.isNotBlank() }.let { r ->
+        if (r.firstOrNull()?.let { PI_SELECT_FOOTER.matches(it.trim()) } == true) r.drop(1) else r
+    }
     val first = under.firstOrNull() ?: return null
     if (first[0] != '~' && first[0] != '/') return null
     return no.takeIf { under.size == 1 && PI_FOOTER_FOLDER.matches(first.trim()) || onlyPiFooter(under) }
@@ -64,6 +67,7 @@ internal fun restorePiHint(screen: String): String {
  */
 internal fun piCutPrompt(plain: String): Prompt? {
     val rows = joinPiHint(plain).lines()
+    piClippedBelow(rows)?.let { return piReview(rows, rows.lastIndex, it) }
     val hint = piLiveSelectHint(plain)
     var last = if (hint >= 0) hint - 1 else piBareOptions(rows) ?: return null
     while (last >= 0 && (rows[last].isBlank() || PI_SCROLL_ROW.matches(rows[last]))) last--
@@ -72,8 +76,33 @@ internal fun piCutPrompt(plain: String): Prompt? {
     if (first < 0 || rows.subList(first, last + 1).none { it.startsWith(" → ") }) return null
     val read = rows.take(last + 1)
     if (read.any { PI_TOP_RULE.matches(it) }) return null
-    val title = "pi asks for an answer; the top of its question is not shown"
-    val shown = read.take(first).joinToString("\n") { it.removePrefix(" ").trimEnd() }.trim('\n')
-    return Prompt(title, emptyList(), region = rows.take(last + 1), terminalReview = true, topOffScreen = true,
-        parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, title), QBlock(QKind.COMMAND, shown))))
+    return piReview(rows, last, read.take(first)).copy(topOffScreen = true)
+}
+
+/** A card with no answer buttons for a prompt that is partly off screen, showing [shown] of it. */
+private fun piReview(rows: List<String>, last: Int, shown: List<String>): Prompt {
+    val title = "pi asks for an answer; part of its prompt is off screen, so answer it in Terminal"
+    val text = shown.joinToString("\n") { it.removePrefix(" ").trimEnd() }.trim('\n')
+    return Prompt(title, emptyList(), region = rows.take(last + 1), terminalReview = true,
+        parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, title), QBlock(QKind.COMMAND, text))))
+}
+
+/**
+ * The dialog rows of a pi question clipped at the bottom past its options (seen live, 1.10.0: "Yes" alone,
+ * or no option at all): pi's folder row is the last row, with no stats row, and the rule nearest over it
+ * opens a dialog (spacer, padded title holding "?") instead of closing the editor. An idle or working pi
+ * draws nothing between the editor's closing rule and its footer, so old or quoted prompts never match.
+ */
+private fun piClippedBelow(rows: List<String>): List<String>? {
+    val folder = rows.indexOfLast { it.isNotBlank() }
+    val row = rows.getOrNull(folder) ?: return null
+    if (!(row.startsWith("~") || row.startsWith("/")) || !PI_FOOTER_FOLDER.matches(row.trim())) return null
+    val top = rows.subList(0, folder).indexOfLast { PI_TOP_RULE.matches(it) }
+    if (top < 0 || rows[top + 1].isNotBlank()) return null
+    val dialog = rows.subList(top + 1, folder)
+    val title = dialog.filter { it.isNotBlank() }.take(4)
+    if (title.firstOrNull()?.startsWith(" ") != true || title.none { '?' in it }) return null
+    // With "No" still on screen the options are whole, so this is not a dialog clipped into them.
+    if (dialog.last { it.isNotBlank() }.trim().removePrefix("→ ") == "No") return null
+    return dialog.dropLastWhile { it.isBlank() || it.trim() == "→ Yes" }
 }

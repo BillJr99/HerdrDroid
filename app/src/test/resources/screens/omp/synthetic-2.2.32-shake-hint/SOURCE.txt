@@ -1,0 +1,2 @@
+Bottom rows of two live Oh My Pi screens with a job running, styles kept as drawn; model, folder, job, card and
+title names replaced with neutral text. twice-busy: the empty box's status hint drawn twice. empty-busy: an empty box.
