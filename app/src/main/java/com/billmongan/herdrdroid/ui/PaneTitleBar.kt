@@ -124,13 +124,12 @@ internal fun PaneTitleLines(
         }
         val lines: @Composable () -> Unit = {
             val serverText = listOfNotNull(server?.trim()?.ifBlank { null }, status).joinToString(" · ")
-            if (statusLine != null) {
-                if (!server.isNullOrBlank()) ServerLine(server.trim(), null)
-                // The link's state takes the model line's place and height.
-                ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = 14.sp)) { statusLine() }
-            } else if (serverText.isNotEmpty()) {
-                ServerLine(serverText, if (staleHidden) Palette.Orange else statusInk, server?.trim()?.ifBlank { null }, status)
+            // With the link down [status] is only a hold, which still counts (2.2.32).
+            if (serverText.isNotEmpty()) {
+                ServerLine(serverText, (if (staleHidden) Palette.Orange else statusInk).takeIf { statusLine == null }, server?.trim()?.ifBlank { null }, status)
             }
+            // The link's state takes the model line's place and height.
+            if (statusLine != null) ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = 14.sp)) { statusLine() }
             if (statusLine == null && !model.isNullOrBlank()) {
                 Text(
                     model.trim(),

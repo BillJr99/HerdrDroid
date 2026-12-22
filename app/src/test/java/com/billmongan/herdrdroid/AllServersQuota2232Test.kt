@@ -35,6 +35,7 @@ import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.GraphicsMode
 
 /** 2.2.32 (asked for: "make sure all agent panes show the quota and hold regardless of server"). */
 @RunWith(AndroidJUnit4::class)
@@ -126,6 +127,8 @@ $holds""").panes
         assertNull("another tool is not a numbered claude", QuotaProfiles.key("other-claude2"))
     }
 
+    // Native graphics: the default test renderer gives every letter one pixel, so nothing is ever too wide.
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun aNarrowTitleKeepsThePercentAndWhereItIsFrom() {
         servers()
         val p = pane("claude")

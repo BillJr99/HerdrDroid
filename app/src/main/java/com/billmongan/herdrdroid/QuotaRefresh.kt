@@ -77,7 +77,7 @@ internal fun AppViewModel.shownQuota(serverId: String, pane: Pane?, own: QuotaRe
     val key = QuotaProfiles.key(pane?.agent)?.takeUnless { QuotaProfiles.noPlan(pane?.agent) } ?: return own
     val now = System.currentTimeMillis()
     return servers.filter { it.id != serverId }.mapNotNull { s ->
-        val there = if (s.id == current?.id) quotas else serverQuotas[s.id].orEmpty()
-        there[key]?.current(now)?.takeIf { it.plan != null }?.copy(from = s.label)
+        val there = quotas[key]?.takeIf { s.id == current?.id } ?: serverQuotas[s.id]?.get(key)
+        there?.current(now)?.takeIf { it.plan != null }?.copy(from = s.label)
     }.maxByOrNull { it.at } ?: own
 }

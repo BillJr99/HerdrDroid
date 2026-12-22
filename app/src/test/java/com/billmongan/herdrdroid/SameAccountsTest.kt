@@ -31,7 +31,7 @@ import org.junit.runner.RunWith
 /**
  * A server can be set to share another saved server's agent
  * accounts ("Same accounts as"). With it set, every pane of an agent kind shows the newer of the
- * two servers' own readings; without it, no other server's figure is ever borrowed.
+ * two servers' own readings; without it, another server's figure is only shown under that server's name (2.2.32).
  */
 @RunWith(AndroidJUnit4::class)
 class SameAccountsTest {
