@@ -1071,8 +1071,6 @@ To keep a new test class safe:
 - A Claude question menu now gets its card when a tab title holds a full stop, colon, question mark or exclamation mark, such as a version number. Answers also go through in a narrow pane, where the row of tabs wraps onto a second line.
 - When someone was typing in a pane a moment ago, Send waits until the typing stops and then sends by itself. It no longer shows a warning, and it no longer takes the app's own text or an agent's suggestion for typing. A draft left in the box still holds the message.
 - The title bar, the agent list and the drawer show quota and hold for every agent pane on every server. The app checks about once a minute while it is open, and a failed read keeps the last figure with its age. A figure that comes from another server names that server. A pane shows Held only when its own server says so, or its own account is at 95%.
-- A Pi permission prompt that Herdr reports as finished now gets its card. If part of the prompt is off screen (its top, or a tall prompt cut at the bottom past its options), the card says so and has no answer buttons, so answer it in Terminal.
-- Oh My Pi's status hint in an empty input box no longer shows as a draft when a busy pane draws it more than once.
 
 ### 2.2.31
 
