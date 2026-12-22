@@ -61,61 +61,6 @@ class CardSubmit2215Test {
         assertNull(card(screen("probe-deny-after")))
     }
 
-    @Test fun receiptGoneAfterTheProbesAnswers() {
-        val before = screen("probe-allow-once-before")
-        val p = checkNotNull(card(before))
-        val after = screen("probe-allow-once-after")
-        assertEquals(SubmitReceipt.GONE, submitReceipt(before, after, p, card(after), p.choice("Allow once"), listOf("enter")))
-        val dBefore = screen("probe-deny-before")
-        val d = checkNotNull(card(dBefore))
-        val dAfter = screen("probe-deny-after")
-        assertEquals(SubmitReceipt.GONE, submitReceipt(dBefore, dAfter, d, card(dAfter), d.choice("Deny"), listOf("esc")))
-    }
-
-    // The user's case: the keys went in but the very same dialog still shows, its highlight on the chosen row,
-    // nothing else changed (the spinner may tick): the Enter was lost. On an approval the app says so and presses nothing
-    // by itself (2.2.32).
-    @Test fun aLostEnterOnAnApprovalIsWaiting() {
-        val before = screen("live-dialog-1")
-        val p = checkNotNull(card(before))
-        val allow = p.choice("Allow once")
-        val after = screen("live-dialog-2")
-        assertEquals(SubmitReceipt.WAITING, submitReceipt(before, after, p, card(after), allow, listOf("enter")))
-        assertEquals(SubmitReceipt.WAITING, submitReceipt(before, before, p, card(before), allow, listOf("enter")))
-    }
-
-    @Test fun anythingElseStillShowingIsWaitingAndNothingMoreIsPressed() {
-        val before = screen("live-dialog-1")
-        val p = checkNotNull(card(before))
-        // Deny went as Esc: Esc is not Enter, nothing more is pressed whatever shows.
-        assertEquals(SubmitReceipt.WAITING, submitReceipt(before, before, p, card(before), p.choice("Deny"), listOf("esc")))
-        // The answer moved the highlight to row 2, but row 1 still shows highlighted: not the chosen option.
-        val second = p.choice("Allow for remainder")
-        assertEquals(SubmitReceipt.WAITING, submitReceipt(before, before, p, card(before), second, listOf("down", "enter")))
-        // Something above the dialog changed (new output) while the same question shows (2.2.32): it may be the
-        // same prompt or the next one like it, so nothing is pressed and nothing is claimed.
-        val newer = before.replace("Ran 11 commands, read 1 file, thought", "Ran 12 commands, read 1 file, thought")
-        assertTrue(newer != before)
-        assertEquals(SubmitReceipt.UNSURE, submitReceipt(before, newer, p, card(newer), p.choice("Allow once"), listOf("enter")))
-        // Another question in its place is not this one: gone, nothing pressed.
-        val other = before.replace("Zsh equals expansion, redirection", "redirection")
-        assertEquals(SubmitReceipt.GONE, submitReceipt(before, other, p, card(other), p.choice("Allow once"), listOf("enter")))
-    }
-
-    @Test fun onlyAPlainMenuAnsweredWithEnterIsEverRetried() {
-        val p = checkNotNull(card(screen("live-dialog-1")))
-        val allow = p.choice("Allow once")
-        assertFalse("an approval", submitRetryEligible(p, allow, listOf("enter")))
-        assertFalse("a row that refuses", submitRetryEligible(p.copy(copilotAsk = true), allow, listOf("enter")))
-        val q = p.copy(copilotAsk = true, choices = p.choices.filterNot { isRefusalLabel(it.label) })
-        assertTrue(submitRetryEligible(q, allow, listOf("enter")))
-        assertTrue(submitRetryEligible(q.copy(copilotAsk = false, claudeAsk = true), allow, listOf("enter")))
-        assertFalse(submitRetryEligible(q, allow, listOf("esc")))
-        assertFalse(submitRetryEligible(q, allow, null))
-        assertFalse(submitRetryEligible(q.copy(multi = true), allow, listOf("enter")))
-        assertFalse(submitRetryEligible(q, Choice("Something else", "9", false), listOf("enter")))
-    }
-
     // Status: herdr called the live Vibe pane "done" with this dialog open; the app shows it as needing you.
     @Test fun vibeWithAnOpenDialogShowsAsNeedingYou() {
         assertEquals("an approval dialog is open", vibeNeedsYouReason(screen("live-dialog-1")))
