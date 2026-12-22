@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.herdr.isPasteLabelOnly
 import com.billmongan.herdrdroid.herdr.sameDraftText
+import com.billmongan.herdrdroid.herdr.sameKeyOccupant
+import com.billmongan.herdrdroid.herdr.sameShownDraft
 
 /**
  * A draft typed in the pane's input box at the computer (2.1.0, the user: "show it in chat view and
@@ -74,7 +76,7 @@ internal fun <T> PaneDraftCard(
             confirmClear = null
         // A redraw that only wraps the same words again keeps the question open.
         if (!canSend || sendNote != null || confirmSend?.let {
-                !sameDraftText(it.second, text.orEmpty()) || draft == null || !sameTarget(it.first, draft)
+                !sameConfirmed(it.second, text.orEmpty()) || draft == null || !sameTarget(it.first, draft)
             } == true)
             confirmSend = null
     }
@@ -156,7 +158,7 @@ internal fun <T> PaneDraftCard(
         )
     }
     confirmSend?.takeIf {
-        canSend && sendNote == null && sameDraftText(it.second, text.orEmpty()) && draft != null && sameTarget(it.first, draft)
+        canSend && sendNote == null && sameConfirmed(it.second, text.orEmpty()) && draft != null && sameTarget(it.first, draft)
     }?.let { (_, capturedText) ->
         AlertDialog(
             onDismissRequest = { confirmSend = null },
@@ -180,7 +182,11 @@ internal fun <T> PaneDraftCard(
 }
 
 /** Whether a draft now on the card is of the pane, and the agent in it, that an open Send question was asked about. */
-internal fun sameDraftPane(serverA: String, a: Pane, serverB: String, b: Pane): Boolean = serverA == serverB && a.id == b.id
+internal fun sameDraftPane(serverA: String, a: Pane, serverB: String, b: Pane): Boolean =
+    serverA == serverB && a.id == b.id && sameKeyOccupant(a, b)
+
+/** The draft still says what the open Send question shows: a redraw may wrap it, but no typed character may differ. */
+private fun sameConfirmed(shown: String, now: String): Boolean = sameDraftText(shown, now) && sameShownDraft(shown, now)
 
 /**
  * 2.2.20: Force send on Oh My Pi or Copilot presses Ctrl+U first, which would delete a folded paste in the box. This asks
