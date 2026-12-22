@@ -100,6 +100,28 @@ class RelayNoAsk2219Test {
         assertFalse(RelayText.framed("a", "x\u0007y\u001B[2Jz\tq").any { it.isISOControl() })
     }
 
+    @Test fun aBodyOfOnlyInvisibleCharactersHasNoBody() {
+        for (t in listOf("\u200B", "\u2060\u200B", " \u2028 \u2029 ", "\u200B\n\u200B", "\u0007")) assertFalse(t, RelayText.hasBody(t))
+        for (t in listOf("ok", "\u200Bok", "a\n\u200B")) assertTrue(t, RelayText.hasBody(t))
+    }
+
+    @Test fun otherInvisibleCharactersAreNotABody() {
+        val invisible = listOf("\uDB40\uDC01" to "tag language", "\uDB40\uDC41" to "tag letter", "\uDB40\uDC7F" to "tag cancel",
+            "\u3164" to "hangul filler", "\u115F" to "hangul choseong filler", "\u1160" to "hangul jungseong filler",
+            "\uFFA0" to "halfwidth hangul filler", "\u2800" to "braille blank", "\uFE0F" to "variation selector",
+            "\uDB40\uDD00" to "variation selector supplement", "\u034F" to "grapheme joiner", "\u3164\u2800\uFE0F \uDB40\uDC41" to "mixed")
+        for ((t, name) in invisible) assertFalse(name, RelayText.hasBody(t))
+    }
+
+    @Test fun visibleTextOfEveryKindIsABody() {
+        val visible = listOf("\uD83D\uDE00" to "emoji", "\u2764\uFE0F" to "emoji with a variation selector",
+            "\uD83D\uDC69\u200D\uD83D\uDCBB" to "emoji with a joiner",
+            "\uD83C\uDFF4\uDB40\uDC67\uDB40\uDC62\uDB40\uDC65\uDB40\uDC6E\uDB40\uDC67\uDB40\uDC7F" to "flag made of tag characters",
+            "\uD55C\uAE00" to "real hangul", "\u2801" to "real braille", "\u05E9\u05DC\u05D5\u05DD" to "hebrew",
+            "\u0645\u0631\u062D\u0628\u0627" to "arabic", "\u200Fa" to "right-to-left mark then a letter")
+        for ((t, name) in visible) assertTrue(name, RelayText.hasBody(t))
+    }
+
     @Test fun onlyTheAgentsWholeMessageInItsLatestTurnIsStandalone() {
         val frame = CrossServerFrame("K7P3QX", "Hermes on server1", "Check it")
         val raw = fixtureMessageFrame(frame.code, frame.text)

@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.2 (Bill, 2026-11-22: "make sure that I can switch sessions for any agent that supports it"): the
+ * 2.2.2 (the user, 2026-11-22: "make sure that I can switch sessions for any agent that supports it"): the
  * input boxes of agents that draw no prompt glyph, found by their shape from live captures, so a menu
  * write (and a normal send) can see that nothing is typed there. Each reader returns "" only for a box
  * it positively finds empty, the text when it finds the box with text in it, and null when the bottom
@@ -139,8 +139,16 @@ internal object AgentComposers {
 
     private val OMP_HINT = Regex("""^\s{2,}(?:\S+ to change thinking effort|\S+ to see \d+ running agents?)$""")
 
-    /** Oh My Pi's empty-box status hint (2.2.17): the shake gesture and the context meter, "🫨 Shake ❄ <64k". */
-    private val OMP_SHAKE_HINT = Regex("""^\s*🫨 Shake\b.*$""")
+    // Write checks only recognize the previously observed lower-than context meter family.
+    private val OMP_LEGACY_METER = Regex("""🫨 Shake ❄ <\d+k""")
+
+    // Java 17 and older Android releases predate some symbols in the extended pictographs block.
+    private const val OMP_ICON = """[\p{So}\x{1FA70}-\x{1FAFF}]\uFE0F?"""
+
+    // The footer pairs an icon and short action label with a second icon and a numeric context meter.
+    private val OMP_STATUS = Regex(
+        """$OMP_ICON\s+\p{L}+(?:\s+\p{L}+){0,2}\s+$OMP_ICON\s*[<>≤≥~]?\s*\d+(?:,\d{3})*(?:\.\d+)?\s*[kKmM%]"""
+    )
 
     /**
      * Oh My Pi 19.0.1's "band" composer: its status row (" π > ⬢ model > 📁 dir ▶───…") right above a
@@ -162,11 +170,16 @@ internal object AgentComposers {
         // A completion list can use the same indentation as editor continuations. Unknown
         // ownership of those rows leaves the composer unavailable to Send and Clear.
         if (more.any(::completionRow)) return null
-        val styledHint = raw[prompt].contains('\u001B') && first.isNotBlank() && hintStyled(raw[prompt])
-        val shakeHint = OMP_SHAKE_HINT.matches(first.trimEnd())
-        val text = if (more.all { it.isBlank() } && ((OMP_HINT.matches(first) || shakeHint) && !raw[prompt].contains('\u001B') || styledHint)) ""
-            else draftText(raw.subList(prompt, last + 1), listOf(first) + more, display)
-        return text
+        if (more.isEmpty()) {
+            val status = OMP_STATUS.matches(first.trim())
+            // Only display reads may infer a new status from shape alone. Never widen write permissions.
+            if (display && status) return ""
+            val knownHint = status && OMP_LEGACY_METER.matches(first.trim())
+            if (knownHint || OMP_HINT.matches(first)) {
+                if (!raw[prompt].contains('\u001B') || hintStyled(raw[prompt], knownHint)) return ""
+            }
+        }
+        return draftText(raw.subList(prompt, last + 1), listOf(first) + more, display)
     }
 
     /** Oh My Pi's suggestion colour, 38;2;141;148;163 (typed text there is 229,229,231), as seen on its real panes. */
@@ -176,7 +189,7 @@ internal object AgentComposers {
     private const val OMP_ACCENT_RGB = (0 shl 16) or (180 shl 8) or 255
 
     /**
-     * 2.2.13 (Bill, 2026-11-30: omp's "what are the 3 gaps and which can we fix without the radio?" is its own
+     * 2.2.13 (the user, 2026-11-30: omp's "what are the 3 gaps and which can we fix without the radio?" is its own
      * prompt suggestion, drawn after the gutter in the muted blue-grey [OMP_SUGGESTION_RGB]): on a styled read
      * the draft is the text after the gutter, minus a suggestion. A character is suggestion-styled only when it
      * is faint (SGR 2) or in exactly that colour; no other grey is. The suggestion is either the whole content
@@ -212,16 +225,14 @@ internal object AgentComposers {
     }
 
     /** The hint's label is faint or italic; the key before it can use another style. */
-    private fun hintStyled(row: String): Boolean {
+    private fun hintStyled(row: String, status: Boolean): Boolean {
         val chars = styledChars(row)
         val plain = chars.joinToString("") { it.ch.toString() }
-        val hint = plain.removePrefix("╰─")
-        if (OMP_SHAKE_HINT.matches(hint.trimEnd())) {
+        if (status) {
             // The shake/context hint is drawn in omp's accent colour, not faint or italic like its other hints.
             val label = chars.drop(2).filterNot { it.ch.isWhitespace() }
             return label.isNotEmpty() && label.all { it.rgb == OMP_ACCENT_RGB }
         }
-        if (!OMP_HINT.matches(hint.trimEnd())) return false
         val labelStart = plain.indexOf(" to ") + 1
         val label = chars.drop(labelStart).filterNot { it.ch.isWhitespace() }
         return label.isNotEmpty() && label.all { it.faint || it.italic }

@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.7 (Bill, 2026-11-23: "Hermes pane failed to render a question and also doesn't show the Blue
+ * 2.2.7 (the user, 2026-11-23: "Hermes pane failed to render a question and also doesn't show the Blue
  * Dot and busy when the agent is actually working instead it shows under idle"). herdr called the
  * server1 Hermes pane done through a whole turn and through its approval, and Hermes's modern
  * layout puts its composer rules, session title and footer under the approval panel, where the
@@ -105,7 +105,7 @@ class HermesComposer227Test {
     @Test fun aTruncatedModernApprovalOffersEveryOption() {
         // The live 2026-11-23 case: a heredoc too long for the panel, so Hermes hides its middle.
         val card = requireNotNull(detectPrompt(hidden, blocked = false, agent = "hermes"))
-        // 2.2.15 (Bill: "For hermes sometimes it just says show full command as a button"): Show full command is never
+        // 2.2.15 (the user: "For hermes sometimes it just says show full command as a button"): Show full command is never
         // the only option; the cut command shows Hermes's own "choose Show full command" row. Final review round 2
         // (codex R1-8): a cut command is never approved from the card (its hidden part binds no tap), so Deny and Show
         // full command are offered; the expanded panel's card then offers every option.

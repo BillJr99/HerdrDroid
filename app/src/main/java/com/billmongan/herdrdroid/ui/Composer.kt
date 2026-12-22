@@ -166,7 +166,8 @@ fun ChatComposer(
     working: Boolean = false,
     onStop: (() -> Unit)? = null,
     steerLabel: String? = null,
-    onQueueWhenIdle: (() -> Unit)? = null,
+    /** 2.2.20: Send waits here until a working agent is ready; this menu item sends to it now. */
+    onSteer: (() -> Unit)? = null,
     onAttach: ((Uri) -> Unit)? = null,
     attachBusy: Boolean = false,
     commands: List<SlashCommand> = emptyList(),
@@ -187,6 +188,9 @@ fun ChatComposer(
     var showCommands by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var sendOptions by remember { mutableStateOf(false) }
+    // 2.2.20: the open menu keeps the items it opened with, so Stop never takes another item's place.
+    var menuSteer by remember { mutableStateOf(false) }
+    var menuStop by remember { mutableStateOf(false) }
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK) {
             val said = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
@@ -217,15 +221,16 @@ fun ChatComposer(
     val sendButton: @Composable () -> Unit = {
         val stopMode = working && onStop != null && value.isBlank()
         val label = sendLabel ?: if (working && steerLabel != null && value.isNotBlank()) steerLabel else null
-        // The split surface shows for every working draft that carries Stop or a steer+queue
-        // pair. Without it a working draft in Hermes, full Terminal, or an answering chat (where
-        // steerLabel is null) would have no Stop at all; with it, Stop is always exactly one
+        // The split surface shows for every working draft that carries Stop or Steer. Without
+        // it a working draft in Hermes, full Terminal, or an answering chat (no Steer) would have no Stop at all; with it, Stop is always exactly one
         // accessible control: the square when blank, this menu when a draft is present.
         val showSplit = working && value.isNotBlank() &&
-            (onStop != null || (label != null && onQueueWhenIdle != null))
+            (onStop != null || onSteer != null)
         Spacer(Modifier.width(if (compact) 4.dp else 8.dp))
         // While the agent works, a message steers it: the send button says so itself.
         if (showSplit) {
+            // The menu closes with its button, and does not open again by itself at the next turn.
+            androidx.compose.runtime.DisposableEffect(Unit) { onDispose { sendOptions = false } }
             Box {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -235,7 +240,7 @@ fun ChatComposer(
                     Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             Modifier.fillMaxHeight().clickable(enabled = canSend, role = androidx.compose.ui.semantics.Role.Button,
-                                onClickLabel = "Send immediately", onClick = onSend).padding(horizontal = 14.dp),
+                                onClickLabel = if (onSteer != null) "Send when ready" else "Send immediately", onClick = onSend).padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(label ?: "Send", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
@@ -244,7 +249,7 @@ fun ChatComposer(
                         Box(
                             // Stop must stay reachable even when Send itself cannot go right now.
                             Modifier.size(48.dp).clickable(enabled = canSend || onStop != null, role = androidx.compose.ui.semantics.Role.Button,
-                                onClick = { sendOptions = true }),
+                                onClick = { menuSteer = onSteer != null; menuStop = onStop != null; sendOptions = true }),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Send options", modifier = Modifier.size(20.dp))
@@ -257,15 +262,15 @@ fun ChatComposer(
                     onDismissRequest = { sendOptions = false },
                     properties = androidx.compose.ui.window.PopupProperties(focusable = false),
                 ) {
-                    if (onQueueWhenIdle != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Send when idle") },
-                        enabled = canSend,
-                        onClick = { sendOptions = false; onQueueWhenIdle() })
+                    if (menuSteer) androidx.compose.material3.DropdownMenuItem(text = { Text("Steer (send immediately)") },
+                        enabled = canSend && onSteer != null,
+                        onClick = { sendOptions = false; onSteer?.invoke() })
                     // The split surface is only here while the draft is non-blank, so the square
                     // Stop (blank draft) is hidden: offer the same guarded Stop here, never both.
                     // It stays enabled even when Send cannot go right now: stopping is always allowed.
-                    if (onStop != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Stop") },
-                        enabled = true,
-                        onClick = { sendOptions = false; onStop() })
+                    if (menuStop) androidx.compose.material3.DropdownMenuItem(text = { Text("Stop") },
+                        enabled = onStop != null,
+                        onClick = { sendOptions = false; onStop?.invoke() })
                 }
             }
         } else if (!stopMode && sendLabel != null) {
@@ -315,7 +320,7 @@ fun ChatComposer(
             placeholder = { Text(placeholder, color = Palette.Muted, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             textStyle = TextStyle(fontFamily = Fonts.Sans, fontSize = 16.sp, color = Palette.Ink, lineHeight = 22.sp),
             maxLines = lines,
-            // 2.2.18 (Bill: "I want the keyboard enter to be a line break"): the keyboard's Enter key
+            // 2.2.18 (the user: "I want the keyboard enter to be a line break"): the keyboard's Enter key
             // inserts a newline in this multi-line box; only the Send button sends.
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences,
                 imeAction = androidx.compose.ui.text.input.ImeAction.Default),
@@ -377,7 +382,7 @@ fun ChatComposer(
                 }
             }
         }
-        // The chips (Keys, Snippets, When idle…) get their own row above the box, so the bottom row
+        // The chips (Keys, Snippets…) get their own row above the box, so the bottom row
         // holds only the round tools and the send button and nothing can overlap.
         if (compact) {
             Surface(
@@ -393,7 +398,9 @@ fun ChatComposer(
                             if (onAttach != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Attach a file") }, enabled = !attachBusy, onClick = { showMenu = false; picker.launch("*/*") })
                             if (commands.isNotEmpty()) androidx.compose.material3.DropdownMenuItem(text = { Text("Commands") }, onClick = { showMenu = false; showCommands = !showCommands })
                             (menuItems + voiceMenu).forEach { (label, act) ->
-                                androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { showMenu = false; act() })
+                                androidx.compose.runtime.key(label) {
+                                    androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { showMenu = false; act() })
+                                }
                             }
                         }
                     }
@@ -434,7 +441,9 @@ fun ChatComposer(
                             RoundTool("⋯", "Voice commands") { voiceMenuOpen = true }
                             androidx.compose.material3.DropdownMenu(expanded = voiceMenuOpen, onDismissRequest = { voiceMenuOpen = false }) {
                                 voiceMenu.forEach { (label, action) ->
-                                    androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { voiceMenuOpen = false; action() })
+                                    androidx.compose.runtime.key(label) {
+                                        androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { voiceMenuOpen = false; action() })
+                                    }
                                 }
                             }
                         }
@@ -499,7 +508,7 @@ object ModelPresets {
     }
 
     /**
-     * 2.2.15 (Bill: "make sure that's good for all the agents"): why the app does not open [agent]'s own model
+     * 2.2.15 (the user: "make sure that's good for all the agents"): why the app does not open [agent]'s own model
      * picker, or null where it reads and drives it (Claude, Codex, OpenCode, pi, Vibe, Agy, Kiro, Hermes, Muse,
      * each captured live). Grok's /model is a chain of completions in its input box, Oh My Pi's a two-column
      * browser of every provider, and Copilot's a grouped list that opens on Copilot Fusion rather than the

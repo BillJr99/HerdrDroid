@@ -127,7 +127,7 @@ class SmallPacketFallbackVm226Test {
         assertFalse("not the open connection", vm.maybeSmallPacketFallback(LinkDown(java.io.IOException("x")), other))
         assertFalse(vm.maybeSmallPacketFallback(LinkDown(java.io.IOException("x")), null))
         assertNull(other.activeMss)
-        // 2.2.7 (Bill: "kick in anytime we are disconnected"): no window; a drop much later falls back, once.
+        // 2.2.7 (the user: "kick in anytime we are disconnected"): no window; a drop much later falls back, once.
         now += 10 * 60_000
         assertTrue(vm.maybeSmallPacketFallback(LinkDown(java.io.IOException("late")), ssh))
         assertEquals(1200, ssh.activeMss)

@@ -3,27 +3,30 @@ package com.billmongan.herdrdroid.questions
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.BangRequest
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
-import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.CommandTab
 import com.billmongan.herdrdroid.herdr.runInCommandTab
 import com.billmongan.herdrdroid.herdr.sha256Hex
 import com.billmongan.herdrdroid.diag.DiagLog
 import com.billmongan.herdrdroid.diag.Redact
+import com.billmongan.herdrdroid.transcript.Item
+import kotlinx.coroutines.launch
 
 /*
- * 2.2.15 (Bill, 2026-12-04: "when an agent asks to run a command with ! Herdrdroid catches it and asks for approval via
- * a question card and sends it into chat"): the "!" command cards, by server and pane. A pane's cards come from the
- * newest read of its chat ([BangCardStore.seen]); a command run or dismissed is never shown again for that pane
- * (dedupe by pane and command text), so a card shows once. Nothing here runs anything by itself: only a tap on
- * Approve ([runBangCommand]) types, one command per tap, through the guarded pane write.
+ * The cards for commands agents ask you to run (2.2.15; every clear request since 2.2.20), by server, pane and agent
+ * session. A card comes from a read of the pane's chat ([readBangCards]) and stays, whatever the agent does meanwhile,
+ * until you run or dismiss it or the agent takes it back. An answered request is remembered by a hash of where it was
+ * asked, on the phone, so it does not come back after a restart; the command itself is not stored.
+ * Nothing here runs anything by itself: one tap on Run is one run ([runBangCommand]).
  */
 
-/** One "!" command an agent asked you to run, in [pane] as it was when the request was read (its occupant). */
+/** One command an agent asked you to run, in [pane] as it was at the last read (its occupant and folder). */
 internal data class BangCard(
     val serverId: String,
     val pane: Pane,
@@ -38,222 +41,305 @@ internal data class BangCard(
     fun sameOccupant(live: Pane): Boolean = QuestionsAggregator.sameOccupant(pane, live)
 
     val key = "$serverId|$paneId|" + sha256Hex(request.command.toByteArray())
+    /** Runs in the agent's own "!" shell mode; everything else runs in a new Command tab. */
     val composer: Boolean get() = request.sendText != null && BangCommands.runsInComposer(agent)
-    val runnable: Boolean get() = BangCommands.valid(request.command) && (composer || !request.explicitBang)
-    val where: String get() = when {
-        !runnable -> "Copy only"
-        composer -> "! in the composer"
-        else -> "New terminal in ${Redact.text(pane.cwd)}"
-    }
-    val displayed: String get() = (if (request.explicitBang) "! " else "") + request.command
+    val valid: Boolean get() = BangCommands.valid(request.command)
+    val where: String get() = if (!valid) "Copy only" else if (composer) "$agentName's own shell (! in its input box)" else "a new Command tab"
+    val folder: String get() = Redact.text(pane.cwd)
+    /** Two panes of one agent may work in the same folder, so the card names its own. */
+    val source: String get() = Redact.text("Proposed by $paneId · ${pane.tabLabel.ifBlank { agentName }}")
+    /** Exactly what runs: the one line typed into the input box, or the script for the Command tab. */
+    val displayed: String get() = if (composer) checkNotNull(request.sendText) else request.command
 
     // The manual sheet shows the original input. Proposal cards show only this preview.
-    val preview = Redact.text(displayed)
+    val preview = BangCommands.shown(displayed)
     val masked get() = preview != displayed
+    /** A command with a hidden part never runs from a card: what you see would not be what runs. */
+    val runnable: Boolean get() = valid
 
     /** The card's heading. */
     val title: String get() = "$agentName asks you to run a command"
 }
 
-internal class BangCardStore {
+/** What became of a tap on Run (2.2.20). */
+internal enum class BangState { READY, QUEUED, SENDING, RAN, MAYBE, FAILED }
+
+/** [rowId] is the command's row in the app's queue, which says how it stands until it left; [tab] is where a script runs. */
+internal data class BangRun(val state: BangState, val rowId: Long? = null, val note: String? = null, val tab: CommandTab? = null) {
+    val deliveredToPane: Boolean get() = state == BangState.RAN && tab == null
+}
+
+/** [load] and [save] keep the answered requests on the phone: one "<kind> <hash>" a line, no command. */
+internal class BangCardStore(load: () -> String? = { null }, private val save: (String) -> Unit = {}) {
+    /** The Command tab whose output is offered, and whether it opens at once (View output on a card). */
     var output by mutableStateOf<CommandTab?>(null)
-    /** The open cards, oldest first. */
+    var showOutput = false
+    /** The open cards: each pane's oldest request last, so a new one never moves the others off the bottom of the chat. */
     var cards by mutableStateOf<List<BangCard>>(emptyList())
         private set
-    /** Why a card's last Approve typed nothing, by card key. */
-    var notes by mutableStateOf<Map<String, String>>(emptyMap())
+    /** Cards with a tap on Run behind them, by card key. */
+    var runs by mutableStateOf<Map<String, BangRun>>(emptyMap())
         private set
-    /** Cards whose Approve is on its way (a second tap does nothing). */
-    var sending by mutableStateOf<Set<String>>(emptySet())
-        private set
-    /** Cards run or dismissed: never shown again (by server, pane and command). */
-    private val settled = HashSet<String>()
 
-    /**
-     * The newest read of [paneId]'s chat: [found] are the requests in its newest turn while the agent is idle with no
-     * question open (an empty list otherwise). The pane's cards become exactly those not yet run or dismissed; a card
-     * already shown keeps its first-seen time (while the pane holds the same occupant).
-     */
-    fun seen(serverId: String, pane: Pane, found: List<BangRequest>, now: Long) {
-        val paneId = pane.id
-        val mine = cards.filter { it.serverId == serverId && it.paneId == paneId }
-        val before = mine.associateBy { it.key }
-        val fresh = found.map { BangCard(serverId, pane, it, now) }
-            .filter { it.key !in settled }
-            .map { c -> before[c.key]?.takeIf { it.sameOccupant(pane) }?.let { c.copy(seenAt = it.seenAt) } ?: c }
-        if (fresh == mine) return
-        val gone = mine.map { it.key }.toSet() - fresh.map { it.key }.toSet()
-        cards = cards.filterNot { it.serverId == serverId && it.paneId == paneId } + fresh
-        if (gone.isNotEmpty()) notes = notes - gone
+    private enum class Kind { SETTLED, OPEN, BEGUN }
+    private val marks: MutableMap<String, Kind> by lazy {
+        LinkedHashMap<String, Kind>().apply {
+            load()?.lineSequence()?.forEach { l ->
+                val kind = Kind.entries.firstOrNull { l.startsWith(it.name + " ") } ?: return@forEach
+                put(l.substringAfter(' '), kind)
+            }
+        }
     }
 
-    /**
-     * The pane changed status while its chat was not open (the agent took another turn, or a question came and went):
-     * its cards may be stale, so they go until its chat is read again.
-     */
-    fun dropPane(serverId: String, paneId: String) {
-        val gone = cards.filter { it.serverId == serverId && it.paneId == paneId }
-        if (gone.isEmpty()) return
-        cards = cards - gone.toSet()
-        notes = notes - gone.map { it.key }.toSet()
+    private fun hash(serverId: String, pane: Pane, id: String) =
+        sha256Hex(listOf(serverId, pane.id, pane.sessionId ?: pane.terminalId, id).joinToString("\u0000").toByteArray())
+
+    /** A card made by hand has no place in a chat: its command stands for it. */
+    private fun hashes(c: BangCard) = c.request.ids.ifEmpty { setOf(c.request.command) }.map { hash(c.serverId, c.pane, it) }
+
+    private fun mark(c: BangCard, kind: Kind) {
+        val ids = hashes(c)
+        if (ids.all { marks[it] == kind }) return
+        ids.forEach { marks.remove(it); marks[it] = kind }
+        while (marks.size > MAX_MARKS) marks.remove(marks.keys.first())
+        save(marks.entries.joinToString("\n") { "${it.value.name} ${it.key}" })
     }
 
-    /** Run (it went, or may have) or dismissed: the card goes for good. */
+    fun settled(serverId: String, pane: Pane, id: String) = marks[hash(serverId, pane, id)] == Kind.SETTLED
+    fun known(serverId: String, pane: Pane, id: String) = marks[hash(serverId, pane, id)] != null
+    /** A run of [card] began and how it ended was never seen: the app was closed, or the link broke. */
+    fun begun(card: BangCard) = hashes(card).any { marks[it] == Kind.BEGUN }
+
+    /**
+     * The newest read of [pane]'s chat asks for [found]. They are the pane's cards now, without the answered ones; a card
+     * keeps its first-seen time and its state while the same session is in the pane. [loaded] are the chat items read: a
+     * card asked for in an item that is no longer among them stays, for nothing took it back.
+     */
+    fun seen(serverId: String, pane: Pane, found: List<BangRequest>, now: Long, loaded: Set<String>? = null) {
+        val mine = cards.filter { it.serverId == serverId && it.paneId == pane.id }
+        val before = mine.filter { it.sameOccupant(pane) }.associateBy { it.key }
+        val fresh = found.map { BangCard(serverId, pane, it, now) }.filterNot(::isSettled)
+            .map { c -> before[c.key]?.let { c.copy(seenAt = it.seenAt) } ?: c }
+        val keys = fresh.map { it.key }.toSet()
+        val kept = before.values.filter { it.key !in keys && (it.key in runs || loaded != null && it.request.item != null && it.request.item !in loaded) }
+        val all = (kept + fresh).associateBy { it.key }
+        val next = all.values.filter { it.key !in before } + mine.mapNotNull { m -> all[m.key]?.takeIf { m.key in before } }
+        if (next == mine) return
+        cards = cards.filterNot { it.serverId == serverId && it.paneId == pane.id } + next
+        // Asked for again after it ran: a new request, with its own Run.
+        val again = fresh.filter { runs[it.key]?.state == BangState.RAN }.map { it.key }
+        runs = runs - (mine.map { it.key }.toSet() - all.keys) - again.toSet()
+        fresh.filter { c -> hashes(c).any { marks[it] == null } }.forEach { mark(it, if (begun(it)) Kind.BEGUN else Kind.OPEN) }
+    }
+
+    /** Dismissed: the card goes for good. */
     fun settle(card: BangCard) {
-        settled += card.key
+        mark(card, Kind.SETTLED)
         cards = cards.filterNot { it.key == card.key }
-        notes = notes - card.key
-        sending = sending - card.key
+        runs = runs - card.key
     }
 
-    fun note(card: BangCard, text: String?) {
-        notes = if (text == null) notes - card.key else notes + (card.key to text)
+    fun isSettled(card: BangCard): Boolean = hashes(card).any { marks[it] == Kind.SETTLED }
+
+    fun put(card: BangCard, run: BangRun?) { runs = if (run == null) runs - card.key else runs + (card.key to run) }
+
+    private fun ofRow(id: Long) = runs.entries.firstOrNull { it.value.rowId == id }?.key?.let { k -> cards.firstOrNull { it.key == k } }
+
+    /** The queue row [id] is about to be typed, so from here on a lost link means "it may have run". */
+    fun beginRow(id: Long) { ofRow(id)?.let(::begin) }
+    fun begin(card: BangCard) = mark(card, Kind.BEGUN)
+    /** The row [id] went in ([ran]), or provably nothing of it was typed. */
+    fun endRow(id: Long, ran: Boolean): BangCard? = ofRow(id)?.also { end(it, ran) }
+    fun end(card: BangCard, ran: Boolean, tab: CommandTab? = null) {
+        mark(card, if (ran) Kind.SETTLED else Kind.OPEN)
+        if (ran) put(card, BangRun(BangState.RAN, tab = tab))
     }
 
-    /** False when an Approve for [card] is already on its way. */
-    fun beginSend(card: BangCard): Boolean {
-        if (card.key in sending) return false
-        sending = sending + card.key
-        return true
-    }
+    private companion object { const val MAX_MARKS = 600 }
+}
 
-    fun endSend(card: BangCard) { sending = sending - card.key }
+/** The chat of [pane], read again: its cards follow. */
+internal fun AppViewModel.readBangCards(serverId: String, pane: Pane, items: List<Item>, recent: (BangRequest) -> Boolean = { true }) {
+    val found = BangCommands.requests(items, { bangCards.settled(serverId, pane, it) }, { bangCards.known(serverId, pane, it) })
+        .filter { r -> recent(r) || r.ids.any { bangCards.known(serverId, pane, it) } }
+    bangCards.seen(serverId, pane, found, System.currentTimeMillis(), items.mapTo(HashSet()) { it.key })
+}
 
-    fun isSettled(card: BangCard): Boolean = card.key in settled
-
-    fun clear() {
-        output = null
-        cards = emptyList(); notes = emptyMap(); sending = emptySet(); settled.clear()
+/**
+ * 2.2.22 (run dismiss): a card you tapped Run on is queued or on its way, so the views dismiss it at once. The store
+ * keeps it, so a run that fails brings it back; one that may have run stays ([BangState.MAYBE]), and the guards in
+ * [runBangCommand] are unchanged.
+ */
+internal fun AppViewModel.bangCardDismissed(card: BangCard): Boolean {
+    val run = bangRun(card)
+    return when (run.state) {
+        BangState.QUEUED, BangState.SENDING -> true
+        // Composer output appears in chat. A separate Command tab needs its View output button.
+        BangState.RAN -> run.deliveredToPane
+        else -> false
     }
 }
 
-/** The idle statuses a "!" card shows in. */
-private fun Status.idle() = this == Status.IDLE || this == Status.DONE
-
 /**
- * The cards the Questions view and the drawer badge count: on the open server, for a pane that is still there with
- * the same agent and idle (a pane that went back to work, or was closed, shows none).
+ * The cards the Questions view and the drawer badge count: on the open server, for a pane that is still there with the
+ * same agent session, whatever it is doing (2.2.20), without the ones already queued or on their way (2.2.22).
  */
 internal fun AppViewModel.bangCardsShown(): List<BangCard> {
     val server = current?.id ?: return emptyList()
     val cards = bangCards.cards.filter { it.serverId == server }
     if (cards.isEmpty()) return emptyList()
     val panes = sessions().filter { it.server.id == server }.associateBy { it.pane.id }
-    return cards.filter { c -> panes[c.paneId]?.let { s -> s.status.idle() && !s.pane.isProbe && c.sameOccupant(s.pane) } == true }
+    return cards.filter { c -> panes[c.paneId]?.let { s -> !s.pane.isProbe && c.sameOccupant(s.pane) } == true }
+        .filterNot { bangCardDismissed(it) }
 }
 
-/** 2.2.19: what the app says once a "!" command went: it ran on screen, or it went but the screen did not show it yet. */
-internal fun bangSentNote(why: Herdr.BangSend?, agentName: String): String =
-    if (why == Herdr.BangSend.UNCONFIRMED) "Sent to $agentName, but its screen does not show the command yet. Check the chat before running it again."
-    else "Ran in $agentName's shell mode."
+/** The open cards of [pane] in the Chat: its cards, without the ones already queued or on their way (2.2.22). */
+internal fun AppViewModel.bangCardsInPane(pane: Pane): List<BangCard> {
+    val server = current?.id ?: return emptyList()
+    return bangCards.cards.filter { it.serverId == server && it.paneId == pane.id && it.sameOccupant(pane) }
+        .filterNot { bangCardDismissed(it) }
+}
 
-/** What the card says when Approve typed nothing. */
+/** The cards that still wait for you: not the ones that ran, nor the ones already queued or sending (2.2.22). */
+internal fun AppViewModel.bangCardsWaiting(): Int = bangCardsShown().count { bangRun(it).state != BangState.RAN }
+
+/**
+ * 2.2.22: whether [pane] on [serverId] still has a command card waiting for you, whatever its own status. The Agents
+ * menu shows this as the same "needs you" state as a question, so a Pi command request is not only a Questions count.
+ */
+internal fun AppViewModel.waitingBangCard(serverId: String, pane: Pane): Boolean {
+    if (pane.isProbe) return false
+    return bangCards.cards.any { c ->
+        c.serverId == serverId && c.paneId == pane.id && c.sameOccupant(pane) &&
+            !bangCardDismissed(c) && bangRun(c).state != BangState.RAN
+    }
+}
+
+/** How [card] stands now. While its row is in the queue, the row says it. */
+internal fun AppViewModel.bangRun(card: BangCard): BangRun {
+    val ready = BangRun(BangState.READY, note = if (bangCards.begun(card)) MAY_HAVE_RUN else null)
+    val run = bangCards.runs[card.key] ?: return ready
+    if (run.rowId == null) return run
+    val row = queued.firstOrNull { it.id == run.rowId } ?: return ready
+    return run.copy(note = row.note, state = when {
+        row.inFlight() -> BangState.SENDING
+        row.mayHaveSent -> BangState.MAYBE
+        row.needsTap -> BangState.FAILED
+        else -> BangState.QUEUED
+    })
+}
+
+private const val MAY_HAVE_RUN = "This may already have run. Check the chat before you run it again."
+
+internal fun bangUnconfirmed(agentName: String) =
+    "Sent to $agentName, but its screen does not show the command yet. Check the chat before running it again."
+
+/** Why a command could not be typed, on its row and card. */
 internal fun bangRefusal(result: AppViewModel.LoginResult, why: Herdr.BangSend?, agentName: String): String = when {
     result == AppViewModel.LoginResult.BUSY -> "Not sent: the app is still sending to this pane. Try again in a moment."
-    why == Herdr.BangSend.DRAFT -> "Not sent: $agentName's input box has text in it. Send or clear that first, then tap Approve again."
-    why == Herdr.BangSend.NOT_IDLE -> "Not sent: $agentName is working or showing a question. Tap Approve again once it is idle."
     why == Herdr.BangSend.HELPER_VIEW -> "Not sent: Claude Code is showing a helper's view, not the main session; switch it back to main in Terminal first."
     why == Herdr.BangSend.NO_SHELL_MODE -> "Not sent: $agentName did not show its shell mode after the ! key, so the command was not typed. Clear any ! left in its input box in Terminal, then try again."
-    else -> "Not sent: the pane could not be checked, or a message to it is still waiting in the app. Nothing was typed."
+    else -> "Not sent: the pane could not be checked. Nothing was typed."
 }
 
 /**
- * Approve: the card's one composer message ("! " and the command) into its agent's pane, with Enter, only through
- * the guarded write (the app in front, the pane open in Chat or the Questions view with the same occupant, no draft
- * of yours in the app) and only when a fresh read shows the agent idle with its own input box empty
- * ([Herdr.submitBangCommand]). Not sent: the card stays and says why. Sent, or perhaps sent: the card goes and is
- * never typed again.
+ * Run on a card: one tap, one run, of exactly the command the card shows. For the agent's own shell mode it becomes a row
+ * in the app's queue, which goes at once or waits for the agent; a script, or an agent without that mode, gets a new
+ * Command tab ([newTab] asks for that too). Nothing happens for a card that changed, was answered, or is already on its way.
  */
-internal fun AppViewModel.runBangCommand(card: BangCard, onDone: (AppViewModel.LoginResult) -> Unit = {}) {
-    if (card.masked || !card.runnable || bangCards.isSettled(card) || card !in bangCards.cards) return onDone(AppViewModel.LoginResult.NOT_SENT)
-    if (card.serverId != current?.id) {
-        bangCards.note(card, "Not sent: this pane is on another server. Open it there.")
-        return onDone(AppViewModel.LoginResult.NOT_SENT)
-    }
-    val target = (cardTarget(card.paneId) ?: questionsCardTarget(card.paneId))
-    if (target != null && !card.sameOccupant(target.pane)) {
-        // Another agent or session took the pane since the request was read: never typed there.
-        bangCards.settle(card)
-        return onDone(AppViewModel.LoginResult.NOT_SENT)
-    }
-    if (target == null) {
-        bangCards.note(card, "Not sent: open ${card.agentName}'s chat to run it there.")
-        return onDone(AppViewModel.LoginResult.NOT_SENT)
-    }
-    if (!bangCards.beginSend(card)) return onDone(AppViewModel.LoginResult.BUSY)
-    bangCards.note(card, null)
-    dispatchCommand(card, target, null, onDone)
-}
-
-/** The sheet takes its server, connection and visit from the pane that opened it. */
-internal fun AppViewModel.runSheetCommand(origin: AppViewModel.CardTarget, card: BangCard,
-    onDone: (AppViewModel.LoginResult) -> Unit) {
-    if (origin.server != card.serverId || !card.runnable || card.request.explicitBang)
-        return onDone(AppViewModel.LoginResult.NOT_SENT)
-    dispatchCommand(card, origin.copy(pane = card.pane), origin, onDone)
-}
-
-private fun AppViewModel.dispatchCommand(card: BangCard, target: AppViewModel.CardTarget,
-    origin: AppViewModel.CardTarget?, onDone: (AppViewModel.LoginResult) -> Unit) {
-    var why: Herdr.BangSend? = null
-    var tab: CommandTab? = null
-    runGuardedPaneWrite(target, { result ->
-        if (origin == null) bangCards.endSend(card)
-        val sent = result == AppViewModel.LoginResult.SENT
-        if (sent || result == AppViewModel.LoginResult.MAYBE_SENT) {
-            if (origin == null) bangCards.settle(card)
-            val outcome = if (sent) "submitted" else "uncertain"
-            val destination = if (card.composer) "composer" else "terminal"
-            DiagLog.log("command", "$outcome ${card.paneId} $destination")
-            if (sent && tab != null) {
-                bangCards.output = tab
-                flashNote("Command tab ${tab?.tab}")
-            } else if (sent) flashNote(bangSentNote(why, card.agentName))
-            else flashNote("The command may have run. Check the pane before trying again.")
-        } else {
-            val note = bangRefusal(result, why, card.agentName)
-            if (origin == null) bangCards.note(card, note) else flashNote(note)
+internal fun AppViewModel.runBangCommand(card: BangCard, newTab: Boolean = false) {
+    if (card.masked || !card.runnable || card.serverId != current?.id) return
+    val shown = bangCards.cards.firstOrNull { it.key == card.key && it.sameOccupant(card.pane) && it.displayed == card.displayed && it.folder == card.folder } ?: return
+    val live = pane(card.paneId)?.takeIf { card.sameOccupant(it) && !it.isProbe } ?: return
+    val now = bangRun(shown)
+    when (now.state) {
+        BangState.SENDING, BangState.RAN -> return
+        BangState.QUEUED, BangState.FAILED, BangState.MAYBE -> {
+            val row = queued.firstOrNull { it.id == now.rowId }
+            // Run again is this same row, so there are never two of them.
+            if (row != null && !newTab) { if (now.state != BangState.QUEUED) runRowAgain(row.id); return }
+            if (row != null && !cancelQueued(row)) return
         }
-        onDone(result)
-    }, commandOrigin = origin) { t, allowed ->
-        fun current() = allowed() && (origin != null || card in bangCards.cards) &&
-            t.pane.status == card.pane.status && !t.pane.stale && !t.pane.isProbe
-        if (!current()) return@runGuardedPaneWrite false
-        if (card.composer) {
-            why = t.client.submitBangCommand(t.pane, checkNotNull(card.request.sendText), t.connection, ::current)
-            why == Herdr.BangSend.SENT || why == Herdr.BangSend.UNCONFIRMED
-        } else {
-            tab = t.client.runInCommandTab(t.server, t.pane, card.request.command, t.connection, tmpScriptBytes(), ::current)
-            tab != null
-        }
+        BangState.READY -> {}
     }
-}
-
-/** 2.2.17: route a manually typed "! <cmd>" draft in Chat through [Herdr.submitBangCommand]. */
-internal fun runTypedBangCommand(vm: AppViewModel, pane: Pane, text: String, onSent: () -> Unit = {}) {
-    val target = vm.cardTarget(pane.id)
-    if (target == null) {
-        vm.flashNote("Not sent: open ${pane.agentName}'s chat to run it there.")
+    if (shown.composer && !newTab) {
+        // The row may go at once, so the card must know it first.
+        executeCommand(live, checkNotNull(shown.request.sendText)) { id -> bangCards.put(shown, BangRun(BangState.QUEUED, rowId = id)) }
+            ?: bangCards.put(shown, BangRun(BangState.FAILED, note = "Not sent: the app could not queue it for this pane."))
         return
     }
-    var why: Herdr.BangSend? = null
-    val draftSnapshot = vm.composerDraft(pane.id)
-    vm.runGuardedPaneWrite(target, { result ->
-        when (result) {
-            AppViewModel.LoginResult.SENT -> {
-                onSent()
-                DiagLog.log("command", "submitted ${pane.id} composer")
-                vm.flashNote(bangSentNote(why, pane.agentName))
-            }
-            AppViewModel.LoginResult.MAYBE_SENT -> {
-                onSent()
-                vm.flashNote("The command may have gone to ${pane.agentName}. Check the chat before running it again.")
-            }
-            else -> vm.flashNote(bangRefusal(result, why, pane.agentName))
+    bangCards.put(shown, BangRun(BangState.SENDING))
+    bangCards.begin(shown)
+    runInNewTab(shown) { tab, sent, why ->
+        when {
+            sent == true -> bangCards.end(shown, ran = true, tab = tab)
+            sent == null -> bangCards.put(shown, BangRun(BangState.MAYBE, note = why))
+            else -> { bangCards.end(shown, ran = false); bangCards.put(shown, BangRun(BangState.FAILED, note = why)) }
         }
-    }, expectedDraft = draftSnapshot) { t, allowed ->
-        val r = t.client.submitBangCommand(t.pane, text, t.connection, allowed)
-        why = r
-        r == Herdr.BangSend.SENT || r == Herdr.BangSend.UNCONFIRMED
     }
+}
+
+/** Dismiss: a command still waiting in the queue goes with its card; one on its way can't be called back. */
+internal fun AppViewModel.dismissBangCard(card: BangCard) {
+    val run = bangRun(card)
+    if (run.state == BangState.SENDING) return
+    queued.firstOrNull { it.id == run.rowId }?.let { if (!cancelQueued(it)) return }
+    bangCards.settle(card)
+}
+
+private fun AppViewModel.openCard(pane: Pane, card: BangCard) = bangCards.cards.firstOrNull { it.key == card.key && it.sameOccupant(pane) }
+
+/** What the open card for [request] says when the command may already have run, for the long-press menu and the Run editor. */
+internal fun AppViewModel.mayHaveRun(pane: Pane, request: BangRequest): String? {
+    val id = current?.id ?: return null
+    val open = openCard(pane, BangCard(id, pane, request, 0)) ?: return null
+    val run = bangRun(open)
+    return if (run.state == BangState.MAYBE || run.note == MAY_HAVE_RUN) run.note ?: MAY_HAVE_RUN else null
+}
+
+/** A command chosen by a long press, or typed in the Run editor: the open card for it when there is one, else the same two routes. */
+internal fun AppViewModel.runChosen(pane: Pane, request: BangRequest, onRefused: (String) -> Unit = ::flashNote, onStarted: () -> Unit = {}) {
+    val card = BangCard(current?.id ?: return, pane, request, 0)
+    if (!card.runnable) return
+    val open = openCard(pane, card)
+    if (open != null && !open.masked && bangRun(open).state != BangState.RAN) { runBangCommand(open); return onStarted() }
+    if (card.composer) return if (executeCommand(pane, checkNotNull(request.sendText)) != null) onStarted()
+        else onRefused("Not run: the app could not queue it for this pane.")
+    runInNewTab(card) { tab, sent, why ->
+        when (sent) {
+            true -> { bangCards.showOutput = false; bangCards.output = tab; onStarted() }
+            false -> onRefused(checkNotNull(why))
+            null -> { flashNote(checkNotNull(why)); onStarted() }
+        }
+    }
+}
+
+/**
+ * Runs [card]'s command in a new Command tab in the pane's folder. Nothing is typed into the pane itself, so it may be busy.
+ * [onDone] gets the tab and true, or why not and false; null when the link broke and it may have started.
+ */
+private fun AppViewModel.runInNewTab(card: BangCard, onDone: (CommandTab?, Boolean?, String?) -> Unit) {
+    val client = herdr
+    val connection = client?.connectionIdentity
+    fun current() = foreground && !locked && link == Link.CONNECTED && herdr === client && client?.connectionIdentity === connection &&
+        current?.id == card.serverId && pane(card.paneId)?.let { card.sameOccupant(it) && !it.isProbe } == true
+    if (client == null || connection == null || !current()) return onDone(null, false, "Not run: the app isn't connected to this pane. Tap Run once it is.")
+    viewModelScope.launch {
+        try {
+            val tab = client.runInCommandTab(card.serverId, card.pane, card.request.command, connection, tmpScriptBytes(), ::current)
+            DiagLog.log("command", "${if (tab != null) "submitted" else "refused"} ${card.paneId} terminal")
+            if (tab != null) onDone(tab, true, null) else onDone(null, false, "Not run: the pane or its folder changed, or the computer had no free channel. Check the card and tap Run again.")
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            DiagLog.log("command", "uncertain ${card.paneId} terminal")
+            onDone(null, null, "The command may have started. Look for a new Command tab before you run it again.")
+        }
+    }
+}
+
+/** Execute on a typed "! <cmd>" draft, and long-press Execute in Chat: one queue row that goes at once when it can (2.2.20). */
+internal fun runTypedBangCommand(vm: AppViewModel, pane: Pane, text: String, onSent: () -> Unit = {}) {
+    val command = com.billmongan.herdrdroid.herdr.typedBangText(text) ?: return
+    if (vm.executeCommand(pane, command) != null) onSent()
 }

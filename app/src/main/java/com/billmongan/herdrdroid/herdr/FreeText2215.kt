@@ -265,7 +265,7 @@ internal fun grokAskQuestion(plain: String): Prompt? {
 }
 
 /**
- * 2.2.15 (Bill: "It still doesn't render all questions"): Grok's ask dialog that [grokAskQuestion] can't key
+ * 2.2.15 (the user: "It still doesn't render all questions"): Grok's ask dialog that [grokAskQuestion] can't key
  * (a narrow pane wraps option descriptions and Grok then shows only a window of the options, a multi-select
  * "[ ]" list, a second highlight): its question and every row it shows, to read, answered in Terminal. Never
  * a card read from the rows above the dialog (before this, such a screen fell to the generic parser, which
@@ -320,6 +320,16 @@ internal fun grokAskAnswered(plain: String): Boolean {
     // Codex's review 4: positive evidence, not just an absence: Grok's own input bar is back as the
     // screen's last row (a blank or unrecognised redraw is not a receipt).
     return rows.lastOrNull { it.isNotEmpty() }?.let { GROK_MAIN_BOTTOM.containsMatchIn(it) } == true
+}
+
+/**
+ * 2.2.20: an ask dialog is open at the bottom of Grok's screen, whatever its options look like: its bottom row is the
+ * last row, with the dialog's "┃" gutter right over it. The "◆ Waiting for answers" row above it counts as Grok
+ * running, so a dialog with rows no parser knows was taken for Grok at work.
+ */
+internal fun grokAskOpen(plain: String): Boolean {
+    val rows = plain.lines().filter { it.isNotBlank() }
+    return rows.size >= 4 && GROK_ASK_ANY_BOTTOM.containsMatchIn(rows.last().trim()) && GROK_ASK_GUTTER.containsMatchIn(rows[rows.size - 2])
 }
 
 /** Grok's main bottom row, under its input box ("Shift+Tab:mode │ ..."), in the captures after a submit. */

@@ -21,7 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * hd2217-chat-send (Bill 2026-12-12: "not always letting me send chats"):
+ * hd2217-chat-send (the user 2026-12-12: "not always letting me send chats"):
  * a chat send either goes out or is held with a visible reason and its text
  * kept; never a silent drop. Drives the real [ChatComposer] composable
  * (typing + Send button) into [AppViewModel.sendMessage] across

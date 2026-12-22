@@ -7,7 +7,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "No need to prompt me to see the entire question or to refresh a question just do it"):
+ * 2.2.15 (the user, 2026-12-04: "No need to prompt me to see the entire question or to refresh a question just do it"):
  * the couldn't-read and "Reading it..." cards are read again by the app itself on a bounded backoff, with no keys;
  * Refresh question is only a secondary fallback after the first automatic reads, and the last read ends in a clear
  * final state.

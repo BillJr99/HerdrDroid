@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 1.4.9 (Bill: "Check all the cards that all the panes can produce"): the card shapes the audit found
+ * 1.4.9 (the user: "Check all the cards that all the panes can produce"): the card shapes the audit found
  * in each agent's own program, answered with the right keys. Screens in screens/<agent>/derived-1.4.9.
  */
 class CardCoverageTest {

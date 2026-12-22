@@ -2,7 +2,7 @@ package com.billmongan.herdrdroid.herdr
 
 /**
  * How often the open server's list and the other servers are read for the "needs you" badge
- * (2.1.4, Bill: "a little bit of a delay in lighting up the waiting for you yellow icon in the
+ * (2.1.4, the user: "a little bit of a delay in lighting up the waiting for you yellow icon in the
  * agents left menu"). herdr itself says when a state changes ([StatusPush]); the polls are the
  * safety net, tighter only while the drawer is out.
  */

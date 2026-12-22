@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.19 (Bill: "When you give a ! command I'd like a button to instantly execute it ... an execute option in the
+ * 2.2.19 (the user: "When you give a ! command I'd like a button to instantly execute it ... an execute option in the
  * long press menu"): which commands in an agent's message the long-press menu offers to Execute.
  */
 class BangExecutable2219Test {

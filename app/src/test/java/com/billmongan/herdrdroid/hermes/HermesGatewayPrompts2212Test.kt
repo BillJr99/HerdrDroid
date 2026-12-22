@@ -11,7 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.12 (Bill, 2026-11-28): a Telegram conversation of Hermes waited on an approval ("choices: once,
+ * 2.2.12 (the user, 2026-11-28): a Telegram conversation of Hermes waited on an approval ("choices: once,
  * deny, session, always") while the Hermes pane sat idle, and the app showed it nowhere. The prompts of
  * Hermes's messaging conversations are read from the gateway as the herdr Telegram pane reads them and
  * answered only through the reviewed path: bridge gate, fresh attach, same prompt, mark, respond, unmark
@@ -250,7 +250,7 @@ class HermesGatewayPrompts2212Test {
         assertEquals("answer", gw.requests.first { it.first == BRIDGE_MARK }.second.getString("choice"))
     }
 
-    // Bill (2.2.12: "Yes, in 2.2.12"): multi-select questions are answered from the card too. Hermes
+    // The user (2.2.12: "Yes, in 2.2.12"): multi-select questions are answered from the card too. Hermes
     // decodes a multi-select answer as a JSON array of the chosen labels (tools/clarify_tool.py
     // _clean_answer); typed text is one item, wrapped so text that looks like an array stays one answer.
     private fun multiClarify() = JSONObject().put("kind", "clarify").put("prompt_id", "q-2").put("execution_generation", 7)

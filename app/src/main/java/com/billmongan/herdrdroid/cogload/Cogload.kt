@@ -152,8 +152,12 @@ internal object CogloadPrefs {
     private const val FILE = "cogload"
     private const val NAME = "coordinator"
     private const val QUIET = "quiet"
+    private const val QUIET_UNTIL = "quiet_until"
     private const val SERVER_PREFIX = "coordinator_server_"
     private const val MIGRATED = "coordinator_migrated_v1"
+
+    /** Pausing automatic messages lasts this long from the tap, then clears itself. */
+    const val PAUSE_MS = 15 * 60_000L
 
     fun valid(name: String) = (PANE_NAME.matches(name) || name.startsWith("#") && name.length > 1) && !name.equals("copilot", ignoreCase = true)
 
@@ -202,11 +206,26 @@ internal object CogloadPrefs {
         }.apply()
     }
 
-    fun quiet(context: Context) =
+    /** When the 15-minute pause ends; 0 when no pause is running. */
+    fun quietUntil(context: Context): Long =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getLong(QUIET_UNTIL, 0L)
+
+    fun legacyQuiet(context: Context): Boolean =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(QUIET, false)
 
-    fun setQuiet(context: Context, on: Boolean) {
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(QUIET, on).apply()
+    /** A pause is on while its 15 minutes have not passed. The old switch stays honored until the next tap. */
+    fun quietAt(context: Context, now: Long): Boolean =
+        legacyQuiet(context) || quietUntil(context) > now
+
+    fun quiet(context: Context): Boolean = quietAt(context, System.currentTimeMillis())
+
+    fun setQuiet(context: Context, on: Boolean) = setQuietAt(context, on, System.currentTimeMillis())
+
+    fun setQuietAt(context: Context, on: Boolean, now: Long) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putLong(QUIET_UNTIL, if (on) now + PAUSE_MS else 0L)
+            .putBoolean(QUIET, false)
+            .apply()
     }
 }
 

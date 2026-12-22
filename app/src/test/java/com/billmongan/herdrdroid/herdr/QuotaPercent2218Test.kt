@@ -5,7 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * 2.2.18 (Bill, 2026-12-15): the server list shows the agent's highest *real* usage window, never a
+ * 2.2.18 (the user, 2026-12-15): the server list shows the agent's highest *real* usage window, never a
  * session or context figure. Quota is per account; a per-pane context gauge or "Current session"
  * would make two panes of the same account disagree.
  *
@@ -13,11 +13,13 @@ import org.junit.Test
  * [MuseQuotaTest]), so a parser that yields a session or context row for one of them is caught.
  */
 class QuotaPercent2218Test {
+    private fun planPercent(r: QuotaReading?): Int? = r?.plan?.usedPercent?.toInt()
+
     private fun reading(vararg items: Pair<String, Double>) =
         QuotaReading(at = 0L, items = items.map { QuotaItem(it.first, it.second, null) })
 
     @Test fun claudeShowsTheHighestRealWindowNotTheSession() {
-        // Bill's case: a session at 92% and a weekly all-models at 70% showed 92 on one pane.
+        // The user's case: a session at 92% and a weekly all-models at 70% showed 92 on one pane.
         val r = reading(
             "Current session" to 92.0,
             "Current week (all models)" to 70.0,

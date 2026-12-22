@@ -7,7 +7,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 /**
- * 2.2.15 (Bill: "It still doesn't render all questions please fix 2.2.15"; "really work to make question
+ * 2.2.15 (the user: "It still doesn't render all questions please fix 2.2.15"; "really work to make question
  * rendering seamless and robust"). Every captured native question or dialog in the test resources (captures/,
  * claudecorpus/, every harness and size) goes through the app's card steps ([QuestionCaptures.pipelineCard]:
  * detect, the history and log recoveries, the card) and must give the card pinned in inventory-2215/expected.tsv:

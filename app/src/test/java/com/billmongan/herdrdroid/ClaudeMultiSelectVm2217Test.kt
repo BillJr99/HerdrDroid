@@ -26,7 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.17 (Bill: down arrow does nothing on a Claude multi-select Ask). A clipped Q2
+ * 2.2.17 (the user: down arrow does nothing on a Claude multi-select Ask). A clipped Q2
  * multi-select frame: the terminal down arrow must be delivered, not refused, including
  * after a tall-Ask scan ran for the pane.
  */

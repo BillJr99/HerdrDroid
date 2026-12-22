@@ -9,7 +9,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 /**
- * 2.2.15 refusal policy (Bill, 2026-12-04: "Really make 2.2.15 robust against these silly refusals I hate
+ * 2.2.15 refusal policy (the user, 2026-12-04: "Really make 2.2.15 robust against these silly refusals I hate
  * them"; "no refusals allowed always fix and proceed"). The registry of every refusal message, with its
  * class and reason, is docs/refusals.md, checked by tools/refusal-registry in CI.
  *
@@ -161,7 +161,7 @@ internal fun offerQueuedAnyway(was: Pane?, now: Pane, valid: () -> Boolean, go: 
 
 // ---- voice messages (B): held by an uncertain check, a dictated message is queued, not dropped -------------
 
-internal const val VOICE_QUEUED = "Queued. It goes as soon as the agent is idle with an empty input box; the chat shows it under Queued."
+internal const val VOICE_QUEUED = "Queued. The chat shows it under Queued."
 internal const val VOICE_REFUSED = "Not sent. Open the agent's chat and check that it is idle with no question, draft at the computer, or queued message."
 internal const val VOICE_DRAFT = "Not sent. Text is already typed in the agent's input box at the computer. Its chat shows the draft with Send draft and Clear draft."
 internal const val VOICE_NO_IDENTITY = "Not sent. This server doesn't report which session is in the pane, so a voice message can't be checked against the one read back."

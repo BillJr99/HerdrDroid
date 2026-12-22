@@ -1,0 +1,130 @@
+package com.billmongan.herdrdroid
+
+import androidx.compose.runtime.mutableStateMapOf
+import com.billmongan.herdrdroid.herdr.CardShows
+import com.billmongan.herdrdroid.herdr.Occupant
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
+import com.billmongan.herdrdroid.herdr.claudeChatAnswerFits
+import com.billmongan.herdrdroid.herdr.detectPrompt
+import com.billmongan.herdrdroid.herdr.isOpenCode
+import com.billmongan.herdrdroid.herdr.questionRead
+import com.billmongan.herdrdroid.herdr.sanitizeLivePaneText
+
+/** A question as some read last showed it, with the pane it was read from and that read's [screen] (for its layout only). */
+internal data class CachedCard(val pane: Pane, val prompt: Prompt, val screen: String, val at: Long)
+
+/**
+ * 2.2.20 (asked for: "cache the question cards in memory so they can appear immediately when I switch to them"): the last
+ * question read in each pane. Memory only. Every read the app already makes feeds it, and nothing is ever sent on its
+ * word: an answer reads the live screen first ([HeldAnswer]).
+ */
+internal class CardCache(private val clock: () -> Long = android.os.SystemClock::elapsedRealtime) {
+    private val cards = mutableStateMapOf<String, CachedCard>()
+    private fun key(server: String, pane: String) = "$server|$pane"
+
+    fun put(server: String, card: CachedCard) {
+        if (cards.size >= MAX) cards.minByOrNull { it.value.at }?.let { cards.remove(it.key) }
+        cards[key(server, card.pane.id)] = card
+    }
+
+    /** The card kept for the pane, when [now] (the pane as listed; null when it is not) can still be asking it. */
+    fun get(server: String, pane: String, now: Pane?): CachedCard? = cards[key(server, pane)]?.takeIf { c ->
+        (now == null || c.fits(now)) &&
+            // An approval read while herdr calls the agent working has no status to end it, so it is only good for a moment.
+            (c.pane.status == Status.NEEDS_YOU || clock() - c.at < UNCONFIRMED_MS)
+    }
+
+    /** When the pane's card was last read, however old that is. */
+    fun seenAt(server: String, pane: String): Long? = cards[key(server, pane)]?.at
+
+    private fun CachedCard.fits(now: Pane) = now.sameCardOccupant(pane) &&
+        (pane.status != Status.NEEDS_YOU || now.status == Status.NEEDS_YOU || now.status == Status.UNKNOWN)
+
+    fun drop(server: String, pane: String) { cards.remove(key(server, pane)) }
+
+    /** Drops the card kept under a `server|pane` [key], as the Questions feed's explicit re-read asks. */
+    fun dropKey(key: String) { cards.remove(key) }
+
+    fun dropServer(server: String) { cards.keys.filter { it.startsWith("$server|") }.forEach(cards::remove) }
+
+    fun clear() = cards.clear()
+
+    /** A fresh pane list: an agent that stopped waiting, was replaced or (in a [complete] list) is gone takes its card with it. */
+    fun listed(server: String, panes: List<Pane>, complete: Boolean) {
+        cards.entries.filter { it.key.startsWith("$server|") }.forEach { (k, c) ->
+            val now = panes.firstOrNull { it.id == c.pane.id }
+            if (if (now == null) complete else !c.fits(now)) cards.remove(k)
+        }
+    }
+
+    companion object {
+        const val MAX = 32
+        const val UNCONFIRMED_MS = 15_000L
+    }
+}
+
+private fun Prompt.worthKeeping() = choices.isNotEmpty() && !terminalReview && !historyReviewOnly && !clipped &&
+    !readingQuestion && !unreadQuestion
+
+private fun sameAsk(a: Prompt, b: Prompt) = cardAnswerStillFits(a, b) || claudeChatAnswerFits(a, b)
+
+/** A confirmed read of [pane] showed [prompt] (null for none). */
+internal fun AppViewModel.rememberCard(server: String, pane: Pane, prompt: Prompt?, screen: String,
+    readAt: Long = android.os.SystemClock.elapsedRealtime()) {
+    if (prompt == null || !prompt.worthKeeping()) { cardCache.drop(server, pane.id); return }
+    // The agent may not have redrawn yet: the card just answered is not a question to come back to.
+    if (recentAnswerAge(server, pane.id) { sameAsk(it, prompt) } != null) return
+    cardCache.put(server, CachedCard(pane, prompt, screen, readAt))
+}
+
+/** What the open pane's read showed, confirmed or not yet. */
+internal fun AppViewModel.rememberOpenCard(server: String?, paneId: String, prompt: Prompt?, shows: CardShows, screen: String) {
+    val pane = server?.let { paneOn(it, paneId) } ?: return
+    when (shows) {
+        CardShows.CARD, CardShows.NONE -> rememberCard(server, pane, prompt, screen)
+        // Another question is being drawn: the old one is over, whatever the next read says.
+        CardShows.READING -> cardCache.get(server, paneId, pane)?.let { old ->
+            if (prompt != null && prompt.worthKeeping() && !sameAsk(old.prompt, prompt)) cardCache.drop(server, paneId)
+        }
+        CardShows.UNREAD -> Unit
+    }
+}
+
+/**
+ * The entry point for background readers: [rows] is the live screen of [pane] (not joined scrollback), read at [readAt]
+ * ([android.os.SystemClock.elapsedRealtime] when the read began), with [pane] as it was listed then and the [occupant]
+ * the read was made for. Its question is kept only when the screen alone proves the dialog whole; anything else leaves
+ * the cache as it is. It only fills the memory: it never confirms a card and never counts towards a failed question
+ * ([com.billmongan.herdrdroid.herdr.QuestionReads]). Main thread.
+ */
+internal fun AppViewModel.onPaneText(server: String, pane: Pane, occupant: Occupant, rows: String, readAt: Long) {
+    if (occupant != Occupant.of(pane) || paneOn(server, pane.id)?.let { Occupant.of(it) != occupant } == true) return
+    if ((cardCache.get(server, pane.id, pane)?.at ?: Long.MIN_VALUE) > readAt) return // a newer read was faster
+    // These agents' cards need the screen's styles or a read of their own.
+    if (isOpenCode(pane.agent) || pane.agent?.lowercase() in setOf("muse", "vibe") || requiresLivePiQuestion(pane)) return
+    val blocked = pane.status == Status.NEEDS_YOU
+    val screen = sanitizeLivePaneText(rows)
+    val version = versionFor(server, pane.agent)
+    val prompt = detectPrompt(screen, blocked, pane.agent, version)?.forCard() ?: return
+    val read = questionRead(screen, prompt, pane.agent, version, blocked)
+    if (read.topped && read.complete && !read.refused && prompt.worthKeeping()) rememberCard(server, pane, prompt, screen, readAt)
+}
+
+/**
+ * The card to draw for the open pane before its fresh read has settled, or while it can't be read: the kept one.
+ * Null once this visit's read confirmed a card or its absence, which is then what shows.
+ */
+internal fun AppViewModel.instantCard(paneId: String): CachedCard? {
+    val server = current?.id ?: return null
+    if (paneTextPane == paneId && paneText.isNotEmpty() && paneReadProblem == null &&
+        cardDecisions["$server|$paneId"]?.verdict?.shows != CardShows.READING) return null
+    val now = paneOn(server, paneId)
+    return if (now == null && serverLive(server)) null else cardCache.get(server, paneId, now)?.takeUnless { cached ->
+        val last = questionsFor(paneId).lastOrNull()
+        last?.state == com.billmongan.herdrdroid.transcript.QState.ANSWERED &&
+            com.billmongan.herdrdroid.transcript.QuestionLog.coveredByCard(last, cached.prompt, last)
+    }
+}

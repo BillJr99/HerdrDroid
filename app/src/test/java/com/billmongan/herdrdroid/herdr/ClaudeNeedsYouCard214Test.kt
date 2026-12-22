@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.1.4, Bill: "In herdrdroid a claude pane missed rendering a question in chat for you it showed
+ * 2.1.4, the user: "In herdrdroid a claude pane missed rendering a question in chat for you it showed
  * the orange you know waiting on you icon but didn't actually render the question in chat for you".
  * Claude Code 2.1.329's permission dialogs: a Bash call held by a PreToolUse hook and an auto-mode
  * approval (real captures against a mock API, captured-2.1.329-hook and -auto-approval), the

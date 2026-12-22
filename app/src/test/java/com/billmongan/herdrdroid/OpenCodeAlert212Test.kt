@@ -40,7 +40,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.1.2 (Bill, 2026-11-21: "herdrdroid did not render the question card for OpenCode"). herdr skips
+ * 2.1.2 (the user, 2026-11-21: "herdrdroid did not render the question card for OpenCode"). herdr skips
  * screen detection for OpenCode panes and reports one with a permission dialog as done or idle, so
  * no alert came and the drawer and list showed no badge while its chat was closed. The pane list's
  * screen read (the one that already promotes Claude dialogs) now marks it as needing you for display
@@ -131,7 +131,7 @@ class OpenCodeAlert212Test {
         val fake = Fake(frame, status = "done")
         val shown = fake.client.panes().single()
         assertEquals(Status.NEEDS_YOU, shown.status)
-        fake.client.sendMessage(shown, "HD212E_TEXT")
+        fake.client.sendMessage(shown, "HD212E_TEXT", clearBashMode = false)
         assertEquals("herdr agent prompt", fake.client.lastSendRoute)
         val writes = fake.writes()
         assertEquals(1, writes.size)
@@ -139,14 +139,14 @@ class OpenCodeAlert212Test {
         assertTrue(writes.none { "send-text" in it || "--force" in it })
         // A pane herdr itself reports blocked keeps its own (typed) route.
         val herdrBlocked = shown.copy(screenNeedsYouFrom = null)
-        fake.client.sendMessage(herdrBlocked, "HD212E_BLOCKED")
+        fake.client.sendMessage(herdrBlocked, "HD212E_BLOCKED", clearBashMode = false)
         assertEquals("herdr pane run", fake.client.lastSendRoute)
     }
 
     @Test fun herdrCoreKeepsItsUnforcedSend() = runBlocking {
         val fake = Fake(frame, status = "done", core = true)
         val shown = pane("opencode", Status.DONE).let { it.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = it.status) }
-        fake.client.sendMessage(shown, "HD212E_CORE")
+        fake.client.sendMessage(shown, "HD212E_CORE", clearBashMode = false)
         assertEquals("hc send", fake.client.lastSendRoute)
         assertTrue(fake.writes().toString(), fake.writes().single().let { "'send'" in it && "--force" !in it })
     }
@@ -268,7 +268,7 @@ class OpenCodeAlert212Test {
         Notify.needsYou(app, server.id, "FixtureE", "w1:p1", "OpenCode", card.question, card.choices, "opencode",
             terminalReview = card.terminalReview, reply = notificationOffersReply(card), prompt = card)
         val titles = nm.allNotifications.single().actions.map { it.title.toString() }
-        // 2.1.2 (Bill: "The alert should offer whatever options the question does"): Always allow
+        // 2.1.2 (the user: "The alert should offer whatever options the question does"): Always allow
         // too; Reject is OpenCode's Esc, so it is the alert's Esc.
         assertEquals(listOf("Allow once", "Always allow", "Reject (Esc)"), titles)
         assertFalse(titles.contains("Reply"))
@@ -417,7 +417,7 @@ class OpenCodeAlert212Test {
             emit(button(shown, label, isKey = label == null))
             assertTrue("$label: ${fake.writes()}", fake.writes().isEmpty())
         }
-        // The same command still answers (Bill, 2026-11-25: Always allow only after the app's own
+        // The same command still answers (the user, 2026-11-25: Always allow only after the app's own
         // confirmation, so never from the alert).
         val always = Fake(focused(frame, "Allow once"), status = "done")
         open(always)

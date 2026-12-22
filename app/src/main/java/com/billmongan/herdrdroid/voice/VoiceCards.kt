@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.herdr.blockedChoiceReason
 import com.billmongan.herdrdroid.herdr.isCheckbox
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.herdr.menuKeys
+import com.billmongan.herdrdroid.herdr.movesThenConfirms
 import java.util.Locale
 
 private val permissionContext = Regex("""\b(approv\w*|permissions?|authoriz\w*|allow|trust|run (?:this|the following) (?:command|tool)|make the following edits)\b""", RegexOption.IGNORE_CASE)
@@ -28,6 +29,8 @@ internal fun voiceCardKeys(prompt: Prompt, choice: Choice): List<String>? {
         choice.keys.startsWith("grok-privacy:") || choice.label.trim().lowercase(Locale.ROOT) in setOf("submit", "cancel")) return null
 
     val keys = menuKeys(prompt, choice) ?: return null
+    // 2.2.20: these need a look at the screen between the arrows and Enter, which only the card and the alert take.
+    if (prompt.movesThenConfirms && keys.size > 1) return null
     val label = choice.label.trim().replace(keyHint, "").trimEnd('.')
     val visible = prompt.voiceContext()
     if (clipped.containsMatchIn(visible) || clipped.containsMatchIn(label)) return null

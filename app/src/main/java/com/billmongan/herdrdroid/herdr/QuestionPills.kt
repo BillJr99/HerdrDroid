@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.0 (Bill: "let me click on the pill buttons for multi question menus to go back to prior
+ * 2.2.0 (the user: "let me click on the pill buttons for multi question menus to go back to prior
  * questions or forth to other questions to revise before submitting"): a tap on a question pill
  * moves the agent's own multi-question dialog to that question, with the dialog's own navigation
  * keys, and nothing else.
@@ -61,7 +61,7 @@ internal object QuestionPills {
         /** The dialog already shows that question: nothing to send. */
         object Already : Plan
         data class Refuse(val why: String) : Plan
-        /** 2.2.13 (Bill: "it shouldn't be rejecting my commands"): the screen shows another question now; nothing is sent and the card shows it. */
+        /** 2.2.13 (the user: "it shouldn't be rejecting my commands"): the screen shows another question now; nothing is sent and the card shows it. */
         object Changed : Plan
     }
 

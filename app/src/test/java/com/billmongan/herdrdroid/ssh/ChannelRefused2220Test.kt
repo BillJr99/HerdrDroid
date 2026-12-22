@@ -1,0 +1,237 @@
+package com.billmongan.herdrdroid.ssh
+
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.WritePermit
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.KeyPairGenerator
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.apache.sshd.client.future.DefaultOpenFuture
+import org.apache.sshd.client.future.OpenFuture
+import org.apache.sshd.common.SshConstants
+import org.apache.sshd.common.channel.Channel
+import org.apache.sshd.common.channel.ChannelFactory
+import org.apache.sshd.common.channel.exception.SshChannelOpenException
+import org.apache.sshd.common.keyprovider.KeyPairProvider
+import org.apache.sshd.common.session.Session
+import org.apache.sshd.common.util.buffer.Buffer
+import org.apache.sshd.server.Environment
+import org.apache.sshd.server.ExitCallback
+import org.apache.sshd.server.SshServer
+import org.apache.sshd.server.auth.password.PasswordAuthenticator
+import org.apache.sshd.server.channel.ChannelSession
+import org.apache.sshd.server.command.Command
+import org.apache.sshd.server.command.CommandFactory
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 2.2.20: a computer takes a limited number of channels at once (sshd's MaxSessions, 10 as shipped) and refuses the next.
+ * That is one command that didn't run, not a lost connection: the other channels, a send among them, go on.
+ * The server here is a real SSH server on this machine that refuses every channel past the limit.
+ */
+class ChannelRefused2220Test {
+    private class Computer(val limit: Int = 9) {
+        val open = AtomicInteger()
+        /** As sshd does: a place is free again when its command ends, not when the phone closes the channel. Counted per connection. */
+        @Volatile var keepsPlaces = false
+        private val taken = java.util.concurrent.ConcurrentHashMap<Session, AtomicInteger>()
+        private fun takenOn(session: Session) = taken.computeIfAbsent(session) { AtomicInteger() }
+        val refused = AtomicInteger()
+        /** Every command that started, in order. */
+        val started = CopyOnWriteArrayList<String>()
+        private val running = CopyOnWriteArrayList<Pair<String, ExitCallback>>()
+
+        /** Commands with [name] that are still running, for an occupancy check. */
+        fun runningCount(name: String): Int = running.count { it.first == name }
+
+        /** Places the fixture counts as taken, summed over the server's sessions. */
+        fun occupied(): Int = taken.values.sumOf { it.get() }
+
+        /** Ends one running command called [name]. */
+        fun end(name: String) {
+            val one = running.first { it.first == name }
+            running.remove(one)
+            one.second.onExit(0)
+        }
+
+        suspend fun waitFor(what: () -> Boolean) = withTimeout(10_000) { while (!what()) delay(10) }
+
+        val hostKey = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val server: SshServer = SshServer.setUpDefaultServer().apply {
+            host = "127.0.0.1"
+            port = 0
+            keyPairProvider = KeyPairProvider.wrap(hostKey)
+            passwordAuthenticator = PasswordAuthenticator { user, _, _ -> user == "fixture" }
+            channelFactories = listOf(object : ChannelFactory {
+                override fun getName() = "session"
+                override fun createChannel(session: Session): Channel = object : ChannelSession() {
+                    override fun doInit(buffer: Buffer): OpenFuture {
+                        if (takenOn(session).get() >= limit) {
+                            refused.incrementAndGet()
+                            return DefaultOpenFuture(this, this).also {
+                                it.setException(SshChannelOpenException(0L, SshConstants.SSH_OPEN_RESOURCE_SHORTAGE, "no more sessions"))
+                            }
+                        }
+                        open.incrementAndGet()
+                        if (!keepsPlaces) takenOn(session).incrementAndGet()
+                        val counted = !keepsPlaces
+                        addCloseFutureListener {
+                            open.decrementAndGet()
+                            if (counted) takenOn(session).decrementAndGet()
+                        }
+                        return super.doInit(buffer)
+                    }
+                }
+            })
+            commandFactory = CommandFactory { _, name ->
+                object : Command {
+                    private lateinit var exit: ExitCallback
+                    override fun setInputStream(input: InputStream) = Unit
+                    override fun setErrorStream(error: OutputStream) = Unit
+                    override fun setOutputStream(out: OutputStream) = Unit
+                    override fun setExitCallback(callback: ExitCallback) { exit = callback }
+                    override fun start(channel: ChannelSession, env: Environment) {
+                        started += name
+                        if (keepsPlaces && name != "quick" && name != "answer") takenOn(channel.session).incrementAndGet()
+                        if (name == "quick" || name == "answer") exit.onExit(0) else running += name to exit
+                    }
+                    override fun destroy(channel: ChannelSession) = Unit
+                }
+            }
+        }
+    }
+
+    private fun with(block: suspend CoroutineScope.(Computer, HerdrSsh, Any) -> Unit) = runBlocking {
+        val computer = Computer()
+        computer.server.use {
+            computer.server.start()
+            val ssh = HerdrSsh(
+                host = "127.0.0.1", port = computer.server.port, user = "fixture", credentials = Credentials(null, "fixture"),
+                pinnedFingerprint = sha256Fingerprint(computer.hostKey.public), keystoreKey = { null }, networkType = { "test" },
+            )
+            try {
+                assertEquals(0, ssh.exec("quick", timeoutSeconds = 5).exit)
+                computer.waitFor { computer.open.get() == 0 }
+                block(computer, ssh, checkNotNull(ssh.connectionIdentity))
+            } finally {
+                ssh.close()
+            }
+        }
+    }
+
+    /** One read's captured result: its exit, or the failure that ended it. */
+    private data class ReadOutcome(val index: Int, val exit: Int?, val error: Throwable?)
+
+    @Test fun aRefusedTenthChannelLeavesTheLinkAndTheSendInFlightAlone() = with { computer, ssh, identity ->
+        val reads = List(8) { async { ssh.execInputNow("read", ByteArray(0), 30, identity) } }
+        val send = async { ssh.execNow("send", 30, identity) }
+        computer.waitFor { computer.started.size == 10 }
+        val before = computer.refused.get()
+        assertNull("a usage read gives up", Herdr(ssh, "herdr").savedReport())
+        assertEquals("a usage read asks for a channel once", 1, computer.refused.get() - before)
+        assertSame("the link is the same", identity, ssh.connectionIdentity)
+        assertTrue("the send is still running", send.isActive)
+        assertTrue("the reads are still running", reads.all { it.isActive })
+        computer.end("send")
+        assertEquals(0, send.await().exit)
+        repeat(8) { computer.end("read") }
+        reads.forEach { assertEquals(0, it.await().exit) }
+        assertEquals("the send ran once", 1, computer.started.count { it == "send" })
+    }
+
+    @Test fun anAnswerWaitsForAChannelAndGoesOutOnce() = with { computer, ssh, identity ->
+        val reads = List(9) { i ->
+            async {
+                try {
+                    ReadOutcome(i, ssh.execInputNow("read", ByteArray(0), 30, identity).exit, null)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    ReadOutcome(i, null, e)
+                }
+            }
+        }
+        // All nine reads are running and holding the nine places, before the answer asks for a tenth.
+        computer.waitFor { computer.runningCount("read") == 9 && computer.occupied() == 9 }
+        val permit = WritePermit()
+        val trace = SendTrace()
+        val answer = async { withContext(trace) { ssh.execNow("answer", 30, identity, permit) } }
+        computer.waitFor { computer.refused.get() > 0 }
+        assertFalse("nothing was sent yet", permit.submitted || trace.started || "answer" in computer.started)
+        computer.end("read")
+        assertEquals(0, answer.await().exit)
+        assertTrue(permit.submitted)
+        assertEquals("the answer ran once", 1, computer.started.count { it == "answer" })
+        assertSame(identity, ssh.connectionIdentity)
+        repeat(8) { computer.end("read") }
+        // Each read captured its own result, so a failure names its index; cancellation still propagates.
+        val outcomes = reads.map { it.await() }
+        val summary = outcomes.joinToString("; ") { r ->
+            "read ${r.index} " + (r.error?.let { "failed ${it.javaClass.simpleName}: ${it.message}" } ?: "exit ${r.exit}")
+        }
+        assertTrue("read outcomes: $summary", outcomes.all { it.error == null && it.exit == 0 })
+    }
+
+    @Test fun anAnswerThatNeverGetsAChannelIsAFailureThatSentNothing() = with { computer, ssh, identity ->
+        val reads = List(9) { async { ssh.execInputNow("read", ByteArray(0), 30, identity) } }
+        computer.waitFor { computer.started.size == 10 }
+        val permit = WritePermit()
+        val answer = ssh.execNow("answer", 30, identity, permit)
+        // -2 would say it may have gone through.
+        assertEquals(-3, answer.exit)
+        assertFalse(permit.submitted)
+        assertFalse("answer" in computer.started)
+        assertTrue("the reads in flight go on", reads.all { it.isActive })
+        assertEquals("the next answer goes out", 0, ssh.execNow("answer", 5).exit)
+        repeat(9) { computer.end("read") }
+        reads.forEach { assertEquals(0, it.await().exit) }
+    }
+
+    @Test fun anAnswerTakenBackWhileItWaitsForAChannelIsNotSent() = with { computer, ssh, identity ->
+        val reads = List(9) { async { ssh.execInputNow("read", ByteArray(0), 30, identity) } }
+        computer.waitFor { computer.started.size == 10 }
+        val permit = WritePermit()
+        val answer = async { runCatching { ssh.execNow("answer", 30, identity, permit) }.exceptionOrNull() }
+        computer.waitFor { computer.refused.get() > 0 }
+        assertTrue("the app was locked", permit.revoke())
+        computer.end("read")
+        assertTrue(answer.await() is com.billmongan.herdrdroid.herdr.WriteRevoked)
+        assertFalse("answer" in computer.started)
+        repeat(8) { computer.end("read") }
+        reads.forEach { assertEquals(0, it.await().exit) }
+    }
+
+    @Test fun placesThatNeverComeFreeGetANewConnection() = with { computer, ssh, identity ->
+        computer.keepsPlaces = true
+        List(9) { async { ssh.execInputNow("left", ByteArray(0), 1, identity) } }.forEach { assertEquals(-2, it.await().exit) }
+        assertEquals("a read, the first time", 0, ssh.exec("quick", timeoutSeconds = 5).exit)
+        repeat(5) { assertEquals(0, ssh.exec("quick", timeoutSeconds = 5).exit) }
+        assertEquals("a send", 0, ssh.execNow("answer", 5, ssh.connectionIdentity).exit)
+        computer.waitFor { computer.server.activeSessions.size == 1 }
+    }
+
+    @Test fun aSendInFlightIsFinishedBeforeItsConnectionCloses() = with { computer, ssh, identity ->
+        computer.keepsPlaces = true
+        List(8) { async { ssh.execInputNow("left", ByteArray(0), 1, identity) } }.forEach { assertEquals(-2, it.await().exit) }
+        val send = async { ssh.execNow("send", 60, identity) }
+        computer.waitFor { "send" in computer.started }
+        assertEquals("a read does not wait for the send", 0, ssh.exec("quick", timeoutSeconds = 5).exit)
+        assertTrue("the send is still running", send.isActive)
+        computer.end("send")
+        assertEquals(0, send.await().exit)
+        assertEquals("the send ran once", 1, computer.started.count { it == "send" })
+        computer.waitFor { computer.server.activeSessions.size == 1 }
+    }
+}

@@ -18,7 +18,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.18 (Bill, 2026-12-15, card hd2218-question-type-other):
+ * 2.2.18 (the user, 2026-12-15, card hd2218-question-type-other):
  * tapping "Type something else" (or omp Ask's "Other: type your own") on a question card in Chat
  * must open a visible text field, and tapping Send must type the answer into the agent.
  */

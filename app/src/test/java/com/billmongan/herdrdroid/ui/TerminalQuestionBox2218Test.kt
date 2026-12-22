@@ -33,7 +33,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 2.2.18 scope (Bill 2026-12-15): arrow keys must work in the Terminal view on question boxes
+ * 2.2.18 scope (the user 2026-12-15): arrow keys must work in the Terminal view on question boxes
  * too (Claude multi-question/multi-select Ask, omp Ask). Direct herdr send-keys down/down/enter
  * works there, so the Terminal view must send exactly those keys. Lane
  * hd2218-claude-multiselect-nav handles the card side; this pins the Terminal-view key mapping.

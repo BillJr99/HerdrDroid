@@ -26,7 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.19 (Bill: "Terminal view often works when chat view doesn't make this really robust make it work";
+ * 2.2.19 (the user: "Terminal view often works when chat view doesn't make this really robust make it work";
  * "no refusals no failed renders"): every state that used to leave Chat with no way to answer now offers the
  * raw-key panel ([ChatFallback]); every refusal notice arms it.
  */
@@ -114,7 +114,7 @@ class ChatRobust2219Test {
             assertTrue(file, ChatFallback.shows(blocked = true, prompt = card, promptLike = promptLike, armed = true))
             assertTrue(file, ChatFallback.snapshot(screen).isNotEmpty())
         }
-        // Claude Code 2.1.352's one-question multi-select Ask with long descriptions (the one Bill could not answer
+        // Claude Code 2.1.352's one-question multi-select Ask with long descriptions (the one the user could not answer
         // in either view, 2026-12-17): a confident card or the panel, and the panel's keys include every row.
         val multi = res("claude-multiselect-which-ask.ansi")
         val multiCard = detectPrompt(multi, blocked = true, agent = "claude")

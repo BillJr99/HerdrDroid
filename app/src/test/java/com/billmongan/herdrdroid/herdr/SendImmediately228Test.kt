@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.io.path.createTempDirectory
 
 /**
- * 2.2.8 (Bill, 2026-11-25: "add send immediately to that menu which would background all foreground
+ * 2.2.8 (the user, 2026-11-25: "add send immediately to that menu which would background all foreground
  * tasks until it sends"): the Ctrl+B state machine, and which agents it serves.
  */
 class SendImmediately228Test {
@@ -87,7 +87,7 @@ class SendImmediately228Test {
     }
 
     @Test fun `which agents send immediately, and why the others don't`() {
-        // 2.2.8 (Bill: "capture screens first"): Claude, Grok and Agy show the move; OpenCode and Muse don't.
+        // 2.2.8 (the user: "capture screens first"): Claude, Grok and Agy show the move; OpenCode and Muse don't.
         for (a in listOf("grok", "agy")) assertNull(a, backgroundSupport(a, a))
         // 2.2.13: Claude's Background button only; Send now and Send immediately never press a key for it.
         assertNotNull(backgroundSupport("claude", "Claude"))

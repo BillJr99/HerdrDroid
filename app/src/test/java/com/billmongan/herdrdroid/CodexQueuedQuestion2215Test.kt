@@ -13,6 +13,7 @@ import com.billmongan.herdrdroid.herdr.isCardTypedRow
 import com.billmongan.herdrdroid.herdr.shownChoices
 import com.billmongan.herdrdroid.voice.voiceCardKeys
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -23,7 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.15 (Bill, 2026-12-05: "Herdrdroid thinks there is a question on codex but there is not ... please fix herdrdroid
+ * 2.2.15 (the user, 2026-12-05: "Herdrdroid thinks there is a question on codex but there is not ... please fix herdrdroid
  * so it renders those hidden questions"): Codex asks while a task runs and shows only "? 1 question / shift+← to
  * answer" under "• Queued follow-up inputs". Fixtures: screens/codex/derived-2.2.15-queued-question (queued.txt is
  * the live pane, picker*.txt the picker shift+Left opens, probe-* a throwaway Codex 0.174.0 run).
@@ -41,6 +42,17 @@ class CodexQueuedQuestion2215Test {
     private val options = listOf("Rotate the Ferrite cache (Recommended)", "Keep the cache and pause the remaining checks at the disk limit")
 
     // ---- detection ----
+
+    @Test fun answerEchoCannotSupplyChoicesForTheNextQueuedQuestion() {
+        val after = res("probe-after.txt")
+        val footer = "\n• Queued follow-up inputs\n  ? 1 question · 1s\n    shift+← to answer"
+        val pending = checkNotNull(CodexQueuedQuestion.detect(after + footer))
+        assertTrue(pending.terminalReview)
+        assertTrue(pending.choices.isEmpty())
+        val fresh = checkNotNull(CodexQueuedQuestion.detect(after + "\n? Again?\n  • Yes\n  • No" + footer))
+        assertEquals("Again?", fresh.question)
+        assertEquals("Yes", fresh.choices.first().label)
+    }
 
     @Test fun queuedQuestionRendersWholeWithEveryOptionOtherAndSkip() {
         for (blocked in listOf(true, false)) {
@@ -60,12 +72,34 @@ class CodexQueuedQuestion2215Test {
         assertEquals(listOf("Small (Recommended)", "Large", "Other", "Skip"), card.choices.map { it.label })
     }
 
-    @Test fun openPickerIsReadOnlyNeverGenericKeys() {
+    @Test fun wrappedPickerFooterStillShowsTheNextQuestion() {
+        val narrow = res("probe-picker.txt").replace(Regex(""" +shift\+→ main prompt"""), "\n  shift+→ main prompt")
+        assertNotEquals(res("probe-picker.txt"), narrow)
+        val card = checkNotNull(detectPrompt(narrow, true, "codex"))
+        assertTrue(card.codexPickerOpen)
+        assertEquals("Pick a size?", card.question)
+        assertNull(CodexQueuedQuestion.picker(narrow.substringBefore("shift+→ main prompt")))
+    }
+
+    @Test fun hardWrappedFooterKeepsTheCompleteGuard() {
+        val frame = res("probe-picker.txt")
+        val guard = checkNotNull(CodexQueuedQuestion.pickerRegion(frame))
+        for (wrap in listOf("shif\nt+→ main prompt", "shift+→\nmain prompt", "shif\nt+→ ma\nin prompt")) {
+            val narrow = frame.replace("shift+→ main prompt", wrap)
+            assertNotEquals(frame, narrow)
+            val region = checkNotNull(CodexQueuedQuestion.pickerRegion(narrow))
+            assertEquals(guard.below, region.below)
+            assertEquals(guard.count + wrap.count { it == '\n' }, region.count)
+            assertNull(CodexQueuedQuestion.pickerRegion(narrow.replace("prompt", "broken")))
+        }
+    }
+
+    @Test fun openPickerHasGuardedChoices() {
         for (f in listOf("picker.txt", "picker-row2.txt", "probe-picker.txt")) {
             val card = checkNotNull(detectPrompt(res(f), true, "codex"))
-            assertTrue(f, card.terminalReview)
-            assertFalse(f, card.codexQueued)
-            assertTrue(f, card.choices.isEmpty())
+            assertFalse(f, card.terminalReview)
+            assertTrue(f, card.codexQueued && card.codexPickerOpen)
+            assertEquals(listOf("1", "2", CodexQueuedQuestion.OTHER_KEYS, CodexQueuedQuestion.SKIP_KEYS), card.choices.map { it.keys })
         }
     }
 
@@ -97,6 +131,8 @@ class CodexQueuedQuestion2215Test {
         assertEquals(1, picker.cursor)
         assertEquals(options + "Other", picker.options)
         assertTrue(CodexQueuedQuestion.matches(card, picker))
+        val open = checkNotNull(detectPrompt(res("picker.txt"), true, "codex"))
+        assertFalse(CodexQueuedQuestion.matches(open, picker.copy(options = options)))
         assertFalse(CodexQueuedQuestion.matches(card, picker.copy(question = "Another question?")))
         assertFalse(CodexQueuedQuestion.matches(card, picker.copy(options = listOf("Yes", "No", "Other"))))
         assertEquals(2, checkNotNull(CodexQueuedQuestion.picker(res("picker-row2.txt"))).cursor)
@@ -104,10 +140,41 @@ class CodexQueuedQuestion2215Test {
 
     // ---- the answer sequence ----
 
-    private fun withFixture(body: SuccessiveCardAnswerTest.Fixture.() -> Unit) = autoFixture(res("queued.txt"), body)
+    private fun withFixture(body: SuccessiveCardAnswerTest.Fixture.() -> Unit) = autoFixture(res("queued.txt"), body = body)
 
     private fun SuccessiveCardAnswerTest.Fixture.chat(): Prompt =
         checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Codex")) { "no chat card" }
+
+    private fun checkReceipt(after: String, expected: Boolean, reappears: Boolean = false) = autoFixture(res("picker.txt")) {
+        val card = chat()
+        var delivered = false
+        var pauses = 0
+        vm.submitReceiptPause = { if (++pauses == 2 && reappears) frame = res("queued.txt") }
+        afterKeys = { if (it == "enter") after else null }
+        vm.answerChoice("p1", card, card.choices.first(), target = checkNotNull(vm.paneTextTarget),
+            onDelivered = { delivered = true })
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("enter"), sent)
+        assertEquals(expected, delivered)
+    }
+
+    @Test fun unchangedPickerIsNotDelivered() = checkReceipt(res("picker.txt"), false)
+    @Test fun collapsedQuestionIsNotDelivered() = checkReceipt(res("queued.txt"), false)
+    @Test fun blankReadIsNotDelivery() = checkReceipt(" ", false)
+    @Test fun questionReturnsAfterRedraw() = checkReceipt(res("after.txt"), false, true)
+    @Test fun clearedPickerConfirmsDelivery() = checkReceipt(res("after.txt"), true)
+
+    @Test fun answerAnOpenPickerWithoutReopeningIt() = autoFixture(res("picker.txt")) {
+        val card = chat()
+        afterKeys = { keys -> when (keys) {
+            "down" -> res("picker-row2.txt")
+            "enter" -> res("after.txt")
+            else -> null
+        } }
+        vm.answerChoice("p1", card, card.choices[1], target = checkNotNull(vm.paneTextTarget))
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down", "enter"), sent)
+    }
 
     @Test fun chatShowsTheQueuedQuestionAsAMenu() = withFixture {
         val card = chat()
@@ -352,7 +419,7 @@ class CodexQueuedQuestion2215Test {
             repeat(3) { f.readSelectedPane() }
             val card = checkNotNull(f.vm.questionCardFor("p1", f.vm.cardParse("p1", f.vm.paneText), "Codex"))
             val occ = checkNotNull(f.vm.paneTextTarget?.pane)
-            assertTrue(card.terminalReview)
+            assertTrue(card.codexPickerOpen)
             // Replaced modal: sends nothing.
             f.frame = res("probe-picker.txt")
             f.vm.sendCardReviewKey("p1", card, "esc", occ)
@@ -390,7 +457,7 @@ class CodexQueuedQuestion2215Test {
                 repeat(3) { readSelectedPane() }
                 val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Codex"))
                 val occ = checkNotNull(vm.paneTextTarget?.pane)
-                assertTrue(card.terminalReview)
+                assertTrue(card.codexPickerOpen)
                 // Verified match: same occupant, picker still on screen. Esc dismisses it.
                 afterKeys = { keys -> if (keys == "esc") res("after.txt") else null }
                 vm.sendCardReviewKey("p1", card, "esc", occ)
@@ -510,10 +577,13 @@ class CodexQueuedQuestion2215Test {
     /** The whole indicator with its "? " question block removed: the one screen a reveal may open. */
     private fun hidden() = res("queued.txt").lines().filterNot { it.startsWith("? ") }.joinToString("\n")
 
-    private fun autoFixture(screen: String, body: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+    private fun autoFixture(screen: String, failAfterSend: Boolean = false, revealed: String? = null, body: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
         val f = SuccessiveCardAnswerTest.Fixture("codex", screen)
         try {
             f.status(Status.NEEDS_YOU)
+            // The initial reads can send the reveal before the test body starts.
+            f.failAfterSend = failAfterSend
+            if (revealed != null) f.afterKeys = { keys -> if (keys == "shift+left") revealed else null }
             repeat(3) { f.readSelectedPane() }
             f.body()
         } finally {
@@ -527,10 +597,23 @@ class CodexQueuedQuestion2215Test {
         assertTrue(sent.isEmpty())
     }
 
-    @Test fun severalQuestionsSendNoAutoKey() = autoFixture(res("queued.txt").replace("? 1 question", "? 2 questions")) {
-        drainWithTime { !vm.answerInFlight("p1") }
-        assertTrue(sent.isEmpty())
-    }
+    /**
+     * 2.2.20 (the user: plural queues are inaccessible on the phone): a valid
+     * plural indicator opens the current picker by itself, exactly once, and
+     * sends no answer keys. Overrides the old "plural sends nothing" rule.
+     */
+    @Test fun severalQuestionsOpenThePickerOnceButSendNoAnswerKeys() =
+        autoFixture(hidden().replace("? 1 question", "? 2 questions")) {
+            drainWithTime { sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), sent)
+        }
+
+    @Test fun pluralQueueWithOneVisibleBlockRevealsTheLivePickerOnly() =
+        autoFixture(res("queued.txt").replace("? 1 question", "? 2 questions")) {
+            drainWithTime { sent.isNotEmpty() }
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("shift+left"), sent)
+        }
 
     @Test fun queuedInputsAndItsClippedFormSendNoAutoKey() {
         autoFixture(codexQueuedInputViewport) {
@@ -559,8 +642,7 @@ class CodexQueuedQuestion2215Test {
         assertEquals(1, pythonChecks)
     }
 
-    @Test fun anUncertainDeliveryIsNeverRetried() = autoFixture(hidden()) {
-        failAfterSend = true
+    @Test fun anUncertainDeliveryIsNeverRetried() = autoFixture(hidden(), failAfterSend = true) {
         drainWithTime { sent.isNotEmpty() }
         assertEquals(listOf("shift+left"), sent)
         drainWithTime { !vm.answerInFlight("p1") }
@@ -592,8 +674,7 @@ class CodexQueuedQuestion2215Test {
         // The hidden form of probe-queued: whole "? " block stripped, as hidden() does, so the
         // indicator is unreadable-whole and the age suffix ticks on the three rows alone.
         val aged = res("probe-queued.txt").lines().filterNot { it.startsWith("? ") }.joinToString("\n")
-        autoFixture(aged) {
-            failAfterSend = true
+        autoFixture(aged, failAfterSend = true) {
             drainWithTime { sent.isNotEmpty() }
             assertEquals(listOf("shift+left"), sent)
             drainWithTime { !vm.answerInFlight("p1") }
@@ -606,18 +687,454 @@ class CodexQueuedQuestion2215Test {
 
     /**
      * M1 fresh-rendered-picker: after the one reveal key the picker opens and the ordinary read
-     * renders it read-only (terminalReview, no choices), with no second key ever sent.
+     * renders choices without selecting one.
      */
-    @Test fun revealedPickerRendersReadOnlyWithNoSecondKey() = autoFixture(hidden()) {
-        afterKeys = { keys -> if (keys == "shift+left") res("picker.txt") else null }
+    @Test fun revealedPickerOffersChoicesWithoutSendingASecondKey() = autoFixture(hidden(), revealed = res("picker.txt")) {
         drainWithTime { sent.isNotEmpty() }
         assertEquals(listOf("shift+left"), sent)
         drainWithTime { !vm.answerInFlight("p1") }
         repeat(2) { readSelectedPane() }
         drainWithTime { !vm.answerInFlight("p1") }
         val rendered = checkNotNull(detectPrompt(vm.paneText, blocked = true, agent = "codex"))
-        assertTrue(rendered.terminalReview)
-        assertTrue(rendered.choices.isEmpty())
+        assertTrue(rendered.codexPickerOpen)
+        assertEquals(options + listOf("Other", "Skip"), rendered.choices.map { it.label })
         assertEquals(listOf("shift+left"), sent)
+    }
+
+    /**
+     * The hidden indicator is read while [hold] is in force and nothing is sent; once [release] undoes it, the
+     * next reads send the one key. The second half shows the first half held because of [hold] and nothing else.
+     */
+    private fun heldThenReleased(hold: SuccessiveCardAnswerTest.Fixture.() -> Unit, release: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture("codex", hidden())
+        try {
+            f.status(Status.NEEDS_YOU)
+            f.hold()
+            repeat(3) { f.readSelectedPane() }
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            assertTrue("no key while held", f.sent.isEmpty())
+            f.release()
+            repeat(3) { f.readSelectedPane() }
+            f.drainWithTime { f.sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), f.sent)
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test fun aProbePaneIsNeverRevealed() = heldThenReleased(
+        hold = { status(Status.NEEDS_YOU, tabLabel = "probe-check") },
+        release = { status(Status.NEEDS_YOU) })
+
+    /**
+     * The reveal is asked for directly with a card target taken [targetFirst] or after [hold], so the reveal's own
+     * foreground, lock and scroll checks decide (the ordinary read has its own, earlier ones). Nothing is sent while
+     * held; the same call sends the one key once [release] undoes it.
+     */
+    private fun revealAskedWhileHeld(targetFirst: Boolean, hold: SuccessiveCardAnswerTest.Fixture.() -> Unit,
+                                     release: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture("codex", hidden())
+        try {
+            f.status(Status.NEEDS_YOU)
+            val prompt = checkNotNull(detectPrompt(hidden(), true, "codex"))
+            val first = if (targetFirst) f.vm.cardTarget("p1") else null
+            f.hold()
+            val target = checkNotNull(first ?: f.vm.cardTarget("p1"))
+            f.vm.autoOpenCodexQueued(target, prompt, hidden())
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            assertTrue("no key while held", f.sent.isEmpty())
+            f.release()
+            f.vm.autoOpenCodexQueued(checkNotNull(f.vm.cardTarget("p1")), prompt, hidden())
+            f.drainWithTime { f.sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), f.sent)
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test fun aBackgroundedAppNeverRevealsTheQuestion() = revealAskedWhileHeld(true,
+        hold = { foreground(false) }, release = { foreground(true) })
+
+    @Test fun aLockedAppNeverRevealsTheQuestion() = revealAskedWhileHeld(true,
+        hold = { locked(true) }, release = { locked(false) })
+
+    @Test fun aScrolledPaneNeverRevealsTheQuestion() = revealAskedWhileHeld(false,
+        hold = { status(Status.NEEDS_YOU, scrollOffset = 1) }, release = { status(Status.NEEDS_YOU, scrollOffset = 0) })
+
+    /** A write refused before any input forgets the shot, so the next read of the same indicator can send the key. */
+    /**
+     * 2.2.20 (the user: plural queues are inaccessible on the phone): a valid
+     * plural indicator reveals the current picker like a single one does.
+     * Ambiguous screens (no count, no hint, picker already open) still reveal nothing.
+     */
+    @Test fun pluralQueueRevealsCurrentPickerRegion() {
+        val two = hidden().replace("? 1 question", "? 2 questions")
+        assertNotNull(CodexQueuedQuestion.revealRegion(two))
+    }
+
+    @Test fun pluralQueueWithoutACountNeverReveals() {
+        val noCount = hidden().replace("? 1 question", "? questions")
+        assertNull(CodexQueuedQuestion.revealRegion(noCount))
+    }
+
+    @Test fun pluralQueueWithoutAHintNeverReveals() {
+        val noHint = hidden().lines().filterNot { it.trim() == "shift+← to answer" }.joinToString("\n")
+            .replace("? 1 question", "? 2 questions")
+        assertNull(CodexQueuedQuestion.revealRegion(noHint))
+    }
+
+    /**
+     * 2.2.20: successive questions arrive one at a time. Q1 answered in the
+     * terminal, Q2 queues at the same rows with new text: the second reveal
+     * must send shift+Left again instead of dying on the first shot.
+     */
+    @Test fun aSecondQuestionAtTheSameRowsRevealsAgain() {
+        val f = SuccessiveCardAnswerTest.Fixture("codex", hidden())
+        try {
+            f.status(Status.NEEDS_YOU)
+            val first = checkNotNull(detectPrompt(hidden(), true, "codex"))
+            val target = checkNotNull(f.vm.cardTarget("p1"))
+            f.vm.autoOpenCodexQueued(target, first, hidden())
+            f.drainWithTime { f.sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), f.sent)
+            // The first transaction must be finished before the second question arrives.
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            val screen2 = hidden().replace("Rotate the Ferrite cache (Recommended)", "Keep the cache and pause the checks")
+            assertNotEquals("the second question must change the screen text", hidden(), screen2)
+            f.frame = screen2
+            val second = checkNotNull(detectPrompt(screen2, true, "codex"))
+            f.vm.autoOpenCodexQueued(target, second, screen2)
+            f.drainWithTime { f.sent.size >= 2 }
+            assertEquals(listOf("shift+left", "shift+left"), f.sent)
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    /** 2.2.20: the same question with only clock and tool-call noise above it is the same shot, never a new one. */
+    @Test fun clockAndToolNoiseOnAnUnchangedQuestionNeverRepeatsTheKey() {
+        val f = SuccessiveCardAnswerTest.Fixture("codex", hidden())
+        try {
+            f.status(Status.NEEDS_YOU)
+            val prompt = checkNotNull(detectPrompt(hidden(), true, "codex"))
+            val target = checkNotNull(f.vm.cardTarget("p1"))
+            f.vm.autoOpenCodexQueued(target, prompt, hidden())
+            f.drainWithTime { f.sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), f.sent)
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            val noised = hidden().replace("2h 48m 31s", "2h 49m 10s").replace("Ran 42 commands", "Ran 43 commands")
+            assertNotEquals("the noise must change the screen", hidden(), noised)
+            f.frame = noised
+            f.vm.autoOpenCodexQueued(target, prompt, noised)
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            assertEquals(listOf("shift+left"), f.sent)
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    /** 2.2.20: unrelated indented transcript text above an unchanged question is not part of its shot. */
+    @Test fun earlierIndentedTranscriptTextDoesNotRepeatTheKey() {
+        val f = SuccessiveCardAnswerTest.Fixture("codex", hidden())
+        try {
+            f.status(Status.NEEDS_YOU)
+            val prompt = checkNotNull(detectPrompt(hidden(), true, "codex"))
+            val target = checkNotNull(f.vm.cardTarget("p1"))
+            f.vm.autoOpenCodexQueued(target, prompt, hidden())
+            f.drainWithTime { f.sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), f.sent)
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            val noised = hidden().replaceFirst(
+                "    ▸ Ran 2 commands\n",
+                "    ▸ Ran 2 commands\n    an unrelated indented line\n      and another\n",
+            )
+            assertNotEquals("the unrelated text must change the screen", hidden(), noised)
+            f.frame = noised
+            f.vm.autoOpenCodexQueued(target, prompt, noised)
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            assertEquals(listOf("shift+left"), f.sent)
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test fun clippedQuestionIgnoresTwoSpaceTranscriptChangesAboveChoices() {
+        val choices = hidden().lines().dropWhile { !it.startsWith("  • ") }.joinToString("\n")
+        val screen = "  Checked 3 files\n\n$choices"
+        autoFixture(screen) {
+            drainWithTime { sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), sent)
+            drainWithTime { !vm.answerInFlight("p1") }
+            val updated = screen.replace("3 files", "4 files")
+            frame = updated
+            val prompt = checkNotNull(detectPrompt(updated, true, "codex"))
+            vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, updated)
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("shift+left"), sent)
+        }
+    }
+
+    private fun clippedChoices() =
+        hidden().lines().dropWhile { !it.startsWith("  • ") }.joinToString("\n")
+
+    private fun clippedQuestion() =
+        "  scripted removal. After the active run exits, may I remove only codex-ferrite-build on the build host and rebuild that cache for the\n  remaining checks?"
+
+    /** A realistic blank boundary above the visible question: stable transcript, blank, then the question rows. */
+    @Test fun aTranscriptAboveAClippedQuestionWithABlankBoundaryDoesNotRepeatTheKey() {
+        val choices = clippedChoices()
+        val q = clippedQuestion()
+        val a = "  stable transcript line\n\n$q\n\n$choices"
+        val b = "  changed transcript line\n\n$q\n\n$choices"
+        autoFixture(a) {
+            // The shot digest is the question rows and the options, not the transcript above the blank.
+            assertEquals(
+                CodexQueuedQuestion.revealFingerprint(b).content,
+                CodexQueuedQuestion.revealFingerprint(a).content,
+            )
+            drainWithTime { sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), sent)
+            drainWithTime { !vm.answerInFlight("p1") }
+            frame = b
+            val prompt = checkNotNull(detectPrompt(b, true, "codex"))
+            vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, b)
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals("a transcript above the blank must not repeat the key", listOf("shift+left"), sent)
+        }
+    }
+
+    /** The unbounded shape: a transcript row ending in "?" flush against the choices, with no blank. */
+    @Test fun aTranscriptFlushAboveTheChoicesDoesNotRepeatTheKey() {
+        val choices = clippedChoices()
+        val screen = "  Checked 3 files\n  Did that work?\n  then?\n$choices"
+        autoFixture(screen) {
+            // With no blank boundary the run reaches the viewport top, so nothing above it hashes.
+            assertEquals(
+                CodexQueuedQuestion.revealFingerprint(choices).content,
+                CodexQueuedQuestion.revealFingerprint(screen).content,
+            )
+            drainWithTime { sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), sent)
+            drainWithTime { !vm.answerInFlight("p1") }
+            val updated = screen.replace("3 files", "4 files")
+            frame = updated
+            val prompt = checkNotNull(detectPrompt(updated, true, "codex"))
+            vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, updated)
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals("an unbounded transcript must not repeat the key", listOf("shift+left"), sent)
+        }
+    }
+
+    /**
+     * L1 (pi-tmp16 addendum): a bounded run whose bottom row ends in '?' excludes a transcript row
+     * directly above it that also ends in '?'. No "? " prefix, no intervening blank.
+     */
+    @Test fun aTranscriptSentenceEndingInAQuestionMarkAboveTheWrappedQuestionDoesNotRepeatTheKey() {
+        fun screen(transcript: String, question: String) = "\n$transcript\n$question\n${clippedChoices()}"
+        val a = screen("  the build log looked clean?", "  remaining checks?")
+        val b = screen("  the host reported the same error?", "  remaining checks?")
+        val c = screen("  the build log looked clean?", "  did the cache clear?")
+        autoFixture(a) {
+            // A changing transcript sentence above the question is not part of the key.
+            assertEquals(
+                CodexQueuedQuestion.revealFingerprint(b).content,
+                CodexQueuedQuestion.revealFingerprint(a).content,
+            )
+            // Changing the actual question does change the key.
+            assertNotEquals(
+                CodexQueuedQuestion.revealFingerprint(c).content,
+                CodexQueuedQuestion.revealFingerprint(a).content,
+            )
+            drainWithTime { sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), sent)
+            drainWithTime { !vm.answerInFlight("p1") }
+            frame = b
+            val prompt = checkNotNull(detectPrompt(b, true, "codex"))
+            vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, b)
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals("a transcript sentence above the question must not repeat the key", listOf("shift+left"), sent)
+            // The changed question is a new key, so it reveals once more.
+            frame = c
+            val next = checkNotNull(detectPrompt(c, true, "codex"))
+            vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), next, c)
+            drainWithTime { sent.size >= 2 }
+            assertEquals("a changed question is a new key", listOf("shift+left", "shift+left"), sent)
+        }
+    }
+
+    /** Two clipped questions with different visible question rows are different questions: each reveals. */
+    @Test fun twoClippedQuestionsWithDifferentVisibleRowsRevealTwice() {
+        val first = hidden().replace("  scripted removal.", "  first question continuation")
+        val second = hidden().replace("  scripted removal.", "  second question continuation")
+        autoFixture(first) {
+            drainWithTime { sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), sent)
+            drainWithTime { !vm.answerInFlight("p1") }
+            frame = second
+            val prompt = checkNotNull(detectPrompt(second, true, "codex"))
+            vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, second)
+            drainWithTime { sent.size >= 2 }
+            assertEquals(listOf("shift+left", "shift+left"), sent)
+        }
+    }
+
+    /**
+     * Two successive clipped questions whose visible rows are identical are indistinguishable from the
+     * screen, so the key is not repeated; the ambiguity is documented rather than guessed (M1 missed reveal).
+     */
+    @Test fun twoIndistinguishableClippedQuestionsRevealOnce() {
+        val choices = hidden().lines().dropWhile { !it.startsWith("  • ") }.joinToString("\n")
+        val screen = "  remaining checks?\n\n$choices"
+        autoFixture(screen) {
+            drainWithTime { sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), sent)
+            drainWithTime { !vm.answerInFlight("p1") }
+            // A second question whose visible rows are the same (its opening "? " row is clipped off screen).
+            frame = screen
+            val prompt = checkNotNull(detectPrompt(screen, true, "codex"))
+            vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, screen)
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals("indistinguishable visible rows do not repeat the key", listOf("shift+left"), sent)
+        }
+    }
+
+    @Test fun aShorterQueueRevealsTheNextQuestionWithTheSameChoices() {
+        val remaining = hidden().lines().dropWhile { !it.startsWith("  • ") }.joinToString("\n")
+        val both = remaining.replace("? 1 question", "? 2 questions")
+        assertNotEquals(remaining, both)
+        autoFixture(both) {
+            drainWithTime { sent.isNotEmpty() }
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("shift+left"), sent)
+            frame = remaining
+            val prompt = checkNotNull(detectPrompt(remaining, true, "codex"))
+            repeat(2) {
+                vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, remaining)
+                drainWithTime { !vm.answerInFlight("p1") }
+            }
+            assertEquals(listOf("shift+left", "shift+left"), sent)
+        }
+    }
+
+    @Test fun addingToTheQueueDoesNotReopenTheCurrentPicker() {
+        val screen = hidden()
+        autoFixture(screen) {
+            drainWithTime { sent.isNotEmpty() }
+            drainWithTime { !vm.answerInFlight("p1") }
+            frame = screen.replace("? 1 question", "? 2 questions")
+            repeat(3) { readSelectedPane() }
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("shift+left"), sent)
+        }
+    }
+
+    @Test fun aShorterQueueAfterUncertainDeliveryDoesNotRepeatTheKey() {
+        val both = hidden().replace("? 1 question", "? 2 questions")
+        autoFixture(both, failAfterSend = true) {
+            drainWithTime { sent.isNotEmpty() }
+            drainWithTime { !vm.answerInFlight("p1") }
+            frame = hidden()
+            repeat(3) { readSelectedPane() }
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf("shift+left"), sent)
+        }
+    }
+
+    /** A bounded block whose bottom row is not a question is tool noise: the whole run hashes. */
+    @Test fun indentedToolNoiseAboveAClippedQuestionHashes() {
+        val screen = hidden().replace("  remaining checks?", "  tool output row")
+        autoFixture(screen) {
+            drainWithTime { sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), sent)
+            drainWithTime { !vm.answerInFlight("p1") }
+            val updated = screen.replace("tool output row", "tool output line")
+            frame = updated
+            val prompt = checkNotNull(detectPrompt(updated, true, "codex"))
+            vm.autoOpenCodexQueued(checkNotNull(vm.cardTarget("p1")), prompt, updated)
+            drainWithTime { sent.size >= 2 }
+            assertEquals("tool noise above the blank hashes", listOf("shift+left", "shift+left"), sent)
+        }
+    }
+
+    /** 2.2.20: with no readable options, a ticking clock alone is still the same indicator. */
+    @Test fun aTickingClockWithNoOptionsNeverRepeatsTheKey() {
+        val noOptions = hidden().lines().filterNot { it.startsWith("  • ") }.joinToString("\n")
+        val f = SuccessiveCardAnswerTest.Fixture("codex", noOptions)
+        try {
+            f.status(Status.NEEDS_YOU)
+            val prompt = checkNotNull(detectPrompt(noOptions, true, "codex"))
+            val target = checkNotNull(f.vm.cardTarget("p1"))
+            f.vm.autoOpenCodexQueued(target, prompt, noOptions)
+            f.drainWithTime { f.sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), f.sent)
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            val noised = noOptions.replace("2h 48m 31s", "2h 49m 10s")
+            assertNotEquals(noOptions, noised)
+            f.frame = noised
+            f.vm.autoOpenCodexQueued(target, prompt, noised)
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            assertEquals(listOf("shift+left"), f.sent)
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    /** 2.2.20: the fingerprint keeps the question continuations and a wrapped first option. */
+    @Test fun fingerprintKeepsQuestionContinuationsAndWrappedFirstOption() {
+        val base = hidden().replace(
+            "  • Rotate the Ferrite cache (Recommended)\n  • Keep the cache and pause the remaining checks at the disk limit",
+            "  • Rotate the Ferrite cache\n    (Recommended)\n  • Keep the cache and pause the remaining checks at the disk limit",
+        )
+        val clocked = base.replace("2h 48m 31s", "2h 49m 10s")
+        assertEquals(CodexQueuedQuestion.revealFingerprint(base), CodexQueuedQuestion.revealFingerprint(clocked))
+        val continuation = base.replace("scripted removal", "scripted deletion")
+        assertNotEquals(CodexQueuedQuestion.revealFingerprint(base), CodexQueuedQuestion.revealFingerprint(continuation))
+        val wrapped = base.replace("(Recommended)", "(Suggested)")
+        assertNotEquals(CodexQueuedQuestion.revealFingerprint(base), CodexQueuedQuestion.revealFingerprint(wrapped))
+    }
+
+    /** The new-question rule must not re-fire on a plain re-read of the same indicator. */
+    @Test fun rereadingTheSameIndicatorRevealsOnlyOnce() {
+        val f = SuccessiveCardAnswerTest.Fixture("codex", hidden())
+        try {
+            f.status(Status.NEEDS_YOU)
+            val prompt = checkNotNull(detectPrompt(hidden(), true, "codex"))
+            val target = checkNotNull(f.vm.cardTarget("p1"))
+            f.vm.autoOpenCodexQueued(target, prompt, hidden())
+            f.drainWithTime { f.sent.isNotEmpty() }
+            f.vm.autoOpenCodexQueued(target, prompt, hidden())
+            f.drainWithTime { f.sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), f.sent)
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test fun aRevealRefusedBeforeInputCanBeTriedAgain() {
+        val f = SuccessiveCardAnswerTest.Fixture("codex", hidden())
+        try {
+            f.status(Status.NEEDS_YOU)
+            f.beforeCheck = { f.terminal = "replacement" }
+            repeat(2) { f.readSelectedPane() }
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            assertTrue(f.sent.isEmpty())
+            assertEquals("the check on the computer refused it", 1, f.cardChecksRefused)
+            f.beforeCheck = null
+            f.terminal = "t1"
+            f.status(Status.NEEDS_YOU)
+            repeat(2) { f.readSelectedPane() }
+            f.drainWithTime { f.sent.isNotEmpty() }
+            assertEquals(listOf("shift+left"), f.sent)
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
     }
 }
