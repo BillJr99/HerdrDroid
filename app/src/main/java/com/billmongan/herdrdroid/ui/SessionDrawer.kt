@@ -336,7 +336,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolea
                     Text(
                         (if (s.status == Status.NEEDS_YOU) "! " else "") + paneName + (if (s.pinned) "  ★" else ""),
                         color = Palette.Ink, fontSize = 14.5.sp, fontWeight = if (open) FontWeight.Bold else FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                 }) {
                     if (chatDraft) {

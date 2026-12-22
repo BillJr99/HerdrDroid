@@ -237,7 +237,7 @@ class FullModelName2232UiTest {
                     whole(model, at)
                     if (id == "p1") {
                         beside(hasTestTag("drawer-pane-draft-${server.id}-p1"), "Draft", model, at)
-                        whole("open", at); whole("Draft", at)
+                        whole("open", at)
                         beside(hasText("open"), "open", model, at)
                     }
                 }

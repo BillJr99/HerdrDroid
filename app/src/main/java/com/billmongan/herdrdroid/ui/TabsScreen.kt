@@ -400,7 +400,7 @@ internal fun PaneCard(
                 NameAndBadges({
                     Text(
                         if (p.folder.isNotBlank()) "${p.agentName} · ${p.folder}" else p.agentName,
-                        fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = Palette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = Palette.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                 }) {
                     warningCount?.let { PaneWarningBadge(it) }
