@@ -329,7 +329,7 @@ internal fun AppScreens(vm: AppViewModel) {
                 com.billmongan.herdrdroid.ui.SessionDrawer(vm)
                 VerticalDivider(color = Palette.Line)
                 Box(Modifier.weight(1f).fillMaxHeight()) {
-                    if (s0 is Screen.Agent) androidx.compose.runtime.key(vm.chatServerId, s0.paneId) { com.billmongan.herdrdroid.ui.WithRunOffer(vm, s0.paneId) { AgentScreen(vm, s0.paneId) } }
+                    if (s0 is Screen.Agent) androidx.compose.runtime.key(vm.chatServerId, s0.paneId) { com.billmongan.herdrdroid.ui.WithRunOffer(vm, s0.paneId) { com.billmongan.herdrdroid.ui.WithSavedMessages(vm) { AgentScreen(vm, s0.paneId) } } }
                     else if (s0 == Screen.Board) com.billmongan.herdrdroid.ui.ConnectedBoardScreen(vm)
                     else if (s0 == Screen.Questions) com.billmongan.herdrdroid.ui.QuestionsScreen(vm)
                     else com.billmongan.herdrdroid.ui.HomeScreen(vm)
@@ -342,7 +342,7 @@ internal fun AppScreens(vm: AppViewModel) {
                 VerticalDivider(color = Palette.Line)
                 Box(Modifier.weight(0.58f).fillMaxHeight()) {
                     if (s0 is Screen.Agent) {
-                        androidx.compose.runtime.key(vm.chatServerId, s0.paneId) { com.billmongan.herdrdroid.ui.WithRunOffer(vm, s0.paneId) { AgentScreen(vm, s0.paneId) } }
+                        androidx.compose.runtime.key(vm.chatServerId, s0.paneId) { com.billmongan.herdrdroid.ui.WithRunOffer(vm, s0.paneId) { com.billmongan.herdrdroid.ui.WithSavedMessages(vm) { AgentScreen(vm, s0.paneId) } } }
                     } else {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text("Choose an agent on the left.", color = Palette.Muted, fontSize = 16.sp)
@@ -434,7 +434,7 @@ private fun SessionDrawerScreen(vm: AppViewModel, s: Screen) {
     ) {
         // Keyed by server (2.1.1): the same pane id on another server is another chat, so
         // its composer text (saved per pane id) never carries over.
-        if (s is Screen.Agent) androidx.compose.runtime.key(vm.chatServerId) { com.billmongan.herdrdroid.ui.WithRunOffer(vm, s.paneId) { AgentScreen(vm, s.paneId) } }
+        if (s is Screen.Agent) androidx.compose.runtime.key(vm.chatServerId) { com.billmongan.herdrdroid.ui.WithRunOffer(vm, s.paneId) { com.billmongan.herdrdroid.ui.WithSavedMessages(vm) { AgentScreen(vm, s.paneId) } } }
         // 2.2.8: the Questions view, the drawer still there.
         else if (s == Screen.Board) com.billmongan.herdrdroid.ui.ConnectedBoardScreen(vm)
         else if (s == Screen.Questions) com.billmongan.herdrdroid.ui.QuestionsScreen(vm)

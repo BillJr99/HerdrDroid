@@ -10650,23 +10650,8 @@ class AppViewModel internal constructor(
     /** Where Settings was scrolled to, kept across the rebuild a theme change causes. */
     var settingsScroll = 0
 
-    // -- Snippets ----------------------------------------------------------------------------------
-
-    var snippets by mutableStateOf(loadSnippets())
-        private set
-
-    private fun loadSnippets(): List<com.billmongan.herdrdroid.ui.Snippet> = runCatching {
-        val a = org.json.JSONArray(prefs.snippets)
-        (0 until a.length()).map { a.getJSONObject(it).let { o -> com.billmongan.herdrdroid.ui.Snippet(o.getString("name"), o.getString("text")) } }
-    }.getOrDefault(emptyList())
-
-    private fun saveSnippets(list: List<com.billmongan.herdrdroid.ui.Snippet>) {
-        snippets = list
-        prefs.snippets = org.json.JSONArray(list.map { org.json.JSONObject().put("name", it.name).put("text", it.text) }).toString()
-    }
-
-    fun addSnippet(s: com.billmongan.herdrdroid.ui.Snippet) = saveSnippets(snippets.filterNot { it.name == s.name } + s)
-    fun removeSnippet(s: com.billmongan.herdrdroid.ui.Snippet) = saveSnippets(snippets - s)
+    /** 2.2.33: the saved messages, which were called snippets before. */
+    internal val savedMessages = SavedMessages({ prefs.snippets }) { prefs.snippets = it }
 
     fun chooseDarkPalette(p: DarkPalette) {
         darkPalette = p

@@ -288,6 +288,10 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     singleLine = true,
                 )
             }
+            Section("Messages") {
+                SavedMessagesSetting(vm)
+                Text("Messages you send often. Pick one from the menu next to the message box, or hold it there to send it.", color = Palette.Muted, fontSize = 13.sp)
+            }
             Section("Diagnostics") {
                 PaneDiagnostics(vm, back)
                 Diagnostics()

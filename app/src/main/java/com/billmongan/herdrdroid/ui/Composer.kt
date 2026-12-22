@@ -388,7 +388,7 @@ fun ChatComposer(
                 }
             }
         }
-        // The chips (Keys, Snippets…) get their own row above the box, so the bottom row
+        // The chips (Keys, Saved messages…) get their own row above the box, so the bottom row
         // holds only the round tools and the send button and nothing can overlap.
         if (compact) {
             Surface(

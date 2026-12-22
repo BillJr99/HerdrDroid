@@ -680,6 +680,7 @@ private fun MessageMenu(
         boxes.forEach { b -> DropdownMenuItem(text = { Text("Copy box: " + BoxCopy.label(b)) }, onClick = { copy(b, "Copied box"); onDismiss() }) }
         DropdownMenuItem(text = { Text("Share") }, onClick = { share(context, text); onDismiss() })
         DropdownMenuItem(text = { Text("Quote in reply") }, onClick = { onQuote(text); onDismiss() })
+        SaveMessageItem(text, onDismiss)
         if (remove != null) DropdownMenuItem(
             text = {
                 androidx.compose.foundation.layout.Column {
