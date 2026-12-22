@@ -451,7 +451,7 @@ class AppViewModel internal constructor(
     private var linkSince = System.currentTimeMillis()
 
     /** Changes [link] and logs why (2.2.5): opaque server tag, the states, a fixed reason word, timing. */
-    private fun linkTo(to: Link, reason: String) {
+    internal fun linkTo(to: Link, reason: String) {
         val now = System.currentTimeMillis()
         if (to != link) {
             LinkDiag.transition(current?.id, link.name, to.name, reason, now - linkSince)
@@ -568,7 +568,7 @@ class AppViewModel internal constructor(
         networkRecheck = viewModelScope.launch {
             delay(NETWORK_RECHECK_MS)
             DiagLog.log("check", "recheck reason=network-change net=$type")
-            if (foreground && !locked) runCatching { checkServers() }
+            if (foreground && !locked) runCatching { checkServers() } else keptNetworkChanged()
         }
     }
 
@@ -914,7 +914,7 @@ class AppViewModel internal constructor(
     }.getOrDefault(true)
     private var backgroundAt = 0L
     private var downSince = 0L
-    private var reconnectJob: Job? = null
+    internal var reconnectJob: Job? = null
     private var quotaJob: Job? = null
     private val queue = ArrayDeque<Queued>()
     private val lastQuotaTry = mutableMapOf<String, Long>()
@@ -1552,6 +1552,7 @@ class AppViewModel internal constructor(
         autoOpen()
         pendingNotification?.let { (s, p) -> pendingNotification = null; openFromNotification(s, p) }
         resumePendingHermesPrompt()
+        if (keptCheckDue) checkKeptLink()
     }
 
     private var pendingNotification: Pair<String, String>? = null
@@ -1772,6 +1773,7 @@ class AppViewModel internal constructor(
      */
     private fun disconnectQuietly() {
         watchJob?.cancel()
+        if (!watching) WatchService.stop(getApplication())
         park()
         closeSession()
         current = null
@@ -1844,17 +1846,18 @@ class AppViewModel internal constructor(
         // Keystore authentication and any lock already in effect are unchanged.
         if (!handsFreeActive) refreshAppLock()
         if (backgroundAt > 0 && !locked) refreshWaitingSummaryAndTile()
-        if (backgroundAt > 0) refreshQuotasOnReturn()
+        if (backgroundAt > 0 && !(locked && keepsCurrent)) refreshQuotasOnReturn()
         if (watchOthers && herdr != null) fleet?.watch(watchable())
         if (herdr != null && backgroundAt > 0) {
             if (current?.overWebSocket == true) {
                 if (link != Link.CONNECTED) startReconnect()
-            } else if (System.currentTimeMillis() - backgroundAt > 8_000) {
+            } else if (!resumeKeptLink(System.currentTimeMillis() - backgroundAt) && System.currentTimeMillis() - backgroundAt > 8_000) {
                 ssh?.reset()
                 linkLost(null, "resume")
             }
         }
         backgroundAt = 0L
+        restartKeptService()
         agentMessagingForeground = true
         updateAgentMessagingSession()
         alertHermesPrompts()
@@ -1899,6 +1902,7 @@ class AppViewModel internal constructor(
         backgroundAt = System.currentTimeMillis()
         // Other servers reached over a WebSocket are let go too (watchable() now leaves them out).
         fleet?.watch(watchable())
+        keptAway()
         // Close a WebSocket connection right away: holding it open would keep that server awake.
         if (current?.overWebSocket == true) {
             stopHermesPromptWatch()
@@ -1956,8 +1960,8 @@ class AppViewModel internal constructor(
                 // stopped until the app was opened again), and never for a WebSocket server, which
                 // isn't held open in the background; then no faster than every 15 s (60 s, screen off).
                 if (!foreground) {
-                    if (!watching || current?.overWebSocket == true) { delay(1_000); continue }
-                    wait = if (screenOn()) 15_000L else 60_000L
+                    if (!watching && !keptMayReconnect() || current?.overWebSocket == true) { delay(1_000); continue }
+                    wait = KeepConnected.waitMs(attempt, screenOn(), watching)
                 }
                 val tryAt = System.currentTimeMillis()
                 attempt++
@@ -1974,7 +1978,7 @@ class AppViewModel internal constructor(
                     // 2.2.7: signed in again after a network change: the fallback watches this connection.
                     rearmAfterSignIn()
                     linkProblem = null
-                    flushQueue()
+                    if (!keptQuiet) flushQueue()
                     refreshPanes()
                     return@launch
                 } catch (c: CancellationException) {
@@ -10742,6 +10746,11 @@ class AppViewModel internal constructor(
 
     var watching by mutableStateOf(prefs.watching)
         private set
+    /** 2.2.32: the open server's link stays up behind (AppViewModelKeepConnected.kt). */
+    var keepConnected by mutableStateOf(prefs.keepConnected)
+        private set
+    /** A kept link still to be checked: the app came back locked. */
+    internal var keptCheckDue = false
     var watchOthers by mutableStateOf(prefs.watchOthers)
         private set
     var alertDone by mutableStateOf(prefs.alertDone)
@@ -11007,11 +11016,20 @@ class AppViewModel internal constructor(
     fun changeWatching(on: Boolean) {
         watching = on
         prefs.watching = on
-        if (on) startWatching() else {
-            watchJob?.cancel()
-            WatchService.stop(getApplication())
-        }
+        applyBehind()
         alertHermesPrompts()
+    }
+
+    fun changeKeepConnected(on: Boolean) {
+        prefs.keepConnected = on
+        applyBehind()
+    }
+
+    /** The one background loop and service, for Watching and for a kept connection. */
+    private fun applyBehind() {
+        keepConnected = prefs.keepConnected // follows Watching until chosen
+        watchJob?.cancel()
+        if (watching || keepConnected) startWatching() else WatchService.stop(getApplication())
     }
 
     fun changeWatchOthers(on: Boolean) {
@@ -11097,19 +11115,21 @@ class AppViewModel internal constructor(
         }
     }
 
-    private fun startWatching() {
+    internal fun startWatching() {
         if (herdr == null) return
         ensureStatusPush()
         ensureFleet()
-        if (!watching) return
+        if (!watching && !keepsCurrent) return
         Notify.channels(getApplication())
-        WatchService.start(getApplication(), "Watching ${current?.label ?: "your server"}" + if (watchOthers && watchable().isNotEmpty()) " and ${watchable().size} more" else "")
+        if (!watching) WatchService.start(getApplication(), KeepConnected.noticeText(current?.label), KeepConnected.NOTICE_TITLE)
+        else WatchService.start(getApplication(), "Watching ${current?.label ?: "your server"}" + if (watchOthers && watchable().isNotEmpty()) " and ${watchable().size} more" else "")
         if (watchJob?.isActive == true) return
         watchJob = viewModelScope.launch {
             while (isActive) {
                 // In front, the screens refresh panes themselves; behind, this keeps alerts coming.
                 val h = herdr
                 if (foreground || h == null || current?.overWebSocket == true) { delay(3_000); continue }
+                if (!watching) { delay(KeepConnected.LOOK_MS); lookAtKeptLink(h); continue }
                 // Behind (1.4.1): wait on herdr for any agent to change state, up to 60 s, instead of
                 // asking every few seconds; where herdr can't wait, poll every 3 s (12 s, screen off).
                 // 2.1.4: the wait also watches the Claude and OpenCode screens herdr doesn't report on,
@@ -15569,6 +15589,7 @@ class AppViewModel internal constructor(
         clearHermesPromptNotifications()
         hermes?.close()
         updates.release()
+        if (keepConnected) WatchService.stop(getApplication())
         if (NetworkWatch.listener === networkListener) NetworkWatch.listener = null
         super.onCleared()
     }
