@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
+import com.billmongan.herdrdroid.herdr.Pane
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.herdr.isPasteLabelOnly
 import com.billmongan.herdrdroid.herdr.sameDraftText
+import com.billmongan.herdrdroid.herdr.sameKeyOccupant
+import com.billmongan.herdrdroid.herdr.sameShownDraft
 
 /**
  * A draft typed in the pane's input box at the computer (2.1.0, the user: "show it in chat view and
@@ -60,6 +63,8 @@ internal fun <T> PaneDraftCard(
     blockedNote: String? = null,
     lastVerified: Boolean = false,
     literalLabel: Boolean = false,
+    /** Whether two drafts are of the same pane, so an open Send question may send the newer one. */
+    sameTarget: (T, T) -> Boolean = { a, b -> a == b },
 ) {
     var confirmClear by remember { mutableStateOf<Pair<T, String>?>(null) }
     var confirmSend by remember { mutableStateOf<Pair<T, String>?>(null) }
@@ -70,7 +75,9 @@ internal fun <T> PaneDraftCard(
         if (!interact || !canClear || confirmClear?.let { it.first != draft || it.second != text } == true)
             confirmClear = null
         // A redraw that only wraps the same words again keeps the question open.
-        if (!canSend || sendNote != null || confirmSend?.let { !sameDraftText(it.second, text.orEmpty()) } == true)
+        if (!canSend || sendNote != null || confirmSend?.let {
+                !sameConfirmed(it.second, text.orEmpty()) || draft == null || !sameTarget(it.first, draft)
+            } == true)
             confirmSend = null
     }
     Surface(
@@ -150,7 +157,9 @@ internal fun <T> PaneDraftCard(
             dismissButton = { TextButton(onClick = { confirmClear = null }) { Text("Keep it") } },
         )
     }
-    confirmSend?.takeIf { canSend && sendNote == null && sameDraftText(it.second, text.orEmpty()) }?.let { (captured, capturedText) ->
+    confirmSend?.takeIf {
+        canSend && sendNote == null && sameConfirmed(it.second, text.orEmpty()) && draft != null && sameTarget(it.first, draft)
+    }?.let { (_, capturedText) ->
         AlertDialog(
             onDismissRequest = { confirmSend = null },
             title = { Text("Send the draft?") },
@@ -165,12 +174,19 @@ internal fun <T> PaneDraftCard(
                 }
             },
             confirmButton = {
-                Button(onClick = { confirmSend = null; onSend(captured) }, modifier = Modifier.testTag("pane-draft-confirm-send")) { Text("Send draft") }
+                Button(onClick = { confirmSend = null; draft?.let(onSend) }, modifier = Modifier.testTag("pane-draft-confirm-send")) { Text("Send draft") }
             },
             dismissButton = { TextButton(onClick = { confirmSend = null }) { Text("Cancel") } },
         )
     }
 }
+
+/** Whether a draft now on the card is of the pane, and the agent in it, that an open Send question was asked about. */
+internal fun sameDraftPane(serverA: String, a: Pane, serverB: String, b: Pane): Boolean =
+    serverA == serverB && a.id == b.id && sameKeyOccupant(a, b)
+
+/** The draft still says what the open Send question shows: a redraw may wrap it, but no typed character may differ. */
+private fun sameConfirmed(shown: String, now: String): Boolean = sameDraftText(shown, now) && sameShownDraft(shown, now)
 
 /**
  * 2.2.20: Force send on Oh My Pi or Copilot presses Ctrl+U first, which would delete a folded paste in the box. This asks

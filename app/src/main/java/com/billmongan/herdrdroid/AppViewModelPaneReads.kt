@@ -867,7 +867,7 @@ private fun AppViewModel.paneDraftAct(shown: PaneDraftShown, clear: Boolean, onC
         com.billmongan.herdrdroid.diag.DiagLog.log("draft", "${target.pane.id}: ${if (clear) "clear" else "send"} ${outcome.name.lowercase()} (${shown.text.length} chars)")
         // Send says for itself why it stopped; every other result has the outcome's own words.
         // Taken out as it is read, so a closed pane leaves nothing behind.
-        val said = paneDraftAction.stopNote.remove(lane)?.takeIf { !clear && outcome != com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.SENT && outcome != com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.UNCERTAIN }
+        val said = paneDraftAction.stopNote.remove(lane)?.takeIf { !clear && outcome != com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.SENT }
             ?: com.billmongan.herdrdroid.herdr.draftOutcomeText(outcome, agentName, clear, paneDraftAction.lastChange[lane])
         // A bare Enter could pick a question's row (review), so only Show terminal.
         if (clear && soft(outcome)) SendAnyway.offer(SendAnywayAsk(target.pane.id, draftUncertainTitle(agentName, clear),
