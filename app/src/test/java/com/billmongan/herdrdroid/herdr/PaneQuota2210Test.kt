@@ -60,6 +60,10 @@ class PaneQuota2210Test {
         // 2.2.32: a failed read keeps the last figure, with its own time.
         assertEquals(12.5, shown())
         assertEquals(12.5, shown())
+        // Never for whoever is in the pane by then: another program, session or terminal.
+        assertNull(shown(pane.copy(agent = "sample-other")))
+        assertNull(shown(pane.copy(sessionId = "another-session")))
+        assertNull(shown(pane.copy(terminalId = "term2")))
         assertEquals(2, calls)
 
         result = 0 to ByteArray(QUOTA_OUTPUT_LIMIT + 1)

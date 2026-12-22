@@ -13,6 +13,9 @@ data class PaneQuotaHold(val until: Instant?, val observed: Instant, val none: B
     fun old(now: Instant) = now >= observed.plusSeconds(120)
 }
 
+/** How long the holds last read stand in for a hold file that can't be read; after that nobody knows. */
+internal const val HOLDS_KEPT_SECONDS = 300L
+
 internal const val HOLDS_MARK = "@@herdrdroid-holds@@"
 
 // Only the reset and a bounded tab identifier leave the server. Never return the source on error.

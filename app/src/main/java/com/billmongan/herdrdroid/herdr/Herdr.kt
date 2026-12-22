@@ -274,7 +274,7 @@ class Herdr internal constructor(
         return parseTuiPaneList(run(paneTabListCommand() + projection))
     }
 
-    /** The holds last read, for a list whose hold file could not be read (2.2.32). */
+    /** The holds last read, for a list whose hold file could not be read (2.2.32): kept a few minutes, since one may be lifted unseen. */
     @Volatile private var lastHolds: Map<String, PaneQuotaHold>? = null
 
     private suspend fun panesRead(): PaneSnapshot {
@@ -329,7 +329,8 @@ class Herdr internal constructor(
         if (status != null && status != 0) throw HerdrError("herdr pane list exited $status", status)
         val tabsText = if (status != null) after.substringAfter('\n', "") else after
         val marker = "\n$HOLDS_MARK\n"
-        val holds = paneHolds(tabsText.substringAfter(marker, ""), java.time.Instant.now())?.also { lastHolds = it } ?: lastHolds
+        val holds = paneHolds(tabsText.substringAfter(marker, ""), java.time.Instant.now())?.also { lastHolds = it }
+            ?: lastHolds?.takeIf { last -> last.isNotEmpty() && last.values.all { it.observed.plusSeconds(HOLDS_KEPT_SECONDS) > java.time.Instant.now() } }
         val holdsRead = holds != null
         val labels = runCatching {
             val tabs = JSONObject(tabsText.substringBefore(marker).trim()).getJSONObject("result").getJSONArray("tabs")
@@ -1968,18 +1969,18 @@ class Herdr internal constructor(
      * ("message":{"model":"claude-…"}), since Claude's footer doesn't show it. One short python3
      * run for all of them; nothing is written. Panes without a log are left out.
      * 2.2.32: a pi pane's footer names only its route, so the model that answered its last reply is read
-     * from its log in the same run and kept in [answeredModels].
+     * from its log in the same run and kept in [readLogModels], as every answer is: a pane's log is read about
+     * once a minute, whoever asks. [listed]: every pane the server has; what was read for any other is dropped.
      */
-    suspend fun logModels(panes: List<Pane>): Map<String, String> {
-        val logs = panes.filter { isPiFooterAgent(it.agent) && it.sessionLog != null }.associate { it.id to it.sessionLog!! }
-        val want = panes.filter { it.id in logs || it.agent?.lowercase() == "claude" && it.cwd.isNotBlank() }
-        if (want.isEmpty()) return emptyMap()
-        val args = want.joinToString(" ") { shq(it.id + "\t" + it.cwd + "\t" + (logs[it.id] ?: it.sessionId.orEmpty())) }
-        val r = pollInput("$PY - $args", LOG_MODELS_PY.toByteArray())
-        if (r.exit != 0) return emptyMap()
-        val o = runCatching { JSONObject(r.out.trim()) }.getOrNull() ?: return emptyMap()
-        for ((id, log) in logs) o.optJSONArray(id)?.let { answeredModels[log] = AnsweredModel(it.getString(0), it.getString(1).take(128)) }
-        return o.keys().asSequence().filter { it !in logs }.associateWith { prettyClaudeModel(o.getString(it)) }
+    suspend fun logModels(panes: List<Pane>, listed: Collection<Pane>? = null, now: Long = System.currentTimeMillis()): Map<String, String> {
+        val server = ssh.diagServerId.orEmpty()
+        listed?.let { forgetLogModels(server, it) }
+        val want = panes.filter { logModelDue(server, it, now) }
+        if (want.isNotEmpty()) {
+            val r = pollInput("$PY - " + want.joinToString(" ") { shq(it.id + "\t" + it.cwd + "\t" + (it.sessionLog?.takeIf { _ -> isPiFooterAgent(it.agent) } ?: it.sessionId.orEmpty())) }, LOG_MODELS_PY.toByteArray())
+            keepLogModels(server, want, if (r.exit != 0) null else runCatching { JSONObject(r.out.trim()) }.getOrNull(), now)
+        }
+        return panes.mapNotNull { p -> readLogModels[logKey(server, p)]?.claude?.let { p.id to it } }.toMap()
     }
 
     // ---- Work under a pane (the reader's __work__, __workcounts__, __tail__ and __stop__ modes) ----

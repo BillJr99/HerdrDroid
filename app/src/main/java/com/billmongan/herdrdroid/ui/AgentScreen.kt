@@ -8,6 +8,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import com.billmongan.herdrdroid.quotaOffline
 import com.billmongan.herdrdroid.queueFromMenu
 import com.billmongan.herdrdroid.steerClaude
 import com.billmongan.herdrdroid.steersNow
@@ -970,6 +971,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             val held = pane?.takeIf { identity.known }?.let {
                 liveHold(vm.quotaFor(it), vm.modelLine(it.id), vm.holdFor(vm.current?.id.orEmpty(), it))
             }
+            // The reset has no room here, but how old the hold is does (2.2.32).
+            val heldShort = held?.let { "Held" + it.substringAfter(" · ", "").let { age -> if (age.isEmpty()) "" else " · $age" } }
             PaneTitleLines(
                 name = if (isHermes) (if (live) hermesChat?.title?.takeIf { hermesChat?.externalSourceLabel != null } ?: "Hermes · live chat"
                     else "Hermes · this pane") + "  ▾"
@@ -981,10 +984,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 status = if (vm.link == Link.CONNECTED && identity.known &&
                     !(fullTerminal && status == Status.NEEDS_YOU && pane?.updatePrompt != true)) {
                     val label = look(status, pane?.backgroundBusy == true, pane?.updatePrompt == true).label
-                    if (held != null) "$label · Held" else label
-                } else held?.let { "Held" },
+                    if (held != null) "$label · $heldShort" else label
+                } else heldShort,
                 statusInk = look(status).ink,
-                quota = pane?.let { com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(it), it, vm.modelLine(it.id)) },
+                quota = pane?.let { com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(it), it, vm.modelLine(it.id), vm.quotaOffline(vm.current?.id.orEmpty())) },
                 quotaNote = pane?.takeIf { vm.showQuotas && identity.known && it.agent != null }?.let { quotaMissing(vm.quotaFor(it), it.agent) },
                 onName = { if (isHermes) { hermesMenu = true; vm.hermesChat()?.refreshSessions() } else vm.drawerOpen = true },
                 onModel = if (!live && pane?.agent != null) ({ choosingModel = true }) else null,

@@ -35,7 +35,9 @@ data class QuotaReading(val at: Long, val items: List<QuotaItem>,
     /** Only a last known reading (2.2.32, [lastKnown]): it shows with its age, and neither holds a pane nor skips one. */
     val past: Boolean = false,
     /** The server it was read on when that isn't the pane's own (2.2.32): shown with that name, never as the pane's own figure. */
-    val from: String? = null) {
+    val from: String? = null,
+    /** The server it was read on can't be reached now, so it shows its age however new it is (2.2.32). */
+    val offline: Boolean = false) {
     /** It says what this pane's account has used now, so it can hold the pane or skip it. */
     internal val own: Boolean get() = !past && from == null
 
@@ -1016,7 +1018,7 @@ fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime, hold: P
     val resetAt = tightest.resets?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }
     if (resetAt != null && !resetAt.isAfter(now.toInstant())) return null
     val reset = tightest.resets?.takeIf { it.isNotBlank() }?.let { shortReset(it, now) }?.takeIf { it.isNotBlank() }
-    return reset?.let { "Held until $it" } ?: "Held"
+    return (reset?.let { "Held until $it" } ?: "Held") + if (reading.offline) " · " + ago(reading.at, now.toInstant().toEpochMilli()) else ""
 }
 
 /** What changed between two readings of one limit, for alerts: a line it crossed, a reset, or nothing. */

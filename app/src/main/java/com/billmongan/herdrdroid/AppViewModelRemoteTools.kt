@@ -998,7 +998,7 @@ internal fun AppViewModel.accountQuota(serverId: String, pane: Pane?, isCurrent:
     val profile = QuotaProfiles.forAgent(pane?.agent)?.takeIf { showQuotas } ?: return null
     val now = System.currentTimeMillis()
     val all = if (isCurrent) quotas else serverQuotas[serverId].orEmpty()
-    effectiveReadings(serverId, all, now)[profile.agents.first()]?.reading?.let { return it }
+    effectiveReadings(serverId, all, now)[profile.agents.first()]?.let { return if (quotaOffline(it.serverId)) it.reading.copy(offline = true) else it.reading }
     return QuotaReading(now, emptyList()).takeIf {
         (isCurrent && quotasAsked != serverId) || all.any { (key, r) -> QuotaProfiles.forAgent(key)?.reportOnly == true && r.current(now) != null }
     }

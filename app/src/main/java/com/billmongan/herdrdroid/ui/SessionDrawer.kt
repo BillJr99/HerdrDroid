@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.billmongan.herdrdroid.quotaOffline
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.Screen
@@ -364,7 +365,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolea
                 // Both lines read the app's usage reading, so the percent and the badge cannot
                 // disagree about the same pane; the pane's own reading is the fallback when the
                 // app has none.
-                val paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(quota, s.pane, model)
+                val paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(quota, s.pane, model, vm.quotaOffline(s.server.id))
                 if (vm.showQuotas && s.pane.agent != null) {
                     AgentQuota(paneQuota, quota, model, vm.holdFor(s.server.id, s.pane), s.pane.agent)
                 } else if (vm.showQuotas) paneQuota?.let { PaneQuotaText(it) }
