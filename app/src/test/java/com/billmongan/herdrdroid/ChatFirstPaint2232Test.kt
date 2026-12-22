@@ -90,7 +90,7 @@ class ChatFirstPaint2232Test {
 
     private fun keep(id: String, agent: String = "codex", text: String = "kept reply $id", session: String? = null) =
         assertTrue(store.save("paint", id, CachedChat(listOf(TextItem("k-$id", text)), """{"off":1}""", false, null, agent = agent,
-            times = mapOf("k-$id" to 1L), session = session)))
+            times = mapOf("k-$id" to 1L), session = session, terminal = "t-$id", host = hostDigest(server))))
 
     private fun answer(vararg texts: String) = """{"ok":true,"cur":{"off":2},"reset":false,"items":[${texts.joinToString { """{"k":"$it","t":"text","text":"$it"}""" }}]}"""
     private val noLog = """{"ok":false,"why":"no log"}"""

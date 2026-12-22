@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid
 
 import android.app.Application
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.transcript.CachedChat
 import com.billmongan.herdrdroid.transcript.ChatStore
 import com.billmongan.herdrdroid.transcript.Item
@@ -38,6 +39,31 @@ internal fun readSession(r: TranscriptRead, asked: String?): String? = r.live?.t
  */
 internal fun otherSession(kept: String?, p: Pane, live: LiveSession?): Boolean =
     p.sessionId != null && kept != p.sessionId && (kept == null || live?.takeIf { it.herdrStale && it.herdrSid == p.sessionId && it.terminal == p.terminalId }?.sid != kept)
+
+/** A digest of the computer a server entry reaches, so an edited entry does not show the old one's chats. */
+internal fun hostDigest(s: Server): String = java.security.MessageDigest.getInstance("SHA-256")
+    .digest("${s.host}\n${s.port}\n${s.user}\n${s.wsUrl.orEmpty()}".toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+
+/**
+ * The kept chat [c] is not [p]'s: another session's, another computer's, or, with no session to name it, not
+ * known to be from the terminal now in the pane.
+ */
+internal fun otherChat(c: CachedChat, p: Pane, server: Server?, live: LiveSession?): Boolean =
+    otherSession(c.session, p, live) || c.host != null && server != null && c.host != hostDigest(server) ||
+        p.sessionId == null && p.terminalId != null && c.terminal != p.terminalId
+
+/** Where the shown chat's items were read from. */
+internal data class ItemsFrom(val session: String? = null, val terminal: String? = null, val host: String? = null)
+
+internal val CachedChat.from get() = ItemsFrom(session, terminal, host)
+
+internal fun itemsFrom(r: TranscriptRead, asked: String?, terminal: String?, server: Server?) =
+    ItemsFrom(readSession(r, asked), terminal, server?.let(::hostDigest))
+
+/** This chat, stamped with where [r] was read, unless the read changed none of its items. */
+internal fun CachedChat.readFrom(r: TranscriptRead, asked: String?, p: Pane, server: Server?): CachedChat =
+    if (!r.reset && r.items.isEmpty()) this
+    else itemsFrom(r, asked, p.terminalId, server).let { copy(session = it.session, terminal = it.terminal, host = it.host) }
 
 /**
  * The occupant of the pane on screen as last known, so another one taking it over drops the shown chat. A
