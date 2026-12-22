@@ -62,8 +62,15 @@ class LongQuestion2233Test {
     /** The old layout in full; its pane shows the last rows and the rest is scrollback. */
     private fun old(q: String, w: Int, tabs: Boolean): String {
         val all = labels.flatMapIndexed { i, l -> listOf("${if (i == 0) "❯" else " "} ${i + 1}. $l") + wrap(notes[i], w - 6).map { "     $it" } }
-        return (listOf("● Earlier words of the chat.", "", "─".repeat(w), if (tabs) "←  ☐ Garden  ☐ Tools  ✔ Submit  →" else " ☐ Garden ", "") + wrap(q, w - 2) + "" + all +
+        return (listOf("● Earlier words of the chat.", "", "─".repeat(w), if (tabs) "← \u001B[48;5;153m ☐ Garden 1.4 \u001B[49m ☐ Tools  ✔ Submit  →" else " ☐ Garden 1.4 ", "") + wrap(q, w - 2) + "" + all +
             "  4. Type something." + "─".repeat(w) + "  5. Chat about this" + "" + wrap("Enter to select · " + (if (tabs) "Tab/Arrow keys to navigate" else "↑/↓ to navigate") + " · Esc to cancel", w - 2)).joinToString("\n")
+    }
+
+    /** Every word of [q] is in [shown], as often as asked: a card puts the question itself first and what led to it under it. */
+    private fun allWords(q: String, shown: String): Boolean {
+        fun count(s: String) = Regex("""[\p{L}\p{N}]+""").findAll(s).groupingBy { it.value }.eachCount()
+        val has = count(shown)
+        return count(q).all { (w, n) -> (has[w] ?: 0) >= n }
     }
 
     private fun letters(s: String) = s.filter(Char::isLetterOrDigit)
@@ -91,19 +98,20 @@ class LongQuestion2233Test {
                 val card = p?.let { questionRead(text, it, "claude", "2.1.354", true) }?.let { r ->
                     val confirm = QuestionConfirm(); var up = false; repeat(6) { up = confirm.decide("m", r).shows == CardShows.CARD }; up } ?: false
                 val shown = p?.shownParts()?.let { CardFormat.format(it, c.raw) }?.joinToString("\n") { CardFormat.plain(it) }.orEmpty()
-                val whole = letters(q) in letters(shown)
+                val whole = allWords(q, shown)
                 val cut = p != null && said.any { it in shown || it in p.question }
                 val confident = card && ChatFallback.confident(p)
                 val notesWhole = p != null && notes.all { d -> p.choices.any { letters(it.description.orEmpty()) == letters(d) } }
                 // What the app has to read: the screen, the scrollback, or the log. "+3 more options" with neither can't be answered.
                 fun holds(t: String) = letters(t.lines().joinToString("") { it.replace("│", "") }).let { l -> letters(q) in l && (labels + notes).all { letters(it) in l } }
-                val need = holds(c.raw) || c.log != null || c.history != null && holds(c.history)
-                // A lone list to tick is read in Chat and answered with the terminal's keys (2.2.20).
-                val lone = c.multi && !tabs
+                val tall = c.raw.lines().count { it.isNotBlank() } > 80
+                val need = !tall && (holds(c.raw) || c.log != null || c.history != null && holds(c.history))
+                // A list to tick that stands alone, or whose top is cut, is read in Chat and answered with the terminal's keys there.
+                val keys = c.multi && (!tabs || "↑" in c.raw.lines().takeLast(6).joinToString("").substringBefore("↑/↓"))
                 val state = "$n $w blank=$blank tabs=$tabs ${c.name}: confident=$confident whole=$whole saysCut=$cut notes=$notesWhole need=$need"
                 println("LONG $state")
-                if (!blank && n <= 500) println("SHOWN ${p?.choices?.map { it.label }} review=${p?.terminalReview} unread=${p?.unreadQuestion} clipped=${p?.clipped} title=${p?.question}\nBODY $shown\nNOTES ${p?.choices?.map { it.description }}")
-                if (confident && !whole && !cut || need && !(whole && (confident || lone)) || !need && p == null || confident && whole && !notesWhole) bad += state
+                if (confident && !whole && !cut || need && !(whole && (confident || keys)) || !need && p == null || confident && whole && !notesWhole) bad += state +
+                    "\n    review=${p?.terminalReview} off=${p?.topOffScreen} choices=${p?.choices?.size} title=${p?.question?.take(80)} | ${shown.take(120).replace("\n", " / ")}"
             }
         }
         assertTrue("${bad.size} long questions without their whole text:\n" + bad.joinToString("\n"), bad.isEmpty())

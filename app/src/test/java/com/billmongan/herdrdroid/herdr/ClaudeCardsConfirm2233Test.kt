@@ -20,8 +20,7 @@ class ClaudeCardsConfirm2233Test {
         var up = false
         repeat(6) { up = confirm.decide("m", read).shows == CardShows.CARD }
         return if (up && answersItself(card)) null else "shown=$up answers=${answersItself(card)} topped=${read.topped} complete=${read.complete} " +
-            "refused=${read.refused} top off=${card.topOffScreen} write-in=${card.claudeWriteIn} action=${card.claudeCheckboxAction?.label} ${card.choices.map { it.label.take(24) }}\n" +
-            "  CARD $card\n  AGAIN ${detectPrompt(text, true, "claude", null)?.forCard()}\n  VISIBLE ${claudeGutteredVisibleAsk(stripAnsi(text), text)}"
+            "refused=${read.refused} top off=${card.topOffScreen} write-in=${card.claudeWriteIn} action=${card.claudeCheckboxAction?.label} ${card.choices.map { it.label.take(24) }}"
     }
 
     @Test fun everyClaudeCardIsConfirmed() = runBlocking {
