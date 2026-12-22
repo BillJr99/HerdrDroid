@@ -27,6 +27,8 @@ internal data class BangRequest(val command: String, val sendText: String?, val 
     val ids: Set<String> = emptySet(),
     /** The chat item that asked last. */
     val item: String? = null,
+    /** 2.2.33: a "! command" that has its paragraph to itself, under words that report nothing: as good as a block. */
+    val alone: Boolean = false,
 ) {
     val multiLine: Boolean get() = '\n' in command
 }
@@ -91,8 +93,8 @@ internal object BangCommands {
                 if (plan && !r.explicitBang) continue
                 val ids = setOfNotNull("item ${item.key}\n${r.command}", turn?.let { "turn $it\n${r.command}" })
                 if (ids.any(settled)) { live.remove(r.command); answered += r.command; continue }
-                // "`! make` worked" names an answered command; only a block or "again" asks for it anew.
-                if (r.command in answered && !r.fenced && !AGAIN.containsMatchIn(item.text)) continue
+                // "`! make` worked" names an answered command; only a block, a line of its own or "again" asks for it anew.
+                if (r.command in answered && !r.fenced && !r.alone && !AGAIN.containsMatchIn(item.text)) continue
                 if ((i <= typed || !finished && i > newestTurn) && ids.none(open)) continue
                 live[r.command] = r.copy(ids = live[r.command]?.ids.orEmpty() + ids, item = item.key)
             }
@@ -445,7 +447,7 @@ internal object BangCommands {
             // A line that starts with "! " is a command on its own (only that line; prose has "!" elsewhere).
             val bare = if (line.length - line.trimStart(' ').length <= 3) fromBlock(listOf(line)) else null
             if (bare != null) {
-                if (anyBare || !optional && (!PROSE.containsMatchIn(bare.command) || '"' in bare.command || '\'' in bare.command)) out += bare.copy(fenced = false)
+                if (anyBare || !optional && (!PROSE.containsMatchIn(bare.command) || '"' in bare.command || '\'' in bare.command)) out += bare.copy(fenced = false, alone = item == null && !notOrder(lastSentence(before)))
                 before = ""
                 afterCommand = true
                 i++
@@ -456,10 +458,11 @@ internal object BangCommands {
             if (asked != null) out += asked
             else {
                 if (line.length - line.trimStart(' ').length <= 3 && !own) out += ordered(line)
+                val alone = item == null && SPAN.matchEntire(line.trim()) != null && !notOrder(lastSentence(before))
                 for (m in SPAN.findAll(line)) fromSpan(m.groupValues[2])?.takeIf {
                     val lead = leadIn(line, m.range.first)
                     !notOrder(lead) && (anyBare || !offeredOnly(lead) && !(optional && line.substring(0, m.range.first).isBlank()))
-                }?.let(out::add)
+                }?.let { out += it.copy(alone = alone) }
             }
             if (line.isNotBlank()) {
                 before = line
@@ -469,7 +472,8 @@ internal object BangCommands {
             }
             i++
         }
-        return out.distinctBy { it.command }
+        val alone = out.filter { it.alone }.mapTo(HashSet()) { it.command }
+        return out.distinctBy { it.command }.map { if (it.command in alone) it.copy(alone = true) else it }
     }
 
     private fun isClose(line: String, marker: String): Boolean {

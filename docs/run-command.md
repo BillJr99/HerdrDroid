@@ -21,7 +21,7 @@ The card stays until you run or dismiss it, or until the agent takes the request
 
 While a card waits, the pane that asked also shows the same **Needs you** state as a question in the agent list and the drawer, not only in the Questions count. It clears when the card is run, dismissed, taken back, or the pane's agent session changes. A card belongs to one server, so it never marks a pane on another server.
 
-A request you ran or dismissed does not come back, also after a restart. To remember it, the app stores a fingerprint of the request and not the command. When the agent asks for the same command again later, that is a new request with a new card.
+A request you ran or dismissed does not come back, also after a restart. To remember it, the app stores a fingerprint of the request and not the command. When the agent asks for the same command again later, that is a new request with a new card. The command has to be in a code block or on a line of its own (2.2.33), or the message has to say "again". A sentence that only names it, such as "`! make` worked", opens none.
 
 ## With a long press
 

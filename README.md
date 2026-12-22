@@ -1076,6 +1076,7 @@ To keep a new test class safe:
 - A command card no longer keeps offering **Run again** after the agent took the command. It closes when the chat shows that the command ran or Claude Code's screen shows that it is queued, also after a restart of the app. The next command keeps its own card, and nothing is sent twice.
 - **Run** on a command card works for every agent. For Pi, Oh My Pi and other agents whose commands open a new tab, the app often gave up while the tab's shell was still starting. It now waits for the shell. The card says **Running** at once, waits by itself when the command can't go yet, and closes when the command has started. **Dismiss** always closes it.
 - What an agent writes down before it runs a command itself no longer opens a card. A card needs a finished turn whose last message asks for the command.
+- When an agent asks again for a `! command` that you ran or dismissed before, a new card opens if the command stands on a line of its own. Until now it had to be in a code block.
 - A command that an agent only offers, such as how to undo a change, no longer opens a card. A long press on the message still runs it.
 - While Claude Code holds a `!` command until its turn ends, the chat says so. When it moves one to the background, the chat says that too, and says how the command ended.
 - An agent that reports itself blocked for a few seconds and then works on no longer raises an alert that its screen can't be read, and **Waiting on you** no longer calls such a pane unreadable. A question still alerts as soon as the app reads it.
