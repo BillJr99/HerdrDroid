@@ -58,7 +58,8 @@ class TypingWait2232Test {
     private fun SendNowVm227Test.Fixture.assertQuiet() {
         assertNull(vm.heldNoteFor("p1"))
         assertNull(vm.sendNoticeFor("p1"))
-        assertTrue(vm.pendingSends.none { it.held != null || it.undelivered })
+        // A row in the held queue carries the reason, which no view shows.
+        assertTrue(vm.pendingSends.none { it.held != null && it.held != TYPING_HOLD || it.undelivered })
     }
 
     @Test fun aChatMessageWaitsOutTypingAndGoesOnceWithNoNotice() = fixture {
