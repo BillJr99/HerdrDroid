@@ -193,6 +193,8 @@ class PanePrefetchTest {
         }
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            // 2.2.33: the app reads each server's approval queue by itself; this computer has no such tool.
+            if (" ask-queue " in command) return ExecResult(127, "", "")
             // Background context and usage reports reach the seam since hd-flaky-stalestatus-1215; a poll
             // left running must fail quietly here, not throw into whichever test runs next.
             if (command == com.billmongan.herdrdroid.herdr.CONTEXT_COMMAND ||
