@@ -1067,6 +1067,7 @@ To keep a new test class safe:
 
 - Terminal view shows only the terminal and its keys. Question, approval and command cards are in Chat and the Questions view, and **Back to chat** leads to a card that waits. See [Questions](#questions).
 - A long question says when there is more of it to scroll, inside its card.
+- More Claude Code questions get their card: a list to tick with no row for a typed answer, a typed answer still being edited, the "Enter plan mode?" dialog, and questions whose tab bar wraps over several rows in a narrow pane.
 - A question the app cannot read leaves its layout, with the words masked, in the diagnostic log.
 
 ### 2.2.32

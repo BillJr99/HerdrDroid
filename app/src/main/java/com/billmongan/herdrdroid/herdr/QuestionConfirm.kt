@@ -96,6 +96,8 @@ internal fun questionRead(text: String, p: Prompt, agent: String?, version: Stri
         else withoutClaudeChromeUnderDialog(withoutClaudeStatusNotices(unwrapClaudeAskBar(text)))
     val plain = stripAnsi(text)
     if (p.claudeAsk && (claudeGutteredTabAsk(plain, styled = text) == p || claudeGutteredVisibleAsk(plain, styled = text) == p ||
+            // 2.2.33: a typed answer stands where its row's label was, so [dialogRead] never found the row.
+            claudeLiveCheckboxWriteIn(plain, styled = text) == p ||
             claudeVisibleCheckboxAsk(plain, styled = text) == p || claudeVisibleClippedSubmit(plain) == p ||
             (claudeVisibleSubmitReview(plain) == p &&
                 (TAB_CURRENT_MARK in plain ||
@@ -156,6 +158,8 @@ private val ECHO_ROW = Regex("""^[❯›]\s+(?!\d{1,2}[.)\s])\S""")
 /** The same, numbered: the user's own numbered message echoed at the left edge ("❯ 1. text"). */
 private val NUMBERED_ECHO_ROW = Regex("""^[❯›]\s+\d{1,2}[.)]\s""")
 
+private val NUMBERED_ROW = Regex("""^[\s│┃]*[❯›>]?\s*(\d{1,2})[.)]\s""")
+
 /** How many rows with text may sit between a dialog's last option and its footer. */
 private const val FOOTER_WITHIN = 8
 /** How far above its first option a dialog's top edge may be, and how many edges are tried. */
@@ -192,9 +196,13 @@ internal fun dialogRead(
     var at = rows.indexOfLast { letters(it).contains(heads.last()) && !isDialogFooterRow(it, agent) }
     if (at < 0) return unproven
     val last = at
-    for (h in heads.dropLast(1).asReversed()) {
+    // 2.2.33: the row with the option's own number first. A description that names the option ("Continue fixing lane-a")
+    // stood in for it, and the real first row above then read as an echoed prompt.
+    val keys = p.choices.filter { it.keys != OMP_STEER }.map { it.keys }
+    for ((i, h) in heads.withIndex().toList().dropLast(1).asReversed()) {
         val from = if (p.horizontal) at else at - 1
-        at = (from downTo maxOf(0, at - 12)).firstOrNull { letters(rows[it]).contains(h) } ?: return unproven
+        val near = (from downTo maxOf(0, at - 12)).filter { letters(rows[it]).contains(h) }
+        at = near.firstOrNull { NUMBERED_ROW.find(rows[it])?.groupValues?.get(1) == keys[i] } ?: near.firstOrNull() ?: return unproven
     }
     val first = at
     val footer = (last + (if (p.horizontal) 0 else 1)..rows.lastIndex).filter { rows[it].isNotBlank() }

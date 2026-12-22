@@ -56,6 +56,14 @@ internal fun parsePlainAskBar(row: String): List<Pair<QTab, Int>>? {
     }.takeIf { tabs -> tabs.all { (q, _) -> q.title.isNotEmpty() && q.title.length <= PLAIN_TITLE_MAX && (drawn || !SENTENCE_MARK.containsMatchIn(q.title)) } }
 }
 
+/** How many rows under its first a wrapped tab bar may take: five questions and "Submit" in a pane 40 columns wide. */
+private const val WRAPPED_BAR_ROWS = 3
+
+private fun barStart(row: String) = row.trimStart().let { it.startsWith("Ask  ") || it.startsWith("←  ") }
+
+private fun wholeBar(row: String): Boolean =
+    if (row.trimStart().startsWith("←")) row.trimEnd().endsWith("→") && parseTabBar(row) != null else parsePlainAskBar(row) != null
+
 /**
  * 2.2.19 (captured from Claude Code 2.1.351 at 60 columns): a bar too wide for the pane wraps, and its last
  * tabs go to the next row ("Ask  Main hold   0913 deps   Flash   Stale cards" over "   Submit"). Neither row
@@ -68,13 +76,24 @@ internal fun unwrapClaudeAskBarRows(rows: List<String>): List<String> {
     var out: MutableList<String>? = withClaudeAskTopRule(rows)
     for (i in 1 until rows.size - 1) {
         val plain = stripAnsi(rows[i]).trimEnd()
-        if (!plain.trimStart().startsWith("Ask  ") || parsePlainAskBar(plain) != null) continue
+        if (!barStart(plain) || wholeBar(plain)) continue
         if (!CLAUDE_DIALOG_TOP_RULE.matches(stripAnsi(rows[i - 1]))) continue
-        val next = stripAnsi(rows[i + 1]).trim()
-        if (next.isEmpty() || parsePlainAskBar("$plain   $next") == null) continue
-        val o = out ?: rows.toMutableList().also { out = it }
-        o[i] = rows[i].trimEnd() + "   " + rows[i + 1].trimStart()
-        o[i + 1] = ""
+        // 2.2.33: up to three more rows, and the older bar between arrows too.
+        var text = plain
+        var styled = rows[i].trimEnd()
+        for (n in 1..WRAPPED_BAR_ROWS) {
+            val next = rows.getOrNull(i + n)?.let { stripAnsi(it).trim() }.orEmpty()
+            if (next.isEmpty()) break
+            // A box glyph starts a tab; other words on the next row go on with the last title.
+            val gap = if (plain.trimStart().startsWith("Ask")) "   " else if (next.first() in "☐☒✔✓→") "  " else " "
+            text += gap + next
+            styled += gap + rows[i + n].trimStart()
+            if (!wholeBar(text)) continue
+            val o = out ?: rows.toMutableList().also { out = it }
+            o[i] = styled
+            for (k in 1..n) o[i + k] = ""
+            break
+        }
     }
     return out ?: rows
 }
