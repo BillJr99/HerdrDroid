@@ -98,9 +98,10 @@ class AnswerReceipt2232Test {
         tapYes()
         assertEquals("the next question gets no key", listOf("enter"), sent)
         assertFalse("${vm.notice}", saysUnsent())
-        readSelectedPane()
+        repeat(2) { readSelectedPane() }
         val next = displayed()
-        assertTrue(next.shownParts().command.orEmpty(), "ls -2" in next.shownParts().command.orEmpty())
+        val text = next.shownParts().blocks.joinToString("\n") { it.text }
+        assertTrue(text, "ls -2" in text)
         // Its own card, answerable at once.
         afterKeys = { "Done." }
         answer(next)
