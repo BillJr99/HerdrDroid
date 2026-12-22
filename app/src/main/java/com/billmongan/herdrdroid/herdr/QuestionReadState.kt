@@ -119,9 +119,12 @@ internal class QuestionReads {
          * Whether the dialog's own key hints are drawn near the bottom: a dialog draws them last. Not Copilot's, which
          * draws the box for a typed answer under them, and not Muse's review, whose hints stand over its rows (2.2.32).
          */
-        internal fun wholeDialog(screen: String, agent: String?): Boolean = !agent.equals("copilot", true) &&
-            stripAnsi(screen).replace("\r", "").lines().filter { it.isNotBlank() }.takeLast(FOOTER_ROWS)
-                .any { it.trim().first() !in BOX_END && MUSE_REVIEW !in it && isDialogFooterRow(it, agent) }
+        internal fun wholeDialog(screen: String, agent: String?): Boolean {
+            if (agent.equals("copilot", true)) return false
+            val rows = stripAnsi(screen).replace("\r", "").lines().filter { it.isNotBlank() }
+            if (rows.takeLast(FOOTER_ROWS + 1).any { MUSE_REVIEW in it }) return false
+            return rows.takeLast(FOOTER_ROWS).any { it.trim().first() !in BOX_END && isDialogFooterRow(it, agent) }
+        }
 
         private const val FOOTER_ROWS = 4
     }

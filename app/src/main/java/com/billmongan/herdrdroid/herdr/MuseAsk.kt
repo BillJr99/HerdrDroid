@@ -36,13 +36,18 @@ private fun museDialogEnd(rows: List<String>): Int? {
 }
 
 /** Muse's open question or its review step on [plain], or null. One the app can't read whole shows its rows and no choices. */
-internal fun detectMuseAsk(plain: String): Prompt? {
+internal fun detectMuseAsk(plain: String, styled: String = plain): Prompt? {
     val rows = plain.lines().map { it.trimEnd() }
     val end = museDialogEnd(rows) ?: return null
-    return museQuestion(rows, end) ?: museReview(rows, end)
+    return museQuestion(rows, styled.lines(), end) ?: museReview(rows, end)
 }
 
-private fun museQuestion(rows: List<String>, end: Int): Prompt? {
+private val INK = Regex("""\u001B\[([0-9;]+)m(?=[^\u001B]*[^\s\u001B])""")
+
+/** The colour that the last words of a styled row are drawn in, or null. */
+private fun ink(row: String?): String? = row?.let { INK.findAll(it).map { m -> m.groupValues[1] }.lastOrNull { c -> c != "0" } }
+
+private fun museQuestion(rows: List<String>, styled: List<String>, end: Int): Prompt? {
     // The key hints wrap in a narrow pane: joined from the blank row over them, they end with the way out.
     val hintAt = (end downTo maxOf(0, end - 8)).takeWhile { rows[it].isNotBlank() }.lastOrNull() ?: return null
     val block = rows.subList(hintAt, end + 1).map { it.trim() }
@@ -75,9 +80,10 @@ private fun museQuestion(rows: List<String>, end: Int): Prompt? {
             }
             over == null -> return null
             MUSE_ASK_NOTE.matches(rows[i]) -> typing = true
-            // A wrapped row goes on under its own column.
-            rows[i].length - rows[i].trimStart().length >= over.column - 1 -> over.note += " " + rows[i].trim()
-            else -> over.label += " " + rows[i].trim()
+            // In a narrow pane a description stands under its label, in another colour than the label's own wrapped words.
+            over.column == Int.MAX_VALUE && over.note.isEmpty() && styled.size == rows.size && ink(styled[i]) != null && ink(styled[i]) == ink(styled[i - 1]) ->
+                over.label += " " + rows[i].trim()
+            else -> over.note += " " + rows[i].trim()
         }
     }
     val choices = found.map { r ->

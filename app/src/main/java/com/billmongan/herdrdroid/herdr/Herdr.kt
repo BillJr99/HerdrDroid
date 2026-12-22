@@ -6026,7 +6026,7 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     }
     // Before the styles are stripped: they are the only mark of Muse's highlighted option (2.1.0).
     if (agent.equals("muse", true)) detectMuseQuotaDialog(text)?.let { return it }
-    if (agent.equals("muse", true)) (detectMuseTrustDialog(plain) ?: detectMuseAsk(plain))?.let { return it }
+    if (agent.equals("muse", true)) (detectMuseTrustDialog(plain) ?: detectMuseAsk(plain, text))?.let { return it }
     if (agent == null || agent.equals("vibe", true)) detectVibeRelease(text, allowGenericReview = true)?.let { return it }
     // 2.2.7 (the user: "show the whole question"): Oh My Pi's and pi's boxed multi-question Ask dialog.
     if (agent?.lowercase() in setOf("omp", "pi")) OmpAsk.prompt(plain)?.let { return it }
