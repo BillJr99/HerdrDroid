@@ -1942,7 +1942,7 @@ class BackgroundVm228Test {
         writeReply = kotlinx.coroutines.CompletableDeferred()
         state("link", Link.CONNECTED)
         vm.viewModelScope.launch { vm.flushQueue() }
-        drain()
+        drain(ms = 100)     // it goes as a held message does: first check after two seconds
         assertEquals("the replay is being written", 1, copies(text))
         return rows(text).single()
     }

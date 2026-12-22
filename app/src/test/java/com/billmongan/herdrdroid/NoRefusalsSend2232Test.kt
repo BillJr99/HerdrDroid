@@ -124,9 +124,10 @@ class NoRefusalsSend2232Test {
             seconds(300)
             assertTrue("nothing goes while away: $writes", writes.isEmpty())
             state("foreground", true)
+            state("locked", false)      // the app lock may have come on meanwhile: you unlock
             seconds(60) { writes.isNotEmpty() }
             seconds(20)
-            assertEquals(listOf("prompt:when I am back"), writes)
+            assertEquals("locked=${vm.locked} quiet=${vm.keptQuiet} link=${vm.link} pane=${vm.pane("p1")?.status} ${vm.pendingSends}", listOf("prompt:when I am back"), writes)
         } finally { vm.changeKeepConnected(before) }
     }
 
