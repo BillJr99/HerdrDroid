@@ -65,15 +65,31 @@ internal fun AppViewModel.heldAdmission(p: AppViewModel.PendingSend): () -> Bool
     return { began || (!locked && !keptQuiet).also { began = it } }
 }
 
+/** Your own command that starts or opens another session, once it went to the pane: from which session, and the first one seen after it. */
+internal class OwnSessionCommand(val row: Long?, val at: Long, val from: String?) { @Volatile var to: String? = null }
+
+private val SESSION_STARTERS = setOf("/clear", "/new", "/reset", "/resume", "/session", "/sessions", "/fork", "/branch", "/continue", "/switch", "/compress")
+private val Pane.anySession: String? get() = namedSession ?: terminalId
+
+/** [text] went to [pane], as the row [row] or from a menu. */
+internal fun AppViewModel.noteOwnCommand(server: String?, pane: Pane, text: String, row: Long? = null) {
+    if (text.trim().substringBefore(' ').lowercase() in SESSION_STARTERS)
+        ownCommands[server to pane.id] = OwnSessionCommand(row, System.currentTimeMillis(), pane.anySession)
+}
+
 /**
- * Whether [now] runs another session than the one [p] was written for. A session that your own command (/clear, /resume)
- * may have started is no such change: one sent at most two minutes before [p], or since, counts as yours.
+ * Whether [now] runs another session than the one [p] was written for. The first session that your own command (/clear,
+ * /resume) started is no such change, when the command went at most two minutes before [p], or since. The command's own
+ * row gets no such pass, and neither does a session after that one.
  */
 internal fun AppViewModel.sessionReplaced(p: AppViewModel.PendingSend, now: Pane): Boolean {
     val was = p.recipient ?: return false
     val changed = if (was.namedSession != null && now.namedSession != null) was.namedSession != now.namedSession
         else was.terminalId != null && now.terminalId != null && was.terminalId != now.terminalId
-    return changed && (ownCommandAt[p.serverId to p.paneId] ?: 0L) < p.at - 120_000L
+    if (!changed) return false
+    val own = ownCommands[p.serverId to p.paneId]?.takeIf { it.row != p.id && it.at >= p.at - 120_000L && it.from == was.anySession } ?: return true
+    if (own.to == null) own.to = now.anySession
+    return own.to != now.anySession
 }
 
 /** How long a queued message that could not go waits before its next try: 15 seconds, then longer, at most two minutes. */
@@ -110,6 +126,8 @@ internal const val KEY_CHECK_FAILED = "Not sent: the check on the computer faile
 internal const val KEY_STILL_CHECKING = "Not sent: an earlier key is still being checked."
 internal const val KEY_QUEUE_MOVED = "Not sent: Claude's screen changed (its queued messages, a task, text in the input box, or a dialog)."
 
+internal const val KEY_TASK_MOVED = "Not sent: Claude's screen changed (a different or second task, text in the input box, or a dialog)."
+
 private val PASSING_KEYS = setOf(KEY_VIEW_CHANGED, KEY_RELINKED, KEY_NOT_CONNECTED, KEY_LANE_BUSY, KEY_CHECK_FAILED, KEY_STILL_CHECKING, KEY_QUEUE_MOVED,
     com.billmongan.herdrdroid.herdr.KEY_UNREAD, com.billmongan.herdrdroid.herdr.KEY_SCROLLED, "Not sent: Claude's screen couldn't be read.")
 
@@ -135,6 +153,37 @@ internal fun AppViewModel.pressClaudeSendNow(asked: AppViewModel.ClaudeSendNowAs
             }
             if (android.os.SystemClock.elapsedRealtime() >= until)
                 return@launch paneFlash(asked.serverId, asked.paneId, "$why The messages stay in Claude's queue, and Claude reads them after its current step.", null)
+            delay(2_000)
+        }
+    }
+}
+
+/**
+ * 2.2.33: Background on one named command. What passes by itself (an open question, a moving screen, another action on the
+ * pane, a lost link) is tried again for up to two minutes. Each try reads the pane afresh and needs the same agent and that
+ * very command. Any other answer, or the last one, is said the usual way, with its dialog.
+ */
+internal fun AppViewModel.backgroundWhenAble(paneId: String, occupant: Pane, task: String) {
+    val until = android.os.SystemClock.elapsedRealtime() + typingWaitMs
+    val server = current?.id
+    val key = com.billmongan.herdrdroid.herdr.ClaudeTaskKey.CTRL_B
+    viewModelScope.launch {
+        while (current?.id == server) {
+            val asks = pane(paneId)?.let(::hasPendingQuestion) == true
+            val last = android.os.SystemClock.elapsedRealtime() >= until
+            if (asks && last) return@launch flash("Not sent: ${occupant.agentName} has a question open. Answer it first.")
+            if (!asks && !linkDown) {
+                val first = CompletableDeferred<String>()
+                claudeTaskKey(paneId, key, { true }, expectTask = task, expect = occupant) { said ->
+                    if (!said.startsWith("Not sent")) flash(said)
+                    first.complete(said)
+                }
+                val why = first.await()
+                if (!why.startsWith("Not sent")) return@launch
+                // This try still holds the pane for a moment; a call before it lets go would say nothing.
+                while (paneId in backgroundingPanes) delay(50)
+                if (last || why !in PASSING_KEYS && why != KEY_TASK_MOVED) return@launch claudeTaskKey(paneId, key, { true }, expectTask = task, expect = occupant)
+            }
             delay(2_000)
         }
     }

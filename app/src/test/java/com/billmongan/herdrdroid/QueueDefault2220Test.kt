@@ -620,13 +620,13 @@ class QueueDefault2220Test {
         rule.runOnUiThread { vm.runCommand("p1", "/model opus") }
         rule.waitForIdle()
         rule.onNodeWithText(WAITING).assertExists()
-        rule.onNodeWithText("Change the model").assertExists()
+        rule.onNodeWithText("Change the model to opus").assertExists()
         quiet()
         assertTrue(vm.menuActionWaiting("p1"))
         rule.onNodeWithText("Remove").performClick()
         rule.waitForIdle()
         assertFalse(vm.menuActionWaiting("p1"))
-        rule.onNodeWithText("Change the model").assertDoesNotExist()
+        rule.onNodeWithText("Change the model to opus").assertDoesNotExist()
         passes()
         assertTrue("dropped: $writes", writes.isEmpty())
     }
@@ -824,31 +824,31 @@ class QueueDefault2220Test {
         assertEquals(listOf("prompt:before", "prompt:/model opus", "prompt:after"), prompts())
     }
 
-    /** With the agent at work: a row that says why, and no note over the chat. */
-    @Test fun aModelChangeOnABusyAgentIsAQueuedRowToo() = screen {
+    /** With the agent at work: a new session is a row that says why, and no note over the chat. */
+    @Test fun aNewSessionOnABusyAgentIsAQueuedRowToo() = screen {
         send("first")
-        model()
+        rule.runOnUiThread { vm.newSession("p1") }
         send("second")
-        assertEquals("Change the model", vm.linkWaitFor("p1"))
+        assertEquals("Start a new session", vm.linkWaitFor("p1"))
         rule.onNodeWithText("Waits because", substring = true).assertExists()
         quiet()
         passes(2)
         assertTrue("$writes", writes.isEmpty())
         becomes(Status.IDLE)
         until("all") { prompts().size >= 3 }
-        assertEquals(listOf("prompt:first", "prompt:/model opus", "prompt:second"), prompts())
+        assertEquals(listOf("prompt:first", "prompt:/clear", "prompt:second"), prompts())
         assertNull(vm.linkWaitFor("p1"))
     }
 
     @Test fun aNewerMenuActionReplacesTheRowOfTheOfflineOne() = screen {
         down()
         model()
-        assertEquals("Change the model", vm.linkWaitFor("p1"))
+        assertEquals("Change the model to opus", vm.linkWaitFor("p1"))
         up()
         rule.runOnUiThread { vm.newSession("p1") }
         rule.waitForIdle()
         assertEquals("Start a new session", vm.linkWaitFor("p1"))
-        rule.onNodeWithText("Change the model").assertDoesNotExist()
+        rule.onNodeWithText("Change the model to opus").assertDoesNotExist()
     }
 
     @Test fun theSecondMessageWaitsUntilTheAgentIsReadyAgain() = screen {

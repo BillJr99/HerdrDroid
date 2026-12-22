@@ -95,7 +95,8 @@ internal class AnswerAttempt {
         val keys = (input as? CardInput.Keys)?.keys
         // A key tapped on the card is the answer itself.
         if (keys != null && of?.act !is AnswerAct.Key) {
-            if (keys.all { it in MOVES }) return
+            // Raise and Lower effort on Claude's model list are one arrow each: there it is the whole answer.
+            if (keys.all { it in MOVES } && of?.prompt?.claudeModelControl != true) return
             if (keys.all { it in EDITS } || keys == listOf("z") && of?.prompt?.grokAsk == true && of?.act is AnswerAct.Typed) { wrote = true; return }
         }
         wrote = true
@@ -176,7 +177,7 @@ internal fun AppViewModel.canWaitForLink(server: String, paneId: String, p: Prom
     isMenu(p) || com.billmongan.herdrdroid.herdr.tellsApart(cardCache.get(server, paneId, null)?.let { rowsAboveAsk(it.screen, p) })
 
 /** A question that approves nothing: the same words and choices asked again take the same answer. */
-internal fun isMenu(p: Prompt): Boolean = p.claudeAsk || p.compactAsk != null || p.codexQuestion || p.copilotAsk || p.grokAsk ||
+internal fun isMenu(p: Prompt): Boolean = p.claudeAsk || p.compactAsk != null || p.codexQuestion || p.copilotAsk || p.grokAsk || p.museAsk ||
     p.ompAsk != null || p.ompForm != null || p.hermesClarify || p.openCodeQuestionFrame != null || p.codexQueued
 
 /**

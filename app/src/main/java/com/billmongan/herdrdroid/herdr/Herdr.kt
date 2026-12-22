@@ -3065,6 +3065,8 @@ private val PLACEHOLDER_PATTERNS: Map<String, List<Regex>> = mapOf(
         Regex("""^(?:Explain this codebase|Find and fix a bug in @filename)$"""),
     ),
     "kiro" to KIRO_PLACEHOLDERS,
+    // Antigravity 1.6.1 after Shift+Tab: "Plan mode: research & plan only (shift+tab to cycle)".
+    "agy" to listOf(Regex("""^[A-Z][a-z-]+ mode: [^()]{3,80} \(shift\+tab to cycle\)$""")),
 )
 
 /** True when [text] is one of [agent]'s own placeholder phrases ([COMPOSER_HINTS], [STYLED_HINTS], [MUSE_TIPS], [PLACEHOLDER_PATTERNS]). */
@@ -3579,7 +3581,7 @@ internal fun styledChars(row: String): List<Styled> {
                         27 -> reverse = false
                         39 -> { grey = false; colored = false; rgb = -1; idx = -1 }
                         in 30..37 -> { grey = false; colored = true; rgb = -1; idx = -1 }
-                        90 -> { grey = true; colored = true; rgb = -1; idx = -1 }
+                        90 -> { grey = true; colored = true; rgb = -1; idx = 8 }
                         in 91..97 -> { grey = false; colored = true; rgb = -1; idx = -1 }
                         38 -> {
                             if (ps.getOrNull(k + 1) == 2 && k + 4 < ps.size) { grey = greyRgb(ps[k + 2], ps[k + 3], ps[k + 4]); colored = true; rgb = (ps[k + 2] shl 16) or (ps[k + 3] shl 8) or ps[k + 4]; idx = -1; k += 4 }
@@ -3645,6 +3647,7 @@ internal fun placeholderStyled(agent: String?, c: Styled): Boolean = c.faint || 
     "kiro" -> c.rgb == (158 shl 16 or (158 shl 8) or 158)
     // Freehand 0.1.5 draws its placeholder in xterm-256 grey 247 (not faint).
     "freehand" -> c.idx == 247
+    "agy" -> c.idx == 8
     "grok" -> c.rgb == (128 shl 16 or (128 shl 8) or 128)
     else -> false
 }
@@ -4337,7 +4340,9 @@ private val OPENCODE_AGENT_ROW = Regex("""^\s*[┃│]\s+(Build|Plan)\s+·\s+\S"
  * Claude in its default mode shows none, which reads as "default"; other agents return null.
  */
 fun agentMode(agent: String?, screen: String): String? {
-    val tail = screen.lines().filter { it.isNotBlank() }.takeLast(8).joinToString("\n")
+    // 2.2.33: Claude's mode row stands right under its input box, over any list of helper agents.
+    val under = if (agent.equals("claude", true)) claudeBoxRegion(screen)?.let { screen.lines().drop(it.last + 1).filter { r -> r.isNotBlank() }.take(2) } else null
+    val tail = (under ?: screen.lines().filter { it.isNotBlank() }.takeLast(8)).joinToString("\n")
     // 2.2.0: OpenCode's agent ("Build" or "Plan"), on its input box's bottom row: "┃  Build · <model>".
     if (isOpenCode(agent)) return stripAnsi(screen).lines().takeLast(12)
         .asReversed().firstNotNullOfOrNull { OPENCODE_AGENT_ROW.find(it)?.groupValues?.get(1)?.lowercase() }

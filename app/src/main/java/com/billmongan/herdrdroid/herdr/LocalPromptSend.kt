@@ -26,24 +26,47 @@ internal class LocalPromptSend(private val dispatch: PaneDispatch, private val g
 
     enum class Outcome { SENT, REFUSED, NO_IDENTITY, CONNECTION_CHANGED, UNCERTAIN }
 
-    class Result(val outcome: Outcome, val failure: Exception? = null)
+    /** 2.2.33: which check held a [Outcome.REFUSED] write, so its caller can say it and wait for it. Nothing was typed. */
+    enum class Stop {
+        /** Another write to the pane is still going in. */ LANE,
+        /** The pane is being closed. */ CLOSING,
+        /** The caller's own condition no longer holds. */ NOT_ALLOWED,
+        /** The pane couldn't be read. */ NO_PANE,
+        /** Another agent or session is in the pane. */ OTHER_SESSION,
+        WORKING, QUESTION, SCROLLED, NO_SCREEN,
+        /** [Port.blocked] said so. */ BLOCKED,
+        /** Claude's box is in its "!" mode. */ SHELL,
+        FAILED,
+    }
+
+    class Result(val outcome: Outcome, val failure: Exception? = null, val stop: Stop? = null)
 
     suspend fun send(server: String, expected: Occupant, text: String, allowed: () -> Boolean, port: Port, allowWorking: Boolean = false,
                      byScreen: Boolean = false): Result {
-        val refused = Result(Outcome.REFUSED)
+        fun refused(stop: Stop) = Result(Outcome.REFUSED, stop = stop)
         val key = server to expected.pane
         if (!expected.stable) return Result(Outcome.NO_IDENTITY)
         fun valid() = allowed() && !gate.isClosing(key)
+        // 2.2.33: a menu action reads the end of the pane's text, which a scrolled view does not move.
+        fun atEnd(p: Pane) = byScreen || (p.scrollOffset ?: 0) == 0
         fun ready(p: Pane?) = p != null && Occupant.of(p) == expected &&
-            (p.status == Status.IDLE || p.status == Status.DONE || allowWorking && p.status == Status.WORKING) && (p.scrollOffset ?: 0) == 0
+            (p.status == Status.IDLE || p.status == Status.DONE || allowWorking && p.status == Status.WORKING) && atEnd(p)
         // 2.2.20, a menu action ([byScreen]): herdr calls Claude Code working while only its background agents run; the
         // screen read below decides.
         fun screenDecides(p: Pane?) = byScreen && p != null && Occupant.of(p) == expected && p.status == Status.WORKING &&
-            takesInputDuringBackgroundWork(p.agent) && (p.scrollOffset ?: 0) == 0
-        val release = dispatch.tryAcquire(key) ?: return refused
-        val permit = gate.open(key) ?: run { release(); return refused }
+            takesInputDuringBackgroundWork(p.agent)
+        fun stop(p: Pane?): Stop = when {
+            !valid() -> if (gate.isClosing(key)) Stop.CLOSING else Stop.NOT_ALLOWED
+            p == null -> Stop.NO_PANE
+            Occupant.of(p) != expected -> Stop.OTHER_SESSION
+            p.status == Status.NEEDS_YOU -> Stop.QUESTION
+            !atEnd(p) -> Stop.SCROLLED
+            else -> Stop.WORKING
+        }
+        val release = dispatch.tryAcquire(key) ?: return refused(Stop.LANE)
+        val permit = gate.open(key) ?: run { release(); return refused(Stop.CLOSING) }
         try {
-            if (!valid()) return refused
+            if (!valid()) return refused(stop(null))
             // 2.2.7: too long to type: a checked file in the inbox first, then every check below on a
             // fresh read, and one line pointing at it (pre-review L2: checked after the upload, not before).
             val outgoing = when (LongText.plan(text)) {
@@ -52,30 +75,32 @@ internal class LocalPromptSend(private val dispatch: PaneDispatch, private val g
                     SentFiles.remember(r.path, text); LongText.fileLine(r)
                 }
             }
-            if (!valid()) return refused
+            if (!valid()) return refused(stop(null))
             val fresh = port.pane(expected.pane)
-            if (!valid() || fresh == null || !ready(fresh) && !screenDecides(fresh)) return refused
+            if (!valid() || fresh == null || !ready(fresh) && !screenDecides(fresh)) return refused(stop(fresh))
             val visible = port.viewport(expected.pane)
-            if (!valid() || visible.isNullOrBlank() || port.blocked(fresh, visible)) return refused
+            if (!valid()) return refused(stop(null))
+            if (visible.isNullOrBlank()) return refused(Stop.NO_SCREEN)
+            if (port.blocked(fresh, visible)) return refused(Stop.BLOCKED)
             // Behind a "!", empty or not, the agent's shell would run the text.
-            if (shellModeText(visible, fresh.agent) != null) return refused
-            if (!ready(fresh) && inputStatus(fresh, visible) != Status.IDLE) return refused
+            if (shellModeText(visible, fresh.agent) != null) return refused(Stop.SHELL)
+            if (!ready(fresh) && inputStatus(fresh, visible) != Status.IDLE) return refused(Stop.WORKING)
             // The occupant may have been replaced while the screen was read.
             val last = port.pane(expected.pane)
-            if (!valid() || last == null || !ready(last) && !(screenDecides(last) && inputStatus(last, visible) == Status.IDLE)) return refused
+            if (!valid() || last == null || !ready(last) && !(screenDecides(last) && inputStatus(last, visible) == Status.IDLE)) return refused(stop(last))
             port.send(if (ready(last)) last else last.copy(status = Status.IDLE), outgoing, permit)
             return Result(Outcome.SENT)
         } catch (c: CancellationException) {
             if (permit.submitted) return Result(Outcome.UNCERTAIN)
             throw c
         } catch (_: WriteRevoked) {
-            return refused
+            return refused(Stop.CLOSING)
         } catch (e: CardChanged) {
-            return Result(Outcome.REFUSED, e)
+            return Result(Outcome.REFUSED, e, Stop.NO_SCREEN)
         } catch (e: ConnectionChanged) {
             return Result(if (permit.submitted) Outcome.UNCERTAIN else Outcome.CONNECTION_CHANGED, e)
         } catch (e: Exception) {
-            return Result(if (permit.submitted) Outcome.UNCERTAIN else Outcome.REFUSED, e)
+            return Result(if (permit.submitted) Outcome.UNCERTAIN else Outcome.REFUSED, e, Stop.FAILED)
         } finally {
             gate.finish(key, permit)
             release()

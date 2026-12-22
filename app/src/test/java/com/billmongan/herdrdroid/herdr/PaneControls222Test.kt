@@ -148,8 +148,8 @@ class PaneControls222Test {
         assertEquals("plan", spec.read(">\n────\nPlan mode: research & plan only (shift+tab to cycle)        Gemini 4 Neon · high"))
         assertEquals("accept edits", spec.read("Accept-edits mode: file edits auto-approved (shift+tab to cycle)"))
         assertEquals("auto", spec.read("Auto mode: edits & safe commands auto-approved (shift+tab to cycle)"))
-        // While it works the row shows "esc to cancel": the mode can't be read.
-        assertNull(spec.read(res("${menus("agy")}/screen.ansi")))
+        // While it works the hint turns to "esc to cancel"; any other mode would stand first on the right (1.6.1).
+        assertEquals("default", spec.read(res("${menus("agy")}/screen.ansi")))
         // Skipping permissions, if a footer ever says so, is approve-all and never offered or left by the menu.
         assertEquals("bypass", spec.read("? for shortcuts · skip permissions"))
         assertTrue(spec.options.single { it.name == "bypass" }.approvesAll)

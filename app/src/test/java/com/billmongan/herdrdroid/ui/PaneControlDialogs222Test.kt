@@ -23,7 +23,7 @@ class PaneControlDialogs222Test {
 
     @Test fun codexOffersItsProfilesWithoutKnowingTheCurrentOne() {
         val picked = mutableListOf<String>()
-        rule.setContent { ModeDialog("Codex", PaneControls.modes("codex")!!, null, idle = true, onPick = { picked += it }, onDismiss = {}) }
+        rule.setContent { ModeDialog("Codex", PaneControls.modes("codex")!!, null, onPick = { picked += it }, onDismiss = {}) }
         rule.onNodeWithText("Now: not shown").assertIsDisplayed()
         rule.onNodeWithText("Full Access (approves everything)").assertDoesNotExist()
         rule.onNodeWithText("Read Only (asks before edits and internet)").performClick()
@@ -32,7 +32,7 @@ class PaneControlDialogs222Test {
 
     @Test fun copilotApprovalsHasItsOwnTitleAndNoAllowAll() {
         val picked = mutableListOf<String>()
-        rule.setContent { ModeDialog("Copilot", PaneControls.approvals("copilot")!!, "manual", idle = true, onPick = { picked += it }, onDismiss = {}) }
+        rule.setContent { ModeDialog("Copilot", PaneControls.approvals("copilot")!!, "manual", onPick = { picked += it }, onDismiss = {}) }
         rule.onNodeWithText("Approvals for Copilot").assertIsDisplayed()
         rule.onNodeWithText("Allow All (approves every request)").assertDoesNotExist()
         rule.onNodeWithText("The app types the agent's own command and reads the screen for the change.").assertIsDisplayed()
@@ -42,7 +42,7 @@ class PaneControlDialogs222Test {
 
     @Test fun copilotModeGoesFromPlanBackToInteractiveOnly() {
         val picked = mutableListOf<String>()
-        rule.setContent { ModeDialog("Copilot", PaneControls.modes("copilot")!!, "plan", idle = true, onPick = { picked += it }, onDismiss = {}) }
+        rule.setContent { ModeDialog("Copilot", PaneControls.modes("copilot")!!, "plan", onPick = { picked += it }, onDismiss = {}) }
         rule.onNodeWithText("Plan  (now)").assertIsDisplayed()
         rule.onNodeWithText("Autopilot (keeps going on its own)").assertDoesNotExist()
         rule.onNodeWithText("Interactive").performClick()
@@ -50,7 +50,7 @@ class PaneControlDialogs222Test {
     }
 
     @Test fun copilotInAutopilotIsNotSwitchedFromTheMenu() {
-        rule.setContent { ModeDialog("Copilot", PaneControls.modes("copilot")!!, "autopilot", idle = true, onPick = {}, onDismiss = {}) }
+        rule.setContent { ModeDialog("Copilot", PaneControls.modes("copilot")!!, "autopilot", onPick = {}, onDismiss = {}) }
         rule.onNodeWithText("The app doesn't switch away from this setting; change it at the computer.").assertIsDisplayed()
     }
 }
