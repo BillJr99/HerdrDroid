@@ -99,6 +99,39 @@ class CommandCards2233Test {
         assertEquals(emptyList<String>(), held("❯ now the docs\n  ⎿  Queued · ctrl+enter to send now"))
     }
 
+    /** A space inside quotes is part of the command. Only where a row ends may one be missing on the screen. */
+    @Test fun aCommandThatDiffersInASpaceIsAnotherOne() {
+        fun held(chat: String) = claudeWaitingBangs(screen("$running\n\n$chat\n  ⎿  Queued · ctrl+enter to send now")).single()
+        assertTrue(sameBang(held("! echo 'a b'"), "! echo 'a b'"))
+        assertFalse(sameBang(held("! echo 'ab'"), "! echo 'a b'"))
+        assertFalse(sameBang(held("! echo 'a b'"), "! echo 'ab'"))
+        assertFalse(sameBang(held("! echo 'a  b'"), "! echo 'a b'"))
+        val wrapped = held("! echo first \n  sec\n  ond 'a b'")
+        assertTrue(sameBang(wrapped, "! echo first second 'a b'"))
+        assertFalse("the row ends in a space", sameBang(wrapped, "! echo firstsecond 'a b'"))
+        assertFalse(sameBang(wrapped, "! echo first second 'ab'"))
+        assertFalse(bangCommandShown(screen("! echo 'ab'\n  ⎿  ab", ""), "echo 'a b'", "claude"))
+    }
+
+    /** A block that is one "! command" asks for it, whatever else its lead-in talks about. */
+    @Test fun aBlockOfItsOwnOpensACardWhateverTheWordsAboveIt() {
+        val wrong = listOf(
+            "This raises the limit without showing any keys, keeps a backup, and restarts the proxy, which briefly interrupts the panes:",
+            "It never prints the token, so you can run it safely:",
+            "The job that ran last night used the old limit. This one sets the new one:",
+            "I'm not allowed to open that file, and it failed for me, so this is yours:",
+            "Instead of the old script:",
+        ).filter { requests("$it\n\n```\n! make x\n```\n\nIt keeps a backup.") != listOf("make x") }
+        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+    }
+
+    @Test fun aBlockThatIsNoRequestStillOpensNone() {
+        val wrong = listOf("To undo it:", "Optional:", "If you want more detail:", "For example:", "Do not run this:", "Never run this:",
+            "The log shows:", "It printed:", "Output:", "You ran:", "I already ran this:")
+            .filter { requests("$it\n\n```\n! make x\n```").isNotEmpty() }
+        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+    }
+
     /** The first word of the command also stands in the footer ("permissions", "shift") or in the reply: it was still sent. */
     @Test fun aCommandIsFoundOnTheScreenThoughItsFirstWordStandsBelowItToo() {
         assertTrue(bangCommandShown(screen("$running\n\n! sh setup.sh\n  ⎿  Queued · ctrl+enter to send now"), "sh setup.sh", "claude"))

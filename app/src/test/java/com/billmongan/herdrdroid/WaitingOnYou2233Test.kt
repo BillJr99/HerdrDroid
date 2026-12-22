@@ -158,6 +158,32 @@ class WaitingOnYou2233Test {
         assertEquals(2, read().size)
     }
 
+    @Test fun rowsOfAnEarlierConnectionAreNotShownOrDecidedUntilTheyAreReadAgain() = rig {
+        a.ask("Q-1"); b.ask("Q-2")
+        val old = read().single { it.serverId == a.server.id }
+        a.connection = Any()
+        assertEquals(listOf("Q-2"), vm.waiting.open().map { it.item.id })
+        a.items.clear()
+        decide(old); decide(old, approve = false)
+        assertEquals(emptyList<List<String>>(), a.decided)
+        a.ask("Q-1")
+        assertEquals(2, read().size)
+        decide(row("Q-1"))
+        assertEquals(1, a.decided.size)
+    }
+
+    /** The tile and the notification count a request that ran out until something tells them. */
+    @Test fun aRequestThatRunsOutLeavesTheCountToo() = rig {
+        a.ask("Q-1")
+        a.items.getValue("Q-1").put("expires", System.currentTimeMillis() / 1000 + 4)
+        assertEquals(1, read().size)
+        vm.refreshWaitingSummaryAndTile()
+        assertEquals(1, com.billmongan.herdrdroid.notify.WaitingTileState.queued)
+        while (vm.waiting.open().isNotEmpty()) Thread.sleep(100)
+        read()
+        assertEquals(0, com.billmongan.herdrdroid.notify.WaitingTileState.queued)
+    }
+
     @Test fun aServerWithoutTheToolHasNoRowsNoErrorAndIsLeftAlone() = rig {
         a.hasTool = false; b.ask("Q-2")
         assertEquals(listOf("Q-2"), read().map { it.item.id })
@@ -197,6 +223,20 @@ class WaitingOnYou2233Test {
         assertEquals(0, vm.waiting.open().size)
         vm.cardCache.drop(a.server.id, "p1")
         assertEquals("the card is gone and the request still open: it must not be lost", 1, vm.waiting.open().size)
+    }
+
+    /** Two agents share a tab: which of them filed the request is not known, so the other one's card never hides it. */
+    @Test fun aCardInASplitPaneDoesNotHideTheRequest() = rig {
+        a.ask("Q-1", command = "git push origin demo")
+        val other = a.pane().copy(id = "p2", terminalId = "t-other", status = Status.NEEDS_YOU)
+        state("panes", listOf(a.pane(), other))
+        val card = Prompt("Run this?", listOf(Choice("Yes", "1", false), Choice("No", "2", false)),
+            parts = QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, "git push origin demo"))))
+        vm.cardCache.put(a.server.id, CachedCard(other, card, "", android.os.SystemClock.elapsedRealtime()))
+        assertEquals(1, read().size)
+        // A request that names the pane itself is that pane's.
+        a.ask("Q-1", command = "git push origin demo", tab = "p2")
+        assertEquals(0, read().size)
     }
 
     @Test fun severalAreApprovedOnlyWhereTheServerSaysTheyCanBeUndone() = rig {

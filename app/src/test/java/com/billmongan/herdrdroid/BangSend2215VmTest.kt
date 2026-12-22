@@ -1017,6 +1017,16 @@ class BangSend2215VmTest {
         assertEquals(2, writes().size)
     }
 
+    @Test fun anotherCommandThatClaudeHoldsNeverClosesAnUncertainOne() = fixture("claude", claudeScreen()) {
+        read(TextItem("a1", "Please run `! echo 'a b'`."))
+        val card = vm.bangCards.cards.single()
+        runExit = -2
+        assertEquals(BangState.MAYBE, run(card))
+        read(TextItem("a1", "Please run `! echo 'a b'`."), waiting = claudeWaitingBangs(holding("! echo 'ab'")))
+        assertEquals("still offered", listOf(card), vm.bangCardsShown())
+        assertEquals(1, vm.queued.size)
+    }
+
     @Test fun theSameCommandAskedForAgainIsANewRequest() = fixture("claude", claudeScreen()) {
         uncertain()
         val ran = UserItem("u1", "! make install")
@@ -1134,7 +1144,8 @@ class BangSend2215VmTest {
             val card = card(askTest)
             link(Link.OFFLINE)
             assertEquals(agent, BangState.QUEUED, run(card))
-            assertEquals(agent, "It runs by itself once the app is connected again.", vm.bangRun(card).note)
+            // It is not kept when the app closes, and says so.
+            assertEquals(agent, "It runs by itself once the app is connected again. If the app closes first, the card asks again.", vm.bangRun(card).note)
             assertEquals("$agent: the card says so", listOf(card), vm.bangCardsShown())
             vm.runBangCommand(card)
             assertTrue(agent, inputs.isEmpty())

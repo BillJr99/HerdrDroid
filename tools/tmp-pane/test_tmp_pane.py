@@ -185,11 +185,12 @@ class CommandTab(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual(len([a for a in e.log() if a[:2] == ["pane", "run"]]), 1)
 
-    def test_a_refused_tab_is_closed_again(self):
+    def test_a_refused_tab_is_left_open(self):
+        # Someone may have opened it on the computer meanwhile, and herdr can't close only an unused tab.
         e = Env()
-        before = e.labels()
         self.invoke(e, "pwd", FAKE_BUSY="1")
-        self.assertEqual(e.labels(), before)
+        self.assertIn("Command", e.labels())
+        self.assertFalse(any(a[:2] == ["tab", "close"] for a in e.log()))
         # The command may have started there: that tab stays.
         e = Env()
         r = self.invoke(e, "pwd", FAKE_RUN_FAIL="1")
