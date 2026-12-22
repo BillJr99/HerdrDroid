@@ -1,0 +1,190 @@
+package com.billmongan.herdrdroid.away
+
+import android.app.Application
+import android.os.Looper
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.clearForTest
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.holdReconnectForTest
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.AppPrefs
+import com.billmongan.herdrdroid.store.Server
+import java.time.Duration
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+
+/** 2.2.33: leaving and coming back, with the app alive or ended in between. */
+@RunWith(AndroidJUnit4::class)
+class AwayReturn2233Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val a = server("fixture-a", "Alpha")
+    private val b = server("fixture-b", "Beta")
+    private var vm = AppViewModel(app)
+    private var now = System.currentTimeMillis()
+    private val min = 60_000L
+
+    private fun server(id: String, name: String) = Server(id = id, name = name, host = "127.0.0.1", port = 1, user = "fixa", herdrPath = "herdr")
+    private fun pane(status: Status) = Pane("w1:p1", "w1:t1", "w1", "claude", status, "", "/fixture", terminalId = "term-1")
+
+    @Before fun setUp() = prepare()
+    @After fun close() { vm.clearForTest(); idle() }
+
+    private fun prepare() {
+        vm.holdReconnectForTest()
+        state("servers", listOf(a, b))
+        vm.away.now = { now }
+        idle()
+    }
+
+    private fun list(s: Server, status: Status, client: Herdr? = null) {
+        vm.noticeChanges(s.id, s.label, listOf(pane(status)), complete = true) { client }
+        idle()
+    }
+
+    private fun awayFor(minutes: Long) {
+        vm.onBackground()
+        now += minutes * min
+        vm.onForeground()
+        idle()
+    }
+
+    @Test fun aShortTimeAwayBringsNoCard() {
+        list(a, Status.WORKING)
+        awayFor(29)
+        list(a, Status.DONE)
+        settle(1)
+        assertNull(vm.away.card)
+    }
+
+    @Test fun theCardComesWhenEveryServerWasRead() {
+        list(a, Status.WORKING); list(b, Status.NEEDS_YOU)
+        awayFor(30)
+        list(a, Status.DONE)
+        assertNull("one server is still to come", vm.away.card)
+        list(b, Status.NEEDS_YOU)
+        settle(1)
+        val card = checkNotNull(vm.away.card)
+        assertEquals(listOf(AwayKind.NEEDS_YOU, AwayKind.FINISHED), card.events.map { it.kind })
+        assertTrue(card.gaps.isEmpty())
+        vm.away.dismiss()
+        assertNull(vm.away.card)
+        assertEquals("", AppPrefs(app).awayCard)
+    }
+
+    @Test fun aServerThatStaysSilentIsNamedAndAddedWhenItAnswers() {
+        list(a, Status.WORKING); list(b, Status.WORKING)
+        awayFor(60)
+        list(a, Status.DONE)
+        settle(50)
+        assertEquals(listOf("Beta"), checkNotNull(vm.away.card).gaps.map { it.server })
+        list(b, Status.DONE)
+        settle(1)
+        assertTrue(checkNotNull(vm.away.card).gaps.isEmpty())
+        assertEquals(2, checkNotNull(vm.away.card).events.size)
+    }
+
+    /** Idle at both ends, and a whole turn in between: only the log knows. */
+    @Test fun aTurnThatBeganAndEndedInTheGapIsFoundInTheLog() {
+        list(a, Status.IDLE)
+        awayFor(60)
+        val end = now - 20 * min
+        list(a, Status.IDLE, Fake("""{"ok":true,"now":$now,"items":[{"k":"1","t":"text","text":"done","ts":$end}]}""", "All 12 tests passed.").client)
+        settle(1)
+        val e = checkNotNull(vm.away.card).events.single()
+        assertEquals(AwayKind.FINISHED, e.kind)
+        assertEquals(AwayWhen.EXACT, e.on)
+        assertEquals(end, e.at)
+        assertTrue(e.text, e.text.contains("12 tests passed"))
+    }
+
+    @Test fun anErrorOnTheScreenMakesItAFailure() {
+        val screen = checkNotNull(javaClass.getResource("/screens/claude/errors-1.4.2/rate.txt")).readText()
+        list(a, Status.WORKING)
+        awayFor(60)
+        list(a, Status.IDLE, Fake("""{"ok":false,"why":"no log"}""", screen).client)
+        settle(1)
+        assertEquals(AwayKind.FAILED, checkNotNull(vm.away.card).events.single().kind)
+    }
+
+    @Test fun aFailedMessageIsPartOfIt() {
+        list(a, Status.WORKING)
+        vm.onBackground()
+        vm.noteSendProblem(a.id, "w1:p1", "Not sent to claude: a question is open.")
+        now += 40 * min
+        vm.onForeground()
+        list(a, Status.WORKING)
+        settle(1)
+        assertEquals(AwayKind.SEND_FAILED, checkNotNull(vm.away.card).events.single().kind)
+    }
+
+    @Test fun itGoesOnAfterAndroidEndedTheApp() {
+        list(a, Status.WORKING)
+        vm.onBackground()
+        idle()
+        vm.clearForTest()
+        now += 90 * min
+        vm = AppViewModel(app)
+        prepare()
+        vm.onForeground()
+        list(a, Status.DONE)
+        settle(1)
+        assertEquals(AwayKind.FINISHED, checkNotNull(vm.away.card).events.single().kind)
+        vm.clearForTest()
+        vm = AppViewModel(app)
+        assertNotNull("the card too, until it is dismissed", vm.away.card)
+    }
+
+    @Test fun leavingAgainBeforeAServerWasReadKeepsTheFirstLeave() {
+        list(a, Status.WORKING)
+        awayFor(60)
+        awayFor(1)
+        list(a, Status.DONE)
+        settle(1)
+        assertEquals(AwayKind.FINISHED, checkNotNull(vm.away.card).events.single().kind)
+    }
+
+    private fun idle() {
+        Snapshot.sendApplyNotifications()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun settle(seconds: Int) = repeat(maxOf(seconds, 20)) {
+        Snapshot.sendApplyNotifications()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(if (seconds > 20) 1_000 else 50))
+        Thread.sleep(5)
+    }
+
+    private class Fake(private val log: String, private val screen: String) : Herdr.Commands {
+        val client = Herdr(HerdrSsh("127.0.0.1", 2, "fake", Credentials(null, null), null, { null }), "/fixture/herdr", Backend.TUI, null, this)
+        override var connection: Any? = Any()
+        override suspend fun bulk(command: String) = answer(command)
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = answer(command)
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any) = ExecResult(0, log, "")
+        private fun answer(command: String) =
+            if ("'--source'" in command) ExecResult(0, screen, "") else ExecResult(1, "", "not in the fake")
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun state(name: String, value: Any?) {
+        (AppViewModel::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Any?>).value = value
+    }
+}
