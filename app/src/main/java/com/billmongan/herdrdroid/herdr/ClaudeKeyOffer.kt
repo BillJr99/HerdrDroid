@@ -192,8 +192,21 @@ internal fun claudeTurnRunning(screen: String): Boolean {
     return plain.drop(end + 1).any { CLAUDE_INTERRUPT_FOOTER.containsMatchIn(it.trim()) }
 }
 
-/** A footer that can't say "esc to interrupt": vim mode leaves it out ("  -- INSERT -- ⏵⏵ auto mode on"), a narrow pane cuts it ("… · e…"). */
-private val CLAUDE_FOOTER_NO_HINT = Regex("""^ {1,4}(?:-- [A-Z][A-Z ]* -- |⏵⏵? \S.*…$|⏸ \S.*…$)""")
+private val CLAUDE_VIM_FOOTER = Regex("""^ {1,4}-- [A-Z][A-Z ]* -- (?:⏵⏵?|⏸) \S""")
+private val CLAUDE_CUT_FOOTER = Regex("""^ {1,4}(?:-- [A-Z][A-Z ]* -- )?(?:⏵⏵?|⏸) \S.* · (e[^·]*)…$""")
+private val REVERSE_VIDEO = Regex("\u001B\\[(?:[01];)*7[;m]")
+
+/**
+ * Claude's footer [raw], with its styles, can't say "esc to interrupt": vim mode leaves it out ("  -- INSERT -- ⏵⏵ auto
+ * mode on"), a narrow pane cuts it ("… · e…"). Not when the task row in it has the keyboard: that is drawn in reverse
+ * video, and reads "enter to view tasks" outside vim mode.
+ */
+private fun claudeFooterHidesHint(raw: String): Boolean {
+    val row = stripAnsi(raw).trimEnd()
+    if ('\u001B' !in raw || REVERSE_VIDEO.containsMatchIn(raw) || "enter to" in row || "esc to stop" in row) return false
+    return if (row.endsWith("…")) CLAUDE_CUT_FOOTER.find(row)?.let { "esc to interrupt".startsWith(it.groupValues[1]) } == true
+    else CLAUDE_VIM_FOOTER.containsMatchIn(row)
+}
 
 /**
  * 2.2.32, Send now only: [claudeTurnRunning], or a footer with no room for its words while Claude's spinner is the last
@@ -201,12 +214,14 @@ private val CLAUDE_FOOTER_NO_HINT = Regex("""^ {1,4}(?:-- [A-Z][A-Z ]* -- |⏵�
  */
 private fun claudeTurnShown(screen: String): Boolean {
     if (claudeTurnRunning(screen)) return true
-    val plain = stripAnsi(screen).replace("\r", "").split("\n").map { it.trimEnd() }
+    val raw = screen.replace("\r", "").split("\n")
+    val plain = raw.map { stripAnsi(it).trimEnd() }
     val at = plain.indexOfLast { it.trimStart().startsWith("❯") }
     if (at < 1) return false
     val end = (at + 1 until plain.size).firstOrNull { COMPOSER_RULE.containsMatchIn(plain[it].trimStart()) } ?: return false
-    return CLAUDE_FOOTER_NO_HINT.containsMatchIn(plain.getOrElse(end + 1) { "" }) &&
-        plain.take(at - 1).lastOrNull { it.isNotBlank() && !it.startsWith("  ") }?.let(CLAUDE_SPINNER_ROW::matches) == true
+    val last = plain.take(at - 1).lastOrNull { it.isNotBlank() && !it.startsWith("  ") } ?: return false
+    // "✻ Waiting for 3 background agents to finish", cut by a narrow pane, is no spinner: no turn runs.
+    return claudeFooterHidesHint(raw.getOrElse(end + 1) { "" }) && CLAUDE_SPINNER_ROW.matches(last) && !last.drop(1).trimStart().startsWith("Waiting for ")
 }
 
 /** The queue part of [backgroundCheckPasses]: messages held, and a turn running. */

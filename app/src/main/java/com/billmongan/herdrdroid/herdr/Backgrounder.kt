@@ -359,10 +359,21 @@ internal val BACKGROUND_CHECK = """
         above = rows[:box]
         if not any(re.search(r'(^|·)\s*esc to interrupt(\s|·|$)', r.strip()) for r in rows[end + 1:]):
             # 2.2.32: vim mode leaves those words out and a narrow pane cuts them: then Claude's spinner must be the last
-            # row at the left edge above the box. Not for Remove. Kept in step with claudeTurnShown.
+            # row at the left edge above the box. Not for Remove, and not when the footer's task row has the keyboard
+            # (reverse video, "enter to view tasks" outside vim mode). Kept in step with claudeTurnShown.
+            foot = rows[end + 1] if end + 1 < len(rows) else ''
+            foot_raw = raw_rows[end + 1] if foot else ''
+            if (loose or '\x1b' not in foot_raw or re.search(r'\x1b\[(?:[01];)*7[;m]', foot_raw) or
+                    'enter to' in foot or 'esc to stop' in foot):
+                return False
+            if foot.endswith('…'):
+                m = re.match(r'^ {1,4}(?:-- [A-Z][A-Z ]* -- )?(?:⏵⏵?|⏸) \S.* · (e[^·]*)…$', foot)
+                if not m or not 'esc to interrupt'.startswith(m.group(1)):
+                    return False
+            elif not re.match(r'^ {1,4}-- [A-Z][A-Z ]* -- (?:⏵⏵?|⏸) \S', foot):
+                return False
             last = next((r for r in reversed(rows[:box - 1]) if r.strip() and not r.startswith('  ')), '')
-            if (loose or not re.match(r'^ {1,4}(?:-- [A-Z][A-Z ]* -- |⏵⏵? \S.*…$|⏸ \S.*…$)', (rows[end + 1:] or [''])[0]) or
-                    not re.match(r'^[*·✢✳✶✻✽]\s+\S.*…(?:\s+\(.*|\s*)$', last)):
+            if not re.match(r'^[*·✢✳✶✻✽]\s+(?!Waiting for )\S.*…(?:\s+\(.*|\s*)$', last):
                 return False
         # 2.2.18 (Bill: "Yes, send it now"): a running task with its Ctrl+B hint no longer refuses; Ctrl+Enter sends the queue into the turn.
         # Each queued message whole (review round 2): its "❯ " prompt row and its indented wrapped rows down to the
