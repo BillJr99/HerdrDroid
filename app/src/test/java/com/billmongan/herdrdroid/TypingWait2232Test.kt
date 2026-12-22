@@ -45,6 +45,16 @@ class TypingWait2232Test {
         Thread.sleep(5)
     }
 
+    /** The typing guard reads the real clock, so this waits in real time. */
+    private fun SendNowVm227Test.Fixture.untilSent() {
+        val deadline = System.nanoTime() + 20_000_000_000L
+        while (writes.isEmpty() && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+            Thread.sleep(100)
+        }
+        pass(5)
+    }
+
     private fun SendNowVm227Test.Fixture.assertQuiet() {
         assertNull(vm.heldNoteFor("p1"))
         assertNull(vm.sendNoticeFor("p1"))
@@ -58,7 +68,7 @@ class TypingWait2232Test {
         assertTrue("not typed over someone typing", writes.isEmpty())
         assertEquals("the message stays visible", listOf("hello there"), vm.pendingSends.map { it.text })
         assertQuiet()
-        pass(12)
+        untilSent()
         assertEquals(listOf("prompt:hello there"), writes)
         assertQuiet()
     }
@@ -69,22 +79,27 @@ class TypingWait2232Test {
         drain()
         assertTrue(writes.isEmpty())
         assertNull(vm.queued.single().note)
-        pass(12)
+        untilSent()
         assertEquals(listOf("prompt:from the queue"), writes)
         assertTrue(vm.queued.isEmpty())
     }
 
     @Test fun typingThatGoesOnKeepsTheMessageQueuedQuietlyPastTheWaitInPlace() = fixture {
+        val wait = typingWaitMs
+        typingWaitMs = 0
         typedAMomentAgo()
         vm.sendMessage(checkNotNull(vm.pane("p1")), "patient")
-        repeat(100) {
+        drain()
+        typingWaitMs = wait
+        repeat(60) {
             typed("still $it")
-            pass(3)
+            pass(1)
+            Thread.sleep(100)
         }
         assertTrue(writes.isEmpty())
         assertEquals(listOf("patient"), vm.pendingSends.map { it.text })
         assertQuiet()
-        pass(20)
+        untilSent()
         assertEquals(listOf("prompt:patient"), writes)
     }
 

@@ -7,7 +7,7 @@ import kotlinx.coroutines.delay
 internal const val TYPING_HOLD = "someone was typing in it a moment ago"
 
 /** How long a send waits where it is before it joins the pane's held queue, which waits on as long as typing goes on. */
-private const val TYPING_WAIT_MS = 120_000L
+internal var typingWaitMs = 120_000L
 private const val TYPING_POLL_MS = 1_000L
 
 /**
@@ -17,13 +17,13 @@ private const val TYPING_POLL_MS = 1_000L
  */
 internal suspend fun AppViewModel.quietScreen(paneId: String, first: String?, read: suspend () -> String?): String? {
     val server = current?.id
-    val until = System.currentTimeMillis() + TYPING_WAIT_MS
+    val until = System.currentTimeMillis() + typingWaitMs
     var screen = first
-    while (screen != null) {
-        noteInputLineForPaneRead(paneId, screen)
-        if (holdReasonForPaneRead(paneId, screen) != TYPING_HOLD || System.currentTimeMillis() >= until) break
+    // [first] is not noted here: only the chat's polling and the reads made while waiting count as seeing typing.
+    while (screen != null && holdReasonForPaneRead(paneId, screen) == TYPING_HOLD && System.currentTimeMillis() < until) {
         delay(TYPING_POLL_MS)
         screen = if (current?.id == server) read() else null
+        screen?.let { noteInputLineForPaneRead(paneId, it) }
     }
     return screen
 }
