@@ -280,6 +280,7 @@ private fun AppViewModel.forget(a: HeldAnswer) {
 
 private fun AppViewModel.drop(a: HeldAnswer, why: String) {
     a.note = why
+    noteFailure(a.server, a.pane.id, why, known = true)
     a.endedAt = android.os.SystemClock.elapsedRealtime()
     a.phase = AnswerPhase.DROPPED
     // Typed words are never lost: they go to the pane's answer box when the box they were typed in may be gone.

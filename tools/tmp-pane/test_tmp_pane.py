@@ -410,6 +410,7 @@ class ProbeStatus(unittest.TestCase):
         self.assertEqual((rc, d["ok"], d["launcher"], d["workspace"]), (0, True, True, "w2"))
         names = [a["name"] for a in d["agents"]]
         self.assertEqual(names, ["claude", "codex", "pi", "omp", "nomodel"])  # copilot, hermes, opencode-private excluded
+        self.assertEqual(d["private"], ["opencode-private"])
         pi = next(a for a in d["agents"] if a["name"] == "pi")
         self.assertEqual((pi["model_flag"], pi["default_model"]), (True, "default-model"))
         self.assertFalse(next(a for a in d["agents"] if a["name"] == "nomodel")["model_flag"])

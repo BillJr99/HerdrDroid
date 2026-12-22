@@ -46,6 +46,7 @@ internal fun HeldAnswerLine(held: HeldCard) {
                 Text(a.note.orEmpty(), color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.weight(1f).testTag("held-answer-note"))
                 TextButton(onClick = { held.cancel(a) }) { Text("OK") }
             }
+            ReportButton(a.note, known = true)
         }
     }
 }

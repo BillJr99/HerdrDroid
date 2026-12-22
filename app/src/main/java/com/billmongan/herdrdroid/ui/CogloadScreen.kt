@@ -497,7 +497,7 @@ internal fun CogloadBody(
                 modifier = Modifier.testTag("cogload-section-help"),
             )
             pluginNote?.let { Text(it, color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("cogload-plugin")) }
-            notice?.let { Text(it, color = Palette.Muted, fontSize = 14.sp, modifier = Modifier.testTag("cogload-notice")) }
+            notice?.let { Text(it, color = Palette.Muted, fontSize = 14.sp, modifier = Modifier.testTag("cogload-notice")); ReportButton(it) }
             when (section) {
                 "Status" -> Text(summary, color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.testTag("cogload-summary"))
                 "To coordinator" -> {

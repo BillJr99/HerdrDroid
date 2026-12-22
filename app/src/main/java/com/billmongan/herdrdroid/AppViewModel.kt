@@ -1048,6 +1048,7 @@ class AppViewModel internal constructor(
         cardCache.dropServer(server.id)
         dropAnswers(server.id)
         com.billmongan.herdrdroid.diag.ParserGaps.kept.clear()
+        failureReports.forgetScreens()
         store.delete(server.id)
         SshKeyVault.delete(server.keystoreAlias)
         prefs.forgetQuotas(server.id)
@@ -1891,6 +1892,7 @@ class AppViewModel internal constructor(
             summaryOrigins.clear()
             cardCache.clear()
             com.billmongan.herdrdroid.diag.ParserGaps.kept.clear()
+            failureReports.forgetScreens()
             stopHermesGatewayObserver()
             stopHermesPromptWatch()
             updateAgentMessagingSession()
@@ -4537,6 +4539,7 @@ class AppViewModel internal constructor(
     private val SAID_MS = 30_000L
 
     private fun armRefusedPane(server: String?, paneId: String, why: String) {
+        noteFailure(server, paneId, why)
         if (server == current?.id) armRawAnswerIfRefusal(why, paneId)
     }
 
@@ -6046,6 +6049,7 @@ class AppViewModel internal constructor(
 
     internal fun noteSendProblem(serverId: String, paneId: String, text: String) {
         if (probePane(serverId, paneId)) return
+        noteFailure(serverId, paneId, text)
         if (serverId == current?.id) armRawAnswerIfRefusal(text, paneId)
         sendNotices = sendNotices.filterNot { it.serverId == serverId && it.paneId == paneId } + SendNotice(serverId, paneId, text)
         alertFailedSend(serverId, paneId, text)
@@ -7401,6 +7405,9 @@ class AppViewModel internal constructor(
         val app = getApplication<Application>()
         com.billmongan.herdrdroid.herdr.PaneReadStore(java.io.File(app.filesDir, "pane-reads"), shared = java.io.File(app.cacheDir, "shared"))
     }
+
+    /** 2.2.33: what went wrong, for Report this ([noteFailure]). */
+    internal val failureReports by lazy { com.billmongan.herdrdroid.diag.FailureReports(java.io.File(getApplication<Application>().filesDir, "reports")) }
 
     /** Tries of a pane read's attachment send to a busy pane, 2.5 s apart. */
 
@@ -9426,6 +9433,7 @@ class AppViewModel internal constructor(
         flashCount++
         // 2.2.19: a refused or unconfirmed send never ends there: Chat offers the terminal's keys ([ChatRawAnswer]).
         armRawAnswerIfRefusal(text)
+        noteFailure(current?.id, (screen as? Screen.Agent)?.paneId, text)
         notice = text
         // Only a changed occupant loses the card that would show the refusal.
         if (held == null) viewModelScope.launch { delay(5_000); if (notice == text) notice = null }

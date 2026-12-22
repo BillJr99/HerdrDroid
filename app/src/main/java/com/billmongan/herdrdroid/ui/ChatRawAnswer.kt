@@ -225,6 +225,9 @@ internal fun ChatRawAnswer(vm: AppViewModel, paneId: String, prompt: Prompt?, in
         onHide = if (note != null) ({ vm.disarmRawAnswer(paneId) }) else null,
         modifier = inUse.watchFinger,
         onTyping = { inUse.typing = it },
+        // The card or the held answer over the panel has its own button.
+        report = if (note != null) note.takeIf { it != vm.heldAnswer(vm.current?.id, paneId)?.note }
+            else com.billmongan.herdrdroid.NO_CARD.takeIf { prompt == null },
     )
 }
 
@@ -240,6 +243,8 @@ internal fun RawAnswerPanel(
     onHide: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     onTyping: (Boolean) -> Unit = {},
+    /** What Report this reports, or null for no button. */
+    report: String? = null,
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     val rows = remember(screen) { screen?.let { ChatFallback.snapshot(it) } }
@@ -288,9 +293,10 @@ internal fun RawAnswerPanel(
                 Button(enabled = ready && text.isNotEmpty(), onClick = { val t = text; text = ""; onTyping(false); onText(t) },
                     modifier = Modifier.testTag("raw-answer-send")) { Text("Send") }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 onShowTerminal?.let { TextButton(onClick = it, modifier = Modifier.testTag("raw-answer-terminal")) { Text("Open Terminal view") } }
                 onHide?.let { TextButton(onClick = it, modifier = Modifier.testTag("raw-answer-hide")) { Text("Hide keys") } }
+                ReportButton(report, known = true)
             }
         }
     }

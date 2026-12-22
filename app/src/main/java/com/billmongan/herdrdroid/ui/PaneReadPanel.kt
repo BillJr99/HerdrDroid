@@ -145,7 +145,7 @@ internal fun PaneReadCardView(
         Text("Untrusted text from the pane: check that you asked this agent for it.", color = Palette.Muted, fontSize = 12.sp)
         Text("Request ${frame.code}", fontFamily = FontFamily.Monospace, color = Palette.Muted, fontSize = 12.sp)
         note?.let { Text(it, color = Palette.Ink, fontSize = 13.sp) }
-        delivery?.let { Text(it, color = Palette.Ink, fontSize = 13.sp) }
+        delivery?.let { Text(it, color = Palette.Ink, fontSize = 13.sp); ReportButton(it) }
         Row {
             when (state) {
                 PaneReadState.PENDING -> {

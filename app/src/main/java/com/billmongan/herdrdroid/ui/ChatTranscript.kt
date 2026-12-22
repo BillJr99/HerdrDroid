@@ -379,6 +379,7 @@ fun TranscriptChat(
                         note,
                         color = Palette.Muted, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth(),
                     )
+                    ReportButton(note)
                 }
                 AnimatedVisibility(pending.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -404,6 +405,7 @@ fun TranscriptChat(
                                             removeOff = actions.removePendingOff)
                                         actions.pendingNote?.invoke(text, at)?.let { note ->
                                             Text(note, color = Palette.Muted, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth())
+                                            ReportButton(note)
                                         }
                                         ChatTimestamp(at, end = true)
                                     }

@@ -250,7 +250,7 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
                             }
                         }
                         if (chat.externalPrompts.isEmpty()) {
-                            chat.latestNativePromptStatus?.let { Text(it.displayText(), color = Palette.Muted) }
+                            chat.latestNativePromptStatus?.let { Text(it.displayText(), color = Palette.Muted); ReportButton(it.displayText()) }
                         }
                     }
                 }
@@ -314,6 +314,7 @@ private fun SendBlockedNotice(chat: HermesChat, message: String, onReturnToPane:
     chat.sendBlocked?.let { reason ->
         Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
             Text(reason, color = Palette.OrangeInk, fontSize = 13.sp)
+            ReportButton(reason, known = true)
             Row {
                 TextButton(onClick = { if (chat.send(message.trim())) onSent() }, enabled = !submitting) { Text("Try again") }
                 TextButton(onClick = onReturnToPane) { Text("Open terminal") }

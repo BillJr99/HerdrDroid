@@ -12,7 +12,12 @@ internal fun screenFixture(
 ): PaneScreenExport {
     val kind = INSTALLED_AGENT_NAMES.firstOrNull { it == agent } ?: "agent"
     val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
-    val raw = "Visible screen\n$visible\n\nRecent output\n$recent"
+    val text = maskScreen("Visible screen\n$visible\n\nRecent output\n$recent", identifiers)
+    return PaneScreenExport("$kind-" + stamp.format(Date(at)) + ".txt", text)
+}
+
+/** Takes secrets, sign-ins, paths, host names and [identifiers] out of text that may leave the phone. */
+internal fun maskScreen(raw: String, identifiers: List<String>): String {
     val names = Regex("""(?:/home/|/Users/)([\w.-]+)""").findAll(raw).map { it.groupValues[1] }.toList()
     var text = Redact.text(raw)
         .replace(Regex("""(?i)\b[\w.-]+@[\w.-]+"""), "[login]")
@@ -21,5 +26,5 @@ internal fun screenFixture(
     for (name in (names + identifiers).filter { it.isNotBlank() }.distinct().sortedByDescending { it.length }) {
         text = Regex("""(?<![\w])""" + Regex.escape(name) + """(?![\w])""", RegexOption.IGNORE_CASE).replace(text, "[name]")
     }
-    return PaneScreenExport("$kind-" + stamp.format(Date(at)) + ".txt", text)
+    return text
 }

@@ -254,7 +254,7 @@ def op_probe(_args):
             agents.append({"name": name, "model_flag": None, "default_model": None, "unknown": True})
     ws = tabs[0]["workspace_id"] if tabs else None
     out = {"ok": True, "launcher": True, "agents": agents, "workspace": ws,
-           "tmp": tmp_view(tabs, read_rows())}
+           "tmp": tmp_view(tabs, read_rows()), "private": sorted(blocked - NEVER_OPEN)}
     warning = never_open_warning(cfg)
     if warning is not None:
         out["warning"] = warning

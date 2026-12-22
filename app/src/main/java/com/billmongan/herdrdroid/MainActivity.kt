@@ -199,6 +199,7 @@ class MainActivity : FragmentActivity() {
                 }
                 // 2.1.4: check for updates at launch once unlocked, and its prompt over any screen.
                 LaunchedEffect(Unit) { vm.updates.checkAtLaunch() }
+                LaunchedEffect(Unit) { vm.watchRowFailures() }
                 com.billmongan.herdrdroid.update.UpdatePrompt(vm.updates)
                 // 2.2.15: a held action's Send anyway / Show terminal choice, over any screen.
                 com.billmongan.herdrdroid.ui.SendAnywayPrompt()
@@ -219,7 +220,7 @@ class MainActivity : FragmentActivity() {
                 CompositionLocalProvider(LocalVoiceUi provides VoiceUi(
                     voiceEnabled, ::changeVoiceEnabled, ::requestHandsFree, ::stopHandsFree, command, selectedVoiceRoute, ::chooseVoiceRoute,
                 )) {
-                    AppScreens(vm)
+                    com.billmongan.herdrdroid.ui.WithReports(vm) { AppScreens(vm) }
                 }
         }
     }
@@ -329,9 +330,9 @@ internal fun AppScreens(vm: AppViewModel) {
                 com.billmongan.herdrdroid.ui.SessionDrawer(vm)
                 VerticalDivider(color = Palette.Line)
                 Box(Modifier.weight(1f).fillMaxHeight()) {
-                    if (s0 is Screen.Agent) androidx.compose.runtime.key(vm.chatServerId, s0.paneId) { com.billmongan.herdrdroid.ui.WithRunOffer(vm, s0.paneId) { com.billmongan.herdrdroid.ui.WithSavedMessages(vm) { AgentScreen(vm, s0.paneId) } } }
+                    if (s0 is Screen.Agent) androidx.compose.runtime.key(vm.chatServerId, s0.paneId) { com.billmongan.herdrdroid.ui.ReportScope(vm, vm.current?.id, s0.paneId) { com.billmongan.herdrdroid.ui.WithRunOffer(vm, s0.paneId) { com.billmongan.herdrdroid.ui.WithSavedMessages(vm) { AgentScreen(vm, s0.paneId) } } } }
                     else if (s0 == Screen.Board) com.billmongan.herdrdroid.ui.ConnectedBoardScreen(vm)
-                    else if (s0 == Screen.Questions) com.billmongan.herdrdroid.ui.QuestionsScreen(vm)
+                    else if (s0 == Screen.Questions) com.billmongan.herdrdroid.ui.ReportScope(vm, vm.current?.id, null) { com.billmongan.herdrdroid.ui.QuestionsScreen(vm) }
                     else com.billmongan.herdrdroid.ui.HomeScreen(vm)
                 }
             }
@@ -342,7 +343,7 @@ internal fun AppScreens(vm: AppViewModel) {
                 VerticalDivider(color = Palette.Line)
                 Box(Modifier.weight(0.58f).fillMaxHeight()) {
                     if (s0 is Screen.Agent) {
-                        androidx.compose.runtime.key(vm.chatServerId, s0.paneId) { com.billmongan.herdrdroid.ui.WithRunOffer(vm, s0.paneId) { com.billmongan.herdrdroid.ui.WithSavedMessages(vm) { AgentScreen(vm, s0.paneId) } } }
+                        androidx.compose.runtime.key(vm.chatServerId, s0.paneId) { com.billmongan.herdrdroid.ui.ReportScope(vm, vm.current?.id, s0.paneId) { com.billmongan.herdrdroid.ui.WithRunOffer(vm, s0.paneId) { com.billmongan.herdrdroid.ui.WithSavedMessages(vm) { AgentScreen(vm, s0.paneId) } } } }
                     } else {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text("Choose an agent on the left.", color = Palette.Muted, fontSize = 16.sp)
@@ -434,11 +435,11 @@ private fun SessionDrawerScreen(vm: AppViewModel, s: Screen) {
     ) {
         // Keyed by server (2.1.1): the same pane id on another server is another chat, so
         // its composer text (saved per pane id) never carries over.
-        if (s is Screen.Agent) androidx.compose.runtime.key(vm.chatServerId) { com.billmongan.herdrdroid.ui.WithRunOffer(vm, s.paneId) { com.billmongan.herdrdroid.ui.WithSavedMessages(vm) { AgentScreen(vm, s.paneId) } } }
+        if (s is Screen.Agent) androidx.compose.runtime.key(vm.chatServerId) { com.billmongan.herdrdroid.ui.ReportScope(vm, vm.current?.id, s.paneId) { com.billmongan.herdrdroid.ui.WithRunOffer(vm, s.paneId) { com.billmongan.herdrdroid.ui.WithSavedMessages(vm) { AgentScreen(vm, s.paneId) } } } }
         // 2.2.8: the Questions view, the drawer still there.
         else if (s == Screen.Board) com.billmongan.herdrdroid.ui.ConnectedBoardScreen(vm)
-        else if (s == Screen.Questions) com.billmongan.herdrdroid.ui.QuestionsScreen(vm)
-        else if (s == Screen.Cogload) com.billmongan.herdrdroid.ui.CogloadScreen(vm)
+        else if (s == Screen.Questions) com.billmongan.herdrdroid.ui.ReportScope(vm, vm.current?.id, null) { com.billmongan.herdrdroid.ui.QuestionsScreen(vm) }
+        else if (s == Screen.Cogload) com.billmongan.herdrdroid.ui.ReportScope(vm, vm.current?.id, null) { com.billmongan.herdrdroid.ui.CogloadScreen(vm) }
         // 2.2.7: the main screen with no agent open, the drawer still there.
         else com.billmongan.herdrdroid.ui.HomeScreen(vm)
     }

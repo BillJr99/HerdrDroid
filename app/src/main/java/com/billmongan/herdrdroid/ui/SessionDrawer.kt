@@ -277,7 +277,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
         var waiting by remember(session.server.id, session.pane.id) { mutableStateOf<String?>(null) }
         val bound = target
         val available = bound != null && vm.remotePromptCurrent(bound)
-        PromptRelayDialog(
+        ReportScope(vm, session.server.id, session.pane.id) { PromptRelayDialog(
             destination = "${sessionName(session.pane)} on ${session.server.label}",
             checking = checking, available = available,
             onDismiss = { relaying = null },
@@ -291,7 +291,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                 android.widget.Toast.makeText(vm.getApplication(), "Message sent to ${sessionName(session.pane)} on ${session.server.label}.",
                     android.widget.Toast.LENGTH_SHORT).show()
             },
-        )
+        ) }
     }
     if (creating) NewSessionDialog(vm) { creating = false }
     creatingTmp?.let { snap -> NewTmpPaneDialog(vm, snap.id, snap.label) { creatingTmp = null } }

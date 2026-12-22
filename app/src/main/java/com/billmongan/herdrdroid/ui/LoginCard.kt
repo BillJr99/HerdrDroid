@@ -124,7 +124,7 @@ internal fun LoginCard(
                 val label = if (prompt.flow == LoginFlow.TOKEN_EXPIRED && !prompt.atShell) "Quit Codex ($command)" else "Run $command"
                 Button(onClick = onRunLogin, modifier = Modifier.fillMaxWidth().testTag("login-run-command")) { Text(label) }
             }
-            (problem ?: notice)?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("login-notice")) }
+            (problem ?: notice)?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("login-notice")); ReportButton(it) }
             // No Cancel where no key is verified for this screen (a synthetic screen, or a message with nothing to cancel).
             if (prompt.cancelKey != null) {
                 OutlinedButton(onClick = onCancel, modifier = Modifier.testTag("login-cancel")) { Text("Cancel sign-in") }
