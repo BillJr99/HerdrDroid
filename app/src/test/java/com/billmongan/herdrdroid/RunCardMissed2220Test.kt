@@ -167,7 +167,7 @@ class RunCardMissed2220Test {
             state(vm, "current", Server(id = "s", name = "S", host = "127.0.0.1", port = 1, user = "u", herdrPath = "herdr"))
             state(vm, "link", Link.CONNECTED)
             fun cards(agent: String, status: Status): Int {
-                val p = pane(agent = agent, status = status)
+                val p = pane(agent = agent, status = status, sessionId = agent)
                 state(vm, "panes", listOf(p))
                 vm.readBangCards("s", p, listOf(UserItem("u0", "go"), ask))
                 return vm.bangCardsShown().size

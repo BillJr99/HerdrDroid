@@ -10,6 +10,7 @@ import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.BangRequest
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.CommandTab
 import com.billmongan.herdrdroid.herdr.canonicalAgent
 import com.billmongan.herdrdroid.herdr.claudeWaitingBangs
@@ -24,7 +25,8 @@ import kotlinx.coroutines.launch
 
 /*
  * The cards for commands agents ask you to run (2.2.15; every clear request since 2.2.20), by server, pane and agent
- * session. A card comes from a read of the pane's chat ([readBangCards]) and stays, whatever the agent does meanwhile,
+ * session. A card comes from a read of the pane's chat once the turn that asked is over ([readBangCards], 2.2.33) and
+ * stays, whatever the agent does meanwhile,
  * until you run or dismiss it or the agent takes it back. An answered request is remembered by a hash of where it was
  * asked, on the phone, so it does not come back after a restart; the command itself is not stored.
  * Nothing here runs anything by itself: one tap on Run is one run ([runBangCommand]).
@@ -162,11 +164,14 @@ internal class BangCardStore(load: () -> String? = { null }, private val save: (
     private companion object { const val MAX_MARKS = 600 }
 }
 
+/** 2.2.33: [pane]'s agent is not in a turn. Claude Code's background work holds none open. */
+internal fun AppViewModel.turnOver(pane: Pane): Boolean = queueStatus(pane) != Status.WORKING
+
 /** The chat of [pane], read again: its cards follow. */
 internal fun AppViewModel.readBangCards(serverId: String, pane: Pane, items: List<Item>, times: Map<String, Long> = emptyMap(),
                                          waiting: List<String> = emptyList(), recent: (BangRequest) -> Boolean = { true }) {
     settleTakenBangs(serverId, pane, items, times, waiting)
-    val found = BangCommands.requests(items, { bangCards.settled(serverId, pane, it) }, { bangCards.known(serverId, pane, it) })
+    val found = BangCommands.requests(items, { bangCards.settled(serverId, pane, it) }, { bangCards.known(serverId, pane, it) }, turnOver(pane))
         .filter { r -> recent(r) || r.ids.any { bangCards.known(serverId, pane, it) } }
     bangCards.seen(serverId, pane, found, System.currentTimeMillis(), items.mapTo(HashSet()) { it.key })
 }

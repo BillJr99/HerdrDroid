@@ -52,6 +52,7 @@ import com.billmongan.herdrdroid.questions.dismissBangCard
 import com.billmongan.herdrdroid.questions.heldBangs
 import com.billmongan.herdrdroid.questions.readBangCards
 import com.billmongan.herdrdroid.questions.settleTakenBangs
+import com.billmongan.herdrdroid.questions.turnOver
 import com.billmongan.herdrdroid.questions.runBangCommand
 import kotlin.math.abs
 
@@ -236,7 +237,7 @@ internal fun PaneBangCards(vm: AppViewModel, paneId: String, pane: Pane?, questi
     val server = vm.current?.id ?: return
     if (pane == null) return
     val items = vm.liveItems
-    if (!below && vm.transcriptPaneId == paneId) LaunchedEffect(server, paneId, items, pane.sessionId, pane.terminalId, pane.cwd, pane.agent) {
+    if (!below && vm.transcriptPaneId == paneId) LaunchedEffect(server, paneId, items, pane.sessionId, pane.terminalId, pane.cwd, pane.agent, vm.turnOver(pane)) {
         vm.readBangCards(server, pane, items, vm.transcriptLogTimes)
     }
     val held = vm.heldBangs(paneId)

@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid.herdr
 import com.billmongan.herdrdroid.diag.Redact
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.TextItem
+import com.billmongan.herdrdroid.transcript.ToolItem
 import com.billmongan.herdrdroid.transcript.UserItem
 
 /*
@@ -58,8 +59,19 @@ internal object BangCommands {
      * the last message the user typed, and older ones that [open] knows (a card that was shown stays). A message that came
      * by itself ([AUTOMATIC]) ends nothing. Gone are a request the user has answered ([settled]), one run from the agent's
      * own box since ("! command" in the log), and the ones the agent took back or replaced.
+     * 2.2.33: only the last message of a turn asks. Text that a tool call follows in its turn is the agent's note about
+     * what it does next, and until the newest turn is over ([finished]) nobody knows whether one follows.
      */
-    fun requests(items: List<Item>, settled: (String) -> Boolean = { false }, open: (String) -> Boolean = { false }): List<BangRequest> {
+    fun requests(items: List<Item>, settled: (String) -> Boolean = { false }, open: (String) -> Boolean = { false },
+                 finished: Boolean = true): List<BangRequest> {
+        val newestTurn = items.indexOfLast { it is UserItem }
+        val note = BooleanArray(items.size)
+        var tool = false
+        for (i in items.indices.reversed()) when (items[i]) {
+            is UserItem -> tool = false
+            is ToolItem -> tool = true
+            else -> note[i] = tool
+        }
         val typed = items.indexOfLast { it is UserItem && !it.text.startsWith("! ") && !AUTOMATIC.containsMatchIn(it.text) }
         val live = LinkedHashMap<String, BangRequest>()
         var turn: String? = null
@@ -73,12 +85,15 @@ internal object BangCommands {
             }
             if (item !is TextItem) return@forEachIndexed
             if (TAKEN_BACK.containsMatchIn(item.text)) live.clear()
+            if (note[i]) return@forEachIndexed
+            val plan = ownPlan(item.text)
             for (r in find(item.text)) {
+                if (plan && !r.explicitBang) continue
                 val ids = setOfNotNull("item ${item.key}\n${r.command}", turn?.let { "turn $it\n${r.command}" })
                 if (ids.any(settled)) { live.remove(r.command); answered += r.command; continue }
                 // "`! make` worked" names an answered command; only a block or "again" asks for it anew.
                 if (r.command in answered && !r.fenced && !AGAIN.containsMatchIn(item.text)) continue
-                if (i <= typed && ids.none(open)) continue
+                if ((i <= typed || !finished && i > newestTurn) && ids.none(open)) continue
                 live[r.command] = r.copy(ids = live[r.command]?.ids.orEmpty() + ids, item = item.key)
             }
         }
@@ -180,6 +195,10 @@ internal object BangCommands {
     private val OWN_STEPS = Regex("""(?i)\b(?:my (?:plan|next steps?|to-?dos?)|I['\u2019]ll|I will|I['\u2019]m going to|for me)\b""")
     private val READER = Regex("""(?i)\b(?:you|your|please)\b""")
     private fun ownSteps(line: String) = line.trimEnd().split(Regex("""[.!?] +""")).last().let { OWN_STEPS.containsMatchIn(it) && !READER.containsMatchIn(it) }
+
+    /** 2.2.33: the agent talks to itself ("Let me", "Let's") and nowhere to the reader. */
+    private val SELF = Regex("""(?i)\blet me\b(?! know)|\blet['\u2019]s\b""")
+    private fun ownPlan(text: String) = SPAN.replace(text, "`").let { SELF.containsMatchIn(it) && !READER.containsMatchIn(it) }
 
     /** Judged by the words around a command, not by the command's own. */
     private fun notOrder(line: String) = NOT_ORDER.containsMatchIn(YOU_RUN.replace(SPAN.replace(line, "`"), "run"))

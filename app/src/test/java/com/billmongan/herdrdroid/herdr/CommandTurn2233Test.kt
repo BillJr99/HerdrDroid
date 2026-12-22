@@ -12,7 +12,7 @@ import org.junit.Test
 /** 2.2.33: a command card needs a finished turn whose last message asks for the command; an agent's notes to itself open none. */
 class CommandTurn2233Test {
     private val go = UserItem("u0", "Fix the build.")
-    private fun tool(key: String = "t1") = ToolItem(key, key, "bash", "make", "bash", "make", null, null, null, ToolState.DONE)
+    private fun tool(key: String = "t1") = ToolItem(key, key, "bash", "make", "bash", "make", null, null, null, ToolState.OK)
     private fun commands(vararg items: Item, finished: Boolean = true, open: (String) -> Boolean = { false }) =
         BangCommands.requests(items.toList(), open = open, finished = finished).map { it.command }
 
