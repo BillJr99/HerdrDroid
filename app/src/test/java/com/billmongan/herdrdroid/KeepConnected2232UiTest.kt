@@ -40,4 +40,33 @@ class KeepConnected2232UiTest {
         rule.onNodeWithTag("keep-connected-state").assertTextContains("On. No server is open.")
         assertTrue(AppPrefs(app).keepConnected)
     }
+
+    @Test fun theCacheShowsItsSizeAndCanBeCleared() { // 2.2.33
+        val dir = java.io.File(app.cacheDir, "chats-ui-2233").apply { deleteRecursively() }
+        val store = com.billmongan.herdrdroid.transcript.ChatStore(dir, { b: ByteArray -> b }, { b: ByteArray -> b })
+        store.saveScreens("s", "x".repeat(3_000))
+        val v = rule.runOnUiThread { AppViewModel(app).also { it.holdReconnectForTest(); it.chatStoreForTest = store } }.also { vm = it }
+        rule.setContent { SettingsScreen(v, Screen.Home) }
+        fun size(text: String) = rule.waitUntil(10_000) {
+            rule.onAllNodes(androidx.compose.ui.test.hasText("Cached chats and screens: $text")).fetchSemanticsNodes().isNotEmpty()
+        }
+        size("2 KB")
+        rule.onNodeWithTag("clear-cache").performScrollTo().performClick()
+        size("empty")
+        assertTrue(store.loadScreens("s") == null)
+    }
+
+    @Test fun aGlanceSaysItsAgeAndOffersNothingToAnswer() { // 2.2.33
+        val v = rule.runOnUiThread { AppViewModel(app).also { it.holdReconnectForTest() } }.also { vm = it }
+        val pane = com.billmongan.herdrdroid.herdr.Pane("p", "t", "w", "claude", com.billmongan.herdrdroid.herdr.Status.UNKNOWN, "", "/x", tabLabel = "Build")
+        val asked = com.billmongan.herdrdroid.herdr.Prompt("Delete the old folders?", listOf(com.billmongan.herdrdroid.herdr.Choice("Yes", "1", false)))
+        rule.setContent {
+            com.billmongan.herdrdroid.ui.GlanceScreen(v, Glance("s", "Fixture", pane, "Row one\nRow two", null, asked, System.currentTimeMillis() - 300_000)) {}
+        }
+        rule.onNodeWithTag("glance-note").assertTextContains("Seen 5m ago. Connecting to Fixture…")
+        rule.onNodeWithText("Row two", substring = true).assertExists()
+        rule.onNodeWithText("It asked, when last seen").assertExists()
+        rule.onNodeWithText("Yes").assertExists()
+        rule.onAllNodes(androidx.compose.ui.test.hasClickAction() and androidx.compose.ui.test.hasText("Yes")).fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+    }
 }

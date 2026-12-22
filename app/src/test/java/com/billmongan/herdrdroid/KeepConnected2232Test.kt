@@ -21,6 +21,7 @@ import java.io.OutputStream
 import java.security.KeyPairGenerator
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
@@ -60,13 +61,16 @@ class KeepConnected2232Test {
         commandFactory = CommandFactory { _, name ->
             object : Command {
                 private lateinit var exit: ExitCallback
-                override fun setInputStream(input: InputStream) = Unit
+                private lateinit var input: InputStream
+                override fun setInputStream(input: InputStream) { this.input = input }
                 override fun setErrorStream(error: OutputStream) = Unit
                 override fun setOutputStream(out: OutputStream) = Unit
                 override fun setExitCallback(callback: ExitCallback) { exit = callback }
                 override fun start(channel: ChannelSession, env: Environment) {
                     commands += name
-                    if (!(silent && name == "true")) exit.onExit(0)
+                    // Python reads its script to the end first; a channel closed before that ends the SSH connection.
+                    if ("sys.stdin" in name) thread(isDaemon = true) { runCatching { input.readBytes() }; exit.onExit(0) }
+                    else if (!(silent && name == "true")) exit.onExit(0)
                 }
                 override fun destroy(channel: ChannelSession) = Unit
             }
@@ -117,6 +121,14 @@ class KeepConnected2232Test {
         val end = System.nanoTime() + 15_000_000_000L
         while (!done()) { assertTrue("timed out: $what", System.nanoTime() < end); idle(step); Thread.sleep(10) }
     }
+    /** 2.2.33: the panes' screens are streamed behind too; that is a read, and nothing else may be sent. */
+    private fun sent() = commands.filter { "__panes__" !in it }
+    /** The app locks once the read of the screens that began before it has reached the computer; after that, nothing may. */
+    private fun lockAway() {
+        until("the read that began unlocked") { commands.any { "__panes__" in it } }
+        state("locked", true)
+        commands.clear()
+    }
     private fun checks() = commands.count { it == "true" }
     private fun reconnects() = commands.count { "--version" in it }
 
@@ -153,12 +165,12 @@ class KeepConnected2232Test {
         assertEquals(0, reconnects())
     }
 
-    @Test fun onNothingIsReadOrSentWhileAway() {
+    @Test fun onOnlyTheScreensAreReadWhileAway() {
         keep()
         vm.onBackground()
         assertFalse(vm.canPoll)
         repeat(20) { idle(60_000); Thread.sleep(5) }
-        assertEquals(emptyList<String>(), commands.toList())
+        assertEquals(emptyList<String>(), sent())
         assertEquals(Link.CONNECTED, vm.link)
     }
 
@@ -190,7 +202,7 @@ class KeepConnected2232Test {
         sshd.activeSessions.forEach { it.close(true) }
         until("the look finds it and signs in again", step = 1_000) { reconnects() == 1 && vm.link == Link.CONNECTED }
         assertTrue(ssh.looksUp)
-        assertEquals("only the reconnect itself", 1, commands.size)
+        assertEquals("only the reconnect itself", 1, sent().size)
     }
 
     @Test fun aNetworkChangeWhileAwayChecksTheLinkOnce() {
@@ -209,7 +221,7 @@ class KeepConnected2232Test {
         keep()
         val before = ssh.connectionIdentity
         vm.onBackground()
-        state("locked", true)
+        lockAway()
         vm.onNetworkChanged("cellular"); idle(10_000)
         away(60_000); vm.onForeground(); idle(1_000); Thread.sleep(50); idle()
         assertEquals(emptyList<String>(), commands.toList())
@@ -225,7 +237,7 @@ class KeepConnected2232Test {
     @Test fun lockedADeadLinkIsNotReplacedWhileAway() {
         keep()
         vm.onBackground()
-        state("locked", true)
+        lockAway()
         sshd.activeSessions.forEach { it.close(true) }
         repeat(10) { idle(60_000); Thread.sleep(5) }
         assertEquals(emptyList<String>(), commands.toList())
@@ -242,7 +254,7 @@ class KeepConnected2232Test {
         assertFalse(vm.keptMayReconnect())
         sshd.activeSessions.forEach { it.close(true) }
         repeat(10) { idle(60_000); Thread.sleep(5) }
-        assertEquals("no retries behind", emptyList<String>(), commands.toList())
+        assertEquals("no retries behind", emptyList<String>(), sent())
         while (shadowOf(app).nextStartedService != null) Unit
         away(60_000); vm.onForeground()
         until("the usual reconnect") { vm.link == Link.CONNECTED && reconnects() == 1 }

@@ -2,12 +2,13 @@
 
 Run as: pane_stream.py __panes__ SECONDS SLOW KNOWN PHONE
   SECONDS  how long to run
-  SLOW     1, or more to look less often (battery or data saver, a slow link)
+  SLOW     1, or more to look less often (battery or data saver, a slow link, the app kept connected behind)
   KNOWN    JSON {pane id: digest}: the rows the phone still holds from an earlier stream, not sent again
   PHONE    a random word for the app's run: a new reader for it ends the one a dropped link left behind
 
 It asks herdr over its local socket, so one SSH command serves all panes and an unchanged pane costs no traffic. Each
-line it prints is one JSON object:
+line it prints is one JSON object. Where herdr offers its events, an agent whose status turns is looked at that moment
+(2.2.33); elsewhere at the next tick. Each line:
   {"n": ms, "p": pane, "t": terminal id, "a": session, "g": agent, "s": status, "d": digest, "f": from, "k": keep, "r": [rows], "h": n, "v": [rows]}
 "n" is when the read began, in milliseconds since this program started. The pane's rows are now the rows the phone holds, from row "f" on, "k" of them, then "r". The last "h" of them are the
 visible screen; when the rows don't end with it (a dialog over the output), "v" is the visible screen instead. Neither
@@ -33,6 +34,8 @@ GAP = {"blocked": 1.0, "working": 2.0}  # seconds between two looks at a pane, b
 IDLE_GAP = 5.0
 EXACT_GAP = 15.0  # a working pane whose only change is its clock or spinner is sent this often
 SIGN_OF_LIFE = 5.0
+SETTLE = 0.05  # several turns at once, or a dialog still being drawn, make one look
+SAVING = 3  # up to this pace the app is in front, and hears a sign of life as often as ever
 OVERTIME = 10  # seconds past SECONDS at which the system ends the program, even in the middle of a write
 CLOCK_ROWS = 3  # a clock or a spinner changes no more rows than this
 ORDER = {"blocked": 0, "working": 1, "done": 2, "idle": 3}
@@ -111,6 +114,54 @@ def ticked(old, new):
     return len(old) == len(new) and len(moved) <= CLOCK_ROWS and all(TICKING.sub("", a) == TICKING.sub("", b) for a, b in moved)
 
 
+class Turns:
+    """Rests between two rounds, but no longer than until herdr says that an agent's status turned (2.2.33)."""
+
+    def __init__(self):
+        self.panes = None
+        self.events = None
+
+    def subscribe(self, panes):
+        self.close()
+        self.panes = panes
+        s = socket.socket(socket.AF_UNIX)
+        try:
+            s.settimeout(5)
+            s.connect(path())
+            s.sendall((json.dumps({"id": "herdrdroid-turns", "method": "events.subscribe", "params": {"subscriptions": [
+                {"type": "pane.agent_status_changed", "pane_id": i} for i in sorted(panes)]}}) + "\n").encode())
+            first = b""
+            while not first.endswith(b"\n"):
+                d = s.recv(1 << 16)
+                if not d:
+                    raise OSError("closed")
+                first += d
+            if b'"error"' in first.split(b"\n")[0]:
+                raise OSError("no events")
+            self.events = s
+        except OSError:
+            s.close()  # an older herdr: the ticks alone, until the panes change
+
+    def close(self):
+        if self.events:
+            self.events.close()
+        self.events = None
+
+    def rest(self, panes, seconds):
+        if panes != self.panes:
+            self.subscribe(panes)
+            seconds = 0  # what turned while it was asking is seen now
+        if not self.events:
+            time.sleep(seconds)
+        elif select.select([self.events], [], [], seconds)[0]:
+            try:
+                if not self.events.recv(1 << 16):
+                    self.close()
+            except OSError:
+                self.close()
+            time.sleep(SETTLE)
+
+
 def end_with_the_channel():
     """Ends the program as soon as nobody can read its output, with nothing to write too: sshd counts a session until then."""
     def wait():
@@ -150,8 +201,9 @@ def one_reader(phone):
     return False
 
 
-def stream(seconds, slow, known, out, clock=time.monotonic, sleep=time.sleep, alive=lambda: True):
+def stream(seconds, slow, known, out, clock=time.monotonic, pause=None, alive=lambda: True):
     """Yields nothing; [out] gets each message. [known] digests spare panes the phone already holds."""
+    pause = pause or Turns().rest
     start = clock()
     end = start + seconds
     held = {}  # pane -> {who, status, looked, rows, mark, screen, sent}
@@ -210,10 +262,10 @@ def stream(seconds, slow, known, out, clock=time.monotonic, sleep=time.sleep, al
         if not ready:
             ready = True
             out({"ready": len(held)})
-        elif now - spoke >= SIGN_OF_LIFE:
+        elif now - spoke >= SIGN_OF_LIFE * (slow if slow > SAVING else 1):
             out({"n": int((now - start) * 1000)})  # a closed channel ends this program here
             spoke = now
-        sleep(TICK * slow)
+        pause(here, TICK * slow)
 
 
 def main(argv):

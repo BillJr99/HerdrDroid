@@ -63,9 +63,9 @@ internal sealed interface PaneNews {
 
 /**
  * 2.2.20: the last rows of every pane, for showing only. What is asked
- * and every answer are still decided by a fresh read. Memory only: never saved, logged or backed up. Main thread.
+ * and every answer are still decided by a fresh read. Never logged or backed up; saved only sealed ([com.billmongan.herdrdroid.keepScreens]). Main thread.
  */
-internal class PaneScreens(private val maxRows: Int = 2_000, private val maxChars: Int = 3_000_000) {
+internal class PaneScreens(private val maxRows: Int = 2_000, private val maxChars: Int = 6_000_000) {
     private val held = LinkedHashMap<String, PaneScreen>()
     private fun key(server: String, pane: String) = "$server|$pane"
 
@@ -74,6 +74,13 @@ internal class PaneScreens(private val maxRows: Int = 2_000, private val maxChar
 
     fun get(server: String, pane: String): PaneScreen? = held[key(server, pane)]
     fun get(server: String, pane: Pane): PaneScreen? = get(server, pane.id)?.takeIf { it.fits(pane) }
+
+    /** Every pane of [server], one that waits first; without the rows that scrolled off. For the copy kept on the phone (2.2.33). */
+    fun toKeep(server: String): List<PaneScreen> =
+        held.filterKeys { it.startsWith("$server|") }.values.sortedBy { it.status != "blocked" }.map { it.copy(rows = it.wire) }
+
+    /** Takes back a [kept] screen, unless something newer is here. */
+    fun putBack(server: String, kept: PaneScreen) { held.putIfAbsent(key(server, kept.pane), kept); fit() }
 
     /** The rows the phone holds, for the next stream to leave out. */
     fun known(server: String): Map<String, String> =

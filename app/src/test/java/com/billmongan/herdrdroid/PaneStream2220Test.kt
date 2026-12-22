@@ -90,6 +90,7 @@ class PaneStream2220Test {
     }
 
     @Test fun aPaneInAnotherStatusNowGetsNoPreview() = withFixture { f ->
+        f.refresh()
         f.statusB = "blocked"
         f.refresh()
         f.vm.openPane("b")

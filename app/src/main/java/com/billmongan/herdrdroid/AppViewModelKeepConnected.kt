@@ -14,7 +14,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * 2.2.32, "Keep connected in the background": the open server's SSH link stays up while the app is
  * behind, on the service Watching already uses, and is used again on return. Behind, a kept link
- * carries only SSH's own keepalive: no agent is read, and nothing is sent or answered.
+ * carries SSH's own keepalive and, since 2.2.33, a slow stream of the panes' screens ([warmBehind]): nothing is sent to an
+ * agent or answered, and once the app's own lock engages nothing is read either.
  */
 internal object KeepConnected {
     /** How long a kept link gets to answer on return before it is replaced. */
@@ -48,13 +49,14 @@ internal object KeepConnected {
 internal val AppViewModel.keepsCurrent: Boolean
     get() = keepConnected && herdr != null && current?.overWebSocket == false
 
-/** Only the kept link is why the app runs behind now: nothing is sent or read. */
+/** Only the kept link is why the app runs behind now: nothing is sent, and only the pane stream reads. */
 internal val AppViewModel.keptQuiet: Boolean get() = !foreground && !watching && keepsCurrent
 
 /** The app went behind: without Watching, only the open server's connection stays. */
 internal fun AppViewModel.keptAway() {
     WatchService.timedOut = false
     if (keptQuiet) fleet?.pause()
+    warmBehind()
 }
 
 /** Behind, a dead link is replaced only while the service runs and the saved sign-in can be read. */

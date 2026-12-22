@@ -234,6 +234,10 @@ fun readKeyFile(pem: String, passphrase: String?): PublicKey {
     return provider.public
 }
 
+/** 2.2.33: marks what the pane on screen is waiting for: its commands take their own lane ([HerdrSsh]). */
+internal object OpenPane : kotlin.coroutines.AbstractCoroutineContextElement(OpenPaneKey)
+internal object OpenPaneKey : kotlin.coroutines.CoroutineContext.Key<OpenPane>
+
 /**
  * One SSH connection, reused for every herdr command, one command at a time. With [wsUrl] set,
  * the SSH bytes travel over that WebSocket ([WsBridge]) instead of a TCP connection to
@@ -357,6 +361,9 @@ class HerdrSsh(
     private val lock = Mutex()
     // Keep bulk commands in order without holding the connection lock during remote I/O.
     private val bulkLock = Mutex()
+    /** 2.2.33: the open pane's own reads ([OpenPane]) keep their order here, and never queue behind the other panes'. */
+    private val openPaneLock = Mutex()
+    private suspend fun lane() = if (currentCoroutineContext()[OpenPaneKey] != null) openPaneLock else bulkLock
     @Volatile private var client: SSHClient? = null
     internal val connectionIdentity: Any? get() = client
     /** 2.2.32: the connection still looks up from here. Nothing is sent, so a silent loss does not show. */
@@ -795,7 +802,7 @@ class HerdrSsh(
 
     suspend fun exec(command: String, timeoutSeconds: Long = 30): ExecResult = withContext(Dispatchers.IO) {
         capped {
-            val (exit, out, err) = bulkLock.withLock { runRetrying(command, null, timeoutSeconds, MAX_OUT) }
+            val (exit, out, err) = lane().withLock { runRetrying(command, null, timeoutSeconds, MAX_OUT) }
             ExecResult(exit, out.toString(Charsets.UTF_8), err.toString(Charsets.UTF_8))
         }
     }
@@ -825,10 +832,14 @@ class HerdrSsh(
     /**
      * Runs a command that keeps printing (the transcript reader's follow mode), handing each line
      * to [onLine] as it arrives, on its own channel. Ends when the command exits; cancelling the
-     * calling coroutine closes the channel, which ends the command on the computer too.
+     * calling coroutine closes the channel, which ends the command on the computer too. With [expectedConnection] it runs
+     * on that connection or not at all, and never opens one ([ConnectionChanged]).
      */
-    suspend fun execStream(command: String, input: ByteArray, onLine: suspend (String) -> Unit): Int = withContext(Dispatchers.IO) {
-        val c = lock.withLock { open() }
+    suspend fun execStream(command: String, input: ByteArray, expectedConnection: Any? = null, onLine: suspend (String) -> Unit): Int = withContext(Dispatchers.IO) {
+        val c = lock.withLock {
+            if (expectedConnection == null) open()
+            else requireCurrentConnection(expectedConnection, client?.takeIf { it.isConnected && it.isAuthenticated && bridge?.isOpen != false })
+        }
         val session = c.startSession()
         try {
             val cmd = session.exec(command)
@@ -851,7 +862,7 @@ class HerdrSsh(
         expectedConnection: Any? = null,
     ): Pair<Int, ByteArray> = withContext(Dispatchers.IO) {
         try {
-            val (exit, out, _) = bulkLock.withLock { runRetrying(command, null, timeoutSeconds, maxBytes, expectedConnection) }
+            val (exit, out, _) = lane().withLock { runRetrying(command, null, timeoutSeconds, maxBytes, expectedConnection) }
             exit to out
         } catch (e: CommandTimeout) {
             -2 to ByteArray(0)
@@ -870,7 +881,7 @@ class HerdrSsh(
                                    permit: com.billmongan.herdrdroid.herdr.WritePermit? = null): ExecResult = withContext(Dispatchers.IO) {
         asSend(expectedConnection != null) {
             capped {
-                val (exit, out, err) = bulkLock.withLock { runRetrying(command, input, timeoutSeconds, MAX_OUT, expectedConnection, permit) }
+                val (exit, out, err) = lane().withLock { runRetrying(command, input, timeoutSeconds, MAX_OUT, expectedConnection, permit) }
                 ExecResult(exit, out.toString(Charsets.UTF_8), err.toString(Charsets.UTF_8))
             }
         }

@@ -529,9 +529,17 @@ When the phone sleeps or the app goes to the background, the SSH connection can 
 **Keep connected in the background (2.2.32).** Turn on **Keep connected in the background** in Settings, under **Connection**, to keep the open server's SSH connection while the app is idle. When you come back, the app asks that connection for one short answer and goes on using it, with no new sign-in. If it does not answer within 3 seconds, the app reconnects as usual. Until you choose, the switch follows **Tell me when an agent needs me**: it is off for a new install, and on if you already use alerts, because the same background service runs for both. It uses some battery and shows a quiet notification.
 
 - **What stays connected.** Only the server you have open. Your other servers stay connected behind only with alerts on. A server reached over a WebSocket is let go when you leave, so it can sleep.
-- **What the connection does.** With alerts off, it carries only SSH's own keepalive. The app reads no agents, and sends and answers nothing, until you return. If the app is locked, that waits until you unlock it.
+- **What the connection does.** It carries SSH's own keepalive and, since 2.2.33, a slow read of the agents' screens, so every agent is up to date when you come back. The computer looks at a waiting agent every 30 seconds, a working one every minute and the rest every two and a half minutes, and sends only the rows that changed. When an agent starts to wait, its question comes at once if herdr on that computer reports changes. When an agent finishes a turn, its chat is caught up too. The app sends and answers nothing until you return. With battery or data saver on, it looks a third as often.
+- **When the app locks.** The phone's own lock doesn't stop this, but HerdrDroid's does, four hours after you last unlocked the phone or the app. Then the app forgets the screens it holds in memory and reads nothing more. The connection stays, and the encrypted copy shows again right after you unlock.
 - **When the connection ends.** If the network changes or the connection drops, the app tries again in the background after 15 seconds (60 with the screen off), then waits twice as long each time, up to 5 minutes. It does not try while locked. Opening the app reconnects at once.
 - **What Android decides.** The app never holds the phone awake for this. In deep sleep (Doze) Android suspends the network, so the connection can still drop on a phone left alone for a long time. Android can also end the service. For apps that target Android 15 or later, it allows this kind of service 6 hours in any 24 while the app is in the background, and opening the app starts that time again. HerdrDroid targets Android 14, so that limit does not normally apply, but the app stops cleanly if Android enforces it. The line under the switch then says so.
+
+<a id="kept-on-the-phone"></a>**Agents show at once (2.2.33).** The app keeps each agent's chat and last screen on the phone, so you see them before the computer answers.
+
+- **Opening the app, or an agent on another server.** The agent shows as you last saw it while the app connects, in place of a spinner. The line at the top says how long ago it was seen. This view is only for reading: it has no message box and no buttons, and a question on it is under "It asked, when last seen". The live agent takes over when the server answers.
+- **Switching agents.** The kept chat or screen shows in the first frame, with the same **Updating** mark as before. The open agent's own reads no longer wait behind reads for the other agents.
+- **New questions.** One command already watches every agent's screen. The card for a new question now comes straight from it, for the open agent and the others, without waiting for the next reads. A tap on such a card still reads the live screen first and sends nothing if the question has changed.
+- **What is kept.** Settings, under **Connection**, shows the size of the cache and has **Clear cache**. Chats take up to 64 MB. The copies are encrypted like the saved chats, are never backed up, can't be read while the app is locked and go when you remove the server. Copies older than 30 days are deleted. Clearing the cache deletes nothing on your computers and keeps your question history.
 
 **Automatic packet size.** Some Wi-Fi, cellular and VPN paths drop large packets, so a direct SSH connection can sign in successfully but stall on a pane list or chat read. If a direct connection drops unexpectedly, a read times out or a list or chat read gets no first byte for 8 seconds, the app quietly reconnects with smaller packets. It tries this once per session and remembers the smaller size for that server and network type for seven days. A later direct connection on that network starts with the remembered size until it expires. SSH over a WebSocket uses its existing transport.
 
@@ -755,7 +763,7 @@ From 2.1.4, HerdrDroid can update itself. In **Settings**, under **Updates**, **
 
 ## Security and privacy
 
-- **What is kept where.** Servers, settings, saved passwords, imported keys, chats and question history are kept on the phone, in the app's private storage. Saved passwords, imported key files and their passphrases are encrypted with an AES key that never leaves the Android Keystore. Kept chats and question histories are sealed the same way, and each file is bound to its server and pane, so a file in another pane's place won't open.
+- **What is kept where.** Servers, settings, saved passwords, imported keys, chats, agents' last screens and question history are kept on the phone, in the app's private storage. Saved passwords, imported key files and their passphrases are encrypted with an AES key that never leaves the Android Keystore. Kept chats, screens and question histories are sealed the same way, and each file is bound to its server (and, for a chat or a history, its pane), so a file in another's place won't open.
 - **Keys made on the phone** are ECDSA P-256 keys inside the Android Keystore: they can sign but can never be read or copied out.
 - **The fingerprint window.** The Keystore keys for saved secrets and kept chats can be used only for 4 hours after you prove who you are (a strong fingerprint or face unlock, or the screen lock). Unlocking the app counts, and so does unlocking the phone. After the window, the app asks you to unlock when it opens, and alerts say "Unlock HerdrDroid to read" instead of the question.
 - **Host key pinning.** A server's host key is pinned the first time you connect, and a changed key stops the connection.
@@ -1061,6 +1069,10 @@ To keep a new test class safe:
 - **The APK won't install over the old app.** It was signed with a different key. See [Installing](#installing).
 
 ## Version history
+
+### 2.2.33
+
+- Opening the app, or an agent on another server, shows that agent at once from an encrypted copy on the phone, while the app connects. Switching agents and new question cards are faster too. With **Keep connected in the background** on, the agents' screens stay up to date while the phone is idle or locked. Settings shows the size of the cache and can clear it. See [Agents show at once](#kept-on-the-phone).
 
 ### 2.2.32
 

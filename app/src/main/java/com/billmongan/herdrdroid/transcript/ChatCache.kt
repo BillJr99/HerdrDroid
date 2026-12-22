@@ -164,7 +164,8 @@ class ChatStore(
     private val open: (ByteArray, ByteArray?) -> ByteArray,
     /** True for a file already bound to its pane (ChatVault's "HDv3"); others are bound at their next load. */
     private val bound: (ByteArray) -> Boolean = { true },
-    private val maxTotal: Long = 8L * 1024 * 1024,
+    /** 2.2.33: 64 MB, from 8, so every agent's chat of several servers fits. */
+    private val maxTotal: Long = 64L * 1024 * 1024,
     /** A chat not saved for this long is removed (2.2.32). Question histories are not. */
     private val maxAgeMs: Long = 30L * 24 * 60 * 60 * 1000,
 ) {
@@ -360,6 +361,28 @@ class ChatStore(
         if (questions) { qfile(serverId, paneId).delete(); oldFile(serverId, paneId, ".q").delete() }
         return chatGone
     }
+
+    /** The server's pane list and screens as last seen, in one file (2.2.33). They can always be read again, so a save writes over any copy. */
+    private fun screensFile(serverId: String) = File(dir, prefix(serverId) + "screens.scr")
+
+    @Synchronized fun saveScreens(serverId: String, json: String): Boolean =
+        runCatching { swapIn(screensFile(serverId), json.toByteArray(Charsets.UTF_8), aad(serverId, "", "screens")) }
+            .onFailure { DiagLog.log("chat", "the kept screens weren't saved (${it.javaClass.simpleName})") }.getOrDefault(false)
+
+    /** Null when there are none, when they can't be opened now, or when they are too old to be worth showing. */
+    @Synchronized fun loadScreens(serverId: String): String? {
+        val f = screensFile(serverId)
+        if (f.isFile && tooOld(f)) f.delete()
+        return if (!f.isFile) null else runCatching { String(open(f.readBytes(), aad(serverId, "", "screens")), Charsets.UTF_8) }.getOrNull()
+    }
+
+    private fun cached(f: File) = f.isFile && (f.name.endsWith(".chat") || f.name.endsWith(".scr"))
+
+    /** What [clearCache] would free. */
+    @Synchronized fun cacheBytes(): Long = dir.listFiles()?.filter(::cached)?.sumOf { it.length() } ?: 0L
+
+    /** Removes every kept chat and screen: all can be read again. Question histories are only on the phone, and stay. */
+    @Synchronized fun clearCache() { dir.listFiles()?.filter(::cached)?.forEach { it.delete() } }
 
     @Synchronized fun removeServer(serverId: String) {
         dir.listFiles()?.filter { ofServer(it, serverId) }?.forEach { it.delete() }

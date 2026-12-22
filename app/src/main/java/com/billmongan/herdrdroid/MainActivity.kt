@@ -315,7 +315,12 @@ internal fun AppScreens(vm: AppViewModel) {
     ) {
         val wide = maxWidth >= 840.dp
         val s0 = vm.screen
-        if (wide && (s0 is Screen.Agent || s0 == Screen.Home || s0 == Screen.Questions || s0 == Screen.Board)) {
+        val glance = vm.glance
+        if (glance != null) {
+            // 2.2.33: the last agent as the phone kept it, instead of a spinner, until the server answers.
+            BackHandler { vm.screen = Screen.Home }
+            com.billmongan.herdrdroid.ui.GlanceScreen(vm, glance) { vm.screen = Screen.Servers; vm.cancelStarting() }
+        } else if (wide && (s0 is Screen.Agent || s0 == Screen.Home || s0 == Screen.Questions || s0 == Screen.Board)) {
             // Wide: the drawer stays out beside the agent.
             // 2.2.7: Back on the wide main screen (agent or Home) stays in the app: the drawer is
             // already out here, so there is nothing to open or close, and the app never closes from it.

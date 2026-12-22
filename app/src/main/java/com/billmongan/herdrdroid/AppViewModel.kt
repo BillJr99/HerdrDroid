@@ -1164,6 +1164,7 @@ class AppViewModel internal constructor(
         connecting = true
         error = null
         val run = ++connectRun
+        showKept(server.id, server.label, pendingOpen)
         connectJob = viewModelScope.launch {
             val t0 = System.currentTimeMillis()
             var stage = LinkDiag.Stage.LOGIN
@@ -1880,7 +1881,7 @@ class AppViewModel internal constructor(
             stopHermesPromptWatch()
             updateAgentMessagingSession()
             clearPanePrefetch()
-            paneReader.screens.clear()
+            paneReader.forget()
             viewPlaces.clear()
             refreshWaitingSummaryAndTile()
         }
@@ -1891,6 +1892,7 @@ class AppViewModel internal constructor(
         updateAgentMessagingSession()
         foreground = false
         stashOpenChat() // Android may end the app while it is away
+        keepScreens(true)
         // The vault can lock while the app is away (release audit L3): engage the app lock here too,
         // so the waiting summary is reposted with its public body instead of keeping the private one.
         refreshAppLock()
@@ -2289,7 +2291,7 @@ class AppViewModel internal constructor(
     private data class PaneListRead(val sequence: Long, val begun: Long)
     private val paneListRead = mutableStateOf(PaneListRead(0L, 0L))
 
-    private fun publishForegroundInventory(seenServer: String?, fresh0: List<Pane>, complete: Boolean): List<Pane> {
+    internal fun publishForegroundInventory(seenServer: String?, fresh0: List<Pane>, complete: Boolean): List<Pane> {
         val before = panes.associateBy { it.id }
         val t = System.currentTimeMillis()
         fresh0.forEach { p ->
@@ -2347,7 +2349,7 @@ class AppViewModel internal constructor(
             val before = panes.associateBy { it.id }
             val seenServer = current?.id
             val complete = snapshot.complete && readConnection != null && client?.connectionIdentity === readConnection
-            val fresh = publishForegroundInventory(seenServer, fresh0, complete)
+            val fresh = publishForegroundInventory(seenServer, paneReader.newest(seenServer, fresh0, begun), complete)
             if (complete && seenServer != null) coordinatorSync.refresh(seenServer)
             paneListRead.value = PaneListRead(sequence, begun)
             // 2.2.17: a pane whose status changed loses its Draft flag (a working pane has no
@@ -3550,7 +3552,7 @@ class AppViewModel internal constructor(
         val key = "$serverId|$paneId"
         settledScreens.remove(key)
         settledScreens[key] = text
-        if (settledScreens.size > 12) settledScreens.remove(settledScreens.keys.first())
+        if (settledScreens.size > 64) settledScreens.remove(settledScreens.keys.first())
     }
 
     /**
@@ -3683,13 +3685,13 @@ class AppViewModel internal constructor(
     }
 
     /** Every chat read so far, per server and pane; kept until the app exits, and on the phone (1.2.9). */
-    private val transcriptCache = java.util.concurrent.ConcurrentHashMap<String, CachedChat>()
+    internal val transcriptCache = java.util.concurrent.ConcurrentHashMap<String, CachedChat>()
     private fun ck(paneId: String) = "${current?.id}|$paneId"
 
     /** The chats kept in the app's private storage, sealed with a Keystore key; null if that can't be set up. */
     private val realChatStore by lazy { sealedChatStore(getApplication()) }
     internal var chatStoreForTest: com.billmongan.herdrdroid.transcript.ChatStore? = null
-    private val chatStore: com.billmongan.herdrdroid.transcript.ChatStore? get() = chatStoreForTest ?: realChatStore
+    internal val chatStore: com.billmongan.herdrdroid.transcript.ChatStore? get() = chatStoreForTest ?: realChatStore
     private val persistedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     /** The panes each server had at the last clean-up of its kept chats. */
     private val keptIds = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
@@ -3699,7 +3701,7 @@ class AppViewModel internal constructor(
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val saveLane = Dispatchers.IO.limitedParallelism(1)
     internal var saveLaneForTest: CoroutineDispatcher? = null
-    private val chatSaveDispatcher: CoroutineDispatcher get() = saveLaneForTest ?: saveLane
+    internal val chatSaveDispatcher: CoroutineDispatcher get() = saveLaneForTest ?: saveLane
     /** The newest save asked for, per file: an older one still waiting is dropped (1.3.2, from a code review). */
     private val saveGen = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val saveCounter = java.util.concurrent.atomic.AtomicLong()
@@ -3708,7 +3710,7 @@ class AppViewModel internal constructor(
     /** Per-key monotonic generation of the latest persisted-chat eviction, retained after fence lift. */
     private val chatDiskEvictEpoch = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-    private val deletedServers = mutableSetOf<String>()
+    internal val deletedServers = mutableSetOf<String>()
 
     private fun persistChat(serverId: String, paneId: String, chat: CachedChat) {
         if (serverId in deletedServers) return
@@ -3915,7 +3917,8 @@ class AppViewModel internal constructor(
         val currentPane = pane(p.id)?.takeIf { logSeat(it) == logSeat(p) && it.sessionId == p.sessionId } ?: return
         val reading = paneForLogRead(currentPane)
         val bound = logBound(currentPane, reading)
-        val r = quietly { it.transcript(reading, c.cursor, transcriptScript) } ?: return
+        // 2.2.33: behind, on a kept link, only a finished turn is worth its reading.
+        val r = quietly(warmsBehind && p.status != Status.WORKING) { it.transcript(reading, c.cursor, transcriptScript) } ?: return
         settleHermesResume(p.id)
         if (!r.ok || current?.id != sid || transcriptPane == p.id ||
             hermesResumeWait.containsKey(key) || hermesRebindHold.containsKey(key) ||
@@ -4027,7 +4030,7 @@ class AppViewModel internal constructor(
             delay(com.billmongan.herdrdroid.herdr.TRANSCRIPT_WAIT_MS)
             if (paneVisit == visit && herdr === client) transcriptGaveUp = true
         }
-        val r = try { quietly(allowBackground) { it.transcript(reading, cursor, transcriptScript) } } finally { wait?.cancel() }
+        val r = try { quietly(allowBackground) { it.transcript(reading, cursor, transcriptScript, true) } } finally { wait?.cancel() }
         if (r == null) {
             DiagLog.log("chat", "$paneId: the log reader didn't run (${p.agent}, link $link)")
             settleHermesResume(paneId)
@@ -10787,7 +10790,7 @@ class AppViewModel internal constructor(
     private val lastStatus = mutableMapOf<Pair<String, String>, Status>()
     internal var fleet: Fleet? = null
     private var watchJob: Job? = null
-    private var pendingOpen: String? = null
+    internal var pendingOpen: String? = null
 
     /** What the other watched servers' agents are doing, by server id. */
     val fleetStates: Map<String, FleetState> get() = fleet?.states ?: emptyMap()
@@ -12044,7 +12047,7 @@ class AppViewModel internal constructor(
      * question and notice callers keep agents only.
      */
     /** Whether [panes] came from a complete snapshot on the current connection. */
-    private var panesComplete = false
+    internal var panesComplete = false
 
     private fun completeServerPanes(serverId: String): List<Pane>? = when {
         serverId == current?.id -> panes.takeIf { panesComplete }

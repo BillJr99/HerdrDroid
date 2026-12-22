@@ -44,7 +44,7 @@ class Fake:
             self.at.pop(t)()
 
     def run(self, seconds, known=None, slow=1.0):
-        ps.stream(seconds, slow, known or {}, self.sent.append, clock=lambda: self.now, sleep=self.sleep)
+        ps.stream(seconds, slow, known or {}, self.sent.append, clock=lambda: self.now, pause=lambda here, s: self.sleep(s))
         return [m for m in self.sent if "p" in m]
 
     def phone(self):
@@ -134,6 +134,37 @@ class PaneStreamTest(unittest.TestCase):
         f.run(60, slow=3.0)
         self.assertLessEqual(len(f.reads), 22)
 
+    def test_kept_connected_behind_it_uses_little_data(self):
+        # SIMULATION: an hour of ten agents, four of them writing a row every five seconds, one that asks now and then.
+        def hour(slow):
+            f = Fake({"p%d" % i: {"s": "working" if i < 4 else "idle", "a": "session-%d" % i,
+                                  "r": ["pane %d row %d %s" % (i, n, "word " * 14) for n in range(200)]} for i in range(10)})
+            for t in range(5, 3600, 5):
+                def more(t=t):
+                    for i in range(4):
+                        f.panes["p%d" % i]["r"] = f.panes["p%d" % i]["r"][1:] + ["pane %d at %d %s" % (i, t, "word " * 14)]
+                f.at[float(t)] = more
+            for t in range(601, 3600, 600):
+                f.at[float(t)] = lambda: f.panes["p9"].update(s="blocked", r=["q", "Allow?", "1. Yes"])
+                f.at[float(t + 60)] = lambda: f.panes["p9"].update(s="idle", r=["q", "done"])
+            f.run(3600, slow=slow)
+            first = f.sent.index(next(m for m in f.sent if "ready" in m))
+
+            def size(messages):
+                return sum(len(json.dumps(m, separators=(",", ":"))) + 1 for m in messages)
+            return size(f.sent[:first + 1]), size(f.sent[first + 1:]), len(f.reads)
+        opening, behind, reads = hour(30.0)
+        front = hour(1.0)[1]
+        print("\nkept connected behind: %d KB at the start, then %d KB an hour, %d reads on the computer; in front %d KB an hour"
+              % (opening // 1024, behind // 1024, reads, front // 1024))
+        self.assertLess(behind, 1024 * 1024)
+        self.assertLess(behind, front)
+
+    def test_behind_nothing_new_is_a_few_lines_an_hour(self):
+        f = Fake({"i": {"s": "idle", "r": ["a"]}, "w": {"s": "working", "r": ["b"]}})
+        f.run(3600, slow=30.0)
+        self.assertLessEqual(len(f.sent), 30)
+
     def test_it_only_prints_the_rows_and_never_writes_them_anywhere(self):
         with open(spec.origin, encoding="utf-8") as f:
             tree = ast.parse(f.read())
@@ -182,14 +213,82 @@ class PaneStreamTest(unittest.TestCase):
                         continue
                     m = json.loads(line)["method"]
                     n[0] += not quiet
-                    c.sendall((json.dumps({"result": {"panes": [{"pane_id": "p", "agent_status": "blocked"}]} if m == "pane.list" else
-                                           {"read": {"text": "\n".join("\u00e9%d %d %s" % (n[0], i, "x" * 900) for i in range(200))}}}) + "\n").encode())
+                    try:
+                        c.sendall((json.dumps({"result": {"panes": [{"pane_id": "p", "agent_status": "blocked"}]} if m == "pane.list" else
+                                               {"read": {"text": "\n".join("\u00e9%d %d %s" % (n[0], i, "x" * 900) for i in range(200))}}}) + "\n").encode())
+                    except OSError:
+                        pass  # that reader ended before its answer
         threading.Thread(target=answer, daemon=True).start()
         self.addCleanup(s.close)
         return path
 
-    def start(self, path, seconds, phone, **env):
-        p = subprocess.Popen([sys.executable, "-I", spec.origin, "__panes__", str(seconds), "1", "{}", phone],
+    def turns(self, folder, events):
+        """SIMULATION of a herdr that tells of a turned status, or an older one that can't. Returns its socket and the switch."""
+        path = os.path.join(folder, "herdr.sock")
+        s = socket.socket(socket.AF_UNIX)
+        s.bind(path)
+        s.listen(50)
+        state, told = {"status": "working"}, []
+
+        def answer(c):
+            with c, c.makefile() as stream:
+                line = stream.readline()
+                if not line:
+                    return
+                m = json.loads(line)
+                if m["method"] != "events.subscribe":
+                    r = {"result": {"panes": [{"pane_id": "p", "agent": "codex", "agent_status": state["status"]}]}
+                         if m["method"] == "pane.list" else {"read": {"text": "Allow?"}}}
+                elif events:
+                    told.append(c.dup())
+                    r = {"result": {"type": "subscription_started"}}
+                else:
+                    r = {"error": {"code": "unknown_method"}}
+                c.sendall((json.dumps(r) + "\n").encode())
+
+        def serve():
+            while True:
+                try:
+                    c, _ = s.accept()
+                except OSError:
+                    return
+                threading.Thread(target=answer, args=(c,), daemon=True).start()
+        threading.Thread(target=serve, daemon=True).start()
+        self.addCleanup(s.close)
+        self.addCleanup(lambda: [c.close() for c in told])
+
+        def ask():
+            state["status"] = "blocked"
+            for c in told:
+                c.sendall(b'{"event":"pane.agent_status_changed","data":{"pane_id":"p","agent_status":"blocked"}}\n')
+        return path, ask
+
+    def line(self, p):
+        got = p.stdout.readline()
+        self.assertTrue(got, "it ended")
+        return got
+
+    def until_blocked(self, events, pace):
+        with tempfile.TemporaryDirectory() as d:
+            path, ask = self.turns(d, events)
+            p = self.start(path, 60, "t%d-%s" % (os.getpid(), events), pace)
+            while b"ready" not in self.line(p):
+                pass
+            time.sleep(0.3)
+            asked = time.monotonic()
+            ask()
+            while b'"s":"blocked"' not in self.line(p):
+                pass
+            return time.monotonic() - asked
+
+    def test_a_turned_status_is_read_at_once_whatever_the_pace(self):
+        self.assertLess(self.until_blocked(True, 30), 2)
+
+    def test_an_older_herdr_without_events_is_read_at_the_next_tick(self):
+        self.assertLess(self.until_blocked(False, 1), 2)
+
+    def start(self, path, seconds, phone, slow=1, **env):
+        p = subprocess.Popen([sys.executable, "-I", spec.origin, "__panes__", str(seconds), str(slow), "{}", phone],
                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env={**os.environ, "HERDR_SOCKET_PATH": path, **env})
         self.addCleanup(p.stdout.close)
         self.addCleanup(p.wait)

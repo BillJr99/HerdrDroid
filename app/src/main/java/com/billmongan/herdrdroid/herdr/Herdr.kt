@@ -198,17 +198,17 @@ class Herdr internal constructor(
             runCatching { Transcript.parseRead(line).readIn(pane) }.getOrNull()?.let { onRead(it) }
         }
         val seam = commands
-        if (seam != null) seam.follow(command, scriptBytes, deliver) else ssh.execStream(command, scriptBytes, deliver)
+        if (seam != null) seam.follow(command, scriptBytes, deliver) else ssh.execStream(command, scriptBytes, onLine = deliver)
     }
 
     /**
      * 2.2.20: runs `pane_stream.py` ([script]) for up to [seconds] on its own channel: one line per changed pane to
      * [onLine], leaving out the rows whose digests are in [known]. It ends an earlier one of the same [phone]. Returns its exit status, or [NO_CHANNEL].
      */
-    suspend fun streamPanes(seconds: Int, slow: Int, known: Map<String, String>, phone: String, script: ByteArray, onLine: suspend (String) -> Unit): Int {
+    suspend fun streamPanes(seconds: Int, slow: Int, known: Map<String, String>, phone: String, script: ByteArray, over: Any? = null, onLine: suspend (String) -> Unit): Int {
         val command = "$PYZ __panes__ $seconds $slow ${shq(JSONObject(known).toString())} ${shq(phone)}"
         return commands?.follow(command, z(script), onLine) ?: try {
-            ssh.execStream(command, z(script), onLine)
+            ssh.execStream(command, z(script), over, onLine)
         } catch (_: net.schmizz.sshj.connection.channel.OpenFailException) {
             NO_CHANNEL
         }
@@ -229,6 +229,9 @@ class Herdr internal constructor(
      */
     @Volatile var herdrStates: Map<String, Status> = emptyMap()
         private set
+
+    /** 2.2.33: the pane stream saw herdr give [pane] another status since that read. */
+    internal fun turned(pane: String, status: Status) { herdrStates = herdrStates + (pane to status) }
 
     /** The last pane list read, for a follow-up read on the same connection. */
     @Volatile var panes0Cache: List<Pane> = emptyList()
@@ -1531,8 +1534,10 @@ class Herdr internal constructor(
      * written there. Null when the pane has no agent.
      */
     /** 2.2.6: the read is named "log-read" in the diagnostic log. */
-    suspend fun transcript(pane: Pane, cursor: String, script: ByteArray): TranscriptRead? =
-        kotlinx.coroutines.withContext(com.billmongan.herdrdroid.diag.ReadLabel("log-read")) { transcriptRead(pane, cursor, script) }
+    suspend fun transcript(pane: Pane, cursor: String, script: ByteArray, open: Boolean = false): TranscriptRead? =
+        kotlinx.coroutines.withContext(com.billmongan.herdrdroid.diag.ReadLabel("log-read").let { if (open) it + com.billmongan.herdrdroid.ssh.OpenPane else it }) {
+            transcriptRead(pane, cursor, script)
+        }
 
     private suspend fun transcriptRead(pane: Pane, cursor: String, script: ByteArray): TranscriptRead? {
         val agent = pane.agent ?: return null
@@ -5925,6 +5930,9 @@ private val COPILOT_PENDING_INPUT_ROW = Regex("""^\s+└ \[pending · ↑ recall
  * that has no options of its own lists the numbered rows Claude draws under its question ([withDrawnOptions]).
  */
 fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? =
+    PromptMemo.of(text, blocked, agent, version) { detectPromptNow(text, blocked, agent, version) }
+
+private fun detectPromptNow(text: String, blocked: Boolean, agent: String?, version: String?): Prompt? =
     // 2.2.19: a Claude Ask bar wrapped over two rows reads as one ([unwrapClaudeAskBar]).
     // 2.2.19 (the user: "These questions did not render"): the background-agent list Claude Code keeps under a dialog
     // while subagents run is not part of the dialog; with it the Ask parsers missed the footer.

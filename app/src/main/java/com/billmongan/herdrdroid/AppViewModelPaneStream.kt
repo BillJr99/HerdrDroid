@@ -23,8 +23,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** How long one stream runs; the next one starts with what the phone holds, so nothing is sent twice. */
+/** How long one stream runs; the next one starts with what the phone holds, so nothing is sent twice. Behind, longer. */
 private const val STREAM_SECONDS = 240
+private const val STREAM_SECONDS_BEHIND = 1_800
+/**
+ * 2.2.33: how much less often the stream looks at the panes on a kept link, with the app behind: every 30 s at one that
+ * waits, every minute at one that works, every two and a half at the rest. herdr's own word that a status turned still comes at once.
+ */
+internal const val PACE_BEHIND = 30
 /** A stream that says nothing for this long no longer vouches for the rows it sent. */
 private const val STREAM_SILENT_MS = 35_000L
 private const val SLOW_LINK_MS = 4_000L
@@ -60,7 +66,7 @@ internal class PaneReader {
     var slowLink = false
 
     /** Started, and not silent for too long. It may have said nothing yet. */
-    fun running(now: Long) = job?.isActive == true && connection != null && now - maxOf(heardAt, startedAt) < STREAM_SILENT_MS
+    fun running(now: Long) = job?.isActive == true && connection != null && now - maxOf(heardAt, startedAt) < maxOf(STREAM_SILENT_MS, slow * 12_000L)
 
     /** Running, and it has said something. */
     fun live(now: Long) = heardAt > 0 && running(now)
@@ -93,7 +99,32 @@ internal class PaneReader {
      * as listed, its occupant, the visible rows, when their read began). Memory only, and never a read that confirms.
      */
     var onScreen: ((String, Pane, Occupant, String, Long) -> Unit)? = null
+    /** When the last applied read of the open pane began. */
+    var openRead = 0L
+    /** The running stream was started with the app behind, on a kept link (2.2.33). */
+    var behind = false
+    var behindJob: Job? = null
+    /** What the phone kept, shown while a server is being opened (AppViewModelKeptScreens.kt). */
+    val kept = KeptScreens()
     private val offered = HashMap<String, Pair<Long, Status>>()
+
+    /** The statuses the stream saw turn, by "server|pane": (when that read began, the terminal, the status). */
+    private val turned = HashMap<String, Triple<Long, String, Status>>()
+
+    fun noteTurn(server: String, s: PaneScreen) { turned["$server|${s.pane}"] = Triple(s.at, s.terminal, s.listedStatus) }
+
+    /** [panes] from a list read that began at [begun], with the statuses the stream saw turn after that. */
+    fun newest(server: String?, panes: List<Pane>, begun: Long): List<Pane> = panes.map { p ->
+        val t = turned["$server|${p.id}"]?.takeIf { it.first > begun && it.second == p.terminalId.orEmpty() }
+        if (t == null || t.third == p.sendStatus) p else p.copy(status = t.third, screenNeedsYouFrom = null)
+    }
+
+    /** The app locked: nothing read stays in memory. */
+    fun forget() {
+        screens.clear()
+        kept.clear()
+        com.billmongan.herdrdroid.herdr.PromptMemo.clear()
+    }
 
     /** Hands on the screens of [panes] that are new since the last call, or whose pane has another status now. */
     fun offer(server: String, panes: List<Pane>, now: Long) {
@@ -126,33 +157,42 @@ internal fun AppViewModel.ensurePaneReader(pollConnection: Any?): Boolean {
     val r = paneReader
     val h = herdr
     val sid = current?.id
-    if (!foreground || locked || !canPoll || h == null || sid == null || pollConnection == null ||
+    val behind = !foreground
+    if (locked || !(if (behind) warmsBehind else canPoll) || h == null || sid == null || pollConnection == null ||
         h.backend != Backend.TUI || h.connectionIdentity !== pollConnection) return false
     if (r.refused === pollConnection) return false
     val start = SystemClock.elapsedRealtime()
     // One that has gone silent (it says something at least every 12 s) is dropped and started again, and so is one that
     // believes the phone holds a pane it dropped.
-    if (r.connection === pollConnection && r.running(start) && !(r.screens.lost && start - r.startedAt > RESEND_MS)) {
+    if (r.connection === pollConnection && r.behind == behind && r.running(start) && !(r.screens.lost && start - r.startedAt > RESEND_MS)) {
         r.offer(sid, rawWorkPanes, start)
+        keepScreens()
         return true
     }
     if (start < r.retryAt) return false
+    if (r.onScreen == null) r.onScreen = { server, p, who, rows, at -> onStreamedScreen(server, p, who, rows, at) }
     r.stop()
-    val slow = if (savingPower(getApplication()) || r.slowLink) 3 else 1
+    r.behind = behind
+    // An agent that waits, and waited when its kept screen was read: that question shows, as one being checked, until the stream brings it anew.
+    for (p in rawWorkPanes) if (p.status == Status.NEEDS_YOU && cardCache.get(sid, p.id, p) == null)
+        r.screens.get(sid, p)?.takeIf { it.listedStatus == Status.NEEDS_YOU }?.viewport?.let { rows ->
+            onStreamedScreen(sid, p, Occupant.of(p), rows.joinToString("\n"), r.screens.get(sid, p)!!.at)
+        }
+    val slow = (if (savingPower(getApplication()) || r.slowLink) 3 else 1) * (if (behind) PACE_BEHIND else 1)
     r.started(start, pollConnection, slow)
     val named = HashSet<String>()
-    fun mine() = r.connection === pollConnection && herdr === h && current?.id == sid && foreground && !locked
+    fun mine() = r.connection === pollConnection && herdr === h && current?.id == sid && foreground != behind && !locked
     r.job = viewModelScope.launch {
         var ready = false
         val exit = try {
-            h.streamPanes(STREAM_SECONDS, slow, r.screens.known(sid), r.phone, paneStreamScript) { line ->
+            h.streamPanes(if (behind) STREAM_SECONDS_BEHIND else STREAM_SECONDS, slow, r.screens.known(sid), r.phone, paneStreamScript, pollConnection) { line ->
                 val news = PaneNews.parse(line) ?: return@streamPanes
                 withContext(Dispatchers.Main.immediate) {
                     if (!mine()) throw CancellationException("the pane stream is no longer wanted")
                     val now = SystemClock.elapsedRealtime()
                     when (news) {
                         is PaneNews.Screen -> {
-                            r.screens.take(sid, news, r.heard(now, news.ms))
+                            r.screens.take(sid, news, r.heard(now, news.ms))?.let { statusTurned(sid, h, it) }
                             named += news.pane
                             rawWorkPanes.firstOrNull { it.id == news.pane }?.let { r.offer(sid, listOf(it), now) }
                         }
@@ -169,6 +209,9 @@ internal fun AppViewModel.ensurePaneReader(pollConnection: Any?): Boolean {
             }
         } catch (c: CancellationException) {
             throw c
+        } catch (_: com.billmongan.herdrdroid.ssh.ConnectionChanged) {
+            // The link ended first. The app's own reconnect replaces it; this says nothing about the computer.
+            NO_CHANNEL
         } catch (_: Exception) {
             -1
         }
@@ -181,6 +224,39 @@ internal fun AppViewModel.ensurePaneReader(pollConnection: Any?): Boolean {
         else if (exit != 0) r.retryAt = SystemClock.elapsedRealtime() + RETRY_MS
     }
     return r.connection === pollConnection
+}
+
+/**
+ * 2.2.33: the stream read [s] in another status than the list has, so the list takes it now, not at its next read. It is
+ * herdr's own status from the same list call; a status that only the app reads off a screen (OpenCode) is left to the list.
+ */
+private fun AppViewModel.statusTurned(server: String, h: com.billmongan.herdrdroid.herdr.Herdr, s: PaneScreen) {
+    val p = rawWorkPanes.firstOrNull { it.id == s.pane } ?: return
+    val now = s.listedStatus
+    if (!s.fits(p) || now == Status.UNKNOWN || now == (h.herdrStates[p.id] ?: p.sendStatus) || com.billmongan.herdrdroid.herdr.isOpenCode(p.agent)) return
+    paneReader.noteTurn(server, s)
+    h.turned(p.id, now)
+    val before = rawWorkPanes
+    val after = before.map { if (it.id == p.id) it.copy(status = now, screenNeedsYouFrom = null) else it }
+    paneDrafts = com.billmongan.herdrdroid.herdr.draftsAfterPaneUpdate(paneDrafts, before.associate { it.id to it.status }, after.associate { it.id to it.status })
+    serverPaneDrafts = serverPaneDrafts + (server to paneDrafts)
+    publishForegroundInventory(server, after, panesComplete)
+    cardCache.listed(server, after, false)
+}
+
+/** The stream's screen of a pane goes to the card cache, parsed off the main thread first ([com.billmongan.herdrdroid.herdr.PromptMemo]). */
+private fun AppViewModel.onStreamedScreen(server: String, p: Pane, who: Occupant, rows: String, at: Long) {
+    viewModelScope.launch {
+        val card = withContext(Dispatchers.Default) {
+            runCatching {
+                com.billmongan.herdrdroid.herdr.detectPrompt(com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(rows),
+                    p.status == Status.NEEDS_YOU, p.agent, versionFor(server, p.agent))
+            }.getOrNull()
+        }
+        // A screen from before this stream can show a card to look at, but never that a question is over.
+        if (card == null && at < paneReader.startedAt) return@launch
+        if (!locked && paneReader.screens.get(server, p)?.at == at) onPaneText(server, p, who, rows, at)
+    }
 }
 
 /**
