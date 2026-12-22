@@ -186,7 +186,7 @@ internal fun sameDraftPane(serverA: String, a: Pane, serverB: String, b: Pane): 
     serverA == serverB && a.id == b.id && sameKeyOccupant(a, b)
 
 /** The draft still says what the open Send question shows: a redraw may wrap it, but no typed character may differ. */
-private fun sameConfirmed(shown: String, now: String): Boolean = sameDraftText(shown, now)
+private fun sameConfirmed(shown: String, now: String): Boolean = sameDraftText(shown, now) && sameShownDraft(shown, now)
 
 /**
  * 2.2.20: Force send on Oh My Pi or Copilot presses Ctrl+U first, which would delete a folded paste in the box. This asks
