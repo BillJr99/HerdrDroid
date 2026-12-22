@@ -1,0 +1,28 @@
+
+
+  [0m[38;2;168;168;168mRan [0m[1m[38;2;168;168;168m1 [0m[38;2;168;168;168mshell command[0m
+
+[0m[38;2;78;186;101m● [0m[1m2 [0mbackground agents launched [0m[38;2;168;168;168m(↓ to manage)[0m
+[0m[38;2;168;168;168m   ├ [0m[1mSleep 150s test agent 1[0m
+[0m[1m   [0m[38;2;168;168;168m└ [0m[1mSleep 150s test agent 2[0m
+
+  [0m[38;2;168;168;168mRan [0m[1m[38;2;168;168;168m1 [0m[38;2;168;168;168mshell command[0m
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50msecond test, one: reply only BETA[0m[48;2;50;50;50m                                                          [0m
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50msecond test, two: this is a much longer queued message that has to wrap over more than one[0m[48;2;50;50;50m [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mrow of the pane because the owner writes long sentences on a phone, reply only GAMMA[0m[48;2;50;50;50m       [0m
+
+[0m[38;2;255;255;255m● [0mBETA
+  GAMMA
+
+[0m[38;2;168;168;168m✻ Waiting for [0m[1m[38;2;168;168;168m2 [0m[38;2;168;168;168mbackground agents to finish[0m
+
+[0m[38;2;136;136;136m─────────────────────────────────────────────────────────────────────────────────────────────[0m
+❯ 
+[0m[38;2;136;136;136m─────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;136;136;136m  [0m[38;2;255;193;7m⏵⏵ auto mode on [0m[38;2;168;168;168m· [0m[38;2;0;204;204m5 background tasks [0m[38;2;168;168;168m· ↓ to manage[0m
+
+  [0m[1m● main[0m
+[0m[1m  [0m[38;2;168;168;168m◯ general-purpose  Sleeping 150 seconds in foreground                38s · ↓ 51.6k tokens[0m
+  [0m[38;2;168;168;168m◯ general-purpose  Running 150-second Python sleep command           38s · ↓ 51.7k tokens[0m

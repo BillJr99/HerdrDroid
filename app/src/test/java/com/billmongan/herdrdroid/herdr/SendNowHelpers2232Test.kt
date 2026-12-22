@@ -1,0 +1,101 @@
+package com.billmongan.herdrdroid.herdr
+
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+/**
+ * 2.2.32, card hd2232-send-now-ctrl-enter: "send now didn't control enter had to do it manually in terminal". Live
+ * Claude Code 2.1.355 captures with helpers running. Ctrl+Enter itself works there; two things kept the app from
+ * sending it. The computer's check counted Claude's helper list as footer rows and refused with two or more helpers,
+ * and a helper's own message under the queue replaces "⎿  Queued · …" with a bare "ctrl+enter to send now" row.
+ */
+class SendNowHelpers2232Test {
+    private fun cap(n: String) = checkNotNull(javaClass.getResource("/screens/claude/captured-2.1.355-send-now/$n.ansi")).readText()
+    private val two = cap("helpers-two-queued")
+    private val many = cap("many-helpers-two-queued")
+    private val under = cap("helper-message-under-queue")
+    private val over = cap("helper-message-over-queue")
+
+    /** The generated check for real: python3 and a stub herdr, with the hashes the app sends for [saw]. */
+    private fun guard(screen: String, saw: String = screen, step: BackgroundStep = BackgroundStep.CLAUDE_QUEUED): Int {
+        assumeTrue("python3 needed", runCatching { ProcessBuilder("python3", "--version").start().waitFor() }.getOrNull() == 0)
+        val dir = java.nio.file.Files.createTempDirectory("guard-2232").toFile()
+        try {
+            java.io.File(dir, "screen.txt").writeText(screen)
+            val stub = java.io.File(dir, "herdr")
+            stub.writeText("#!/bin/sh\nif [ \"\$2\" = read ]; then cat '$dir/screen.txt'; else echo '{\"result\":{\"pane\":{\"agent_status\":\"working\",\"scroll\":{\"offset_from_bottom\":0}}}}'; fi\n")
+            stub.setExecutable(true)
+            val identity = checkNotNull(if (step == BackgroundStep.CLAUDE) claudeRunningTask(saw) else claudeQueuedIdentity(saw))
+            return ProcessBuilder("python3", "-c", BACKGROUND_CHECK, stub.path, "p1", step.check, sha256Hex(identity.toByteArray()),
+                sha256Hex(checkNotNull(claudeComposerRegion(saw)).toByteArray())).redirectErrorStream(true).start()
+                .let { it.inputStream.readBytes(); it.waitFor() }
+        } finally { dir.deleteRecursively() }
+    }
+
+    private fun queue(s: String) = (claudeSendNowOffer(s, null, false) as? ClaudeOffer.QueuedOnly)?.queued?.map { it.lineSequence().first() }
+
+    @Test fun theHelperListDoesNotRefuseTheKey() {
+        for ((name, s) in listOf("two helpers" to two, "a list longer than the screen allows" to many)) {
+            assertEquals(name, 2, queue(s)?.size)
+            assertTrue(name, backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, s))
+            assertEquals(name, 0, guard(s))
+        }
+    }
+
+    @Test fun backgroundGetsPastTheHelperListToo() {
+        assertTrue(backgroundCheckPasses(BackgroundStep.CLAUDE, two))
+        assertEquals(0, guard(two, step = BackgroundStep.CLAUDE))
+    }
+
+    @Test fun aHelpersMessageUnderTheQueueKeepsTheQueue() {
+        assertEquals(listOf("❯ fifth test, one: reply only THETA", "❯ fifth test, two: reply only IOTA"), queue(under))
+        assertEquals(ClaudeTaskKey.CTRL_ENTER, (claudeSendNowOffer(under, null, false) as ClaudeOffer.QueuedOnly).sendKey)
+        assertTrue(backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, under))
+        assertEquals(0, guard(under))
+    }
+
+    @Test fun aHelpersMessageOverTheQueueIsNotOneOfYours() {
+        assertEquals(listOf("❯ sixth test: reply only KAPPA"), queue(over))
+        assertEquals(0, guard(over))
+    }
+
+    // A helper that reports between the confirmation and the key changes nothing the user confirmed.
+    @Test fun aHelpersMessageArrivingMeanwhileDoesNotRefuse() {
+        val peer = under.split("\n").last { "Message from @" in it }
+        val before = under.split("\n").toMutableList().also { it.removeAt(it.lastIndexOf(peer)) }.joinToString("\n")
+            .replace("ctrl+enter to send now", "⎿  Queued · ctrl+enter to send now")
+        assertEquals(queue(under), queue(before))
+        assertEquals(claudeQueuedIdentity(before), claudeQueuedIdentity(under))
+        assertEquals(0, guard(under, saw = before))
+    }
+
+    @Test fun theSafetyRulesStillHoldUnderAHelperList() {
+        fun refused(name: String, s: String, saw: String = two) {
+            assertEquals(name, BACKGROUND_REFUSED_EXIT, guard(s, saw))
+        }
+        refused("another message", two.replace("reply only BETA", "reply only OTHER"))
+        refused("typed text", two.replace("Press up to edit queued messages", "typed meanwhile"))
+        refused("turn ended", two.replace("esc to interrupt", "? for shortcuts"))
+        // A helper's view: its row is the filled one, so the key would go to the helper.
+        val helperView = two.replace("● main", "◯ main").replaceFirst("◯ general-purpose", "● general-purpose")
+        refused("a helper's view", helperView)
+        assertFalse(backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, helperView))
+        // Rows under the box that are not the helper list: a panel the app doesn't know.
+        val panel = two.replace("● main", "  Panel\n  row\n  row\n  row")
+        refused("an unknown panel", panel)
+        assertFalse(backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, panel))
+        // A question above a long helper list is still seen: the list does not push it out of the rows checked.
+        val asked = many.replace("Hullaballooing", "Do you want to proceed? Hullaballooing")
+        assertNotEquals(many, asked)
+        refused("a question over the list", asked, saw = many)
+        assertFalse(backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, asked))
+    }
+
+    @Test fun aBareSendNowRowCountsOnlyUnderAHelpersMessage() {
+        // The same words in ordinary output are not Claude's queue.
+        val prose = under.replace(Regex("› Message from @"), "  Message from @")
+        assertNull(queue(prose))
+        assertEquals(BACKGROUND_REFUSED_EXIT, guard(prose, saw = under))
+    }
+}
