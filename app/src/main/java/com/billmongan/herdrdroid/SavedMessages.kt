@@ -103,6 +103,7 @@ internal class SavedMessages(read: () -> String, private val write: (String) -> 
         const val TOO_LONG = "A saved message can hold up to 20,000 characters, and this one is longer."
         const val CUT = "A saved message can hold up to 20,000 characters, so only the start of this text is here."
         const val MAX_NAME = 200
+        const val NAME_KEPT = "This name is longer than 200 characters, so only its start is here. It stays as it is unless you change it."
         const val NAME_TOO_LONG = "A name can hold up to 200 characters."
 
         fun holdsSecret(m: SavedMessage): Boolean = listOf(m.text, m.name).any { t ->

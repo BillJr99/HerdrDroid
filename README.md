@@ -330,7 +330,7 @@ If the question disappeared or changed, another agent took the pane, or the app 
 
 ### Usage, files and work
 
-- **Saved messages (2.2.33).** Keep the messages you send often. Open **⋯** next to the message box and choose **Saved messages**. Tap one to put it in the box, or hold it to send it now. A held message goes out through the box's own **Send**, with the same checks. It goes into the box and is not sent when the box already has text, when you are typing an answer, when it is a `!` command, or when a fill-in has no value. If another agent takes over the pane while you type a fill-in, the message is not used.
+- **Saved messages (2.2.33).** Keep the messages you send often. Open **⋯** next to the message box and choose **Saved messages**. Tap one to put it in the box, or hold it to send it now. A held message goes out through the box's own **Send**, with the same checks. It goes into the box and is not sent when the box already has text, when you are typing an answer, when it is a `!` command, or when a fill-in has no value. If another agent or session takes over the pane while the list or a fill-in is open, the message is not used.
   - **Add one** from the box with **Save box text**, from a message in the chat (hold the message, then **Save message**), or in **Settings › Messages**. A message can hold up to 20,000 characters and its name 200.
   - **Change them** from the menu on each one: **Edit**, **Move up**, **Move down** and **Delete**. **Undo** brings back the last one deleted while the list is open.
   - **One agent or server.** A message can show for every agent and server, or only for the ones you pick.
