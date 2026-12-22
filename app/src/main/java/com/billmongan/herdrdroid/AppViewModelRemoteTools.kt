@@ -1137,7 +1137,7 @@ private suspend fun AppViewModel.noticeConfirmation(
         null
     }
     val receipt = kotlinx.coroutines.withTimeoutOrNull(2_500) {
-        com.billmongan.herdrdroid.herdr.NoticeReceipt.capture(pane.sessionId) { cursor ->
+        com.billmongan.herdrdroid.herdr.NoticeReceipt.capture(pane.namedSession) { cursor ->
             if (safely(current) == true) safely { read(cursor) } else null
         }
     } ?: return null
