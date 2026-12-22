@@ -27,7 +27,7 @@ import java.time.Duration
  * captures with the command text changed.
  */
 @RunWith(AndroidJUnit4::class)
-class AnswerReceipt2232Test {
+class SubmitReceipt2232Test {
     @get:Rule val idleMainLooper = IdleMainLooperRule()
 
     private fun res(n: String) = checkNotNull(javaClass.getResource(n)) { n }.readText()
