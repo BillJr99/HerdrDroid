@@ -1032,6 +1032,13 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.2.32
+
+- When you confirm Send on a pane's draft card, the app reads the pane again, sends the draft and checks that it left the input box. If it can't send, the message names the reason, such as a question waiting for an answer.
+- Send also accepts a message that Grok suggests in its own input box.
+- Oh My Pi no longer shows a question card while it is only running a command.
+- A pane with a saved chat opens on that chat. A pane without one shows Loading the chat until its log answers. The terminal no longer appears first. Your choice of Terminal view is kept for each pane.
+
 ### 2.2.31
 
 - Returning to a chat no longer shows the last answered question again from the cache. A live question takes precedence over its matching history row. A repeated question on a new turn starts with a blank answer.
