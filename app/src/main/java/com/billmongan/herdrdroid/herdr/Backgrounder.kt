@@ -199,8 +199,19 @@ internal fun backgroundStep(agent: String?, screen: String): BackgroundStep? {
     }
 }
 
-/** [screen] without the list of Claude's helpers under its input box: the rows the computer's check judges (2.2.32). */
-private fun withoutHelperList(screen: String): String = withoutClaudeAgentList(screen.replace("\r", "").split("\n")).joinToString("\n")
+/** A helper in the list under Claude's box ("  ◯ general-purpose  Sleeping…  23s"), or its overflow row ("  ↓ 4 more"). */
+private val HELPER_LIST_ROW = Regex("""^ {2}(?:[●◯○◉✓✔✗✘] \S.*? {2,}\S.*|[↓↑] \d+ more)$""")
+
+/**
+ * [screen] without the list of Claude's helpers under its input box, main selected: the rows the computer's check
+ * judges (2.2.32). Every row must have the list's own shape, so a panel that only begins like it stays.
+ */
+private fun withoutHelperList(screen: String): String {
+    val raw = screen.replace("\r", "").split("\n")
+    val rows = raw.map { stripAnsi(it).trimEnd() }
+    val main = rows.indexOfLast { it.isNotBlank() && !HELPER_LIST_ROW.matches(it) }
+    return if (main >= 0 && rows[main] == "  ● main") raw.take(main).joinToString("\n") else screen
+}
 
 /** At most three rows under Claude's input box, its helper list aside: more is a panel. Kept in step with [BACKGROUND_CHECK]. */
 private fun claudeFooterShort(screen: String): Boolean {
@@ -259,13 +270,13 @@ internal val BACKGROUND_CHECK = """
         rows.pop()
     if step.startswith('claude'):
         # 2.2.32: the list Claude draws under its box while helpers run ("  ● main", "  ◯ general-purpose  …", "  ↓ 4 more")
-        # is not a panel: without it, the rules below judge the same rows as with no helper. Only with main selected; a
-        # helper's view keeps its list and is refused. Kept in step with withoutClaudeAgentList in ClaudeSubagentView.kt.
+        # is not a panel: without it, the rules below judge the same rows as with no helper. Only with main selected, and
+        # only when every row has the list's own shape. Kept in step with withoutHelperList.
         cut = len(rows)
-        while cut and (not rows[cut - 1].strip() or re.match(r'^ {2}(?:[●◯○◉✓✔✗✘] \S|[↓↑] \d+ more$)', rows[cut - 1])):
+        while cut and (not rows[cut - 1].strip() or re.match(r'^ {2}(?:[●◯○◉✓✔✗✘] \S.*? {2,}\S|[↓↑] \d+ more$)', rows[cut - 1])):
             cut -= 1
-        if next((r for r in rows[cut:] if r.strip()), '').startswith('  ● main'):
-            rows = rows[:cut]
+        if cut and rows[cut - 1] == '  ● main':
+            rows = rows[:cut - 1]
     def tail(n):
         return rows[-n:]
     DIALOG = re.compile(r'Do you want to|Enter to confirm|Esc to cancel|❯\s*\d+\.|Yes, proceed|Allow once|allow tool', re.I)
@@ -368,10 +379,18 @@ internal val BACKGROUND_CHECK = """
             while k < len(r) and r[k] in ' \u00a0':
                 k += 1
             return k < len(r) and r[k] != '\x1b'
+        def bare(i):
+            # The key's own row right under a helper's message, which a narrow pane may wrap onto indented rows.
+            k = i - 1
+            while k > 0 and above[k].startswith('  ') and above[k].strip():
+                k -= 1
+            if k < 0 or not above[k].startswith(PEER) or (k < i - 1 and not ' '.join(r.strip() for r in above[k:i]).endswith('(ctrl+o to expand)')):
+                return None
+            return BARE.match(above[i])
         names = []
         hints = set()
         for i, r in enumerate(above):
-            m = MARK.match(r.strip()) or (not loose and i and above[i - 1].startswith(PEER) and BARE.match(r))
+            m = MARK.match(r.strip()) or (not loose and bare(i))
             if m:
                 hints.add(m.group(1))
                 # 2.2.18: no row limit, and one blank row at a time inside the message.
@@ -399,10 +418,13 @@ internal val BACKGROUND_CHECK = """
                 group = [] if peer else ['\n'.join(above[j:i])]
                 while True:
                     k = j - 1
-                    if k >= 0 and not above[k].strip():
-                        k -= 1
-                    while (k >= 0 and above[k].startswith('  ') and above[k].strip() and not above[k].lstrip().startswith('❯')
-                           and not MARK.match(above[k].strip())):
+                    # One blank row at a time, between messages and (2.2.32, with styles to tell a sent prompt) inside one.
+                    while k >= 0 and not above[k].lstrip().startswith('❯') and not MARK.match(above[k].strip()):
+                        if not above[k].strip():
+                            if k == 0 or not above[k - 1].strip() or not (styled or k == j - 1):
+                                break
+                        elif not above[k].startswith('  '):
+                            break
                         k -= 1
                     if k >= 0 and above[k].startswith(PEER):
                         j = k
