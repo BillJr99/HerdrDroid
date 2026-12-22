@@ -74,7 +74,8 @@ class SubmitReceipt2232Test {
         assertEquals(if (index == 0) "Yes" else "No", card.choices[index].label)
         var delivered = false
         vm.answerChoice("p1", card, card.choices[index], target = checkNotNull(vm.cardTarget("p1")), onDelivered = { delivered = true })
-        drainWithTime { !vm.answerInFlight("p1") }
+        // Not drainWithTime: it moves the clock 50 ms for each real one, which can use up the hold.
+        drainUntil { !vm.answerInFlight("p1") }
         return delivered
     }
 
