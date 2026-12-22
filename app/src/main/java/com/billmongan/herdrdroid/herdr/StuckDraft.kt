@@ -96,7 +96,7 @@ internal fun vibePaneDraftOf(screen: String): ComposerDraft? {
  * True when [screen] shows an active, genuine question, approval, or modal dialog for [agent], so
  * real questions are never suppressed as stuck composer drafts.
  */
-internal fun hasRealDialogSignal(screen: String, agent: String?, countHeldQuestion: Boolean = true): Boolean {
+internal fun hasRealDialogSignal(screen: String, agent: String?): Boolean {
     val plain = stripAnsi(if (agent.equals("claude", true)) withoutClaudeStatusNotices(screen) else screen)
     if (plain.isBlank()) return false
     val outsideComposer = if (agent.equals("vibe", true)) {
@@ -115,7 +115,7 @@ internal fun hasRealDialogSignal(screen: String, agent: String?, countHeldQuesti
             vibeWaitingSessionCard(outsideComposer, true) != null ||
             vibeSubagentWait(outsideComposer, true) != null
         "claude" -> claudeAskFooterStart(withoutClaudeChromeUnderDialog(plain).lines().dropLastWhile(String::isBlank)) >= 0 ||
-            claudePermissionFooterAtBottom(plain) || countHeldQuestion && claudeQuestionBehindDraft(plain) || unreadDialog(plain, agent)
+            claudePermissionFooterAtBottom(plain) || claudeQuestionBehindDraft(plain) || unreadDialog(plain, agent)
         "codex" -> tail.any { CODEX_STUCK_FOOTER.containsMatchIn(it.trim()) } || CodexQueuedQuestion.detect(plain) != null
         "grok" -> grokAskQuestion(plain) != null || detectGrokPrivacyDialog(plain) != null || showsGrokBanner(plain) || unreadDialog(plain, agent)
         "agy" -> agySubagentApproval(plain) != null || agySubagentQuestion(plain) != null
