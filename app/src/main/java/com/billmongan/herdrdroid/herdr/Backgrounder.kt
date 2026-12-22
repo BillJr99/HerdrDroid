@@ -199,8 +199,8 @@ internal fun backgroundStep(agent: String?, screen: String): BackgroundStep? {
     }
 }
 
-/** Claude's footer, the row over its helper list: "  ⏵⏵ auto mode on · …", "  ⏸ manual mode on", "  ? for shortcuts", "  ! for shell mode". */
-private val HELPER_LIST_FOOTER = Regex("""^ {1,4}(?:⏵⏵?|⏸|[?!]) \S.*$""")
+/** Claude's footer, the row over its helper list: "  ⏵⏵ auto mode on · …", "  ⏸ manual mode on", "  ? for shortcuts", "  ! for shell mode"; vim mode puts "-- INSERT -- " first. */
+private val HELPER_LIST_FOOTER = Regex("""^ {1,4}(?:-- [A-Z][A-Z ]* -- )?(?:⏵⏵?|⏸|[?!]) \S.*$""")
 
 /** A helper in the list under Claude's box ("  ◯ general-purpose  Sleeping…  23s"), or its overflow row ("  ↓ 4 more"). */
 private val HELPER_LIST_ROW = Regex("""^ {2}(?:[●◯○◉✓✔✗✘] \S.*? {2,}\S.*|[↓↑] \d+ more)$""")
@@ -229,7 +229,7 @@ private fun claudeFooterShort(screen: String): Boolean {
 internal fun backgroundCheckPasses(step: BackgroundStep, screen: String): Boolean = when (step) {
     BackgroundStep.CLAUDE -> backgroundStep("claude", withoutHelperList(screen)) == step && claudeFooterShort(screen)
     BackgroundStep.CLAUDE_QUEUED -> !backgroundDialogShown(withoutHelperList(screen)) && claudeFooterShort(screen) && claudeQueuedHint(screen)?.let(::claudeSendNowKey) != null &&
-        claudeQueuedMessages(screen).isNotEmpty() && claudeTurnRunning(screen) && claudeComposerRegion(screen) != null
+        claudeQueueRunning(screen) && claudeComposerRegion(screen) != null
     BackgroundStep.CLAUDE_QUEUED_EDIT -> !backgroundDialogShown(withoutHelperList(screen)) && claudeFooterShort(screen) && claudeRunningTasks(screen).isEmpty() &&
         claudeEditableQueue(screen)?.size == 1 && claudeTurnRunning(screen) && claudeComposerRegion(screen) != null
     BackgroundStep.GROK -> backgroundStep("grok", screen) == step
@@ -279,7 +279,7 @@ internal val BACKGROUND_CHECK = """
         cut = len(rows)
         while cut and (not rows[cut - 1].strip() or re.match(r'^ {2}(?:[●◯○◉✓✔✗✘] \S.*? {2,}\S|[↓↑] \d+ more$)', rows[cut - 1])):
             cut -= 1
-        if cut > 2 and rows[cut - 1] == '  ● main' and not rows[cut - 2].strip() and re.match(r'^ {1,4}(?:⏵⏵?|⏸|[?!]) \S', rows[cut - 3]):
+        if cut > 2 and rows[cut - 1] == '  ● main' and not rows[cut - 2].strip() and re.match(r'^ {1,4}(?:-- [A-Z][A-Z ]* -- )?(?:⏵⏵?|⏸|[?!]) \S', rows[cut - 3]):
             rows = rows[:cut - 1]
     def tail(n):
         return rows[-n:]
@@ -356,9 +356,14 @@ internal val BACKGROUND_CHECK = """
         region = '\n'.join(TRAIL.sub('', raw_rows[k]) for k in range(box, end))
         if any(PANEL.search(r) for r in rows[-14:]) or len([r for r in rows[end + 1:] if r.strip()]) > 3:
             return False
-        if not any(re.search(r'(^|·)\s*esc to interrupt(\s|·|$)', r.strip()) for r in rows[end + 1:]):
-            return False
         above = rows[:box]
+        if not any(re.search(r'(^|·)\s*esc to interrupt(\s|·|$)', r.strip()) for r in rows[end + 1:]):
+            # 2.2.32: vim mode leaves those words out and a narrow pane cuts them: then Claude's spinner must be the last
+            # row at the left edge above the box. Not for Remove. Kept in step with claudeTurnShown.
+            last = next((r for r in reversed(rows[:box - 1]) if r.strip() and not r.startswith('  ')), '')
+            if (loose or not re.match(r'^ {1,4}(?:-- [A-Z][A-Z ]* -- |⏵⏵? \S.*…$|⏸ \S.*…$)', (rows[end + 1:] or [''])[0]) or
+                    not re.match(r'^[*·✢✳✶✻✽]\s+\S.*…(?:\s+\(.*|\s*)$', last)):
+                return False
         # 2.2.18 (Bill: "Yes, send it now"): a running task with its Ctrl+B hint no longer refuses; Ctrl+Enter sends the queue into the turn.
         # Each queued message whole (review round 2): its "❯ " prompt row and its indented wrapped rows down to the
         # Queued row. A marker without that prompt row refuses the key. Kept in step with claudeQueuedMessages.
