@@ -84,10 +84,12 @@ class FullModelName2232UiTest {
     /** A computer whose home is [home]: the list of panes is canned, and scripts really run. */
     private class Computer(val home: File, val panes: () -> String) : Herdr.Commands {
         override val connection: Any? = Any()
+        var scripts = 0
         override suspend fun bulk(command: String) =
             ExecResult(0, "{\"result\":{\"panes\":[${panes()}]}}\n@@herdrdroid-tabs@@\n{\"result\":{\"tabs\":[]}}", "")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = ExecResult(0, "", "")
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            scripts++
             val p = ProcessBuilder("sh", "-c", command).apply { environment()["HOME"] = home.path }.start()
             p.outputStream.use { it.write(input) }
             val out = p.inputStream.readBytes().decodeToString()
@@ -102,12 +104,15 @@ class FullModelName2232UiTest {
         (f.get(vm) as MutableState<Any?>).value = value
     }
 
+    private fun client(serverId: String, computer: Computer) =
+        Herdr(HerdrSsh("127.0.0.1", 1, "fix", Credentials(null, null), null, { null }, diagServerId = serverId), "/fixture/herdr", Backend.TUI, null, computer)
+
     private fun withComputer(panes: (File) -> String, body: (AppViewModel, Herdr, File) -> Unit) {
         assumeTrue("python3 needed", runCatching { ProcessBuilder("python3", "--version").start().waitFor() }.getOrNull() == 0)
         val home = Files.createTempDirectory("model-name-2232").toFile()
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         try {
-            val client = Herdr(HerdrSsh("127.0.0.1", 1, "fix", Credentials(null, null), null, { null }), "/fixture/herdr", Backend.TUI, null, Computer(home) { panes(home) })
+            val client = client(server.id, Computer(home) { panes(home) })
             state(vm, "servers", listOf(server))
             body(vm, client, home)
         } finally {
@@ -158,6 +163,36 @@ class FullModelName2232UiTest {
         read()
         assertEquals("LongCat-2.5 · medium", shown("LongCat-2.5 · medium"))
         assertEquals("llmproxy/longcat · medium", shown("llmproxy/longcat · medium"))
+    }
+
+    private fun piPane(home: File, log: String = "a.jsonl") = """{"pane_id":"p1","workspace_id":"w1","tab_id":"t1","agent":"pi","agent_status":"idle","cwd":"/fixture","terminal_id":"term-1",
+            "agent_session":{"agent":"pi","kind":"path","value":"${home.path}/$log"}}"""
+
+    @Test fun aSessionLogIsReadAboutOnceAMinute() = withComputer({ "" }) { _, _, home ->
+        var log = "a.jsonl"
+        File(home, "a.jsonl").writeText(reply("route/x", "Model-1"))
+        File(home, "b.jsonl").writeText(reply("route/x", "Model-2"))
+        val computer = Computer(home) { piPane(home, log) }
+        fun read(client: Herdr) = runBlocking { client.logModels(client.panes()) }
+        val open = client("minute-1", computer)
+        repeat(3) { read(open) }
+        read(client("minute-1", computer))
+        assertEquals("one read for the list, the watcher and a new connection", 1, computer.scripts)
+        log = "b.jsonl"
+        read(open)
+        assertEquals("a new session is read at once", 2, computer.scripts)
+    }
+
+    @Test fun theSameLogPathOnTwoServersKeepsTwoModels() = withComputer(::piPane) { vm, client, home ->
+        val other = server.copy(id = "fixture-n", name = "Other")
+        fun read(c: Herdr, answered: String): List<Pane> {
+            File(home, "a.jsonl").writeText(reply("route/x", answered))
+            return runBlocking { c.panes().also { c.logModels(it) } }
+        }
+        state(vm, "servers", listOf(server, other)); state(vm, "current", server)
+        state(vm, "panes", read(client, "Model-1")); state(vm, "models", mapOf("p1" to "route/x"))
+        read(client(other.id, Computer(home) { piPane(home) }), "Model-2")
+        assertEquals("Model-1 · via route/x", vm.modelFor(server.id, "p1"))
     }
 
     @Test fun twoClaudePanesInOneFolderEachShowTheirOwnSessionsModel() = withComputer({
