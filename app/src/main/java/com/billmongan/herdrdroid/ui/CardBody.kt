@@ -1,6 +1,8 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -33,6 +36,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.herdr.QuestionParts
+import kotlinx.coroutines.launch
 
 /**
  * 2.2.8 (the user: "make sure all the question text is visible and well formatted especially code"):
@@ -47,6 +51,25 @@ private fun cardBodyMax(): androidx.compose.ui.unit.Dp {
     return (window * CARD_BODY_MAX_FRACTION).coerceAtLeast(160.dp)
 }
 
+/** Whether the text is taller than its room; false too before it has been measured. */
+private val ScrollState.scrolls get() = maxValue in 1 until Int.MAX_VALUE
+
+/**
+ * 2.2.33 (reported: "had a long question and the full text didn't render in the question card"; it was there, but
+ * nothing said that it scrolls): under a text taller than its room, whether there is more, and a tap for the next part.
+ * It stays at the end too, so that nothing below it moves.
+ */
+@Composable
+private fun ScrollCue(scroll: ScrollState) {
+    if (!scroll.scrolls) return
+    val scope = rememberCoroutineScope()
+    val more = scroll.canScrollForward
+    TextButton(onClick = { scope.launch { if (more) scroll.animateScrollBy(scroll.viewportSize * 0.85f) else scroll.animateScrollTo(0) } },
+        modifier = Modifier.fillMaxWidth().testTag("card-body-more")) {
+        Text(if (more) "More of the question below ↓" else "End of the question. Back to its start ↑", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
 /**
  * A question card's body (2.1.1): the question bold and first, paragraphs rewrapped, lists as
  * lists, and commands, paths and diffs in monospace blocks. "Show raw" puts back the parser's text
@@ -58,14 +81,16 @@ internal fun CardBody(parts: QuestionParts, screen: String?) {
     var raw by remember(parts) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // 2.2.8: the whole question, every line of it; a long one scrolls inside the card.
-        SelectionContainer(Modifier.heightIn(max = cardBodyMax()).verticalScroll(rememberScrollState()).testTag("card-body-scroll")) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val scroll = rememberScrollState()
+        SelectionContainer(Modifier.heightIn(max = cardBodyMax()).scrollMark(scroll).verticalScroll(scroll).testTag("card-body-scroll")) {
+            Column(Modifier.fillMaxWidth().padding(end = if (scroll.scrolls) 8.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (raw) parts.blocks.forEach { b ->
                     Text(b.text, fontFamily = Fonts.Mono, fontSize = 13.sp, lineHeight = 18.sp, color = Palette.Ink,
                         modifier = Modifier.testTag("card-raw"))
                 } else blocks.forEachIndexed { i, b -> CardBlockView(b, first = i == 0) }
             }
         }
+        ScrollCue(scroll)
         TextButton(onClick = { raw = !raw }, modifier = Modifier.testTag("card-raw-toggle")) {
             Text(if (raw) "Show formatted" else "Show raw", fontSize = 12.5.sp)
         }
@@ -138,9 +163,8 @@ internal fun CardCode(b: CardBlock.Code) {
                     }
                 }
             }
-            val vScroll = if (b.lines.size > 16) {
-                Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())
-            } else Modifier
+            val rows = rememberScrollState()
+            val vScroll = if (b.lines.size > 16) Modifier.heightIn(max = 320.dp).scrollMark(rows).verticalScroll(rows) else Modifier
             Text(text, fontFamily = Fonts.Mono, fontSize = 13.sp, lineHeight = 19.sp, color = Palette.Ink, softWrap = false,
                 modifier = Modifier.fillMaxWidth().then(vScroll).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp))
         }

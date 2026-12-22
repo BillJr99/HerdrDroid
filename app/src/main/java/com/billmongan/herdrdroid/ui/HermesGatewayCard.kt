@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,15 +53,16 @@ internal fun gatewayPromptNote(p: GatewayPrompt): String? = when {
 
 /**
  * 2.2.12: a prompt one of Hermes's messaging conversations (Telegram and the like) waits on, shown on
- * the Hermes pane in both its chat and terminal views. Every approval choice Hermes offers is a button;
+ * the Hermes pane's chat. Every approval choice Hermes offers is a button;
  * "Approve for this session" and "Always approve" open a confirmation that sends only once its phrase is
  * typed. [onAnswer] gets the choice, the typed answer (a question) and the typed phrase.
  */
 @Composable
 internal fun HermesGatewayCard(p: GatewayPrompt, sending: Boolean, onAnswer: (choice: String, answer: String?, confirmed: String?) -> Unit) {
     var confirming by remember(p.promptId) { mutableStateOf<String?>(null) }
-    var typedAnswer by remember(p.promptId) { mutableStateOf("") }
-    var picked by remember(p.promptId) { mutableStateOf(emptySet<String>()) }
+    var typedAnswer by rememberSaveable(p.promptId) { mutableStateOf("") }
+    var kept by rememberSaveable(p.promptId) { mutableStateOf(arrayListOf<String>()) }
+    val picked = kept.toSet()
     val canAnswer = p.generation > 0 && !sending
     Surface(Modifier.pressGuarded(p.promptId, held = true), shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(2.dp, Palette.Orange)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -96,7 +98,7 @@ internal fun HermesGatewayCard(p: GatewayPrompt, sending: Boolean, onAnswer: (ch
                 if (p.multiSelect) {
                     offered.forEach { c ->
                         val on = c in picked
-                        OutlinedButton(onClick = { picked = if (on) picked - c else picked + c }, enabled = canAnswer,
+                        OutlinedButton(onClick = { kept = ArrayList(if (on) picked - c else picked + c) }, enabled = canAnswer,
                             shape = RoundedCornerShape(14.dp), border = BorderStroke(if (on) 2.dp else 1.dp, if (on) Palette.Blue else Palette.Line),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                             Text(c, color = if (on) Palette.Blue else Palette.Ink, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,

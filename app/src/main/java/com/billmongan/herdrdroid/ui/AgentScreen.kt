@@ -727,8 +727,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val questionScope = androidx.compose.runtime.rememberCoroutineScope()
     val bangScrolledUp by rememberUpdatedState { if (structured) !chatFollow.stick.value else !termFollow }
     val bangPlaces = remember(paneId) { BangPlaces { bangScrolledUp() } }
-    // The question and its answers, the same in Chat and under the terminal.
-    val questionCardBody: @Composable (Prompt, Boolean) -> Unit = { p, hold ->
+    // The question and its answers.
+    val questionCardBody: @Composable (Prompt) -> Unit = { p ->
 
             // The transcript already shows prose and attachments. The parsed question has no
             // transcript tool-call ID, so a running tool's plan or diff may belong to another turn.
@@ -741,7 +741,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     if (!vm.answerInFlight(paneId)) vm.moveToQuestion(shownTarget, p, i, t.title)
                 } else null
             // 2.2.0: a question pill moves Claude's dialog to that question (QuestionPills), never answers.
-            TerminalQuestionText(fullTerminal) { PromptQuestion(p, agent = pane?.agentName ?: "The agent", screen = cardScreen, onStep = stepHandler) }
+            PromptQuestion(p, agent = pane?.agentName ?: "The agent", screen = cardScreen, onStep = stepHandler)
             Spacer(Modifier.height(10.dp))
             val canRescan = pane != null && openingPreview == null
             // 2.2.15 (the user: "No need to prompt me to see the entire question or to refresh a question just do it"):
@@ -764,7 +764,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 sending = vm.answerInFlight(paneId),
                 held = vm.heldCard(vm.current?.id, paneId),
                 checking = instant != null,
-                hold = hold,
                 scanningTallAsk = vm.isScanningTallAsk(vm.current?.id, paneId),
                 scanNote = vm.questionRescanNote(vm.current?.id, paneId),
                 autoReads = if (autoReadWanted && openingPreview == null) autoReads else null,
@@ -785,10 +784,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     else if (k == "ctrl+f" && p.clipped) vm.answerCardKey(shownTarget, p, k, label)
                     else vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Key(k), label)
                 },
-                // Words for an answer are written in Chat, whose box goes to the question and not to the terminal.
-                onTypeAnswer = { fullTerminal = false; setAnswerDraft(AppViewModel.ChatAnswerDraft(shownTarget, p, null, answerDraft?.text.orEmpty())) },
+                onTypeAnswer = { setAnswerDraft(AppViewModel.ChatAnswerDraft(shownTarget, p, null, answerDraft?.text.orEmpty())) },
                 // 2.2.12: an Oh My Pi form field's draft starts from its current value, to edit it.
-                onTypedChoice = { c -> fullTerminal = false; setAnswerDraft(AppViewModel.ChatAnswerDraft(shownTarget, p, c,
+                onTypedChoice = { c -> setAnswerDraft(AppViewModel.ChatAnswerDraft(shownTarget, p, c,
                     answerDraft?.text ?: if (c.keys == com.billmongan.herdrdroid.herdr.OmpAsk.FORM_EDIT)
                         p.ompForm?.value.orEmpty() else p.claudeWriteIn.orEmpty())) },
                 onStep = stepHandler,
@@ -797,12 +795,14 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     if (!vm.answerInFlight(paneId)) vm.stepBackFromClippedSubmit(shownTarget, p)
                 }) else null,
                 // Terminal navigation is explicit and separate from the answer controls.
-                onShowTerminal = if (fullTerminal) null else ({ hermesLive = false; fullTerminal = true; termFollow = true }),
+                onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
             ) }
     }
-    val promptCard: @Composable () -> Unit = {
+    // 2.2.33 (asked for: "don't show question cards in terminal view"): no card of any kind stands in Terminal view.
+    val cardState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    val promptCard: @Composable () -> Unit = { CardsInChat(fullTerminal, paneId, cardState) {
         // 2.2.12: a prompt one of Hermes's messaging conversations (Telegram and the like) waits on is on no
-        // pane's screen, so the Hermes pane shows it as its own card, in the chat and the terminal view alike.
+        // pane's screen, so the Hermes pane's chat shows it as its own card.
         if (isHermes) vm.hermesGatewayPrompts.forEach { g ->
             androidx.compose.runtime.key(g.sessionId, g.promptId) {
                 HermesGatewayCard(g, sending = vm.hermesGatewayAnswering != null) { choice, answer, confirmed ->
@@ -812,9 +812,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             Spacer(Modifier.height(10.dp))
         }
         prompt?.let { p ->
-          // In the terminal view the card is under the terminal (2.2.20), so it covers none of its rows.
-          CardInChat(showingTerminal = fullTerminal) { QuestionPlace(reading = p.readingQuestion) { questionCardBody(p, true) } }
-        } ?: vm.heldCard(vm.current?.id, paneId)?.takeIf { !fullTerminal }?.let { HeldAnswerRow(it) } ?: if (backgroundDrawer && !fullTerminal) {
+          QuestionPlace(reading = p.readingQuestion) { questionCardBody(p) }
+        } ?: vm.heldCard(vm.current?.id, paneId)?.let { HeldAnswerRow(it) } ?: if (backgroundDrawer) {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
                 Text("OpenCode's background drawer is open. Close it in Terminal to resume chat.", color = Palette.Muted)
                 TextButton(onClick = { hermesLive = false; fullTerminal = true; termFollow = true }) { Text("Show terminal") }
@@ -827,7 +826,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onRetry = vm.retryTextFor(pn, notice)?.let { { vm.retryAfterError(pn, notice) } },
                 // 2.2.15: offered while the agent works too; the change waits for it and then goes by itself.
                 onSwitchModel = if (notice.switchModel) ({ choosingModel = true }) else null,
-                onShowTerminal = if (!fullTerminal) ({ hermesLive = false; fullTerminal = true; termFollow = true }) else null,
+                onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
             )
         } }
         // 2.2.15: commands the agent asked you to run, each a card with Run (BangCommandCard);
@@ -835,13 +834,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         CommandOutput(vm)
         PaneBangCards(vm, paneId, pane, questionOpen = prompt != null, bangPlaces)
         // 2.2.19: a question asked in the agent's message, with no dialog on the pane (its own composable, as below).
-        if (!fullTerminal && !live && TextQuestion.allowed(questionCard, promptLike, rawAnswerWanted) && !usageBlocksInput &&
+        if (!live && TextQuestion.allowed(questionCard, promptLike, rawAnswerWanted) && !usageBlocksInput &&
             !backgroundDrawer && vm.paneReadProblem == null && openingPreview == null && !waitingForHermes)
             PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText) { readScreen(paneId) }
-        if (rawAnswerWanted && !fullTerminal)
+        if (rawAnswerWanted)
             ChatRawAnswer(vm, paneId, prompt, fallbackInUse) { hermesLive = false; fullTerminal = true; termFollow = true }
         // 2.2.20: below the card and the keys, so nothing to tap moves when it comes.
-        if (!fullTerminal && !live && vm.paneReadProblem == null) PaneWholeQuestion(vm, paneId, screenText)
+        if (!live && vm.paneReadProblem == null) PaneWholeQuestion(vm, paneId, screenText)
         // 2.2.13: a harness's sign-in or connect flow (its own composable, so this function stays within the dex limit).
         PaneLoginCard(vm, paneId, pane?.agent, pane?.agentName ?: "the agent", liveScreenText, status)
         // 2.2.15: an approved agent update, followed to the end and the agent's restart on its session.
@@ -886,7 +885,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             )
         }
         PaneBangCards(vm, paneId, pane, questionOpen = prompt != null, bangPlaces, below = true)
-    }
+    } }
 
     // 2.2.7: Send now on a queued message to a working Claude Code with no background hint: the
     // 2.2.2 Force Send question. Only Send anyway sends; Cancel or a tap outside keeps it queued.
@@ -1547,28 +1546,22 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     }
                 }
             }
-            // 2.2.19: Claude never draws the cut-off top of a tall permission, so Terminal view shows the whole of it here.
-            // 2.2.20: under what comes and goes, since this column stands on the bottom of the screen.
-            // An answer that waits, or was dropped, shows here whatever the terminal shows.
-            if (fullTerminal && !terminalQuestionShown(prompt)) vm.heldCard(vm.current?.id, paneId)?.let { HeldAnswerRow(it) }
-            // 2.2.20: every other question the app can answer, with the card it has in Chat.
-            if (fullTerminal) prompt?.takeIf(::terminalQuestionShown)?.let { p -> TerminalQuestion(keyboardUp) { questionCardBody(p, false) } }
-            if (fullTerminal) prompt?.takeIf(::terminalPermissionShown)?.let { p ->
-                TerminalPermission(p, sending = vm.answerInFlight(paneId) ||
-                    vm.heldAnswer(vm.current?.id, paneId)?.phase == AnswerPhase.SENDING) { c ->
-                    vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Pick(c), c.label)
-                }
-            }
+            // 2.2.20: an answer that waits, or was dropped, is said here in one line whatever the terminal shows.
+            // 2.2.33: no question card here: "Back to chat" below leads to it.
+            if (fullTerminal) vm.heldCard(vm.current?.id, paneId)?.let { HeldAnswerRow(it) }
             if (fullTerminal) {
                 val found = remember(terminalFrame?.text) { screenLinks(terminalFrame?.text.orEmpty()) }
-                if (commandScreen != null || prompt != null || found.urls.isNotEmpty() || found.codes.isNotEmpty()) {
+                // A question, or any other card, waits in Chat, also one that could be read only after the way here.
+                val chatWaits = commandScreen != null || prompt != null || rawAnswerWanted || promptLike ||
+                    isHermes && vm.hermesGatewayPrompts.isNotEmpty() || pane != null && vm.bangCardsInPane(pane).isNotEmpty()
+                if (chatWaits || found.urls.isNotEmpty() || found.codes.isNotEmpty()) {
                     val clipboard = LocalClipboardManager.current
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // With a question open, its card is one tap away.
-                        if (commandScreen != null || prompt != null) ComposerChip("Back to chat", false) { fullTerminal = false; vm.pickTerminal(paneId, false) }
+                        if (chatWaits) ComposerChip("Back to chat", false) { fullTerminal = false; vm.pickTerminal(paneId, false) }
                         commandScreen?.let { c ->
                             Text(if (c == "/usage" && pane?.agent == "hermes") "$c: usage report" else "$c: use the keys to choose",
                                 color = Palette.Muted, fontSize = 12.5.sp, maxLines = 1, softWrap = false)
@@ -2105,7 +2098,7 @@ internal fun PanelBanner(
 }
 
 /** A bar at the right edge while there is more than fits (2.2.20): waiting rows are taller than their area with large text. */
-private fun Modifier.scrollMark(state: androidx.compose.foundation.ScrollState): Modifier = drawWithContent {
+internal fun Modifier.scrollMark(state: androidx.compose.foundation.ScrollState): Modifier = drawWithContent {
     drawContent()
     if (state.maxValue <= 0) return@drawWithContent
     val bar = size.height * size.height / (size.height + state.maxValue)
@@ -2477,12 +2470,16 @@ internal fun regionText(view: CardFormat.RegionView): androidx.compose.ui.text.A
 }
 
 /**
- * The question card in the chat itself; Terminal view has it under the terminal ([TerminalQuestion]). 2.2.19 (asked for: "don't say xxx is waiting for your question when I'm in
- * that agents terminal view"): the terminal view had a bar here that said so (1.4.8). "Back to chat" leads back.
+ * Every card of the pane: in the chat, never in Terminal view (2.2.33), which shows only the terminal and its keys.
+ * What is picked or typed in a card is kept in [state] while Terminal shows. 2.2.19 (asked for: "don't say xxx is
+ * waiting for your question when I'm in that agents terminal view"): "Back to chat" leads back.
  */
 @Composable
-internal fun CardInChat(showingTerminal: Boolean, card: @Composable () -> Unit) {
-    if (!showingTerminal) card()
+internal fun CardsInChat(showingTerminal: Boolean, paneId: String, state: androidx.compose.runtime.saveable.SaveableStateHolder,
+    cards: @Composable () -> Unit) {
+    if (!showingTerminal) state.SaveableStateProvider("cards-$paneId") {
+        Column(Modifier.fillMaxWidth()) { cards() }
+    }
 }
 
 /** 2.2.15: automatic live reads of a card that is not yet the whole question, before Refresh question is offered. */
@@ -2586,8 +2583,6 @@ internal fun PromptCard(
     held: HeldCard? = null,
     /** 2.2.20: drawn from memory while the live question is being read. */
     checking: Boolean = false,
-    /** 2.2.20: the terminal card is never held in place ([PressGuard]); only the wait after a move applies. */
-    hold: Boolean = true,
 ) {
     // Keep the question visible while checking delivery. Sending disables its controls.
     @Suppress("NAME_SHADOWING") val p = p.forCard()
@@ -2713,7 +2708,7 @@ internal fun PromptCard(
                 return@Column
             }
             val awaitingOpenCodeAnswers = p.openCodeForm && p.choices.isEmpty() && !p.terminalReview
-            Column(Modifier.fillMaxWidth().optionsPlace(guard, hold), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().optionsPlace(guard), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (awaitingOpenCodeAnswers) Text(
                     "Answer the remaining questions before submitting. Tap a question tab to go back to it.",
                     color = Palette.Muted, fontSize = 12.5.sp,

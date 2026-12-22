@@ -129,7 +129,7 @@ private fun Gaps() {
     gaps.forEach { gap ->
         Surface(shape = RoundedCornerShape(16.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line)) {
             androidx.compose.foundation.text.selection.SelectionContainer(Modifier.fillMaxWidth().padding(16.dp)) {
-                Text("${gap.agent} ${gap.version.orEmpty()} · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(gap.at))}\n" +
+                Text("${gap.agent} ${gap.version.orEmpty()} · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(gap.at))} · ${gap.server} · ${gap.columns}x${gap.height}\n" +
                     gap.rows.joinToString("\n"), color = Palette.Ink, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
             }
         }
