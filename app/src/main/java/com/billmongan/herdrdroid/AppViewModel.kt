@@ -696,6 +696,7 @@ class AppViewModel internal constructor(
     fun lastActivityText(serverId: String, pane: Pane, nowMs: Long = System.currentTimeMillis(), shownStatus: Status = pane.status): String? =
         com.billmongan.herdrdroid.herdr.lastActivityText(shownStatus, lastActivity.at(serverId, pane.id), nowMs)
 
+    internal val away = com.billmongan.herdrdroid.away.Away(this)
     internal val coordinatorSync = com.billmongan.herdrdroid.cogload.CoordinatorSync(this)
     var panes by mutableStateOf<List<Pane>>(emptyList())
         internal set
@@ -1901,6 +1902,7 @@ class AppViewModel internal constructor(
         tuneFleet()
         clearPanePrefetch()
         backgroundAt = System.currentTimeMillis()
+        away.left()
         // Other servers reached over a WebSocket are let go too (watchable() now leaves them out).
         fleet?.watch(watchable())
         keptAway()
@@ -11299,6 +11301,7 @@ class AppViewModel internal constructor(
         serverId: String, serverLabel: String, seen: List<Pane>, complete: Boolean = false, client: () -> Herdr?,
     ) {
         cardCache.listed(serverId, seen, complete)
+        away.seen(serverId, serverLabel, seen, complete, client)
         val app = getApplication<Application>()
         if (complete) {
             val live = seen.mapTo(hashSetOf()) { it.id }

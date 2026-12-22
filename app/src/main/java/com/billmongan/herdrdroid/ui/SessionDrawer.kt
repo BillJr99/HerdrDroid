@@ -145,6 +145,14 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
         vm.sessionBusy?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
         var quietNote by rememberQuietNote()
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("session-drawer-list"), state = listState) {
+            vm.away.card?.let { away ->
+                item(key = "away") {
+                    Box(Modifier.padding(horizontal = 12.dp)) {
+                    AwayCard(away, needs = { e -> all.any { it.server.id == e.serverId && it.pane.id == e.paneId && it.status == Status.NEEDS_YOU } },
+                        onOpen = { e -> vm.drawerOpen = false; vm.switchTo(e.serverId, e.paneId) }, onDismiss = vm.away::dismiss)
+                    }
+                }
+            }
             if (quietNote) item(key = "quiet-note") {
                 Box(Modifier.padding(horizontal = 12.dp)) {
                     QuietNote(onSettings = { val back = vm.screen; vm.drawerOpen = false; vm.screen = Screen.Settings(back) }, onSeen = { quietNote = false })

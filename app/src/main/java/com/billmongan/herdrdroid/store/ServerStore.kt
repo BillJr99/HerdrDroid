@@ -315,6 +315,16 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("quietNote", null)
         set(v) = prefs.edit().putString("quietNote", v).apply()
 
+    /** 2.2.33: what the app saw since you left it ([com.billmongan.herdrdroid.away.AwayLog]). */
+    var awayLog: String
+        get() = prefs.getString("awayLog", "") ?: ""
+        set(v) = prefs.edit().putString("awayLog", v).apply()
+
+    /** 2.2.33: the "While you were away" card, until it is dismissed. */
+    var awayCard: String
+        get() = prefs.getString("awayCard", "") ?: ""
+        set(v) = prefs.edit().putString("awayCard", v).apply()
+
     /** 2.2.33: the agents whose next finished turn alerts ([com.billmongan.herdrdroid.Follows]). */
     var followed: Set<String>
         get() = prefs.getStringSet("followed", null)?.toSet().orEmpty()
