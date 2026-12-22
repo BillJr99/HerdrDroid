@@ -37,7 +37,6 @@ class PiDoneGate2232Test {
         val rule = "─".repeat(94)
         for (text in listOf(
             " Run this shell command?\n ls\n\n → Yes\n   No\n\n$rule\n\n$rule\n~/agents/pi (branch)\n",
-            " Run this shell command?\n ls\n\n → Yes\n   No\n~/agents/pi (branch)\n",
             read("done-gate-nohint-94").trimEnd() + "\n Done.\n",
         )) {
             assertNotEquals(text, Status.NEEDS_YOU, marked(text, Status.DONE))
@@ -98,5 +97,41 @@ class PiDoneGate2232Test {
         assertTrue(wake.containsMatchIn(bare))
         assertTrue(wake.containsMatchIn(bare.replace(" \u2192 Yes\n   No", "   Yes\n \u2192 No")))
         assertFalse(wake.containsMatchIn(" Yes, that works.\n$folder\n"))
+    }
+
+    private val rule94 = "\u2500".repeat(94)
+
+    private fun assertReviewOnly(text: String) {
+        for (s in listOf(Status.DONE, Status.IDLE)) assertEquals(text, Status.NEEDS_YOU, marked(text, s))
+        for (p in listOf(activePiQuestion(text, "1.10.0"), detectPrompt(text, blocked = false, agent = "pi"))) {
+            checkNotNull(p) { text }
+            assertTrue(text, p.topOffScreen && p.terminalReview && p.choices.isEmpty())
+        }
+    }
+
+    /** A command can print a rule; pi pads it, so it is never the dialog's top rule, which starts at column 0. */
+    @Test fun aRuleRowInsideTheCommandIsNotTheTopOfTheDialog() {
+        for (row in listOf(" \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500", " $rule94")) {
+            for (whole in listOf(screen, bare)) {
+                val text = whole.replace("\n com.example.demo.HintTest", "\n$row\n com.example.demo.HintTest")
+                assertNotEquals(whole, text)
+                val p = checkNotNull(activePiQuestion(text, "1.10.0"))
+                assertEquals(listOf("Yes", "No"), p.choices.map { it.label })
+                assertTrue(p.question, p.question.startsWith("Run this shell command?") && "docker run" in p.question && "HintTest" in p.question)
+                assertReviewOnly(text.substring(text.indexOf(" cd /work/project")))
+            }
+        }
+    }
+
+    /** 2.2.31 showed this with live Yes and No and nothing said about the missing start. */
+    @Test fun aTallPromptThatStillShowsItsHintIsNotAnswerable() {
+        val tail = screen.substring(screen.indexOf(" cd /work/project"))
+        assertReviewOnly(tail)
+        assertReviewOnly((1..60).joinToString("") { " echo step-$it &&\n" } + tail)
+    }
+
+    @Test fun aCutPromptOfOnlyAFewRowsIsStillShown() {
+        for (whole in listOf(screen, bare)) assertReviewOnly(whole.substring(whole.indexOf(" com.example.demo.HintTest")))
+        assertReviewOnly(" ls\n\n \u2192 Yes\n   No\n$folder\n")
     }
 }
