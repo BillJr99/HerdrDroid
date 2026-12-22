@@ -10810,6 +10810,7 @@ class AppViewModel internal constructor(
     var darkPalette by mutableStateOf(runCatching { DarkPalette.valueOf(prefs.darkPalette) }.getOrDefault(DarkPalette.STANDARD))
         private set
     private val unlockedThisSession = mutableSetOf<String>()
+    internal val finishes = Finishes()
     internal val lastStatus = mutableMapOf<Pair<String, String>, Status>()
     internal var fleet: Fleet? = null
     private var watchJob: Job? = null
@@ -11274,6 +11275,7 @@ class AppViewModel internal constructor(
                     lookAgain -= key
                     alertJobs.remove(key)?.cancel()
                     Notify.withdrawWaiting(getApplication(), key.first, key.second)
+                    Notify.clearSendFailed(getApplication(), key.first, key.second)
                     lastOnScreen = panes.firstOrNull { it.id == key.second }?.let { key to it }
                     shownStateAt = 0L
                 }
