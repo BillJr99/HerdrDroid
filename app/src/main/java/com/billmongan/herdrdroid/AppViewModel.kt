@@ -13565,7 +13565,7 @@ class AppViewModel internal constructor(
      * 2.2.19: [fresh] means [screen] was read just now, so the screen alone decides a question: a blocked status that
      * the screen does not back (no question, dialog or panel on it) is stale and does not hold Send immediately.
      */
-    private fun claudeSendNowOfferOn(p: Pane, screen: String, fresh: Boolean = false): ClaudeOffer =
+    internal fun claudeSendNowOfferOn(p: Pane, screen: String, fresh: Boolean = false): ClaudeOffer =
         com.billmongan.herdrdroid.herdr.claudeSendNowOffer(screen, holdReason(p.id, screen), claudeDialogOn(p, screen, fresh))
 
     /** A question, approval or panel on [screen]; when [fresh], a blocked status the screen does not back is ignored. */
@@ -13596,6 +13596,9 @@ class AppViewModel internal constructor(
     /** The open Send now (interrupt) confirmation, or null. */
     internal var claudeSendNowAsk by mutableStateOf<ClaudeSendNowAsk?>(null)
         private set
+
+    /** See [steerClaude]. */
+    internal val steeredClaude = mutableMapOf<String, String>()
 
     /** True when the open confirmation belongs to [paneId] on this server. */
     fun claudeSendNowAskedFor(paneId: String): Boolean = claudeSendNowAsk?.let { it.paneId == paneId && it.serverId == current?.id } == true
@@ -13739,15 +13742,17 @@ class AppViewModel internal constructor(
      * Ctrl+B; check the pane", then what later reads show, neutrally. The residual race (Claude's screen
      * changing between the computer's check and the key) is not closed: herdr 0.9.5 has no compare-and-send.
      */
-    private fun claudeTaskKey(paneId: String, key: ClaudeTaskKey, permitted: () -> Boolean,
-                              queuedOnly: Boolean = false, ask: ClaudeSendNowAsk? = null, expectTask: String? = null, expect: Pane? = null) {
+    internal fun claudeTaskKey(paneId: String, key: ClaudeTaskKey, permitted: () -> Boolean,
+                              queuedOnly: Boolean = false, ask: ClaudeSendNowAsk? = null, expectTask: String? = null, expect: Pane? = null,
+                              /** 2.2.32: hears every result instead of the pane's note ([steerClaude]). */
+                              tell: ((String) -> Unit)? = null) {
         // 2.2.15: [expect] is the occupant a row or a confirmation was shown for; the fresh reads below decide, not the list.
         val p = expect ?: pane(paneId) ?: return flash(PANE_NOT_LISTED)
         val client = herdr ?: return
         if (paneId in backgroundingPanes) return
         val server = current?.id
         // 2.2.20: what a queued message's Send now comes to is said in its own pane, whichever pane is open by then.
-        fun say(why: String, was: Pane? = pane(paneId)) = if (queuedOnly) paneFlash(server, paneId, why, was) else flash(why)
+        fun say(why: String, was: Pane? = pane(paneId)) = tell?.invoke(why) ?: if (queuedOnly) paneFlash(server, paneId, why, was) else flash(why)
         // 2.2.18: the key that goes; a queued Send now uses the key Claude's screen names on the fresh read.
         var sent = key
         backgroundingPanes = backgroundingPanes + paneId
@@ -13763,7 +13768,7 @@ class AppViewModel internal constructor(
                 // 2.2.15: the same agent in the pane, its folder or session may move; reads retried.
                 val bound = when (val b = bindKeyOn(client, connection, paneId, p)) {
                     is KeyBind.Bound -> b
-                    else -> return@launch refusedKey(paneId, p, b, server, retry = { claudeTaskKey(paneId, key, permitted, queuedOnly, ask, expectTask, expect) }, tell = { say(it, was = null) })
+                    else -> return@launch tell?.invoke("Not sent") ?: refusedKey(paneId, p, b, server, retry = { claudeTaskKey(paneId, key, permitted, queuedOnly, ask, expectTask, expect) }, tell = { say(it, was = null) })
                 }
                 suspend fun read() = quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }?.takeIf { it.isNotBlank() }
                 val live = bound.pane
@@ -15277,7 +15282,7 @@ class AppViewModel internal constructor(
     /** The message box sends [text]: it leaves the box now, and its draft ends once delivered. */
     fun sendFromComposer(pane: Pane, text: String) = sendFromComposer(pane, text, recoveryText = text)
 
-    private fun sendFromComposer(pane: Pane, text: String, recoveryText: String) {
+    private fun sendFromComposer(pane: Pane, text: String, recoveryText: String, then: () -> Unit = {}) {
         if (refuseUnconfirmedSend(pane.id, recoveryText)) return
         val sid = current?.id.orEmpty()
         val key = draftKey(sid, pane.id)
@@ -15291,6 +15296,7 @@ class AppViewModel internal constructor(
                 draftsInFlightWire.remove(key)
                 if (key in queueStore.returned) saveDrafts()
             }
+            then()
         }
     }
 
@@ -15327,7 +15333,7 @@ class AppViewModel internal constructor(
         holdForAgent: Boolean = false, displayedServer: String? = current?.id, terminal: TerminalFrame? = null,
         /** 2.2.15: the screen shown is the opening preview (prefetched text), not a fresh read. */
         preview: Boolean = false,
-        /** 2.2.20: Steer: goes to a working agent now instead of waiting here until it is ready. */
+        /** 2.2.32: goes into a working agent's turn now instead of waiting here. */
         steer: Boolean = false,
         /** 2.2.15: Terminal view only: called once a typed answer ([ComposerRoute.ANSWERING]) was delivered. */
         terminalAnswered: (() -> Unit)? = null,
@@ -15342,15 +15348,12 @@ class AppViewModel internal constructor(
         }
         val question = confirmedComposerQuestion(liveQuestion, preview)
         if (terminalView) {
-            // 2.2.15 ("I seem to have to hit enter myself on the virtual keyboard after hitting the blue
-            // send button which just queues into the window"): with no confirmed question, Terminal view's Send is
-            // the Chat view's send, the same per-agent typing, Enter and read-back ([sendMessage]); its own fresh
-            // read still holds it for a dialog found there. The Terminal view keeps its own draft, so the Chat
-            // view's message box is not touched.
+            // 2.2.15: with no confirmed question, Terminal view's Send is the Chat view's send ([sendMessage]); its own
+            // fresh read still holds it for a dialog. The Terminal view keeps its own draft.
             if (question == null && !holdForAgent) {
                 if (refuseUnconfirmedSend(pane.id, trimmed)) return ComposerRoute.NONE
                 if (!steer && sendWaits(pane)) return if (enqueue(pane.id, trimmed)) ComposerRoute.QUEUED else ComposerRoute.NONE
-                sendMessage(pane, trimmed)
+                sendMessage(pane, trimmed) { if (steer) steerClaude(pane, trimmed) }
                 if (!steer) handOver(pane)
                 return ComposerRoute.SENT
             }
@@ -15359,9 +15362,7 @@ class AppViewModel internal constructor(
             // answer is the user's to submit), and the note says so. An approval or a question without such a row
             // (or a Hermes pane not ready yet): never typed into, where a letter could pick an option; it waits
             // behind the question, as in Chat.
-            // 2.2.15 (2026-12-04: "I seem to have to hit enter myself on the virtual keyboard after hitting
-            // the blue send button"; "make questions robust and answerable"): a confirmed question with a typed-answer
-            // row is answered through the same guarded typed-answer path as the Chat view ([answerTyped]: each
+            // 2.2.15: a confirmed question with a typed-answer row is answered as in the Chat view ([answerTyped]: each
             // harness's own write-in or Other sequence, the text read back, then one Enter), never typed without Enter.
             // An approval (Oh My Pi's "type to deny and steer") is never answered from here: typed text there denies
             // the tool, so the message waits behind it below, as the Terminal view did before.
@@ -15415,15 +15416,12 @@ class AppViewModel internal constructor(
         }
         if (!steer && sendWaits(pane))
             return if (queueComposerWhenIdle(pane, trimmed, null, preview, displayedServer)) ComposerRoute.QUEUED else ComposerRoute.NONE
-        sendFromComposer(pane, trimmed)
+        sendFromComposer(pane, trimmed, trimmed) { if (steer) steerClaude(pane, trimmed) }
         if (!steer) handOver(pane)
         return ComposerRoute.SENT
     }
 
-    /**
-     * 2.2.20: Send puts the message in this app's queue because the agent is working, or because it goes behind
-     * something else ([goesBehind]).
-     */
+    /** 2.2.20: the agent is working, or a message goes behind something else ([goesBehind]): it is queued here unless it steers ([steersNow]). */
     internal fun sendWaits(pane: Pane): Boolean = goesBehind(pane) ||
         (pane(pane.id) ?: pane).let { !it.agent.isNullOrBlank() && queueStatus(it) == Status.WORKING }
 

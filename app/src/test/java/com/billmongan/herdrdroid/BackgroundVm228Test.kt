@@ -92,6 +92,8 @@ class BackgroundVm228Test {
         var reads = 0
         var pushReads = 0
         val prompts = mutableListOf<String>()
+        /** Runs once a message was typed, as the agent redraws its screen. */
+        var afterPrompt: (() -> Unit)? = null
         /** The computer refuses the message write (nothing is typed). */
         var promptFails = false
         /** The computer has the message write, but its answer waits for this. */
@@ -232,7 +234,7 @@ class BackgroundVm228Test {
                     beforeNthRead?.invoke(reads)
                     ok(frame).also { afterRead?.also { afterRead = null }?.invoke() }
                 }
-                command.contains("'agent' 'prompt' 'p1' ") -> { prompts += command; writeReply?.await(); if (promptFails) ExecResult(1, "", "refused") else ok("") }
+                command.contains("'agent' 'prompt' 'p1' ") -> { prompts += command; writeReply?.await(); if (promptFails) ExecResult(1, "", "refused") else ok("").also { afterPrompt?.invoke() } }
                 // Refused on the second route too (typed with `pane run`), before anything is typed.
                 promptFails && command.contains("'pane' 'run' 'p1' ") ->
                     ExecResult(1, "", """{"error":{"code":"pane_not_found","message":"pane p1 not found"}}""")
@@ -2246,5 +2248,76 @@ class BackgroundVm228Test {
         assertTrue("the first one's timer does not take it down", inPane().startsWith("Not sent"))
         pass(3)
         assertEquals("", inPane())
+    }
+
+    // -- 2.2.32: a message sent into the running turn (the blue button's steer) -----------------------------------
+
+    private val steerQueued = cap355("helpers-two-queued")
+    /** The same screen before the two messages were typed. */
+    private val steerBefore = steerQueued.lines().let { rows ->
+        val first = rows.indexOfFirst { "second test, one" in it }
+        val last = rows.indexOfFirst { "Queued" in it && "to send now" in it }
+        (rows.take(first) + rows.drop(last + 1)).joinToString("\n")
+    }
+    private val steerText = "second test, one: reply only BETA"
+
+    private fun Fixture.steer(text: String = steerText) {
+        vm.backgroundCheckMs = 10
+        assertEquals(AppViewModel.ComposerRoute.SENT,
+            vm.sendComposerText(checkNotNull(vm.pane("p1")), text, null, null, terminalView = false, steer = true))
+        drain(ms = 30, rounds = 120)
+    }
+
+    @Test fun steeringClaudePressesItsSendNowKeyOnceWithNoQuestion() = fixture("claude", steerBefore) {
+        afterPrompt = { frame = steerQueued }
+        afterCtrlB = cap355("helpers-after-ctrl-enter")
+        steer()
+        assertEquals(1, prompts.size)
+        assertEquals(inPane(), listOf("ctrl+enter"), keys)
+        assertNull(vm.claudeSendNowAsk)
+        assertEquals("no note when it worked", "", inPane())
+    }
+
+    @Test fun steeringClaudeWithNothingQueuedPressesNoKey() = fixture("claude", steerBefore) {
+        steer()
+        assertEquals(1, prompts.size)
+        assertEquals(emptyList<String>(), keys)
+        assertEquals("", inPane())
+    }
+
+    @Test fun steeringClaudeNeverPressesTheKeyForSomeoneElsesQueue() = fixture("claude", steerBefore) {
+        afterPrompt = { frame = steerQueued }
+        steer("a message Claude already took")
+        assertEquals(1, prompts.size)
+        assertEquals(emptyList<String>(), keys)
+    }
+
+    @Test fun steeringClaudePressesNoKeyWhenTheScreenChangesAndSaysWhereTheMessageIs() = fixture("claude", steerBefore) {
+        afterPrompt = { frame = steerQueued }
+        atCheck = { frame = steerQueued.replace("second test, one", "another message") }
+        steer()
+        assertEquals(1, prompts.size)
+        assertEquals(emptyList<String>(), keys)
+        assertTrue(vm.pendingSends.toString(), said(steerText).contains("Claude's own queue"))
+    }
+
+    /** Nobody asked for this key, so a pane that can't be checked raises no dialog about it. */
+    @Test fun steeringClaudeWithAnUncheckedPaneAsksNothing() = fixture("claude", steerBefore) {
+        afterPrompt = { frame = steerQueued; failedGets = 100 }
+        steer()
+        assertEquals(emptyList<String>(), keys)
+        assertNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask)
+        assertTrue(vm.pendingSends.toString(), said(steerText).contains("Claude's own queue"))
+    }
+
+    @Test fun aSecondSteerPressesNoSecondKeyWhileTheFirstMessageIsStillHeld() = fixture("claude", steerBefore) {
+        afterPrompt = { frame = steerQueued }
+        steer()
+        assertEquals(listOf("ctrl+enter"), keys)
+        state("link", Link.CONNECTED)
+        steer("second test, two: this is a much longer queued message that has to wrap over more than one row of the pane " +
+            "because the owner writes long sentences on a phone, reply only GAMMA")
+        assertEquals("the first key may still land: $keys", listOf("ctrl+enter"), keys)
+        assertEquals(2, prompts.size)
     }
 }
