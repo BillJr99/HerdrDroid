@@ -450,8 +450,6 @@ class PaneDraftTest {
             Triple(shown.copy(status = Status.NEEDS_YOU), draftScreen, "asking a question"),
             Triple(shown, emptyScreen, "input box is empty"),
             Triple(shown, hermes("❯ delete the branch"), "holds other text"),
-            Triple(shown.copy(status = Status.WORKING), draftScreen, "is busy"),
-            Triple(shown.copy(scrollOffset = 3), draftScreen, "scrolled back"),
         )) {
             val act = action()
             val live = Live(pane, listOf(screen), listOf(emptyScreen))
@@ -460,6 +458,22 @@ class PaneDraftTest {
             assertTrue("$outcome $note", note.startsWith("Not sent: ") && said in note && "verif" !in note)
             assertTrue(said, live.keys.isEmpty())
             assertTrue(note, "delete the branch" !in note)
+            assertTrue("not tried again: $note", act.passing.isEmpty())
+        }
+    }
+
+    @Test fun `a stop that passes by itself is marked so and types nothing`() {
+        for ((pane, screen, said) in listOf(
+            Triple(shown.copy(status = Status.WORKING), draftScreen, "is busy"),
+            Triple(shown.copy(scrollOffset = 3), draftScreen, "scrolled back"),
+            Triple(shown, "", "didn't answer"),
+        )) {
+            val act = action()
+            val live = Live(pane, listOf(screen), listOf(emptyScreen))
+            tap(live, act = act)
+            assertTrue(said, said in act.stopNote["srv" to shown.id].orEmpty())
+            assertEquals(setOf("srv" to shown.id), act.passing)
+            assertTrue(live.keys.isEmpty())
         }
     }
 
@@ -479,7 +493,7 @@ class PaneDraftTest {
             val live = Live(shown, listOf(odd, ""), listOf(emptyScreen))
             assertEquals(PaneDraftAction.Outcome.REFUSED, tap(live, act = act))
             assertEquals(emptyList<String>(), live.keys)
-            assertEquals("Not sent: the pane didn't answer, so tap Send again.", act.stopNote["srv" to shown.id])
+            assertEquals("the pane didn't answer", act.stopNote["srv" to shown.id])
         }
     }
 

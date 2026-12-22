@@ -252,6 +252,26 @@ class SubmitReceipt2232Test {
         assertCannotTell()
     }
 
+    /** Paid review, chat 7: a screen that is read but can't be checked (here a clipped dialog) proves nothing. */
+    @Test fun aScreenThatCannotBeCheckedIsNoProofOfADeliveredAnswer() = permission {
+        val clipped = listOf("     Final line of the option description.", "  3. Type something.", "─".repeat(32),
+            "  4. Chat about this", "↑ 10 more lines", "Enter to select · Tab/Arrow keys to navigate · Esc to cancel").joinToString("\n")
+        assertTrue(checkNotNull(com.billmongan.herdrdroid.herdr.detectPrompt(clipped, true, "claude")).terminalReview)
+        afterKeys = { clipped }
+        assertFalse(delivers())
+        assertEquals(listOf("enter"), sent)
+        assertCannotTell()
+    }
+
+    /** Paid review, sending 7: the pane's own reads of the same question during the wait don't end it. */
+    @Test fun theSameQuestionReadAgainDuringTheWaitKeepsTheNote() = permission {
+        waitsPass { readsLater() }
+        val first = checkNotNull(tapCard("Yes"))
+        assertEquals(AnswerPhase.DROPPED, first.phase)
+        assertTrue("${first.note}", "can't tell" in first.note.orEmpty())
+        assertEquals(listOf("enter"), sent)
+    }
+
     // ---- another question took its place: the first answer landed ----
 
     @Test fun theNextQuestionShowingAtTheSecondReadIsNotAnUnsentAnswer() = permission {
