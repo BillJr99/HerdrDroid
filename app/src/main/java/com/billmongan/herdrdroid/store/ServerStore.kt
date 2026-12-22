@@ -300,6 +300,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("watching", false)
         set(v) = prefs.edit().putBoolean("watching", v).apply()
 
+    /** 2.2.32: keep the open server's SSH link up behind. Until it is chosen it follows [watching], whose service runs anyway. */
+    var keepConnected: Boolean
+        get() = prefs.getBoolean("keepConnected", watching)
+        set(v) = prefs.edit().putBoolean("keepConnected", v).apply()
+
     /** Also watch the other saved servers that can sign in without a prompt. */
     var watchOthers: Boolean
         get() = prefs.getBoolean("watchOthers", true)

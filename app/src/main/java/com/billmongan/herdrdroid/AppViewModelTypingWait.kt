@@ -13,9 +13,9 @@ private const val TYPING_POLL_MS = 1_000L
 /** One window of the held queue. */
 internal var heldWindowMs = 120_000L
 
-/** The reason shown for a message queued [at] that time and held for [held]. */
+/** The reason shown for a message queued [at] that time and held for [held]: one that passes by itself only after a while. */
 internal fun shownHold(held: String?, at: Long): String? =
-    held?.takeUnless { it == TYPING_HOLD && System.currentTimeMillis() - at < typingWaitMs }
+    held?.takeUnless { passingHold(it) && System.currentTimeMillis() - at < typingWaitMs }
 
 /**
  * [first] unless recent typing is all that holds [paneId]: then the screen is [read] again each second until the pane

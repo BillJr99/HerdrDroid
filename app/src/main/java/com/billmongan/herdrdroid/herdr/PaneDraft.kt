@@ -186,6 +186,12 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
     /** 2.2.32: why the last [sendOnTap] stopped, per pane, as the one sentence the chat says. */
     val stopNote = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, String>()
 
+    /** 2.2.32: panes whose last [sendOnTap] stopped only for something that passes by itself, with nothing typed. */
+    val passing: MutableSet<Pair<String, String>> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** 2.2.32: the Send draft or Clear draft still trying, per pane, so Cancel can end it. */
+    val waits = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, kotlinx.coroutines.Job>()
+
     /** 2.2.15: what changed in the box, per pane, when the last action there said CHANGED (for its note). */
     val lastChange = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, String>()
 
@@ -239,7 +245,8 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
     /**
      * Send on the card (2.2.32): the tap does the checking and then sends. A read that is missing or still settling, or
      * a key the computer's own check turned down, is read again. A harness suggestion is accepted first and seen as
-     * typed text before Enter; Enter goes once more only if the same text is still in the box. It stops only when
+     * typed text before Enter; Enter goes once more only if the same text is still in the box. A stop that passes by
+     * itself is also in [passing], and the card's caller tries it again. It stops for good only when
      * sending would be wrong (another agent, a question, an empty box, other text), and then [stopNote] holds the one
      * sentence that says so. [send] stays the single guarded Enter of the lost-Enter watch.
      */
@@ -250,12 +257,17 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
             stopNote[key] = why
             return outcome
         }
-        val release = dispatch.tryAcquire(key)
-            ?: return stop(Outcome.REFUSED, "Not sent: another send to this pane is still running, so wait for it to finish.")
+        fun pass(why: String): Outcome {
+            passing += key
+            return stop(Outcome.REFUSED, why)
+        }
+        passing -= key
+        val release = dispatch.tryAcquire(key) ?: return pass("another send to this pane is still running")
         try {
             stopNote.remove(key)
             var outcome = Outcome.REFUSED
-            var why = "Not sent: the pane didn't answer, so tap Send again."
+            var why = "the pane didn't answer"
+            var passes = true
             var accepted = false
             // True once a stopping reason was read twice: one odd frame of a redraw never stops a send, and a pane that
             // flickers still stops with that reason.
@@ -263,15 +275,16 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
             fun twice(reason: String): Boolean = !seen.add(reason)
             repeat(SEND_READS) { read ->
                 if (read > 0) port.pause(SETTLE_MS)
-                if (!allowed() || gate.isClosing(key)) return stop(Outcome.REFUSED, "Not sent: the app left this pane, so open it and tap Send again.")
+                if (!allowed() || gate.isClosing(key)) return pass("the app left this pane or lost the connection")
                 val visible = readOrNull { port.viewport(shown.id) }
                 val pane = readOrNull { port.pane(shown.id) }
                 if (pane == null || visible.isNullOrBlank()) return@repeat
                 // A reason is named only once confirmed: one seen a single time leaves the default when the reads run out.
-                fun halt(to: Outcome, reason: String): Boolean {
+                fun halt(to: Outcome, reason: String, soft: Boolean = false): Boolean {
                     if (!twice(reason)) return false
                     outcome = to
                     why = reason
+                    passes = soft
                     return true
                 }
                 if (!sameKeyOccupant(shown, pane)) {
@@ -279,7 +292,7 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                     return@repeat
                 }
                 if ((pane.scrollOffset ?: 0) != 0) {
-                    halt(Outcome.REFUSED, "Not sent: the pane is scrolled back at the computer, so scroll it to the bottom.")
+                    halt(Outcome.REFUSED, "the pane is scrolled back at the computer", soft = true)
                     return@repeat
                 }
                 val live = answerable(visible, pane.agent, shownText)
@@ -309,7 +322,7 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                     return stop(Outcome.NOT_SENDABLE, "Not sent: Enter would pick a command or list entry in $name, so finish it at the computer.")
                 }
                 if (status != Status.IDLE && status != Status.DONE) {
-                    halt(Outcome.NOT_SENDABLE, "Not sent: $name is busy, so tap Send again when it is idle.")
+                    halt(Outcome.NOT_SENDABLE, "$name is busy", soft = true)
                     return@repeat
                 }
                 val suggestion = harnessSuggestionShown(visible, pane.agent)
@@ -319,18 +332,20 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                     else stop(Outcome.UNCERTAIN, "Tab may have gone to $name, so check its input box before trying again.")
                 if (!went) {
                     outcome = Outcome.REFUSED
-                    why = "Not sent: the screen at the computer kept changing, so tap Send again."
+                    why = "the screen at the computer kept changing"
+                    passes = true
                     return@repeat
                 }
                 if (suggestion) {
                     accepted = true
                     outcome = Outcome.REFUSED
                     why = "Not sent: $name did not take its own suggestion as text, so press Tab at the computer."
+                    passes = false
                     return@repeat
                 }
                 return confirmSent(key, shown, shownText, allowed, port)
             }
-            return stop(outcome, why)
+            return if (passes) pass(why) else stop(outcome, why)
         } finally {
             release()
         }

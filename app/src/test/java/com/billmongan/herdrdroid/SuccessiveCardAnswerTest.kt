@@ -2948,17 +2948,64 @@ class SuccessiveCardAnswerTest {
         // This computer never empties the box, so Enter goes once more and no further (2.2.32).
         assertEquals(vm.notice.orEmpty(), 2, sent.count { it == "enter" })
         assertNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask)
-        // Turned down on every read: one plain sentence, no dialog and no Enter.
+        // Turned down on every read: it waits with no dialog and no Enter, and Cancel ends it (2.2.32).
         frame = hermesBox("❯ second draft")
         readSelectedPane()
         val second = checkNotNull(vm.paneDraft)
         sent.clear()
         refuseDraftChecks = 100
         vm.sendPaneDraft(second)
+        waitForDraftWait()
+        assertTrue(sent.isEmpty())
+        vm.cancelPaneDraft("p1")
+        waitForDraftAction()
+        refuseDraftChecks = 0
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
+        assertTrue("cancelled: never sent", sent.isEmpty())
+        assertNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask)
+    }
+
+    private fun Fixture.waitForDraftWait() {
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (vm.paneDraftBusy("p1") != DRAFT_WAITS) {
+            if (System.nanoTime() > deadline) fail("The draft never waited: ${vm.paneDraftBusy("p1")} ${vm.notice}")
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200))
+            Thread.sleep(1)
+        }
+    }
+
+    /** 2.2.32: a busy pane is waited out after one tap; the reason shows only after a while, and Enter goes once. */
+    @Test fun sendDraftWaitsForABusyPaneAndSendsItOnce() = fixture("hermes", hermesBox("❯ first draft")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        val draft = checkNotNull(vm.paneDraft)
+        status(Status.WORKING)
+        vm.sendPaneDraft(draft)
+        waitForDraftWait()
+        vm.sendPaneDraft(draft)
+        assertTrue(sent.isEmpty())
+        assertNull("no reason yet", vm.sendNoticeFor("p1"))
+        repeat(50) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(3)); Thread.sleep(2) }
+        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().startsWith("Waiting to send the draft: "))
+        status(Status.IDLE)
+        afterSend = hermesBox("❯ ")
+        waitForDraftAction()
+        assertEquals(listOf("enter"), sent)
+        assertNull("its note goes with it", vm.sendNoticeFor("p1"))
+    }
+
+    /** 2.2.32: a draft that waits is for the session you saw it in, never for the next one. */
+    @Test fun aWaitingDraftNeverGoesToAnotherSession() = fixture("hermes", hermesBox("❯ first draft")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        val draft = checkNotNull(vm.paneDraft)
+        status(Status.WORKING)
+        vm.sendPaneDraft(draft)
+        waitForDraftWait()
+        terminal = "t2"
+        status(Status.IDLE)
         waitForDraftAction()
         assertTrue(sent.isEmpty())
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("kept changing"))
-        assertNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask)
     }
 
     @Test fun sendDraftRefusesAReplacementAtTheHostGuard() = fixture("hermes", hermesBox("❯ first draft")) {

@@ -1,0 +1,28 @@
+[0m[38;2;90;160;255m[48;2;38;56;84m❯ [0m[38;2;204;211;219m[48;2;38;56;84mThis is a test of your question tool, if you have one. Use it now to ask me two made-up[0m[48;2;38;56;84m    [0m
+[0m[38;2;90;160;255m[48;2;38;56;84m  [0m[38;2;204;211;219m[48;2;38;56;84mquestions in one call: 1) "Which snack should the sample picnic have, given that the[0m[48;2;38;56;84m       [0m
+[0m[38;2;90;160;255m[48;2;38;56;84m  [0m[38;2;204;211;219m[48;2;38;56;84mmade-up guests like both sweet and salty things?" with options "Apples" (described as[0m[48;2;38;56;84m      [0m
+[0m[38;2;90;160;255m[48;2;38;56;84m  [0m[38;2;204;211;219m[48;2;38;56;84m"Crisp and easy to pack"), "Pretzels" and "Popcorn". 2) "Which games should we bring?"[0m[48;2;38;56;84m     [0m
+[0m[38;2;90;160;255m[48;2;38;56;84m  [0m[38;2;204;211;219m[48;2;38;56;84mwith several choices allowed and options "Chess", "Cards", "Kites". After the answers[0m[48;2;38;56;84m      [0m
+[0m[38;2;90;160;255m[48;2;38;56;84m  [0m[38;2;204;211;219m[48;2;38;56;84mreply only with the word done.[0m[48;2;38;56;84m                                                             [0m
+
+[0m[1m[38;2;204;211;219m◆ [0m[38;2;204;211;219mI'll ask those two sample questions together in one call.[0m
+
+[0m[38;2;103;108;116m◇[0m[38;2;118;123;131m [0m[38;2;154;160;168mR[0m[38;2;189;196;204me[0m[38;2;204;211;219mq[0m[38;2;189;196;204mu[0m[38;2;154;160;168me[0m[38;2;118;123;131ms[0m[38;2;103;108;116mt user [0m[38;2;118;123;131mi[0m[38;2;154;160;168mn[0m[38;2;189;196;204mp[0m[38;2;204;211;219mu[0m[38;2;189;196;204mt[0m[38;2;154;160;168m [0m[38;2;118;123;131mS[0m[38;2;103;108;116mnack, G[0m[38;2;118;123;131ma[0m[38;2;154;160;168mm[0m[38;2;189;196;204me[0m[38;2;204;211;219ms[0m[38;2;138;144;152m — running[0m[38;2;103;108;116m (20s)[0m
+
+[0m[38;2;103;108;116m  [0m[1m[38;2;204;211;219mWhich games should we bring?[0m
+[0m[38;2;103;108;116m  [0m
+[0m[38;2;103;108;116m  [0m[1m[38;2;90;160;255m⟩ 1. [ ] Cards (Recommended)       [0m[38;2;138;144;152mLight to pack and flexible[0m
+[0m[38;2;103;108;116m  [0m[38;2;204;211;219m  2. [ ] Chess                     [0m[38;2;138;144;152mQuiet two-player strategy[0m
+[0m[38;2;103;108;116m  [0m[38;2;204;211;219m  3. [ ] Kites                     [0m[38;2;138;144;152mActive outdoor fun[0m
+[0m[38;2;103;108;116m  [0m[38;2;204;211;219m  4. [ ] None of the above         [0m[38;2;138;144;152mOptionally, add details in notes (tab).[0m
+[0m[38;2;103;108;116m  [0m[38;2;204;211;219m  5. Submit answer (0 checked)[0m
+[0m[38;2;103;108;116m  [0m[38;2;204;211;219m  6. Tell Muse what to do instead  [0m[38;2;138;144;152mType a direct instruction instead of answering.[0m
+[0m[38;2;103;108;116m  [0m
+[0m[38;2;103;108;116m  2 of 2[0m
+[0m[38;2;103;108;116m  [0m[38;2;138;144;152mEnter to toggle · Submit row to continue · ↑/↓ to move · ←/→ to switch question · Tab for[0m
+[0m[38;2;103;108;116m  [0m[38;2;138;144;152man optional note · Esc to interrupt[0m
+
+[0m[38;2;103;108;116m─────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;103;108;116m❯ [0m
+[0m[38;2;103;108;116m─────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;103;108;116m  [0m[38;2;90;160;255mmuse-spark-1.3[0m[38;2;138;144;152m · [0m[38;2;90;160;255mmedium[0m[38;2;138;144;152m · ~/work/samples/sample-project-sample-project-s-demo · [0m[38;2;90;160;255mAuto-review[0m
