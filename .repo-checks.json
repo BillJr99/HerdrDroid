@@ -38,8 +38,8 @@
       "paths": [
         "app/src/main/java/com/*/herdrdroid/AppViewModel.kt"
       ],
-      "kb": 870,
-      "reason": "the app's largest source file (about 734 KB after the model picker and notification work and the release-base split); this ceiling stops it growing unnoticed while it is split up"
+      "kb": 895,
+      "reason": "the app's largest source file (about 888 KB with the 2.2.20 queue, shell mode and pane work); this ceiling stops it growing unnoticed while it is split up"
     },
     {
       "paths": [
@@ -247,5 +247,34 @@
       ],
       "reason": "fake sk-proj- string built from the alphabet, used to check that Hermes redacts a key-shaped choice label (reviewed 2026-12-04)"
     }
+  ],
+  "loop_key_exceptions": [
+    {"file": "AgentScreen.kt", "loop": "efforts.forEach", "reason": "a fixed list: no row ever goes or moves"},
+    {"file": "AgentScreen.kt", "loop": "shown.forEach { m", "reason": "changes only when the user types in the search box above it"},
+    {"file": "AgentScreen.kt", "loop": "parts.tabs.forEachIndexed", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
+    {"file": "AgentScreen.kt", "loop": "shownChoices(allRows", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
+    {"file": "AgentScreen.kt", "loop": "segs.forEachIndexed", "reason": "a fixed list: no row ever goes or moves"},
+    {"file": "Attachments.kt", "loop": "paths.forEach", "reason": "read from one finished message: the list does not change while it is shown"},
+    {"file": "BoardScreen.kt", "loop": "plus(boardStatuses).forEach", "reason": "a fixed list: no row ever goes or moves"},
+    {"file": "BoardScreen.kt", "loop": "boardStatuses.forEach { state", "reason": "a fixed list: no row ever goes or moves"},
+    {"file": "BoxCopy.kt", "loop": "boxes.forEach", "reason": "read from one finished message: the list does not change while it is shown"},
+    {"file": "ChatRawAnswer.kt", "loop": "p.choices.forEach", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
+    {"file": "ChatTranscript.kt", "loop": "boxes.forEach", "reason": "read from one finished message: the list does not change while it is shown"},
+    {"file": "HermesChatScreen.kt", "loop": "choices.forEachIndexed", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
+    {"file": "HermesChatScreen.kt", "loop": "c.questions.forEach", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
+    {"file": "HermesChatScreen.kt", "loop": "q.choices.forEach", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
+    {"file": "HermesExternalPrompt.kt", "loop": "in approvalLabels", "reason": "a fixed list: no row ever goes or moves"},
+    {"file": "HermesExternalPrompt.kt", "loop": "in choices.distinct()", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
+    {"file": "HermesGatewayCard.kt", "loop": "p.allowedChoices.forEachIndexed", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
+    {"file": "HermesGatewayCard.kt", "loop": "offered.forEach", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
+    {"file": "PaneControlDialogs.kt", "loop": "spec.levels.forEach", "reason": "a fixed list: no row ever goes or moves"},
+    {"file": "SettingsScreen.kt", "loop": "ThemeMode.entries", "reason": "a fixed list: no row ever goes or moves"},
+    {"file": "SettingsScreen.kt", "loop": "LightPalette.entries", "reason": "a fixed list: no row ever goes or moves"},
+    {"file": "SettingsScreen.kt", "loop": "DarkPalette.entries", "reason": "a fixed list: no row ever goes or moves"},
+    {"file": "SettingsScreen.kt", "loop": "ReadingFont.entries", "reason": "a fixed list: no row ever goes or moves"},
+    {"file": "SettingsScreen.kt", "loop": "routes.forEach", "reason": "a fixed list: no row ever goes or moves"},
+    {"file": "Snippets.kt", "loop": "vm.snippets.forEach", "reason": "changes only when the user saves or removes one, in a dialog over this list"},
+    {"file": "TabsScreen.kt", "loop": "Filter.entries", "reason": "a fixed list: no row ever goes or moves"},
+    {"file": "TextQuestion.kt", "loop": "q.choices.forEachIndexed", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"}
   ]
 }

@@ -167,6 +167,22 @@ class NewTmpPane2217UiTest {
         rule.onNodeWithTag("tmpagent-pi").assertDoesNotExist()
     }
 
+    /** 2.2.20: the way on from an opened pane appears beside the status, not where Cancel or Create was. */
+    @Test fun cancelAndCreateStayWhereTheyAreWhenThePaneIsOpen() {
+        val v = vmWith(TmpWire(probeReply(mixedAgents)))
+        rule.setContent { SessionDrawer(v) }
+        waitCondition { v.tmpProbeFor(server.id) is TmpProbeResult.Supported }
+        rule.onNodeWithText("＋ New temporary pane").performClick()
+        rule.waitForIdle()
+        fun places() = listOf(rule.onNodeWithText("Cancel"), rule.onNodeWithTag("tmp-create")).map { it.fetchSemanticsNode().positionOnScreen.y }
+        val before = places()
+        rule.onNodeWithTag("tmp-create").performClick()
+        waitCondition { v.tmpOpenStateFor(server.id) is TmpOpenState.Ready }
+        rule.waitForIdle()
+        rule.onNodeWithTag("tmp-open-pane").assertIsDisplayed()
+        assertEquals(before, places())
+    }
+
     @Test fun readyWithNoMatchingPanePreservesResultAndRetriesNavigation() {
         val wire = TmpWire(probeReply(mixedAgents))
         val v = vmWith(wire) // no pane with w2:t102/w2:p102 in the target server's inventory

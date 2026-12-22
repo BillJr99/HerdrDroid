@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * Claude Code's passing status notices (2.2.19, Bill: "Update installed printed in the terminal seems to throw it off
+ * Claude Code's passing status notices (2.2.19, the user: "Update installed printed in the terminal seems to throw it off
  * of rendering questions"): the update notice and a failed update, the context warning, a failed MCP server and the
  * IDE row. Claude Code draws them right-aligned over or under its input area, so over, inside or under a dialog.
  */
@@ -26,7 +26,7 @@ internal fun withoutClaudeStatusNotices(text: String): String {
 private val CLAUDE_PERMISSION_FOOTER_LEAD = Regex("""^Esc to cancel$""", RegexOption.IGNORE_CASE)
 
 /**
- * 2.2.3 (Bill: "Claude tab herdrdroid failed to parse that yes/no question"): the hint row read by
+ * 2.2.3 (the user: "Claude tab herdrdroid failed to parse that yes/no question"): the hint row read by
  * its structure, so later chips keep working: "Esc to cancel" first, then any number of " · " chips
  * that are each a key hint ([HINT_SEGMENT]: "Tab to amend", "ctrl+e to explain", Claude Code
  * 2.1.330's "ctrl+x ctrl+k twice to stop background agents"). 2.1.4 took only the first two chips.
@@ -48,7 +48,7 @@ private val CLAUDE_CLIPPED_ABOVE = Regex("""^↑ [1-9][0-9]* more lines?$""")
 internal val CLAUDE_CLIP_CHIP = Regex("""· ↑ [1-9][0-9]* more lines?$""")
 
 /**
- * 2.2.19 (Bill: a long Bash permission was unreadable in Chat and Terminal): Claude Code 2.1.352 draws a permission
+ * 2.2.19 (the user: a long Bash permission was unreadable in Chat and Terminal): Claude Code 2.1.352 draws a permission
  * taller than its pane with "↑ 11 more lines" between its options and its hint row, the hint row with Esc last, and
  * in a narrow pane over several rows. [rows] with that tail as the one row the parsers know, Esc first and the
  * clip count as its last hint; the same list when there is no such tail.

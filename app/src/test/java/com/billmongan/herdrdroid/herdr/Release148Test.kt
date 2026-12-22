@@ -9,7 +9,7 @@ class Release148Test {
     private val rule = "─".repeat(133)
     private val proceed = javaClass.getResource("/screens/muse/captured-2026-11-15/proceed-approval.txt")!!.readText()
 
-    /** A card as Bill saw it: a long heredoc above the options, two options, no "Always allow". */
+    /** A card as the user saw it: a long heredoc above the options, two options, no "Always allow". */
     private val tall = buildString {
         appendLine("◈ Calling tools (3m 2s · esc to interrupt)")
         appendLine()

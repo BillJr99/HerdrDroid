@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /**
- * 2.2.0 (Bill: on a Claude question with numbered choices "I could see the vertical pipe and the sort
+ * 2.2.0 (the user: on a Claude question with numbered choices "I could see the vertical pipe and the sort
  * of greater than sign that picks the currently chosen answer from the terminal so I'd like that to
  * render more seamlessly in chat"): the screen card shows Claude's rows without the "│" gutter and
  * the "❯" marker, with the focused row marked by the card. The keys it sends are unchanged.

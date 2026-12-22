@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.15 (Bill, 2026-12-05: "Make sure hermes pane questions and approvals render right both regular and telegram").
+ * 2.2.15 (the user, 2026-12-05: "Make sure hermes pane questions and approvals render right both regular and telegram").
  * The herdr "Hermes Telegram" pane's prompt blocks as cards, from its real captures (screens/hermes-telegram:
  * captured-2.2.12-render at 134 and 60 columns, and the live idle pane of 2026-12-05).
  */

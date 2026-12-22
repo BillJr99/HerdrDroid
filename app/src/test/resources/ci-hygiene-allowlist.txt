@@ -198,3 +198,37 @@ em-dash | app/src/test/resources/screens/junie/phantom-2218/working-tail.txt | 4
 em-dash | app/src/test/resources/screens/omp/sim/multi-ask.ansi | 8 | 1 | Captured OMP CLI tip banner preserved verbatim for the Ask-box rows
 em-dash | app/src/test/resources/screens/agy/sim/recommended.ansi | 26 | 1 | Captured external agent CLI terminal output preserved verbatim for the simulation matrix
 em-dash | app/src/test/resources/screens/agy/sim/recommended.ansi | 27 | 1 | Captured external agent CLI terminal output preserved verbatim for the simulation matrix
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/long-whole.ansi | 12 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/long-whole.ansi | 13 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/long-whole.ansi | 14 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/long-whole.ansi | 15 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/long-whole.ansi | 16 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/question-narrow.ansi | 13 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/question-narrow.ansi | 14 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/question-on-chat.ansi | 14 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/question-on-chat.ansi | 15 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/question-review.ansi | 12 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/question-review.ansi | 13 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/question-review.ansi | 14 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/question-review.ansi | 15 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/question-review.ansi | 16 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/question-several.ansi | 13 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/question-several.ansi | 14 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/question-several.ansi | 15 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/question-tabs.ansi | 12 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/question-tabs.ansi | 13 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/question-tabs.ansi | 14 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/question-tabs.ansi | 15 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/question-tabs.ansi | 16 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/question-typed.ansi | 14 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/question-typed.ansi | 15 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/read.ansi | 12 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/read.ansi | 13 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/read.ansi | 14 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/read.ansi | 15 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/read.ansi | 16 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/run-short.ansi | 1 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/run-short.ansi | 2 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/run-short.ansi | 3 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/run-short.ansi | 4 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/screens/junie/captured-2.2.20/run-short.ansi | 5 | 1 | Captured Junie pane read preserved verbatim for parser tests

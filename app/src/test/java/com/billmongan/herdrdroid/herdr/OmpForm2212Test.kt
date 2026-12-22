@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.12 (Bill: Oh My Pi's form Ask showed as an odd card labelled "Ask" that did not look like a
+ * 2.2.12 (the user: Oh My Pi's form Ask showed as an odd card labelled "Ask" that did not look like a
  * question): a form with one text field, from a live capture. Keys, from omp 19.1.1's html-form
  * dialog.ts and its single-line input: typed characters go in at the cursor, which starts at the
  * beginning of the value; Ctrl+E then Ctrl+U empty the field; Enter in the field submits the one-field

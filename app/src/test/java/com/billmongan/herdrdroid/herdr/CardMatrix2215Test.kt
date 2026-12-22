@@ -8,7 +8,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "Herdrdroid is doing a terrible job letting me hit question card buttons ... please fix
+ * 2.2.15 (the user, 2026-12-04: "Herdrdroid is doing a terrible job letting me hit question card buttons ... please fix
  * for all agents"): [CardMatrix2215] over every captured dialog. Writes the matrix (one row per capture and button,
  * and a summary per harness, dialog kind and button role) to build/test-results/, and fails on any gap: a dead
  * button, keys that land on another row, a highlight the card misreads, a fresh read that no longer fits the card,
@@ -37,7 +37,7 @@ class CardMatrix2215Test {
     }
 
     /**
-     * The named regression for Bill's 22:56 report ("That last question failed to render in chat view"): Hermes
+     * The named regression for the user's 22:56 report ("That last question failed to render in chat view"): Hermes
      * v0.23.6's "Dangerous Command" approval box, captured live on the hermes pane at 22:47. Its card is answerable,
      * shows the whole command and all five options, and "Allow once" (the highlighted row) is one Enter.
      */

@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.12 (Bill, 2026-11-28: approving Oh My Pi's tool approval from the card "says question updated or
+ * 2.2.12 (the user, 2026-11-28: approving Oh My Pi's tool approval from the card "says question updated or
  * already sent" and goes through only after several tries): the approval box read whole, by its own rows.
  *
  *   ╭─ Allow tool: bash ─────────────╮
@@ -26,6 +26,30 @@ private val OMP_APPROVAL_RULE = Regex("""^├─+┤$""")
 private val OMP_APPROVAL_OPTION = Regex("""^(❯ |  )(\S.*)$""")
 /** The words Oh My Pi's approval options start with; a command's own indented rows never do. */
 private val OMP_APPROVAL_LABEL = Regex("""^(Approve|Deny|Allow|Reject|Always|Never)\b.*$""")
+
+private val OMP_TOOL_OUTPUT = Regex("""^├─+ Output ─+┤$""")
+private val OMP_TOOL_FOOT = Regex("""^╰─+ .*(⏱|\bexecute\b).*╯$""")
+
+/**
+ * 2.2.32: [plain] with the rows of Oh My Pi's tool boxes left blank. A box with an "Output" rule or a
+ * running or finished tool footer ("⏱", "execute") shows a tool at work: its "▶" marks the command that
+ * is running, which read as a highlighted option made a question card (and its alert) out of nothing.
+ * The approval box and the Ask box have neither, so they stay.
+ */
+internal fun ompWithoutToolBoxes(plain: String): String {
+    val rows = plain.lines().toMutableList()
+    var from = -1
+    for (i in rows.indices) {
+        val t = rows[i].trim()
+        if (t.startsWith("╭") || (from < 0 && (t.startsWith("│") || t.startsWith("├")))) from = i
+        else if (t.startsWith("╰") && from >= 0) {
+            if (OMP_TOOL_FOOT.matches(t) || (from..i).any { OMP_TOOL_OUTPUT.matches(rows[it].trim()) })
+                for (j in from..i) rows[j] = ""
+            from = -1
+        } else if (!t.startsWith("│") && !t.startsWith("├")) from = -1
+    }
+    return rows.joinToString("\n")
+}
 
 /** A box row's text without its frame: "│ ❯ Approve   │" is "❯ Approve" (its leading spaces kept). */
 private fun ompBoxText(row: String): String? {

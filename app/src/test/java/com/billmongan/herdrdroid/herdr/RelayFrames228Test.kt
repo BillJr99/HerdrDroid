@@ -22,11 +22,13 @@ class RelayFrames228Test {
         }
     }
 
-    @Test fun aMarkedScreenCannotOverrideAnAvailableCurrentTranscript() {
+    @Test fun aLaterUserMessageDoesNotKillTheTranscriptFrame() {
+        // 2.2.20 brief item 2 overrides the old "current turn only" rule: a frame
+        // in the agent's own reply still proposes after a later user message.
         val screen = "⏺ Here is the request:\n" + raw.prependIndent("  ")
         val prior = TextItem("r", raw)
         val next = UserItem("u", "new turn")
-        assertTrue(crossServerProposalFrames(screen, "claude", listOf(prior, next)).isEmpty())
+        assertEquals("hello", crossServerProposalFrames(screen, "claude", listOf(prior, next)).single().text)
     }
 
     @Test fun anUnmarkedPaneNeedsAnExactFrameInItsOwnCurrentReply() {
@@ -36,11 +38,53 @@ class RelayFrames228Test {
         for (agent in listOf("pi", "omp", "opencode")) {
             assertTrue(crossServerProposalFrames(raw, agent, emptyList()).isEmpty())
             assertTrue(crossServerProposalFrames(raw, agent, listOf(UserItem("x", raw))).isEmpty())
-            assertTrue(crossServerProposalFrames(raw, agent, listOf(reply, user)).isEmpty())
+            assertEquals("2.2.20: a following user message keeps the card", "hello",
+                crossServerProposalFrames(raw, agent, listOf(reply, user)).single().text)
             assertTrue(crossServerProposalFrames(raw, agent, listOf(user, other)).isEmpty())
             assertTrue(crossServerProposalFrames(raw, agent, listOf(user, reply, other)).isEmpty())
             assertEquals("hello", crossServerProposalFrames(raw, agent, listOf(user, reply)).single().text)
         }
+    }
+
+    private val code2 = "B4X7RM"
+    private fun mixedReply() = TextItem("r",
+        "Here are both:\n\n| to | what |\n|---|---|\n| Hermes | hello |\n| labbox | status |\n\n```\n${fixtureMessageFrame(code, "hello", "Hermes on server1")}\n```\n\n```\n${fixtureMessageFrame(code2, "status", "pi on labbox")}\n```")
+    private val mixedUser = UserItem("u", "send one to Hermes and one to labbox")
+
+    /** Brief item 2: two frames in one mixed reply each get a card. */
+    @Test fun twoFramesInAMixedReplyBothQualify() {
+        val reply = mixedReply()
+        val screen = "⏺ Here are both:\n" + reply.text.prependIndent("  ")
+        val got = crossServerProposalFrames(screen, "claude", listOf(mixedUser, reply))
+        assertEquals(setOf(code, code2), got.map { it.code }.toSet())
+    }
+
+    /** Brief item 2: a later user message within the lifetime must not kill the cards. */
+    @Test fun aLaterUserMessageDoesNotKillTheCards() {
+        val reply = mixedReply()
+        val screen = "⏺ Here are both:\n" + reply.text.prependIndent("  ")
+        val items = listOf(mixedUser, reply, UserItem("u", "thanks"))
+        val got = crossServerProposalFrames(screen, "claude", items)
+        assertEquals(setOf(code, code2), got.map { it.code }.toSet())
+    }
+
+    /** Brief item 2: frames scrolled out of the screen read still qualify from the transcript. */
+    @Test fun framesScrolledOutOfTheScreenStillQualifyFromTheTranscript() {
+        val reply = mixedReply()
+        val screen = "⏺ Done with something else.\n❯ "
+        val got = crossServerProposalFrames(screen, "claude", listOf(mixedUser, reply))
+        assertEquals(setOf(code, code2), got.map { it.code }.toSet())
+    }
+
+    /** Brief item 4: the notice holds exactly one frame and nothing else. */
+    @Test fun noticeHoldsExactlyOneFrameAndNothingElse() {
+        val text = checkNotNull(CrossServerNotice.text(listOf("Hermes on server1")))
+        assertEquals(1, text.split("HDMSG2 ").size - 1)
+        assertEquals("one destination row", 1, text.split("HDTO ").size - 1)
+        assertEquals("one message row", 1, text.lines().count { it.startsWith("HD> ") })
+        assertEquals("one end row", 1, text.split("HDEND ").size - 1)
+        assertTrue("names the reachable agent", text.contains("Hermes on server1"))
+        assertTrue("instruction pins no other text", text.contains("with no other text"))
     }
 
     @Test fun aCodeCannotChangeDestinationOrMessageEvenAfterReload() {

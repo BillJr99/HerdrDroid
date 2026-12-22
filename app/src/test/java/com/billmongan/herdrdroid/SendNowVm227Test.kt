@@ -46,7 +46,7 @@ class SendNowVm227Test {
         }
     }
 
-    private class Fixture(val agent: String, var frame: String) : Herdr.Commands {
+    internal class Fixture(var agent: String, var frame: String) : Herdr.Commands {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         private val server = Server(id = "fixture", name = "Fixture", host = "127.0.0.1", port = 1, user = "fixture", herdrPath = "/fixture/herdr")
         private val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
@@ -74,6 +74,9 @@ class SendNowVm227Test {
         /** 2.2.8: runs as a screen read is answered (once), for a change while the send reads the pane. */
         var duringRead: (() -> Unit)? = null
         var duringCodexCheck: (() -> Unit)? = null
+        /** 2.2.20: an agent prompt waits here before it is typed, so a test can tap while the message is being sent. */
+        @Volatile var promptGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+        @Volatile var prompting = false
 
         init {
             field("herdr").set(vm, Herdr(ssh, server.herdrPath, Backend.TUI, null, this))
@@ -118,12 +121,19 @@ class SendNowVm227Test {
             fail("did not finish; writes=$writes queued=${vm.queued}")
         }
 
+        /** 2.2.20: how often the app read the pane list. */
+        @Volatile var lists = 0
         override suspend fun bulk(command: String): ExecResult = ok("""{"result":{"panes":[$pane]}}
             |@@herdrdroid-tabs@@
             |{"result":{"tabs":[]}}
-        """.trimMargin())
+        """.trimMargin()).also { lists++ }
+
+        /** 2.2.20: Terminal view's own status reads carry stdin; this computer has no launcher for them. */
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any) =
+            ExecResult(3, """{"ok":false,"phase":"probe","why":"no launcher"}""", "")
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            if ("'agent' 'prompt' 'p1'" in command) { prompting = true; promptGate?.await() }
             // 2.2.8: the occupant check before a bound write, run as the computer would, then each write it guards.
             Regex("""(?s)'p1' '([0-9a-f]{64})' '-'.*\) && (.*)$""").find(command)?.takeIf { "herdrdroid-check" in command }?.let { m ->
                 occupantChecks++
@@ -148,7 +158,7 @@ class SendNowVm227Test {
                     com.billmongan.herdrdroid.herdr.CARD_REFUSED_MARK + "\n", "",
                 )
                 writes += "submit:" + command.substringAfter("'pane' 'run' 'p1' ").removeSurrounding("'")
-                return ok(com.billmongan.herdrdroid.herdr.CARD_PASSED_MARK + "\n")
+                return ExecResult(promptExit, com.billmongan.herdrdroid.herdr.CARD_PASSED_MARK + "\n", "")
             }
             return direct(command)
         }
@@ -192,6 +202,154 @@ class SendNowVm227Test {
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
         fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
+    }
+
+    @Test fun reconnectInBackgroundWaitsForForegroundOrWatching() = fixture("claude", working) {
+        vm.foreground = false
+        state("link", Link.OFFLINE)
+        queue("After reconnect")
+        drain(200)
+        frame = working.replace("esc to interrupt", "")
+        status(Status.IDLE)
+        state("link", Link.CONNECTED)
+        drain(200)
+        assertEquals(0, lists)
+        assertTrue(writes.isEmpty())
+        vm.foreground = true
+        drainUntil { vm.queued.isEmpty() && writes.isNotEmpty() }
+        assertEquals(listOf("prompt:After reconnect"), writes)
+    }
+
+    @Test fun resumeWithoutWatchingDrainsTwoRowsAcrossTurns() = fixture("claude", working) {
+        vm.foreground = false
+        queue("First")
+        queue("Second")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4))
+        assertEquals(0, lists)
+        assertTrue(writes.isEmpty())
+        vm.foreground = true
+        frame = working.replace("esc to interrupt", "")
+        status(Status.IDLE)
+        drainUntil { writes.isNotEmpty() }
+        assertEquals(listOf("prompt:First"), writes)
+        status(Status.WORKING)
+        frame = working
+        drain(200)
+        assertEquals(listOf("prompt:First"), writes)
+        frame = working.replace("esc to interrupt", "")
+        status(Status.DONE)
+        drainUntil { vm.queued.isEmpty() && writes.size >= 2 }
+        drain(200)
+        assertEquals(listOf("prompt:First", "prompt:Second"), writes)
+    }
+
+    @Test fun immediateBusyCodexRechecksWithoutCachedProof() = fixture("codex", codexBusy) {
+        val first = queue("First")
+        val second = queue("Second")
+        vm.sendQueuedNow(second)
+        assertNull(vm.sendNowConfirm)
+        vm.sendQueuedNow(first)
+        assertNotNull(vm.sendNowConfirm)
+        vm.confirmSendNow()
+        vm.confirmSendNow()
+        drainUntil { vm.queued.size == 1 }
+        assertEquals(listOf("submit:First"), writes)
+        assertEquals(second.id, vm.queued.single().id)
+    }
+
+    @Test fun immediateBusyCodexRefusesLiveDraftWithoutCachedProof() = fixture("codex", codexDraft) {
+        vm.sendQueuedNow(queue("First"))
+        assertNotNull(vm.sendNowConfirm)
+        vm.confirmSendNow()
+        drainUntil { vm.queued.single().note != null }
+        assertTrue(writes.isEmpty())
+        assertFalse(vm.queued.single().mayHaveSent)
+    }
+
+    @Test fun regularQueuePassChecksBusyCodexWithoutATapAndKeepsOrder() = fixture("codex", codexDraft) {
+        vm.screen = Screen.Agent("other")
+        queue("First")
+        queue("Second")
+        vm.queuePass()
+        drainUntil { vm.queued.none { it.sending } }
+        assertTrue(writes.isEmpty())
+        assertFalse(vm.queued.first().needsTap)
+        frame = codexBusy
+        vm.queuePass()
+        drainUntil { vm.queued.size == 1 }
+        assertEquals("Second", vm.queued.single().text)
+        assertEquals(listOf("submit:First"), writes)
+    }
+
+    @Test fun periodicPassLeavesCommandsAndMultilineChatWaiting() = fixture("codex", codexBusy) {
+        vm.enqueue("p1", "status", command = true)
+        vm.queuePass()
+        drain()
+        assertTrue(writes.isEmpty())
+        vm.cancelQueued(vm.queued.single())
+        queue("First line\nSecond line")
+        vm.queuePass()
+        drain()
+        assertTrue(writes.isEmpty())
+        assertEquals("First line\nSecond line", vm.queued.single().text)
+    }
+
+    @Test fun periodicPassCannotReplayAnUnconfirmedBusySend() = fixture("codex", codexBusy) {
+        promptExit = 1
+        queue("Only once")
+        vm.queuePass()
+        drainUntil { vm.queued.singleOrNull()?.mayHaveSent == true }
+        vm.queuePass()
+        drain()
+        assertEquals(listOf("submit:Only once"), writes)
+    }
+
+    @Test fun sendWhenReadyWaitsForAProvenComposerAndSubmitsOnlyOnce() = fixture("codex", codexDraft) {
+        val row = queue("Use this example.")
+        vm.sendWhenReady(row)
+        kotlinx.coroutines.runBlocking { vm.readPane("p1") }
+        assertTrue(vm.queued.single().steerWhenReady)
+        assertTrue(writes.isEmpty())
+        frame = codexBusy
+        kotlinx.coroutines.runBlocking { vm.readPane("p1") }
+        drainUntil { vm.queued.isEmpty() }
+        assertNull(vm.sendNowConfirm)
+        assertEquals(listOf("submit:Use this example."), writes)
+    }
+
+    @Test fun longOrMultilineMessagesWaitForIdleWithoutRepeatedAttempts() = fixture("codex", codexBusy) {
+        vm.sendWhenReady(queue("First line\nSecond line"))
+        kotlinx.coroutines.runBlocking { vm.readPane("p1") }
+        val row = vm.queued.single()
+        assertFalse(row.steerWhenReady)
+        assertTrue(row.note.orEmpty().contains("idle"))
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test fun uncertainInterjectionStopsAutomaticDelivery() = fixture("codex", codexBusy) {
+        vm.sendWhenReady(queue("Only once"))
+        promptExit = 1
+        kotlinx.coroutines.runBlocking { vm.readPane("p1") }
+        drainUntil { vm.queued.singleOrNull()?.mayHaveSent == true }
+        kotlinx.coroutines.runBlocking { vm.readPane("p1") }
+        vm.sendWhenReady(vm.queued.single())
+        assertNotNull(vm.resendConfirm)
+        assertEquals(listOf("submit:Only once"), writes)
+    }
+
+    @Test fun sendWhenReadyNeverOvertakesOrFollowsAnotherSession() = fixture("codex", codexBusy) {
+        val first = queue("First")
+        vm.sendWhenReady(queue("Second"))
+        kotlinx.coroutines.runBlocking { vm.readPane("p1") }
+        drain()
+        assertTrue(writes.isEmpty())
+        vm.cancelQueued(first)
+        terminal = "other"
+        status(Status.WORKING)
+        kotlinx.coroutines.runBlocking { vm.readPane("p1") }
+        drainUntil { vm.queued.isEmpty() }
+        assertTrue(writes.isEmpty())
+        assertTrue(vm.composerDraft("p1").contains("Second"))
     }
 
     @Test fun codexRealReadKeepsPlainScreenAndVerifiedBusySendMenu() = fixture("codex", codexBusy) {
@@ -296,7 +454,7 @@ class SendNowVm227Test {
         var noted = false
         repeat(12) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)); Thread.sleep(5)
-            if (vm.notice == QUEUED_OCCUPANT_CHANGED) noted = true
+            if (vm.sendNoticeFor("p1") == QUEUED_OCCUPANT_CHANGED) noted = true
         }
         assertTrue("nothing sent to the replacement", writes.isEmpty())
         assertTrue(vm.queued.isEmpty())
@@ -331,7 +489,7 @@ class SendNowVm227Test {
         var noted = false
         repeat(40) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); Thread.sleep(2)
-            if (vm.notice == QUEUED_OCCUPANT_CHANGED) noted = true
+            if (vm.sendNoticeFor("p1") == QUEUED_OCCUPANT_CHANGED) noted = true
         }
         assertTrue("nothing typed to the replacement", writes.isEmpty())
         assertTrue(vm.queued.isEmpty())
@@ -353,7 +511,7 @@ class SendNowVm227Test {
         var noted = false
         repeat(40) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); Thread.sleep(2)
-            if (vm.notice == QUEUED_OCCUPANT_CHANGED) noted = true
+            if (vm.sendNoticeFor("p1") == QUEUED_OCCUPANT_CHANGED) noted = true
         }
         assertEquals("the app's list never saw it", "t1", vm.pane("p1")?.terminalId)
         assertTrue("nothing typed to the replacement", writes.isEmpty())
@@ -373,7 +531,7 @@ class SendNowVm227Test {
         var noted = false
         repeat(40) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); Thread.sleep(2)
-            if (vm.notice == QUEUED_OCCUPANT_CHANGED) noted = true
+            if (vm.sendNoticeFor("p1") == QUEUED_OCCUPANT_CHANGED) noted = true
         }
         assertEquals(1, occupantRefused)
         assertTrue("nothing typed to the replacement", writes.isEmpty())
@@ -410,17 +568,23 @@ class SendNowVm227Test {
         assertEquals(listOf("prompt:maybe it went"), writes)
         assertTrue(vm.queued.single().note.orEmpty().startsWith("It may have reached the agent"))
         assertEquals("not put back as unsent", "", vm.composerDraft("p1"))
-        assertTrue(vm.notice != QUEUED_OCCUPANT_CHANGED)
-        // The idle loop's route (Send immediately): the pending row shows it as maybe sent.
+        assertTrue(vm.sendNoticeFor("p1") != QUEUED_OCCUPANT_CHANGED)
+        // Both routes retain the original queued row until confirmed, with no second pending copy.
         vm.cancelQueued(vm.queued.single())
         writes.clear()
         vm.enqueue("p1", "maybe again", behindQuestion = true, displayedPane = vm.pane("p1"), displayedServer = vm.current?.id)
         vm.sendQueuedImmediately(vm.queued.single())
-        drainUntil { vm.pendingSends.any { it.held == MAY_HAVE_SENT } }
-        assertEquals(listOf("prompt:maybe again"), writes)
-        assertTrue(vm.pendingSends.single().undelivered)
+        drainUntil { vm.queued.singleOrNull()?.mayHaveSent == true }
+        val retained = vm.queued.single()
+        assertEquals("maybe again", retained.text)
+        assertTrue(retained.stuck)
+        assertTrue(retained.note.orEmpty().startsWith("It may have reached the agent"))
+        assertTrue(vm.pendingSends.isEmpty())
         assertEquals("", vm.composerDraft("p1"))
-        assertTrue(vm.queued.isEmpty())
+        vm.queuePass()
+        vm.sendQueuedImmediately(retained)
+        assertNotNull(vm.resendConfirm)
+        assertEquals(listOf("prompt:maybe again"), writes)
     }
 
     /** The check's own refusal (its line, then 5) is still told apart: nothing typed, back in the box. */
@@ -472,7 +636,7 @@ class SendNowVm227Test {
         assertEquals(listOf("prompt:next step"), writes)
     }
 
-    @Test fun anAgentThatTakesNoInputWhileWorkingKeepsItQueuedAndSaysWhy() = fixture("codex", "• Working (12s • esc to interrupt)\n\n› ") {
+    @Test fun anAgentThatTakesNoInputWhileWorkingKeepsItQueuedAndSaysWhy() = fixture("pi", "• Working (12s • esc to interrupt)\n\n› ") {
         shown()
         val q = queue("when you can")
         vm.sendQueuedNow(q)
@@ -563,7 +727,9 @@ class SendNowVm227Test {
         status(Status.IDLE)
         vm.confirmResend()
         assertTrue(writes.isEmpty())
-        assertEquals(listOf(row), vm.pendingSends)
+        // 2.2.20: the row says why it did not go.
+        assertEquals(listOf(row), vm.pendingSends.map { it.copy(said = null) })
+        assertTrue(vm.pendingSends.single().said.orEmpty().startsWith("Not sent"))
 
         terminal = "t1"
         status(Status.IDLE)
@@ -624,7 +790,7 @@ class SendNowVm227Test {
         assertTrue(writes.isEmpty())
     }
 
-    /** 2.2.18 (card hd2218-remove-queued): Remove on a "Queued until idle" row deletes it, so it never goes. */
+    /** 2.2.18 (card hd2218-remove-queued): Remove on a "Queued: sends when ready" row deletes it, so it never goes. */
     @Test fun removedQueuedRowIsNeverSentWhenThePaneGoesIdle() = fixture("claude", working) {
         val q = queue("remove me before idle")
         vm.cancelQueued(q)
@@ -634,5 +800,23 @@ class SendNowVm227Test {
         status(Status.IDLE)
         repeat(3) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4)); Thread.sleep(5) }
         assertEquals("nothing sent", emptyList<String>(), writes)
+    }
+
+    /** 2.2.20: in front the queue reads the list every 3 s while a row can go by itself, and not at all for rows that need a tap. */
+    @Test fun rowsThatNeedATapAreNotPolledFor() = fixture("claude", working) {
+        queue("waits for a tap")
+        repeat(4) { drain(200) }
+        assertTrue("it looks while the row can go", lists > 0)
+        state("queued", vm.queued.map { it.copy(needsTap = true, note = "Not sent.") })
+        drain(200)
+        val before = lists
+        repeat(10) { drain(200) }
+        assertEquals(before, lists)
+        // A tap with no link makes it go by itself again, and the queue looks again.
+        state("link", Link.OFFLINE)
+        vm.sendQueuedNow(vm.queued.single())
+        state("link", Link.CONNECTED)
+        repeat(4) { drain(200) }
+        assertTrue(lists > before)
     }
 }

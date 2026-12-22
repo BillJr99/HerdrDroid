@@ -38,7 +38,7 @@ import com.billmongan.herdrdroid.herdr.DetectorReport
 import com.billmongan.herdrdroid.herdr.runDetectors
 
 /**
- * 2.2.17 (Bill: "a hidden parser self-check page"): opened by tapping the version row seven times
+ * 2.2.17 (the user: "a hidden parser self-check page"): opened by tapping the version row seven times
  * in Settings. It picks a pane and shows, read-only, which detectors matched the screen the app
  * last read for it: the composer, the prompt and its options, the model chip, the status reason,
  * the draft and its region, and quota. Each row names the detector, the line or region it read
@@ -87,10 +87,12 @@ internal fun ParserSelfCheckScreen(vm: AppViewModel, back: Screen) {
                 ) { Text("Agent: ${label(paneId)}  ▾", maxLines = 1) }
                 DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
                     ids.forEach { id ->
-                        DropdownMenuItem(
-                            text = { Text((if (id == paneId) "✓ " else "") + label(id), maxLines = 1) },
-                            onClick = { picking = false; chosen = id },
-                        )
+                        androidx.compose.runtime.key(id) {
+                            DropdownMenuItem(
+                                text = { Text((if (id == paneId) "✓ " else "") + label(id), maxLines = 1) },
+                                onClick = { picking = false; chosen = id },
+                            )
+                        }
                     }
                 }
             }
@@ -113,6 +115,23 @@ internal fun ParserSelfCheckScreen(vm: AppViewModel, back: Screen) {
             Family("Draft", report.draft)
             Family("Quota", report.quota)
             if (report.isEmpty) Text("No detector matched this screen.", color = Palette.Muted, fontSize = 13.sp)
+            Gaps()
+        }
+    }
+}
+
+/** 2.2.20: the questions no parser understood ([com.billmongan.herdrdroid.diag.ParserGaps]), to fix the parser from. */
+@Composable
+private fun Gaps() {
+    val gaps = com.billmongan.herdrdroid.diag.ParserGaps.kept
+    if (gaps.isEmpty()) return
+    Text("Questions the app did not understand (kept in memory until the app closes)", color = Palette.Muted, fontSize = 13.sp)
+    gaps.forEach { gap ->
+        Surface(shape = RoundedCornerShape(16.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line)) {
+            androidx.compose.foundation.text.selection.SelectionContainer(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text("${gap.agent} ${gap.version.orEmpty()} · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(gap.at))}\n" +
+                    gap.rows.joinToString("\n"), color = Palette.Ink, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            }
         }
     }
 }

@@ -10,7 +10,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 2.2.8 (Bill: "grok has a question but keeps saying it changed and won't send", then "I don't like the
+ * 2.2.8 (the user: "grok has a question but keeps saying it changed and won't send", then "I don't like the
  * 'question changed, won't send' in general; just render the question and then give the buttons so that
  * can't happen"): the guard compares the dialog's own rows, so running times, spinners and counters
  * beside it never stop an answer, while a changed command, option or highlight still does.
@@ -35,7 +35,7 @@ class CardRegion228Test {
             assertEquals("2", p.selected)
             assertEquals(listOf("enter"), menuKeys(p, p.choices[0]))
             assertEquals(listOf("down", "enter"), menuKeys(p, p.choices[1]))
-            // Shown, but never sent: approve-everything needs Bill.
+            // Shown, but never sent: approve-everything needs the user.
             assertNotNull(blockedChoiceReason(p.choices[2]))
             assertNull(blockedChoiceReason(p.choices[0]))
             assertNull(blockedChoiceReason(p.choices[1]))
@@ -47,7 +47,7 @@ class CardRegion228Test {
         }
         // The feedback hint reads as a quieter hint, not as part of the answer.
         assertEquals("No, reject" to " (type to add feedback)", CardFormat.labelParts("No, reject (type to add feedback)"))
-        // The older layout's numbered always-approve row (Bill, 2026-11-25): confirmed first, never one tap.
+        // The older layout's numbered always-approve row (the user, 2026-11-25): confirmed first, never one tap.
         assertNull(blockedChoiceReason(Choice("Yes, and don't ask again for anything (always-approve mode)", "1", false)))
         assertTrue(approvesFromNowOn(Choice("Yes, and don't ask again for anything (always-approve mode)", "1", false)))
     }
@@ -114,7 +114,7 @@ class CardRegion228Test {
     }
 
     /**
-     * 2.2.8 (Bill: "grok is stuck on a question I can't answer"): Grok's live thinking panel sits in the
+     * 2.2.8 (the user: "grok is stuck on a question I can't answer"): Grok's live thinking panel sits in the
      * same "┃" gutter as its approval box, with its running row and the message box under it. No card,
      * whatever herdr reports, and none for an older approval box scrolled above the work either.
      */
@@ -624,7 +624,7 @@ class CardRegion228Test {
     }
 
     /**
-     * 2.2.15 (Bill, 2026-12-04: "Hermes has a question it won't let me answer in herdrdroid the button does nothing"):
+     * 2.2.15 (the user, 2026-12-04: "Hermes has a question it won't let me answer in herdrdroid the button does nothing"):
      * a long clarify question's title is cut on Hermes's composer rule with "...", and both checks on the computer
      * still leave that ticking rule and the footer out, as the app does; a moved highlight still refuses.
      */

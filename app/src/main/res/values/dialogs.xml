@@ -1,0 +1,7 @@
+<resources>
+    <!-- 2.2.20: every dialog gets only the room above the keyboard. Without this the keyboard lies over the dialog, which
+         keeps its full height and so has nothing to scroll. -->
+    <style name="HerdrDroidDialog" parent="android:ThemeOverlay.Material.Dialog">
+        <item name="android:windowSoftInputMode">adjustResize</item>
+    </style>
+</resources>

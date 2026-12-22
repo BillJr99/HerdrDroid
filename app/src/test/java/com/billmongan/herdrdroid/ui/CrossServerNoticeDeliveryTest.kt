@@ -41,7 +41,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.1.4 (Bill: "Herdrdroid should tell the panes about the instructions and other panes and
+ * 2.1.4 (the user: "Herdrdroid should tell the panes about the instructions and other panes and
  * servers when the cross server feature is enabled"). The phone has laptop open, with Claude in p1,
  * and watches server1, with Hermes and a reviewer. Every notice goes through the guarded send paths.
  */
@@ -110,7 +110,7 @@ class CrossServerNoticeDeliveryTest {
         assertEquals(2, server1.writes.size)
     }
 
-    // 2.2.15 (Bill: the notice reopened Grok's limit dialog): an agent out of usage, or with a question open, is told nothing.
+    // 2.2.15 (the user: the notice reopened Grok's limit dialog): an agent out of usage, or with a question open, is told nothing.
     @Test fun agentsOutOfUsageOrWithAQuestionOpenAreSkippedOnBothServersAndSaidSo() {
         server1.rows += Row("w2:p6", "w2:t5", "fresh", "claude", "s-fresh")
         laptop.screen["p1"] = "  some output\n  Weekly limit left: 0% \u00b7 Grok 4.7 (high) \u00b7 auto-review\n\u276f "
@@ -381,7 +381,7 @@ class CrossServerNoticeDeliveryTest {
     }
 
     @Test fun agentsOverTheQuotaLimitWaitAndUnknownUsageIsSent() {
-        fun reading(p: Double) = QuotaReading(now, listOf(QuotaItem("week", p, null)))
+        fun reading(p: Double) = QuotaReading(System.currentTimeMillis(), listOf(QuotaItem("week", p, null)))
         state(vm, "serverQuotas", mapOf("server1" to mapOf("claude" to reading(95.0))))
         vm.changeAgentMessaging(true)
         tick()
@@ -395,7 +395,7 @@ class CrossServerNoticeDeliveryTest {
 
     @Test fun theThresholdIsASettingThatPersists() {
         assertEquals(95, vm.crossServerNoticeQuota)
-        fun reading(p: Double) = QuotaReading(now, listOf(QuotaItem("week", p, null)))
+        fun reading(p: Double) = QuotaReading(System.currentTimeMillis(), listOf(QuotaItem("week", p, null)))
         state(vm, "serverQuotas", mapOf("server1" to mapOf("claude" to reading(85.0))))
         vm.changeCrossServerNoticeQuota(80)
         vm.changeAgentMessaging(true)

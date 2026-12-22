@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * Grok's meta output on its screen (2.1.2, Bill: "touch up the rendering view for grok, it's not
+ * Grok's meta output on its screen (2.1.2, the user: "touch up the rendering view for grok, it's not
  * bad but the occasional glyph"). Grok draws its tool groups ("◈ Explored 3 files, ran 3
  * commands"), a running tool ("◆ Running scan recordings"), its status row ("◆ Scan… 4m28s
  * 14m29s ⇣84.1k [↓][stop]"), the "Worked for 7m19s" turn marker, a header bar with the folder and
@@ -105,7 +105,7 @@ object GrokMeta {
     }
 
     /**
-     * The gutters Grok draws down a wrapped command's rows (2.1.3, Bill: "Notice the vertical pipe
+     * The gutters Grok draws down a wrapped command's rows (2.1.3, the user: "Notice the vertical pipe
      * glyphs coming through"). Chat showed each row as prose, "┆" and "·" included.
      */
     const val GUTTER = "┆┊╎╏"
@@ -149,7 +149,7 @@ object GrokMeta {
     }
 
     /**
-     * [row] as a row of a command Grok drew in its approval box, or null (2.1.4, Bill: "Herdrdroid
+     * [row] as a row of a command Grok drew in its approval box, or null (2.1.4, the user: "Herdrdroid
      * still shows vertical bars for grok questions like this"). Grok draws the command's first row
      * after a "│" and each row it wrapped onto after a "┆", with a "·" at the end of each wrapped
      * row; around that sits the box's own frame, the heavy "┃" edge or a light "│ … │" box, or no

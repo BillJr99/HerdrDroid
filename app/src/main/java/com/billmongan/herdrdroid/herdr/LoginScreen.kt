@@ -35,6 +35,7 @@ internal class LoginPrompt(
     val cancelKey: String?,
     /** TOKEN_EXPIRED only: the pane is already at a shell prompt, so the next step is the device sign-in. */
     val atShell: Boolean = false,
+    val displayOnly: Boolean = false,
 ) {
     /**
      * A digest of the authorization link a paste-back or device screen shows. A replacement flow carries a new
@@ -56,10 +57,10 @@ internal class LoginPrompt(
 
     /**
      * Two prompts are the same step when the harness, flow, device code, authorization link (by digest, paste-back
-     * and device screens), cancel key and shell state agree. A second paste-back prompt with a new link is a
+     * and device screens), cancel key, display-only state and shell state agree. A second paste-back prompt with a new link is a
      * different step: the card for the first can no longer send.
      */
-    fun sameAs(other: LoginPrompt?) = other != null && harness == other.harness && flow == other.flow &&
+    fun sameAs(other: LoginPrompt?) = other != null && displayOnly == other.displayOnly && harness == other.harness && flow == other.flow &&
         deviceCode == other.deviceCode && authKey == other.authKey && cancelKey == other.cancelKey && atShell == other.atShell
 
     override fun toString() = "LoginPrompt(harness=$harness, flow=$flow)"
@@ -122,7 +123,7 @@ private val URL_START = Regex("""https://\S+""")
 private val DEVICE_CODE = Regex("""\b[A-Z0-9]{4}-[A-Z0-9]{4,6}\b""")
 private val CODE_LABEL = Regex("""(?i)(?:\bcode\b\s*[:：]?\s*|enter code\s+)([A-Z0-9]{4}-[A-Z0-9]{4,6})\s*$""")
 private val PASTE_PROMPT = Regex("""(?i)paste (?:the )?(?:authorization )?code|paste code here|authorization code\s*(?:\(|:)|enter the authorization code""")
-private val STALE = Regex("""(?i)\^C|login (?:was )?cancel+ed|did not return|failed to login|login (?:was )?successful|successfully logged in|has expired|login interrupted""")
+private val STALE = Regex("""(?i)\^C|login (?:was )?cancel+ed|did not return|failed to login|login (?:was )?successful|successfully logged in|has expired|code (?:has )?expired|login interrupted|authentication (?:complete|successful|failed)|signed in successfully""")
 private val SIGNED_OUT_ROW = Regex("""·\s*Please run /login\s*$""")
 private val TRANSCRIPT_GLYPH = Regex("""^[●⎿✻✽✢✳⏺∴]""")
 private const val NEAR_BOTTOM_ROWS = 12
@@ -149,7 +150,7 @@ private fun linkFrom(rows: List<String>, start: Int): String? {
         val sb = StringBuilder(match.value)
         for (next in rows.drop(i + 1)) {
             val part = loginRow(next)
-            if (part.isEmpty() || part.any(Char::isWhitespace) || part.startsWith("http")) break
+            if (part.isEmpty() || part.any(Char::isWhitespace) || part.startsWith("http") || DEVICE_CODE.matches(part)) break
             sb.append(part)
             if (sb.length > MAX_URL) return null
         }
@@ -169,6 +170,35 @@ private fun deviceCodeFrom(rows: List<String>, start: Int): String? {
         if (row.contains("enter code", ignoreCase = true)) DEVICE_CODE.find(row.substringAfter("enter code"))?.let { return it.value }
     }
     return null
+}
+
+private val TEMP_LOGIN_SUFFIX = Regex("""-tmp\d+$""")
+private val CODEX_DEVICE_ROW = Regex("""^https://auth\.openai\.com/codex/device/?$""")
+
+/** Read-only fallback for busy panes, temporary harness names and a standalone Codex shell.
+ * Never retain a code beyond the live screen or authorize input from inferred identity. */
+internal fun loginForCard(agent: String?, screen: String, working: Boolean): LoginPrompt? {
+    val direct = detectLogin(agent, screen)
+    if (!working && direct != null) return direct
+    val name = agent?.trim()?.lowercase()?.replace(TEMP_LOGIN_SUFFIX, "")
+    val harness = when (name) {
+        "antigravity" -> "agy"
+        "kiro-cli" -> "kiro"
+        null, "", "shell" -> "codex"
+        else -> name
+    }
+    val shell = name.isNullOrEmpty() || name == "shell"
+    val parsed = direct ?: detectLogin(harness, screen) ?: run {
+        // The numbered instructions can wrap or scroll away before the device command finishes.
+        if (harness != "codex") return null
+        val rows = stripAnsi(screen).lines()
+        val link = rows.indexOfLast { CODEX_DEVICE_ROW.matches(loginRow(it)) }
+        if (link < 0 || rows.drop(link + 1).take(6).none { loginRow(it).contains("one-time code", ignoreCase = true) }) return null
+        loginScreen("codex", LOGIN_SPECS.getValue("codex"), rows, link) ?: return null
+    }
+    val url = parsed.url ?: return null
+    if (shell && (parsed.flow != LoginFlow.DEVICE_CODE || !CODEX_DEVICE_ROW.matches(url))) return null
+    return LoginPrompt(parsed.harness, parsed.flow, url, parsed.deviceCode, null, null, displayOnly = true)
 }
 
 /**

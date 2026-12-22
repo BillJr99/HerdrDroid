@@ -37,7 +37,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "Background task gets refused too please fix in 2.2.15 no refusals a allowed
+ * 2.2.15 (the user, 2026-12-04: "Background task gets refused too please fix in 2.2.15 no refusals a allowed
  * always fix and proceed"). Captured live from Claude Code 2.1.337 in a throwaway pane: `! sleep 300`, then
  * Ctrl+B moved it to the background. herdr then reports the pane "done" and Claude's footer reads
  * "⏵⏵ auto mode on · 1 shell · ↓ to manage" over an empty composer; the app's work sweep made the pane
@@ -150,8 +150,27 @@ class NoRefusals2215Test {
         assertTrue(fake.writes().toString(), fake.writes().isEmpty())
         assertTrue(vm.menuActionWaiting("w1:p1"))
         assertNull(vm.error, vm.error)
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("waiting, because Claude is working"))
+        assertNull("a queued row, no note over the chat", vm.notice)
+        assertEquals("Waits because Claude is working.", vm.menuWaitWhy("w1:p1"))
         state(vm, "panes", listOf(claude(Status.IDLE)))
+        settle(6)
+        assertTrue(fake.writes().toString(), fake.writes().any { "'agent' 'prompt' 'w1:p1' '/clear'" in it })
+        assertFalse(vm.menuActionWaiting("w1:p1"))
+    }
+
+    /** 2.2.20: like a queued message, it waits on its own server while another one is open. */
+    @Test fun aWaitingMenuActionOutlivesALookAtAnotherServer() {
+        vm.menuWaitPollMs = 300
+        val fake = Fake(res("$dir/bg-shell-133.ansi"))
+        open(fake, claude(Status.WORKING))
+        vm.newSession("w1:p1")
+        settle(4)
+        state(vm, "current", server.copy(id = "fixture-other"))
+        state(vm, "panes", listOf(claude(Status.IDLE)))
+        settle(4)
+        assertTrue("never on the other server: ${fake.writes()}", fake.writes().isEmpty())
+        state(vm, "current", server)
+        assertEquals("Start a new session", vm.linkWaitFor("w1:p1"))
         settle(6)
         assertTrue(fake.writes().toString(), fake.writes().any { "'agent' 'prompt' 'w1:p1' '/clear'" in it })
         assertFalse(vm.menuActionWaiting("w1:p1"))
@@ -164,7 +183,7 @@ class NoRefusals2215Test {
         vm.setThinking("w1:p1", "high")
         settle(6)
         assertTrue(fake.writes().toString(), fake.writes().isEmpty())
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("text is typed in its input box"))
+        assertTrue(vm.menuWaitWhy("w1:p1").orEmpty(), vm.menuWaitWhy("w1:p1").orEmpty().contains("text is typed in its input box"))
         assertNull(vm.error, vm.error)
         fake.screen = res("/screens/claude/captured-2.1.329/composer-titled-list-empty.ansi")
         settle(10)

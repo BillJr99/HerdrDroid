@@ -11,7 +11,7 @@ import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.UNREAD_SCREEN
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "Really lean into making questions robust and answerable and non blocking ... and able
+ * 2.2.15 (the user, 2026-12-04: "Really lean into making questions robust and answerable and non blocking ... and able
  * to recover when panes are stuck automatically ... No need to prompt me to see the entire question or to refresh a
  * question just do it"): a question card that is not yet the whole, answerable question (the "Reading it..." card,
  * the couldn't-read card, a review card) is read again by the app itself, a fresh live read with no keys sent, on a

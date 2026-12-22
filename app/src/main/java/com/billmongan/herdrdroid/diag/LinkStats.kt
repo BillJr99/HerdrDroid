@@ -4,7 +4,7 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
 /**
- * 2.2.6 (Bill: "let's also log more to diagnostics in case this continues to fail"). The extra
+ * 2.2.6 (the user: "let's also log more to diagnostics in case this continues to fail"). The extra
  * `[link]` lines: connect stage timings, socket facts, per-read byte counts and timings, link
  * health, reconnects and a per-session summary. The same rules as [LinkDiag]: opaque server tags,
  * fixed words, numbers and class names only; never a host, address, URL, network name, credential,

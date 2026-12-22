@@ -18,7 +18,7 @@ private const val SUBAGENT_READ_MS = 1_500L
 private const val SUBAGENT_AGAIN_MS = 5_000L
 
 /**
- * 2.2.19 (Bill: a long Bash permission was unreadable in Chat and Terminal): a permission taller than its pane that a
+ * 2.2.19 (the user: a long Bash permission was unreadable in Chat and Terminal): a permission taller than its pane that a
  * subagent asked for, completed from that subagent's own log; the session's log, which the chat reads, never holds
  * the call. The screen still proves the call ([com.billmongan.herdrdroid.herdr.claudeToolLogHistory]): the command's
  * visible rows must be its end. Read at most every [SUBAGENT_AGAIN_MS] and for at most [SUBAGENT_READ_MS].

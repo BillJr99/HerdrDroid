@@ -114,8 +114,7 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
         }
         if (p.agent.equals("junie", true)) {
             val t = tail ?: return@map p
-            val junieDialog = detectJuniePermission(stripAnsi(t)) != null || detectJunieTrust(stripAnsi(t)) != null ||
-                detectJunieQuestion(stripAnsi(t)) != null
+            val junieDialog = detectJunieDialog(stripAnsi(t)) != null
             val sharedWhy = if (!junieDialog) screenChoicePromptReason(t, p.agent) else null
             if (junieDialog || sharedWhy != null) {
                 // A dialog is a live read: clear the stuck-working miss count here too, not only

@@ -7,7 +7,8 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import org.json.JSONTokener
 
-data class PaneQuotaReading(val usedPercent: Double, val observedAt: Instant)
+/** A quota figure as the rows show it: percent used, when that was read, and the [window] it is of, when known. */
+data class PaneQuotaReading(val usedPercent: Double, val observedAt: Instant, val window: String? = null)
 
 internal const val QUOTA_COMMAND_LIMIT = 1024
 internal const val QUOTA_OUTPUT_LIMIT = 64 * 1024
@@ -94,6 +95,8 @@ internal class PaneQuotaSource(
         val own = panes.associateWith { pane -> sample.readings[Occupant.of(pane)]?.takeUnless { pane.isProbe } }
         val shared = accountReadings(own)
         panes.map { pane ->
+            // The shared figure comes from the same per-pane payload, so it is still a per-pane
+            // reading: only the saved quota report can prove an account-wide one.
             val quota = own[pane]?.let { shared[QuotaProfiles.key(pane.agent)] ?: it }
             if (quota == null) pane else pane.copy(quotaReading = quota)
         }
@@ -101,7 +104,7 @@ internal class PaneQuotaSource(
 }
 
 /**
- * One figure per account (2.2.19, Bill: "each Claude shows a different quota"). Every pane of one known agent
+ * One figure per account (2.2.19, the user: "each Claude shows a different quota"). Every pane of one known agent
  * on a server shares that agent's account, the same rule the app's own readings follow ([QuotaProfiles.key]),
  * so the newest reading any of them has stands for all of them. A per-pane figure, such as one session's
  * context use, can then never make two panes of the same account disagree. Agents with no quota profile
@@ -113,12 +116,23 @@ internal fun accountReadings(own: Map<Pane, PaneQuotaReading?>): Map<String, Pan
         .mapValues { (_, rs) -> rs.maxWith(compareBy<PaneQuotaReading> { it.observedAt }.thenBy { it.usedPercent }) }
 
 /**
- * The quick quota figure a pane's row shows (2.2.19, Bill: "Remember you have usage info already via the usage
- * window, you can refer to that for the quick quota view in the agents left menu"). When the app has a usage
- * reading for the pane's agent (the one the Usage screen lists), the row shows that reading's account figure,
- * the same on every pane of the agent, or nothing when it has no plan window; never a figure of the pane's own.
- * Only an agent the usage window has no data for falls back to the pane's own reading.
+ * The one quota figure for [pane]'s agent (2.2.20): the title, the agent list, the drawer, the servers list and, through
+ * the same [usage], the Usage screen and the Held badge. [usage] is what is known of the account now
+ * ([com.billmongan.herdrdroid.AppViewModel.quotaFor]); its highest plan window shows, and nothing when it has none.
+ * A provider with several model groups (Antigravity) shows the figure of the group the pane's [model] is in, so it
+ * changes when the pane switches model; with no readable model it shows none, never another group's figure. Any
+ * other account keeps its whole-account plan when the model is unknown or names something outside its groups.
+ * A missing account report must not turn a pane context reading into a plan percentage.
  */
-internal fun shownPaneQuota(usage: QuotaReading?, pane: Pane): PaneQuotaReading? =
-    if (usage == null) pane.quotaReading
-    else planPercentExact(usage)?.let { PaneQuotaReading(it, Instant.ofEpochMilli(usage.at)) }
+internal fun shownPaneQuota(usage: QuotaReading?, pane: Pane, model: String? = null): PaneQuotaReading? = when {
+    // An ungrouped account keeps its plan when the model is unknown; a grouped one stays silent,
+    // because another group's figure would not be this pane's.
+    usage != null -> {
+        val item = usage.planForModel(model)
+            ?: if (QuotaProfiles.forAgent(pane.agent)?.groupedModels == true) null else usage.plan
+        item?.let { PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(usage.at), quotaWindowName(it.label)) }
+    }
+    QuotaProfiles.noPlan(pane.agent) -> null
+    QuotaProfiles.forAgent(pane.agent)?.reportOnly == true -> null
+    else -> pane.quotaReading
+}

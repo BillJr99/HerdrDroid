@@ -18,7 +18,7 @@ internal fun junieFooter(screen: String): MatchResult? {
 }
 
 /**
- * 2.2.0 (Bill, 2026-11-22: "make sure all panes can change the mode like I can in Claude and also let
+ * 2.2.0 (the user, 2026-11-22: "make sure all panes can change the mode like I can in Claude and also let
  * all panes change the thinking mode (omit any menus where not supported)"): the permission mode and
  * thinking level each agent can be switched to from the app, and how the app reads them back.
  *

@@ -4,10 +4,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.18 (Bill, 2026-12-16: "Sometimes a false usage-limit card appears; please fix it in 2.2.18."). Two screens read
+ * 2.2.18 (the user, 2026-12-16: "Sometimes a false usage-limit card appears; please fix it in 2.2.18."). Two screens read
  * from live panes that day, sanitized:
  *  - OpenCode's reply quoted the card's own summary at the start of a wrapped row:
- *    `"usage limit reached" is what Bill likely sees as the false usage-limit card.` The opening quote passed the
+ *    `"usage limit reached" is what the user likely sees as the false usage-limit card.` The opening quote passed the
  *    "up to three marks before the error" allowance, so the row read as an agent's own "Usage limit reached" error and
  *    raised the red error card ("usage limit reached"), and the row after it was carried in as part of the error.
  *  - A relayed message, shown in the user's box on the Claude and OpenCode panes, named the matcher

@@ -28,13 +28,18 @@ internal class LocalPromptSend(private val dispatch: PaneDispatch, private val g
 
     class Result(val outcome: Outcome, val failure: Exception? = null)
 
-    suspend fun send(server: String, expected: Occupant, text: String, allowed: () -> Boolean, port: Port, allowWorking: Boolean = false): Result {
+    suspend fun send(server: String, expected: Occupant, text: String, allowed: () -> Boolean, port: Port, allowWorking: Boolean = false,
+                     byScreen: Boolean = false): Result {
         val refused = Result(Outcome.REFUSED)
         val key = server to expected.pane
         if (!expected.stable) return Result(Outcome.NO_IDENTITY)
         fun valid() = allowed() && !gate.isClosing(key)
         fun ready(p: Pane?) = p != null && Occupant.of(p) == expected &&
             (p.status == Status.IDLE || p.status == Status.DONE || allowWorking && p.status == Status.WORKING) && (p.scrollOffset ?: 0) == 0
+        // 2.2.20, a menu action ([byScreen]): herdr calls Claude Code working while only its background agents run; the
+        // screen read below decides.
+        fun screenDecides(p: Pane?) = byScreen && p != null && Occupant.of(p) == expected && p.status == Status.WORKING &&
+            takesInputDuringBackgroundWork(p.agent) && (p.scrollOffset ?: 0) == 0
         val release = dispatch.tryAcquire(key) ?: return refused
         val permit = gate.open(key) ?: run { release(); return refused }
         try {
@@ -49,13 +54,16 @@ internal class LocalPromptSend(private val dispatch: PaneDispatch, private val g
             }
             if (!valid()) return refused
             val fresh = port.pane(expected.pane)
-            if (!valid() || fresh == null || !ready(fresh)) return refused
+            if (!valid() || fresh == null || !ready(fresh) && !screenDecides(fresh)) return refused
             val visible = port.viewport(expected.pane)
             if (!valid() || visible.isNullOrBlank() || port.blocked(fresh, visible)) return refused
+            // Behind a "!", empty or not, the agent's shell would run the text.
+            if (shellModeText(visible, fresh.agent) != null) return refused
+            if (!ready(fresh) && inputStatus(fresh, visible) != Status.IDLE) return refused
             // The occupant may have been replaced while the screen was read.
             val last = port.pane(expected.pane)
-            if (!valid() || last == null || !ready(last)) return refused
-            port.send(last, outgoing, permit)
+            if (!valid() || last == null || !ready(last) && !(screenDecides(last) && inputStatus(last, visible) == Status.IDLE)) return refused
+            port.send(if (ready(last)) last else last.copy(status = Status.IDLE), outgoing, permit)
             return Result(Outcome.SENT)
         } catch (c: CancellationException) {
             if (permit.submitted) return Result(Outcome.UNCERTAIN)

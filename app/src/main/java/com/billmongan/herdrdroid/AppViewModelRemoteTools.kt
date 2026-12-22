@@ -37,6 +37,8 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.recoverPaneRead
 import com.billmongan.herdrdroid.herdr.QuotaProfiles
 import com.billmongan.herdrdroid.herdr.QuotaReading
+import com.billmongan.herdrdroid.herdr.current
+import com.billmongan.herdrdroid.herdr.supersedes
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.RelayResult
 import com.billmongan.herdrdroid.herdr.RelayRefusal
@@ -120,13 +122,20 @@ internal fun AppViewModel.noteVoiceComposerDraftImpl(server: String, pane: Strin
     if (hasDraft) voiceComposerDrafts.add(server to pane) else voiceComposerDrafts.remove(server to pane)
 }
 
-internal fun AppViewModel.promptLaneClear(serverId: String, paneId: String, allowComposerDraft: Boolean = false): Boolean =
+/** 2.2.20: a queued row holds the pane only while it is being typed, and never for its own write ([queuedId]). */
+internal fun AppViewModel.promptLaneClear(serverId: String, paneId: String, allowComposerDraft: Boolean = false, queuedId: Long? = null): Boolean =
     (serverId to paneId) !in answeringCards &&
-        queued.none { it.serverId == serverId && it.paneId == paneId } &&
+        queued.none { it.serverId == serverId && it.paneId == paneId && it.id != queuedId && it.inFlight() } &&
         (allowComposerDraft || (serverId to paneId) !in voiceComposerDrafts) &&
         // Pending sends belong to the foreground server; pane IDs alone are not global.
-        pendingSends.none { it.isFor(serverId, paneId) && (it.waiting || it.awaitingLink) } &&
+        // A waiting message waits for the "!" of this very command to leave the box, so it does not hold that command.
+        (queued.any { it.id == queuedId && it.ownBang } ||
+            pendingSends.none { it.isFor(serverId, paneId) && (it.waiting || it.awaitingLink) }) &&
         prefills[prefillKey(serverId, paneId)].isNullOrBlank()
+
+/** [promptLaneClear] for a message or notice of the app's own (2.2.20): it never passes a row that waits there. */
+internal fun AppViewModel.promptTurnClear(serverId: String, paneId: String): Boolean =
+    promptLaneClear(serverId, paneId) && queued.none { it.serverId == serverId && it.paneId == paneId }
 
 internal fun AppViewModel.relayPort(serverId: String): com.billmongan.herdrdroid.herdr.PromptRelayPort? {
     if (locked || serverId == current?.id) return null
@@ -276,9 +285,9 @@ internal fun AppViewModel.readyBoardEndpointImpl(server: String): BoardEndpoint?
     }
 }
 
-internal fun AppViewModel.terminalLaneClear(server: String, pane: String, expectedDraft: String = ""): Boolean =
-    promptLaneClear(server, pane, allowComposerDraft = expectedDraft.isNotEmpty()) &&
-        composerDrafts[draftKey(server, pane)].orEmpty() == expectedDraft &&
+internal fun AppViewModel.terminalLaneClear(server: String, pane: String): Boolean =
+    promptLaneClear(server, pane) &&
+        composerDrafts[draftKey(server, pane)].isNullOrEmpty() &&
         draftsInFlight[draftKey(server, pane)].isNullOrEmpty()
 
 /** Revalidate when pulled or reconnected. Only a successful inventory can confirm absence. */
@@ -694,14 +703,15 @@ internal fun AppViewModel.crossServerApprovalOfImpl(card: CrossServerCard): Cros
     return CrossServerApproval(live.id, live.code, to.server.id, to.pane.id)
 }
 
-internal fun AppViewModel.crossServerDialogForImpl(paneId: String): CrossServerCard? {
+internal fun AppViewModel.crossServerDialogForImpl(paneId: String, keep: String?): CrossServerCard? {
     // 2.2.19: no Yes/No question unless "Ask before delivering agent messages" is on.
     if (!askBeforeAgentMessages) return null
     val now = crossServerClock()
-    return crossServerCardsFor(paneId).lastOrNull {
+    val open = crossServerCardsFor(paneId).filter {
         it.state == CrossServerState.PENDING && it.choice != null && !it.held && it.id !in crossServerDeferred &&
             now < it.deadline && crossServerSourceCurrent(it.source)
     }
+    return open.firstOrNull { it.id == keep } ?: open.lastOrNull()
 }
 
 internal fun AppViewModel.deferCrossServerDialogImpl(card: CrossServerCard) {
@@ -869,7 +879,7 @@ internal suspend fun AppViewModel.deliverPaneRead(
     source: CardTarget, capture: com.billmongan.herdrdroid.herdr.PaneCapture, message: String, allowed: () -> Boolean,
 ): String? {
     val h = source.client
-    fun ok() = allowed() && h.connectionIdentity === source.connection && promptLaneClear(source.server, source.pane.id)
+    fun ok() = allowed() && h.connectionIdentity === source.connection && promptTurnClear(source.server, source.pane.id)
     if (source.server == current?.id && hermesUnconfirmed(source.pane.id)) return hermesUnconfirmedNote
     if (!ok()) return "this chat changed before the attachment went"
     // The message box's own attachment path: the file goes to ~/.herdrdroid/inbox there, its path in the message,
@@ -974,6 +984,59 @@ private fun AppViewModel.noticeRecipients(): List<Session> =
 private fun AppViewModel.noticeQuota(s: Session): QuotaReading? =
     quotaFor(s.server.id, s.pane, s.current)
 
+internal fun List<Server>.accountLink(owner: String, target: String?): String? =
+    target?.takeIf { id -> id != owner && any { it.id == id } }
+
+/**
+ * What is known now of the account [pane]'s agent uses on [serverId]: the live reading when that server is the
+ * open one, else its stored copy. Null when the agent has no profile. 2.2.20: on a server with the saved quota
+ * report, an agent nobody could read has an empty reading, so no other figure stands in for it; and none does
+ * before the first check of the open server is done, so a figure never changes its meaning on screen.
+ */
+internal fun AppViewModel.accountQuota(serverId: String, pane: Pane?, isCurrent: Boolean, quotasAsked: String?): QuotaReading? {
+    val profile = QuotaProfiles.forAgent(pane?.agent)?.takeIf { showQuotas } ?: return null
+    val now = System.currentTimeMillis()
+    val all = if (isCurrent) quotas else serverQuotas[serverId].orEmpty()
+    effectiveReadings(serverId, all, now)[profile.agents.first()]?.reading?.let { return it }
+    return QuotaReading(now, emptyList()).takeIf {
+        (isCurrent && quotasAsked != serverId) || all.any { (key, r) -> QuotaProfiles.forAgent(key)?.reportOnly == true && r.current(now) != null }
+    }
+}
+
+// A linked server may run the only pane for an account in this server's report.
+internal fun AppViewModel.linkedReportDue(id: String, now: Long, backgroundTry: MutableMap<String, Long>): Boolean = synchronized(backgroundTry) {
+    if (!showQuotas || servers.none { it.id != id && it.sameAccountsAs == id }) return@synchronized false
+    val key = "$id/linked-report"
+    if (now - (backgroundTry[key] ?: 0L) < 2 * 60_000L) return@synchronized false
+    backgroundTry[key] = now
+    true
+}
+
+internal data class SourcedQuota(val serverId: String, val reading: QuotaReading)
+
+/**
+ * The readings that stand for [serverId]'s accounts, each still current at [now]: the server's
+ * [own], plus, when it is set to share another saved server's accounts, the newest usable plan per
+ * agent kind. Only the linked server's own readings are read, never a server it shares with, so a
+ * chain or a loop cannot pass a figure on; a link to a server that is gone is treated as none.
+ */
+internal fun AppViewModel.effectiveReadings(
+    serverId: String,
+    own: Map<String, QuotaReading>,
+    now: Long,
+): Map<String, SourcedQuota> {
+    val readings = own.current(now).mapValuesTo(mutableMapOf()) { SourcedQuota(serverId, it.value) }
+    val target = servers.firstOrNull { it.id == serverId }?.sameAccountsAs
+    val linkedId = servers.accountLink(serverId, target) ?: return readings
+    val linked = if (linkedId == current?.id) quotas else serverQuotas[linkedId].orEmpty()
+    for ((key, reading) in linked.current(now)) {
+        if (reading.supersedes(readings[key]?.reading, now)) {
+            readings[key] = SourcedQuota(linkedId, reading)
+        }
+    }
+    return readings
+}
+
 internal fun AppViewModel.agentFacingNameImpl(s: Session): String =
     "${com.billmongan.herdrdroid.ui.sessionName(s.pane)} on ${com.billmongan.herdrdroid.store.agentServerLabel(s.server, servers)}"
 
@@ -985,7 +1048,7 @@ internal fun AppViewModel.noticeCandidatesImpl(): List<Pair<Session, com.billmon
         val text = com.billmongan.herdrdroid.herdr.CrossServerNotice.text(others, askBeforeAgentMessages) ?: return@mapNotNull null
         val raw = if (s.current) pane(s.pane.id) ?: s.pane else s.pane
         val hold = !idleForRelay(raw) ||
-            !promptLaneClear(s.server.id, s.pane.id) ||
+            !promptTurnClear(s.server.id, s.pane.id) ||
             com.billmongan.herdrdroid.herdr.CrossServerNotice.quotaSkips(noticeQuota(s), crossServerNoticeQuota)
         s to com.billmongan.herdrdroid.herdr.CrossServerNotifier.Candidate(s.server.id, s.pane, text, hold)
     }
@@ -1118,7 +1181,7 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String): NoticeDel
     if (hermesUnconfirmed(s.pane.id)) return held
     val server = s.server.id
     fun allowed() = noticeActive() && current?.id == server && herdr === h && h.connectionIdentity === connection &&
-        link == Link.CONNECTED && promptLaneClear(server, s.pane.id)
+        link == Link.CONNECTED && promptTurnClear(server, s.pane.id)
     var limitedNow: String? = null
     var waitingNow = false
     val port = object : LocalPromptSend.Port {
@@ -1164,7 +1227,7 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String): NoticeDel
 
 internal suspend fun AppViewModel.sendVoiceMessageImpl(target: VoiceTarget, text: String, allowed: () -> Boolean): String {
     if (hermesUnconfirmed(target.pane)) return hermesUnconfirmedNote
-    fun allowedHere() = allowed() && voiceTarget() == target && promptLaneClear(target.server, target.pane)
+    fun allowedHere() = allowed() && voiceTarget() == target && promptTurnClear(target.server, target.pane)
     val h = target.client
     var draftSeen = false
     val port = object : LocalPromptSend.Port {

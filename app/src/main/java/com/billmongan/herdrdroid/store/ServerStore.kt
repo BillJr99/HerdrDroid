@@ -57,6 +57,12 @@ data class Server(
     /** The MSS for [smallPackets], kept within [com.billmongan.herdrdroid.ssh.SmallPackets.MIN]..MAX. */
     val mss: Int = com.billmongan.herdrdroid.ssh.SmallPackets.DEFAULT,
     val paneQuotaCommand: String? = null,
+    /**
+     * The id of another saved server whose agent accounts this one shares ("Same accounts as"),
+     * or null for this server's own accounts. Only the linked server's own readings are used,
+     * never a server it shares with, and a link to a server that is gone is treated as none.
+     */
+    val sameAccountsAs: String? = null,
 ) {
     val overWebSocket: Boolean get() = !wsUrl.isNullOrBlank()
     /** Legacy explicit MSS for migration. WebSocket connections have no TCP MSS choice here. */
@@ -82,6 +88,7 @@ data class Server(
         .put("smallPackets", smallPackets)
         .put("mss", mss)
         .put("paneQuotaCommand", paneQuotaCommand ?: JSONObject.NULL)
+        .put("sameAccountsAs", sameAccountsAs ?: JSONObject.NULL)
 
     companion object {
         private fun JSONObject.str(k: String) = optString(k).takeIf { !isNull(k) && it.isNotBlank() }
@@ -105,6 +112,7 @@ data class Server(
             backend = o.str("backend"),
             smallPackets = o.optBoolean("smallPackets", false),
             paneQuotaCommand = (o.opt("paneQuotaCommand") as? String)?.takeUnless(String::isBlank),
+            sameAccountsAs = (o.opt("sameAccountsAs") as? String)?.takeUnless(String::isBlank),
             mss = com.billmongan.herdrdroid.ssh.SmallPackets.clamp(o.optInt("mss", com.billmongan.herdrdroid.ssh.SmallPackets.DEFAULT)),
         )
     }
@@ -395,7 +403,7 @@ class AppPrefs(context: Context) {
                     at = r.getLong("at"),
                     items = (0 until items.length()).map { i ->
                         val it = items.getJSONObject(i)
-                        QuotaItem(it.getString("label"), it.getDouble("used"), it.optString("reset").ifBlank { null })
+                        QuotaItem(it.getString("label"), it.getDouble("used"), it.optString("reset").ifBlank { null }, it.optString("group").ifBlank { null })
                     },
                 )
             }
@@ -407,7 +415,7 @@ class AppPrefs(context: Context) {
         readings.forEach { (agent, r) ->
             val items = JSONArray()
             r.items.forEach {
-                items.put(JSONObject().put("label", it.label).put("used", it.usedPercent).put("reset", it.resets ?: ""))
+                items.put(JSONObject().put("label", it.label).put("used", it.usedPercent).put("reset", it.resets ?: "").put("group", it.group ?: ""))
             }
             o.put(agent, JSONObject().put("at", r.at).put("items", items))
         }
@@ -418,7 +426,7 @@ class AppPrefs(context: Context) {
 }
 
 /**
- * The phone's saved secrets behind a fingerprint (1.3.1, Bill: "Fingerprint: yes, with a 4-hour
+ * The phone's saved secrets behind a fingerprint (1.3.1, the user: "Fingerprint: yes, with a 4-hour
  * window"). Saved passwords, imported key files with their passphrases, and the chats and question
  * history kept on the phone are sealed with AES-GCM keys in the Android Keystore that can only be
  * used for [WINDOW_SECONDS] after the user proved who they are, with a strong biometric or the
