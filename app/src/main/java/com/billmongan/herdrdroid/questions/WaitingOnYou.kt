@@ -117,6 +117,8 @@ internal const val ASK_ALREADY = "It was already decided somewhere else."
 internal const val ASK_UNSURE = "The app couldn't tell whether the decision arrived. The list is read again."
 internal const val ASK_NO_WHOLE = "The computer didn't give the whole command, so it can't be approved from here. You can deny it, or decide on the computer."
 
+internal const val ASK_MASKED = "Part of this command is hidden, so it can't be approved from here. You can deny it, or decide on the computer."
+
 /** Where the list stood when it was left, so that Back finds it there again. */
 internal class WaitingPlace {
     var key: String? = null
@@ -134,6 +136,8 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     private var rows by mutableStateOf<Map<String, List<AskRow>>>(emptyMap())
     /** Whole commands by row key, read by "Show command" on a shortened one. */
     private val whole = mutableStateMapOf<String, String>()
+    /** Rows whose whole command came with a part of it hidden. */
+    private val masked = mutableStateMapOf<String, Boolean>()
     /** Rows with a decision on its way. */
     private val deciding = mutableStateMapOf<String, Boolean>()
     /** Why nothing was decided, on the row itself: by server and request, so that it is there on the changed row too. */
@@ -180,7 +184,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         rows = rows.filterKeys { id -> servers.any { it.id == id } && vm.serverLive(id) }
         coroutineScope { servers.map { s -> async { read(s.id, s.label, all) } }.awaitAll() }
         val keys = rows.values.flatten().map { it.key }.toSet()
-        whole.keys.filter { it !in keys }.forEach(whole::remove)
+        whole.keys.filter { it !in keys }.forEach { whole.remove(it); masked.remove(it) }
         val ids = rows.values.flatten().map { it.noteKey }.toSet()
         notes.keys.filter { it !in ids }.forEach(notes::remove)
         if (open().size != before) vm.refreshWaitingSummaryAndTile()
@@ -245,6 +249,8 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     // ---- the whole command ----
 
     fun wholeOf(row: AskRow): String? = if (row.item.cut) whole[row.key] else row.item.command
+    /** Whether a part of the command is hidden even in the whole text, so that it can only be denied here. */
+    fun hidden(row: AskRow): Boolean = row.item.masked || row.key in masked
     fun noteOf(row: AskRow): String? = notes[row.noteKey]
     fun busy(row: AskRow): Boolean = deciding[row.key] == true
 
@@ -259,7 +265,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
             when {
                 r?.exit == CHANGED_EXIT -> { note(row, ASK_CHANGED); poke() }
                 got == null || got.cut || got.id != row.item.id || got.digest != row.item.digest || got.command.isBlank() -> note(row, ASK_NO_WHOLE)
-                else -> { whole[row.key] = got.command; notes.remove(row.noteKey) }
+                else -> { if (got.masked) masked[row.key] = true; whole[row.key] = got.command; notes.remove(row.noteKey) }
             }
         }
     }
@@ -274,6 +280,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
             !vm.serverLive(row.serverId) -> ASK_OFFLINE
             now == null || now.expired(System.currentTimeMillis()) -> ASK_GONE
             now.item.digest != row.item.digest -> ASK_CHANGED
+            approve && (hidden(row) || now.item.masked) -> ASK_MASKED
             approve && row.item.cut && row.key !in whole -> ASK_CUT
             else -> null
         }
@@ -285,7 +292,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     }
 
     /** Whether [row] may be in "Approve several": the server says it can be undone, all of it was shown, and nothing about it needs a second look. */
-    fun together(row: AskRow): Boolean = row.item.undo == Undo.YES && !row.item.cut && row.item.command.isNotBlank() && askConfirmWhy(row.item) == null
+    fun together(row: AskRow): Boolean = row.item.undo == Undo.YES && !row.item.cut && !hidden(row) && row.item.command.isNotBlank() && askConfirmWhy(row.item) == null
 
     /** Approves the [picked] rows, each as it was listed in the confirmation, one after the other. */
     fun approveTogether(picked: List<AskRow>) {

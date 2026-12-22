@@ -256,7 +256,7 @@ fun QuestionsScreen(vm: AppViewModel) {
             },
             gatewaySince = vm.waiting::gatewaySince,
             asks = vm.waiting.open(),
-            askView = { r -> AskView(vm.waiting.wholeOf(r), vm.waiting.noteOf(r), vm.waiting.busy(r)) },
+            askView = { r -> AskView(vm.waiting.wholeOf(r), vm.waiting.noteOf(r), vm.waiting.busy(r), vm.waiting.hidden(r)) },
             onAskOpen = vm.waiting::openWhole,
             onAskApprove = { r -> if (askConfirmWhy(r.item) == null) vm.waiting.decide(r, true) else asking = AskConfirm.One(r) },
             onAskDeny = { r -> vm.waiting.decide(r, false) },

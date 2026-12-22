@@ -11383,21 +11383,6 @@ class AppViewModel internal constructor(
                     }
                     var text = live ?: runCatching { alertClient?.read(p.id, NOTIFY_READ_LINES, preserveGlyphs = true) }.getOrNull().orEmpty()
                     if (!isActive || probePane(serverId, p.id)) return@launch
-                    // A screen that couldn't be read: one plain notice, no question and no Reply (1.4.2, from review).
-                    // Silent where most likely nothing is asked: an error, a stale status, a question just answered (2.2.20).
-                    if (text.isBlank()) {
-                        // The look before this one read the screen, and nothing was asked.
-                        if (left && !firstLook) {
-                            lookAgain[key] = android.os.SystemClock.elapsedRealtime() + LOOK_AGAIN_MS
-                            return@launch
-                        }
-                        // A question seen once the agent had time to redraw is the next one, not the one answered.
-                        val settled = answeredAt(key)?.let { it + ANSWER_REDRAW_MS > (askedAt[key] ?: 0L) } == true
-                        Notify.unread(app, serverId, serverLabel, p.id, p.agentName, quiet = left && (key in notAsking || settled))
-                        return@launch
-                    }
-                    fun cardOn(screen: String) = HermesTelegramPrompt.forPane(detectPrompt(screen, blocked = true, agent = p.agent), p)?.let { if (it.historyReviewOnly) it.forCard() else it }
-                    var prompt = cardOn(text)
                     /** The wait this job began for goes on, and nobody is looking at it. */
                     fun waitsUnseen() = watching && !probePane(serverId, p.id) && lastStatus[key] == Status.NEEDS_YOU && !paneOnScreen(serverId, p.id)
                     // The link the last screen came over: a reconnect replaces it, and the alert's answers belong to it.
@@ -11414,6 +11399,29 @@ class AppViewModel internal constructor(
                         sourceConnection = connection
                         return screen
                     }
+                    // 2.2.33: an agent can say it waits for a few seconds and then work on. A read that failed is no question
+                    // yet, so it is read once more; with no link there is nothing to read, and the notice comes at once.
+                    if (text.isBlank() && !left && alertConnection != null) {
+                        delay(SECOND_LOOK_MS)
+                        if (!waitsUnseen()) return@launch
+                        text = nextRead()
+                        if (!isActive || !waitsUnseen()) return@launch
+                    }
+                    // A screen that couldn't be read: one plain notice, no question and no Reply (1.4.2, from review).
+                    // Silent where most likely nothing is asked: an error, a stale status, a question just answered (2.2.20).
+                    if (text.isBlank()) {
+                        // The look before this one read the screen, and nothing was asked.
+                        if (left && !firstLook) {
+                            lookAgain[key] = android.os.SystemClock.elapsedRealtime() + LOOK_AGAIN_MS
+                            return@launch
+                        }
+                        // A question seen once the agent had time to redraw is the next one, not the one answered.
+                        val settled = answeredAt(key)?.let { it + ANSWER_REDRAW_MS > (askedAt[key] ?: 0L) } == true
+                        Notify.unread(app, serverId, serverLabel, p.id, p.agentName, quiet = left && (key in notAsking || settled))
+                        return@launch
+                    }
+                    fun cardOn(screen: String) = HermesTelegramPrompt.forPane(detectPrompt(screen, blocked = true, agent = p.agent), p)?.let { if (it.historyReviewOnly) it.forCard() else it }
+                    var prompt = cardOn(text)
                     // 2.2.20: nothing asks on this read, but herdr says the agent waits. The dialog may be half drawn, so it is
                     // read once more. A pane that was left has its own second look below.
                     if (prompt == null && !left && !com.billmongan.herdrdroid.herdr.unreadDialog(text, p.agent) &&

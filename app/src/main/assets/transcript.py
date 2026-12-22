@@ -479,6 +479,21 @@ def user_items(key, text, out, via=None):
     out.append(item)
 
 
+def background_ends(key, text, waiting, out):
+    """2.2.33: the end of each "!" command in [waiting] (the IDs moved to the background), said once."""
+    if not waiting or not (text or "").lstrip().startswith("<task-notification>"):
+        return
+    ends = {}
+    task_notes(text, ends)
+    for n, (tid, (status, code)) in enumerate(ends.items()):
+        if tid not in waiting:
+            continue
+        waiting.remove(tid)
+        how = "failed with exit code %d" % code if code else "finished" if status == "completed" \
+            else "failed" if status == "failed" else "was stopped"
+        out.append({"k": "%s.b%d" % (key, n), "t": "note", "text": "Background command (ID %s) %s." % (tid, how)})
+
+
 def is_subagent_log(path):
     """A Claude subagent's log: .../.claude/projects/<project>/<session>/subagents/agent-<id>.jsonl."""
     parts = os.path.realpath(path).split(os.sep)
@@ -496,6 +511,9 @@ def claude(cwd, cur):
     # 2.2.15: a subagent's own log (opened from the Work screen) is all sidechain records; only a main
     # session's log skips them. Before, a subagent's transcript read as empty.
     sub = is_subagent_log(path)
+    # 2.2.33: "!" commands still running in the background, by ID. They ride in the cursor, since one can end hours later.
+    kept = [] if reset or not isinstance(cur.get("bg"), list) else cur["bg"]
+    waiting = [i for i in kept if isinstance(i, str)] if cur.get("file") == path else []
     for off, r in stamped(recs, items):
         if r.get("type") == "custom-title":
             title = r.get("customTitle") or title
@@ -508,12 +526,17 @@ def claude(cwd, cur):
         att = r.get("attachment") if isinstance(r.get("attachment"), dict) else None
         if t == "attachment" and att and att.get("type") == "queued_command":
             user_items("q%d" % off, att.get("prompt") if isinstance(att.get("prompt"), str) else text_of(att.get("prompt")), items, via="while working")
+            background_ends("q%d" % off, att.get("prompt") if isinstance(att.get("prompt"), str) else "", waiting, items)
             continue
         m = r.get("message") if isinstance(r.get("message"), dict) else {}
         c = m.get("content")
         if t == "user":
             if isinstance(c, str):
                 user_items("c%d" % off, c, items)
+                moved = BASH_MOVED.search(c.replace("<bash-stdout>", "\n")) if c.startswith("<bash-stdout>") else None
+                if moved:
+                    waiting.append(moved.group(1))
+                background_ends("c%d" % off, c, waiting, items)
             elif isinstance(c, list):
                 for i, b in enumerate(c):
                     if not isinstance(b, dict):
@@ -552,6 +575,8 @@ def claude(cwd, cur):
             redact_item(it)
         if isinstance(title, str):
             title = redact_text(title)
+    if waiting:
+        ncur["bg"] = waiting[-20:]
     return {"cur": ncur, "reset": reset, "more": more, "items": items, "title": title}
 
 

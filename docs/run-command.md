@@ -41,7 +41,7 @@ For other agents, and for scripts that need line breaks, **Run** opens a new **C
 
 ## After you tap Run
 
-While Claude Code holds a command until its turn ends, the chat says "Waits for Claude to finish" with the command under the messages (2.2.33). It runs by itself, so there is nothing to tap. When Claude Code moves a long command to the background, the note under the command in the chat says so, with the task's ID.
+While Claude Code holds a command until its turn ends, the chat says "Waits for Claude to finish" with the command under the messages (2.2.33). It runs by itself, so there is nothing to tap. When Claude Code moves a long command to the background, the note under the command in the chat says so, with the task's ID. When that task ends, a second note says whether it finished, failed (with its exit code) or was stopped. The app takes this from Claude Code's own session log.
 
 The card closes while the command waits in the queue or travels to the pane. Once the pane accepts it, a notice confirms delivery. Look in the chat for the result. The shell can still refuse the command, so check the output before trying again.
 

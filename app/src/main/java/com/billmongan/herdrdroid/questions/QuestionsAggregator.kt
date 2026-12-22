@@ -255,6 +255,9 @@ class QuestionsAggregator internal constructor(
                 if (old.state == EntryState.READY) {
                     retiredAfterEmpty.remove(key)
                     old.copy(state = EntryState.ANSWERED, answeredAt = now, target = null, readAt = now)
+                } else if (old.state == EntryState.READING && !old.source.candidate && !hadConfirmed && now - old.since < SETTLE_MS) {
+                    // 2.2.33: an agent can say it waits for a moment and then work on. Only a wait that lasts is called unreadable.
+                    old.copy(readAt = now)
                 } else if (hadConfirmed) {
                     retiredAfterEmpty += key
                     old.copy(state = EntryState.UNREAD, since = now, readAt = now, target = null, generation = nextGen())
@@ -321,6 +324,8 @@ class QuestionsAggregator internal constructor(
 
         /** How long an answered entry stays, saying so, before it goes. */
         const val ANSWERED_SHOW_MS = 1_500L
+        /** How long a new wait with no question on its screen may still be one that ends by itself. */
+        const val SETTLE_MS = 5_000L
         /** What an entry says once another agent or session took its pane. */
         const val OCCUPANT_NOTE = "Another agent or session is in this pane now; this is what it shows."
         /** What an entry says when its dialog never read the same twice before it was ever shown. */

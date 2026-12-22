@@ -98,7 +98,9 @@ Since 2.2.33 the Questions view is called **Waiting on you**. Besides the cards 
 
 The app reads the queue with `bill-ask-queue list --json` over the connection it already has. It reads every five seconds while the list is open, and about once a minute otherwise. A shortened command is read in full with `bill-ask-queue show ID --digest D --json` when you tap **Show command**. A decision is `bill-ask-queue decide ID approve|deny --digest D`. The digest is the one of the row you tapped, so the server can refuse a request that has changed (exit 3) or was already decided (exit 4). A server without the tool answers 127; the app then shows no rows and asks again after five minutes or on a new connection.
 
-The app sends no decision when it is locked, when the server is not connected, when the row it drew is no longer the one in the latest list, or when a shortened command was not opened in full.
+A reply can carry `masked: true`: a part of the command is hidden even in the whole text. The card shows the text, says so, and has only **Deny**. Anything but a plain `false` in that field counts as hidden; without the field, nothing is.
+
+The app sends no decision when it is locked, when the server is not connected, when the row it drew is no longer the one in the latest list, or when a shortened command was not opened in full. It sends no approval for a command with a hidden part.
 
 If a card on an agent's screen asks for the same command in the same tab, only the card is shown, because the agent waits on it. If the card goes and the request is still open, the request shows.
 

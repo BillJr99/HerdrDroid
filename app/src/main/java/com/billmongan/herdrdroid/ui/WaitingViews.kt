@@ -42,6 +42,7 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.questions.ASK_MASKED
 import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.questions.ODD_COMMAND
 import com.billmongan.herdrdroid.questions.StuckMessage
@@ -111,7 +112,7 @@ internal fun undoText(undo: Undo): String = when (undo) {
 }
 
 /** What the queue card shows of a request besides the request itself. */
-internal data class AskView(val whole: String?, val note: String? = null, val busy: Boolean = false)
+internal data class AskView(val whole: String?, val note: String? = null, val busy: Boolean = false, val masked: Boolean = false)
 
 /**
  * A request from a server's approval queue: what it does, whether it can be undone, why it asks, and where it runs. The
@@ -152,8 +153,9 @@ internal fun AskCard(row: AskRow, view: AskView, now: Long, onOpenWhole: () -> U
             val shown = view.whole ?: item.command
             if (!private && !BangCommands.valid(shown)) Text(ODD_COMMAND, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.testTag("ask-odd"))
+            if (view.masked) Text(ASK_MASKED, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-masked"))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Button(onClick = onApprove, enabled = seen && !view.busy, modifier = Modifier.testTag("ask-approve")
+                Button(onClick = onApprove, enabled = seen && !view.busy && !view.masked, modifier = Modifier.testTag("ask-approve")
                     .semantics { contentDescription = "Approve for ${row.agentName} on ${row.serverLabel}" }) { Text(if (view.busy) "Sending…" else "Approve") }
                 OutlinedButton(onClick = onDeny, enabled = !view.busy, modifier = Modifier.testTag("ask-deny")
                     .semantics { contentDescription = "Deny for ${row.agentName} on ${row.serverLabel}" }) { Text("Deny") }

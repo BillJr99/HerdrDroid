@@ -19,6 +19,8 @@ internal data class AskItem(
     val id: String, val digest: String, val created: Long, val expires: Long,
     val pane: String, val tab: String, val agent: String, val host: String, val cwd: String,
     val command: String, val cut: Boolean, val summary: String, val reason: String, val undo: Undo,
+    /** A part of [command] is hidden, so nobody can judge it from here: never approved in the app. */
+    val masked: Boolean = false,
 )
 
 /** A read of the queue: its open requests, and the server's clock (seconds). */
@@ -40,6 +42,7 @@ private fun askItem(o: JSONObject): AskItem? {
         id, digest, o.optLong("created"), o.optLong("expires"), o.text("pane"), o.text("tab"), o.text("agent"),
         o.text("host"), o.text("cwd"), o.text("command"), cut, o.text("summary").trim(), o.text("reason").trim(),
         when (o.text("undo")) { "yes" -> Undo.YES; "no" -> Undo.NO; else -> Undo.UNKNOWN },
+        masked = o.has("masked") && o.opt("masked") != false,
     )
 }
 
