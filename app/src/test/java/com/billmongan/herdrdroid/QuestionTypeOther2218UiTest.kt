@@ -61,7 +61,11 @@ class QuestionTypeOther2218UiTest {
         val f = SuccessiveCardAnswerTest.Fixture("claude", before)
         try {
             mount(f)
-            f.afterSend = onOther
+            // Claude ticks the row as the text goes in, and Enter moves on to Next (captures/hd2232/typed-answer/c3).
+            val typed = onOther.replace("Type something else", "[✔] Custom tab two")
+            require(typed != onOther) { "the typed row replacement did not apply" }
+            f.afterTextFn = { typed }
+            f.afterKeys = { k -> if (k == "enter") typed.replace("❯", " ").replace("       Next", "  ❯    Next") else onOther }
             rule.onNodeWithTag("chat-typed-answer-input").assertDoesNotExist()
             rule.onNode(hasText("Type something else", substring = true) and hasClickAction()).performScrollTo().performClick()
             rule.onNodeWithTag("chat-typed-answer-input").assertIsDisplayed()

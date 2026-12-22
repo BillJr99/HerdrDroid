@@ -1,0 +1,180 @@
+package com.billmongan.herdrdroid
+
+import android.os.Looper
+import androidx.compose.runtime.MutableState
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
+import com.billmongan.herdrdroid.transcript.Item
+import com.billmongan.herdrdroid.transcript.ToolItem
+import com.billmongan.herdrdroid.transcript.ToolState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
+
+/**
+ * 2.2.32 (the user, 2026-12-22: "Not sent the question may be new please fix"): the question that is still open takes a tap
+ * however long the person read or typed. Lines that move by themselves, another width and a new connection are no sign
+ * of a new question. Another tool call is one, and an old Yes never approves a later permission prompt.
+ *
+ * The dialogs are captures; the rows above the permission prompt are invented.
+ */
+@RunWith(AndroidJUnit4::class)
+class SlowTap2232Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+
+    private fun res(path: String) = checkNotNull(javaClass.getResource("/$path")) { path }.readText()
+    private fun menu(name: String) = res("captures/hd2232/typed-answer/$name.ansi")
+
+    private val dialog = res("reverify-2219/perm-before.visible.ansi").split("\n").let { rows ->
+        rows.drop(rows.indexOfFirst { "────────" in it }).joinToString("\n")
+    }
+    private val work = (1..12).map { "● Looked at part $it of the folder and wrote its size down for the table." }
+
+    /** The permission prompt under [above], while [agents] background agents have worked for [seconds]. */
+    private fun asks(agents: Int = 7, seconds: Int = 12, above: List<String> = work) = (above + listOf(
+        "✻ Waiting for $agents background agents to finish", "● $agents background agents running (↓ to manage)",
+        "   ├ Sizes · ${seconds / 4} tool uses", "   └ Dates · ${seconds / 6} tool uses",
+        "✻ Counting… (${seconds}s · ↓ ${seconds * 3} tokens)", "")).joinToString("") { "$it\r\n" } + dialog
+
+    private fun run(frame: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture("claude", frame)
+        try {
+            f.reconnected(); f.foreground(true)
+            AppViewModel::class.java.getDeclaredField("readers").apply { isAccessible = true }.set(f.vm, emptySet<String>())
+            f.vm.holdReconnectForTest()
+            f.vm.openPane("p1")
+            repeat(3) { f.readSelectedPane() }
+            f.test()
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    private fun <T> SuccessiveCardAnswerTest.Fixture.put(name: String, value: T) {
+        @Suppress("UNCHECKED_CAST")
+        (AppViewModel::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }.get(vm) as MutableState<T>).value = value
+    }
+
+    private fun SuccessiveCardAnswerTest.Fixture.card(): Prompt =
+        checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude")).also { check(it.choices.isNotEmpty()) { "$it" } }
+
+    private fun SuccessiveCardAnswerTest.Fixture.tap(card: Prompt, label: String) {
+        val choice = card.choices.first { it.label.startsWith(label) }
+        vm.giveCardAnswer("p1", vm.pane("p1"), card, AnswerAct.Pick(choice), choice.label)
+    }
+
+    private fun SuccessiveCardAnswerTest.Fixture.settle(ms: Long = 2_500) {
+        val end = System.nanoTime() + ms * 1_000_000
+        drainWithTime { System.nanoTime() > end }
+    }
+
+    private fun slow() = ShadowSystemClock.advanceBy(Duration.ofSeconds(20))
+    private fun SuccessiveCardAnswerTest.Fixture.note() = vm.heldAnswer("fixture", "p1")?.note
+
+    @Test fun aSlowTapOnAPermissionPromptGoesWhileAgentsWork() = run(asks()) {
+        val card = card()
+        slow()
+        frame = asks(agents = 5, seconds = 44)
+        afterSend = "● Done.\n\n❯ "
+        tap(card, "Yes"); settle()
+        assertEquals("${note()}", listOf("enter"), sent)
+    }
+
+    @Test fun aSlowTapGoesWhenThePaneChangedItsWidth() = run(asks()) {
+        val card = card()
+        slow()
+        frame = asks(seconds = 40, above = work.flatMap { listOf(it.take(40).substringBeforeLast(' '), "  " + it.drop(it.take(40).substringBeforeLast(' ').length + 1)) })
+        afterSend = "● Done.\n\n❯ "
+        tap(card, "Yes"); settle()
+        assertEquals("${note()}", listOf("enter"), sent)
+    }
+
+    @Test fun aTapBeforeAReconnectGoesToTheSamePermissionPrompt() = run(asks()) {
+        val card = card()
+        put("link", Link.RECONNECTING)
+        tap(card, "Yes"); settle(600)
+        assertEquals(emptyList<String>(), sent)
+        frame = asks(agents = 6, seconds = 50)
+        afterSend = "● Done.\n\n❯ "
+        swapConnection(); reconnected(); settle()
+        assertEquals("${note()}", listOf("enter"), sent)
+    }
+
+    /** The first was answered at the computer, and the agent asks to run the same command again. */
+    @Test fun anOldYesNeverApprovesTheSamePromptAskedAgain() = run(asks()) {
+        val card = card()
+        slow()
+        frame = asks(seconds = 44, above = work + listOf("  ⎿  a.txt", "     b.txt", "● The list looks short, so once more."))
+        tap(card, "Yes"); settle()
+        assertEquals(emptyList<String>(), sent)
+        assertEquals(ANSWER_ASK_IS_NEW, note())
+    }
+
+    /** The app itself saw the first one close while the answer waited, so rows that look the same prove nothing. */
+    @Test fun anAnswerThatWaitedEndsWithItsPrompt() = run(asks()) {
+        val card = card()
+        put("link", Link.RECONNECTING)
+        tap(card, "Yes"); settle(600)
+        assertEquals(AnswerPhase.HELD, vm.heldAnswer("fixture", "p1")?.phase)
+        vm.questionClosed("fixture", checkNotNull(vm.pane("p1")).copy(status = Status.WORKING), "● Done.\n\n❯ ")
+        swapConnection(); reconnected(); settle()
+        assertEquals(emptyList<String>(), sent)
+        assertEquals(ANSWER_ASK_IS_NEW, note())
+    }
+
+    /** A menu approves nothing: its own words and choices are enough, whatever stands above it. */
+    @Test fun aSlowTapOnAMenuNeedsNoRowsAbove() = run(menu("b1-0open")) {
+        val card = card()
+        slow()
+        frame = menu("b1-0open").replace("Sample", "Another job")
+        afterKeys = { k -> if (k == "enter") menu("b1-3after") else null }
+        tap(card, "\$240"); settle()
+        assertEquals("${note()}", listOf("enter"), sent)
+    }
+
+    private val words = "it was a separate allotment, because the shop's plan changed for a week"
+
+    private fun SuccessiveCardAnswerTest.Fixture.type(card: Prompt) {
+        val draft = AppViewModel.ChatAnswerDraft(vm.paneTextTarget, card, card.choices.single { isTypedAnswerChoice(it.label) }).withText(words)
+        vm.setChatAnswerDraft("fixture", "p1", draft)
+        assertEquals(true, vm.giveTypedAnswer("fixture", vm.pane("p1"), card, draft))
+        settle(4_000)
+    }
+
+    @Test fun wordsTypedSlowlyGoToTheMenuThatIsStillOpen() = run(menu("b1-0open")) {
+        val card = card()
+        slow()
+        frame = menu("b1-0open").replace("Sample", "Another job")
+        afterKeys = { k -> when (k) { "down down down" -> menu("b1-1focus"); "enter" -> menu("b1-3after"); else -> null } }
+        afterTextFn = { menu("b1-2typed") }
+        type(card)
+        assertEquals("${note()}", listOf("down down down", "text:$words", "enter"), sent.map { it.replace("'\"'\"'", "'") })
+        assertNull("the words went, so the box is empty", vm.chatAnswerDraft("fixture", "p1"))
+    }
+
+    private fun asked(id: String) = listOf<Item>(ToolItem(id, id, "AskUserQuestion", "AskUserQuestion", "ask",
+        res("captures/hd2232/typed-answer/ask2.json"), null, null, null, ToolState.RUNNING))
+
+    /** Another call with the same words is another question; the words typed stay for it. */
+    @Test fun anotherCallGetsNothingAndTheWordsStay() = run(menu("b1-0open")) {
+        vm.transcriptPane = "p1"
+        put("transcriptItems", asked("first"))
+        val card = card()
+        slow()
+        // Given to the first call; the log shows the second one open by the time it goes.
+        vm.giveAnswer(HeldAnswer("fixture", checkNotNull(vm.pane("p1")), card,
+            AnswerAct.Typed(card.choices.last(), words), words).also { it.call = "first"; it.above = emptyList(); put("transcriptItems", asked("second")) })
+        settle()
+        assertEquals(emptyList<String>(), sent)
+        assertEquals(ANSWER_ASK_IS_NEW, note())
+        assertEquals(words, vm.chatAnswerDraft("fixture", "p1")?.text)
+    }
+}

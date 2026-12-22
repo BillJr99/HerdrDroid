@@ -1,0 +1,23 @@
+{
+ "questions": [
+  {
+   "question": "When does that print shop credit expire? I couldn't find a date in what you told the desk. The ledger currently says March 31, but the earlier allotment was due to expire on March 23.",
+   "header": "Expiry date",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "March 23",
+     "description": "The desks use the credit up by tomorrow night."
+    },
+    {
+     "label": "March 31",
+     "description": "The desks use it up by the end of the month."
+    },
+    {
+     "label": "Not sure",
+     "description": "I treat it as March 23, so nothing is lost if that turns out to be right."
+    }
+   ]
+  }
+ ]
+}
