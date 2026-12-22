@@ -25,7 +25,7 @@ private val MUSE_ASK_STEP = Regex("""^\s*(\d{1,2}) of (\d{1,2})$""")
 private val MUSE_ASK_NOTE = Regex("""^\s*Note \(optional\):.*$""")
 private val MUSE_SUBMIT_COUNT = Regex("""^(Submit answer) \(\d+ checked\)$""")
 private val MUSE_REVIEW_ROW = Regex("""^ {1,4}(⟩ | {2})(\S.*)$""")
-private const val MUSE_REVIEW = "Review answers before submit"
+internal const val MUSE_REVIEW = "Review answers before submit"
 private val MUSE_BOX_RULE = Regex("""^\s*─{8,}\s*$""")
 private val MUSE_STATUS = Regex("""^\s*muse-\S+ · .*$""")
 
