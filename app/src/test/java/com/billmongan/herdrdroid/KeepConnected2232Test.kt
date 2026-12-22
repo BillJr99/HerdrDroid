@@ -213,6 +213,10 @@ class KeepConnected2232Test {
         vm.onNetworkChanged("cellular"); idle(10_000)
         away(60_000); vm.onForeground(); idle(1_000); Thread.sleep(50); idle()
         assertEquals(emptyList<String>(), commands.toList())
+        // Away and back again, still locked: the kept link still waits for the unlock.
+        vm.onBackground(); away(60_000); vm.onForeground(); idle(1_000); Thread.sleep(50); idle()
+        assertEquals(emptyList<String>(), commands.toList())
+        assertEquals(Link.RECONNECTING, vm.link)
         vm.unlocked()
         until("the check after the unlock") { checks() == 1 && vm.link == Link.CONNECTED }
         assertSame(before, ssh.connectionIdentity)
