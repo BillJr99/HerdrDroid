@@ -683,15 +683,15 @@ captures/hd2232-render/omp/two-q2-other-typed	CARD	Which games should we bring?	
 captures/hd2232-render/omp/two-submit	CARD		Submit all answers | Cancel the questions (Esc)	
 captures/hd2232-render/omp/two-submit-typed	CARD		Cancel the questions (Esc)	
 captures/hd2232-render/omp/single	CARD	Which lamp colour suits the sample room?	Red \u2014 warm and cosy for late evenings. | Blue \u2014 cool and calm for a focused atmosphere. | Other: type your own | Submit all answers | Cancel the questions (Esc)	
-captures/hd2232-render/muse/trust	CARD	Do you trust this workspace?	Trust and continue | Quit	
+captures/hd2232-render/muse/trust	CARD	Only trust this workspace when you trust its contents.	Trust and continue | Quit	
 captures/hd2232-render/muse/two-q1	CARD	Which snack should the sample picnic have	Apples (Recommended) | Pretzels | Popcorn | None of the above | Tell Muse what to do instead	
 captures/hd2232-render/muse/two-q1-down	CARD	Which snack should the sample picnic have	Apples (Recommended) | Pretzels | Popcorn | None of the above | Tell Muse what to do instead	
 captures/hd2232-render/muse/two-q2	CARD	Which games should we bring?	[ ] Cards (Recommended) | [ ] Chess | [ ] Kites | [ ] None of the above | Submit answer | Tell Muse what to do instead	
 captures/hd2232-render/muse/two-q2-ticked	CARD	Which games should we bring?	[x] Cards (Recommended) | [ ] Chess | [ ] Kites | [ ] None of the above | Submit answer | Tell Muse what to do instead	
 captures/hd2232-render/muse/two-q2-submit-row	CARD	Which games should we bring?	[ ] Cards (Recommended) | [ ] Chess | [x] Kites | [ ] None of the above | Submit answer | Tell Muse what to do instead	
-captures/hd2232-render/muse/two-q2-note	CARD	Which games should we bring?		
+captures/hd2232-render/muse/two-q2-note	NONE			a note field is open and takes the keys: Chat shows the raw keys, pinned in NewAskBoxes2232Test
 captures/hd2232-render/muse/two-review	CARD	Review answers before submit	Snack: Pretzels | Games: Kites | Submit answers | Interrupt turn	
 captures/hd2232-render/opencode/two-q1	CARD	Which snack should the sample picnic have	Apples | Pretzels | Popcorn | Type your own answer	
 captures/hd2232-render/opencode/two-q2	CARD	Which games should we bring?	[ ] Chess | [ ] Cards | [ ] Kites | [ ] Type your own answer	
 captures/hd2232-render/opencode/two-q2-ticked	CARD	Which games should we bring?	[✓] Chess | [ ] Cards | [ ] Kites | [ ] Type your own answer	
-captures/hd2232-render/opencode/two-review	CARD		Submit	
+captures/hd2232-render/opencode/two-review	CARD		Submit answers	

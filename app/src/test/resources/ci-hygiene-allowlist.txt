@@ -232,3 +232,26 @@ em-dash | app/src/test/resources/screens/junie/captured-2.2.20/run-short.ansi | 
 em-dash | app/src/test/resources/screens/junie/captured-2.2.20/run-short.ansi | 3 | 1 | Captured Junie pane read preserved verbatim for parser tests
 em-dash | app/src/test/resources/screens/junie/captured-2.2.20/run-short.ansi | 4 | 1 | Captured Junie pane read preserved verbatim for parser tests
 em-dash | app/src/test/resources/screens/junie/captured-2.2.20/run-short.ansi | 5 | 1 | Captured Junie pane read preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/muse/two-q1-down.ansi | 10 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/muse/two-q1.ansi | 10 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/muse/two-q2-note.ansi | 9 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/muse/two-q2-submit-row.ansi | 10 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/muse/two-q2-ticked.ansi | 10 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/muse/two-q2.ansi | 10 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/muse/two-review.ansi | 17 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/omp/single.ansi | 3 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/omp/single.ansi | 19 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/omp/single.ansi | 20 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/omp/two-q1-down.ansi | 15 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/omp/two-q1-down.ansi | 16 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/omp/two-q1-down.ansi | 17 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/omp/two-q1.ansi | 15 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/omp/two-q1.ansi | 16 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/omp/two-q1.ansi | 17 | 1 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/omp/two-q2-other-open.ansi | 15 | 3 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/omp/two-q2-other-typed.ansi | 15 | 3 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/omp/two-q2-other.ansi | 15 | 3 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/omp/two-q2-ticked.ansi | 15 | 3 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/omp/two-q2.ansi | 15 | 3 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/omp/two-submit-typed.ansi | 15 | 3 | Captured external agent CLI terminal output preserved verbatim for parser tests
+em-dash | app/src/test/resources/captures/hd2232-render/omp/two-submit.ansi | 15 | 3 | Captured external agent CLI terminal output preserved verbatim for parser tests

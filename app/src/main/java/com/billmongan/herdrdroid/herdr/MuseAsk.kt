@@ -108,7 +108,8 @@ private fun museReview(rows: List<String>, end: Int): Prompt? {
         if (m != null) found += Row(i, m.groupValues[1] == "⟩ ", m.groupValues[2]) else (found.lastOrNull() ?: return null).label += " " + rows[i].trim()
     }
     val focus = found.indices.singleOrNull { found[it].focus }
-    if (focus == null || found.none { it.label == "Submit answers" }) return Prompt(MUSE_REVIEW, emptyList(), region = rows.subList(top, end + 1), museAsk = true)
+    // Still being drawn, or not the review as it is known.
+    if (focus == null || found.none { it.label == "Submit answers" }) return null
     return Prompt("$MUSE_REVIEW?", found.mapIndexed { i, r -> Choice(r.label, "${i + 1}", pressEnter = false) }, selected = "${focus + 1}", museAsk = true)
         .also { p -> p.dialogRows = DialogRows(rows.subList(top, end + 1).map(::cardRegionRow), found.map { it.at - top }) }
 }
