@@ -199,18 +199,22 @@ internal fun backgroundStep(agent: String?, screen: String): BackgroundStep? {
     }
 }
 
+/** Claude's footer, the row over its helper list: "  ⏵⏵ auto mode on · …", "  ⏸ manual mode on", "  ? for shortcuts", "  ! for shell mode". */
+private val HELPER_LIST_FOOTER = Regex("""^ {1,4}(?:⏵⏵?|⏸|[?!]) \S.*$""")
+
 /** A helper in the list under Claude's box ("  ◯ general-purpose  Sleeping…  23s"), or its overflow row ("  ↓ 4 more"). */
 private val HELPER_LIST_ROW = Regex("""^ {2}(?:[●◯○◉✓✔✗✘] \S.*? {2,}\S.*|[↓↑] \d+ more)$""")
 
 /**
  * [screen] without the list of Claude's helpers under its input box, main selected: the rows the computer's check
- * judges (2.2.32). Every row must have the list's own shape, so a panel that only begins like it stays.
+ * judges (2.2.32). Every row must have the list's own shape, and the list must stand one blank row under Claude's
+ * footer, as in every capture, so a panel that only looks like it stays.
  */
 internal fun withoutHelperList(screen: String): String {
     val raw = screen.replace("\r", "").split("\n")
     val rows = raw.map { stripAnsi(it).trimEnd() }
     val main = rows.indexOfLast { it.isNotBlank() && !HELPER_LIST_ROW.matches(it) }
-    return if (main >= 0 && rows[main] == "  ● main") raw.take(main).joinToString("\n") else screen
+    return if (main >= 2 && rows[main] == "  ● main" && rows[main - 1].isBlank() && HELPER_LIST_FOOTER.matches(rows[main - 2])) raw.take(main).joinToString("\n") else screen
 }
 
 /** At most three rows under Claude's input box, its helper list aside: more is a panel. Kept in step with [BACKGROUND_CHECK]. */
@@ -271,11 +275,11 @@ internal val BACKGROUND_CHECK = """
     if step.startswith('claude'):
         # 2.2.32: the list Claude draws under its box while helpers run ("  ● main", "  ◯ general-purpose  …", "  ↓ 4 more")
         # is not a panel: without it, the rules below judge the same rows as with no helper. Only with main selected, and
-        # only when every row has the list's own shape. Kept in step with withoutHelperList.
+        # only when every row has the list's own shape, one blank row under Claude's footer. Kept in step with withoutHelperList.
         cut = len(rows)
         while cut and (not rows[cut - 1].strip() or re.match(r'^ {2}(?:[●◯○◉✓✔✗✘] \S.*? {2,}\S|[↓↑] \d+ more$)', rows[cut - 1])):
             cut -= 1
-        if cut and rows[cut - 1] == '  ● main':
+        if cut > 2 and rows[cut - 1] == '  ● main' and not rows[cut - 2].strip() and re.match(r'^ {1,4}(?:⏵⏵?|⏸|[?!]) \S', rows[cut - 3]):
             rows = rows[:cut - 1]
     def tail(n):
         return rows[-n:]

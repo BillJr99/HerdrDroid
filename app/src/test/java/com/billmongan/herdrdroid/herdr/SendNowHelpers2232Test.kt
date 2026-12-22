@@ -147,6 +147,29 @@ class SendNowHelpers2232Test {
         }
     }
 
+    /** Simulated: [rows] put between Claude's footer and its real "  ● main" helper list, so the list itself is cut. */
+    private fun over(rows: String) = two.replaceFirst("to manage\u001B[0m\n\n", "to manage\u001B[0m\n$rows").also { assertNotEquals(two, it) }
+
+    private fun assertNoKey(name: String, s: String) {
+        assertFalse(name, backgroundCheckPasses(BackgroundStep.CLAUDE_QUEUED, s))
+        assertEquals(name, BACKGROUND_REFUSED_EXIT, guard(s, saw = two))
+    }
+
+    @Test fun aPanelOverAMainRowIsStillAPanel() {
+        assertNoKey("a tall panel", over("  Switch view\n  one\n  two\n  three\n\n"))
+        assertNoKey("a question", over("  Do you want to proceed?\n\n"))
+        assertNoKey("a key hint", over("  Enter to select\n\n"))
+        assertNoKey("a key hint under the list", two.trimEnd() + "\n  Enter to select")
+    }
+
+    @Test fun aShortPanelOverAMainRowIsStillAPanel() {
+        assertNoKey("a title", over("  Switch view\n"))
+        assertNoKey("a title and a blank row", over("\n  Switch view\n\n"))
+        assertNoKey("two rows", over("  Switch view\n  Pick one\n\n"))
+        // Claude draws its helper list one blank row under its footer in every capture.
+        assertNoKey("rows right under the footer", over(""))
+    }
+
     @Test fun afterTheKeyTheQueueIsReadAgainNotAssumed() {
         assertEquals(2, claudeQueueHeld(two))
         assertEquals(0, claudeQueueHeld(taken))
