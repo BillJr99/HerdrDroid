@@ -37,4 +37,23 @@ class DottedTabs2233Test {
         assertEquals("Map small", card.parts!!.tabs.single { it.current }.title)
         assertTrue(card.question, card.question.replace(Regex("\\s+"), " ").let { it.startsWith("Test each green one") && it.endsWith("harbor 9.9 weather?") })
     }
+
+    /** A slow link brings the menu in parts, each for many reads. The keys may come up meanwhile; the card still follows. */
+    @Test fun aMenuThatArrivesLateStillBecomesACard() {
+        val rows = drawn.trimEnd('\n').lines()
+        val confirm = QuestionConfirm()
+        val reads = QuestionReads()
+        fun read(raw: String): QuestionState {
+            val text = sanitizeStyledLivePaneText(raw)
+            val card = detectPrompt(text, true, "claude", "2.1.354")
+            val shows = confirm.decide("m", card?.let { questionRead(text, it, "claude", "2.1.354", true) }).shows
+            return reads.onRead("m", text, "claude", card, shows == CardShows.CARD, waits = true)
+        }
+        for (part in listOf(rows.size / 3, rows.size / 2, rows.size - 2)) repeat(20) {
+            val state = read(rows.take(part).joinToString("\n"))
+            assertTrue("$part rows: $state", state != QuestionState.NONE)
+        }
+        val whole = (1..3).map { read(drawn) }
+        assertEquals("$whole", QuestionState.READ, whole.last())
+    }
 }
