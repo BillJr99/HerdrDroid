@@ -27,7 +27,9 @@ internal fun claudeFrame(row: String, working: Boolean = true, helpers: Int = 9,
 
 /** Antigravity 1.6.1's box and status row, [mode] as its chip (none in the default mode). Invented. */
 internal fun agyFrame(mode: String?, working: Boolean = true, effort: String = "high"): String = listOf(
-    "  The sample answer goes on here.", "", RULE, ">", RULE,
+    "  The sample answer goes on here.", "", RULE,
+    // After a mode change it says so in the empty box, in grey.
+    ">" + (mode?.let { " \u001B[90m${it.replaceFirstChar(Char::uppercase)} mode: a sample description (shift+tab to cycle)\u001B[39m" } ?: ""), RULE,
     (if (working) "esc to cancel" else "? for shortcuts") + " ".repeat(40) + (mode?.let { "$it · " } ?: "") + "Gemini Neon · $effort",
 ).joinToString("\n")
 
