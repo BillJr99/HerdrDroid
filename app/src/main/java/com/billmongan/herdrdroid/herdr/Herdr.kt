@@ -2604,19 +2604,11 @@ internal const val CLAUDE_TITLE_OFF_NOTE = CLIPPED_TOP_UNAVAILABLE_NOTE
 internal class ClaudeFramed(val lines: List<QLine>, val topOffScreen: Boolean, /** 2.2.7: the top rule's row, or -1 when off the read. */ val top: Int = -1)
 
 /**
- * 2.2.4 (the user: "herdrDroid failed to render that yes no question"): Claude Code 2.1.330's permission
- * dialog read by its structure, however tall its command is. From the options up: "Do you want to
- * …?" (a row or two), the explanation (a rule's or a hook's reason, in the "│" gutter or not), a
- * dashed rule, the command's rows, all in the "│" gutter, a dashed rule, the description and the
- * title, and the plain rule on top. The generic walk read at most 20 rows above the options once it
- * had the question, so a tall command lost its title and description, and it took each "│" row after
- * the first as text or as a "$ " command of its own. Here every gutter row is one line of the command,
- * in order, its indentation kept; a row that filled the frame and goes on in the next row is one line.
- * A dialog taller than the screen, whose command runs from the screen's top row with no dashed rule
- * above it, reads with [CLAUDE_TOP_OFF_NOTE] and [ClaudeFramed.topOffScreen]. Anything else (no
- * dashed rules, a row outside the gutter among the command rows, more than a title and a description
- * above the command, chat above the dialog with no rule between) is not this layout: null, and the
- * generic walk reads it as before.
+ * 2.2.4: Claude Code 2.1.330's permission dialog read by its structure, however tall its command is. From the
+ * options up: "Do you want to …?", the explanation, a dashed rule, the command's rows in the "│" gutter, a dashed
+ * rule, the description and title, and the plain rule on top. Every gutter row is one line of the command, in order,
+ * indentation kept; a row that filled the frame and goes on is one line. A dialog taller than the screen reads with
+ * [CLAUDE_TOP_OFF_NOTE] and [ClaudeFramed.topOffScreen]. Any other layout is null, and the generic walk reads it.
  */
 private val CLAUDE_EDIT_DIFF_ROW = Regex("""^ {0,3}\d+ {1,6}(?:[-+] ?)?\S.*$""")
 
@@ -7707,19 +7699,14 @@ internal fun ompApprovalRegion(shown: List<String>): OmpRegion? {
 }
 
 /**
- * 2.2.8 (the user: "Hermes will ask a question occasionally that does not render in chat"): the two rows of
- * Hermes's modern composer that it redraws every second while a prompt waits, neither part of the
- * question: the composer's top rule (a spinner frame and the turn's running time on its left) and the
- * footer under it (the model, context gauge and timers). Only when they are proven to be the composer
- * under a live prompt, on a pane whose agent is Hermes: the last row on the screen with text is the
- * footer in Hermes's own shape ([CARD_HERMES_FOOTER]: "☤ <model> · ~188K/500K · …"), right under the composer's
- * bottom rule, right under a waiting input row ("⚠ ❯", "? ❯", "✎ ❯ …"), right under the top rule, right
- * under Hermes's hint row ([CARD_HERMES_HINT]). Each stands for itself as one fixed row; the hint, the
- * input row and every row of the prompt above count as they are. Returns the two indices, or null, and
- * when the layout can't be established every row keeps its bytes. Review 3 (Codex): the checks on the
- * computer take the agent from the occupant they read ("agent": "hermes", herdr's own name); the app
- * passes the pane's agent, so a pane whose name the app maps to Hermes but herdr does not reads
- * differently and the answer is refused, never sent. [CARD_SEND_CHECK] and card-check.sh apply exactly this rule.
+ * 2.2.8: the two rows of Hermes's modern composer that it redraws every second while a prompt waits, neither part
+ * of the question: the composer's top rule (spinner and turn time) and the footer under it (model, context, timers).
+ * Only for a Hermes pane where the composer is proven to sit under a live prompt: from the bottom, its footer
+ * ([CARD_HERMES_FOOTER]: "☤ <model> · ~188K/500K · …"), bottom rule, waiting input row ("⚠ ❯", "? ❯", "✎ ❯ …"),
+ * top rule and hint row ([CARD_HERMES_HINT]). Each of the two stands as one fixed row; every other row counts as it
+ * is. Returns the two indices, or null (every row then keeps its bytes). The checks on the computer take the agent
+ * from the occupant they read (herdr's own name), so a pane whose name only the app maps to Hermes reads differently
+ * and the answer is refused. [CARD_SEND_CHECK] and card-check.sh apply exactly this rule.
  */
 private fun hermesComposerRows(shown: List<String>): Pair<Int, Int>? {
     val footer = shown.indexOfLast { it.isNotEmpty() }
