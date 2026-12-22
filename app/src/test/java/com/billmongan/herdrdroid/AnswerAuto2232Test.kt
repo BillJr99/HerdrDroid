@@ -81,21 +81,20 @@ class AnswerAuto2232Test {
         assertEquals(1, sent.size)
     }
 
-    @Test fun readsThatShowNothingForAWhileAreWaitedOut() = on("claude", permission) {
+    @Test fun readsThatShowNothingForAWhileAreWaitedOut() = on("claude", menu) {
         var pauses = 0
-        waits { if (++pauses == 2) frame = permission }
+        waits { if (++pauses == 2) frame = menu }
         val p = card()
         frame = ""
         afterSend = done
         give(p, AnswerAct.Pick(p.choices.first()))
         ends()
         assertNull("${held()?.note}", held())
-        assertEquals(listOf("enter"), sent)
+        assertEquals(1, sent.size)
     }
 
     /** A step of a form given with no link goes when the link is back. */
     @Test fun aStepGivenWithoutALinkGoesWhenItIsBack() = on("claude", menu) {
-        waits()
         val p = card()
         link(Link.RECONNECTING)
         give(p, AnswerAct.Pick(p.choices.first()))

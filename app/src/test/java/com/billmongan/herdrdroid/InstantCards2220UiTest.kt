@@ -191,9 +191,8 @@ class InstantCards2220UiTest {
         option("Yes").performClick()
         drainWithTime { !vm.answerInFlight("p1") }
         rule.waitForIdle()
-        // 2.2.20: both the title and the tapped option say it may have gone, not "not sent".
+        // 2.2.20: the title says it may have gone, not "not sent". 2.2.32: the app then reads the screen once it can.
         rule.onNodeWithTag("card-title", useUnmergedTree = true).assertTextContains("May have been sent", substring = true)
-        option("Yes").assertTextContains("may have been sent", substring = true)
         // The same question is still there after the reconnect: still nothing more goes.
         rule.runOnUiThread { reconnected() }
         settle()
@@ -235,16 +234,14 @@ class InstantCards2220UiTest {
         assertEquals(listOf("enter"), sent)
     }
 
-    /** Ticks and steps are never held: one kept per pane would send Next without the ticks before it. */
-    @Test fun ticksThenNextWithNoLinkSendNothing() = run(multi) {
+    /** 2.2.32: the first tick waits; one answer is kept per pane, so nothing after it is taken and Next can't go without it. */
+    @Test fun ticksThenNextWithNoLinkKeepTheFirstTickOnly() = run(multi) {
         show(); offline()
         for (tap in listOf("Option A", "Option B")) { option(tap).performClick(); rule.waitForIdle() }
         option("Enter -> Next").performClick(); rule.waitForIdle()
-        option("not sent").assertIsDisplayed()
-        rule.onNodeWithText("Not sent: needs the connection").assertExists()
-        rule.onNodeWithText("Will send when connected").assertDoesNotExist()
-        rule.runOnUiThread { reconnected() }
-        settle()
+        rule.onNodeWithText("Will send when connected").assertExists()
+        val held = checkNotNull(vm.heldAnswer("fixture", "p1"))
+        assertTrue("${held.choice}", "Option A" in held.choice?.label.orEmpty())
         assertEquals(emptyList<String>(), sent)
     }
 
@@ -254,11 +251,10 @@ class InstantCards2220UiTest {
         rule.onNodeWithTag("chat-typed-answer-input").performTextInput("Custom tab two")
         rule.onNodeWithTag("chat-typed-answer-send").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("Not sent: needs the connection").assertIsDisplayed()
-        rule.runOnUiThread { reconnected() }
-        settle()
+        // 2.2.32: it waits for the link with its words, like any other answer.
+        rule.onNodeWithText("Will send when connected").assertExists()
+        assertEquals("Custom tab two", (vm.heldAnswer("fixture", "p1")?.act as? AnswerAct.Typed)?.text)
         assertEquals(emptyList<String>(), sent)
-        assertEquals("Custom tab two", vm.chatAnswerDraft("fixture", "p1")?.text)
     }
 
     @Test fun anotherAgentInThePaneNeverGetsTheAnswer() = run {

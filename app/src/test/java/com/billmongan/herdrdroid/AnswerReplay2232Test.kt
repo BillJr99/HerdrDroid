@@ -33,7 +33,7 @@ class AnswerReplay2232Test {
         NONE,
         /** The screen moves between the app's read and the check before the keys, three times. */
         MOVES,
-        /** The first five reads after the tap catch the dialog half drawn. */
+        /** The dialog is half drawn for a second and a half after the tap. */
         HALF_DRAWN,
         /** The link is down at the tap and comes back as a new connection. */
         LINK,
@@ -46,16 +46,18 @@ class AnswerReplay2232Test {
     /** The pane: [real] is what it shows, and the app's reads may catch it half drawn. */
     private class Pane(val f: SuccessiveCardAnswerTest.Fixture, val trouble: Trouble) {
         var real = f.frame
-        private var gets = 0
+        private val halfUntil get() = begun + 1_500
+        private var begun = 0L
         private var checks = 0
         fun start() {
-            f.onPaneGet = { f.frame = if (trouble == Trouble.HALF_DRAWN && gets++ < 5) half() else real }
+            begun = android.os.SystemClock.elapsedRealtime()
+            f.onPaneGet = { f.frame = if (trouble == Trouble.HALF_DRAWN && android.os.SystemClock.elapsedRealtime() < halfUntil) half() else real }
             f.beforeCheck = { f.frame = if (trouble == Trouble.MOVES && checks++ < 3) half() else real }
         }
         private fun half() = real.lines().let { it.dropLast((it.size / 3).coerceAtLeast(3)) }.joinToString("\n")
     }
 
-    private fun isMove(keys: String) = keys.split(' ').all { it in setOf("up", "down", "left", "right", "ctrl+u", "tab", "shift+left") }
+    private fun isMove(keys: String) = keys.split(' ').all { it in setOf("up", "down", "left", "right", "ctrl+u", "tab", "shift+left", "z") }
 
     /** Why the answer did not go in, "" when it did, null when the capture has no answer to give from its card. */
     private fun replay(agent: String, frame: String, trouble: Trouble, act: (Prompt) -> AnswerAct?,
@@ -78,7 +80,10 @@ class AnswerReplay2232Test {
                 else { next?.also { pane.real = it } }
             }
             f.afterTextFn = { t -> text(t)?.also { pane.real = it } }
+            val linked = kotlinx.coroutines.CompletableDeferred<Unit>()
+            if (trouble != Trouble.LINK) linked.complete(Unit)
             val pass: suspend (Long) -> Unit = { ms ->
+                linked.await()
                 ShadowSystemClock.advanceBy(Duration.ofMillis(ms))
                 if (++waits >= 6) closing?.let { pane.real = it; f.frame = it; closing = null }
             }
@@ -88,12 +93,12 @@ class AnswerReplay2232Test {
             val at = checkNotNull(f.vm.pane("p1"))
             if (trouble == Trouble.LINK) f.link(Link.RECONNECTING)
             f.vm.giveAnswer(HeldAnswer("fixture", at, card, given, "answer"), confirmed = true)
-            if (trouble == Trouble.LINK) { shadowOf(Looper.getMainLooper()).idle(); f.swapConnection(); f.reconnected() }
+            if (trouble == Trouble.LINK) { shadowOf(Looper.getMainLooper()).idle(); f.swapConnection(); f.reconnected(); linked.complete(Unit) }
             try {
                 f.drainWithTime { f.vm.heldAnswer("fixture", "p1").let { it == null || it.phase == AnswerPhase.DROPPED } }
             } catch (e: AssertionError) { return "still ${f.vm.heldAnswer("fixture", "p1")?.phase}, sent ${f.sent}" }
             f.vm.heldAnswer("fixture", "p1")?.let { return "${it.note} sent ${f.sent}" }
-            val answers = f.sent.filter { !it.startsWith("text:") && !isMove(it) && it != "z" }
+            val answers = f.sent.filter { (given is AnswerAct.Pick || !it.startsWith("text:")) && !isMove(it) }
             return if (answers.size == 1) "" else "sent ${f.sent}"
         } finally {
             f.vm.clearForTest()
