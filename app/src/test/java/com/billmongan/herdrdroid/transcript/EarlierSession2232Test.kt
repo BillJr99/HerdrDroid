@@ -57,7 +57,7 @@ class EarlierSession2232Test {
             "codex" -> JSONObject().put("type", "session_meta").put("payload",
                 JSONObject().put("id", id).put("cwd", folder).put("source", "cli").apply(meta))
             "claude" -> JSONObject().put("type", "mode")
-            else -> JSONObject().put("type", "session").put("id", id).put("cwd", folder)
+            else -> JSONObject().put("type", "session").put("id", id).put("cwd", folder).apply(meta)
         }.apply { if (agent != "claude") put("timestamp", at0.toString()) })
         said.forEachIndexed { i, (role, s) ->
             val when_ = at0.plusSeconds(i * 60L + 1).toString()
@@ -68,6 +68,7 @@ class EarlierSession2232Test {
                 else -> JSONObject().put("type", "message").put("message", JSONObject().put("role", role).put("content", text("text", s)))
             }.put("timestamp", when_)
         }
+        if (agent == "omp") lines.add(0, JSONObject().put("type", "title").put("title", "a title")) // its first record, before the session's
         f.writeText(lines.joinToString("\n", postfix = "\n"))
         f.setLastModified(at0.plusSeconds(said.size * 60L).toEpochMilli())
         return f
@@ -127,6 +128,28 @@ class EarlierSession2232Test {
         log("codex", b, 10, chat("two"))
         log("codex", c, 20, chat("three")) { put("forked_from_id", b) }
         assertEquals("a fork holds its history already", mine, words(live("codex", c, b, c)))
+    }
+
+    /** herdr names pi's and Oh My Pi's sessions by path, so the pane's own is the last the app saw it in; several panes share a folder. */
+    @Test fun aPaneNamedByPathReadsItsOwnSessionsOnly() {
+        val d = "44444444-dddd-7000-8000-000000000004"
+        for (agent in listOf("pi", "omp")) {
+            fun shown(vararg chain: String) = words(read(agent, JSONObject().put("pane", "w1:p1").put("chain", JSONArray(chain.toList()))))
+            val mine = listOf("ask three", "reply three")
+            log(agent, b, 10, chat("two"))
+            log(agent, c, 20, chat("three"))
+            log(agent, d, 30, chat("another pane"))
+            assertEquals(agent, listOf("ask two", "reply two", "--") + mine, shown(b, c))
+            log(agent, b, 10, chat("elsewhere"), folder = "/fixture/other")
+            assertEquals("$agent: another folder", mine, shown(b, c))
+            log(agent, b, 10, chat("renamed")) { put("id", a) }
+            assertEquals("$agent: not the session its name says", mine, shown(b, c))
+            log(agent, b, 10, chat("two"))
+            log(agent, c, 20, chat("three")) { put("parentSession", b) }
+            assertEquals("$agent: a fork holds its history already", mine, shown(b, c))
+            // The pane's new session has no log yet: whatever is shown until then, nothing of this pane's goes above another's.
+            assertEquals("$agent: no log yet", listOf("ask another pane", "reply another pane"), shown(b, a))
+        }
     }
 
     /** Codex 0.179 logs a message it sends you while it goes on working only as an item_completed event. */
