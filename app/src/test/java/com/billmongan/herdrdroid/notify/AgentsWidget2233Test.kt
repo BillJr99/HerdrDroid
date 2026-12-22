@@ -86,7 +86,6 @@ class AgentsWidget2233Test {
         assertEquals("2", v.text(R.id.widget_count))
         assertEquals("1 working · 1 held", v.text(R.id.widget_summary))
         assertTrue(v.text(R.id.widget_list), v.text(R.id.widget_list).lines().first().endsWith("on Alpha, waiting 12 min"))
-        assertEquals(View.GONE, v.findViewById<View>(R.id.widget_when).visibility)
     }
 
     @Test fun theSmallWidgetHasTheCounts() {
@@ -106,16 +105,43 @@ class AgentsWidget2233Test {
         }
     }
 
+    private fun clock(at: Long, seenAt: Long = now + 10 * min) = AgentsWidget.clock(app, at, seenAt)
+
+    /** Android may redraw it late, so a fresh reading has its time too, and a screen reader hears it. */
+    @Test fun aFreshReadingHasItsTime() {
+        for (wide in listOf(true, false)) {
+            val v = shown(two().seen("b", "Beta", emptyList(), now + 2 * min) { false }, wide, at = now + 2 * min)
+            assertEquals("the older of the two", "As of ${clock(now)}", v.text(R.id.widget_when))
+            assertEquals(View.VISIBLE, v.findViewById<View>(R.id.widget_when).visibility)
+            assertTrue(v.contentDescription.toString(), "As of ${clock(now)}" in v.contentDescription)
+        }
+        assertTrue(clock(now), ":" in clock(now))
+        assertNotEquals("another day is named", clock(now, now), clock(now, now + 48 * 60 * min))
+    }
+
+    @Test fun theTimeLeavesRoomForThreeAgents() {
+        val s = WidgetState().seen("a", "Alpha", (1..3).map { pane("$it", Status.NEEDS_YOU) }, now) { false }
+        val d = app.resources.displayMetrics.density
+        val v = shown(s)
+        v.measure(View.MeasureSpec.makeMeasureSpec((276 * d).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec((117 * d).toInt(), View.MeasureSpec.EXACTLY))
+        v.layout(0, 0, v.measuredWidth, v.measuredHeight)
+        val list = v.findViewById<TextView>(R.id.widget_list)
+        assertEquals(3, list.lineCount)
+        assertTrue("${list.top} + ${list.layout.height} in ${v.height}", list.top + list.layout.height <= v.height)
+    }
+
     @Test fun anUnreadServerIsSaidToBeOld() {
-        assertEquals("Last seen up to 10 min ago", shown(two(), at = now + 10 * min).text(R.id.widget_when))
-        val apart = two().seen("b", "Beta", emptyList(), now + 194 * min) { false }
-        assertEquals("the oldest one", "Last seen up to 3 h ago", shown(apart, at = now + 200 * min).text(R.id.widget_when))
-        val three = apart.seen("c", "Gamma", emptyList(), now + 200 * min) { false }
-        assertEquals("2 servers last seen up to 3 h ago", shown(three, at = now + 200 * min).text(R.id.widget_when))
+        fun said(s: WidgetState, at: Long) = shown(s, at = at).text(R.id.widget_when)
+        assertEquals("Last seen from ${clock(now)}, 10 min ago", said(two(), now + 10 * min))
         val alone = WidgetState().seen("a", "Alpha", emptyList(), now) { false }
-        assertEquals("Last seen 10 min ago", shown(alone, at = now + 10 * min).text(R.id.widget_when))
-        val one = two().seen("b", "Beta", emptyList(), now + 10 * min) { false }
-        assertEquals("1 server last seen 10 min ago", shown(one, at = now + 10 * min).text(R.id.widget_when))
+        assertEquals("Last seen ${clock(now)}, 10 min ago", said(alone, now + 10 * min))
+        val later = now + 200 * min
+        val apart = two().seen("b", "Beta", emptyList(), now + 194 * min) { false }
+        assertEquals("the oldest one", "Last seen from ${clock(now, later)}, 3 h ago", said(apart, later))
+        val three = apart.seen("c", "Gamma", emptyList(), later) { false }
+        assertEquals("As of ${clock(later, later)}, 2 servers from ${clock(now, later)}", said(three, later))
+        val one = two().seen("b", "Beta", emptyList(), later) { false }
+        assertEquals("As of ${clock(later, later)}, 1 server ${clock(now, later)}", said(one, later))
         assertEquals("Open the app to connect", shown(WidgetState()).text(R.id.widget_when))
         assertEquals("a clock set back", null, WidgetState.age(-5 * min))
     }
@@ -124,7 +150,7 @@ class AgentsWidget2233Test {
         val v = shown(two(), at = now + 10 * min)
         val said = v.contentDescription.toString()
         assertTrue(said, said.startsWith("HerdrDroid. 2 waiting on you, 1 working, 1 held. Longest: "))
-        assertTrue(said, said.endsWith("Last seen up to 10 min ago. Opens the agent list."))
+        assertTrue(said, said.endsWith("Last seen from ${clock(now)}, 10 min ago. Opens the agent list."))
     }
 
     @Test fun lightAndDarkHaveTheirOwnColours() {
@@ -195,6 +221,30 @@ class AgentsWidget2233Test {
         AgentsWidget.update(app)
         AgentsWidget().onDisabled(app)
         assertTrue(shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms.isEmpty())
+    }
+
+    /** Nothing changed but the time it was read, which the widget shows. */
+    @Test fun theSameReadingAgainMovesTheTimeShown() {
+        val vm = AppViewModel(app)
+        try {
+            val a = Server(id = "wt", name = "Alpha", host = "127.0.0.1", port = 1, user = "fixa", herdrPath = "herdr")
+            @Suppress("UNCHECKED_CAST")
+            (AppViewModel::class.java.getDeclaredField("servers\$delegate").apply { isAccessible = true }.get(vm)
+                as androidx.compose.runtime.MutableState<Any?>).value = listOf(a)
+            place()
+            val alarms = shadowOf(app.getSystemService(AlarmManager::class.java))
+            val at = System.currentTimeMillis()
+            fun redrawnAfter(ms: Long): Boolean {
+                AgentsWidget().onDisabled(app)
+                vm.widgetSeen("wt", listOf(pane("1", Status.WORKING)), complete = true, now = at + ms)
+                return alarms.scheduledAlarms.isNotEmpty()
+            }
+            assertTrue(redrawnAfter(0))
+            assertFalse("not at every poll", redrawnAfter(30_000))
+            assertTrue(redrawnAfter(61_000))
+        } finally {
+            vm.clearForTest()
+        }
     }
 
     /** With no server left there is no later reading that would take its agents out. */
