@@ -152,5 +152,6 @@ internal fun CopyMenu(
             DropdownMenuItem(text = { Text("Copy box: " + BoxCopy.label(b)) }, onClick = { copy(b, "Copied box"); onDismiss() })
         }
         if (onSelect != null) DropdownMenuItem(text = { Text("Select text") }, onClick = { onSelect(); onDismiss() })
+        if (onSelect != null) SaveMessageItem(whole, onDismiss)
     }
 }

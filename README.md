@@ -330,6 +330,13 @@ If the question disappeared or changed, another agent took the pane, or the app 
 
 ### Usage, files and work
 
+- **Saved messages (2.2.33).** Keep the messages you send often. Open **⋯** next to the message box and choose **Saved messages**. Tap one to put it in the box, or hold it to send it now. A held message goes out through the box's own **Send**, with the same checks. It goes into the box and is not sent when the box already has text, when you are typing an answer, when it is a `!` command, or when a fill-in has no value.
+  - **Add one** from the box with **Save box text**, from a message in the chat (hold the message, then **Save message**), or in **Settings › Messages**.
+  - **Change them** from the menu on each one: **Edit**, **Move up**, **Move down** and **Delete**. **Undo** brings back the last one deleted while the list is open.
+  - **One agent or server.** A message can show for every agent and server, or only for the ones you pick.
+  - **Fill-ins.** `{agent}` becomes the agent's name, `{folder}` the pane's folder and `{date}` today's date, such as 2026-12-22. `{{file}}`, or any other words in double braces, is a blank the app asks you to fill in each time.
+  - **No secrets.** The app refuses to save a text that looks like it holds a key, a password or another secret, and says why. The check knows common formats and can miss others.
+  - Snippets from earlier versions are now saved messages. They are kept on this phone, and are not part of a phone backup.
 - **More in each agent's menu.** Switch the agent's model, search and export conversations, read a reply aloud, dictate a message, and share text or files into HerdrDroid from other apps.
 - **Change model (2.2.17).** **Change model…** is in the More menu for every agent pane, also when the header shows its model. It opens one dialog per agent, from one table in the app: Claude, Hermes, Grok and Copilot take a typed name (`/model <name>`, with Claude's one-tap presets); Codex, pi, Antigravity (agy), Kiro, Vibe and Muse open their own `/model` list, which the app reads and shows as a menu; Oh My Pi's list is a two-column browser, so you choose there in Terminal; OpenCode (every OpenCode pane, whatever its folder or tab name) sends `/models`, lists what its model list shows with a filter box, and a tap types the model's name into OpenCode's search, checks that the first match is exactly that model, presses Enter, and reads the footer back. After any change the app reads the pane's model line again and says "now on X" only when it shows X; if the line still shows the old model it says "Not changed", and where an agent shows no model line it says it can't confirm. An agent the app has no model command for shows the item greyed with the reason. Why `/models` seemed not to work from the message box: it is sent, but the list it opens is a dialog the app can't type into, so a search typed afterwards in the message box waits behind it; pick from the dialog instead.
 - **The agent's menu (2.2.15).** The **More** button at the top right of the Chat and Terminal views opens a short menu in three groups, with a line between them. First this chat: **Terminal view** (or **Chat view**), **Find in chat**, **History** and **Files**. Then the agent's settings: **Change model…** (every agent pane, since 2.2.17; see "Change model" below), **Sessions…**, **Thinking…** and the agent's modes. Last: **Export as Markdown**, **Warning details** (when there are hidden warnings) and **Usage history, all agents**. Items that live elsewhere are no longer repeated here: **Background it** and **Send now (Ctrl+Enter)** are on the page the running pill opens, **Close session…** is on the session's long-press menu in the drawer, and the debug tools are in **Settings › Diagnostics**.
@@ -1054,6 +1061,10 @@ To keep a new test class safe:
 - **The APK won't install over the old app.** It was signed with a different key. See [Installing](#installing).
 
 ## Version history
+
+### 2.2.33
+
+- **Saved messages** replace snippets. Tap one to put it in the message box, or hold it to send it now. You can save a message from the box, from the chat or in Settings, put them in order, undo a delete, and keep one for a single agent or server. `{agent}`, `{folder}` and `{date}` fill themselves in. Your snippets are kept.
 
 ### 2.2.32
 

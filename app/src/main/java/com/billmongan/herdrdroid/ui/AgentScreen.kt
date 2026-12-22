@@ -222,7 +222,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var menu by remember { mutableStateOf(false) }
     var closingTmp by remember { mutableStateOf<AppViewModel.Session?>(null) }
     var choosingModel by remember { mutableStateOf(false) }
-    var showSnippets by remember { mutableStateOf(false) }
+    var showSaved by remember { mutableStateOf(false) }
     var showCommand by remember(vm.current?.id, paneId) { mutableStateOf(false) }
     var showSecret by remember { mutableStateOf(false) }
     var tmpSendOrigin by remember(draftServer, paneId) { mutableStateOf<TmpSendOrigin?>(null) }
@@ -1659,7 +1659,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onAttach = { uri -> vm.attach(uri, paneId) },
                 attachBusy = vm.uploading,
                 commands = SlashCommands.forAgent(pane?.agent),
-                // One row: Keys and Snippets live in the "⋯" menu with attach and dictate.
+                // One row: Keys and Saved messages live in the "⋯" menu with attach and dictate.
                 compact = true,
                 sendLabel = composerBangSendLabel(fullTerminal, typingAnswer, questionCard, pane?.agent, normalMessage),
                 menuItems = buildList {
@@ -1676,7 +1676,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                             vm.setKeysShown(true)
                         }
                     })
-                    add("Snippets" to { showSnippets = true })
+                    add(SAVED_MESSAGES_ITEM to { showSaved = true })
                     if (vm.link == Link.CONNECTED && !typingAnswer && !fullTerminal && !usageBlocksInput && !backgroundDrawer && pane != null &&
                         draftServer != null && normalMessage.isNotBlank() && !vm.uploading &&
                         vm.attachedPath?.let { it.serverId == draftServer && it.paneId == paneId } != true &&
@@ -1735,8 +1735,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             )
         }
 
-        if (showSnippets) {
-            SnippetsDialog(vm, onInsert = { t -> editMessage(if (message.isBlank()) t else message.trimEnd() + "\n" + t) }, onDismiss = { showSnippets = false })
+        if (showSaved) {
+            SavedMessagesDialog(vm, pane, message, onInsert = { editMessage(it) }, onSend = if (typingAnswer) null else ({ send() }), onDismiss = { showSaved = false })
         }
 
         opened?.let { t ->

@@ -374,7 +374,7 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("lightPalette", "STANDARD") ?: "STANDARD"
         set(v) = prefs.edit().putString("lightPalette", v).apply()
 
-    /** Saved prompts for the message box, as a JSON array of {name, text}. */
+    /** The saved messages ([com.billmongan.herdrdroid.SavedMessages]), as a JSON array; entries from before 2.2.33 hold only name and text. */
     var snippets: String
         get() = prefs.getString("snippets", "[]") ?: "[]"
         set(v) = prefs.edit().putString("snippets", v).apply()

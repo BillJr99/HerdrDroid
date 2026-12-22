@@ -273,7 +273,6 @@
     {"file": "SettingsScreen.kt", "loop": "DarkPalette.entries", "reason": "a fixed list: no row ever goes or moves"},
     {"file": "SettingsScreen.kt", "loop": "ReadingFont.entries", "reason": "a fixed list: no row ever goes or moves"},
     {"file": "SettingsScreen.kt", "loop": "routes.forEach", "reason": "a fixed list: no row ever goes or moves"},
-    {"file": "Snippets.kt", "loop": "vm.snippets.forEach", "reason": "changes only when the user saves or removes one, in a dialog over this list"},
     {"file": "TabsScreen.kt", "loop": "Filter.entries", "reason": "a fixed list: no row ever goes or moves"},
     {"file": "TextQuestion.kt", "loop": "q.choices.forEachIndexed", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"}
   ]
