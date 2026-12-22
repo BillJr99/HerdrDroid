@@ -73,14 +73,15 @@ class CardSubmit2215Test {
     }
 
     // The user's case: the keys went in but the very same dialog still shows, its highlight on the chosen row,
-    // nothing else changed (the spinner may tick): the Enter was lost and may be pressed once more.
-    @Test fun lostEnterIsTheSameDialogStillHighlightedWithNothingElseChanged() {
+    // nothing else changed (the spinner may tick): the Enter was lost. On an approval the app says so and presses nothing
+    // by itself (2.2.32).
+    @Test fun aLostEnterOnAnApprovalIsWaiting() {
         val before = screen("live-dialog-1")
         val p = checkNotNull(card(before))
         val allow = p.choice("Allow once")
         val after = screen("live-dialog-2")
-        assertEquals(SubmitReceipt.LOST_ENTER, submitReceipt(before, after, p, card(after), allow, listOf("enter")))
-        assertEquals(SubmitReceipt.LOST_ENTER, submitReceipt(before, before, p, card(before), allow, listOf("enter")))
+        assertEquals(SubmitReceipt.WAITING, submitReceipt(before, after, p, card(after), allow, listOf("enter")))
+        assertEquals(SubmitReceipt.WAITING, submitReceipt(before, before, p, card(before), allow, listOf("enter")))
     }
 
     @Test fun anythingElseStillShowingIsWaitingAndNothingMoreIsPressed() {
@@ -103,11 +104,16 @@ class CardSubmit2215Test {
 
     @Test fun onlyAPlainMenuAnsweredWithEnterIsEverRetried() {
         val p = checkNotNull(card(screen("live-dialog-1")))
-        assertTrue(submitRetryEligible(p, p.choice("Allow once"), listOf("enter")))
-        assertFalse(submitRetryEligible(p, p.choice("Deny"), listOf("esc")))
-        assertFalse(submitRetryEligible(p, p.choice("Allow once"), null))
-        assertFalse(submitRetryEligible(p.copy(multi = true), p.choice("Allow once"), listOf("enter")))
-        assertFalse(submitRetryEligible(p, Choice("Something else", "9", false), listOf("enter")))
+        val allow = p.choice("Allow once")
+        assertFalse("an approval", submitRetryEligible(p, allow, listOf("enter")))
+        assertFalse("a row that refuses", submitRetryEligible(p.copy(copilotAsk = true), allow, listOf("enter")))
+        val q = p.copy(copilotAsk = true, choices = p.choices.filterNot { isRefusalLabel(it.label) })
+        assertTrue(submitRetryEligible(q, allow, listOf("enter")))
+        assertTrue(submitRetryEligible(q.copy(copilotAsk = false, claudeAsk = true), allow, listOf("enter")))
+        assertFalse(submitRetryEligible(q, allow, listOf("esc")))
+        assertFalse(submitRetryEligible(q, allow, null))
+        assertFalse(submitRetryEligible(q.copy(multi = true), allow, listOf("enter")))
+        assertFalse(submitRetryEligible(q, Choice("Something else", "9", false), listOf("enter")))
     }
 
     // Status: herdr called the live Vibe pane "done" with this dialog open; the app shows it as needing you.
