@@ -36,18 +36,13 @@ private fun museDialogEnd(rows: List<String>): Int? {
 }
 
 /** Muse's open question or its review step on [plain], or null. One the app can't read whole shows its rows and no choices. */
-internal fun detectMuseAsk(plain: String, styled: String = plain): Prompt? {
+internal fun detectMuseAsk(plain: String): Prompt? {
     val rows = plain.lines().map { it.trimEnd() }
     val end = museDialogEnd(rows) ?: return null
-    return museQuestion(rows, styled.lines(), end) ?: museReview(rows, end)
+    return museQuestion(rows, end) ?: museReview(rows, end)
 }
 
-private val INK = Regex("""\u001B\[([0-9;]+)m(?=[^\u001B]*[^\s\u001B])""")
-
-/** The colour that the last words of a styled row are drawn in, or null. */
-private fun ink(row: String?): String? = row?.let { INK.findAll(it).map { m -> m.groupValues[1] }.lastOrNull { c -> c != "0" } }
-
-private fun museQuestion(rows: List<String>, styled: List<String>, end: Int): Prompt? {
+private fun museQuestion(rows: List<String>, end: Int): Prompt? {
     // The key hints wrap in a narrow pane: joined from the blank row over them, they end with the way out.
     val hintAt = (end downTo maxOf(0, end - 8)).takeWhile { rows[it].isNotBlank() }.lastOrNull() ?: return null
     val block = rows.subList(hintAt, end + 1).map { it.trim() }
@@ -68,6 +63,7 @@ private fun museQuestion(rows: List<String>, styled: List<String>, end: Int): Pr
     class Row(val at: Int, val key: String, val focus: Boolean, var label: String, var note: String, val column: Int)
     val found = mutableListOf<Row>()
     var typing = false
+    val width = rows.filter(MUSE_BOX_RULE::matches).maxOfOrNull { it.length } ?: rows.maxOf { it.length }
     for (i in first..last) {
         val m = MUSE_ASK_ROW.matchEntire(rows[i])
         val over = found.lastOrNull()
@@ -80,8 +76,9 @@ private fun museQuestion(rows: List<String>, styled: List<String>, end: Int): Pr
             }
             over == null -> return null
             MUSE_ASK_NOTE.matches(rows[i]) -> typing = true
-            // In a narrow pane a description stands under its label, in another colour than the label's own wrapped words.
-            over.column == Int.MAX_VALUE && over.note.isEmpty() && styled.size == rows.size && ink(styled[i]) != null && ink(styled[i]) == ink(styled[i - 1]) ->
+            // In a narrow pane a description stands under its label. The label itself goes on there only when its next word
+            // had no room left. Not told by colour: the read before an answer has none, and must give the same card.
+            over.column == Int.MAX_VALUE && over.note.isEmpty() && rows[i - 1].length + 1 + rows[i].trim().substringBefore(' ').length >= width ->
                 over.label += " " + rows[i].trim()
             else -> over.note += " " + rows[i].trim()
         }
