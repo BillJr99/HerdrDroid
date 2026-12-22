@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -144,10 +147,12 @@ class SavedMessages2233UiTest {
     private fun composer(text: String, box: String = "", answering: Boolean = false, folder: String = "/srv"): Pair<List<String>, Int> {
         val v = rule.runOnUiThread { AppViewModel(ApplicationProvider.getApplicationContext<Application>()) }.also { vm = it }
         rule.runOnUiThread { v.savedMessages.all.forEach { v.savedMessages.delete(it.id) }; v.savedMessages.save(SavedMessage(text, id = "m")) }
+        val pane = Pane("p1", "t", "w", "claude", Status.IDLE, "", folder)
+        rule.runOnUiThread { v.panes = listOf(pane) }
         val inserted = mutableListOf<String>()
         var sends = 0
         rule.setContent {
-            SavedMessagesDialog(v, Pane("p1", "t", "w", "claude", Status.IDLE, "", folder), box, { inserted += it },
+            SavedMessagesDialog(v, pane, box, { inserted += it },
                 if (answering) null else ({ sends++ }), {})
         }
         rule.onNodeWithTag("saved-m").performTouchInput { longClick() }
@@ -176,6 +181,37 @@ class SavedMessages2233UiTest {
     @Test fun norForANewOneOfTheSameKind() = assertEquals(listOf("closed"), fillInAfter { it.copy(terminalId = "two") })
     @Test fun theSameAgentStillGetsItWhenItsStatusChanges() =
         assertEquals(listOf("Read a.kt", "closed", "sent"), fillInAfter { it.copy(status = Status.WORKING) })
+
+    @Test fun aListDrawnForAnotherAgentIsNotUsed() {
+        add("Go on"); add("Read {{file}}")
+        var now = "A"
+        var replaced = 0
+        // The screen was not drawn again after the change, so the list is still A's.
+        rule.setContent {
+            SavedMessagesList(store, emptyList(), "claude", "srv", "", {}, drawnFor = "A", target = { now }, onReplaced = { replaced++ }) { t, send -> used += t to send }
+        }
+        now = "B"
+        rule.onNodeWithTag("saved-Go on").performClick()
+        rule.onNodeWithTag("saved-Go on").performTouchInput { longClick() }
+        rule.onNodeWithTag("saved-Read {{file}}").performClick()
+        rule.runOnIdle { assertEquals(3, replaced); assertTrue(used.isEmpty()) }
+        rule.onNodeWithText("Insert").assertDoesNotExist()
+    }
+
+    @Test fun anOldLongNameStaysUnlessItIsChanged() {
+        val long = "n".repeat(SavedMessages.MAX_NAME + 50)
+        store.save(SavedMessage("Go on", long, id = "m"))
+        var open by mutableStateOf(true)
+        rule.setContent { if (open) SavedMessageEditor(store, store.all.single(), emptyList()) { open = false } }
+        rule.onNodeWithTag("saved-name-kept").assertExists()
+        rule.onNodeWithTag("saved-text").performTextReplacement("Go on now")
+        rule.onNodeWithText("Save").performClick()
+        rule.runOnIdle { assertEquals("Go on now" to long, store.all.single().let { it.text to it.name }); open = true }
+        rule.onNodeWithTag("saved-name").performScrollTo().performTextReplacement("Short")
+        rule.onNodeWithTag("saved-name-kept").assertDoesNotExist()
+        rule.onNodeWithText("Save").performClick()
+        rule.runOnIdle { assertEquals("Short", store.all.single().name) }
+    }
 
     @Test fun theEditorTakesNoMoreThanItsLimits() {
         rule.setContent { SavedMessageEditor(store, SavedMessage("Go on", id = "new"), emptyList()) {} }
