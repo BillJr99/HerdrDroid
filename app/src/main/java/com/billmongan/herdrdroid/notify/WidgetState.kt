@@ -37,6 +37,9 @@ internal data class WidgetState(val servers: Map<String, WidgetServer> = emptyMa
     /** The servers not read for [STALE_MS]: how many, and when the oldest of them was. */
     fun stale(now: Long): Pair<Int, Long>? = servers.values.filter { now - it.at >= STALE_MS }.takeIf { it.isNotEmpty() }?.let { s -> s.size to s.minOf { it.at } }
 
+    /** The oldest reading among the servers that are not [stale]. */
+    fun fresh(now: Long): Long? = servers.values.map { it.at }.filter { now - it < STALE_MS }.minOrNull()
+
     /**
      * How long what is drawn [now] stays right: until the next server turns old, and never longer than the ages take to
      * move on, which is hours once nothing was read for a day. Null with nothing to age.

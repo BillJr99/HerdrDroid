@@ -10,13 +10,15 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.text.format.DateUtils
 import android.util.SizeF
-import android.view.View
 import android.widget.RemoteViews
 import com.billmongan.herdrdroid.MainActivity
 import com.billmongan.herdrdroid.R
 import com.billmongan.herdrdroid.store.AppPrefs
 import com.billmongan.herdrdroid.store.Vaults
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * The home-screen widget. It never connects by itself: the app writes what it last saw ([WidgetState]) and asks it
@@ -76,15 +78,32 @@ class AgentsWidget : AppWidgetProvider() {
         private fun tick(context: Context) = PendingIntent.getBroadcast(context, 12,
             Intent(context, AgentsWidget::class.java).setAction(TICK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
+        /**
+         * When it was all read, always as a time of day: Android may redraw the widget late, and a time stays true where
+         * "just now" or a missing warning would not. Several servers go by the oldest of them.
+         */
+        private fun readAt(context: Context, state: WidgetState, now: Long): String {
+            fun at(n: Int, time: Long) = (if (n > 1) "from " else "") + clock(context, time, now)
+            val fresh = state.fresh(now)?.let { "As of " + clock(context, it, now) }
+            val (n, oldest) = state.stale(now) ?: return fresh.orEmpty()
+            return if (fresh != null) "$fresh, " + (if (n == 1) "1 server " else "$n servers ") + at(n, oldest)
+                else "Last seen " + at(n, oldest) + ", ${WidgetState.age(now - oldest)} ago"
+        }
+
+        /** "6:41 PM", with its day when that is not today. */
+        internal fun clock(context: Context, at: Long, now: Long): String {
+            fun day(t: Long) = Instant.ofEpochMilli(t).atZone(ZoneId.systemDefault()).toLocalDate()
+            val date = if (day(at) == day(now)) 0 else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_NO_YEAR or DateUtils.FORMAT_ABBREV_ALL
+            return DateUtils.formatDateTime(context, at, DateUtils.FORMAT_SHOW_TIME or date)
+        }
+
         /** One size of the widget. [locked]: only the counts, with no name of an agent or a server. */
         internal fun views(context: Context, state: WidgetState, now: Long, locked: Boolean, wide: Boolean): RemoteViews {
             val v = RemoteViews(context.packageName, if (wide) R.layout.widget_agents else R.layout.widget_small)
             val none = state.servers.isEmpty()
             val waiting = state.waiting
             val counts = "${state.working} working · ${state.held} held"
-            val seen = if (none) "Open the app to connect" else state.stale(now)?.let { (n, at) ->
-                (if (n == state.servers.size) "Last seen " else if (n == 1) "1 server last seen " else "$n servers last seen ") + (if (n > 1) "up to " else "") + "${WidgetState.age(now - at)} ago"
-            }.orEmpty()
+            val seen = if (none) "Open the app to connect" else readAt(context, state, now)
             val rows = if (locked) emptyList() else state.queue().take(ROWS).map { (a, server) ->
                 "${a.name} on $server" + (WidgetState.age(now - a.since)?.let { ", waiting $it" } ?: ", waiting")
             }
@@ -92,12 +111,11 @@ class AgentsWidget : AppWidgetProvider() {
             v.setTextViewText(R.id.widget_title, if (none) "HerdrDroid" else "waiting on you")
             v.setTextViewText(R.id.widget_summary, if (none) "" else counts)
             v.setTextViewText(R.id.widget_when, seen)
-            v.setViewVisibility(R.id.widget_when, if (seen.isEmpty()) View.GONE else View.VISIBLE)
             v.setTextColor(R.id.widget_count, context.getColor(if (waiting > 0) R.color.widget_needs else R.color.widget_text))
             if (wide) v.setTextViewText(R.id.widget_list, if (rows.isEmpty() && waiting > 0) "Unlock the app to see which agents" else rows.joinToString("\n"))
             // One sentence for a screen reader, in place of the pieces.
             v.setContentDescription(R.id.widget_root, (if (none) "HerdrDroid. $seen" else
-                listOf("HerdrDroid. $waiting waiting on you, ${state.working} working, ${state.held} held", rows.firstOrNull()?.let { "Longest: $it" }, seen.ifEmpty { null })
+                listOf("HerdrDroid. $waiting waiting on you, ${state.working} working, ${state.held} held", rows.firstOrNull()?.let { "Longest: $it" }, seen)
                     .filterNotNull().joinToString(". ")) + ". Opens the agent list.")
             v.setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(
                 context, 11, Intent(context, MainActivity::class.java).putExtra(Notify.EXTRA_AGENT_LIST, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
