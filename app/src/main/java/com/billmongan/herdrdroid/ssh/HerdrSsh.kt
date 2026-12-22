@@ -249,8 +249,8 @@ class HerdrSsh(
     private val wsUrl: String? = null,
     /** 2.2.6: the server's small-packets MSS, or null when off. Used on direct TCP only. */
     smallPacketsMss: Int? = null,
-    /** 2.2.6: the app's server id, only to tag diagnostic lines (hashed by [LinkDiag]). */
-    private val diagServerId: String? = null,
+    /** The app's server id: tags diagnostic lines (hashed by [LinkDiag]) and keys what was read there. */
+    internal val diagServerId: String? = null,
     private val mssOps: MssOps = AndroidMssOps,
     /** 2.2.7: the phone's network type at connect ("vpn", "wifi", ...); a seam for tests. */
     private val networkType: () -> String = { com.billmongan.herdrdroid.diag.NetworkWatch.current() },
@@ -359,6 +359,8 @@ class HerdrSsh(
     private val bulkLock = Mutex()
     @Volatile private var client: SSHClient? = null
     internal val connectionIdentity: Any? get() = client
+    /** 2.2.32: the connection still looks up from here. Nothing is sent, so a silent loss does not show. */
+    internal val looksUp: Boolean get() = client?.let { it.isConnected && it.isAuthenticated && bridge?.isOpen != false } == true
     @Volatile private var bridge: WsBridge? = null
 
     /** Commands running on each connection, and the replaced connections that close when their last one ends. */

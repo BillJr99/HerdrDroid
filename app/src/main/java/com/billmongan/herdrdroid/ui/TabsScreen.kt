@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.billmongan.herdrdroid.quotaOffline
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.QuotaReading
@@ -258,7 +259,7 @@ fun TabsScreen(vm: AppViewModel) {
                                 val saved = vm.servers.firstOrNull { it.id == server.id }
                                 if (vm.showQuotas && saved?.paneQuotaCommand == server.paneQuotaCommand && saved != null) {
                                     val usage = vm.quotaFor(server.id, p, false)
-                                    AgentQuota(com.billmongan.herdrdroid.herdr.shownPaneQuota(usage, p, model), usage, model, vm.holdFor(server.id, p), p.agent)
+                                    AgentQuota(com.billmongan.herdrdroid.herdr.shownPaneQuota(usage, p, model, vm.quotaOffline(server.id)), usage, model, vm.holdFor(server.id, p), p.agent)
                                 }
                             }
                         }
@@ -283,7 +284,7 @@ fun TabsScreen(vm: AppViewModel) {
                         p.copy(quotaHold = vm.holdFor(vm.current?.id.orEmpty(), p)),
                         vm.previews[p.id].orEmpty(), model = vm.modelLine(p.id), quota = vm.quotaFor(p),
                         showQuotas = vm.showQuotas,
-                        paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(p), p, vm.modelLine(p.id)),
+                        paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(p), p, vm.modelLine(p.id), vm.quotaOffline(vm.current?.id.orEmpty())),
                         checking = false, warningCount = vm.warningFor(p),
                         underneath = vm.workCounts[p.id] ?: 0,
                         git = vm.gitInfo[p.cwd], draft = p.id in drafts,

@@ -60,16 +60,47 @@ print(json.dumps(out))
 /** What a pi session log says of its newest reply: the model it was [asked] of, and the one that [answered]. */
 internal data class AnsweredModel(val asked: String, val answered: String)
 
-/** By session log file, as [Herdr.logModels] last read it. */
-internal val answeredModels = androidx.compose.runtime.mutableStateMapOf<String, AnsweredModel>()
+/** What a pane's session log said when it was last read, [at]: Claude's model, or for pi the one that [answered]. */
+internal data class LogModel(val at: Long, val claude: String?, val answered: AnsweredModel?)
+
+/** A little under the watcher's minute, so its every round reads. */
+internal const val LOG_MODEL_EVERY_MS = 55_000L
+
+/** By [logKey], as [Herdr.logModels] last read them. */
+internal val readLogModels = androidx.compose.runtime.mutableStateMapOf<String, LogModel>()
+
+/** One session in one pane of one server: two servers can use the same path, and a new session is read at once. */
+internal fun logKey(server: String, p: Pane) =
+    listOf(server, p.id, p.agent, p.terminalId, p.sessionLog ?: p.sessionId ?: p.cwd).joinToString("\n")
+
+/** Whether [p] is a pane whose session log names its model, not read in the last minute. */
+internal fun logModelDue(server: String, p: Pane, now: Long): Boolean =
+    (if (p.agent?.lowercase() == "claude") p.cwd.isNotBlank() else isPiFooterAgent(p.agent) && p.sessionLog != null) &&
+        readLogModels[logKey(server, p)]?.let { now - it.at in 0 until LOG_MODEL_EVERY_MS } != true
+
+/** Keeps what [LOG_MODELS_PY] [answer]ed for [panes]; one it said nothing of keeps its last answer until the next read. */
+internal fun keepLogModels(server: String, panes: List<Pane>, answer: org.json.JSONObject?, now: Long) = panes.forEach { p ->
+    val key = logKey(server, p)
+    val last = readLogModels[key]
+    val row = answer?.opt(p.id)
+    readLogModels[key] = LogModel(now,
+        claude = (row as? String)?.ifEmpty { null }?.let(::prettyClaudeModel) ?: last?.claude,
+        answered = (row as? org.json.JSONArray)?.let { AnsweredModel(it.getString(0), it.getString(1).take(128)) } ?: last?.answered)
+}
+
+/** Drops what was read of [server]'s sessions that none of [panes], its whole list, has now. */
+internal fun forgetLogModels(server: String, panes: Collection<Pane>) {
+    val keep = panes.mapTo(HashSet()) { logKey(server, it) }
+    readLogModels.toMap().keys.filter { it.startsWith("$server\n") && it !in keep }.forEach(readLogModels::remove)
+}
 
 /**
  * 2.2.32: [model] as the lists show it. A route such as "llmproxy/longcat · medium" doesn't say which model
  * answers, so the one that answered the pane's last reply on that same route comes first:
  * "LongCat-2.5 · medium · via llmproxy/longcat".
  */
-internal fun withAnsweredModel(pane: Pane?, model: String?): String? {
-    val reply = pane?.sessionLog?.let { answeredModels[it] } ?: return model
+internal fun withAnsweredModel(server: String, pane: Pane?, model: String?): String? {
+    val reply = pane?.let { readLogModels[logKey(server, it)]?.answered } ?: return model
     val route = model?.substringBefore(" · ")
     return if (route != reply.asked || route == reply.answered) model else "${reply.answered}${model.removePrefix(route)} · via $route"
 }

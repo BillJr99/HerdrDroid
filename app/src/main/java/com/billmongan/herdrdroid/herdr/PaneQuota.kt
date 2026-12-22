@@ -10,9 +10,10 @@ import org.json.JSONTokener
 /**
  * A quota figure as the rows show it: percent used, when that was read, the [window] it is of, when known, and
  * whether it is only the last known one ([QuotaReading.past]) or was read on another server ([QuotaReading.from]).
+ * [offline]: see [QuotaReading.offline].
  */
 data class PaneQuotaReading(val usedPercent: Double, val observedAt: Instant, val window: String? = null, val past: Boolean = false,
-    val from: String? = null)
+    val from: String? = null, val offline: Boolean = false)
 
 internal const val QUOTA_COMMAND_LIMIT = 1024
 internal const val QUOTA_OUTPUT_LIMIT = 64 * 1024
@@ -128,17 +129,18 @@ internal fun accountReadings(own: Map<Pane, PaneQuotaReading?>): Map<String, Pan
  * A provider with several model groups (Antigravity) shows the figure of the group the pane's [model] is in, so it
  * changes when the pane switches model; with no readable model it shows none, never another group's figure. Any
  * other account keeps its whole-account plan when the model is unknown or names something outside its groups.
+ * [offline]: the pane's server can't be reached, for a figure of the pane's own.
  * A missing account report must not turn a pane context reading into a plan percentage.
  */
-internal fun shownPaneQuota(usage: QuotaReading?, pane: Pane, model: String? = null): PaneQuotaReading? = when {
+internal fun shownPaneQuota(usage: QuotaReading?, pane: Pane, model: String? = null, offline: Boolean = false): PaneQuotaReading? = when {
     // An ungrouped account keeps its plan when the model is unknown; a grouped one stays silent,
     // because another group's figure would not be this pane's.
     usage != null -> {
         val item = usage.planForModel(model)
             ?: if (QuotaProfiles.forAgent(pane.agent)?.groupedModels == true) null else usage.plan
-        item?.let { PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(usage.at), quotaWindowName(it.label), usage.past, usage.from) }
+        item?.let { PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(usage.at), quotaWindowName(it.label), usage.past, usage.from, usage.offline) }
     }
     QuotaProfiles.noPlan(pane.agent) -> null
     QuotaProfiles.forAgent(pane.agent)?.reportOnly == true -> null
-    else -> pane.quotaReading
+    else -> pane.quotaReading?.copy(offline = offline)
 }

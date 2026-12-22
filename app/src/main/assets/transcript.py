@@ -624,6 +624,10 @@ def pi(cwd, cur, root=(".pi", "agent")):
     files = []
     for d in names:
         files += glob.glob(os.path.join(HOME, *root, "sessions", d, "*.jsonl"))
+    new = LIVE.get("unwritten")
+    if new and files:
+        # The log comes with the first reply. The newest in the folder until then may be another pane's.
+        return {"cur": {"unwritten": new}, "reset": cur.get("unwritten") != new, "more": False, "items": [], "title": None}
     path = pinned(newest(files))
     if not path:
         return None
@@ -2464,8 +2468,8 @@ def earlier_log(agent, cwd, path, chain):
     [chain] is the ids the app saw herdr name for this very pane, so another pane's session in the same
     folder is never a candidate. Its log must also be from the same folder, be a main session and not a
     subagent's, and have ended before this one began; a fork already holds the history it was made from.
-    pi and Oh My Pi have no session log until the first reply, and the newest in the folder is read until
-    then: it may be another pane's, so nothing goes above a log this pane was not in.
+    Where herdr names no session, pi's and Oh My Pi's newest log in the folder is read: it may be another
+    pane's, so nothing goes above a log this pane was not in.
     """
     named = agent in ("pi", "omp")
     if named and (log_sid(path) not in chain or pi_session(path).get("parentSession")):
@@ -3845,9 +3849,6 @@ def main():
     hsid = cur.pop("hsid", None) if isinstance(cur.get("hsid"), str) else None
     # 2.2.32: the sessions the app saw this pane in, and the live session's log for a Load earlier read.
     chain = [s for s in cur.pop("chain", None) or [] if isinstance(s, str) and SAFE_ID.fullmatch(s)]
-    # herdr names pi's and Oh My Pi's sessions by path, not id: the last the app saw is the one it is in now.
-    if agent in ("pi", "omp") and chain:
-        hsid = hsid or chain[-1]
     live_log = cur.pop("live", None)
     live = {"at": 0.0, "report": None}
 
@@ -3865,6 +3866,8 @@ def main():
         LIVE.clear()
         if found:
             LIVE.update(found)
+        elif hsid:
+            LIVE["unwritten"] = hsid
         live["report"] = live_report(found, hsid)
 
     reader = READERS.get(agent)

@@ -54,6 +54,10 @@ data class Pane(
     /** 2.2.32: the sessions herdr named for this pane, oldest first; set only on the copy a chat read is made with. */
     val chain: List<String> = emptyList(),
 ) {
+    /** The session herdr names for this pane: its id, or the one a pi or Oh My Pi log's file name ends in. */
+    val namedSession: String? get() =
+        sessionId ?: sessionLog?.substringAfterLast('/')?.removeSuffix(".jsonl")?.substringAfterLast('_', "")?.ifBlank { null }
+
     /** Disposable probes use a reserved tab label, independent of pane titles and agent output. */
     val isProbe: Boolean get() = tabLabel.startsWith("probe-")
 

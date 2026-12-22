@@ -50,7 +50,7 @@ ui/AgentScreen.kt: if (!fullTerminal && !live && vm.paneReadProblem == null) Pan
 ui/AgentScreen.kt: if (heldRows != null) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp),
 ui/AgentScreen.kt: if (heldRows != null) { vm.current?.id?.let { vm.noteInputRefusal(it, paneId, com.billmongan.herdrdroid.HELD_KEY_REFUSAL) }; return }
 ui/AgentScreen.kt: if (onOlder != null) TerminalHistoryTop(sb, history?.loading == true, history?.problem, onOlder, seen = seenAbove.isNotEmpty())
-ui/AgentScreen.kt: if (pane.agent == "claude" && questionCard == null && (steer || !vm.sendWaits(pane)) && (openingPreview != null || vm.hasPendingQuestion(pane))) {
+ui/AgentScreen.kt: if (pane.agent == "claude" && questionCard == null && !vm.goesBehind(pane) && (steer || !vm.sendWaits(pane)) && (openingPreview != null || vm.hasPendingQuestion(pane))) {
 ui/AgentScreen.kt: if (shownTarget != null && openingPreview == null &&
 ui/AgentScreen.kt: if (structured && chatAgentName == "grok" && openingPreview == null && screenText.isNotBlank()) vm.noteScreenClocks(paneId, screenText)
 ui/AgentScreen.kt: if (vm.paneReadProblem == null) com.billmongan.herdrdroid.herdr.infoPanelOn(pane?.agent, screenText) else null

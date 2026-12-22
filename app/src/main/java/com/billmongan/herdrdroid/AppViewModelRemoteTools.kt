@@ -897,7 +897,7 @@ internal suspend fun AppViewModel.deliverPaneRead(
         override suspend fun pane(id: String) =
             quietly(allowBackground = true) { if (it === h) it.cardPane(id, source.connection) else null }
         override suspend fun viewport(id: String) =
-            quietScreen(id, quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(source.pane.agent)) else null }) { quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(source.pane.agent)) else null } }
+            quietScreen(id, quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(source.pane.agent)) else null }, source.server) { quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(source.pane.agent)) else null } }
         override fun blocked(fresh: Pane, viewport: String): Boolean {
             if ((fresh.backgroundBusy && !takesInputDuringBackgroundWork(fresh.agent)) || blocksNormalSend(fresh, viewport)) return true
             if (com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(viewport, fresh.agent)) return true
@@ -998,7 +998,7 @@ internal fun AppViewModel.accountQuota(serverId: String, pane: Pane?, isCurrent:
     val profile = QuotaProfiles.forAgent(pane?.agent)?.takeIf { showQuotas } ?: return null
     val now = System.currentTimeMillis()
     val all = if (isCurrent) quotas else serverQuotas[serverId].orEmpty()
-    effectiveReadings(serverId, all, now)[profile.agents.first()]?.reading?.let { return it }
+    effectiveReadings(serverId, all, now)[profile.agents.first()]?.let { return if (quotaOffline(it.serverId)) it.reading.copy(offline = true) else it.reading }
     return QuotaReading(now, emptyList()).takeIf {
         (isCurrent && quotasAsked != serverId) || all.any { (key, r) -> QuotaProfiles.forAgent(key)?.reportOnly == true && r.current(now) != null }
     }
@@ -1137,7 +1137,7 @@ private suspend fun AppViewModel.noticeConfirmation(
         null
     }
     val receipt = kotlinx.coroutines.withTimeoutOrNull(2_500) {
-        com.billmongan.herdrdroid.herdr.NoticeReceipt.capture(pane.sessionId) { cursor ->
+        com.billmongan.herdrdroid.herdr.NoticeReceipt.capture(pane.namedSession) { cursor ->
             if (safely(current) == true) safely { read(cursor) } else null
         }
     } ?: return null
