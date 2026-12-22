@@ -1540,7 +1540,8 @@ class BackgroundVm228Test {
         val p = pending("pick this up")
         vm.sendPendingImmediately(p.text, p.at)
         // 2.2.32: it reads for two minutes before it says so.
-        drain(ms = 2_000, rounds = 80)
+        var tries = 0
+        while (said("pick this up").isEmpty() && tries++ < 100) drain(ms = 2_000, rounds = 1)
         assertTrue(prompts.isEmpty())
         assertEquals(listOf(p.id), rows("pick this up").map { it.id })
         assertTrue(said("pick this up"), said("pick this up").contains("log couldn't be read"))
