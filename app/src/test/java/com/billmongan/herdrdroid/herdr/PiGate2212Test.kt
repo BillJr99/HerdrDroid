@@ -88,8 +88,10 @@ class PiGate2212Test {
         // Text that is not pi's own footer under it.
         val other = (body + listOf(" some other output")).joinToString("\n")
         assertNull(activePiQuestion(other, null))
-        // A hint row in old output with no dialog rule under it.
-        val noRule = (body.dropLast(1) + footer).joinToString("\n")
+        // A hint row in old output with no dialog rule under it, above the editor. (2.2.32: straight over
+        // pi's footer the same rows are a live dialog clipped at the bottom, seen on pi 1.10.0.)
+        val editor = "\u2500".repeat(134)
+        val noRule = (body.dropLast(1) + listOf("", editor, "", editor) + footer).joinToString("\n")
         assertNull(activePiQuestion(noRule, null))
     }
 

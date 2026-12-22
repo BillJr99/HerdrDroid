@@ -90,7 +90,11 @@ internal fun AppViewModel.rememberOpenCard(server: String?, paneId: String, prom
         }
         // Another question is being drawn: the old one is over, whatever the next read says.
         CardShows.READING -> cardCache.get(server, paneId, pane)?.let { old ->
-            if (prompt != null && prompt.worthKeeping() && !sameAsk(old.prompt, prompt)) cardCache.drop(server, paneId)
+            if (prompt != null && prompt.worthKeeping()) {
+                if (!sameAsk(old.prompt, prompt)) cardCache.drop(server, paneId)
+                // 2.2.32: the same question, still open while rows around it move: seen now.
+                else cardCache.put(server, old.copy(at = android.os.SystemClock.elapsedRealtime()))
+            }
         }
         CardShows.UNREAD -> Unit
     }

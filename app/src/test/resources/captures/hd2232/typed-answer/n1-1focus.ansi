@@ -1,0 +1,26 @@
+
+
+────────────────────────────────────────────────────────
+  [0m[1mAsk [0m[1m[7m Budget $240   [0mExpiry date   Submit
+
+  [0m[2m│ [0mPrint shop credit: when you told the desk on March
+  [0m[2m│ [0m14 that you have $240, was that the balance left
+  [0m[2m│ [0mat that point or the whole spring allotment? The
+  [0m[2m│ [0mledger treats it as the whole allotment and counts
+  [0m[2m│ [0m$185.50 as already used, so it stops after
+  [0m[2m│ [0manother $30.50. The balance is on the shop's
+  [0m[2m│ [0maccount page.
+   [0m[38;2;177;185;249m [0m[38;2;168;168;168m1. [0m$240 was left on Mar 14
+[0m[38;2;177;185;249m       [0m[38;2;168;168;168mI raise the limit so the desks can use the full[0m
+       [0m[38;2;168;168;168m$240, still stopping just short of it so[0m
+[0m[38;2;168;168;168m       nothing is billed.[0m
+    [0m[38;2;168;168;168m2. [0mWhole spring allotment
+       [0m[38;2;168;168;168mI leave the ledger as it is and use the last[0m
+[0m[38;2;168;168;168m       $30.50.[0m
+[0m[38;2;168;168;168m    3. [0mNot sure
+       [0m[38;2;168;168;168mI use only the $30.50 for now, until you can[0m
+       [0m[38;2;168;168;168mcheck the balance.[0m
+  [0m[38;2;177;185;249m❯ [0m[38;2;168;168;168m4. [0m[2mType something else[0m
+
+  [0m[38;2;168;168;168menter to submit · ctrl+g to edit in Vim · esc to[0m
+[0m[38;2;168;168;168m  cancel[0m

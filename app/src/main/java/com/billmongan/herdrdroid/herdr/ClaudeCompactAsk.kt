@@ -35,8 +35,8 @@ internal object ClaudeCompactAsk {
     class View(val ask: CompactAsk, val focus: Int, val ticks: Map<Int, Boolean>, val typed: String?,
         val action: String?, val region: CardRegion)
 
-    /** A dialog that hides options: its key hints are the screen's last rows, and it says that there is more. */
-    private fun frame(rows: List<String>): Frame? {
+    /** A dialog that hides options, or with [any] every dialog: its key hints are the screen's last rows, and it says that there is more. */
+    private fun frame(rows: List<String>, any: Boolean = false): Frame? {
         val last = rows.indexOfLast { it.isNotBlank() }
         if (last < 1) return null
         val footer = (last downTo maxOf(1, last - FOOTER_ROWS + 1)).firstOrNull { s ->
@@ -45,8 +45,8 @@ internal object ClaudeCompactAsk {
         val rule = (footer - 1 downTo 0).firstOrNull { CLAUDE_DIALOG_TOP_RULE.matches(rows[it]) }
         val top = rule?.plus(1) ?: 0
         val under = (footer - 1 downTo top).firstOrNull { rows[it].isNotBlank() } ?: return null
-        val compact = CLAUDE_COMPACT_ASK_INDICATOR.matches(rows[under].trim())
-        if (!compact && (rule == null || (top..under).none { MORE.matches(rows[it].trim()) })) return null
+        val compact = CLAUDE_COMPACT_ASK_INDICATOR.matches(rows[under].trim()) || any && CLAUDE_SCROLL_INDICATOR.matches(rows[under].trim())
+        if (!compact && (rule == null || !any && (top..under).none { MORE.matches(rows[it].trim()) })) return null
         return Frame(top, if (compact) under else footer, footer, last, rule != null)
     }
 
@@ -72,16 +72,18 @@ internal object ClaudeCompactAsk {
 
     /** Letters and digits only: wraps, gutters and Claude's own markup never count. */
     private fun folded(s: String) = s.filter(Char::isLetterOrDigit)
-    private fun unspaced(s: String) = s.filterNot { it.isWhitespace() || it == '\u00a0' }
+    /** Typed text without its wraps, and without the tick Claude draws after its first row once it is answered. */
+    private fun unspaced(s: String) = s.filterNot { it.isWhitespace() || it == '\u00a0' || it == '✔' }
 
     /**
      * The dialog in [screen] as exactly one question of [ask], with one highlighted row that the screen shows whole
      * enough to name; null otherwise. A highlighted option counts only by its number and the start of its own label.
+     * With [any] the dialog need not hide anything ([typedAsk]).
      */
-    fun view(screen: String, ask: LoggedAsk?): View? {
+    fun view(screen: String, ask: LoggedAsk?, any: Boolean = false): View? {
         ask ?: return null
         val rows = plainRows(screen)
-        val f = frame(rows) ?: return null
+        val f = frame(rows, any) ?: return null
         var at = f.top
         var topShown = f.ruled
         while (at < f.end && (rows[at].isBlank() || claudeAskTab(rows[at]))) { if (rows[at].isNotBlank()) topShown = true; at++ }
@@ -98,7 +100,8 @@ internal object ClaudeCompactAsk {
             (if (topShown) text == lead else text.endsWith(lead)) && (lead.isNotEmpty() || named > 0) &&
                 q.multi == (actionAt != null) && numbers.all { it in 1..typedRow } && options.all { (_, m) ->
                     val n = m.groupValues[2].toInt()
-                    m.groupValues[3].isNotEmpty() == q.multi &&
+                    // An empty typed row of a multi-select may have no box yet.
+                    (m.groupValues[3].isNotEmpty() == q.multi || any && n == typedRow) &&
                         (n == typedRow || folded(m.groupValues[4]).let { it.isNotEmpty() && folded(q.labels[n - 1]).startsWith(it) })
                 }
         }.singleOrNull() ?: return null
@@ -150,9 +153,10 @@ internal object ClaudeCompactAsk {
      *  1. arrows to the row, then reads until the highlight is on it (a lost arrow is corrected, at most [ROUNDS] times);
      *  2. for the typed row, the text without Enter, then a read that shows exactly that text there;
      *  3. Space for a multi-select's option, else Enter, once and only on the confirmed row; then reads that show it took.
-     * Whatever is not confirmed stops it with nothing more sent.
+     * Whatever is not confirmed stops it with nothing more sent. [replace] is the earlier answer the typed row may hold,
+     * which is emptied first; any other text there is left alone.
      */
-    suspend fun answer(want: CompactAsk, goal: Int, text: String?, io: Io): Outcome {
+    suspend fun answer(want: CompactAsk, goal: Int, text: String?, io: Io, replace: String? = null): Outcome {
         val name = when (goal) {
             want.actionRow -> "Next or Submit"
             want.typedRow -> "the typed answer row"
@@ -196,7 +200,22 @@ internal object ClaudeCompactAsk {
 
         if (text != null) {
             fun holds(l: Look?) = ours(l)?.let { it.focus == goal && it.typed != null && unspaced(it.typed) == unspaced(text) } == true
-            if (v.typed != null && !holds(now)) return Outcome(false, "Not sent. Claude's answer field already holds other text. Clear it first.")
+            if (v.typed != null && !holds(now)) {
+                if (replace == null || unspaced(v.typed.orEmpty()) != unspaced(replace))
+                    return Outcome(false, "Not sent. Claude's answer field already holds other text. Clear it first.")
+                // Ctrl+U empties one drawn row of a wrapped answer (captured live), so it goes once for each.
+                for (row in 1..CLEARS) {
+                    val was = unspaced(v.typed ?: break)
+                    press(CardInput.Keys(listOf("ctrl+u")), checkNotNull(now))
+                    val (read, less) = until { l ->
+                        ours(l)?.let { r -> r.focus == goal && unspaced(r.typed.orEmpty()).let { it.length < was.length && was.startsWith(it) } } == true
+                    }
+                    if (!less) return Outcome(false, "Not sent. The earlier answer in Claude's answer field could not be cleared. Clear it first.")
+                    now = read
+                    v = checkNotNull(ours(read))
+                }
+                if (v.typed != null) return Outcome(false, "Not sent. The earlier answer in Claude's answer field could not be cleared. Clear it first.")
+            }
             if (v.typed == null) {
                 press(CardInput.Text(text, enter = false), checkNotNull(now))
                 val (read, shown) = until(::holds)
@@ -216,7 +235,7 @@ internal object ClaudeCompactAsk {
                 toggle -> after != null && after.focus == goal && after.ticks[goal] == ticked
                 // Twice in a row: a half-drawn screen is not an answered question.
                 after == null -> ++gone == 2
-                else -> { gone = 0; want.question.multi && text != null && after.focus == want.actionRow && after.ticks[goal] == true }
+                else -> { gone = 0; want.question.multi && text != null && after.focus == want.actionRow && after.ticks[goal] != false }
             }
         }
         if (!took) return Outcome(false, "Couldn't confirm that Claude took the answer. Check the question before you answer again.")
@@ -230,6 +249,25 @@ internal object ClaudeCompactAsk {
     }
 
     private const val ROUNDS = 3
+    private const val CLEARS = 24
     private const val READS = 8
     private const val READ_GAP_MS = 200L
 }
+
+/**
+ * 2.2.32 (the user: "I tried to type that as an answer to the first question but it said that it couldn't verify the
+ * pane"): this card's question for an answer typed into [choice], Claude's last row, so that [ClaudeCompactAsk.answer]
+ * types it. That path reads text that wraps over several rows and a menu that the text pushes off the screen; the
+ * one-row editor could do neither and refused. Null where that editor still applies: a short change of an earlier
+ * answer, and the older menus with a Chat row under the typed one.
+ */
+internal fun Prompt.typedAsk(choice: Choice?, text: String): CompactAsk? {
+    if (!claudeAsk || terminalReview || choice == null || choice != choices.lastOrNull() ||
+        !isTypedAnswerChoice(choice.label) || choice.keys != "${choices.size}" || isClaudeTypeSomethingLabel(text)) return null
+    val earlier = claudeWriteIn
+    if (earlier != null && maxOf(claudeWriteInUnits(text), claudeWriteInUnits(earlier)) <= claudeWriteInMax) return null
+    return CompactAsk(0, LoggedQuestion(null, question, claudeCheckboxAction != null,
+        choices.dropLast(1).map { it.label.replace(TICK_BOX, "") }))
+}
+
+private val TICK_BOX = Regex("""^\[[ xX✓✔]] ?""")
