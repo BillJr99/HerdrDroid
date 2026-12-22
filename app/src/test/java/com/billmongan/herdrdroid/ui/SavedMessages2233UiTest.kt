@@ -35,9 +35,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** 2.2.33: the Saved messages list, its editor, and what a tap and a long press do. */
+/**
+ * 2.2.33: the Saved messages list, its editor, and what a tap and a long press do.
+ * Runs at 320 dp wide: under Robolectric a dialog with a wider text field never goes idle.
+ */
 @RunWith(AndroidJUnit4::class)
-@Config(sdk = [34], qualifiers = "w392dp-h760dp")
+@Config(sdk = [34], qualifiers = "w320dp-h760dp")
 class SavedMessages2233UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
