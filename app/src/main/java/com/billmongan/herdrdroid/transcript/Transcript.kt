@@ -457,7 +457,8 @@ object Transcript {
 }
 
 /** The items of the session the pane is in, without an earlier one's shown above the divider (2.2.32). */
-fun List<Item>.thisSession(): List<Item> = drop(indexOfLast { it is NoteItem && it.key.startsWith("new:") } + 1)
+fun List<Item>.thisSession(): List<Item> =
+    indexOfLast { it is NoteItem && it.key.startsWith("new:") }.let { if (it < 0) this else drop(it + 1) }
 
 /**
  * The chat broken into turns for drawing: your message, then everything the agent did in reply.

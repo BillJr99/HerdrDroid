@@ -51,7 +51,6 @@ import com.billmongan.herdrdroid.questions.bangRun
 import com.billmongan.herdrdroid.questions.dismissBangCard
 import com.billmongan.herdrdroid.questions.readBangCards
 import com.billmongan.herdrdroid.questions.runBangCommand
-import com.billmongan.herdrdroid.transcript.thisSession
 import kotlin.math.abs
 
 internal const val REDACTION_NOTICE = "Redacted for display. Running or copying uses the original text."
@@ -226,7 +225,7 @@ internal class BangPlaces(val scrolledUp: () -> Boolean) { val below = HashMap<S
 internal fun PaneBangCards(vm: AppViewModel, paneId: String, pane: Pane?, questionOpen: Boolean, places: BangPlaces, below: Boolean = false) {
     val server = vm.current?.id ?: return
     if (pane == null) return
-    val items = vm.liveItems.thisSession()
+    val items = vm.liveItems
     if (!below && vm.transcriptPaneId == paneId) LaunchedEffect(server, paneId, items, pane.sessionId, pane.terminalId, pane.cwd, pane.agent) {
         vm.readBangCards(server, pane, items)
     }

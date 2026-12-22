@@ -8281,18 +8281,20 @@ class AppViewModel internal constructor(
      * ([com.billmongan.herdrdroid.herdr.claudeAskLogHistory]).
      */
     internal fun pendingClaudeAsk(serverId: String?, paneId: String): com.billmongan.herdrdroid.herdr.LoggedAsk? {
-        val items = if (serverId == current?.id && transcriptPane == paneId) liveItems
-            else transcriptCache["$serverId|$paneId"]?.items ?: return null
+        val items = cardItems(serverId, paneId) ?: return null
         val call = items.lastOrNull { it is ToolItem && it.name == "AskUserQuestion" }
             as? ToolItem ?: return null
         if (call.state != com.billmongan.herdrdroid.transcript.ToolState.RUNNING) return null
         return com.billmongan.herdrdroid.herdr.LoggedAsk.parse(call.input)
     }
 
+    /** The log items a pane's card may be made from: never an earlier session's (2.2.32). */
+    private fun cardItems(serverId: String?, paneId: String): List<Item>? =
+        if (serverId == current?.id && transcriptPane == paneId) liveItems else transcriptCache["$serverId|$paneId"]?.items?.thisSession()
+
     /** The tool call the agent's log has open on [paneId], if the app has read that far. */
     internal fun runningCall(serverId: String, paneId: String): String? {
-        val items = if (serverId == current?.id && transcriptPane == paneId) liveItems else transcriptCache["$serverId|$paneId"]?.items
-        return items?.lastOrNull { it is ToolItem && it.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING }
+        return cardItems(serverId, paneId)?.lastOrNull { it is ToolItem && it.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING }
             ?.let { (it as ToolItem).id }
     }
     /**
@@ -8301,9 +8303,8 @@ class AppViewModel internal constructor(
      * rows of the visible screen prove a question: one above them may be answered already.
      */
     internal fun wholeQuestionFor(serverId: String?, paneId: String, screen: String?): com.billmongan.herdrdroid.herdr.LoggedQuestion? {
-        val items = if (serverId == current?.id && transcriptPane == paneId) liveItems
-            else transcriptCache["$serverId|$paneId"]?.items ?: return null
-        val at = items.indexOfLast { it is ToolItem && ":" !in it.key && com.billmongan.herdrdroid.herdr.loggedAskOf(it.input) != null }
+        val items = cardItems(serverId, paneId) ?: return null
+        val at = items.indexOfLast { it is ToolItem && com.billmongan.herdrdroid.herdr.loggedAskOf(it.input) != null }
         val call = items.getOrNull(at) as? ToolItem ?: return null
         // Codex logs a result for its asking call before the answer; your next message ends it.
         val open = call.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING ||
@@ -8316,8 +8317,7 @@ class AppViewModel internal constructor(
     }
 
     private fun pendingClaudeToolUse(serverId: String?, paneId: String): com.billmongan.herdrdroid.herdr.LoggedToolUse? {
-        val items = if (serverId == current?.id && transcriptPane == paneId) liveItems
-            else transcriptCache["$serverId|$paneId"]?.items ?: return null
+        val items = cardItems(serverId, paneId) ?: return null
         val call = items.lastOrNull { it is ToolItem && it.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING && it.name != "AskUserQuestion" }
             as? ToolItem ?: return null
         return com.billmongan.herdrdroid.herdr.LoggedToolUse.fromToolItem(call.name, call.input, call.diff?.old, call.diff?.new, call.patch)

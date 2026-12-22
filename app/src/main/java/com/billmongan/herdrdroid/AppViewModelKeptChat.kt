@@ -8,13 +8,14 @@ import com.billmongan.herdrdroid.transcript.ChatStore
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.LiveSession
 import com.billmongan.herdrdroid.transcript.TranscriptRead
+import com.billmongan.herdrdroid.transcript.thisSession
 import org.json.JSONArray
 import org.json.JSONObject
 
 // 2.2.32: the chat draws first. What that needs beyond the view model's own private state.
 
-/** The open chat's items that a card or a button may be made from: none of a kept, unconfirmed copy. */
-internal val AppViewModel.liveItems: List<Item> get() = if (transcriptSaved) emptyList() else transcriptItems
+/** The open chat's items that a card or a button may be made from: none of a kept, unconfirmed copy, nor an earlier session's. */
+internal val AppViewModel.liveItems: List<Item> get() = if (transcriptSaved) emptyList() else transcriptItems.thisSession()
 
 /** The user picked the Terminal view for this pane, kept across restarts. */
 internal fun AppViewModel.terminalPicked(paneId: String): Boolean = current?.id?.let { "$it|$paneId" in prefs.terminalPanes } == true

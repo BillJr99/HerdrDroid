@@ -116,4 +116,28 @@ class EarlierSessionVm2232Test {
         assertEquals(302, vm.transcriptItems.size)
         assertFalse(vm.canLoadEarlier)
     }
+
+    /** What the earlier session ended on is not open in this one, whatever the screen still shows: no card, no running call. */
+    @Test fun anEarlierSessionsOpenQuestionIsNeverOffered() {
+        val ask = """{"questions":[{"question":"Which colour should the fixture use now?","header":"Colour","multiSelect":false,""" +
+            """"options":[{"label":"Red","description":"warm"},{"label":"Blue","description":"cold"}]}]}"""
+        val screen = "Which colour should the fixture use now?\n\n› 1. Red\n"
+        val call = JSONObject().put("k", "s:x1").put("t", "tool").put("id", "c1").put("name", "AskUserQuestion").put("title", "ask").put("state", "run").put("input", ask)
+        val divider = JSONObject().put("k", "new:b").put("t", "note").put("text", "New session")
+        fun answer(vararg items: JSONObject) = JSONObject().put("ok", true).put("cur", JSONObject().put("file", "/f").put("off", 1)).put("reset", true)
+            .put("items", org.json.JSONArray(items.toList())).toString()
+        fun open() = listOf(vm.wholeQuestionFor("earlier", "p1", screen), vm.pendingClaudeAsk("earlier", "p1"), vm.runningCall("earlier", "p1"),
+            vm.liveItems.lastOrNull { it is com.billmongan.herdrdroid.transcript.ToolItem })
+        start(pane("b"))
+        computer.log = answer(call)
+        rule.runOnUiThread { vm.openPane("p1"); runBlocking { assertTrue(vm.readTranscript("p1")) } }
+        open().forEachIndexed { i, it -> assertNotNull("this session's own is offered: $i", it) }
+        computer.log = answer(call, divider)
+        rule.runOnUiThread { runBlocking { assertTrue(vm.readTranscript("p1")) } }
+        assertEquals("still shown in the chat", 2, vm.transcriptItems.size)
+        open().forEachIndexed { i, it -> assertNull("the earlier session's is not: $i", it) }
+        // The same from the copy kept for a pane that is not open.
+        rule.runOnUiThread { state("panes", listOf(pane("b"), pane("z").copy(id = "p2"))); vm.openPane("p2") }
+        open().take(3).forEachIndexed { i, it -> assertNull("nor from the kept copy: $i", it) }
+    }
 }
