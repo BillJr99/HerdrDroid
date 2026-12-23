@@ -461,6 +461,7 @@ captures/hd2217-freehand/fixture-idle-placeholder-1210	NONE			not a live questio
 captures/hd2217-freehand/fixture-trust	CARD	Do you trust the files in this folder?	Yes, I trust this folder | No	
 captures/hd2217-freehand/fixture-undo	REVIEW			2.2.20: the list of files is not on this screen, so the card points to the terminal
 captures/hd2217-freehand/fixture-working	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd230-freehand/freehand-empty	NONE			not a live question: an empty composer with its placeholder, pinned in FreehandAutomaticNotice230Test
 captures/hd2217/agy/tasks-under-composer	NONE			an agy task list under the empty composer, not a question: the composer read is pinned in AgyTasksDraft2217Test, and this generic card path shows no question
 captures/hd2217/claude-ask/claude-2.1.337-ask1-q1-133	CARD	How should Tasks task data be classed for pane routing?	Private: subscription only (Recommended) | Public if task is public | Leave as is | Type something. | Chat about this	
 captures/hd2217/claude-ask/claude-2.1.337-bg-ask1-q1-133	CARD	How should Tasks task data be classed for pane routing?	Private: subscription only (Recommended) | Public if task is public | Leave as is | Type something. | Chat about this	

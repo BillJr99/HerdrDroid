@@ -16,7 +16,7 @@ import org.junit.Test
 class FreehandAutomaticNotice230Test {
     private val empty: String =
         checkNotNull(javaClass.getResource("/captures/hd230-freehand/freehand-empty.ansi")).readText().replace("\r", "")
-    private val notice = "[FROM:inbox] inbox: 1. Run bill-inbox read, act on it, then continue your task."
+    private val notice = "[FROM:inbox] inbox: 1. Run the inbox read, act on it, then continue your task."
 
     /** The empty box with [text] typed in it, as the app would have typed the automatic message. */
     private fun typed(text: String): String = empty.replace(

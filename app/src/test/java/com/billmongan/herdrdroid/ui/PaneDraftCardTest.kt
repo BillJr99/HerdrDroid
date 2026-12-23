@@ -116,7 +116,7 @@ class PaneDraftCardTest {
 
     /** 2.3.0: an automatic message the app typed itself says so, instead of calling it the user's draft. */
     @Test fun anAutomaticMessageStillInTheBoxSaysSo() {
-        text.value = "[FROM:inbox] inbox: 1. Run bill-inbox read, act on it, then continue your task."
+        text.value = "[FROM:inbox] inbox: 1. Run the inbox read, act on it, then continue your task."
         show(automaticNotice = true)
         rule.onNodeWithText("An automatic message is still in this box", substring = true).assertIsDisplayed()
     }
