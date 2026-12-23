@@ -78,16 +78,19 @@ internal const val CODE_TOOL = "user-totp"
 internal fun toolNameOk(name: String): Boolean = Regex("""[A-Za-z0-9._][A-Za-z0-9._-]*|(?:/[A-Za-z0-9._-]+)+""").matches(name)
 
 /**
- * The words of a `for` in sh that find a tool without the user's own PATH. [name], when the user set one, is the only
+ * The words of a `for` in sh that find a tool, in fixed folders and not through a PATH. [name], when the user set one, is the only
  * one looked for: a mistyped one must not run something else. Otherwise it is [default], then the same without "user-",
  * then a program in the user's own folders whose name ends that way.
  */
 internal fun askToolFinder(name: String, default: String): String {
-    fun at(n: String) = """"${'$'}(command -v $n)" "${'$'}HOME"/.local/bin/$n "${'$'}HOME"/bin/$n"""
+    // The Approvals plugin looks in the same folders in the same order.
+    fun at(n: String) = TOOL_FOLDERS.joinToString(" ") { "$it/$n" }
     if (name.isNotBlank()) return if (!toolNameOk(name)) "''" else if (name.startsWith("/")) name else at(name)
     val short = default.removePrefix("user-")
     return at(default) + " " + at(short) + """ "${'$'}HOME"/.local/bin/*-$short "${'$'}HOME"/bin/*-$short"""
 }
+
+private val TOOL_FOLDERS = listOf("\"${'$'}HOME\"/.local/bin", "\"${'$'}HOME\"/bin", "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin")
 
 /** Runs [run], in which "$q" is the program, in sh, whatever the login shell is; [NO_ASK_QUEUE] when there is none. */
 internal fun toolScript(finder: String, run: String, label: String, vararg args: String): String = "sh -c " + shq(

@@ -11,7 +11,7 @@ A server's approval queue can ask for a 6-digit code before it takes an answer. 
 
 The approval tool checks each code against the key of the code tool. In the reference, `user-totp check` does that.
 
-You can name both programs for each server, by name or by whole path. The app then uses only that name. With no name set, it looks for the usual name, then for the same name without `user-`, then for a program in `~/.local/bin` or `~/bin` whose name ends in `-ask-queue` or `-totp`. The settings show the program that was found.
+You can name both programs for each server, by name or by whole path. The app then uses only that name. It looks for a bare name in `~/.local/bin`, `~/bin`, `/usr/local/bin`, `/opt/homebrew/bin`, `/usr/bin` and `/bin`, in this order, and not through `PATH`. With no name set, it looks for the usual name, then for the same name without `user-`, then for a program in `~/.local/bin` or `~/bin` whose name ends in `-ask-queue` or `-totp`. The settings show the program that was found.
 
 ## Rules
 
