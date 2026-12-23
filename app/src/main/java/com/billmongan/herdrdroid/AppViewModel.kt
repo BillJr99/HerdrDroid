@@ -10426,12 +10426,10 @@ class AppViewModel internal constructor(
      * figure on screen is over two minutes old; the screen shows what it has and never waits for this.
      */
     internal fun refreshQuotaReportIfStale(force: Boolean = false) {
-        if (!showQuotas || herdr == null) return
-        val server = current?.id ?: return
+        if (!showQuotas || herdr == null || current?.id == null) return
         val now = System.currentTimeMillis()
         val newest = quotas.values.maxOfOrNull { it.at } ?: 0L
-        val read = quotaReportReadAt[server] ?: 0L
-        if (!force && read > 0 && now - read <= 2 * 60_000L && newest > 0 && now - newest <= 2 * 60_000L) return
+        if (!force && (newest == 0L || now - newest <= 2 * 60_000L)) return
         viewModelScope.launch { runCatching { savedQuotaReport() } }
     }
 
