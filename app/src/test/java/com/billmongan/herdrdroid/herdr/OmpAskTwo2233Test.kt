@@ -52,9 +52,10 @@ internal class OmpTwoSim(val questions: List<Pair<String, List<String>>>, val pi
         rows += if (at == questions.size) "❯ Submit" else "  Submit"
         top = top.coerceIn((focus.last - height + 2).coerceIn(0, focus.first), focus.first).coerceIn(0, (rows.size - height).coerceAtLeast(0))
         val scrolls = rows.size > height
+        val thumb = if (!scrolls) 0..-1 else (top * height / rows.size).let { it..(it + height * height / rows.size).coerceAtMost(height - 1) }
         val head = "Ask · ${picks.count { it != null }} of ${questions.size} answered"
         return "\n╭─ $head " + "─".repeat(inner - head.length) + "──╮\n" +
-            rows.drop(top).take(height).joinToString("\n") { "│ " + it.padEnd(inner + 1) + (if (scrolls) "│ " else "  ") + "│" } +
+            rows.drop(top).take(height).withIndex().joinToString("\n") { (i, r) -> "│ " + r.padEnd(inner + 1) + (if (!scrolls) "  " else if (i in thumb) "█ " else "│ ") + "│" } +
             "\n╰" + "─".repeat(inner + 4) + "╯\n\n  ⎋ Choosing\n ❓ 2m > ◑ example__model > 📁 ~/work/apps ▶──────50%───┃────1M─\n╰─\n"
     }
 
