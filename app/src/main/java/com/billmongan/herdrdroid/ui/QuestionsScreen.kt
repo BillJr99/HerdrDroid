@@ -186,7 +186,7 @@ fun QuestionsScreen(vm: AppViewModel) {
             sending = { vm.answerInFlight(it.source.serverId, it.source.pane.id) },
             held = { vm.heldCard(it.source.serverId, it.source.pane.id) },
             canWait = { e, p -> vm.canWaitForLink(e.source.serverId, e.source.pane.id, p) },
-            serverProblems = vm.serverProblems(), onReconnect = { vm.reconnectServer(it) },
+            onReconnect = { vm.reconnectServer(it) },
             carriedAnswer = { vm.carriedAnswerFor(it) },
             whole = { e -> vm.wholeQuestionFor(e.source.serverId, e.source.pane.id, null) },
             scanningTallAsk = { vm.isScanningTallAsk(it.source.serverId, it.source.pane.id) },
@@ -387,8 +387,7 @@ internal fun QuestionsList(
     hermesCard: @Composable (HermesPromptCard) -> Unit = {},
     carriedAnswer: (QuestionEntry) -> String? = { null },
     whole: (QuestionEntry) -> com.billmongan.herdrdroid.herdr.LoggedQuestion? = { null },
-    /** 2.2.15: servers the app can't answer on now, each with its reason and a Reconnect action. */
-    serverProblems: List<AppViewModel.ServerProblem> = emptyList(),
+    /** 2.2.15: the Reconnect action on the card of an entry whose own server dropped. */
     onReconnect: (String) -> Unit = {},
     /** 2.2.15: "!" commands agents asked you to run on the open server, each drawn by [bangCard]. */
     bang: List<com.billmongan.herdrdroid.questions.BangCard> = emptyList(),
@@ -424,7 +423,7 @@ internal fun QuestionsList(
     place: WaitingPlace = remember { WaitingPlace() },
 ) {
     val nothing = entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && askForm == null && messages.isEmpty() && prose.isEmpty()
-    if (nothing && serverProblems.isEmpty()) {
+    if (nothing) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             NothingWaits()
             if (hermesActivity.isNotEmpty()) HermesPromptActivityList(hermesActivity, now)
@@ -441,7 +440,6 @@ internal fun QuestionsList(
         bang.mapTo(this) { Waiting.Command(it) }
     })
     val slots = buildList<Slot> {
-        if (nothing) add(Slot("nothing") { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { NothingWaits() } })
         if (askForm != null && asks.isEmpty()) add(Slot("asks") { askForm() })
         var lastHeader: String? = null
         rows.forEachIndexed { index, w ->
@@ -488,8 +486,6 @@ internal fun QuestionsList(
         }
         if (hermesActivity.isNotEmpty()) add(Slot("hermes-activity") { HermesPromptActivityList(hermesActivity, now) })
         if (askOffer != null) add(Slot("ask-offer") { askOffer() })
-        // A server that is off is one quiet line under what waits: its rows just are not there.
-        serverProblems.forEach { p -> add(Slot("problem:" + p.serverId) { ServerProblemLine(p) { onReconnect(p.serverId) } }) }
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     KeepWaitingPlace(place, listState, slots.map { it.key })
@@ -511,18 +507,6 @@ private class Slot(val key: String, val content: @Composable () -> Unit)
 
 @Composable
 private fun NothingWaits() = Text("Nothing is waiting", color = Palette.Muted, fontSize = 16.sp, modifier = Modifier.testTag("questions-empty"))
-
-@Composable
-private fun ServerProblemLine(p: AppViewModel.ServerProblem, onReconnect: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("server-problem"), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text("${p.label} isn't connected", color = Palette.Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(p.reason, color = Palette.Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        TextButton(onClick = onReconnect, modifier = Modifier.testTag("server-reconnect")) { Text("Reconnect") }
-    }
-}
 
 /** Leaves the list's place in [place], and goes back to it once that row is listed again; a scroll by hand, or a few seconds, end the wait. */
 @Composable

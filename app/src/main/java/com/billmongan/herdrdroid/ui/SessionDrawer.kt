@@ -145,7 +145,6 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
         )
         if (quotaReport.shown) QuotaReportNote(quotaReport, activityNowMs)
         vm.sessionBusy?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
-        var quietNote by rememberQuietNote()
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("session-drawer-list"), state = listState) {
             vm.away.card?.let { away ->
                 item(key = "away") {
@@ -153,11 +152,6 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                     AwayCard(away.against { e -> all.firstOrNull { it.server.id == e.serverId && it.pane.id == e.paneId }?.pane }, needs = { e -> all.any { it.server.id == e.serverId && it.pane.id == e.paneId && it.status == Status.NEEDS_YOU } },
                         onOpen = { e -> if (vm.away.open(e)) vm.drawerOpen = false }, onDismiss = vm.away::dismiss)
                     }
-                }
-            }
-            if (quietNote) item(key = "quiet-note") {
-                Box(Modifier.padding(horizontal = 12.dp)) {
-                    QuietNote(onSettings = { val back = vm.screen; vm.drawerOpen = false; vm.screen = Screen.Settings(back) }, onSeen = { quietNote = false })
                 }
             }
             val groups = listOf(
@@ -240,7 +234,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             }
             item(key = "usage") { DrawerLink("Usage") { vm.drawerOpen = false; vm.screen = Screen.Usage } }
             item(key = "search") { DrawerLink("Search chats") { vm.drawerOpen = false; vm.screen = Screen.Search } }
-            item(key = "server-settings") { DrawerLink("Servers…") { vm.drawerOpen = false; vm.openServers() } }
+            item(key = "server-settings") { DrawerLink("Servers") { vm.drawerOpen = false; vm.openServers() } }
             // 2.2.15: Coordinator sits with Board and Questions, above Settings.
             item(key = "coordinator") {
                 DrawerLink("Coordinator") {

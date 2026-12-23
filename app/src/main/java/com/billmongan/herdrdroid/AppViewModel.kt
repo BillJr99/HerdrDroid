@@ -1011,7 +1011,7 @@ class AppViewModel internal constructor(
     private fun inServersFlow(s: Screen): Boolean =
         s == Screen.Servers || s is Screen.EditServer || (s is Screen.Settings && s.back == Screen.Servers) || (s is Screen.Plugins && inServersFlow(s.back))
 
-    /** Opens the server list (the drawer's "Servers…"), remembering where Back returns to. */
+    /** Opens the server list (the drawer's "Servers"), remembering where Back returns to. */
     fun openServers() {
         val from = screen
         screen = Screen.Servers
@@ -1047,7 +1047,7 @@ class AppViewModel internal constructor(
     /**
      * The machine menu's "All servers…" (2.2.5, Back from the list left the app). It used to
      * disconnect, which made the list the app's main screen, so Back closed the app. It now opens
-     * the list over the open server, like the drawer's "Servers…": Back returns to this screen.
+     * the list over the open server, like the drawer's "Servers": Back returns to this screen.
      */
     fun showAllServers() = openServers()
 
@@ -11851,21 +11851,6 @@ class AppViewModel internal constructor(
                 asks = prose.of(serverId, session.pane.copy(status = session.status))?.line())
         }.sortedWith(compareBy({ paneAttention(it.status, it.pending, it.blocked, it.commandPending || it.asks != null, it.paneDraft) }, { !it.pinned },
             { it.server.label.lowercase() }, { it.pane.tabLabel.lowercase() }))
-    }
-
-    /** 2.2.15: a server the Questions screen can't answer on now, and why (shown with a Reconnect action). */
-    data class ServerProblem(val serverId: String, val label: String, val reason: String)
-
-    fun serverProblems(): List<ServerProblem> = servers.mapNotNull { s ->
-        val cur = current
-        when {
-            cur != null && s.id == cur.id -> when (link) {
-                Link.CONNECTED -> null
-                Link.RECONNECTING -> linkProblem?.let { ServerProblem(s.id, s.label, it) }
-                Link.OFFLINE -> ServerProblem(s.id, s.label, "The connection is down.")
-            }
-            else -> fleetStates[s.id]?.error?.let { ServerProblem(s.id, s.label, it) }
-        }
     }
 
     /** 2.2.15: the Reconnect action: the open server retries now; a watched one is looked at now, its back-off cleared. */

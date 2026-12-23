@@ -333,11 +333,6 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("quietLines", "[]") ?: "[]"
         set(v) = prefs.edit().putString("quietLines", v).apply()
 
-    /** 2.2.33: the note about quieter alerts: "show", "seen", or null before it was decided. */
-    var quietNote: String?
-        get() = prefs.getString("quietNote", null)
-        set(v) = prefs.edit().putString("quietNote", v).apply()
-
     /** 2.2.33: what the app saw since you left it ([com.billmongan.herdrdroid.away.AwayLog]). */
     var awayLog: String
         get() = prefs.getString("awayLog", "") ?: ""

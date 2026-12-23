@@ -150,17 +150,6 @@ class AlertRules2233Test {
         assertTrue("turned off stays off, in the summary too", shown().isEmpty())
     }
 
-    @Test fun theChangeIsExplainedOnceAndOnlyToSomeoneWhoHadTheApp() {
-        Notify.channels(app)
-        assertEquals("a new install", com.billmongan.herdrdroid.ui.QUIET_NOTE_SEEN, prefs.quietNote)
-        prefs.quietNote = null // as after an update from 2.2.32, whose channel exists
-        Notify.channels(app)
-        assertEquals(com.billmongan.herdrdroid.ui.QUIET_NOTE_SHOW, prefs.quietNote)
-        prefs.quietNote = com.billmongan.herdrdroid.ui.QUIET_NOTE_SEEN
-        Notify.channels(app)
-        assertEquals(com.billmongan.herdrdroid.ui.QUIET_NOTE_SEEN, prefs.quietNote)
-    }
-
     @Test fun theAttentionChannelIsNeverChanged() {
         manager.createNotificationChannel(NotificationChannel(Notify.ATTENTION, "Mine", NotificationManager.IMPORTANCE_LOW))
         Notify.channels(app)
