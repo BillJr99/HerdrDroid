@@ -45,6 +45,43 @@ internal class PluginChecks(private val vm: AppViewModel) {
         JSONObject(prefs.getString("seen", null) ?: "{}").let { o -> o.keys().asSequence().associateWith { o.getBoolean(it) } }
     }.getOrDefault(emptyMap()))
 
+    /**
+     * The partial warning a dismissal hides, by plugin: the sorted ids of the servers that had
+     * it when it was dismissed. Kept on the phone; the warning shows again when that set changes.
+     */
+    private var dismissedPartials by mutableStateOf<MutableMap<String, List<String>>>(runCatching {
+        JSONObject(prefs.getString("partial_dismissed", null) ?: "{}").let { o ->
+            o.keys().asSequence().associateWith { k ->
+                o.getJSONArray(k).let { a -> (0 until a.length()).map { a.getString(it) } }
+            }.toMutableMap()
+        }
+    }.getOrDefault(mutableMapOf()))
+
+    /** A plugin on some live servers but not on others: the warning, unless dismissed for this same set. */
+    internal data class PartialWarning(val on: List<String>, val missing: List<String>)
+
+    /** The partial warning for [plugin], or null when every checked server agrees or it was dismissed. */
+    /** The servers whose last answer had [plugin], live or not. The text never calls an offline server missing. */
+    fun installedIds(plugin: AppPlugin): List<String> =
+        vm.servers.filter { states[it.id]?.get(plugin) is PluginState.Installed }.map { it.id }.sorted()
+
+    fun partialWarning(plugin: AppPlugin): PartialWarning? {
+        val live = vm.servers.filter { vm.serverLive(it.id) }
+        val on = live.filter { states[it.id]?.get(plugin) is PluginState.Installed }.map { it.label }.sorted()
+        val missing = live.filter { states[it.id]?.get(plugin) is PluginState.Absent }.map { it.label }.sorted()
+        if (on.isEmpty() || missing.isEmpty()) return null
+        // An offline server keeps its last answer in the dismissed set, so losing it while away still shows.
+        if (dismissedPartials[plugin.key] == installedIds(plugin)) return null
+        return PartialWarning(on, missing)
+    }
+
+    /** Hides the partial warning for [plugin] until another server gains or loses it. */
+    fun dismissPartial(plugin: AppPlugin) {
+        // Reassigned, not mutated in place, so the screen recomposes.
+        dismissedPartials = (dismissedPartials + (plugin.key to installedIds(plugin))).toMutableMap()
+        prefs.edit().putString("partial_dismissed", JSONObject(dismissedPartials as Map<*, *>).toString()).apply()
+    }
+
     /** Whether [server] had [plugin] when it last answered; null: it never did. */
     fun known(server: String, plugin: AppPlugin): Boolean? = seen["$server|${plugin.key}"]
     /** The same; before the first answer, only switches turned on by installation count. A pause can always be ended. */
@@ -138,6 +175,7 @@ internal class PluginChecks(private val vm: AppViewModel) {
             work[key] = when {
                 error != null -> PluginWork(error, failed = true)
                 if (act == PluginAct.REMOVE) !gone else !there -> PluginWork("The server took the command, but the check after it doesn't show the change.", failed = true)
+                // A remove hides the settings but keeps their values, so installing again restores them.
                 else -> PluginWork(when (act) {
                     PluginAct.INSTALL -> "Installed and checked."
                     PluginAct.UPDATE -> "Updated and checked."
@@ -145,9 +183,51 @@ internal class PluginChecks(private val vm: AppViewModel) {
                     PluginAct.REMOVE -> "Removed."
                 } + (when (act) {
                     PluginAct.INSTALL -> turn(server, plugin, true).joinToString("") { " Turned on: $it." }
-                    PluginAct.REMOVE -> turn(server, plugin, false).joinToString("") { " Turned off: $it." }
                     else -> ""
                 }) + if (plugin.host == PluginHost.HERMES) " Hermes loads this at its next restart." else "")
+            }
+        }
+    }
+
+    /** Removes the manifest's leftover paths on [server] after an uninstall, and says what is left. */
+    fun leftovers(server: String, plugin: AppPlugin) {
+        val key = server to plugin
+        if (work[key]?.running == true || vm.locked) return
+        val client = vm.clientFor(server)
+        val connection = client?.connectionIdentity?.takeIf { vm.serverLive(server) }
+        if (client == null || connection == null) { work[key] = PluginWork(OFFLINE, failed = true); return }
+        work[key] = PluginWork("Checking the server first...", running = true)
+        vm.viewModelScope.launch {
+            // The last look can be old: look now, and stop if the plugin is back or the read fails.
+            val fresh = try { check(server).await()[plugin] }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { work[key] = PluginWork("The leftovers could not be removed: the server did not answer.", failed = true); return@launch }
+            if (fresh is PluginState.Installed) {
+                work[key] = PluginWork("Still installed there: remove the plugin first.", failed = true); return@launch
+            }
+            if (fresh !is PluginState.Absent) {
+                work[key] = PluginWork("The leftovers could not be removed: the server did not answer.", failed = true); return@launch
+            }
+            work[key] = PluginWork("Removing leftovers...", running = true)
+            val result = try {
+                removeLeftovers(plugin, client, connection,
+                    stillCurrent = { vm.clientFor(server) === client && client.connectionIdentity === connection },
+                    onProgress = { work[key] = PluginWork(it, running = true) })
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            check(server)
+            work[key] = when {
+                result == null -> PluginWork("The leftovers could not be removed: the server did not answer.", failed = true)
+                result.kept.isNotEmpty() && result.removed.isEmpty() ->
+                    PluginWork("Nothing removed. Still there: ${result.kept.joinToString(", ")}.", failed = true)
+                result.kept.isNotEmpty() ->
+                    PluginWork("Removed leftovers: ${result.removed.joinToString(", ")}. Still there: ${result.kept.joinToString(", ")}." +
+                        if (result.leftAlone.isEmpty()) "" else " Left alone: ${result.leftAlone.joinToString(", ")}.")
+                result.removed.isEmpty() && result.leftAlone.isEmpty() ->
+                    PluginWork("Nothing to remove: the manifest lists no leftover paths.")
+                result.removed.isEmpty() ->
+                    PluginWork("Left alone: ${result.leftAlone.joinToString(", ")} (a link, left alone).")
+                result.leftAlone.isEmpty() -> PluginWork("Removed leftovers: ${result.removed.joinToString(", ")}.")
+                else -> PluginWork("Removed leftovers: ${result.removed.joinToString(", ")}. Left alone: ${result.leftAlone.joinToString(", ")}.")
             }
         }
     }

@@ -101,6 +101,8 @@ internal fun PluginsSettings(vm: AppViewModel) {
     LaunchedEffect(others) { others.filter { checks.state(it, AppPlugin.APPROVALS) == PluginState.Checking }.forEach { checks.check(it) } }
     val opened = remember { vm.servers.flatMap { s -> AppPlugin.entries.map { p -> (s.id to p) to Triple(checks.known(s.id, p), checks.has(s.id, p), checks.work(s.id, p)) } }.toMap() }
     fun shows(id: String, p: AppPlugin): Boolean {
+        // A fresh answer that the plugin is gone hides its settings, though their values stay.
+        if (checks.known(id, p) == false) return false
         val (known, had, before) = opened[id to p] ?: Triple(null, false, null)
         val work = checks.work(id, p)
         if (work != null && work !== before && !work.running && !work.failed) return checks.has(id, p)
@@ -142,19 +144,46 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, havin
     val button = pluginButton(plugin, state, work)
     val setup = if (plugin == AppPlugin.BOARD && button.enabled && (button.act == PluginAct.INSTALL || button.act == PluginAct.ENABLE)) vm.boardSetupRow(server) else null
     var asking by remember { mutableStateOf<PluginAct?>(null) }
-    val uris = androidx.compose.ui.platform.LocalUriHandler.current
+    var askingLeftovers by remember { mutableStateOf(false) }
     var wasRunning by remember { mutableStateOf(false) }
     LaunchedEffect(status?.running) { if (status?.running == true) wasRunning = true else if (wasRunning) { wasRunning = false; checks.check(server.id) } }
+    var seePartial by remember { mutableStateOf(false) }
+    var showSaves by remember { mutableStateOf(false) }
+    // After this page's own remove finishes, offer the leftover paths once. Read straight
+    // off the work so no effect can miss it: any other work replaces it and hides the offer.
+    val justRemoved = work != null && !work.running && !work.failed && work.text.startsWith("Removed.") &&
+        !work.text.startsWith("Removed leftovers")
+    val warning = checks.partialWarning(plugin)
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("plugin-${plugin.key}"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(plugin.label, color = Palette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+        checks.bundled(plugin)?.let { Text("Version $it in this app.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("plugin-version-${plugin.key}")) }
         Text(plugin.does, color = Palette.Ink, fontSize = 14.sp)
         Text("Needs ${plugin.needsText}.", color = Palette.Muted, fontSize = 13.sp)
         Text("In the app: ${plugin.shows}." + if (plugin.settings.isEmpty()) " It has no settings." else "", color = Palette.Muted, fontSize = 13.sp)
+        warning?.let { w ->
+            Text("On ${w.on.joinToString(", ")} but not on ${w.missing.joinToString(", ")}.", color = Palette.OrangeInk, fontSize = 13.sp,
+                modifier = Modifier.testTag("plugin-partial-${plugin.key}"))
+            if (seePartial) (w.on + w.missing).forEach {
+                Text(it, color = Palette.Muted, fontSize = 13.sp)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { seePartial = !seePartial }, modifier = Modifier.testTag("plugin-partial-see-${plugin.key}")) {
+                    Text(if (seePartial) "Hide" else "See")
+                }
+                TextButton(onClick = { checks.dismissPartial(plugin) }, modifier = Modifier.testTag("plugin-partial-dismiss-${plugin.key}")) { Text("Dismiss") }
+            }
+        }
         (if (setup != null && !setup.actionable) setup.kind.label else pluginStateText(plugin, state, checks.known(server.id, plugin))).let {
             Text(it, color = if (state is PluginState.Unknown) Palette.OrangeInk else Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("plugin-state-${plugin.key}"))
         }
         work?.let { Text(it.text, color = if (it.failed) Palette.Red else Palette.Blue, fontSize = 13.sp, modifier = Modifier.polite().testTag("plugin-work-${plugin.key}")) }
-        TextButton(onClick = { runCatching { uris.openUri(plugin.savesLink) } }, modifier = Modifier.testTag("plugin-saves-${plugin.key}")) { Text("What this saves on the server") }
+        TextButton(onClick = { showSaves = !showSaves }, modifier = Modifier.testTag("plugin-saves-${plugin.key}")) { Text("What this saves on the server") }
+        if (showSaves) {
+            if (plugin.leaves.isEmpty()) Text("Nothing beyond its own files.", color = Palette.Muted, fontSize = 13.sp)
+            else plugin.leaves.forEach { leaf ->
+                Text("~/$leaf", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("plugin-saves-path-${plugin.key}"))
+            }
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (state is PluginState.Installed && state.changed && replaceable(plugin, state) && work?.running != true) TextButton(onClick = { asking = PluginAct.UPDATE },
                 modifier = Modifier.testTag("plugin-replace-${plugin.key}")) { Text("Use the app's copy") }
@@ -164,8 +193,17 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, havin
             if (state is PluginState.Installed && state.own == null && plugin != AppPlugin.BOARD && work?.running != true && !(plugin.host == PluginHost.HERMES && !state.enabled))
                 TextButton(onClick = { asking = PluginAct.REMOVE }, modifier = Modifier.testTag("plugin-remove-${plugin.key}")
                     .semantics { contentDescription = "Remove: ${plugin.label} on ${server.label}" }) { Text("Remove") }
+            if (justRemoved && state is PluginState.Absent && plugin.leaves.isNotEmpty() && work?.running != true)
+                TextButton(onClick = { askingLeftovers = true }, modifier = Modifier.testTag("plugin-leftovers-${plugin.key}")
+                    .semantics { contentDescription = "Remove leftovers: ${plugin.label} on ${server.label}" }) { Text("Remove leftovers…") }
         }
-        if (having.isNotEmpty()) plugin.settings.forEach { s -> key(s) {
+        if (askingLeftovers) PluginConfirm("Remove leftovers: ${plugin.label} on ${server.label}", "Remove leftovers",
+            "Kept by default. This deletes, on ${server.label}, only these paths from the manifest, each quoted, never a glob:\n" +
+                plugin.leaves.joinToString("\n") { "~/${it}" } +
+                "\nA link is left alone and said. Afterwards the app reads back and says what is left.",
+            onConfirm = { askingLeftovers = false; checks.leftovers(server.id, plugin) },
+            onDismiss = { askingLeftovers = false })
+        if (having.isNotEmpty()) plugin.settings.filter { it.perServer }.forEach { s -> key(s) {
             Column(Modifier.testTag("plugin-setting-${s.name}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (s) {
                     PluginSetting.APPROVAL_NOTICE -> ApprovalNoticeSettings(vm, having)
@@ -174,6 +212,13 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, havin
                 }
             }
         } }
+        // The message pause shows once: when a server has the plugin, so it can be started here, and always while on.
+        // has() covers the on case and the fresh answer, which the snapshot in having() may not have seen yet.
+        if (plugin.settings.any { !it.perServer } && (having.isNotEmpty() || checks.has(server.id, plugin))) {
+            Column(Modifier.testTag("plugin-setting-MESSAGE_PAUSE"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MessagePauseSettings(vm)
+            }
+        }
     }
     asking?.let { act ->
         if (plugin == AppPlugin.BOARD && act != PluginAct.UPDATE) { if (setup != null) PluginConfirm(setup.kind.action ?: act.label, act.label, boardSetupConfirmation(setup.kind, server.label, server.user),

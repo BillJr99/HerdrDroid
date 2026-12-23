@@ -256,10 +256,153 @@ class PluginChecks2233Test {
         assertTrue(vm.pluginChecks.on(b.server.id, PluginSetting.COORDINATOR_ADVICE))
     }
 
-    @Test fun aRemoveTurnsItsSettingsOffForThatServerOnly() = rig {
+    @Test fun aRemoveKeepsItsSettingsForThatServerOnly() = rig {
         run(AppPlugin.APPROVALS, PluginAct.INSTALL); vm.changeApprovalNotice(b.server.id, true)
-        assertEquals("Removed. Turned off: Tell agents how you answer.", run(AppPlugin.APPROVALS, PluginAct.REMOVE).text)
-        assertFalse(told()); assertTrue(told(b))
+        assertEquals("Removed.", run(AppPlugin.APPROVALS, PluginAct.REMOVE).text)
+        assertTrue("kept", told()); assertTrue(told(b))
+    }
+
+    // ---- slice B: the partial warning ----
+
+    private fun AskRig.warn(p: AppPlugin) = vm.pluginChecks.partialWarning(p)
+
+    @Test fun aPluginOnOneServerButNotAnotherWarns() = rig {
+        a.plugins.herdr[AppPlugin.APPROVALS.id] = FakePlugins.Entry("1.0.0", true, ours + "approvals")
+        check(); check(b)
+        assertEquals(PluginChecks.PartialWarning(listOf(a.server.label), listOf(b.server.label)), warn(AppPlugin.APPROVALS))
+    }
+
+    @Test fun noWarningWhenEveryServerHasItOrNoneDoes() = rig {
+        check(); check(b)
+        assertEquals(null, warn(AppPlugin.APPROVALS))
+        a.plugins.herdr[AppPlugin.APPROVALS.id] = FakePlugins.Entry("1.0.0", true, ours + "approvals")
+        b.plugins.herdr[AppPlugin.APPROVALS.id] = FakePlugins.Entry("1.0.0", true, ours + "approvals")
+        check(); check(b)
+        assertEquals(null, warn(AppPlugin.APPROVALS))
+    }
+
+    @Test fun aDismissalLastsUntilTheSetOfServersWithItChanges() = rig {
+        a.plugins.herdr[AppPlugin.APPROVALS.id] = FakePlugins.Entry("1.0.0", true, ours + "approvals")
+        check(); check(b)
+        assertTrue(warn(AppPlugin.APPROVALS) != null)
+        vm.pluginChecks.dismissPartial(AppPlugin.APPROVALS)
+        assertEquals(null, warn(AppPlugin.APPROVALS))
+        b.plugins.herdr[AppPlugin.APPROVALS.id] = FakePlugins.Entry("1.0.0", true, ours + "approvals")
+        check(b)
+        assertEquals("on every server: no warning", null, warn(AppPlugin.APPROVALS))
+        a.plugins.herdr.remove(AppPlugin.APPROVALS.id)
+        check()
+        assertEquals(PluginChecks.PartialWarning(listOf(b.server.label), listOf(a.server.label)), warn(AppPlugin.APPROVALS))
+    }
+
+    @Test fun serversThatAreNotCheckedAreNeverMissing() = rig {
+        a.plugins.herdr[AppPlugin.APPROVALS.id] = FakePlugins.Entry("1.0.0", true, ours + "approvals")
+        check(); check(b)
+        b.plugins.listWorks = false
+        check(b)
+        assertEquals(null, warn(AppPlugin.APPROVALS))
+        seed("unreachable")
+        assertEquals(null, warn(AppPlugin.APPROVALS))
+    }
+
+    // ---- slice B: leftover removal ----
+
+    private fun AskRig.leftovers(p: AppPlugin): PluginWork {
+        vm.pluginChecks.leftovers(a.server.id, p)
+        until("done") { vm.pluginChecks.work(a.server.id, p)?.running == false }
+        return checkNotNull(vm.pluginChecks.work(a.server.id, p))
+    }
+
+    private fun AskRig.seedLeftovers(vararg paths: String) {
+        a.plugins.leftoverPresent += paths.map { "\$HOME/$it" }.toSet()
+    }
+
+    @Test fun leftoversRemoveListedPathsAndSaySo() = rig {
+        run(AppPlugin.APPROVALS, PluginAct.INSTALL); run(AppPlugin.APPROVALS, PluginAct.REMOVE)
+        seedLeftovers(".local/share/herdrdroid/plugins/approvals")
+        val w = leftovers(AppPlugin.APPROVALS)
+        assertFalse(w.text, w.failed)
+        assertTrue(w.text, "Removed leftovers" in w.text)
+        assertTrue(a.plugins.leftoverPresent.isEmpty())
+    }
+
+    @Test fun aLinkIsLeftAloneAndSaid() = rig {
+        run(AppPlugin.APPROVALS, PluginAct.INSTALL); run(AppPlugin.APPROVALS, PluginAct.REMOVE)
+        seedLeftovers(".local/share/herdrdroid/plugins/approvals")
+        a.plugins.leftoverLinks += "\$HOME/.local/share/herdrdroid/plugins/approvals"
+        val w = leftovers(AppPlugin.APPROVALS)
+        assertFalse(w.text, w.failed)
+        assertTrue(w.text, "link, left alone" in w.text)
+        assertEquals(setOf("\$HOME/.local/share/herdrdroid/plugins/approvals"), a.plugins.leftoverPresent)
+    }
+
+    @Test fun leftoversTheServerKeepsAreSaid() = rig {
+        run(AppPlugin.APPROVALS, PluginAct.INSTALL); run(AppPlugin.APPROVALS, PluginAct.REMOVE)
+        seedLeftovers(".local/share/herdrdroid/plugins/approvals")
+        a.plugins.leftoverStuck += "\$HOME/.local/share/herdrdroid/plugins/approvals"
+        val w = leftovers(AppPlugin.APPROVALS)
+        assertTrue(w.text, w.failed)
+        assertTrue(w.text, "Still there" in w.text)
+    }
+
+    @Test fun leftoversOnAnInstalledPluginRefuse() = rig {
+        run(AppPlugin.APPROVALS, PluginAct.INSTALL)
+        val w = leftovers(AppPlugin.APPROVALS)
+        assertTrue(w.text, w.failed && "Still installed" in w.text)
+        assertTrue(a.plugins.ran.none { "# leftover" in it })
+    }
+
+    @Test fun leftoversWhenTheServerDropsFail() = rig {
+        run(AppPlugin.APPROVALS, PluginAct.INSTALL); run(AppPlugin.APPROVALS, PluginAct.REMOVE)
+        seedLeftovers(".local/share/herdrdroid/plugins/approvals")
+        a.plugins.leftoverBreak = true
+        val w = leftovers(AppPlugin.APPROVALS)
+        assertTrue(w.text, w.failed)
+    }
+
+    @Test fun anUninstallTheCheckCannotConfirmFails() = rig {
+        run(AppPlugin.APPROVALS, PluginAct.INSTALL)
+        a.plugins.listWorks = false
+        val w = run(AppPlugin.APPROVALS, PluginAct.REMOVE)
+        assertTrue(w.text, w.failed && "doesn't show the change" in w.text)
+    }
+
+    // ---- slice B, round 2: a fresh look before deleting leftovers ----
+
+    @Test fun leftoversRefuseWhenThePluginIsBack() = rig {
+        run(AppPlugin.APPROVALS, PluginAct.INSTALL); run(AppPlugin.APPROVALS, PluginAct.REMOVE)
+        seedLeftovers(".local/share/herdrdroid/plugins/approvals")
+        a.plugins.herdr[AppPlugin.APPROVALS.id] = FakePlugins.Entry("1.0.0", true, ours + "approvals")
+        val w = leftovers(AppPlugin.APPROVALS)
+        assertTrue(w.text, w.failed && "Still installed" in w.text)
+        assertEquals(1, a.plugins.leftoverPresent.size)
+    }
+
+    @Test fun leftoversFailWhenTheCheckCannotConfirm() = rig {
+        run(AppPlugin.APPROVALS, PluginAct.INSTALL); run(AppPlugin.APPROVALS, PluginAct.REMOVE)
+        seedLeftovers(".local/share/herdrdroid/plugins/approvals")
+        a.plugins.listWorks = false
+        val w = leftovers(AppPlugin.APPROVALS)
+        assertTrue(w.text, w.failed)
+        assertEquals(1, a.plugins.leftoverPresent.size)
+    }
+
+    // ---- slice B, round 2: the dismissal uses last known answers ----
+
+    @Test fun dismissalUsesLastKnownAnswers() = rig {
+        a.plugins.herdr[AppPlugin.APPROVALS.id] = FakePlugins.Entry("1.0.0", true, ours + "approvals")
+        b.plugins.herdr[AppPlugin.APPROVALS.id] = FakePlugins.Entry("1.0.0", true, ours + "approvals")
+        check(); check(b)
+        assertEquals(null, warn(AppPlugin.APPROVALS))
+        seed("unreachable")
+        vm.pluginChecks.dismissPartial(AppPlugin.APPROVALS)
+        seed(null)
+        b.plugins.herdr.remove(AppPlugin.APPROVALS.id)
+        check(b)
+        // b lost it while it was away: the set changed, so the warning shows.
+        assertEquals(PluginChecks.PartialWarning(listOf(a.server.label), listOf(b.server.label)), warn(AppPlugin.APPROVALS))
+        vm.pluginChecks.dismissPartial(AppPlugin.APPROVALS)
+        assertEquals(null, warn(AppPlugin.APPROVALS))
     }
 
     @Test fun aFailedInstallShowsTheServersWordsAndIsNotInstalled() = rig {

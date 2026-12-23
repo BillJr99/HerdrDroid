@@ -239,6 +239,14 @@ internal class FakePlugins {
     var linkError: String? = null
     /** What the next plugin list waits for. */
     var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    /** Leftover paths still on the server, as "$HOME/..." full words. */
+    val leftoverPresent = mutableSetOf<String>()
+    /** Leftover paths that are links, and are left alone. */
+    val leftoverLinks = mutableSetOf<String>()
+    /** Leftover paths whose removal fails: they stay and are said. */
+    val leftoverStuck = mutableSetOf<String>()
+    /** The next leftover removal breaks the connection instead. */
+    var leftoverBreak = false
     val ran = mutableListOf<String>()
     val uploaded = LinkedHashMap<String, ByteArray>()
     /** Answers a plugin's own script: its command and the request. */
@@ -284,6 +292,16 @@ internal class FakePlugins {
         }
         "backup-" in command -> { ran += command; ExecResult(0, "", "") }
         "mkdir -p" in command || command.startsWith("mv -f ") -> { ran += command; ExecResult(0, "", "") }
+        "# leftover " in command -> {
+            ran += command
+            if (leftoverBreak) { leftoverBreak = false; throw java.io.IOException("broken pipe") }
+            val full = "\$HOME/" + command.substringAfter("# leftover ").trim()
+            when {
+                full in leftoverLinks -> ExecResult(3, "", "a link, left alone")
+                full in leftoverStuck -> ExecResult(1, "", "still there")
+                else -> { leftoverPresent -= full; ExecResult(0, "", "") }
+            }
+        }
         else -> null
     }
 

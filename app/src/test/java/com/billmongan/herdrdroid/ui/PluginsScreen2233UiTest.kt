@@ -111,15 +111,18 @@ class PluginsScreen2233UiTest {
         rule.onNodeWithTag("plugin-state-approvals").assertTextContains("It was there at the last look.", substring = true)
     }
 
-    @Test fun nothingLeavesOrJoinsBecauseOfALookWhileThePageIsOpen() = rig {
+    @Test fun aLookThatConfirmsAGonePluginHidesItsSettings() = rig {
         a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals; look()
         open(); settled()
+        rule.onNodeWithTag(setting).assertExists()
         a.plugins.herdr.clear()
         a.plugins.herdr[AppPlugin.COGLOAD.id] = FakePlugins.Entry("1.0.0", true, "/home/dev/.local/share/herdrdroid/plugins/cogload")
         look()
         rule.onNodeWithTag("plugin-button-approvals").assertTextContains("Install")
-        rule.onNodeWithTag(setting).assertExists()
-        rule.onNodeWithTag("plugin-setting-MESSAGE_PAUSE").assertDoesNotExist()
+        // A fresh answer that the plugin is gone hides its settings, though their values stay.
+        rule.onNodeWithTag(setting).assertDoesNotExist()
+        // The pause shows while a server has the plugin, so it can be started here.
+        rule.onNodeWithTag("plugin-setting-MESSAGE_PAUSE").assertExists()
     }
 
     /** What an app that is updated had stored: the keys are the old ones, and nothing is lost while its group is hidden. */
@@ -207,7 +210,7 @@ class PluginsScreen2233UiTest {
             n.children.forEach(::walk)
         }
         walk(rule.onRoot().fetchSemanticsNode())
-        assertEquals(listOf("Plugins", "On your servers") + AppPlugin.entries.map { it.label } + "Agent messaging", headings)
+        assertEquals(listOf("Plugins", "On your servers") + AppPlugin.entries.map { it.label } + listOf("Built in", "Agent messaging"), headings)
         val order = listOf(AppPlugin.APPROVALS.label, "Installed: ${AppPlugin.APPROVALS.label} on ${a.server.label}", "Tell agents how you answer", "On ${a.server.label}", "Agent messaging", "Agent cross-server messaging")
             .map { read.indexOf(it) }
         assertTrue("$order in $read", order.none { it < 0 } && order == order.sorted())

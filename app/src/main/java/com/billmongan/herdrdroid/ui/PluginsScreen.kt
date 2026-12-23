@@ -72,7 +72,7 @@ fun PluginsScreen(vm: AppViewModel, back: Screen) {
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Section("On your servers") { PluginsSettings(vm) }
-            Section("Agent messaging") { AgentMessagingSettings(vm) }
+            Section("Built in") { BuiltInMessaging(vm) }
         }
     }
 }
@@ -92,6 +92,12 @@ private fun SwitchRow(text: String, on: Boolean, tag: String? = null, enabled: B
 
 @Composable
 private fun Note(text: String) = Text(text, color = Palette.Muted, fontSize = 13.sp)
+
+@Composable
+private fun BuiltInMessaging(vm: AppViewModel) {
+    Text("Agent messaging", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+    AgentMessagingSettings(vm)
+}
 
 @Composable
 private fun AgentMessagingSettings(vm: AppViewModel) {
