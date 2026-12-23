@@ -96,6 +96,36 @@ class ControlsReview2233Test {
         for (a in listOf("agy", "opencode")) assertFalse(a, PaneControls.mayPassApproveAll(PaneControls.modes(a)!!, "plan", "default"))
     }
 
+    /** Between the app's look and the key, the mode is changed at the computer. */
+    private fun movedTo(to: String, target: String) {
+        rig.open("claude", Status.WORKING, claudeFrame(rows.single { "manual mode" in it }), frames(to))
+        var moved = false
+        rig.fake.hold = Pair({ c: String ->
+            if (!moved && "'pane' 'list'" in c) { moved = true; rig.fake.screen = claudeFrame(rows.single { to in it }) }
+            false
+        }, CompletableDeferred())
+        vm.switchMode(w, target)
+        rig.settle(30)
+        assertTrue(moved)
+        assertNull(vm.error, vm.error)
+    }
+
+    @Test fun aModeChangedAtTheComputerMeanwhileGetsNoKeyThatWasForAnother() {
+        movedTo("plan mode", "plan")
+        assertEquals("already there", 0, rig.keys())
+        assertEquals("plan", mode())
+    }
+
+    @Test fun theWayIsWorkedOutAgainFromTheModeItIsInNow() {
+        movedTo("plan mode", "accept edits")
+        assertEquals("the way now passes Bypass", 0, rig.keys())
+        assertTrue(vm.menuWaitWhy(w).orEmpty(), vm.menuWaitWhy(w).orEmpty().contains("approves everything"))
+        vm.cancelControlWait(vm.controlRows(w).single().key)
+        movedTo("accept edits", "plan")
+        assertEquals(1, rig.keys())
+        assertEquals("plan", mode())
+    }
+
     // ---- Another server ------------------------------------------------------------------------
 
     @Test fun aChangeHeldAfterTheServerChangedNeverGoesToTheOtherOne() {
@@ -132,6 +162,39 @@ class ControlsReview2233Test {
         assertEquals(0, rig.keys())
     }
 
+    /** The reply to a mode key is lost, and another server is opened before the mode is read again. */
+    private fun lostThenAway(then: String) {
+        rig.open("claude", Status.WORKING, claudeFrame("⏵⏵ accept edits on"))
+        rig.fake.keyReplyLost = true
+        vm.notice = null
+        vm.switchMode(w, "plan")
+        for (i in 0 until 20) if (rig.keys() == 0) rig.settle(1)
+        assertEquals(1, rig.keys())
+        rig.otherServer()
+        rig.fake.screen = then
+        rig.settle(40)
+        assertNull(vm.error, vm.error)
+        assertNull(vm.notice, vm.notice)
+        assertTrue("${vm.sendNotices}", vm.sendNotices.none { it.serverId == "fixture-d" })
+    }
+
+    @Test fun anUnconfirmedModeIsSaidOfItsOwnServer() {
+        lostThenAway("no mode here")
+        assertTrue("${vm.sendNotices}", vm.sendNotices.single { it.serverId == rig.server.id }.text.contains("mode is not confirmed"))
+    }
+
+    @Test fun aConfirmedModeIsNotSaidOfTheServerOpenNow() = lostThenAway(claudeFrame("⏸ plan mode on"))
+
+    @Test fun aListInAReplacementSessionIsNotClosed() {
+        rig.open("claude", Status.WORKING, "  Select model\n\n  ❯ 1. Sample one\n    2. Sample two\n\n  Enter to confirm · Esc to exit")
+        var reads = 0
+        rig.fake.hold = Pair({ c: String -> if ("'--source'" in c && ++reads == 2) rig.fake.terminal = "t2"; false }, CompletableDeferred())
+        vm.closeAgentMenu(w)
+        rig.settle(12)
+        assertTrue("$reads", reads >= 2)
+        assertTrue("${rig.writes()}", rig.writes().isEmpty())
+    }
+
     // ---- Permissions ---------------------------------------------------------------------------
 
     private val permission = "  Bash command\n\n    ls sample\n\n  Do you want to proceed?\n  ❯ 1. Yes\n    2. No\n\n  Esc to cancel"
@@ -146,6 +209,23 @@ class ControlsReview2233Test {
             rig.settle(12)
             assertTrue("${rig.writes()}", rig.writes().isEmpty())
         }
+    }
+
+    /** No question mark, a heading of its own, and an older list's heading close above. */
+    @Test fun aPermissionWithoutAQuestionMarkIsNeverAList() {
+        val menus = mutableSetOf<String>()
+        for ((agent, mark) in listOf("claude" to "❯", "codex" to "›", "muse" to "⟩", "kiro" to "❯"))
+            for ((a, b) in listOf("1. Yes" to "2. No", "1. Run once" to "2. Skip", "Run it" to "Skip it", "Allow" to "Deny", "Sample" to "Other"))
+                for (between in listOf("", "● Done.\n\n")) for (head in listOf("Allow this command", "Sample command")) {
+                    val text = "  Select model\n\n$between  $head\n\n  $mark $a\n    $b\n\n  Esc to cancel"
+                    if ((detectPrompt(text, true, agent)?.choices?.size ?: 0) >= 2 || detectUnnumberedMenu(text) != null) menus += agent
+                    assertNull("$agent: $text", agentListOn(text, agent))
+                }
+        assertEquals("these do read as menus", setOf("claude", "codex", "muse", "kiro"), menus)
+        rig.open("claude", Status.WORKING, "  Select model\n\n  Allow this command\n\n  ❯ 1. Run once\n    2. Skip\n\n  Esc to cancel")
+        vm.closeAgentMenu(w)
+        rig.settle(12)
+        assertTrue("${rig.writes()}", rig.writes().isEmpty())
     }
 
     /** Every real list with a heading that reads as a menu is still closed; Hermes's first page has no such heading. */

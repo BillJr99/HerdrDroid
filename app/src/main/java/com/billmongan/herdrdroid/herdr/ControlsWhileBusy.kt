@@ -36,26 +36,37 @@ fun takesWhileWorking(agent: String?, control: PaneControl, command: String? = n
 /** The heading of an agent's own list ("Select model", "Switch Model", "Choose model", pi's "Model Name: ..."). */
 private val AGENT_LIST_ROW = Regex("""(?i)^[\s│┃|/]*(?:(?:select|choose|switch|change|search)\s+(?:an?\s+|the\s+)?(?:models?|efforts?|variant|sessions?)\b.{0,30}|model name:.*)$""")
 
+/** What an agent draws between that heading and its rows: rules, a search row, Kiro's table header. */
+private val AGENT_LIST_TOP = Regex("""(?i)^[\s│┃|─━═╭╮╰╯├┤]*$|^[\s│┃|]*(?:/\s+)?search(?:\s+models?)?\s*[:…]?[\s│┃|]*$|^\s*model\s{2,}credit usage\b.*$""")
+/** What pi draws between its rows and the "Model Name" under them: the count. */
+private val AGENT_LIST_COUNT = Regex("""^\s*\(\d+/\d+\)\s*$""")
+/** A row's marker and number, which its label leaves out. */
+private val ROW_MARK = Regex("""^[\s│┃|]*(?:[❯›▶➤⟩→>]\s+)?(?:✓\s+)?(?:\d+[.)]\s+)?""")
+private val COLUMN = Regex("""\s{2,}| · """)
+/** An answer to a question, never a model, level or session. */
+private val ANSWER = Regex("""(?i)^(?:yes|no|allow|deny|approve|reject|accept|decline|proceed)\b.*""")
+
 /**
  * 2.2.33: the agent's own list of models, levels or sessions that is open on [text], as its heading and rows, or null. The
- * heading must belong to the open menu: right above its first row, with no question between, or (pi) right under its last.
- * An older list further up the screen never makes a permission look like one.
+ * heading must be the menu's own: over its first row, or (pi) under its last, with nothing between them but what these lists
+ * draw there. An older list further up the screen never makes a permission look like one.
  */
 internal fun agentListOn(text: String, agent: String?): List<String>? {
     val menu = detectPrompt(text, blocked = true, agent = agent)?.takeIf { it.choices.size >= 2 } ?: detectUnnumberedMenu(text) ?: return null
     val labels = menu.choices.map { it.label }
+    if (labels.any(ANSWER::matches)) return null
     // Claude's own reader checks the whole frame, heading and key hints included.
     if (menu.claudeModelControl) return listOf(menu.question) + labels
-    fun squeezed(l: String) = l.trim().replace(Regex("""\s+"""), " ")
-    val rows = text.lines().filter { it.isNotBlank() }.map(::squeezed)
-    // A label joins its row's columns with a dot, so its first one marks the row; one such row is enough.
-    val names = labels.map { squeezed(it.substringBefore(" · ")).take(24) }.filter { it.length > 2 }
-    val drawn = rows.indices.filter { i -> names.any { it in rows[i] } }
+    val rows = text.lines().filter { it.isNotBlank() }
+    // A row is one of the menu's when its first column is a label's.
+    fun name(l: String) = l.trim().split(COLUMN, 2).first().trim(' ', '│', '┃', '|')
+    val names = labels.map(::name).filter { it.isNotEmpty() }.toSet()
+    val drawn = rows.indices.filter { name(rows[it].replace(ROW_MARK, "")) in names }
     val last = drawn.lastOrNull() ?: return null
     var first = last
     for (i in drawn.reversed()) if (first - i <= 3) first = i
-    val above = (first - 1 downTo maxOf(0, first - 5)).takeWhile { !rows[it].trimEnd(' ', '│', '┃', '|').endsWith("?") }
-        .firstOrNull { AGENT_LIST_ROW.containsMatchIn(rows[it]) }
-    val heading = above ?: (last + 1..minOf(rows.lastIndex, last + 3)).firstOrNull { AGENT_LIST_ROW.containsMatchIn(rows[it]) } ?: return null
-    return listOf(rows[heading]) + labels
+    val above = (first - 1 downTo 0).firstOrNull { !AGENT_LIST_TOP.matches(rows[it]) }
+    val below = (last + 1..rows.lastIndex).firstOrNull { !AGENT_LIST_COUNT.matches(rows[it]) }
+    val heading = listOfNotNull(above, below).map { rows[it].trim().trimEnd(' ', '│', '┃', '|') }.firstOrNull(AGENT_LIST_ROW::containsMatchIn) ?: return null
+    return listOf(heading) + labels
 }

@@ -262,6 +262,8 @@ private const val IS_WORKING = " is working"
 private const val MODE_PASSES = "the way there can pass a mode that approves everything, so it goes when the turn is over"
 
 /** Menu-write outcomes that are never retried by themselves (it may have gone in; it can't be checked; it isn't yours any more). */
+/** The mode a key was chosen for is not on the write's own fresh read any more: no key goes, and the way is worked out again. */
+private const val MODE_MOVED = "its mode is being changed at the computer"
 private const val MENU_UNCERTAIN = "the app couldn't confirm it went in; check the pane"
 private const val MENU_NO_IDENTITY = "herdr doesn't say which session is in the pane, so it can't be checked"
 private const val MENU_OTHER_SESSION = "another agent or session is in the pane now"
@@ -274,11 +276,12 @@ private fun waitsOut(why: String) = why != MENU_UNCERTAIN && why != MENU_NO_IDEN
  * write of the app's going in. The agent is idle, or with [now] at work on a turn that takes it. A command
  * goes as herdr's agent prompt (on herdr-core an unforced `hc send`), never typed over a question.
  * [begun]: a mode switch already pressed a key, so it finishes behind the app lock too. [own]: the box
- * holds exactly this text, which the app typed. Null when it went; otherwise why it didn't.
+ * holds exactly this text, which the app typed. [listIs]: for the Esc that closes the agent's own list, true when the fresh
+ * screen still shows that list; it takes the place of the empty input box, and of herdr's "blocked" for the same list. Null when it went; otherwise why it didn't.
  */
 internal suspend fun AppViewModel.menuWrite(
     paneId: String, t: MenuTarget, input: MenuInput, now: Boolean = false, begun: Boolean = false, own: String? = null,
-    check: ((String) -> String?)? = null,
+    listIs: ((String) -> Boolean)? = null, check: ((String) -> String?)? = null,
 ): String? {
     if (hermesUnconfirmed(paneId)) return "Hermes has not confirmed that session yet"
     /** What of the app's own stands in the way. A message that waits does not: it goes after the change. */
@@ -292,14 +295,19 @@ internal suspend fun AppViewModel.menuWrite(
         else -> null
     }
     var why: String? = null
-    suspend fun styled(id: String) = quietly(allowBackground = true) { if (it === t.h) it.readStyled(id, sendReadLines(t.occupant.agent)) else null }
+    suspend fun styled(id: String) = quietly(allowBackground = true) { if (it === t.h) it.readStyled(id, if (listIs != null) 60 else sendReadLines(t.occupant.agent)) else null }
     val port = object : LocalPromptSend.Port {
         override suspend fun pane(id: String) =
             quietly(allowBackground = true) { if (it === t.h) it.panes().singleOrNull { p -> p.id == id } else null }
+                ?.let { if (listIs != null && it.status == Status.NEEDS_YOU) it.copy(status = Status.WORKING) else it }
         override suspend fun viewport(id: String) = quietScreen(id, styled(id)) { styled(id) }
         override fun blocked(fresh: Pane, viewport: String): Boolean {
             // 2.2.2: [check] judges the same fresh read (a toggle's mode must still be the one it was chosen for).
-            why = (if (own != null) ownTextHold(fresh, viewport, own) ?: QUESTION_OPEN.takeIf { blocksNormalSend(fresh, viewport) } else menuWriteBlock(fresh, viewport, now)) ?: check?.invoke(viewport)
+            why = when {
+                listIs != null -> if (listIs(viewport)) null else "its list isn't open any more"
+                own != null -> ownTextHold(fresh, viewport, own) ?: QUESTION_OPEN.takeIf { blocksNormalSend(fresh, viewport) }
+                else -> menuWriteBlock(fresh, viewport, now)
+            } ?: check?.invoke(viewport)
             return why != null
         }
         override suspend fun send(fresh: Pane, text: String, permit: WritePermit) = when (input) {
@@ -468,7 +476,8 @@ internal fun AppViewModel.switchMode(paneId: String, target: String, title: Stri
             }
             val begin = mode ?: return ModeEnd("its screen doesn't show the ${title.lowercase()} yet", waits = true)
             if (spec.key.isEmpty()) return ModeEnd("the app has no command from ${labelOf(begin)} to $label; change it at the computer")
-            val sw = PaneControls.ModeSwitcher(spec, begin, target)
+            var sw = PaneControls.ModeSwitcher(spec, begin, target)
+            var moves = 0
             var step = sw.next(mode)
             val key = spec.keyOn?.invoke(first) ?: spec.key
             var pressed = false
@@ -480,12 +489,28 @@ internal fun AppViewModel.switchMode(paneId: String, target: String, title: Stri
                         val before = mode
                         // 2.2.33: never over an approve-all mode while a turn runs; from one, away from it at once.
                         val passes = now && PaneControls.mayPassApproveAll(spec, before ?: begin, target)
-                        suspend fun press() = menuWrite(paneId, t, MenuInput.Keys(listOf(key)), now && !passes, begun = pressed)
+                        suspend fun press() = menuWrite(paneId, t, MenuInput.Keys(listOf(key)), now && !passes, begun = pressed) { v ->
+                            if (spec.read(v) != before) MODE_MOVED else null
+                        }
                         var held = press()
                         // Between two modes it doesn't stop for what is over in a moment.
-                        if (pressed) for (i in 0 until MODE_KEY_TRIES) if (held != null && waitsOut(held)) {
+                        if (pressed) for (i in 0 until MODE_KEY_TRIES) if (held != null && held != MODE_MOVED && waitsOut(held)) {
                             delay(300)
                             held = press()
+                        }
+                        if (held == MODE_MOVED) {
+                            // Someone changed it at the computer: this key was for another mode, so the way starts again from here.
+                            var there = look()?.let(spec::read)
+                            for (i in 0 until 4) if (there == null) { delay(300); there = look()?.let(spec::read) }
+                            if (there == null || ++moves > 5) {
+                                unread = pressed && there == null
+                                return ModeEnd(held, waits = !pressed)
+                            }
+                            mode = there
+                            last = there
+                            sw = PaneControls.ModeSwitcher(spec, there, target)
+                            step = sw.next(there)
+                            continue
                         }
                         if (passes && held?.endsWith(IS_WORKING) == true) held = MODE_PASSES
                         if (held != null && held != MENU_UNCERTAIN) return ModeEnd(held, waits = !pressed && waitsOut(held))
@@ -514,13 +539,16 @@ internal fun AppViewModel.switchMode(paneId: String, target: String, title: Stri
         }
         controlling(paneId, "Changing the ${title.lowercase()} to $label…") {
             val end = change()
+            val away = !stillOn(t)
             when {
-                end == null -> notice = "$title: ${spec.options.firstOrNull { it.name == target }?.label ?: target} (confirmed on screen)"
-                end.waits -> menuRefused(t, what, end.why, control, now && end.why != MODE_PASSES, again)
+                end?.waits == true -> menuRefused(t, what, end.why, control, now && end.why != MODE_PASSES, again)
+                replaced(t) -> if (!away) error = "$what: not confirmed, because $MENU_OTHER_SESSION."
+                end == null -> if (!away) notice = "$title: ${spec.options.firstOrNull { it.name == target }?.label ?: target} (confirmed on screen)"
                 PaneControls.unconfirmedApproveAll(spec, last, target) && last != start ->
-                    modeAlarm(paneId, p, spec.options.firstOrNull { it.name == last }?.label ?: last.orEmpty(), end.why)
-                unread -> modeUnknownAlarm(paneId, p, end.why)
-                else -> error = "$title not changed to $label: ${end.why}." + (last?.let { " It is in ${labelOf(it)} now." } ?: "")
+                    modeAlarm(t, spec.options.firstOrNull { it.name == last }?.label ?: last.orEmpty(), end.why)
+                unread -> modeUnknownAlarm(t, end.why)
+                else -> ("$title not changed to $label: ${end.why}." + (last?.let { " It is in ${labelOf(it)} now." } ?: ""))
+                    .let { if (away) noteSendProblem(t.server, paneId, it) else error = it }
             }
             DiagLog.log("mode", "$paneId: to $target: ${end?.why ?: "done"}, now $last")
         }
@@ -528,16 +556,31 @@ internal fun AppViewModel.switchMode(paneId: String, target: String, title: Stri
     }
 }
 
-/** 2.2.2: a key press left the mode unreadable: not confirmed, said loudly in the chat, as an error and as an alert. */
-private fun AppViewModel.modeUnknownAlarm(paneId: String, p: Pane, why: String) {
-    if (p.isProbe || current?.id?.let { probePane(it, paneId) } == true) return
-    val text = "${p.agentName}'s mode is not confirmed" + (if (why.isNotBlank()) " ($why)" else "") + "; check it at the computer."
-    error = text
-    current?.id?.let { noteSendProblem(it, paneId, text) }
+/** The app still shows the server and the session a menu action was for. */
+private fun AppViewModel.stillOn(t: MenuTarget) =
+    current?.id == t.server && herdr === t.h && pane(t.pane.id)?.let(Occupant::of) == t.occupant
+
+/** Another session is in the pane now, by a fresh read of its own server: what the screen shows is not about this one. */
+private suspend fun replaced(t: MenuTarget): Boolean {
+    val there = try { t.h.panes() } catch (c: CancellationException) { throw c } catch (_: Exception) { return false }
+    return there.singleOrNull { it.id == t.pane.id }?.let(Occupant::of) != t.occupant
+}
+
+/** A mode warning belongs to the server the change was for, also when another one is open by now. */
+private fun AppViewModel.modeWarning(t: MenuTarget, text: String) {
+    if (current?.id == t.server) error = text
+    noteSendProblem(t.server, t.pane.id, text)
     runCatching {
-        val app = getApplication<Application>()
-        Notify.agentError(app, current?.id.orEmpty(), current?.name.orEmpty(), paneId, p.agentName, text)
+        Notify.agentError(getApplication<Application>(), t.server, servers.firstOrNull { it.id == t.server }?.name.orEmpty(), t.pane.id, t.pane.agentName, text)
     }
+}
+
+/** 2.2.2: a key press left the mode unreadable: not confirmed, said loudly in the chat, as an error and as an alert. */
+private fun AppViewModel.modeUnknownAlarm(t: MenuTarget, why: String) {
+    val p = t.pane
+    if (p.isProbe || probePane(t.server, p.id)) return
+    val text = "${p.agentName}'s mode is not confirmed" + (if (why.isNotBlank()) " ($why)" else "") + "; check it at the computer."
+    modeWarning(t, text)
 }
 
 /**
@@ -555,7 +598,7 @@ private suspend fun AppViewModel.closeOpenedPicker(paneId: String, t: MenuTarget
         return if (escHint) agentListOn(text, agent) else null
     }
     fun pickerOn(v: String) = listOn(v) != null
-    fun current() = current?.id == t.server && herdr === t.h && t.h.connectionIdentity === t.connection && pane(paneId)?.agent == agent
+    fun current() = current?.id == t.server && herdr === t.h && t.h.connectionIdentity === t.connection && pane(paneId)?.let(Occupant::of) == t.occupant
     val firstLook = runCatching { readPaneScreen(t.h, paneId, 60) }.getOrNull() ?: return null
     if (inputLineOf(firstLook, agent, menuWrite = true) == "" && !pickerOn(firstLook)) return null
     if (!pickerOn(firstLook)) return "something else is on its screen; check the pane"
@@ -571,9 +614,10 @@ private suspend fun AppViewModel.closeOpenedPicker(paneId: String, t: MenuTarget
             }
         },
         sendEscape = { shown ->
-            // 2.2.33: while the agent works the rest of the screen moves on, so the open menu itself is compared.
-            val again = readPaneScreen(t.h, paneId, 60)
-            if (!current() || !pickerOn(again) || listOn(again) != listOn(shown.visible) || hermesUnconfirmed(paneId)) false else { t.h.sendKeys(paneId, "esc"); true }
+            // 2.2.33: while the agent works the rest of the screen moves on, so the open menu itself is compared, on the
+            // guarded write's own fresh read and in the same session.
+            val open = listOn(shown.visible)
+            open != null && menuWrite(paneId, t, MenuInput.Keys(listOf("esc")), now = true, begun = true, listIs = { listOn(it) == open }) == null
         },
         settle = { delay(PANEL_SETTLE_MS) },
     )
@@ -584,16 +628,12 @@ private suspend fun AppViewModel.closeOpenedPicker(paneId: String, t: MenuTarget
 }
 
 /** The mode switch ended on a mode that approves every tool the user didn't pick: said in the chat, as an error and as an alert. */
-private fun AppViewModel.modeAlarm(paneId: String, p: Pane, mode: String, why: String) {
-    if (p.isProbe || current?.id?.let { probePane(it, paneId) } == true) return
+private fun AppViewModel.modeAlarm(t: MenuTarget, mode: String, why: String) {
+    val p = t.pane
+    if (p.isProbe || probePane(t.server, p.id)) return
     val text = "${p.agentName} is in $mode, which approves every tool, and the app couldn't switch it back" +
         (if (why.isNotBlank()) " ($why)" else "") + ". Change its mode at the computer now."
-    error = text
-    current?.id?.let { noteSendProblem(it, paneId, text) }
-    runCatching {
-        val app = getApplication<Application>()
-        Notify.agentError(app, current?.id.orEmpty(), current?.name.orEmpty(), paneId, p.agentName, text)
-    }
+    modeWarning(t, text)
 }
 
 /** 2.2.33: the app's list of the agent's own menu was left without a choice: the menu is closed in the pane too. */
@@ -602,7 +642,7 @@ internal fun AppViewModel.closeAgentMenu(paneId: String) {
     val t = menuTarget(p) ?: return
     viewModelScope.launch {
         controlling(paneId, "Closing the list…") {
-            closeOpenedPicker(paneId, t, p.agentName)?.takeIf { "couldn't be closed" in it }?.let { error = "$it." }
+            closeOpenedPicker(paneId, t, p.agentName)?.takeIf { "couldn't be closed" in it && stillOn(t) }?.let { error = "$it." }
         }
         readPane(paneId)
     }
@@ -639,7 +679,9 @@ internal fun AppViewModel.setThinking(paneId: String, level: String) {
                 }
                 return false
             }
-            if (seen() || finishTyped(paneId, t, cmd, now) && seen()) {
+            val took = seen() || finishTyped(paneId, t, cmd, now) && seen()
+            if (!stillOn(t)) return@controlling
+            if (took) {
                 notice = "Thinking: $level (confirmed on screen)"
                 efforts = efforts + (paneId to level)
             } else error = "Sent $cmd, but the screen didn't confirm it. " +
