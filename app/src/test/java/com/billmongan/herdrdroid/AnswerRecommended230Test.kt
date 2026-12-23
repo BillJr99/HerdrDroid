@@ -9,10 +9,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.fleet.Fleet
 import com.billmongan.herdrdroid.fleet.FleetState
 import com.billmongan.herdrdroid.herdr.Backend
-import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
-import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.QuestionEntry
@@ -150,10 +148,20 @@ class AnswerRecommended230Test {
 
     private fun rig(second: String = menu, test: RecRig.() -> Unit) {
         val r = RecRig("claude", menu, second)
+        // The agent goes on once it has its answer.
+        for (side in listOf(r.a, r.b)) side.onKeys = { if ("enter" in it) side.frame = "Done." }
         try { r.read(); r.test() } finally { r.close() }
     }
 
-    private fun AppViewModel.line() = recommendedRun.line
+    /** The line about the tap, once every answer of it is known to have gone or not. */
+    private fun AppViewModel.line(): String? {
+        repeat(600) {
+            recommendedRun.line?.let { return it }
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100))
+            Thread.sleep(2)
+        }
+        return null
+    }
 
     @Test fun twoAgentsWithTheSameQuestionAreBothAnsweredByOneTap() = rig {
         val drawn = vm.recommendations()
@@ -190,12 +198,10 @@ class AnswerRecommended230Test {
     }
 
     /** A second tap stays for a permission that lasts: it is never part of the one tap. */
-    @Test fun aRecommendedStandingPermissionIsLeftOut() = rig {
-        val e = entry(b)!!
-        val p = Prompt("Allow edits?", listOf(Choice("Yes, allow all edits during this session (Recommended)", "1", false), Choice("No", "2", false)), selected = "1")
-        vm.questionsFeed.aggregator.applyRead(e.source, com.billmongan.herdrdroid.questions.QuestionRead(p, e.target))
-        val now = vm.recommendations()
-        assertEquals(listOf(a.server.id), now.picks.map { it.serverId })
-        assertEquals(1, now.others)
-    }
+    @Test fun aRecommendedStandingPermissionIsLeftOut() =
+        rig(second = menu.replace("Approve both (Recommended)", "Yes, allow all edits during this session (Recommended)")) {
+            val now = vm.recommendations()
+            assertEquals(listOf(a.server.id), now.picks.map { it.serverId })
+            assertEquals(1, now.others)
+        }
 }
