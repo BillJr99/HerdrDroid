@@ -44,8 +44,10 @@ private val AGENT_LIST_ROW = Regex("""(?i)^[\s│┃|/]*(?:(?:select|choose|swit
 internal fun agentListOn(text: String, agent: String?): List<String>? {
     val menu = detectPrompt(text, blocked = true, agent = agent)?.takeIf { it.choices.size >= 2 } ?: detectUnnumberedMenu(text) ?: return null
     val labels = menu.choices.map { it.label }
-    val rows = text.lines().filter { it.isNotBlank() }
-    // Not every choice is a row of its own (Claude's card adds effort steps), so any of them marks a row of the menu.
+    // Claude's own reader checks the whole frame, heading and key hints included.
+    if (menu.claudeModelControl) return listOf(menu.question) + labels
+    val rows = text.lines().filter { it.isNotBlank() }.map { it.replace(Regex("""\s+"""), " ") }
+    // Not every choice is drawn as it reads, so any of them marks a row of the menu.
     val drawn = rows.indices.filter { i -> labels.any { l -> l.length > 2 && (l.trim() in rows[i] || l.length > 24 && l.trim().take(24) in rows[i]) } }
     val last = drawn.lastOrNull() ?: return null
     var first = last

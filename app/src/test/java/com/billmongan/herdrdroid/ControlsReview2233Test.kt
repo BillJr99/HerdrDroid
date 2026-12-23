@@ -157,7 +157,7 @@ class ControlsReview2233Test {
         val menus = read.filter { (a, t) -> heading.containsMatchIn(t) &&
             ((detectPrompt(t, true, a)?.choices?.size ?: 0) >= 2 || detectUnnumberedMenu(t) != null) }.keys
         assertTrue("$menus", menus.containsAll(listOf("claude", "codex", "muse", "agy", "pi")))
-        assertEquals(menus, read.filter { (a, t) -> agentListOn(t, a) != null }.keys)
+        assertEquals(menus.toList(), read.filter { (a, t) -> agentListOn(t, a) != null }.keys.toList())
     }
 
     /** Codex keeps its box usable under a question: a command that still stands there gets no second Enter. */
