@@ -253,7 +253,8 @@ internal fun AppViewModel.confirmShellRun(ask: ShellAsk, code: String) {
             return withContext(Dispatchers.Default) { Redact.text(stripAnsi(text)) }
         }
         suspend fun handle(e: JSONObject) {
-            if (e.has("no")) no = e
+            // Its "exit" is the code tool's, not a command's.
+            if (e.has("no")) { no = e; return }
             if (e.has("out")) {
                 raw.append(e.optString("out"))
                 if (raw.length > OUTPUT_MAX) { raw.delete(0, raw.length - OUTPUT_MAX); cut = true }
