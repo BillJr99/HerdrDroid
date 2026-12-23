@@ -15,6 +15,8 @@ internal data class PaneScreen(
     val at: Long,
     /** The agent as herdr reports it, blank when it reports none. */
     val agent: String = "",
+    /** From the copy on the phone (2.2.33): to look at only, however new [at] seems. The stream's next word on the pane ends it. */
+    val kept: Boolean = false,
 ) {
     val chars: Int = rows.sumOf { it.length + 1 }
     /** Whether [p], as listed now, is still the program these rows came from. A session not listed yet is no other one. */
@@ -91,12 +93,12 @@ internal class PaneScreens(private val maxRows: Int = 2_000, private val maxChar
         val k = key(server, n.pane)
         val old = held.remove(k)?.takeIf { it.terminal == n.terminal && it.session == n.session && it.agent == n.agent }
         val next = when {
-            n.same -> old?.takeIf { it.digest == n.digest }?.let { it.copy(status = n.status, viewport = n.viewport(it.wire), at = at) }
+            n.same -> old?.takeIf { it.digest == n.digest }?.let { it.copy(status = n.status, viewport = n.viewport(it.wire), at = at, kept = false) }
             n.keep == 0 && old != null && old.rows.isNotEmpty() -> {
                 // Nothing ties these rows to the older ones: the app says rows may be missing between.
                 val rows = (rowsBefore(old, n.rest) ?: (old.rows + PANE_ROWS_GAP)) + n.rest
                 old.copy(status = n.status, digest = n.digest, wire = n.rest, rows = rows.takeLast(maxOf(maxRows, n.rest.size)),
-                    viewport = n.viewport(n.rest), at = at)
+                    viewport = n.viewport(n.rest), at = at, kept = false)
             }
             n.keep == 0 || old == null -> if (n.keep != 0) null else
                 PaneScreen(n.pane, n.terminal, n.session, n.status, n.digest, n.rest, n.rest.takeLast(maxRows), n.viewport(n.rest), at, n.agent)
@@ -108,7 +110,7 @@ internal class PaneScreens(private val maxRows: Int = 2_000, private val maxChar
                 // Rows above the kept run scrolled off. A run of a few blank or equal rows proves no scrolling: a redraw.
                 val scrolled = if (kept.filter { it.isNotBlank() }.distinct().size >= MIN_RUN) n.from else 0
                 val rows = old.rows.subList(0, above) + old.wire.subList(0, scrolled) + wire
-                old.copy(status = n.status, digest = n.digest, wire = wire, rows = rows.takeLast(maxOf(maxRows, wire.size)), viewport = n.viewport(wire), at = at)
+                old.copy(status = n.status, digest = n.digest, wire = wire, rows = rows.takeLast(maxOf(maxRows, wire.size)), viewport = n.viewport(wire), at = at, kept = false)
             }
         }
         if (next == null) { lost = true; return null }

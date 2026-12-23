@@ -18,25 +18,24 @@ AppViewModel.kt: private fun streamedPreview(paneId: String, now: Long): PanePre
 AppViewModel.kt: return PanePreview(sid, h, connection, p, paneReader.readAt(s, now), text).takeIf { it.matches(now) }
 AppViewModel.kt: return com.billmongan.herdrdroid.herdr.wholeQuestion(provingRows, ask)
 AppViewModel.kt: val connection = paneReader.connection?.takeIf { paneReader.live(now) } ?: return null
-AppViewModel.kt: val fresh = publishForegroundInventory(seenServer, paneReader.newest(seenServer, fresh0, begun), complete)
+AppViewModel.kt: val fresh = publishForegroundInventory(seenServer, paneReader.newest(seenServer, fresh0, begun, client), complete)
 AppViewModel.kt: val preview = read ?: streamedPreview(paneId, now)
 AppViewModel.kt: val previous = openCardText(paneId)?.let { cardParse(paneId, it) }
 AppViewModel.kt: val provingRows = if (screen == null) heldScreen(paneId) ?: return null
-AppViewModel.kt: val s = paneReader.screens.get(sid, p)?.takeIf { it.at >= paneReader.startedAt && it.listedStatus == (h.herdrStates[p.id] ?: p.status) } ?: return null
+AppViewModel.kt: val s = paneReader.screens.get(sid, p)?.takeIf { !it.kept && it.at >= paneReader.startedAt && it.listedStatus == (h.herdrStates[p.id] ?: p.status) } ?: return null
 AppViewModelKeptScreens.kt: PaneScreen(s.getString("p"), s.getString("t"), s.getString("a"), s.getString("s"), s.getString("d"), rows, rows,
 AppViewModelKeptScreens.kt: ensurePaneReader(herdr?.connectionIdentity)
 AppViewModelKeptScreens.kt: file?.screens?.forEach { paneReader.screens.putBack(serverId, it) }
-AppViewModelKeptScreens.kt: fun clear() { glance = null; savedMark = null }
 AppViewModelKeptScreens.kt: fun encode(panes: List<Pane>, screens: List<PaneScreen>, wall: Long, elapsed: Long): String {
+AppViewModelKeptScreens.kt: fun nextLoad(): Int { glance = null; return ++load }
 AppViewModelKeptScreens.kt: get() = paneReader.kept.glance?.takeIf { !locked && current == null && (starting || connecting) && screen != Screen.Home }
 AppViewModelKeptScreens.kt: if (locked || !now && elapsed - k.savedAt < KeptScreens.SAVE_EVERY_MS) return
-AppViewModelKeptScreens.kt: if (p == pane && current == null) k.glance = glanceOf(serverId, label, p, chat, file?.savedAt)
+AppViewModelKeptScreens.kt: if (p == pane && current == null) glanceOf(serverId, label, p, chat, file?.savedAt).let { if (!gone()) k.glance = it }
 AppViewModelKeptScreens.kt: if (sid !in deletedServers) chatStore?.saveScreens(sid, KeptScreens.encode(panes, screens, wall, elapsed))
 AppViewModelKeptScreens.kt: internal class KeptScreens {
 AppViewModelKeptScreens.kt: internal data class Glance(val server: String, val label: String, val pane: Pane, val rows: String, val chat: CachedChat?,
 AppViewModelKeptScreens.kt: internal data class KeptPanes(val savedAt: Long, val panes: List<Pane>, val screens: List<PaneScreen>)
 AppViewModelKeptScreens.kt: internal val AppViewModel.glance: Glance?
-AppViewModelKeptScreens.kt: k.glance = null
 AppViewModelKeptScreens.kt: paneReader.behindJob = viewModelScope.launch {
 AppViewModelKeptScreens.kt: paneReader.behindJob?.cancel()
 AppViewModelKeptScreens.kt: paneReader.kept.clear()
@@ -44,19 +43,20 @@ AppViewModelKeptScreens.kt: paneReader.screens.clear()
 AppViewModelKeptScreens.kt: paneReader.stop()
 AppViewModelKeptScreens.kt: private suspend fun AppViewModel.glanceOf(serverId: String, label: String, p: Pane, chat: CachedChat?, savedAt: Long?): Glance? {
 AppViewModelKeptScreens.kt: return Glance(serverId, label, p, screen?.rows?.joinToString("\n").orEmpty(), same, question, seen)
-AppViewModelKeptScreens.kt: val file = withContext(Dispatchers.IO) { store.loadScreens(serverId)?.let { KeptScreens.decode(it, System.currentTimeMillis(), elapsed) } }
+AppViewModelKeptScreens.kt: val file = if (held) null else withContext(Dispatchers.IO) { store.loadScreens(serverId)?.let { KeptScreens.decode(it, System.currentTimeMillis(), elapsed) } }
+AppViewModelKeptScreens.kt: val held = paneReader.screens.known(serverId).isNotEmpty()
 AppViewModelKeptScreens.kt: val k = paneReader.kept
 AppViewModelKeptScreens.kt: val screen = paneReader.screens.get(serverId, p)
 AppViewModelKeptScreens.kt: val screens = paneReader.screens.toKeep(sid)
 AppViewModelKeptScreens.kt: var glance by mutableStateOf<Glance?>(null)
 AppViewModelPaneReads.kt: internal fun AppViewModel.openCardText(paneId: String): String? =
 AppViewModelPaneReads.kt: openingPanePreview = null
-AppViewModelPaneReads.kt: paneReader.openRead = started
+AppViewModelPaneReads.kt: paneReader.openRead["$serverId|$paneId"] = started
 AppViewModelPaneReads.kt: paneText.takeIf { paneTextPane == paneId && it.isNotEmpty() } ?: prefetchedPaneText(paneId)
 AppViewModelPaneReads.kt: val shown = if (!questionConfirm.seen(key) && prefetchedPaneText(paneId) == null) parsed
 AppViewModelPaneReads.kt: val text = openCardText(id) ?: return true
 AppViewModelRemoteTools.kt: val displayed = openCardText(target.pane.id)?.let { cardParse(target.pane.id, it) }?.let { parsed ->
-CardCache.kt: (cardCache.seenAt(server, paneId) ?: 0L) > paneReader.openRead
+CardCache.kt: (cardCache.seenAt(server, paneId) ?: 0L) > (paneReader.openRead["$server|$paneId"] ?: 0L)
 MainActivity.kt: com.billmongan.herdrdroid.ui.GlanceScreen(vm, glance) { vm.screen = Screen.Servers; vm.cancelStarting() }
 MainActivity.kt: if (glance != null) {
 MainActivity.kt: val glance = vm.glance

@@ -392,7 +392,7 @@ private suspend fun AppViewModel.readOpenPane(paneId: String, forceLive: Boolean
     fun problem(why: String) {
         if (!isOpen()) return
         lastAppliedPaneRead = attempt
-        paneReader.openRead = started
+        paneReader.openRead["$serverId|$paneId"] = started
         paneReadsApplied++
         if (paneReadProblem != why) com.billmongan.herdrdroid.diag.DiagLog.log("read", "$paneId: the screen couldn't be read: $why")
         paneReadProblem = why
@@ -655,7 +655,7 @@ private suspend fun AppViewModel.readOpenPane(paneId: String, forceLive: Boolean
         }
         noteSettledScreen(serverId, paneId, text)
         lastAppliedPaneRead = attempt
-        paneReader.openRead = started
+        paneReader.openRead["$serverId|$paneId"] = started
         paneReadsApplied++
         openingPanePreview = null
         paneReadProblem = null

@@ -842,6 +842,8 @@ class HerdrSsh(
         }
         val session = c.startSession()
         try {
+            // Not wanted any more, the app's lock among the reasons: the command never goes.
+            currentCoroutineContext().ensureActive()
             val cmd = session.exec(command)
             cmd.outputStream.use { it.write(input); it.flush() }
             // Drain stderr too, so a reader that writes warnings can't fill that pipe and stall (1.3.0).

@@ -99,8 +99,8 @@ internal class PaneReader {
      * as listed, its occupant, the visible rows, when their read began). Memory only, and never a read that confirms.
      */
     var onScreen: ((String, Pane, Occupant, String, Long) -> Unit)? = null
-    /** When the last applied read of the open pane began. */
-    var openRead = 0L
+    /** When the last applied read of each pane, while it was the open one, began: by "server|pane". */
+    val openRead = HashMap<String, Long>()
     /** The running stream was started with the app behind, on a kept link (2.2.33). */
     var behind = false
     var behindJob: Job? = null
@@ -113,9 +113,10 @@ internal class PaneReader {
 
     fun noteTurn(server: String, s: PaneScreen) { turned["$server|${s.pane}"] = Triple(s.at, s.terminal, s.listedStatus) }
 
-    /** [panes] from a list read that began at [begun], with the statuses the stream saw turn after that. */
-    fun newest(server: String?, panes: List<Pane>, begun: Long): List<Pane> = panes.map { p ->
+    /** [panes] from a list read that began at [begun], with the statuses the stream saw turn after that; [h]'s own statuses, which that read set back, too. */
+    fun newest(server: String?, panes: List<Pane>, begun: Long, h: com.billmongan.herdrdroid.herdr.Herdr? = null): List<Pane> = panes.map { p ->
         val t = turned["$server|${p.id}"]?.takeIf { it.first > begun && it.second == p.terminalId.orEmpty() }
+        if (t != null) h?.turned(p.id, t.third)
         if (t == null || t.third == p.sendStatus) p else p.copy(status = t.third, screenNeedsYouFrom = null)
     }
 
@@ -131,7 +132,7 @@ internal class PaneReader {
         val to = onScreen ?: return
         if (!live(now)) return
         for (p in panes) {
-            val s = screens.get(server, p)?.takeIf { it.at >= startedAt } ?: continue
+            val s = screens.get(server, p)?.takeIf { it.at >= startedAt && !it.kept } ?: continue
             val rows = s.viewport?.takeIf { it.isNotEmpty() } ?: continue
             if (offered.put("$server|${p.id}", s.at to p.status) == s.at to p.status) continue
             to(server, p, Occupant.of(p), rows.joinToString("\n"), s.at)
@@ -280,6 +281,7 @@ internal fun AppViewModel.heldRowsMark(paneId: String): Any? {
 /** Whether the rows kept for the pane were last known to be on its screen too long ago to pass for what it shows now. */
 internal fun AppViewModel.heldRowsAreOld(paneId: String): Boolean {
     val s = paneReader.screens.get(current?.id ?: return true, pane(paneId) ?: return true) ?: return true
+    if (s.kept) return true
     val now = SystemClock.elapsedRealtime()
     return now - paneReader.readAt(s, now) > OLD_ROWS_MS
 }

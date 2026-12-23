@@ -69,4 +69,30 @@ class KeepConnected2232UiTest {
         rule.onNodeWithText("Yes").assertExists()
         rule.onAllNodes(androidx.compose.ui.test.hasClickAction() and androidx.compose.ui.test.hasText("Yes")).fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
     }
+
+    @Test fun backOrServersOnAGlanceGivesUpTheConnectionItWaitsFor() { // 2.2.33. SIMULATION: a server that never answers.
+        java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1")).use { silent ->
+            val server = com.billmongan.herdrdroid.store.Server(id = "s", name = "Fixture", host = "127.0.0.1", port = silent.localPort, user = "u", herdrPath = "herdr", fingerprint = "x")
+            val v = rule.runOnUiThread { AppViewModel(app).also { it.holdReconnectForTest() } }.also { vm = it }
+            val pane = com.billmongan.herdrdroid.herdr.Pane("p", "t", "w", "claude", com.billmongan.herdrdroid.herdr.Status.UNKNOWN, "", "/x", tabLabel = "Build")
+            fun begin() = rule.runOnUiThread {
+                v.screen = Screen.Servers
+                v.connect(server, "x", remember = false, openAgent = true)
+                v.paneReader.kept.glance = Glance("s", "Fixture", pane, "Row one", null, null, 0)
+            }
+            begin()
+            lateinit var back: androidx.activity.OnBackPressedDispatcher
+            rule.setContent {
+                back = checkNotNull(androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+                AppScreens(v)
+            }
+            for (leave in listOf({ rule.runOnUiThread { back.onBackPressed() } }, { rule.onNodeWithText("Servers").performClick(); Unit })) {
+                begin()
+                rule.onNodeWithTag("glance").assertExists()
+                leave()
+                rule.onNodeWithTag("glance").assertDoesNotExist()
+                rule.runOnIdle { assertTrue(!v.connecting && v.screen == Screen.Servers) }
+            }
+        }
+    }
 }

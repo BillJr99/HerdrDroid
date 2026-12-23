@@ -38,8 +38,12 @@ internal class KeptScreens {
     var savedAt = 0L
     /** What the last save held, so nothing is written when nothing changed. */
     var savedMark: Any? = null
+    /** The load that may still show or hold something: a newer one, the app's lock and "Clear cache" end the one before. */
+    var load = 0
+        private set
 
-    fun clear() { glance = null; savedMark = null }
+    fun nextLoad(): Int { glance = null; return ++load }
+    fun clear() { nextLoad(); savedMark = null }
 
     companion object {
         private const val VERSION = 1
@@ -62,7 +66,7 @@ internal class KeptScreens {
                 })).toString()
         }
 
-        /** Null for anything that is not such a file. A date in the future (the phone's clock was set back) counts as now. */
+        /** Null for anything that is not such a file. A date in the future (the phone's clock was set back) counts as now; no kept screen passes for a live one ([PaneScreen.kept]). */
         fun decode(json: String, wall: Long, elapsed: Long): KeptPanes? = runCatching {
             fun JSONArray.strings() = List(length()) { getString(it) }
             fun JSONArray.objects() = List(length()) { getJSONObject(it) }
@@ -77,7 +81,7 @@ internal class KeptScreens {
                 o.getJSONArray("screens").objects().map { s ->
                     val rows = s.getJSONArray("r").strings()
                     PaneScreen(s.getString("p"), s.getString("t"), s.getString("a"), s.getString("s"), s.getString("d"), rows, rows,
-                        s.optJSONArray("v")?.strings(), elapsed - (wall - s.getLong("at")).coerceAtLeast(0), s.getString("g"))
+                        s.optJSONArray("v")?.strings(), elapsed - (wall - s.getLong("at")).coerceAtLeast(0), s.getString("g"), kept = true)
                 })
         }.getOrNull()
     }
@@ -104,17 +108,19 @@ internal fun AppViewModel.keepScreens(now: Boolean = false) {
 /**
  * [serverId] is being opened: what the phone kept of it is read off the main thread, and the pane that will open
  * ([paneId]; none is guessed when the app has yet to choose) is shown from it until the server answers. The other panes' chats and screens are taken
- * into memory on the way, so each shows at once when it is opened. Never while the app is locked.
+ * into memory on the way, so each shows at once when it is opened. Never while the app is locked, and nothing is read when
+ * the open server is joined again with its screens still in memory.
  */
 internal fun AppViewModel.showKept(serverId: String, label: String, paneId: String?) {
     val k = paneReader.kept
-    k.glance = null
-    if (locked) return
+    val load = k.nextLoad()
+    val held = paneReader.screens.known(serverId).isNotEmpty()
+    if (locked || held && current?.id == serverId) return
     viewModelScope.launch {
         val store = chatStore ?: return@launch
         val elapsed = SystemClock.elapsedRealtime()
-        val file = withContext(Dispatchers.IO) { store.loadScreens(serverId)?.let { KeptScreens.decode(it, System.currentTimeMillis(), elapsed) } }
-        fun gone() = locked || serverId in deletedServers
+        val file = if (held) null else withContext(Dispatchers.IO) { store.loadScreens(serverId)?.let { KeptScreens.decode(it, System.currentTimeMillis(), elapsed) } }
+        fun gone() = load != k.load || locked || serverId in deletedServers
         if (gone()) return@launch
         file?.screens?.forEach { paneReader.screens.putBack(serverId, it) }
         val panes = serverPanes[serverId].orEmpty().filter { it.agent != null }.ifEmpty { file?.panes.orEmpty() }
@@ -125,7 +131,7 @@ internal fun AppViewModel.showKept(serverId: String, label: String, paneId: Stri
                 gone() || it.agent != null && p.agent != null && it.agent != p.agent.lowercase()
             }?.also { transcriptCache.putIfAbsent(key, it) }
             if (gone()) return@launch
-            if (p == pane && current == null) k.glance = glanceOf(serverId, label, p, chat, file?.savedAt)
+            if (p == pane && current == null) glanceOf(serverId, label, p, chat, file?.savedAt).let { if (!gone()) k.glance = it }
         }
     }
 }

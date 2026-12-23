@@ -2362,7 +2362,7 @@ class AppViewModel internal constructor(
             val before = panes.associateBy { it.id }
             val seenServer = current?.id
             val complete = snapshot.complete && readConnection != null && client?.connectionIdentity === readConnection
-            val fresh = publishForegroundInventory(seenServer, paneReader.newest(seenServer, fresh0, begun), complete)
+            val fresh = publishForegroundInventory(seenServer, paneReader.newest(seenServer, fresh0, begun, client), complete)
             if (complete && seenServer != null) coordinatorSync.refresh(seenServer)
             paneListRead.value = PaneListRead(sequence, begun)
             // 2.2.17: a pane whose status changed loses its Draft flag (a working pane has no
@@ -2534,7 +2534,7 @@ class AppViewModel internal constructor(
         val p = rawWorkPanes.firstOrNull { it.id == paneId } ?: return null
         val connection = paneReader.connection?.takeIf { paneReader.live(now) } ?: return null
         // Read by this stream, in the status the pane still has.
-        val s = paneReader.screens.get(sid, p)?.takeIf { it.at >= paneReader.startedAt && it.listedStatus == (h.herdrStates[p.id] ?: p.status) } ?: return null
+        val s = paneReader.screens.get(sid, p)?.takeIf { !it.kept && it.at >= paneReader.startedAt && it.listedStatus == (h.herdrStates[p.id] ?: p.status) } ?: return null
         val text = s.viewport?.joinToString("\n")?.takeIf { it.isNotBlank() && it.length <= 8_192 } ?: return null
         return PanePreview(sid, h, connection, p, paneReader.readAt(s, now), text).takeIf { it.matches(now) }
     }

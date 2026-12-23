@@ -130,7 +130,7 @@ internal fun AppViewModel.instantCard(paneId: String): CachedCard? {
     val now = paneOn(server, paneId)
     // 2.2.33: the stream saw it asked after the last read of the open pane, which shows no card: it needn't wait for the next one.
     fun askedSince() = shows != CardShows.CARD && now?.status == Status.NEEDS_YOU &&
-        (cardCache.seenAt(server, paneId) ?: 0L) > paneReader.openRead
+        (cardCache.seenAt(server, paneId) ?: 0L) > (paneReader.openRead["$server|$paneId"] ?: 0L)
     if (paneTextPane == paneId && paneText.isNotEmpty() && paneReadProblem == null && shows != CardShows.READING && !askedSince()) return null
     return if (now == null && serverLive(server)) null else cardCache.get(server, paneId, now)?.takeUnless { cached ->
         val last = questionsFor(paneId).lastOrNull()

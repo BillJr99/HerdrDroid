@@ -148,18 +148,21 @@ class Turns:
         self.events = None
 
     def rest(self, panes, seconds):
+        wait = seconds
         if panes != self.panes:
             self.subscribe(panes)
-            seconds = 0  # what turned while it was asking is seen now
+            wait = 0  # what turned while it was asking is seen now
         if not self.events:
-            time.sleep(seconds)
-        elif select.select([self.events], [], [], seconds)[0]:
+            time.sleep(wait)
+        elif select.select([self.events], [], [], wait)[0]:
             try:
-                if not self.events.recv(1 << 16):
-                    self.close()
+                told = self.events.recv(1 << 16)
             except OSError:
+                told = b""
+            if not told:  # herdr ended it: asked for again, after a whole tick
                 self.close()
-            time.sleep(SETTLE)
+                self.panes = None
+            time.sleep(SETTLE if told else seconds)
 
 
 def end_with_the_channel():

@@ -287,6 +287,23 @@ class PaneStreamTest(unittest.TestCase):
     def test_an_older_herdr_without_events_is_read_at_the_next_tick(self):
         self.assertLess(self.until_blocked(False, 1), 2)
 
+    def test_an_event_stream_that_ended_is_asked_for_again_but_not_in_a_tight_loop(self):
+        class Ended(ps.Turns):
+            asked = 0
+
+            def subscribe(self, panes):  # SIMULATION: herdr closes the stream at once, every time
+                self.close()
+                self.panes, Ended.asked = panes, Ended.asked + 1
+                self.events, far = socket.socketpair()
+                far.close()
+        t = Ended()
+        began = time.monotonic()
+        for _ in range(8):
+            t.rest({"p"}, 0.1)
+        t.close()
+        self.assertGreaterEqual(Ended.asked, 4)
+        self.assertGreater(time.monotonic() - began, 0.35)
+
     def start(self, path, seconds, phone, slow=1, **env):
         p = subprocess.Popen([sys.executable, "-I", spec.origin, "__panes__", str(seconds), str(slow), "{}", phone],
                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env={**os.environ, "HERDR_SOCKET_PATH": path, **env})

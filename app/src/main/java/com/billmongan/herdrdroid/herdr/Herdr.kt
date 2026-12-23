@@ -231,7 +231,8 @@ class Herdr internal constructor(
         private set
 
     /** 2.2.33: the pane stream saw herdr give [pane] another status since that read. */
-    internal fun turned(pane: String, status: Status) { herdrStates = herdrStates + (pane to status) }
+    internal fun turned(pane: String, status: Status) = synchronized(statesLock) { herdrStates = herdrStates + (pane to status) }
+    private val statesLock = Any()
 
     /** The last pane list read, for a follow-up read on the same connection. */
     @Volatile var panes0Cache: List<Pane> = emptyList()
@@ -296,7 +297,7 @@ class Herdr internal constructor(
         // Claude's sessions list with a session awaiting input counts as needing you too.
         // 2.1.2: herdr skips screen detection for OpenCode and calls a pane with a permission dialog
         // done or idle, so those panes are read in the same round trip and marked for display only.
-        herdrStates = list.associate { it.id to it.status }
+        synchronized(statesLock) { herdrStates = list.associate { it.id to it.status } }
         // 2.2.0: an OpenCode pane herdr calls blocked is read too, to tell a real dialog from a stale block.
         val askable = screenAskable(list) + list.filter { isOpenCode(it.agent) && it.status == Status.NEEDS_YOU } +
             updateReadable(list)

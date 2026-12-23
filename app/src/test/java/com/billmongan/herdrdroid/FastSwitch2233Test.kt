@@ -172,7 +172,9 @@ class FastSwitch2233Test {
         vm.onBackground()
         until("the slow stream") { far.commands.any { "__panes__ 1800 30 " in it } && vm.paneReader.live(android.os.SystemClock.elapsedRealtime()) }
         far.change { far.pane("w1:p7").let { it.status = "blocked"; it.screen = question } }
-        until("the question is kept ready") { vm.instantCard("w1:p7") != null }
+        until("the question is kept ready", step = 50) { // past the next look, should the link drop
+            vm.instantCard("w1:p7") != null
+        }
         assertEquals(Status.NEEDS_YOU, vm.pane("w1:p7")!!.status)
         assertTrue("nothing is sent to an agent: ${far.commands}", far.commands.none { "send" in it })
         val again = far.commands.count { "__panes__" in it }
@@ -238,7 +240,7 @@ class FastSwitch2233Test {
         val json = KeptScreens.encode(listOf(p), listOf(s), wall = 1_000_000, elapsed = 9_000)
         val back = KeptScreens.decode(json, wall = 1_060_000, elapsed = 100)!!
         assertEquals(p.copy(status = Status.UNKNOWN), back.panes.single())
-        assertEquals("64 s old on another run's clock", s.copy(at = 100 - 64_000L), back.screens.single())
+        assertEquals("64 s old on another run's clock", s.copy(at = 100 - 64_000L, kept = true), back.screens.single())
         assertEquals("the phone's clock was set back", 100L, KeptScreens.decode(json, wall = 1_000, elapsed = 100)!!.screens.single().at)
         assertNull(KeptScreens.decode("{}", 0, 0)); assertNull(KeptScreens.decode("nonsense", 0, 0))
         val big = List(3) { n -> s.copy(pane = "p$n", rows = listOf("x".repeat(900_000)), wire = listOf("x".repeat(900_000))) }
@@ -251,5 +253,123 @@ class FastSwitch2233Test {
         repeat(3) { com.billmongan.herdrdroid.herdr.PromptMemo.of("screen", true, "claude", null) { parses++; null } }
         com.billmongan.herdrdroid.herdr.PromptMemo.of("screen", false, "claude", null) { parses++; null }
         assertEquals(2, parses)
+    }
+
+    // From the first code review.
+
+    @Test fun aKeptScreenNeverPassesForALiveOne() { // SIMULATION: the phone's clock was set back an hour, or the app restarted within seconds.
+        open()
+        val sid = far.server.id
+        val live = vm.paneReader.screens.get(sid, "w1:p7")!!
+        assertFalse("the stream vouches for it", vm.heldRowsAreOld("w1:p7"))
+        val elapsed = android.os.SystemClock.elapsedRealtime()
+        for (savedAt in listOf(3_600_000L, -2_000L)) {
+            val file = KeptScreens.encode(vm.panes, listOf(live.copy(at = elapsed)), wall = 10_000_000 + savedAt, elapsed = elapsed)
+            val kept = KeptScreens.decode(file, wall = 10_000_000, elapsed = elapsed)!!.screens.single()
+            vm.paneReader.screens.drop(sid, "w1:p7")
+            vm.paneReader.screens.putBack(sid, kept)
+            assertTrue("clock moved by $savedAt", vm.heldRowsAreOld("w1:p7"))
+            assertNull(vm.heldScreen("w1:p7"))
+            assertNotNull("still there to look at", vm.cachedPaneRows("w1:p7"))
+        }
+        vm.paneReader.stop()
+        vm.ensurePaneReader(vm.herdr?.connectionIdentity)
+        until("the stream says it is unchanged") { !vm.heldRowsAreOld("w1:p7") }
+    }
+
+    @Test fun lockedWhileTheStreamBehindIsStartingItNeverRuns() { // SIMULATION: the lock engages in the round trip before the command goes.
+        vm.changeKeepConnected(true)
+        open()
+        service = Robolectric.buildService(WatchService::class.java).create().startCommand(0, 1)
+        vm.onBackground()
+        far.commands.clear()
+        until("it was asked for") { vm.paneReader.behind && vm.paneReader.connection != null }
+        Thread.sleep(10) // its channel is being opened: 40 ms a round trip
+        vm.refreshAppLock(needsUnlock = true)
+        repeat(40) { idle(10); Thread.sleep(10) }
+        assertTrue("${far.commands}", far.commands.none { "__panes__ 1800" in it })
+        assertTrue(vm.paneReader.screens.known(far.server.id).isEmpty())
+    }
+
+    /** The kept files open only when [gate] does; [reads] counts them. */
+    private fun slowStore(gate: java.util.concurrent.CountDownLatch, reads: java.util.concurrent.atomic.AtomicInteger) =
+        ChatStore(dir, { b: ByteArray -> b.reversedArray() }, { b: ByteArray -> reads.incrementAndGet(); gate.await(); b.reversedArray() })
+
+    /** Begins to load what was kept, does [then] while the first file is being read, and lets it finish. */
+    private fun whileLoading(then: () -> Unit) {
+        open()
+        vm.openPane("w1:p5"); idle(500); Thread.sleep(200)
+        restart()
+        val gate = java.util.concurrent.CountDownLatch(1); val reads = java.util.concurrent.atomic.AtomicInteger()
+        vm.chatStoreForTest = slowStore(gate, reads)
+        vm.showKept(far.server.id, "Fixture", "w1:p5")
+        until("it is reading") { reads.get() == 1 }
+        then()
+        gate.countDown()
+        repeat(40) { idle(10); Thread.sleep(5) }
+    }
+
+    @Test fun lockedAndUnlockedDuringTheLoadNothingComesBack() {
+        whileLoading { vm.refreshAppLock(needsUnlock = true); vm.unlocked() }
+        assertFalse(vm.locked)
+        assertNull(vm.paneReader.kept.glance)
+        assertTrue(vm.paneReader.screens.known(far.server.id).isEmpty())
+    }
+
+    @Test fun clearedDuringTheLoadNothingComesBack() {
+        whileLoading { vm.viewModelScope.launch { vm.clearKept() }; idle() }
+        assertNull(vm.paneReader.kept.glance)
+        assertTrue(vm.paneReader.screens.known(far.server.id).isEmpty())
+        assertNull(store().loadScreens(far.server.id))
+    }
+
+    @Test fun anotherServerOpenedDuringTheLoadShowsNothingOfTheFirst() {
+        whileLoading { vm.showKept("another", "Another", null) }
+        assertNull(vm.paneReader.kept.glance)
+    }
+
+    @Test fun reconnectingWithTheScreensInMemoryReadsNoFile() {
+        open()
+        vm.keepScreens(now = true)
+        until("the file") { store().loadScreens(far.server.id) != null }
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        vm.chatStoreForTest = slowStore(java.util.concurrent.CountDownLatch(0), reads)
+        vm.showKept(far.server.id, "Fixture", null)
+        repeat(20) { idle(10); Thread.sleep(5) }
+        assertEquals(0, reads.get())
+    }
+
+    @Test fun aKeptQuestionIsNeverAnsweredInPlaceOfTheOneAskedNow() { // SIMULATION: another question was asked while the app was closed.
+        far.change { far.pane("w1:p5").let { it.status = "blocked"; it.screen = question } }
+        open()
+        restart { far.change { far.pane("w1:p5").screen = question.replace("Which color should the sample use?", "Which size should the sample use?") } }
+        vm.connect(far.server, "fixture", remember = false, openAgent = true)
+        until("a card") { vm.instantCard("w1:p5") != null }
+        val card = vm.instantCard("w1:p5")!!
+        assertTrue("the kept one is first: ${card.prompt.question}", "color" in card.prompt.question)
+        vm.giveCardAnswer("w1:p5", card.pane, card.prompt, AnswerAct.Pick(card.prompt.choices.first()), card.prompt.choices.first().label)
+        until("today's question") { "Which size" in vm.cachedPaneRows("w1:p5").orEmpty() }
+        repeat(200) { idle(20); Thread.sleep(2) }
+        assertTrue("${far.commands}", far.commands.none { "send-keys" in it || "send-text" in it || "'agent' 'send'" in it })
+    }
+
+    @Test fun anOlderListLeavesHerdrsOwnStatusToTheStreamToo() { // SIMULATION: the agent asked while a list read was on its way.
+        open()
+        val p = vm.pane("w1:p2")!!
+        val s = vm.paneReader.screens.get(far.server.id, p)!!
+        vm.paneReader.noteTurn(far.server.id, s.copy(status = "blocked", at = android.os.SystemClock.elapsedRealtime() + 600_000))
+        val done = vm.viewModelScope.launch { vm.refreshPanes() }
+        until("the list") { done.isCompleted }
+        assertEquals(Status.NEEDS_YOU, vm.pane("w1:p2")!!.status)
+        assertEquals("a message waiting for the agent to be free goes by this", Status.NEEDS_YOU, vm.herdr!!.herdrStates["w1:p2"])
+    }
+
+    @Test fun anotherPanesReadDoesNotHideAQuestionTheStreamJustSaw() {
+        open()
+        vm.openPane("w1:p3")
+        far.change { far.pane("w1:p3").let { it.status = "blocked"; it.screen = question } }
+        until("the card") { vm.instantCard("w1:p3") != null }
+        vm.paneReader.openRead["${far.server.id}|w1:p7"] = android.os.SystemClock.elapsedRealtime() + 600_000
+        assertNotNull(vm.instantCard("w1:p3"))
     }
 }
