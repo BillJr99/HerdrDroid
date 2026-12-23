@@ -248,7 +248,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                     vm.screen = Screen.Cogload
                 }
             }
-            // 2.2.12 (the user): Board and Questions above Settings, which is last.
+            // 2.2.12 (the user): Board and Questions above Settings, which is last. 2.2.33: Plugins next to it.
             if (vm.boardPageAvailable) item(key = "board") {
                 BoardDrawerItem(selected = vm.screen == Screen.Board, onClick = vm::openBoard)
             }
@@ -256,6 +256,13 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                 QuestionsDrawerItem(vm.openQuestionCount(), selected = vm.screen == Screen.Questions) {
                     vm.drawerOpen = false
                     vm.screen = Screen.Questions
+                }
+            }
+            item(key = "plugins") {
+                DrawerLink("Plugins") {
+                    val back = vm.screen
+                    vm.drawerOpen = false
+                    vm.screen = Screen.Plugins(back)
                 }
             }
             item(key = "settings") {

@@ -7,7 +7,7 @@ plugins {
     id("io.github.takahirom.roborazzi")
 }
 
-// The plugins that Settings, Plugins installs on a server. PluginList2233Test checks this list against the app's own.
+// The plugins that the Plugins screen installs on a server. PluginList2233Test checks this list against the app's own.
 val appPlugins = listOf("herdr-plugin/board", "herdr-plugin/cogload", "herdr-plugin/hermes-telegram", "herdr-plugin/approvals", "hermes-plugin/herdr-bridge")
 val pluginAssets = layout.buildDirectory.dir("generated/pluginAssets")
 val bundlePlugins by tasks.registering(Sync::class) {

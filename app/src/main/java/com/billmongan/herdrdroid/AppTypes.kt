@@ -23,6 +23,8 @@ sealed interface Screen {
     data object Home : Screen
     data class Agent(val paneId: String) : Screen
     data class Settings(val back: Screen) : Screen
+    /** 2.2.33: the plugins of each server with their settings, and agent messaging. */
+    data class Plugins(val back: Screen) : Screen
     data class Files(val path: String, val back: Screen) : Screen
     /**
      * What runs under a pane: processes, subagents and background tasks. With [kind] "sub" or

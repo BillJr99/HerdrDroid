@@ -37,7 +37,7 @@ internal enum class AskPick { YES, NO, LATER }
 internal const val ASK_KEPT = "Not connected. Your answer is kept and goes out when the app is connected again, if the request is still the same."
 private const val KEPT = " Your answers are kept."
 internal const val ASK_ON_ITS_WAY = "An answer to it is already on its way."
-internal const val ASK_NO_CODE_WAY = "Nothing was decided. The queue on this computer takes no code from the app. The Approvals plugin can send one there; Settings, Plugins has it."
+internal const val ASK_NO_CODE_WAY = "Nothing was decided. The queue on this computer takes no code from the app. The Approvals plugin can send one there; the Plugins screen has it."
 
 /**
  * 2.2.33: the requests of the approval queues as one form, the same in a chat and in the list: a choice for each, a
@@ -268,7 +268,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     private fun prefs() = vm.getApplication<Application>().getSharedPreferences("plugins", Context.MODE_PRIVATE)
     private var declinedNow by mutableStateOf<Set<String>?>(null)
     private fun declined(): Set<String> = declinedNow ?: prefs().getStringSet("approvals_no", null).orEmpty().toSet()
-    /** "Not now": the list doesn't offer it for [server] again. Settings still has it. */
+    /** "Not now": the list doesn't offer it for [server] again. The Plugins screen still has it. */
     fun decline(server: String) { declinedNow = (declined() + server).also { prefs().edit().putStringSet("approvals_no", it).apply() } }
 }
 

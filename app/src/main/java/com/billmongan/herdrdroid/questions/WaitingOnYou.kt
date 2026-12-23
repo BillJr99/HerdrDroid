@@ -215,7 +215,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         notes.keys.filter { it !in ids }.forEach(notes::remove)
         chat.afterRound()
         batch.tend()
-        // The notice about approvals has a use once a server turns out to have a queue.
+        // What the notice about questions and approvals says depends on whether there is a queue.
         vm.updateNoticeLoop()
         // Against what was last told: a request can also run out between two reads.
         if (open().size != com.billmongan.herdrdroid.notify.WaitingTileState.queued) vm.refreshWaitingSummaryAndTile()
@@ -263,6 +263,10 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     /** The rows of [serverId] came over the connection it has now. */
     fun fresh(serverId: String): Boolean =
         vm.serverLive(serverId) && reads[serverId]?.let { it.ok && it.connection === vm.clientFor(serverId)?.connectionIdentity } == true
+
+    /** Whether [serverId] has an approval queue, from this connection's last read; null: not known now. */
+    fun hasQueue(serverId: String): Boolean? = reads[serverId]?.takeIf { vm.serverLive(serverId) && it.connection === vm.clientFor(serverId)?.connectionIdentity }
+        ?.let { if (it.ok) true else if (it.without) false else null }
 
     /** The requests to decide, without those a card on a pane's screen already asks: one that surely is that pane's. */
     fun open(): List<AskRow> = listed().filter { fresh(it.serverId) }

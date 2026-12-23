@@ -170,7 +170,7 @@ private fun parseReadFrame(lines: List<String>, start: Int, code: String): Pair<
 
 /** Why a pane read was not done. [retry] ones may pass later, so the card stays pending with its code unspent. */
 internal enum class PaneReadRefusal(val why: String, val retry: Boolean) {
-    OFF("cross-server messaging is off in Settings (Agent cross-server messaging)", false),
+    OFF("cross-server messaging is off in Plugins (Agent cross-server messaging)", false),
     SAME_SERVER("that server is this chat's own server; pane reads are for panes on your other servers", false),
     UNKNOWN_SERVER("no server has that name in HerdrDroid", true),
     NOT_CONNECTED("that server is not connected (it needs Watch my other servers too)", true),

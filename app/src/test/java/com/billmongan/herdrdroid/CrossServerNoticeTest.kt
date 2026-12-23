@@ -226,6 +226,25 @@ class CrossServerNoticeTest {
         assertEquals(CrossServerNotifier.Decision.SEND, n.decide(cand(text = "B"), false))
     }
 
+    /** 2.2.33: with a time chosen, an agent that worked since its notice gets it again; one that sat idle does not. */
+    @Test fun aRepeatWaitsForTheChosenTimeAndForWork() {
+        val n = notifier()
+        fun seen(status: Status = Status.IDLE, hours: Int = 2) = CrossServerNotifier.Candidate("server1", pane().copy(status = status), "A",
+            hold = status != Status.IDLE, repeatMs = hours * 3_600_000L)
+        n.sent(seen())
+        now += 60_000; n.decide(seen(Status.WORKING), false)
+        now += 3 * 3_600_000
+        assertEquals("only the turn that read the notice", CrossServerNotifier.Decision.ALREADY_SENT, n.decide(seen(), false))
+        n.decide(seen(Status.WORKING), false)
+        now += 60_000
+        assertEquals("never while it works", CrossServerNotifier.Decision.HOLD, n.decide(seen(Status.WORKING), false))
+        assertEquals("once in a session", CrossServerNotifier.Decision.ALREADY_SENT, n.decide(seen(hours = 0), false))
+        assertEquals("not yet", CrossServerNotifier.Decision.ALREADY_SENT, n.decide(seen(hours = 8), false))
+        assertEquals(CrossServerNotifier.Decision.SEND, n.decide(seen(), false))
+        n.sent(seen())
+        assertEquals(CrossServerNotifier.Decision.ALREADY_SENT, n.decide(seen(), false))
+    }
+
     @Test fun neverMoreThanOnceAnHourPerPaneUnlessForced() {
         val n = notifier()
         n.sent(cand())

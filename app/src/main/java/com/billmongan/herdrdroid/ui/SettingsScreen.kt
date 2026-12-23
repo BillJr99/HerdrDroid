@@ -1,12 +1,12 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -53,12 +53,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.BuildConfig
-import com.billmongan.herdrdroid.cogload.cogloadSession
 import com.billmongan.herdrdroid.diag.DiagLog
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.QuotaItem
-import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.ago
 import com.billmongan.herdrdroid.herdr.shortLabel
@@ -67,16 +65,9 @@ import com.billmongan.herdrdroid.voice.LocalVoiceUi
 import com.billmongan.herdrdroid.voice.VoiceRoute
 import com.billmongan.herdrdroid.voice.VoiceUi
 import com.billmongan.herdrdroid.voice.voiceCommandHelp
-import kotlinx.coroutines.launch
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun SettingsScreen(vm: AppViewModel, back: Screen) {
-    // The Plugins section and the settings that belong to a plugin lead to each other.
-    val go = androidx.compose.runtime.rememberCoroutineScope()
-    val toPlugins = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
-    val toNotice = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
-    val showPlugins: () -> Unit = { go.launch { toPlugins.bringIntoView() } }
     val askNotify = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
     ) { granted -> vm.changeWatching(granted) }
@@ -123,89 +114,15 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     color = Palette.Muted, fontSize = 13.sp,
                 )
             }
-            Section("Agent messaging") {
+            Section("Plugins") {
                 Row(
-                    Modifier.fillMaxWidth().toggleable(
-                        value = vm.agentMessagingEnabled,
-                        role = Role.Switch,
-                        onValueChange = vm::changeAgentMessaging,
-                    ),
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { vm.screen = Screen.Plugins(Screen.Settings(back)) }.testTag("settings-plugins"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Agent cross-server messaging", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = vm.agentMessagingEnabled, onCheckedChange = null)
-                }
-                Text(
-                    "Ask an agent in its chat to send a message to an agent on another server. While the app is open and unlocked on that chat, the message is checked and delivered, and its card stays in the chat as a record. A message waits for Deliver on its card when it looks like it holds a secret, when it may be quoted text, or when the agent has already proposed 5 in 10 minutes.",
-                    color = Palette.Muted, fontSize = 13.sp,
-                )
-                // 2.2.19: the Yes/No question is off by default.
-                Row(
-                    Modifier.fillMaxWidth().testTag("ask-before-agent-messages").toggleable(
-                        value = vm.askBeforeAgentMessages,
-                        enabled = vm.agentMessagingEnabled,
-                        role = Role.Switch,
-                        onValueChange = vm::changeAskBeforeAgentMessages,
-                    ),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Ask before delivering agent messages", color = if (vm.agentMessagingEnabled) Palette.Ink else Palette.Muted,
-                        fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = vm.askBeforeAgentMessages, enabled = vm.agentMessagingEnabled, onCheckedChange = null)
-                }
-                CrossServerNoticeSettings(vm)
-            }
-            Box(Modifier.bringIntoViewRequester(toNotice)) { Section("Questions and approvals") { ApprovalNoticeSettings(vm, showPlugins); ApprovalCodeSettings(vm) } }
-            Section("Coordinator") {
-                val context = androidx.compose.ui.platform.LocalContext.current
-                var pausedUntil by remember { mutableStateOf(com.billmongan.herdrdroid.cogload.CogloadPrefs.quietUntil(context)) }
-                var legacyQuiet by remember { mutableStateOf(com.billmongan.herdrdroid.cogload.CogloadPrefs.legacyQuiet(context)) }
-                val paused = legacyQuiet || pausedUntil > System.currentTimeMillis()
-                if (paused) {
-                    // Refresh the button once at expiry, even if Settings stays open.
-                    val deadline = pausedUntil
-                    if (!legacyQuiet) androidx.compose.runtime.LaunchedEffect(deadline) {
-                        kotlinx.coroutines.delay(deadline - System.currentTimeMillis())
-                        if (pausedUntil == deadline) pausedUntil = 0L
-                    }
-                    Button(
-                        onClick = {
-                            com.billmongan.herdrdroid.cogload.CogloadPrefs.setQuiet(context, false)
-                            legacyQuiet = false
-                            pausedUntil = 0L
-                            vm.cogloadSession.syncTypingHold()
-                        },
-                        modifier = Modifier.testTag("settings-resume-messages"),
-                    ) { Text("Resume messages now") }
-                    Text(
-                        if (legacyQuiet) "Automatic messages are paused until you tap Resume."
-                        else "Automatic messages are paused until ${pauseClock(pausedUntil)}. Tap Resume to let them through again.",
-                        color = Palette.Muted, fontSize = 13.sp,
-                    )
-                } else {
-                    Button(
-                        onClick = {
-                            com.billmongan.herdrdroid.cogload.CogloadPrefs.setQuiet(context, true)
-                            pausedUntil = com.billmongan.herdrdroid.cogload.CogloadPrefs.quietUntil(context)
-                            vm.cogloadSession.syncTypingHold()
-                        },
-                        modifier = Modifier.testTag("settings-pause-messages"),
-                    ) { Text("Pause messages for 15 minutes") }
-                    Text(
-                        "Pausing stops server nudges and automatic kickoffs for 15 minutes, then resumes by itself. Typing anywhere also holds them about 20 s after the last key.",
-                        color = Palette.Muted, fontSize = 13.sp,
-                    )
-                }
-                Text(
-                    "Each server chooses its own coordinator pane and installs or updates the coordinator plugin from the Coordinator screen.",
-                    color = Palette.Muted, fontSize = 13.sp,
-                )
-                vm.current?.let { PluginMissing(vm, it, com.billmongan.herdrdroid.plugins.AppPlugin.COGLOAD, showPlugins) }
-                OutlinedButton(onClick = { vm.drawerOpen = false; vm.screen = Screen.Cogload }) {
-                    Text("Open Coordinator")
+                    Text("Open Plugins: agent messaging, what agents are told, Coordinator messages, and the programs on your servers", color = Palette.Blue, fontSize = 16.sp)
                 }
             }
-            Box(Modifier.bringIntoViewRequester(toPlugins)) { Section("Plugins") { PluginsSettings(vm) { go.launch { toNotice.bringIntoView() } } } }
+            Section("Questions and approvals") { ApprovalCodeSettings(vm) }
             LocalVoiceUi.current?.let { VoiceSettings(it, HandsFreeService.active, vm.appLock) }
             // Only the palettes for the look in use now (with System, whichever the phone shows).
             if (!Palette.dark) Section("Light palette") {
@@ -407,10 +324,10 @@ internal fun VoiceSettings(voice: VoiceUi, active: Boolean, appLock: Boolean) {
 }
 
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
+internal fun Section(title: String, content: @Composable () -> Unit) {
     Surface(shape = RoundedCornerShape(16.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = Palette.Ink)
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = Palette.Ink, modifier = Modifier.semantics { heading() })
             content()
         }
     }
@@ -647,121 +564,4 @@ private fun QuotaLine(
             }
         }
     }
-}
-
-
-/**
- * 2.1.4: tell each agent, once per session and change in the reachable agents, how to propose a
- * message and which agents on other servers the phone can reach. Acts only while cross-server
- * messaging is on.
- */
-@Composable
-internal fun CrossServerNoticeSettings(vm: AppViewModel) {
-    val feature = vm.agentMessagingEnabled
-    Row(
-        Modifier.fillMaxWidth().toggleable(
-            value = vm.crossServerNotice,
-            enabled = feature,
-            role = Role.Switch,
-            onValueChange = vm::changeCrossServerNotice,
-        ),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Tell agents about cross-server messaging", color = if (feature) Palette.Ink else Palette.Muted,
-            fontSize = 16.sp, modifier = Modifier.weight(1f))
-        Switch(checked = feature && vm.crossServerNotice, enabled = feature, onCheckedChange = null)
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            "Each agent gets one short notice with the message format and the agents on other servers, by name only.",
-            color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.weight(1f),
-        )
-        TextButton(enabled = feature && vm.crossServerNotice, onClick = vm::tellAgentsNow) { Text("Tell agents now") }
-    }
-    // 2.2.15: agents out of usage, or with a question open, are skipped; the result is said per server.
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Include agents that are out of usage", color = if (feature) Palette.Ink else Palette.Muted,
-            fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Switch(checked = vm.noticeIncludeLimited, enabled = feature && vm.crossServerNotice,
-            onCheckedChange = { vm.noticeIncludeLimited = it }, modifier = Modifier.testTag("notice-include-limited"))
-    }
-    NoticeSummaryLines(vm, vm.noticeSummary, "notice-summary")
-    val pct = vm.crossServerNoticeQuota
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            if (pct >= 100) "Skip agents at or above 100% of quota (never skip)" else "Skip agents at or above $pct% of quota",
-            color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f),
-        )
-        TextButton(enabled = pct > 50, onClick = { vm.changeCrossServerNoticeQuota(pct - 5) },
-            modifier = Modifier.semantics { contentDescription = "Lower quota limit" }) { Text("\u2212") }
-        TextButton(enabled = pct < 100, onClick = { vm.changeCrossServerNoticeQuota(pct + 5) },
-            modifier = Modifier.semantics { contentDescription = "Raise quota limit" }) { Text("+") }
-    }
-    Text(
-        "Those agents are told once their usage falls below it. An agent whose usage is unknown is not skipped.",
-        color = Palette.Muted, fontSize = 13.sp,
-    )
-}
-
-/** A pause end time as a phone shows it, for the Settings resume line. */
-private fun pauseClock(ms: Long): String =
-    java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(ms))
-
-/** What the last pass of a notice did, one line a server. */
-@Composable
-private fun NoticeSummaryLines(vm: AppViewModel, all: Map<String, AppViewModel.NoticeSummary>, tag: String) {
-    all.forEach { (id, sum) ->
-        val label = vm.servers.firstOrNull { it.id == id }?.name ?: id
-        val parts = buildList {
-            add("sent ${sum.sent}")
-            if (sum.limited.isNotEmpty()) add("skipped, out of usage: ${sum.limited.joinToString(", ")}")
-            if (sum.waiting.isNotEmpty()) add("skipped, waiting on a question: ${sum.waiting.joinToString(", ")}")
-            if (sum.unread.isNotEmpty()) add("skipped, screen not readable: ${sum.unread.joinToString(", ")}")
-        }
-        Text("$label: ${parts.joinToString("; ")}", color = Palette.Muted, fontSize = 13.sp,
-            modifier = Modifier.testTag("$tag-$id"))
-    }
-}
-
-/**
- * 2.2.33: tell each agent on a server with an approval queue, once per session and change of the text, how questions and
- * approvals are answered here. Installing the Approvals plugin turns it on for that server. The cards work without it.
- */
-@Composable
-internal fun ApprovalNoticeSettings(vm: AppViewModel, toPlugins: () -> Unit = {}) {
-    var draft by remember { mutableStateOf<String?>(null) }
-    val checks = vm.pluginChecks
-    val approvals = com.billmongan.herdrdroid.plugins.AppPlugin.APPROVALS
-    val live = vm.servers.filter { vm.serverLive(it.id) }.map { it.id }
-    androidx.compose.runtime.LaunchedEffect(live) { live.filter { checks.state(it, approvals) == com.billmongan.herdrdroid.plugins.PluginState.Checking }.forEach { checks.check(it) } }
-    Text("Tell agents how you answer", color = Palette.Ink, fontSize = 16.sp)
-    vm.servers.forEach { s -> androidx.compose.runtime.key(s.id) {
-        val on = s.id in vm.approvalNoticeServers
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("approval-notice-${s.id}").toggleable(value = on, role = Role.Switch, onValueChange = { vm.changeApprovalNotice(s.id, it) }),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("On ${s.label}", color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
-            Switch(checked = on, onCheckedChange = null)
-        }
-        PluginMissing(vm, s, approvals, toPlugins)
-    } }
-    Text(
-        "Each agent on a server with an approval queue gets one short notice when it is idle. The cards work without it, but with it off an agent may put several questions in one message, stop working while an approval waits, or not say which request it means.",
-        color = Palette.Muted, fontSize = 13.sp,
-    )
-    val edited = draft
-    if (edited == null) {
-        Text(vm.approvalNoticeText, color = Palette.Ink, fontSize = 13.sp, modifier = Modifier.testTag("approval-notice-text"))
-        TextButton(onClick = { draft = vm.approvalNoticeText }, modifier = Modifier.testTag("approval-notice-edit")) { Text("Edit the text") }
-        TextButton(enabled = vm.approvalNoticeServers.isNotEmpty(), onClick = vm::tellApprovalNoticeNow, modifier = Modifier.testTag("approval-notice-now")) { Text("Tell them now") }
-    } else {
-        OutlinedTextField(edited, { draft = it.take(com.billmongan.herdrdroid.herdr.CrossServerNotice.MAX_CHARS) },
-            label = { Text("What agents are told") }, modifier = Modifier.fillMaxWidth().testTag("approval-notice-field"))
-        TextButton(onClick = { vm.changeApprovalNoticeText(edited); draft = null }, modifier = Modifier.testTag("approval-notice-save")) { Text("Save") }
-        TextButton(onClick = { draft = null }) { Text("Cancel") }
-    }
-    if (vm.approvalNoticeText != com.billmongan.herdrdroid.herdr.ApprovalNotice.DEFAULT)
-        TextButton(onClick = { vm.changeApprovalNoticeText(""); draft = null }, modifier = Modifier.testTag("approval-notice-reset")) { Text("Reset to default") }
-    NoticeSummaryLines(vm, vm.approvalNoticeSummary, "approval-notice-summary")
 }

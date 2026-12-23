@@ -110,6 +110,17 @@ class PluginChecks2233Test {
         assertEquals(PluginState.Absent(), got[AppPlugin.HERDR_BRIDGE])
     }
 
+    @Test fun whatAServerHadIsKeptWhileItCantBeAskedAndAfterARestart() = rig {
+        assertEquals("never looked", null, vm.pluginChecks.known(a.server.id, AppPlugin.APPROVALS))
+        a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("1.0.0", true, ours + "approvals")
+        check()
+        a.plugins.listWorks = false; check()
+        assertTrue(state(AppPlugin.APPROVALS) is PluginState.Unknown)
+        assertEquals(true, vm.pluginChecks.known(a.server.id, AppPlugin.APPROVALS)); assertEquals(false, vm.pluginChecks.known(a.server.id, AppPlugin.COGLOAD))
+        val again = PluginChecks(vm)
+        assertEquals(true, again.known(a.server.id, AppPlugin.APPROVALS)); assertEquals(null, again.known(b.server.id, AppPlugin.APPROVALS))
+    }
+
     @Test fun anotherServersAnswerIsNeverShown() = rig {
         val gate = CompletableDeferred<Unit>()
         a.plugins.gate = gate

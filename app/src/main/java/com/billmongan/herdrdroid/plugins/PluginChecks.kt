@@ -1,20 +1,24 @@
 package com.billmongan.herdrdroid.plugins
 
 import android.app.Application
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.cogload.CogloadPrefs
 import com.billmongan.herdrdroid.cogload.cogloadSession
 import com.billmongan.herdrdroid.discoverBoard
+import com.billmongan.herdrdroid.updateNoticeLoop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 private val allChecks = java.util.WeakHashMap<AppViewModel, PluginChecks>()
 
@@ -32,8 +36,29 @@ internal class PluginChecks(private val vm: AppViewModel) {
     /** Counts the looks at each server: only the newest one's answer counts. */
     private val looks = HashMap<String, Int>()
     private var copies: Map<AppPlugin, PluginCopy>? = null
-    /** The server that the Plugins section shows. */
+    /** The server that the Plugins screen shows. */
     var chosen by mutableStateOf<String?>(null)
+
+    private val prefs get() = vm.getApplication<Application>().getSharedPreferences("plugins", Context.MODE_PRIVATE)
+    /** Whether a server had a plugin when it last answered, by "server|plugin". Kept on the phone: an offline server's settings stay. */
+    private var seen by mutableStateOf(runCatching {
+        JSONObject(prefs.getString("seen", null) ?: "{}").let { o -> o.keys().asSequence().associateWith { o.getBoolean(it) } }
+    }.getOrDefault(emptyMap()))
+
+    /** Whether [server] had [plugin] when it last answered; null: it never did. */
+    fun known(server: String, plugin: AppPlugin): Boolean? = seen["$server|${plugin.key}"]
+    /** The same; before the first answer, a setting of the plugin that is on speaks for it. A pause can always be ended. */
+    fun has(server: String, plugin: AppPlugin): Boolean =
+        plugin.settings.any { !it.perServer && on(server, it) } || known(server, plugin) ?: plugin.settings.any { on(server, it) }
+
+    private fun keep(server: String, got: Map<AppPlugin, PluginState>) {
+        val now = got.mapNotNull { (p, s) -> when (s) { is PluginState.Installed -> true; is PluginState.Absent -> false; else -> null }?.let { "$server|${p.key}" to it } }
+        val all = (seen + now).filterKeys { k -> vm.servers.any { k.startsWith(it.id + "|") } }
+        if (all == seen) return
+        seen = all
+        prefs.edit().putString("seen", JSONObject(all).toString()).apply()
+        vm.updateNoticeLoop()
+    }
 
     fun state(server: String, plugin: AppPlugin): PluginState = states[server]?.get(plugin) ?: PluginState.Checking
     fun work(server: String, plugin: AppPlugin): PluginWork? = work[server to plugin]
@@ -54,11 +79,12 @@ internal class PluginChecks(private val vm: AppViewModel) {
     /** Whether [setting] is on for [server]. */
     fun on(server: String, setting: PluginSetting): Boolean = when (setting) {
         PluginSetting.APPROVAL_NOTICE -> server in vm.approvalNoticeServers
+        PluginSetting.MESSAGE_PAUSE -> CogloadPrefs.quiet(vm.getApplication())
     }
 
     /** Turns the settings of [plugin] on or off for [server], and gives the names of those that this changed. */
-    fun turn(server: String, plugin: AppPlugin, on: Boolean): List<String> = plugin.settings.filter { on(server, it) != on }.onEach {
-        when (it) { PluginSetting.APPROVAL_NOTICE -> vm.changeApprovalNotice(server, on) }
+    fun turn(server: String, plugin: AppPlugin, on: Boolean): List<String> = plugin.switches.filter { on(server, it) != on }.onEach {
+        when (it) { PluginSetting.APPROVAL_NOTICE -> vm.changeApprovalNotice(server, on); PluginSetting.MESSAGE_PAUSE -> Unit }
     }.map { it.label }
 
     /** Looks at [server] now. */
@@ -74,7 +100,9 @@ internal class PluginChecks(private val vm: AppViewModel) {
             if (client == null || connection == null) return@async unknown(OFFLINE)
             val got = try { client.readPlugins(connection, copies(), vm.approvalTool(server)) } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { unknown(e.message ?: "The check did not go through.") }
-            show(if (vm.clientFor(server) === client && client.connectionIdentity === connection) got else unknown("The connection changed during the check."))
+            val still = vm.clientFor(server) === client && client.connectionIdentity === connection
+            if (still && looks[server] == look) keep(server, got)
+            show(if (still) got else unknown("The connection changed during the check."))
         }
     }
 

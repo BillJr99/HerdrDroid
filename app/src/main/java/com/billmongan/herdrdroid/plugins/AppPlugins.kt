@@ -26,12 +26,17 @@ internal enum class PluginNeed(val key: String, val why: String) {
     PYTHON("python3", "Needs Python 3, which is not on this server."),
     GIT("git", "Needs Git, which is not on this server."),
     HERMES("hermes", "Needs Hermes, which is not on this server."),
-    QUEUE("queue", "Needs an approval queue. This server has none, so the plugin would do nothing here."),
+    /** Nothing requires it: without one the plugin has less to do. */
+    QUEUE("queue", "This server has no approval queue. Here the plugin gives you one thing: the notice that tells agents how to ask you questions."),
 }
 
-/** A switch in the app's settings that belongs to a plugin, kept for each server. [does] is said before it is turned on. */
-internal enum class PluginSetting(val label: String, val does: String) {
-    APPROVAL_NOTICE("Tell agents how you answer", "The app sends each agent there one short notice, when the agent is idle."),
+/**
+ * What in the app belongs to a plugin, and shows under it on the Plugins screen once a server has it. [does] is said before
+ * an install turns it on, which only happens to a [perServer] one.
+ */
+internal enum class PluginSetting(val label: String, val does: String, val perServer: Boolean = true) {
+    APPROVAL_NOTICE("Tell agents how you answer", "The app sends each agent there a short notice, when the agent is idle."),
+    MESSAGE_PAUSE("Pause messages", "Holds automatic messages for 15 minutes.", perServer = false),
 }
 
 /** Every plugin folder of this repository. A test fails when one is missing here or in the README. */
@@ -44,26 +49,31 @@ internal enum class AppPlugin(
     val settings: List<PluginSetting> = emptyList(),
     /** The file that answers `info`, which proves that the plugin runs. */
     val answersInfo: String? = null,
+    /** What it can do without, but then does less: the row says so. */
+    val better: PluginNeed? = null,
 ) {
     BOARD("board", "herdrdroid.board", "Board", PluginHost.HERDR, listOf("board.py", "herdr-plugin.toml", "README.md"),
         "Keeps this server's task board, with its history, and lets the app show and edit it.",
         "herdr, Python 3 and Git", listOf(PluginNeed.PYTHON, PluginNeed.GIT), "the Board page"),
     COGLOAD("cogload", "herdrdroid.cogload", "Coordinator", PluginHost.HERDR, listOf("cogload.py", "herdr-plugin.toml", "README.md"),
         "Gives the Coordinator screen the health of your agents, the message queue and recent decisions.",
-        "herdr and Python 3", listOf(PluginNeed.PYTHON), "the Coordinator screen", answersInfo = "cogload.py"),
+        "herdr and Python 3", listOf(PluginNeed.PYTHON), "the Coordinator screen",
+        settings = listOf(PluginSetting.MESSAGE_PAUSE), answersInfo = "cogload.py"),
     HERMES_TELEGRAM("hermes-telegram", "herdrdroid.hermes-telegram", "Hermes Telegram", PluginHost.HERDR,
         listOf("hermes_telegram.py", "wsclient.py", "herdr-plugin.toml", "README.md"),
         "Adds a herdr tab where you read and answer Hermes's Telegram conversations.",
         "herdr, Python 3 and Hermes", listOf(PluginNeed.PYTHON, PluginNeed.HERMES), "the Hermes Telegram tab"),
     APPROVALS("approvals", "herdrdroid.approvals", "Approvals", PluginHost.HERDR, listOf("approvals.py", "herdr-plugin.toml", "README.md"),
-        "Tells the app at once when an approval request comes or goes, and sends your answers with a code where the app can't do that itself.",
-        "herdr, Python 3 and an approval queue", listOf(PluginNeed.PYTHON, PluginNeed.QUEUE), "the Questions screen",
-        settings = listOf(PluginSetting.APPROVAL_NOTICE), answersInfo = "approvals.py"),
+        "Tells the app at once when an approval request comes or goes, and sends your answers with a code where the app can't do that itself. It also lets the app tell agents how to ask you.",
+        "herdr and Python 3", listOf(PluginNeed.PYTHON), "the Waiting on you list",
+        settings = listOf(PluginSetting.APPROVAL_NOTICE), answersInfo = "approvals.py", better = PluginNeed.QUEUE),
     HERDR_BRIDGE("herdr-bridge", "herdr-bridge", "Hermes bridge", PluginHost.HERMES,
         listOf("__init__.py", "bridge.py", "plugin.yaml", "README.md"),
         "Lets herdr and this app answer the approvals and questions that Hermes asks in Telegram.",
         "Hermes", listOf(PluginNeed.HERMES), "buttons on what Hermes asks in Telegram");
 
+    /** Those of [settings] that an install turns on and a removal turns off. */
+    val switches: List<PluginSetting> get() = settings.filter { it.perServer }
     /** The folder in this repository. */
     val source: String get() = (if (host == PluginHost.HERDR) "herdr-plugin/" else "hermes-plugin/") + key
     /** The files that decide which version a copy is: all but the README. */
@@ -168,13 +178,14 @@ internal sealed interface PluginState {
     data object Checking : PluginState
     /** The check did not go through: this says nothing about whether the plugin is there. */
     data class Unknown(val why: String) : PluginState
-    /** [missing]: why it can't be installed there. */
-    data class Absent(val missing: String? = null) : PluginState
+    /** [missing]: why it can't be installed there. [less]: what it does there, when that is not all. */
+    data class Absent(val missing: String? = null, val less: String? = null) : PluginState
     /**
      * [own]: the folder, when it is a copy of the user's own and not the app's. [newer]: the version of the app's copy,
      * when that can take its place. [changed]: its files are no version that this repository ever had.
      */
-    data class Installed(val version: String?, val enabled: Boolean, val own: String? = null, val newer: String? = null, val changed: Boolean = false) : PluginState
+    data class Installed(val version: String?, val enabled: Boolean, val own: String? = null, val newer: String? = null, val changed: Boolean = false,
+        val less: String? = null) : PluginState
 }
 
 private const val PROBE_END = "probe-done"
@@ -225,7 +236,7 @@ internal suspend fun Herdr.readPlugins(connection: Any, bundled: Map<AppPlugin, 
     val probe = async { part { now(pluginProbeCommand(queue), connection).out.lines().map { it.trim() }.takeIf { PROBE_END in it }?.toSet() } }
     val there = probe.await()
     fun absent(p: AppPlugin): PluginState = if (there == null) PluginState.Unknown("What this server has could not be read.")
-        else PluginState.Absent(p.needs.firstOrNull { it.key !in there }?.why)
+        else PluginState.Absent(p.needs.firstOrNull { it.key !in there }?.why, p.better?.takeIf { it.key !in there }?.why)
     val found = AppPlugin.entries.associateWith { p ->
         when {
             p.host == PluginHost.HERMES -> {
@@ -245,7 +256,8 @@ internal suspend fun Herdr.readPlugins(connection: Any, bundled: Map<AppPlugin, 
                 val info = list.await()?.let { parsePluginInfo(it, p.id) }
                 when {
                     info == null -> PluginState.Unknown(NO_LIST)
-                    info.installed -> PluginState.Installed(info.version, info.enabled, own = if (info.ours(p)) null else info.root ?: "another folder")
+                    info.installed -> PluginState.Installed(info.version, info.enabled, own = if (info.ours(p)) null else info.root ?: "another folder",
+                        less = p.better?.takeIf { there != null && it.key !in there }?.why)
                     else -> absent(p)
                 }
             }
@@ -405,7 +417,7 @@ internal suspend fun switchPlugin(plugin: AppPlugin, act: PluginAct, herdr: Herd
     herdr.now(switchCommand(herdr, plugin, act), connection, 40).let { if (it.exit == 0) null else it.said("${act.label} didn't work") }
 
 /** What an install of [plugin] turns on in the app, or null when it has no switch. */
-internal fun turnsOn(plugin: AppPlugin, server: String): String? = plugin.settings.takeIf { it.isNotEmpty() }
+private fun turnsOn(plugin: AppPlugin, server: String): String? = plugin.switches.takeIf { it.isNotEmpty() }
     ?.joinToString("\n") { "This also turns on, for $server: ${it.label}. ${it.does}" }
 
 /** Everything that [act] will do, for the one question before it starts. */
@@ -433,6 +445,6 @@ internal fun pluginConfirmation(plugin: AppPlugin, act: PluginAct, state: Plugin
         }
         PluginAct.ENABLE -> "The plugin is on $server but turned off. The app runs $command enable ${plugin.id}$who." + restart
         PluginAct.REMOVE -> "The app runs $command ${if (hermes) "disable" else "unlink"} ${plugin.id} on $server$who. $program stops using the plugin. Its files stay in ${plugin.folder}, and you can install it again here." +
-            plugin.settings.joinToString("") { "\n\nThis also turns off, for $server: ${it.label}." } + restart
+            plugin.switches.joinToString("") { "\n\nThis also turns off, for $server: ${it.label}." } + restart
     }
 }
