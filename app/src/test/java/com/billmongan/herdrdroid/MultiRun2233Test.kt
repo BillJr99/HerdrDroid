@@ -48,6 +48,9 @@ class MultiRun2233Test {
         }
     }
 
+    /** The pane changes after a command: what it printed stays above, as the proof that it went. */
+    private fun Fixture.then(next: String) { viewport = viewport.substringBefore("earlier output 1") + next }
+
     private fun Fixture.typed() = writes().map { it.substringAfter("'pane' 'run' 'p1' '").substringBefore("'") }
     private fun Fixture.start(card: BangCard, until: () -> Boolean) {
         vm.runBangCommand(card)
@@ -68,7 +71,7 @@ class MultiRun2233Test {
 
     @Test fun aDraftThatAppearsMidwayStopsTheRestUntilItIsGone() = fixture {
         val card = card(six)
-        onRun = { if (typed().size == 2) viewport = screen("half a message") }
+        onRun = { if (typed().size == 2) then(screen("half a message")) }
         start(card) { false }
         assertEquals(commands.take(2), typed())
         assertEquals(BangState.QUEUED, vm.bangRun(card).state)
@@ -82,7 +85,7 @@ class MultiRun2233Test {
     @Test fun aQuestionThatAppearsMidwayGetsNothing() = fixture {
         val card = card(six)
         onRun = {
-            if (typed().size == 2) viewport = "Bash command\n  make\nDo you want to proceed?\n❯ 1. Yes\n  2. No (esc)\n"
+            if (typed().size == 2) then("Bash command\n  make\nDo you want to proceed?\n❯ 1. Yes\n  2. No (esc)\n")
         }
         start(card) { false }
         assertEquals(commands.take(2), typed())
@@ -91,7 +94,7 @@ class MultiRun2233Test {
 
     @Test fun aRunningCommandIsWaitedFor() = fixture {
         val card = card(six)
-        onRun = { if (typed().size == 1) viewport = screen() + " · esc to interrupt" }
+        onRun = { if (typed().size == 1) then(screen() + " · esc to interrupt") }
         start(card) { false }
         assertEquals(commands.take(1), typed())
     }
@@ -125,7 +128,7 @@ class MultiRun2233Test {
 
     @Test fun stopKeepsTheRestAndSaysHowManyWent() = fixture {
         val card = card(six)
-        onRun = { if (typed().size == 2) viewport = screen("draft") }
+        onRun = { if (typed().size == 2) then(screen("draft")) }
         start(card) { false }
         vm.stopBangSteps(card)
         assertTrue(vm.queued.isEmpty())
