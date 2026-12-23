@@ -5407,6 +5407,10 @@ class AppViewModel internal constructor(
 
     /** A short message the screens show once (1.4.0: the debug bundle was copied). */
     var notice by mutableStateOf<String?>(null)
+    /** 2.3.0: a warning that goes by itself ([warn]). */
+    var toast by mutableStateOf<String?>(null)
+        internal set
+    internal var toastJob: kotlinx.coroutines.Job? = null
 
     /**
      * One pane's state as text for a bug report (1.4.0): the app version, the agent, its status and
@@ -9516,12 +9520,14 @@ class AppViewModel internal constructor(
         val held = answerAttempt.get()
         if (held != null) {
             held.said = text
-            if (text != OCCUPANT_REFUSAL) return
+            // A held answer that is over is said once, when it is dropped.
+            if (text in OVER_NOTES || text != OCCUPANT_REFUSAL) return
         }
         flashCount++
         // 2.2.19: a refused or unconfirmed send never ends there: Chat offers the terminal's keys ([ChatRawAnswer]).
         armRawAnswerIfRefusal(text)
         noteFailure(current?.id, (screen as? Screen.Agent)?.paneId, text)
+        if (text in OVER_NOTES) return warn(text, current?.id, (screen as? Screen.Agent)?.paneId?.let(::pane))
         notice = text
         // Only a changed occupant loses the card that would show the refusal.
         if (held == null) viewModelScope.launch { delay(5_000); if (notice == text) notice = null }

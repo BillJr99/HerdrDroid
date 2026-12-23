@@ -390,6 +390,7 @@ internal fun AppScreens(vm: AppViewModel) {
                 com.billmongan.herdrdroid.ui.HistoryScreen(vm, s.paneId, s.session)
             }
         }
+        com.billmongan.herdrdroid.ui.WarningToast(vm.toast)
     }
 }
 

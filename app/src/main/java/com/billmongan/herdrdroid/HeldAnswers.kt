@@ -331,6 +331,19 @@ private fun AppViewModel.forget(a: HeldAnswer, went: Boolean = false) {
 
 private fun AppViewModel.drop(a: HeldAnswer, why: String) {
     a.note = why
+    val typed = a.act as? AnswerAct.Typed
+    val draft = typed?.let { chatAnswerDraft(a.server, a.pane.id) }
+    // 2.3.0: nothing is left to do, and no words would be lost: the answer and its card go, and a toast says why.
+    if (!a.mayHaveGone && (why in OVER_NOTES || a.closed && why == CURRENT_CARD_NOTE) && (draft == null || draft.text.trim() == typed.text)) {
+        noteFailure(a.server, a.pane.id, why, known = true)
+        if (typed != null && draft == null) setChatAnswerDraft(a.server, a.pane.id, AppViewModel.ChatAnswerDraft(null, a.prompt, typed.choice, typed.text))
+        cardCache.drop(a.server, a.pane.id)
+        forget(a)
+        if (typed != null) a.feedback(why)
+        warn(if (typed == null) why else "$why Your words are in the message box.", a.server, a.pane)
+        questionsFeed.poke()
+        return
+    }
     if (why != ANSWER_MARKED) noteFailure(a.server, a.pane.id, why, known = true)
     a.endedAt = android.os.SystemClock.elapsedRealtime()
     a.phase = AnswerPhase.DROPPED
