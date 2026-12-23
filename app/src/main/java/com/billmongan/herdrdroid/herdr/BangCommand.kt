@@ -98,7 +98,8 @@ internal object BangCommands {
             for (r in find(item.text)) {
                 if (plan && !r.explicitBang) continue
                 val ids = setOfNotNull("item ${item.key}\n${r.command}", turn?.let { "turn $it\n${r.command}" })
-                if (ids.any(settled)) { live.remove(r.command); answered += r.command; continue }
+                // Every id is asked, so that each mark made before the session had its name is taken over.
+                if (ids.count(settled) > 0) { live.remove(r.command); answered += r.command; continue }
                 // "`! make` worked" names an answered command; only a block, a line of its own or "again" asks for it anew.
                 if (r.command in answered && !r.fenced && !r.alone && !AGAIN.containsMatchIn(item.text)) continue
                 if ((i <= typed || !finished && i > newestTurn) && ids.none(open)) continue

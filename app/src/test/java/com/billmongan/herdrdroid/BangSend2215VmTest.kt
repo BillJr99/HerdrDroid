@@ -1164,7 +1164,7 @@ class BangSend2215VmTest {
         val card = card(example)
         link(Link.OFFLINE)
         assertEquals(BangState.QUEUED, run(card))
-        assertEquals("It runs by itself once the app is connected again.", vm.bangRun(card).note)
+        assertEquals("It runs by itself once the app is connected again. If the app closes first, the card asks again.", vm.bangRun(card).note)
         assertEquals(listOf(card), vm.bangCardsShown())
         connected()
         assertEquals(BangState.RAN, vm.bangRun(card).state)
