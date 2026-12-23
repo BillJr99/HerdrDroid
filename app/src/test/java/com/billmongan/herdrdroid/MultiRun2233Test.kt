@@ -201,8 +201,6 @@ class MultiRun2233Test {
         }
     }
 
-    private fun settle() = repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20)); Thread.sleep(5) }
-
     private fun Fixture.ask(card: BangCard) = run { vm.changeRunAsMe(card.serverId, true); vm.askShellRun(card); settle(); vm.bangCards.shellAsk }
     private val Fixture.code get() = codeTool.codeOf("s1")
 
