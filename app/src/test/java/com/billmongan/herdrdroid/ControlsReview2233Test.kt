@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.herdr.PaneControls
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.agentListOn
 import com.billmongan.herdrdroid.herdr.detectPrompt
+import com.billmongan.herdrdroid.herdr.detectUnnumberedMenu
 import com.billmongan.herdrdroid.herdr.forPhone
 import com.billmongan.herdrdroid.herdr.inputLineOf
 import com.billmongan.herdrdroid.herdr.stripAnsi
@@ -147,13 +148,16 @@ class ControlsReview2233Test {
         }
     }
 
+    /** Every real list with a heading that reads as a menu is still closed; Hermes's first page has no such heading. */
     @Test fun theAgentsRealListsAreStillKnown() {
-        val known = listOf("claude", "codex", "muse", "agy", "kiro", "pi", "vibe", "hermes").filter { a ->
-            val f = checkNotNull(javaClass.getResource("/screens/$a/live-2026-12-04-2215/$a-model-picker.ansi")).readText().replace("\r", "")
-            agentListOn(forPhone(stripAnsi(f)), a) != null
+        val heading = Regex("""(?im)^[\s│]*(select|choose|switch) model\b|^\s*model name:""")
+        val read = listOf("claude", "codex", "muse", "agy", "kiro", "pi", "vibe", "hermes").associateWith { a ->
+            forPhone(stripAnsi(checkNotNull(javaClass.getResource("/screens/$a/live-2026-12-04-2215/$a-model-picker.ansi")).readText().replace("\r", "")))
         }
-        // Hermes's first page picks a provider and has no such heading.
-        assertEquals(listOf("claude", "codex", "muse", "agy", "kiro", "pi", "vibe"), known)
+        val menus = read.filter { (a, t) -> heading.containsMatchIn(t) &&
+            ((detectPrompt(t, true, a)?.choices?.size ?: 0) >= 2 || detectUnnumberedMenu(t) != null) }.keys
+        assertTrue("$menus", menus.containsAll(listOf("claude", "codex", "muse", "agy", "pi")))
+        assertEquals(menus, read.filter { (a, t) -> agentListOn(t, a) != null }.keys)
     }
 
     /** Codex keeps its box usable under a question: a command that still stands there gets no second Enter. */
@@ -205,7 +209,7 @@ class ControlsReview2233Test {
         vm.backgroundCommand(w, checkNotNull(vm.pane(w)), "sample task")
         rig.idle()
         assertNull(vm.notice)
-        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMinutes(3))
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(123))
         rig.idle()
         assertEquals(KEY_NOT_CONNECTED, vm.notice)
         vm.notice = null

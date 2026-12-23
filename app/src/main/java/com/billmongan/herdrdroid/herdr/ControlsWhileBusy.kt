@@ -45,10 +45,11 @@ internal fun agentListOn(text: String, agent: String?): List<String>? {
     val menu = detectPrompt(text, blocked = true, agent = agent)?.takeIf { it.choices.size >= 2 } ?: detectUnnumberedMenu(text) ?: return null
     val labels = menu.choices.map { it.label }
     val rows = text.lines().filter { it.isNotBlank() }
-    fun has(row: String, label: String) = label.isNotBlank() && (label.trim() in row || label.length > 24 && label.trim().take(24) in row)
-    val last = rows.indexOfLast { has(it, labels.last()) }
-    val first = rows.subList(0, last + 1).indexOfLast { has(it, labels.first()) }
-    if (first < 0) return null
+    // Not every choice is a row of its own (Claude's card adds effort steps), so any of them marks a row of the menu.
+    val drawn = rows.indices.filter { i -> labels.any { l -> l.length > 2 && (l.trim() in rows[i] || l.length > 24 && l.trim().take(24) in rows[i]) } }
+    val last = drawn.lastOrNull() ?: return null
+    var first = last
+    for (i in drawn.reversed()) if (first - i <= 3) first = i
     val above = (first - 1 downTo maxOf(0, first - 5)).takeWhile { !rows[it].trimEnd(' ', '│', '┃', '|').endsWith("?") }
         .firstOrNull { AGENT_LIST_ROW.containsMatchIn(rows[it]) }
     val heading = above ?: (last + 1..minOf(rows.lastIndex, last + 3)).firstOrNull { AGENT_LIST_ROW.containsMatchIn(rows[it]) } ?: return null
