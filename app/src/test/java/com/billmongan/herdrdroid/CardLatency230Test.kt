@@ -381,7 +381,7 @@ class CardLatency230Test {
                 val id = paneIdOf(command)
                 val mark = Regex(""" && echo (\S+) && """).find(command)?.groupValues?.get(1) ?: return ExecResult(1, "", "")
                 if (breakScreenRead) return ExecResult(1, "", "fixture: screen read lost")
-                return ok(frameOf(id) + "\n" + mark + "\n" + """{"result":{"pane":${paneJson(id)}}}""")
+                return ok(frameOf(id) + mark + "\n" + """{"result":{"pane":${paneJson(id)}}}""")
             }
             return serve(command)
         }
