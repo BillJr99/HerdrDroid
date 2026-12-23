@@ -229,17 +229,17 @@ class WaitingOnYou2233UiTest {
         title("Question 1 of 3")
         rule.onNodeWithTag("ask-command").assertTextEquals(long)
         assertTrue("Approve is under it", rule.onNodeWithTag("ask-approve").getUnclippedBoundsInRoot().top >= rule.onNodeWithTag("ask-details").getUnclippedBoundsInRoot().bottom)
-        tap("ask-approve"); tap("ask-approve"); tap("ask-deny")
-        // Between the choices and Send another request takes the second one's place.
+        tap("ask-approve"); tap("ask-approve")
+        // Before the last choice, which sends, another request takes the second one's place.
         a.ask("Q-2", command = "touch new.txt", age = 500)
-        tap("ask-send")
+        tap("ask-deny")
         assertEquals("nothing went to either server", emptyList<List<String>>(), a.decided + b.decided + a.answers)
         assertEquals(listOf(com.billmongan.herdrdroid.questions.ASK_HELD_BACK, com.billmongan.herdrdroid.questions.ASK_CHANGED, com.billmongan.herdrdroid.questions.ASK_HELD_BACK),
             vm.waiting.batch.results.map { it.text })
         tap("ask-results-close")
         title("Question 2 of 3")
         rule.onNodeWithTag("ask-command").assertTextEquals("touch new.txt")
-        tap("ask-approve"); tap("ask-send")
+        tap("ask-approve")
         assertEquals("the server without a code has its answer", listOf("Q-3" to "deny"), b.decided.map { it[0] to it[1] })
         rule.onNodeWithTag("code-field").performTextInput("123456"); rest()
         assertEquals(listOf("123456\n"), a.stdin)
@@ -253,13 +253,13 @@ class WaitingOnYou2233UiTest {
         rule.runOnUiThread { read() }
         var inList by mutableStateOf(true)
         rule.setContent { if (inList) QuestionsScreen(vm) else androidx.compose.foundation.layout.Column { PaneAskCards(vm, "p1", a.pane(), questionOpen = false) } }
-        tap("ask-approve"); tap("ask-later"); tap("ask-send")
+        tap("ask-approve"); tap("ask-later")
         rule.onNodeWithTag("code-field").performTextInput("123"); rest()
         rule.runOnIdle { inList = false }; rest()
         rule.onNodeWithTag("code-field").assertDoesNotExist()
         assertEquals("Not now is asked again", com.billmongan.herdrdroid.questions.AskPick.YES to null, vm.waiting.batch.pickOf(row("Q-1")) to vm.waiting.batch.pickOf(row("Q-2")))
         title("Question 2 of 2")
-        tap("ask-deny"); tap("ask-send")
+        tap("ask-deny")
         rule.onNodeWithText("1", substring = false).assertDoesNotExist()
         rule.onNodeWithTag("code-field").performTextInput("123456"); rest()
         assertEquals(listOf("123456\n"), a.stdin)

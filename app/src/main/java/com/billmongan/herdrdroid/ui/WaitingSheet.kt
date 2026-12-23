@@ -17,7 +17,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,7 +32,6 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.Pane
-import com.billmongan.herdrdroid.questions.QuestionEntry
 import com.billmongan.herdrdroid.questions.WaitingPlace
 
 /** What one chat shows itself: left out of the line under its title bar and of the sheet that the line opens. */
@@ -74,7 +72,6 @@ internal fun WaitingSheet(vm: AppViewModel, pane: Pane?, liveSession: String?) {
     LaunchedEffect(Unit) { focus.clearFocus(force = true) }
     BackHandler(enabled = !vm.drawerOpen) { close() }
     val place = remember { WaitingPlace() }
-    val takeAll = remember { mutableStateOf<List<QuestionEntry>?>(null) }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)).pointerInput(Unit) { detectTapGestures { close() } }
         .systemBarsPadding().imePadding(), contentAlignment = Alignment.BottomCenter) {
         Surface(Modifier.fillMaxSize().padding(top = 32.dp).testTag("waiting-sheet"), shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), color = Palette.Ground) {
@@ -85,7 +82,7 @@ internal fun WaitingSheet(vm: AppViewModel, pane: Pane?, liveSession: String?) {
                     TextButton(onClick = { close(); vm.screen = Screen.Questions }, modifier = Modifier.testTag("waiting-sheet-all")) { Text("See all") }
                     TextButton(onClick = close, modifier = Modifier.testTag("waiting-sheet-close")) { Text("Close") }
                 }
-                WaitingList(vm, "sheet", own, place, takeAll)
+                WaitingList(vm, "sheet", own, place)
             }
         }
     }

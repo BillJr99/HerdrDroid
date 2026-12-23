@@ -5435,6 +5435,10 @@ class AppViewModel internal constructor(
 
     /** A short message the screens show once (1.4.0: the debug bundle was copied). */
     var notice by mutableStateOf<String?>(null)
+    /** 2.3.0: a warning that goes by itself ([warn]). */
+    var toast by mutableStateOf<String?>(null)
+        internal set
+    internal var toastJob: kotlinx.coroutines.Job? = null
 
     /**
      * One pane's state as text for a bug report (1.4.0): the app version, the agent, its status and
@@ -7874,40 +7878,8 @@ class AppViewModel internal constructor(
     /** 2.2.17: visible inbox rows ordered oldest-waiting first across all servers, keeping status rows. */
     internal fun visibleInboxQuestions() = com.billmongan.herdrdroid.questions.inboxOrdered(visibleQuestions())
 
-    private var takeAllJob: Job? = null
-    private var takeAllGen = 0L
-
-    /**
-     * "Take all recommended": answers each entry's recommended choice through the same per-entry path
-     * [onChoice] uses, one at a time. Waits for each in-flight answer and any pending approve-all
-     * confirmation before advancing; a card that changed since the sheet opened is skipped.
-     */
-    internal fun takeAllRecommended(entries: List<QuestionEntry>) {
-        if (entries.isEmpty()) return
-        val gen = ++takeAllGen
-        val prev = takeAllJob
-        prev?.cancel()
-        takeAllJob = viewModelScope.launch {
-            try {
-                prev?.join()
-                for (e in entries) {
-                    if (gen != takeAllGen) return@launch
-                    val prompt = e.prompt ?: continue
-                    // The shared picker trusts the highlight (or an app-owned card); the notification's
-                    // Recommended button is app-owned only, so the two can disagree on a parsed prompt.
-                    val choice = recommendedChoice(prompt) ?: continue
-                    val target = e.target as? CardTarget ?: continue
-                    val current = questionsFeed.aggregator.entry(e.key) ?: continue
-                    if (current.prompt != prompt || current.state != e.state) continue
-                    answerChoice(e.source.pane.id, prompt, choice, target = target,
-                        feedback = { s -> questionsFeed.note(e.key, questionsRefusal(target, s)) })
-                    while (gen == takeAllGen && (approveAllPending != null || answerInFlight(e.source.serverId, e.source.pane.id))) delay(20)
-                }
-            } finally {
-                questionsFeed.poke()
-            }
-        }
-    }
+    /** 2.3.0: what came of the last "Answer as recommended". */
+    internal val recommendedRun by lazy { com.billmongan.herdrdroid.questions.RecommendedRun(viewModelScope) }
 
     internal fun probePane(serverId: String, paneId: String): Boolean =
         (if (serverId == current?.id) pane(paneId) else fleetStates[serverId]?.panes?.singleOrNull { it.id == paneId })
@@ -7922,7 +7894,6 @@ class AppViewModel internal constructor(
     }
 
     internal fun questionsHidden() {
-        takeAllGen++; takeAllJob?.cancel(); takeAllJob = null
         if (approveAllPending?.inQuestions == true) cancelApproveAll()
         questionsVisit++
         if (carriedAnswer?.target?.questionsVisit?.let { it >= 0 } == true) carriedAnswer = null
@@ -9586,12 +9557,14 @@ class AppViewModel internal constructor(
         val held = answerAttempt.get()
         if (held != null) {
             held.said = text
-            if (text != OCCUPANT_REFUSAL) return
+            // A held answer that is over is said once, when it is dropped.
+            if (text in OVER_NOTES || text != OCCUPANT_REFUSAL) return
         }
         flashCount++
         // 2.2.19: a refused or unconfirmed send never ends there: Chat offers the terminal's keys ([ChatRawAnswer]).
         armRawAnswerIfRefusal(text)
         noteFailure(current?.id, (screen as? Screen.Agent)?.paneId, text)
+        if (text in OVER_NOTES) return warn(text, current?.id, (screen as? Screen.Agent)?.paneId?.let(::pane))
         notice = text
         // Only a changed occupant loses the card that would show the refusal.
         if (held == null) viewModelScope.launch { delay(5_000); if (notice == text) notice = null }

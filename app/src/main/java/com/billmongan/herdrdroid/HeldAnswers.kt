@@ -68,6 +68,11 @@ internal class HeldAnswer(
     var endedAt = 0L
     /** It waited long enough for another question to have come up, so [above] must still be there. */
     var strict = false
+    /** 2.3.0: one of the answers of one tap on "Answer as recommended". It never follows a changed request. */
+    var batch = false
+    /** Told once whether it went ([RecommendedRun]). */
+    var ended: ((Boolean) -> Unit)? = null
+    fun end(went: Boolean) { ended.also { ended = null }?.invoke(went) }
     var job: Job? = null
     val choice: Choice? get() = when (act) { is AnswerAct.Pick -> act.choice; is AnswerAct.Typed -> act.choice; is AnswerAct.Key -> null }
 }
@@ -241,7 +246,7 @@ internal suspend fun AppViewModel.proveAsk(t: AnswerAttempt, live: Prompt, histo
         !sameAskInstance(a.above, rowsAboveAsk(history(), live))
     if (locked || a.mayHaveGone || paneOn(a.server, a.pane.id)?.sameCardOccupant(a.pane) != true) throw AskIsNew()
     if (changedCall || a.closed || changedRows || t.changedRequest) {
-        if (a.crossedLock || t.wrote || t.committed || !a.withinTapWindow() || !a.fitsReplacement(live)) throw AskIsNew()
+        if (a.batch || a.crossedLock || t.wrote || t.committed || !a.withinTapWindow() || !a.fitsReplacement(live)) throw AskIsNew()
         t.changedRequest = true
     }
     t.toProve = null
@@ -302,7 +307,8 @@ internal fun AppViewModel.giveAnswer(a: HeldAnswer, confirmed: Boolean = false) 
         if (!confirmed && askApproveAll(a, c)) return
     }
     old?.job?.cancel()
-    a.strict = givenOnAnOldRead(a)
+    old?.end(false)
+    a.strict = givenOnAnOldRead(a) || a.batch && com.billmongan.herdrdroid.herdr.tellsApart(a.above)
     heldAnswers[key] = a
     a.job = viewModelScope.launch { carry(a) }
 }
@@ -317,16 +323,31 @@ internal fun AppViewModel.dropAnswers(server: String) {
     heldAnswers.filterKeys { it.first == server }.values.toList().forEach { it.job?.cancel(); forget(it) }
 }
 
-private fun AppViewModel.forget(a: HeldAnswer) {
+private fun AppViewModel.forget(a: HeldAnswer, went: Boolean = false) {
+    a.end(went)
     val key = a.server to a.pane.id
     if (heldAnswers[key] === a) heldAnswers.remove(key)
 }
 
 private fun AppViewModel.drop(a: HeldAnswer, why: String) {
     a.note = why
+    val typed = a.act as? AnswerAct.Typed
+    val draft = typed?.let { chatAnswerDraft(a.server, a.pane.id) }
+    // 2.3.0: nothing is left to do, and no words would be lost: the answer and its card go, and a toast says why.
+    if (!a.mayHaveGone && (why in OVER_NOTES || a.closed && why == CURRENT_CARD_NOTE) && (draft == null || draft.text.trim() == typed?.text)) {
+        noteFailure(a.server, a.pane.id, why, known = true)
+        if (typed != null && draft == null) setChatAnswerDraft(a.server, a.pane.id, AppViewModel.ChatAnswerDraft(null, a.prompt, typed.choice, typed.text))
+        cardCache.drop(a.server, a.pane.id)
+        forget(a)
+        if (typed != null) a.feedback(why)
+        warn(if (typed == null) why else "$why Your words are in the message box.", a.server, a.pane)
+        questionsFeed.poke()
+        return
+    }
     if (why != ANSWER_MARKED) noteFailure(a.server, a.pane.id, why, known = true)
     a.endedAt = android.os.SystemClock.elapsedRealtime()
     a.phase = AnswerPhase.DROPPED
+    a.end(false)
     // Typed words are never lost: they go to the pane's answer box when the box they were typed in may be gone.
     (a.act as? AnswerAct.Typed)?.takeIf { (a.fromQuestions && a.waited || why == ANSWER_MARKED) && chatAnswerDraft(a.server, a.pane.id) == null }?.let {
         setChatAnswerDraft(a.server, a.pane.id, AppViewModel.ChatAnswerDraft(null, a.prompt, it.choice, it.text))
@@ -407,13 +428,45 @@ private suspend fun AppViewModel.attempt(a: HeldAnswer, target: AppViewModel.Car
     return t
 }
 
+/** Whether [a] answers the only question of several that is still open. A step with ticks keeps its own Submit. */
+private fun answersTheLast(a: HeldAnswer): Boolean {
+    if (a.act is AnswerAct.Key || addsUp(a.prompt)) return false
+    val tabs = a.prompt.shownParts().tabs
+    return tabs.any { it.submit } && tabs.filter { !it.submit && !it.done }.singleOrNull()?.current == true
+}
+
+/**
+ * 2.3.0 (the user: one tap for each question): the last answer of several submits them all, once the review step is on
+ * the screen. It is a tap on that card like any other, with every check; a screen that shows something else gets none.
+ */
+private suspend fun AppViewModel.submitAfter(a: HeldAnswer) {
+    val titles = a.prompt.shownParts().tabs.map { it.title }
+    repeat(SUBMIT_LOOKS) {
+        heldAnswerPause(HELD_LOOK_MS)
+        // Another tap since: the user is at it.
+        if (locked || heldAnswer(a.server, a.pane.id) != null) return
+        readAfter(a.server, a.pane.id)
+        val card = (if (a.fromQuestions) questionsFeed.aggregator.entry("${a.server}|${a.pane.id}")?.prompt
+            else cardCache.get(a.server, a.pane.id, null)?.prompt) ?: return@repeat
+        val tabs = card.shownParts().tabs
+        if (tabs.isNotEmpty() && tabs.map { it.title } != titles) return
+        if (tabs.none { it.submit && it.current } || tabs.any { !it.submit && !it.done } ||
+            com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(card)) return@repeat
+        val submit = card.choices.singleOrNull { it.label == "Submit answers" } ?: return
+        return giveAnswer(HeldAnswer(a.server, a.pane, card, AnswerAct.Pick(submit), submit.label, a.fromQuestions, a.feedback))
+    }
+}
+
+private const val SUBMIT_LOOKS = 10
+
 /** Something was typed, or may have been: the answer is spent, whatever came after. */
 private suspend fun AppViewModel.sent(a: HeldAnswer, t: AnswerAttempt) {
     cardCache.drop(a.server, a.pane.id)
     val said = t.said
     if (said == null || said.startsWith("Sent ") || t.delivered && !unsure(said)) {
-        forget(a)
+        forget(a, went = true)
         said?.let(::flash)
+        if (answersTheLast(a)) viewModelScope.launch { submitAfter(a) }
         return
     }
     a.mayHaveGone = true
@@ -422,7 +475,7 @@ private suspend fun AppViewModel.sent(a: HeldAnswer, t: AnswerAttempt) {
     if (heldAnswer(a.server, a.pane.id) !== a) return
     if (still == false) {
         if (!t.delivered && a.act is AnswerAct.Typed) a.delivered()
-        return forget(a)
+        return forget(a, went = true)
     }
     drop(a, if (still == true) com.billmongan.herdrdroid.herdr.submitUnsureNote(a.pane.agentName.ifBlank { "the agent" })
         else if (said == ANSWER_UNCONFIRMED) CARD_MAY_HAVE_SENT else said)

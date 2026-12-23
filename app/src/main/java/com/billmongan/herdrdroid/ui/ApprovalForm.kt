@@ -30,7 +30,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -91,8 +90,7 @@ internal fun ApprovalForm(vm: AppViewModel, place: String, rows: List<AskRow>, h
     val results = batch.resultsAt(place)
     val coding = batch.pendingAt(place)
     if (asked.isEmpty() && putOff.isEmpty() && results.isEmpty() && coding.isEmpty() && held.isEmpty()) return
-    /** Long commands that were on the screen from their first line to their last. */
-    val read = remember { mutableStateMapOf<String, Boolean>() }
+    val read = batch.read
     val scroll = rememberScrollState()
     Column((if (maxHeight == null) Modifier else Modifier.heightIn(max = maxHeight).verticalScroll(scroll)).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("ask-form"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (results.isNotEmpty()) FormCard(null) {
@@ -358,7 +356,7 @@ private fun CodePage(server: String, answers: Int, more: List<String>, busy: Boo
 }
 
 @Composable
-private fun CommandText(text: String, lines: Int, seen: Modifier = Modifier, tag: String = "ask-command") {
+internal fun CommandText(text: String, lines: Int, seen: Modifier = Modifier, tag: String = "ask-command") {
     val shown = remember(text) { inert(text) }
     Surface(shape = RoundedCornerShape(8.dp), color = Palette.Code, modifier = Modifier.fillMaxWidth()) {
         Text(commandText(shown), color = Palette.Ink, fontSize = 13.sp, fontFamily = Fonts.Mono, maxLines = lines, overflow = TextOverflow.Ellipsis,
@@ -370,7 +368,7 @@ private fun CommandText(text: String, lines: Int, seen: Modifier = Modifier, tag
 
 /** Calls [onSeen] once every part of this text was on the screen, from its first line to its last. */
 @Composable
-private fun Modifier.onceSeen(identity: Any, onSeen: () -> Unit): Modifier {
+internal fun Modifier.onceSeen(identity: Any, onSeen: () -> Unit): Modifier {
     val told = rememberUpdatedState(onSeen)
     val upTo = remember(identity) { floatArrayOf(0f) }
     return onGloballyPositioned { at ->
