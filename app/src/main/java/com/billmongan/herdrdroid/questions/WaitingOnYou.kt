@@ -123,6 +123,7 @@ internal const val ASK_NO_WHOLE = "The computer didn't give the whole command, s
 
 internal const val ASK_MASKED = "Part of this command is hidden, so the computer takes a yes only in a terminal. You can open one here in the app, or deny it."
 /** Exit 5: the tool does not take this login as the user's own. */
+internal const val ASK_CODE = "The computer takes this only with a code from your authenticator."
 internal const val ASK_NOT_YOU = "Nothing was decided. The computer didn't take this connection for your own login. In the server's settings, use the account you sign in with yourself, connect again, and tap again."
 internal const val ASK_TROUBLE = "The computer's queue reported a problem. The list is read again. If this is still here, tap again."
 internal const val ASK_GONE_UNSURE = "It is no longer waiting. Your answer may have arrived."
@@ -249,10 +250,6 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     fun fresh(serverId: String): Boolean =
         vm.serverLive(serverId) && reads[serverId]?.let { it.ok && it.connection === vm.clientFor(serverId)?.connectionIdentity } == true
 
-    /** This server's queue was asked on this connection and never gave a list. */
-    fun unreadable(serverId: String): Boolean = vm.serverLive(serverId) && rows[serverId] == null &&
-        reads[serverId]?.let { !it.ok && it.connection === vm.clientFor(serverId)?.connectionIdentity } == true
-
     /** The requests to decide, without those a card on a pane's screen already asks: one that surely is that pane's. */
     fun open(): List<AskRow> = listed().filter { fresh(it.serverId) }
 
@@ -315,6 +312,58 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         }
     }
 
+    // ---- with a code ----
+
+    /** The connection of each server that refused this login without a code. */
+    private val wantsCode = mutableStateMapOf<String, Any>()
+    private val coding = mutableStateMapOf<String, Boolean>()
+    /** Why the last code was not taken, by server. */
+    private val codeNotes = mutableStateMapOf<String, String>()
+
+    fun needsCode(serverId: String): Boolean = wantsCode[serverId]?.let { it === vm.clientFor(serverId)?.connectionIdentity } == true
+    fun codeBusy(serverId: String): Boolean = coding[serverId] == true
+    fun codeNote(serverId: String): String? = codeNotes[serverId]
+
+    /**
+     * Sends [picks], each as it was on screen, with one [code], once. Nothing keeps the code, and nothing sends it again:
+     * after a refusal it takes a new one. When one of [picks] can't be answered any more, nothing is sent. Returns what
+     * came of each row, by its key; none when another send is on its way or [code] is no code; null when the server's
+     * tool does not know such an answer, so that nothing was decided.
+     */
+    suspend fun answerWithCode(serverId: String, picks: List<Pair<AskRow, Boolean>>, code: String): Map<String, String>? {
+        if (codeBusy(serverId) || picks.isEmpty() || !Regex("[0-9]{6}").matches(code)) return emptyMap()
+        fun all(text: String): Map<String, String> { codeNotes[serverId] = text; return picks.associate { it.first.key to text } }
+        val stopped = picks.mapNotNull { (row, yes) -> (refusal(row, yes) ?: "It is being answered already.".takeIf { busy(row) })?.let { note(row, it); row.key to it } }.toMap()
+        val client = vm.clientFor(serverId)
+        val connection = client?.connectionIdentity
+        if (stopped.isNotEmpty() || connection == null) { poke(); return all("Nothing was sent. Look at the requests again, then enter a new code.") + stopped }
+        coding[serverId] = true
+        codeNotes.remove(serverId)
+        picks.forEach { deciding[it.first.key] = true }
+        decided(serverId)
+        try {
+            val r = try { client.askQueueAnswer(connection, picks.map { it.first.item to it.second }, code) }
+                catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            val ends = picks.map { (row, _) -> r?.let { answeredExit(it, row.item.id) } }
+            return when {
+                ends.any { it != null } -> picks.zip(ends).associate { (pick, exit) -> pick.first.key to outcome(pick.first, pick.second, exit, client, connection) }
+                r == null || r.exit < 0 -> all("The app couldn't tell whether your answers arrived. The list is read again. Use a new code for what is still here.")
+                r.exit == CODE_EXIT -> all("The code was not accepted" + (r.err.substringAfter("the code was not accepted: ", "").substringBefore(". Nothing changed")
+                    .takeIf { it.isNotBlank() }?.let { ": ${inertLine(it).take(160)}" } ?: "") + ". Nothing changed. Enter a new one.")
+                r.exit == 2 || r.exit == NO_ASK_QUEUE -> { all(ASK_NOT_YOU); null }
+                else -> all(ASK_TROUBLE)
+            }
+        } finally {
+            decided(serverId)
+            picks.forEach { deciding.remove(it.first.key) }
+            coding.remove(serverId)
+            poke()
+        }
+    }
+
+    /** [answerWithCode], for as long as the app lives rather than the screen. */
+    fun sendWithCode(serverId: String, picks: List<Pair<AskRow, Boolean>>, code: String) { vm.viewModelScope.launch { answerWithCode(serverId, picks, code) } }
+
     // ---- deciding ----
 
     /** Why [row] can't be approved now, or null. [row] is what was on screen at the tap. */
@@ -361,7 +410,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
             mine -> if (approve) APPROVED else DENIED
             exit == CHANGED_EXIT -> ASK_CHANGED
             exit == ALREADY_EXIT -> by?.let(::alreadyText) ?: ASK_ALREADY
-            exit == NOT_YOU_EXIT -> ASK_NOT_YOU
+            exit == NOT_YOU_EXIT -> ASK_CODE.also { wantsCode[row.serverId] = connection }
             exit == MASKED_EXIT -> ASK_MASKED
             exit == null || exit < 0 -> ASK_UNSURE
             else -> ASK_TROUBLE
@@ -401,6 +450,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         private const val ALREADY_EXIT = 4
         private const val NOT_YOU_EXIT = 5
         private const val MASKED_EXIT = 6
+        private const val CODE_EXIT = 7
         /** How often one tap in a chat is sent, each time only after a list that still has the same request. */
         private const val TRIES = 3
         private const val OPEN_MS = 5_000L

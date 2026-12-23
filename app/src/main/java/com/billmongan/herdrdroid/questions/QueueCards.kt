@@ -28,7 +28,7 @@ internal fun alreadyText(d: AskDecided): String = "Already ${endedText(d)} Nothi
 private fun endedText(d: AskDecided): String = (if (d.approved) "approved" else "denied") + when (d.by) {
     "app" -> " in the app."
     "telegram" -> " from Telegram."
-        "code" -> " with a code."
+    "code" -> " with a code."
     "shell" -> " in a terminal."
     else -> " somewhere else."
 }
@@ -44,7 +44,8 @@ internal class AskTerminal(val row: AskRow) {
 }
 
 /**
- * 2.2.33: the requests of the approval queue as cards in the chat of the pane that filed them. A card is built only from
+ * 2.2.33: the requests of the approval queue as cards in the chat of the pane that filed them, and of any that names them.
+ * A card is built only from
  * the list that [WaitingOnYou] read over the app's own connection, never from what a pane shows or an agent wrote.
  * Everything here is memory only.
  */
@@ -62,12 +63,26 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
 
     // ---- what a chat shows ----
 
-    /** The open requests of [pane], the oldest first. While the server is away these are the last known ones. */
-    fun rows(serverId: String, pane: Pane): List<AskRow> =
-        waiting.listed().filter { it.serverId == serverId && it.item.namesPane(pane) }.sortedWith(compareBy({ it.item.created }, { it.item.id }))
-    fun others(serverId: String, pane: Pane): Int = waiting.listed().count { it.serverId == serverId && !it.item.namesPane(pane) }
-    fun done(serverId: String, pane: Pane): List<AskDone> =
-        if (vm.locked) emptyList() else done.values.filter { it.row.serverId == serverId && it.row.item.namesPane(pane) }.sortedBy { it.row.item.id }
+    /**
+     * The open requests for [pane]'s chat, the oldest first: its own, and those that [text] in it names, which is all of
+     * them for the list itself. While the server is away these are the last known ones.
+     */
+    fun rows(serverId: String, pane: Pane, text: String = ""): List<AskRow> {
+        val all = listOpen(serverId, pane) || namesQueueList(text)
+        return waiting.listed().filter { it.serverId == serverId && (all || it.item.namesPane(pane) || it.item.namedIn(text)) }
+            .sortedWith(compareBy({ it.item.created }, { it.item.id }))
+    }
+    /** How many wait on [serverId] besides those in [shown]. */
+    fun others(serverId: String, shown: List<AskRow>): Int = waiting.listed().count { it.serverId == serverId && it !in shown }
+    /** What came of [pane]'s requests, and of those in [shown] (note keys), which its chat had too. */
+    fun done(serverId: String, pane: Pane, shown: Set<String> = emptySet()): List<AskDone> =
+        if (vm.locked) emptyList() else done.values.filter { it.row.serverId == serverId && (it.row.item.namesPane(pane) || it.row.noteKey in shown) }.sortedBy { it.row.item.id }
+
+    /** Chats where the list was asked for with Run: they show every request, whatever kind of pane it is, and nothing is typed there. */
+    private val lists = mutableStateMapOf<String, Boolean>()
+    fun listOpen(serverId: String, pane: Pane): Boolean = "$serverId|${pane.id}" in lists
+    fun openList(serverId: String, pane: Pane) { lists["$serverId|${pane.id}"] = true; waiting.poke() }
+    fun closeList(serverId: String, pane: Pane) { lists.remove("$serverId|${pane.id}") }
 
     fun heldFor(row: AskRow): AskHeld? = held[row.noteKey]?.takeIf { it.row.key == row.key }
     fun seen(row: AskRow): Boolean = row.key in seen

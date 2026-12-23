@@ -431,17 +431,8 @@ BASH_MOVED = re.compile(r"^Command (?:did not complete within its \S+ timeout an
                         r"|was manually backgrounded by user with ID: )([\w-]+)", re.M)
 
 
-# 2.2.33: what an approval queue's own command prints, which the app shows as a card, and the one-time code in its answer line.
-QUEUE_PRINT = re.compile(r"^(?:\[\d+\]  Q-[0-9a-f]+  |\d+ waiting for you\.$|Nothing is waiting for you\.$|\d+ (?:approved|denied): Q-|NOT answered: |[\w.-]*ask-queue: )", re.M)
+# 2.2.33: the one-time code in an approval queue's answer line.
 QUEUE_CODE = re.compile(r"(ask-queue\s+answer\s+)[0-9]{3}\s?[0-9]{3}\b")
-QUEUE_MAX = 60000
-
-
-def queue_note(item, body):
-    """The note of a "!" command's output, with all of [body] when an approval queue printed it."""
-    if len(body) <= QUEUE_MAX and QUEUE_PRINT.search(body):
-        item["queue"] = body
-    return item
 
 
 def user_items(key, text, out, via=None):
@@ -476,7 +467,7 @@ def user_items(key, text, out, via=None):
     if m:
         out.append({"k": key, "t": "user", "text": "! " + QUEUE_CODE.sub(r"\1***", m.group(1))})
         body = m.group(2).partition("Output:")[2].strip()
-        out.append(queue_note({"k": key + "o", "t": "note", "text": first_line(body, 200) if body else "(no output)"}, body))
+        out.append({"k": key + "o", "t": "note", "text": first_line(body, 200) if body else "(no output)"})
         return
     if text.startswith("<bash-stdout>") or text.startswith("<bash-stderr>"):
         body = (re.sub(r"</?bash-std(out|err)>", "\n", text)).strip()
@@ -486,7 +477,7 @@ def user_items(key, text, out, via=None):
             out.append({"k": key, "t": "note", "text": "Moved to the background (ID %s) and still running.%s"
                         % (moved.group(1), " First output: " + shown if shown else "")})
             return
-        out.append(queue_note({"k": key, "t": "note", "text": first_line(body, 200) if body else "(no output)"}, body))
+        out.append({"k": key, "t": "note", "text": first_line(body, 200) if body else "(no output)"})
         return
     if text.startswith("[Request interrupted"):
         out.append({"k": key, "t": "note", "text": "Interrupted"})

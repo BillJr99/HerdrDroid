@@ -262,47 +262,72 @@ class QueueCards2233UiTest {
         for (tag in listOf("queue-card", "queue-others", "queue-done", "queue-behind")) gone(tag)
     }
 
-    // ---- the list that was printed in the chat ----
+    // ---- with a code ----
 
-    private fun ask(n: Int, partial: Boolean = false, masked: Boolean = false) = com.billmongan.herdrdroid.questions.PrintedAsk(n, "Q-a$n", "helper", "4 min",
-        "Deletes local tag $n.", "The rules ask first.", if (masked) "login --token=[masked]" else "git tag -d v0.0.$n", "/work/demo", partial, masked)
-    private var printed by mutableStateOf(com.billmongan.herdrdroid.questions.PrintedQueue("k", "demo-ask-queue", listOf(ask(1), ask(2, partial = true), ask(3, masked = true))))
+    private fun AskRig.locked() {
+        a.decideExit = 5
+        rule.runOnUiThread { vm.waiting.chat.tap(row("Q-1"), false); idle() }
+        look(); rest()
+    }
 
-    @Test fun aPrintedListIsAnsweredWithOneCode() {
-        val sent = mutableListOf<String>()
-        val read = mutableListOf<Int>()
-        rule.setContent {
-            HerdrTheme(dark = dark) {
-                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
-                    Box(Modifier.width(360.dp).height(720.dp).background(Palette.Ground).testTag("phone")) {
-                        PrintedQueueCard(printed, androidx.compose.runtime.remember { com.billmongan.herdrdroid.questions.PrintedSend() }, { read += it.number }, { sent += it }, {}, {})
-                    }
-                }
-            }
+    @Test fun oneCodeAnswersEveryRequest() = chat {
+        a.ask("Q-1", command = "git tag -d v0.0.1", summary = "Deletes a local tag."); a.ask("Q-2", summary = "Signs in."); a.items.getValue("Q-2").put("masked", true)
+        a.ask("Q-3", tab = "elsewhere"); show(); locked()
+        gone("queue-card"); gone("queue-approve-all")
+        rule.onNodeWithTag("queue-others").assertIsDisplayed()
+        pictures("code")
+        gone("code-yes-Q-2")
+        rule.onNodeWithTag("code-masked-Q-2").assertExists()
+        rule.onNodeWithTag("code-yes-Q-1").performScrollTo(); tap("code-yes-Q-1")
+        rule.onNodeWithTag("code-no-Q-2").performScrollTo(); tap("code-no-Q-2")
+        rule.onNodeWithTag("code-send").assertIsNotEnabled()
+        rule.onNodeWithTag("code-field").performTextInput("99 99a9")
+        rule.onNodeWithTag("code-send").assertIsNotEnabled()
+        rule.onNodeWithTag("code-field").performTextInput("9")
+        pictures("code-ready")
+        tap("code-send")
+        if (rule.onAllNodesWithTag("queue-all-confirm").fetchSemanticsNodes().isNotEmpty()) tap("queue-all-confirm")
+        look(); rest()
+        assertEquals(listOf("999999\n"), a.stdin)
+        rule.onNodeWithTag("code-note").assertIsDisplayed()
+        rule.onNodeWithText("999999", substring = true).assertDoesNotExist()
+        rule.onNodeWithTag("code-send").assertIsNotEnabled()
+        pictures("code-refused")
+        rule.onNodeWithTag("code-field").performTextInput("123456")
+        tap("code-send")
+        if (rule.onAllNodesWithTag("queue-all-confirm").fetchSemanticsNodes().isNotEmpty()) tap("queue-all-confirm")
+        look(); rest()
+        assertEquals(listOf("approved", "denied"), listOf("Q-1", "Q-2").map { a.items.getValue(it).getString("status") })
+        gone("code-card")
+        rule.onAllNodesWithTag("queue-done").assertCountEquals(2)
+        pictures("code-done")
+    }
+
+    @Test fun whatCannotBeUndoneIsAskedOnceMoreBeforeTheCodeGoes() = chat {
+        a.ask("Q-1", undo = "no"); show(); locked()
+        rule.onNodeWithTag("code-yes-Q-1").performScrollTo(); tap("code-yes-Q-1")
+        rule.onNodeWithTag("code-field").performTextInput("123456")
+        tap("code-send")
+        assertEquals(0, a.stdin.size)
+        pictures("code-confirm", dialog = true)
+        tap("queue-all-confirm"); look()
+        assertEquals(listOf("123456\n"), a.stdin)
+    }
+
+    @Test fun runOnTheListWithNothingOpenSaysSo() = chat {
+        show()
+        rule.runOnUiThread { vm.waiting.chat.openList(a.server.id, a.pane()) }; rest()
+        rule.onNodeWithTag("queue-none").assertIsDisplayed()
+        tap("queue-none"); gone("queue-none")
+    }
+
+    @Test @Config(qualifiers = "w320dp-h700dp-xhdpi") fun theCodeCardFitsANarrowPhoneWithLargeText() = chat {
+        a.ask("Q-1"); scale = 2f; show(); locked()
+        rule.onNodeWithTag("phone").captureRoboImage("build/reports/tests/queue-cards/code-narrow-large.png", roborazziOptions = record)
+        for (tag in listOf("code-field", "code-send")) {
+            val b = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+            assertTrue("$tag $b", b.left >= 0.dp && b.bottom <= 720.dp && b.bottom - b.top >= 40.dp)
         }
-        rule.onNodeWithTag("printed-send").assertIsNotEnabled()
-        pictures("printed")
-        rule.onNodeWithTag("printed-yes-1").performScrollTo().performClick()
-        gone("printed-yes-2"); gone("printed-yes-3")
-        rule.onNodeWithTag("printed-read-2").performScrollTo().performClick()
-        assertEquals(listOf(2), read)
-        rule.onNodeWithTag("printed-no-3").performScrollTo().performClick()
-        rule.onNodeWithTag("printed-send").assertIsNotEnabled()
-        rule.onNodeWithTag("code-field").performTextInput("12345")
-        rule.onNodeWithTag("printed-send").assertIsNotEnabled()
-        rule.onNodeWithTag("code-field").performTextInput("6")
-        pictures("printed-ready")
-        rule.onNodeWithTag("printed-send").performClick()
-        assertEquals(listOf("! demo-ask-queue answer 123456 yes 1 no 3"), sent)
-        rule.onNodeWithTag("printed-send").assertIsNotEnabled()
-        rule.onNodeWithText("123456", substring = true).assertDoesNotExist()
-        rule.runOnIdle { printed = printed.copy(outcomes = mapOf(1 to "Approved.", 3 to "Denied."), said = mapOf(2 to "2 was printed only in part."), answers = 1) }
-        rule.onAllNodesWithTag("printed-outcome").assertCountEquals(2)
-        rule.onNodeWithTag("printed-said").assertExists()
-        pictures("printed-answered")
-        rule.runOnIdle { printed = printed.copy(refusal = "the code was not accepted: it is wrong, too old or already used. Nothing changed.", answers = 2) }
-        rule.onNodeWithTag("printed-refusal").assertIsDisplayed()
-        assertEquals("nothing goes again by itself", 1, sent.size)
     }
 
     @Test @Config(qualifiers = "w320dp-h700dp-xhdpi") fun largeTextOnANarrowPhoneKeepsTheButtonsInReach() = chat {

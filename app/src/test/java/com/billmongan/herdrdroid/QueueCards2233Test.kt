@@ -12,10 +12,14 @@ import com.billmongan.herdrdroid.questions.ASK_CHANGED
 import com.billmongan.herdrdroid.questions.ASK_CHANGED_AWAY
 import com.billmongan.herdrdroid.questions.ASK_GONE
 import com.billmongan.herdrdroid.questions.ASK_MASKED
+import com.billmongan.herdrdroid.questions.ASK_CODE
 import com.billmongan.herdrdroid.questions.ASK_NOT_YOU
 import com.billmongan.herdrdroid.questions.ASK_TROUBLE
 import com.billmongan.herdrdroid.questions.ASK_UNSURE
 import com.billmongan.herdrdroid.questions.AskRow
+import com.billmongan.herdrdroid.questions.runBangCommand
+import com.billmongan.herdrdroid.herdr.BangCommands
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -50,7 +54,7 @@ class QueueCards2233Test {
         a.ask("Q-new", age = 10); a.ask("Q-old", age = 100); a.ask("Q-x", tab = "tab2"); a.ask("Q-y", tab = "tab-gone"); b.ask("Q-z")
         read()
         assertEquals("the oldest first", listOf("Q-old", "Q-new"), cards().map { it.item.id })
-        assertEquals("not those of another server", 2, chat.others(a.server.id, a.pane()))
+        assertEquals("not those of another server", 2, chat.others(a.server.id, cards()))
         assertEquals(listOf("Q-x"), cards(other).map { it.item.id })
         assertEquals(listOf("Q-z"), chat.rows(b.server.id, b.pane()).map { it.item.id })
     }
@@ -126,7 +130,7 @@ class QueueCards2233Test {
 
     @Test fun everyOtherExitSaysWhatToDoAndKeepsTheCard() = rig {
         a.ask("Q-1"); read()
-        for ((exit, text) in listOf(5 to ASK_NOT_YOU, 1 to ASK_TROUBLE, 2 to ASK_TROUBLE)) {
+        for ((exit, text) in listOf(5 to ASK_CODE, 1 to ASK_TROUBLE, 2 to ASK_TROUBLE)) {
             a.decideExit = exit
             tap(card())
             assertEquals("exit $exit", text, vm.waiting.noteOf(card()))
@@ -300,7 +304,7 @@ class QueueCards2233Test {
         a.hasTool = false
         repeat(4) { read() }
         assertEquals(1, a.lists)
-        assertEquals(0, cards().size + chat.others(a.server.id, a.pane()))
+        assertEquals(0, cards().size + chat.others(a.server.id, cards()))
         assertNull(vm.notice)
     }
 
@@ -320,6 +324,127 @@ class QueueCards2233Test {
         assertEquals(1 to 0, cards().size to a.decided.size)
         a.listExit = 0; read(); idle()
         assertEquals(listOf("Q-1" to "approve"), a.sent())
+    }
+
+    // ---- with a code ----
+
+    private fun AskRig.typed() = a.others.filter { "send-text" in it || "send-keys" in it || "'run'" in it || "'prompt'" in it }
+    /** This login may not decide without a code: the first tap finds that out. */
+    private fun AskRig.locked() { a.decideExit = 5; tap(cards().first()); assertTrue(vm.waiting.needsCode(a.server.id)) }
+    private fun AskRig.answer(vararg picks: Pair<AskRow, Boolean>, code: String = "123456") = runBlocking { vm.waiting.answerWithCode(a.server.id, picks.toList(), code) }.also { idle() }
+
+    @Test fun aCodeIsAskedForOnlyWhenTheComputerRefusesThisLogin() = rig {
+        a.ask("Q-1"); a.ask("Q-2"); read()
+        assertFalse(vm.waiting.needsCode(a.server.id))
+        tap(cards().first())
+        assertFalse(vm.waiting.needsCode(a.server.id))
+        locked()
+        assertFalse("not on another server", vm.waiting.needsCode(b.server.id))
+        a.connection = Any()
+        assertFalse("a new connection is asked again", vm.waiting.needsCode(a.server.id))
+    }
+
+    /** Every kind of pane, busy or with a draft: the app asks and answers the queue itself, and types nothing into the pane. */
+    @Test fun everyKindOfPaneIsAnsweredWithACodeAndNothingIsTypedThere() {
+        for (agent in listOf("claude", "codex", "pi", "omp", "opencode", "agy", "grok", "copilot", "muse", "vibe", "kiro", "junie", "freehand", "")) rig {
+            val pane = a.pane().copy(agent = agent, status = com.billmongan.herdrdroid.herdr.Status.WORKING)
+            state("panes", listOf(pane)); state("paneText", "half a message"); state("paneTextPane", pane.id)
+            a.ask("Q-1", agent = agent); a.ask("Q-2", agent = agent); a.ask("Q-3", tab = "elsewhere", agent = "codex"); read()
+            locked()
+            val rows = cards(pane)
+            assertEquals(agent, listOf("Q-1", "Q-2"), rows.map { it.item.id })
+            val (one, two) = rows
+            answer(one to true, two to false)
+            assertEquals(agent, listOf(listOf("answer", "-", "yes", "Q-1:${one.item.digest}", "no", "Q-2:${two.item.digest}")), a.answers)
+            assertEquals(agent, listOf("123456\n"), a.stdin)
+            assertEquals(agent, 2, chat.done(a.server.id, pane).size)
+            // The list line in this pane shows the others' requests too, and Run on it types nothing.
+            assertEquals(agent, listOf("Q-3"), chat.rows(a.server.id, pane, "Two wait.\n! demo-ask-queue").map { it.item.id })
+            vm.bangCards.seen(a.server.id, pane, BangCommands.find("Look:\n```\n! demo-ask-queue\n```"), 1)
+            vm.runBangCommand(vm.bangCards.cards.single()); idle()
+            assertTrue(agent, vm.bangCards.cards.isEmpty() && vm.queued.isEmpty())
+            assertEquals(agent, listOf("Q-3"), cards(pane).map { it.item.id })
+            chat.closeList(a.server.id, pane)
+            assertEquals(agent, 0, cards(pane).size)
+            assertEquals(agent, emptyList<String>(), typed())
+        }
+    }
+
+    @Test fun aRequestShowsWhereItsNameOrTheListIsMentioned() = rig {
+        a.ask("Q-1", tab = "elsewhere"); a.ask("Q-12", tab = "elsewhere"); read()
+        fun ids(text: String) = chat.rows(a.server.id, a.pane(), text).map { it.item.id }
+        assertEquals(emptyList<String>(), ids(""))
+        assertEquals(listOf("Q-1"), ids("It waits as Q-1."))
+        for (all in listOf("! demo-ask-queue", "Send `! demo-ask-queue` when you can", "me@host:~$ ask-queue list", "demo-ask-queue")) assertEquals(all, 2, ids(all).size)
+        for (none in listOf("The demo-ask-queue tool is new", "! demo-ask-queue answer CODE yes 1", "xQ-1", "! my-task-queue")) assertEquals(none, 0, ids(none).size)
+    }
+
+    @Test fun aPaneThatClosesMeanwhileLosesNothing() = rig {
+        a.ask("Q-1"); read(); locked()
+        val row = card()
+        state("panes", emptyList<Pane>())
+        answer(row to true)
+        assertEquals("approved", a.items.getValue("Q-1").getString("status"))
+        a.ask("Q-2"); read()
+        assertEquals("still in the list", listOf("Q-2"), vm.waiting.open().map { it.item.id })
+    }
+
+    @Test fun aRefusedCodeIsSaidAndNothingIsSentAgain() = rig {
+        a.ask("Q-1"); read(); locked()
+        val row = card()
+        val said = checkNotNull(answer(row to true, code = "000000"))
+        assertEquals(mapOf(row.key to "The code was not accepted: it is wrong, too old or already used. Nothing changed. Enter a new one."), said)
+        assertEquals(said.values.single(), vm.waiting.codeNote(a.server.id))
+        read(); read()
+        assertEquals("no answer by itself", 1, a.answers.size)
+        assertEquals(1, cards().size)
+        assertTrue(vm.waiting.needsCode(a.server.id))
+        answer(row to true)
+        assertNull(vm.waiting.codeNote(a.server.id))
+        assertEquals(listOf("Approved. Claude runs it now."), done())
+    }
+
+    @Test fun eachRowSaysWhatBecameOfIt() = rig {
+        a.ask("Q-1"); a.ask("Q-2"); a.ask("Q-3"); a.ask("Q-4"); read(); locked()
+        val rows = cards()
+        a.items.remove("Q-2"); a.end("Q-3", "denied", "telegram"); a.items.getValue("Q-4").put("masked", true)
+        val said = checkNotNull(answer(*rows.map { it to true }.toTypedArray()))
+        assertEquals(listOf(com.billmongan.herdrdroid.questions.WaitingOnYou.APPROVED, ASK_CHANGED, "Already denied from Telegram. Nothing was sent.", ASK_MASKED), rows.map { said[it.key] })
+    }
+
+    @Test fun anAnswerThatMayHaveArrivedIsNeverRepeated() = rig {
+        a.ask("Q-1"); read(); locked()
+        a.answerBreaks = true
+        assertTrue(checkNotNull(answer(card() to true)).values.single().startsWith("The app couldn't tell whether"))
+        a.answerBreaks = false
+        read(); read(); idle()
+        assertEquals(1, a.answers.size)
+    }
+
+    @Test fun nothingGoesOutForARowThatChangedOrWithoutSixDigits() = rig {
+        a.ask("Q-1"); a.ask("Q-2"); read(); locked()
+        val rows = cards()
+        for (code in listOf("", "12345", "1234567", "12345a")) assertEquals(emptyMap<String, String>(), answer(rows[0] to true, code = code))
+        a.ask("Q-1", command = "touch other.txt"); read()
+        val said = checkNotNull(answer(rows[0] to true, rows[1] to true))
+        assertEquals(ASK_CHANGED, said[rows[0].key])
+        assertTrue(said.getValue(rows[1].key).startsWith("Nothing was sent."))
+        assertEquals(0, a.answers.size)
+    }
+
+    @Test fun aToolWithoutCodesSaysSo() = rig {
+        a.ask("Q-1"); read(); locked()
+        a.code = null
+        assertNull(answer(card() to true))
+        assertEquals(ASK_NOT_YOU, vm.waiting.codeNote(a.server.id))
+    }
+
+    @Test fun theCodeIsInNoCommandLogOrNotice() = rig {
+        val log = com.billmongan.herdrdroid.diag.DiagLog
+        log.clear()
+        a.ask("Q-1"); read(); locked()
+        answer(card() to true)
+        assertFalse("123456" in a.answers.toString() + a.others + log.text() + vm.notice + vm.queued + vm.waiting.codeNote(a.server.id))
     }
 
     // ---- the notification ----

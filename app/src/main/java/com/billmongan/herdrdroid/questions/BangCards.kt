@@ -392,6 +392,11 @@ internal fun AppViewModel.runBangCommand(card: BangCard, newTab: Boolean = false
         ?.takeIf { it.serverId == current?.id } ?: return flashNote("Not run: this request was answered or has changed.")
     val live = pane(card.paneId)?.takeIf { card.sameOccupant(it) && !it.isProbe }
         ?: return flashNote("Not run: that pane is gone or holds another session now.")
+    if (isQueueList(shown.displayed.trim().removePrefix("!")) && waiting.fresh(shown.serverId)) {
+        // The app has the list itself: nothing is typed, so it works in every kind of pane, busy or with a draft.
+        waiting.chat.openList(shown.serverId, live)
+        return dismissBangCard(shown)
+    }
     val now = bangRun(shown)
     if (shown.several && !newTab) return runSteps(shown, live, now)
     when (now.state) {
