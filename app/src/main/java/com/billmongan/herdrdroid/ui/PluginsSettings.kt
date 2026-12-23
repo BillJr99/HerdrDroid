@@ -198,9 +198,9 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, havin
                     .semantics { contentDescription = "Remove leftovers: ${plugin.label} on ${server.label}" }) { Text("Remove leftovers…") }
         }
         if (askingLeftovers) PluginConfirm("Remove leftovers: ${plugin.label} on ${server.label}", "Remove leftovers",
-            "Kept by default. This deletes, on ${server.label}, only these paths from the manifest, each quoted, never a glob:\n" +
+            "This deletes only these files and folders on ${server.label}:\n" +
                 plugin.leaves.joinToString("\n") { "~/${it}" } +
-                "\nA link is left alone and said. Afterwards the app reads back and says what is left.",
+                "\nIf one of them is a link, the app leaves it alone and tells you. Afterwards it checks what is left.",
             onConfirm = { askingLeftovers = false; checks.leftovers(server.id, plugin) },
             onDismiss = { askingLeftovers = false })
         if (having.isNotEmpty()) plugin.settings.filter { it.perServer }.forEach { s -> key(s) {

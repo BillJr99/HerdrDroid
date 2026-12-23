@@ -669,7 +669,7 @@ An install also turns on **Tell agents how you answer** for that server, for the
 
 Each row names the version in this app. When a plugin is on some of your servers but not on others, the row says so, with the servers named; a server that is not connected is never counted as missing. The warning can be dismissed, and comes back when the set of servers with the plugin changes.
 
-After a remove, the row offers **Remove leftovers**, which lists every path from the plugin's manifest. The paths stay unless you confirm; each is deleted as one quoted word, never a glob, a link is left alone and said, and afterwards the app reads back and says what is left.
+After you remove a plugin, its row offers **Remove leftovers**. It lists the files and folders the plugin left on the server. Nothing is deleted until you confirm. The app leaves a link alone and tells you. Afterwards it checks what is left.
 
 Agent messaging between your servers is part of the app, in the **Built in** group below the plugins. It needs no plugin on a server and has no install button. **What this saves on the server** lists the manifest's leftover paths for that plugin.
 
