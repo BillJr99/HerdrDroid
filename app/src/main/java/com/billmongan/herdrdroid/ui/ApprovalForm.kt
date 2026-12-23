@@ -193,13 +193,13 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, page: Int, of: Int, read
     val hint = waiting.hintOf(row)
     val own = hint != null && ownName(hint, item, name)
     val suggested = hint?.let { suggestedText(it, item, name) }
+    var open by remember { mutableStateOf(false) }
     /** A recommendation that changes while the card is open scrolls in the room the details had: the answers don't move. */
     val atFirst = remember(open, whole) { hint }
     val height = remember { intArrayOf(0) }
     val held = if (hint == atFirst || height[0] == 0) Modifier else with(LocalDensity.current) { Modifier.height(height[0].toDp()) }
     /** The tool takes a yes only in a terminal, or the whole command can be read only there. */
     val terminal = hidden || item.cut && whole == null && note == ASK_NO_WHOLE
-    var open by remember { mutableStateOf(false) }
     var again by remember { mutableStateOf(false) }
     var below by remember { mutableStateOf(false) }
     fun show() { open = true; if (item.cut && whole == null) waiting.openWhole(row) }
