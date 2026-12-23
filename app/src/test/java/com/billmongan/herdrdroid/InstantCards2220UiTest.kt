@@ -169,7 +169,7 @@ class InstantCards2220UiTest {
         // The card says it for a minute, and settle() lets more than that pass.
         drainWithTime { rule.waitForIdle(); shown("card-carried") || shown("held-answer-note") }
         assertEquals(emptyList<String>(), sent)
-        rule.onNode(hasText("The question changed before your answer went", substring = true) or
+        rule.onNode(hasText("This is a new request. Your choice is marked: tap to send.", substring = true) or
             hasText("The question on screen is different now", substring = true)).assertIsDisplayed()
         rule.onNodeWithText("Will send when connected").assertDoesNotExist()
         option("Yes").assertIsEnabled()

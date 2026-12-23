@@ -37,13 +37,13 @@ import kotlinx.coroutines.withContext
  * occupant, no other scan or write on the pane), so a failed scan is never repeated.
  */
 internal fun AppViewModel.questionsArrowScanAllowed(target: CardTarget?, currentServer: Boolean, blocked: Boolean): Boolean =
-    target != null && currentServer && blocked && foreground && !locked && screen == Screen.Questions
+    target != null && currentServer && blocked && foreground && !locked && listOnScreen
 
 internal suspend fun AppViewModel.scanTallClaudeAskNow(serverId: String, paneId: String, target: CardTarget? = null): Boolean {
     val key = "$serverId|$paneId"
     questionRescanNotes = questionRescanNotes - key
     val onOpenPane = current?.id == serverId && (screen as? Screen.Agent)?.paneId == paneId
-    val onQuestions = screen == Screen.Questions
+    val onQuestions = listOnScreen
     fun fail(): Boolean {
         recordRescanNote(key, QUESTION_RESCAN_FAILED, toQuestions = onQuestions, toFlash = onOpenPane)
         return false
@@ -62,7 +62,7 @@ internal suspend fun AppViewModel.scanTallClaudeAskNow(serverId: String, paneId:
     val connection: Any
     val pane: Pane
     val stillCurrent: () -> Boolean
-    val focusOk = { if (onOpenPane) (screen as? Screen.Agent)?.paneId == paneId else (screen == Screen.Questions || (screen as? Screen.Agent)?.paneId == paneId) }
+    val focusOk = { if (onOpenPane) (screen as? Screen.Agent)?.paneId == paneId else (listOnScreen || (screen as? Screen.Agent)?.paneId == paneId) }
     if (t != null) {
         if (t.server != serverId || !t.isCurrent(t.client)) return fail()
         h = t.client

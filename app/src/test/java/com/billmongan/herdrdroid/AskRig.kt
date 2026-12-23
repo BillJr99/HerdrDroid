@@ -43,6 +43,8 @@ internal class AskSide(id: String) : Herdr.Commands {
     var garbage = false
     /** The exit code of the next decisions; null: the connection breaks after the command left. */
     var decideExit: Int? = 0
+    /** An exit code for one request alone. */
+    val exits = HashMap<String, Int>()
     /** Whether the lists fail too, from a decision that broke on. */
     var downAfterBreak = false
     var lists = 0
@@ -165,7 +167,7 @@ internal class AskSide(id: String) : Herdr.Commands {
             }
             "decide" -> {
                 decided += args.drop(1)
-                val exit = decideExit ?: run { if (downAfterBreak) listFails = true; throw java.io.IOException("broken pipe") }
+                val exit = exits[args[1]] ?: decideExit ?: run { if (downAfterBreak) listFails = true; throw java.io.IOException("broken pipe") }
                 if (exit == 0) end(args[1], if (args[2] == "approve") "approved" else "denied", args[6])
                 if (exit == 4 && items[args[1]]?.getString("status") == "open") items.remove(args[1])
                 ExecResult(exit, "", "")

@@ -103,15 +103,16 @@ class HeldAnswers2220UiTest {
     private fun shown(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     private fun saysItIsNew() {
-        rule.onNodeWithText("Not sent: the question may be new").assertIsDisplayed()
+        rule.onNodeWithText("This is a new request. Your choice is marked: tap to send.").assertIsDisplayed()
         rule.onNodeWithTag("held-answer-note", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         option("Yes").assertIsDisplayed()
     }
 
-    @Test fun theSameWordsAskedAgainGetNothing() = run {
+    @Test fun anExpiredYesRequiresAnotherTap() = run {
         show(); offline()
         option("Yes").performClick()
         rule.waitForIdle()
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(60))
         frame = askedAgain
         afterSend = "● Done.\n\n❯ "
         rule.runOnUiThread { swapConnection(); reconnected() }
@@ -128,11 +129,15 @@ class HeldAnswers2220UiTest {
     }
 
     /** 2.2.33: the choice is kept, and Send again gives it to the question that is on the screen. */
-    @Test fun sendAgainGivesTheSameChoiceToTheQuestionOnTheScreen() = run {
+    @Test fun sendAgainGivesTheSameChoiceToTheQuestionOnTheScreen() = confirmMarked("held-answer-again")
+    @Test fun tappingTheMarkedLineSendsOnceWithoutAnotherPrompt() = confirmMarked("held-answer-note")
+
+    private fun confirmMarked(tag: String) = run {
         show(); offline()
         option("Yes").performClick()
         rule.waitForIdle()
         assertTrue("nothing to send again while it waits", !shown("held-answer-again"))
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(60))
         frame = askedAgain
         afterSend = "● Done.\n\n❯ "
         rule.runOnUiThread { swapConnection(); reconnected() }
@@ -140,10 +145,11 @@ class HeldAnswers2220UiTest {
         assertEquals(emptyList<String>(), sent)
         readSelectedPane(); readSelectedPane()
         rule.waitForIdle()
-        rule.onNodeWithTag("held-answer-again").performScrollTo().performClick()
+        rule.onNodeWithTag(tag).performScrollTo().performClick()
         drainWithTime { sent.isNotEmpty() }
         settle()
         assertEquals(listOf("enter"), sent)
+        assertTrue("the marked request was consumed", !shown("held-answer-note"))
     }
 
     /** 2.2.33: the option under the tap reads otherwise on the screen by now: no key goes, and the card shows what is there. */
@@ -171,7 +177,7 @@ class HeldAnswers2220UiTest {
         show()
         val card = shown()
         val pane = checkNotNull(vm.pane("p1"))
-        fun dropped(prompt: com.billmongan.herdrdroid.herdr.Prompt, why: String = ANSWER_ASK_IS_NEW) =
+        fun dropped(prompt: com.billmongan.herdrdroid.herdr.Prompt, why: String = "This is a new request. Your choice is marked: tap to send.") =
             HeldAnswer("fixture", pane, prompt, AnswerAct.Pick(prompt.choices.first()), "Yes").apply { phase = AnswerPhase.DROPPED; note = why }
         assertNotNull(vm.answerAgain(dropped(card)))
         assertNull("another question", vm.answerAgain(dropped(card.copy(question = "Remove everything?"))))
@@ -184,17 +190,16 @@ class HeldAnswers2220UiTest {
     }
 
     /** Too few rows above the question to tell this one from the next. */
-    @Test fun withNothingToTellThemApartNothingIsSent() = run(bare) {
+    @Test fun completeCommandCanWaitWithoutRowsAbove() = run(bare) {
         show(); offline()
         option("Yes").performClick()
         rule.waitForIdle()
-        // Said at once, instead of a promise that could not be kept.
-        option("Yes").assertIsDisplayed().assertTextContains("not sent")
-        rule.onNodeWithText("Not sent: needs the connection").assertExists()
+        assertEquals(emptyList<String>(), sent)
+        rule.onNodeWithText(WILL_SEND_WHEN_CONNECTED).assertExists()
+        afterSend = "● Done.\n\n❯ "
         rule.runOnUiThread { swapConnection(); reconnected() }
         settle()
-        assertEquals(emptyList<String>(), sent)
-        option("Yes").assertIsDisplayed()
+        assertEquals(listOf("enter"), sent)
     }
 
     /** The agent repeats itself: the rows above look the same whichever of its questions it is. */
@@ -204,6 +209,7 @@ class HeldAnswers2220UiTest {
             show(); offline()
             option("Yes").performClick()
             rule.waitForIdle()
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(60))
             frame = round + frame
             rule.runOnUiThread { swapConnection(); reconnected() }
             settle()

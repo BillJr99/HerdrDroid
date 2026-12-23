@@ -1,10 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
@@ -31,7 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** 2.2.33: the "While you were away" card. */
+/** 2.2.33: what happened while you were away. 2.3.0: in a window that the drawer opens. */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w320dp-h640dp")
 class AwayCard2233UiTest {
@@ -42,23 +38,23 @@ class AwayCard2233UiTest {
     private fun event(i: Int, kind: AwayKind = AwayKind.FINISHED, closed: Boolean = false) =
         AwayEvent(kind, "s", "Fixture", "p$i", "agent $i", at, AwayWhen.EXACT, closed = closed)
 
-    private fun show(s: AwaySummary, scale: Float = 1f, needs: Boolean = true, open: (AwayEvent) -> Unit = {}, dismiss: () -> Unit = {}) = rule.setContent {
+    private fun show(s: AwaySummary, scale: Float = 1f, needs: Boolean = true, open: (AwayEvent) -> Unit = {}, close: () -> Unit = {}) = rule.setContent {
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
-            Column(Modifier.verticalScroll(rememberScrollState())) { AwayCard(s, { needs }, open, dismiss) }
+            AwayWindow(s.showing { needs }, open, close)
         }
     }
 
     @Test fun eightLinesThenAllAndEachOpensItsPane() {
         var opened = ""
-        var dismissed = 0
-        show(AwaySummary(at, at, (1..12).map { event(it) }, emptyList()), open = { opened = it.paneId }, dismiss = { dismissed++ })
+        var closed = 0
+        show(AwaySummary(at, at, (1..12).map { event(it) }, emptyList()), open = { opened = it.paneId }, close = { closed++ })
         rule.onAllNodesWithTag("away-row").fetchSemanticsNodes().also { assertEquals(8, it.size) }
         rule.onNodeWithText("Show all 12").performScrollTo().performClick()
         assertEquals(12, rule.onAllNodesWithTag("away-row").fetchSemanticsNodes().size)
         rule.onNodeWithText("agent 12 finished", substring = true).performScrollTo().performClick()
         assertEquals("p12", opened)
-        rule.onNodeWithText("Dismiss").performScrollTo().performClick()
-        assertEquals(1, dismissed)
+        rule.onNodeWithText("Close").performClick()
+        assertEquals(1, closed)
     }
 
     @Test fun aScreenReaderHearsWhatALineOpens() {
@@ -69,7 +65,7 @@ class AwayCard2233UiTest {
 
     @Test fun aQuestionAnsweredSinceIsNotShownAsOpen() {
         show(AwaySummary(at, at, listOf(event(1, AwayKind.NEEDS_YOU)), emptyList()), needs = false)
-        rule.onNodeWithTag("away-card").assertDoesNotExist()
+        rule.onNodeWithText("Nothing happened while you were away.").assertIsDisplayed()
     }
 
     @Test fun aFailedMessageAndAFinishInOnePaneAreTwoRows() {
@@ -86,7 +82,7 @@ class AwayCard2233UiTest {
         show(AwaySummary(at, at, (1..9).map { event(it) }, listOf(AwayGap("t", "Other", at))), scale = 2f)
         assertEquals(7, rule.onAllNodesWithTag("away-row").fetchSemanticsNodes().size)
         rule.onNodeWithText("one server could not be read", substring = true).performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Dismiss").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Close").assertIsDisplayed()
         rule.onNodeWithText("Show all 9").performScrollTo().assertIsDisplayed()
     }
 }
