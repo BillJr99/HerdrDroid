@@ -53,7 +53,7 @@ class QuestionsAllServers2215Test {
     @get:Rule val idleMainLooper = IdleMainLooperRule()
 
     /** One server's herdr: one pane "p1" whose screen is [frame]. */
-    private class Side(val id: String, val agent: String, var frame: String, var terminal: String) : Herdr.Commands {
+    internal class Side(val id: String, val agent: String, var frame: String, var terminal: String) : Herdr.Commands {
         val server = Server(id = id, name = id, host = "127.0.0.1", port = 1, user = "fix$id", herdrPath = "/fixture/herdr")
         val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
         override var connection: Any? = Any()
@@ -104,7 +104,7 @@ class QuestionsAllServers2215Test {
     }
 
     /** The open server [a] and a watched server [b], one view model. */
-    private class Rig(val agent: String, frame: String, secondFrame: String = frame) {
+    internal class Rig(val agent: String, frame: String, secondFrame: String = frame) {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         val a = Side("fixture-a", agent, frame, "t1")
         val b = Side("fixture-b", agent, secondFrame, "t2")

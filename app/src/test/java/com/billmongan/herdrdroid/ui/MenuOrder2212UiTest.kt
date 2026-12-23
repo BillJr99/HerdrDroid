@@ -51,10 +51,11 @@ class MenuOrder2212UiTest {
         val board = rule.onNodeWithTag("drawer-board").assertIsDisplayed().getUnclippedBoundsInRoot().top
         val questions = rule.onNodeWithTag("drawer-questions").assertIsDisplayed().getUnclippedBoundsInRoot().top
         val settings = rule.onNodeWithText("Settings").assertIsDisplayed().getUnclippedBoundsInRoot().top
-        val servers = rule.onNodeWithText("Servers…").assertIsDisplayed().getUnclippedBoundsInRoot().top
+        val servers = rule.onNodeWithText("Servers").assertIsDisplayed().getUnclippedBoundsInRoot().top
         assertAbove("Board", board, "Settings", settings)
         assertAbove("Questions", questions, "Settings", settings)
-        assertAbove("Servers…", servers, "Settings", settings)
+        assertAbove("Servers", servers, "Settings", settings)
+        rule.onNodeWithText("Servers…").assertDoesNotExist()
         // 2.2.33: Plugins sits directly above Settings.
         val plugins = rule.onNodeWithText("Plugins").assertIsDisplayed().getUnclippedBoundsInRoot()
         assertAbove("Questions", questions, "Plugins", plugins.top); assertAbove("Plugins", plugins.top, "Settings", settings)
