@@ -29,8 +29,7 @@ class PluginTomlTest {
         fields.putAll(over)
         return fields.map { (k, v) -> "$k = $v" }.joinToString("\n") +
             "\n\n[lifecycle]\ninstall = \"link\"\nupdate = \"relink\"\nremove = \"unlink\"\ncheck = \"info\"\n\n" +
-            "[[files]]\npath = \"demo.py\"\nsha256 = \"$sha\"\n\n" +
-            "[[leaves]]\npath = \".local/share/herdrdroid/plugins/demo\"\n"
+            "[[files]]\npath = \"demo.py\"\nsha256 = \"$sha\"\n"
     }
 
     private fun expectRefused(text: String, why: String): PluginTomlException {
@@ -46,8 +45,9 @@ class PluginTomlTest {
 
     @Test fun aSecondIdOrTitleIsRefused() {
         val sha = "0".repeat(64)
-        val a = parsePluginToml("plugins/a/plugin.toml", goodToml(sha))
-        val b = parsePluginToml("plugins/b/plugin.toml", goodToml(sha))
+        val leaves = "[[leaves]]\npath = \".local/share/herdrdroid/plugins/demo\"\n"
+        val a = parsePluginToml("plugins/a/plugin.toml", goodToml(sha) + leaves)
+        val b = parsePluginToml("plugins/b/plugin.toml", goodToml(sha) + leaves)
         assertEquals(null, duplicatePlugin(a, a))  // the same manifest is itself, not a second one
         assertEquals(null, duplicatePlugin(a, b.copy(id = "herdrdroid.other", name = "Other")))
         val clashId = duplicatePlugin(a, b)
