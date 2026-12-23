@@ -132,8 +132,9 @@ internal fun wholeOptions(plain: String, p: Prompt, agent: String? = null): Prom
             // A blank row, a rule, a hint, another marked row, a second column, or text further left ends the option.
             if (letters(text).isEmpty() || h.groupValues[1].isNotEmpty() || h.groupValues[2].isNotEmpty() || SIDE_COLUMN.containsMatchIn(row)) break
             val start = row.indexOfFirst { !it.isWhitespace() }
-            // Antigravity wraps a long option to the left edge of the screen.
-            if (if (numbered) start < col && !agent.equals("agy", true) else start <= col) break
+            // Antigravity wraps a long option to the left edge of the screen, Hermes one column left of the option's text.
+            val least = if (agent.equals("hermes", true)) col - 1 else col
+            if (if (numbered) start < least && !agent.equals("agy", true) else start <= col) break
             if (isDialogFooterRow(row) || KEY_NOTE.containsMatchIn(text)) break
             // With the end of the row above it: a short row ("'for'") can also stand elsewhere in the label.
             fun notIn(shown: String) = above.takeLast(12) + letters(text) !in shown && (letters(text).length < 12 || letters(text) !in shown)
