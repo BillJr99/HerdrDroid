@@ -21,7 +21,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
-import com.billmongan.herdrdroid.transcript.ChatRow
+import com.billmongan.herdrdroid.transcript.Row as ChatRow
 import com.billmongan.herdrdroid.transcript.OneRow
 import com.billmongan.herdrdroid.transcript.TextItem
 import com.billmongan.herdrdroid.transcript.UserItem
