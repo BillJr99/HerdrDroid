@@ -157,6 +157,23 @@ class ProseQuestions2233Test {
         assertTrue("${failures.size} false\n" + failures.joinToString("\n"), failures.isEmpty())
     }
 
+    @Test fun oldAndNewCounts() {
+        fun sends(o: Any?) = when (o) { is TextQuestion -> o.choices.map { it.send }; is com.billmongan.herdrdroid.ui.OldTextQuestion -> o.choices.map { it.send }; else -> null }
+        for (v in listOf("old", "new")) {
+            var all = 0; var none = 0; var other = 0; var fAll = 0; var f = 0; var waits = 0
+            val which = mutableListOf<String>()
+            fun log(m: String): Any? = listOf(UserItem("u", "go on"), TextItem("t", m)).let { if (v == "old") com.billmongan.herdrdroid.ui.OldTextQuestion.inLog(it) else TextQuestion.inLog(it) }
+            fun scr(a: String, m: String, w: Int): Any? = screen(a, m, w).let { if (v == "old") com.billmongan.herdrdroid.ui.OldTextQuestion.onScreen(it, a) else TextQuestion.onScreen(it, a) }
+            for (a in agents) {
+                for ((m, s) in asks) for ((i, q) in listOf(log(m), scr(a, m, 60), scr(a, m, 120)).withIndex()) { all++; if (q == null) { none++; which += "NONE $a $i ${m.take(50)}" } else if (sends(q) != s) { other++; which += "BUTTONS $a $i ${m.take(50)} ${sends(q)}" } }
+                for (m in quiet + quietInLog) { fAll++; val q = log(m); if (q != null) { f++; which += "CARD $a log ${m.take(50)}" }; if ((q as? TextQuestion)?.waits == true) waits++ }
+                for (m in quiet) for (w in listOf(60, 120)) { fAll++; val q = scr(a, m, w); if (q != null) f++; if ((q as? TextQuestion)?.waits == true) waits++ }
+            }
+            println("OLDNEW $v asks=$all none=$none otherButtons=$other quiet=$fAll cards=$f waits=$waits")
+            which.filter { " claude " in it }.forEach { println("OLDNEW $v $it") }
+        }
+    }
+
     /** Another agent started the turn: it gets the answer, not you. The card may show, nobody is said to wait. */
     @Test fun aQuestionBackToAnotherAgentIsNotYours() {
         val message = asks.keys.first()
