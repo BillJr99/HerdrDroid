@@ -111,7 +111,6 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
     val others = chat.others(server, all)
     val batch = waiting.batch
     val place = "$server|$paneId"
-    val openList = { vm.screen = Screen.Questions }
     DisposableEffect(place) { batch.enter(place); onDispose { batch.exit(place) } }
     chat.stalled(server, pane).forEach { r -> key(r.key) { AskNudge(chat, r) } }
     val rows = all.filter { !questionOpen || it.noteKey in placed }
@@ -123,7 +122,8 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp).testTag("queue-none"))
         return
     }
-    ApprovalForm(vm, place, rows, rows.mapNotNull(chat::heldFor), CARDS_HEIGHT)
+    val openList = { vm.screen = Screen.Questions }
+    ApprovalForm(vm, place, rows, rows.mapNotNull(chat::heldFor), formRoom())
     done.filter { d -> sent.none { it.row.noteKey == d.row.noteKey } }.forEach { d -> key(d.row.key) {
         Text(d.text, color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp).polite().testTag("queue-done"))
@@ -151,7 +151,6 @@ internal fun AskNudge(chat: com.billmongan.herdrdroid.questions.QueueCards, row:
 private fun AskLine(text: String, tag: String, onClick: () -> Unit) = Text(text, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
     modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 24.dp, vertical = 14.dp).testTag(tag))
 
-private val CARDS_HEIGHT = 520.dp
 internal fun longCommand(text: String): Boolean = text.length > LONG_COMMAND || text.count { it == '\n' } >= LONG_LINES
 private const val LONG_COMMAND = 400
 private const val LONG_LINES = 8

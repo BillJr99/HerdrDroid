@@ -1,8 +1,8 @@
 package com.billmongan.herdrdroid.questions
 
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Application
 import android.content.Context
+import android.os.Build
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -30,8 +30,8 @@ import org.json.JSONObject
 /** One marked request: [row] is what was on screen when it was marked. */
 internal data class AskAnswer(val row: AskRow, val approve: Boolean)
 
-/** What became of one answer. */
-internal data class AskResult(val row: AskRow, val approve: Boolean, val text: String)
+/** What became of one answer. [done]: the queue took it; anything else stays on the screen until it is closed. */
+internal data class AskResult(val row: AskRow, val approve: Boolean, val text: String, val done: Boolean = false)
 
 /** What the user chose for a request. [LATER]: nothing is sent, and it is asked again when the page is opened again. */
 internal enum class AskPick { YES, NO, LATER }
@@ -56,10 +56,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     /** The request each place is at (its note key), or [REVIEW]. */
     private val at = mutableStateMapOf<String, String>()
     val results = mutableStateListOf<AskResult>()
-    /** 2.3.0: the answer did not go through, so its result stays until he closes it. */
-    internal fun undone(text: String): Boolean = text in UNDONE || text.startsWith(REFUSED)
-    /** 2.3.0: every result went through, so the card clears itself. */
-    fun settled(results: List<AskResult>): Boolean = results.isNotEmpty() && results.none { undone(it.text) }
+    /** Takes the results that went through off the screen after a while. */
     private var clearJob: Job? = null
     /** Answers that wait for a code, one server after the other. */
     var pending by mutableStateOf<List<AskAnswer>>(emptyList())
@@ -105,7 +102,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     fun leave(place: String) {
         unfold(folded.keys.toList())
         seen.remove(place)
-        if (from == place && !busy) { stopCode(); results.clear() }
+        if (from == place && !busy) { stopCode(); dropSeen() }
     }
     /** The place that was just left, until it is sure that it stays so. */
     private var leaving: Pair<String, Job>? = null
@@ -149,7 +146,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     fun send(place: String, rows: List<AskRow>) {
         if (busy) return
         stopCode()
-        results.clear()
+        dropSeen()
         from = place
         at.remove(place)
         seen.remove(place)
@@ -179,12 +176,24 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
             val came = waiting.answerWithCode(server, some.map { it.row to it.approve }, code) ?: throughPlugin(server, some, code)
             val refused = came.values.firstOrNull { CODE_REFUSED in it }
             if (refused != null) codeNote = refused.removeSuffix(KEPT) + KEPT
-            else { pending = pending - some.toSet(); keep(some.map { AskResult(it.row, it.approve, came[it.row.key] ?: ASK_ON_ITS_WAY) }); scheduleClear() }
+            else {
+                pending = pending - some.toSet()
+                keep(some.map { AskResult(it.row, it.approve, came[it.row.key] ?: ASK_ON_ITS_WAY, waiting.took(it.row)) })
+                scheduleClear()
+            }
         }
     }
 
     /** Back from the code to the choices, which stay. */
-    fun stopCode() { if (!busy) { pending = emptyList(); codeNote = null } }
+    fun stopCode() {
+        if (busy) return
+        val asked = pending.isNotEmpty()
+        pending = emptyList()
+        codeNote = null
+        if (asked) scheduleClear()
+    }
+    /** The results that need no more reading. One that did not go through is not among them. */
+    private fun dropSeen() { results.removeAll { it.done || it.text == ASK_KEPT } }
 
     private fun run(send: suspend () -> Unit) {
         busy = true
@@ -200,23 +209,23 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     }
 
     private fun keep(came: List<AskResult>) = came.forEach { r ->
+        results.removeAll { it.row.key == r.row.key }
         results += r
         // It is gone or changed, or it turned out that a yes to it is taken only in a terminal.
         if (waiting.current(r.row)?.key != r.row.key || r.approve && waiting.hidden(r.row)) picks.remove(r.row.key)
     }
-    /** 2.3.0: when every answer went through, the card clears itself; a screen reader gets longer. */
+
+    /**
+     * After a while the answers that went through are taken off; one that did not stays until he closes it. Not while a
+     * code is still asked for. A screen reader gets longer.
+     */
     private fun scheduleClear() {
         clearJob?.cancel()
-        if (results.isEmpty()) return
-        if (results.any { undone(it.text) }) {
-            // The ones that did not go through stay until he closes them; the others are not kept in the way.
-            results.retainAll { undone(it.text) }
-            return
-        }
+        if (pending.isNotEmpty() || results.none { it.done }) return
         val am = vm.getApplication<Application>().getSystemService(AccessibilityManager::class.java)
-        val spoken = am != null && am.isEnabled && am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_SPOKEN).isNotEmpty()
-        val ms = if (spoken) 15_000L else 6_000L
-        clearJob = vm.viewModelScope.launch { delay(ms); if (settled(results)) results.clear() }
+        var ms = if (am.isTouchExplorationEnabled) SPOKEN_RESULTS_MS else RESULTS_MS
+        if (Build.VERSION.SDK_INT >= 29) ms = maxOf(ms, am.getRecommendedTimeoutMillis(ms.toInt(), AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS).toLong())
+        clearJob = vm.viewModelScope.launch { delay(ms); results.removeAll { it.done } }
     }
 
     /** What came of [answers]; those that need a code are not in it. */
@@ -226,7 +235,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
             val said = waiting.chat.settle(a.row, a.approve)
             // The computer takes none of them without a code, so the others are not even tried.
             if (said == ASK_CODE) return out
-            out += AskResult(a.row, a.approve, said ?: if (waiting.chat.heldFor(a.row) != null) ASK_KEPT else ASK_ON_ITS_WAY)
+            out += AskResult(a.row, a.approve, said ?: if (waiting.chat.heldFor(a.row) != null) ASK_KEPT else ASK_ON_ITS_WAY, waiting.took(a.row))
         }
         return out
     }
@@ -309,11 +318,11 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     fun decline(server: String) { declinedNow = (declined() + server).also { prefs().edit().putStringSet("approvals_no", it).apply() } }
 }
 
-private const val REFUSED = "It was not answered."
-private val UNDONE = setOf(ASK_HELD_BACK, ASK_ON_ITS_WAY, ASK_CHANGED, ASK_GONE, ASK_GONE_UNSURE, ASK_CHANGED_AWAY, ASK_WAITED, ASK_OFFLINE, ASK_UNSURE, ASK_TROUBLE, ASK_NO_CODE_WAY, ASK_KEPT)
 private const val REVIEW = "review"
 private const val WAIT_SECONDS = 50L
 private const val BACK_MS = 2_000L
+private const val RESULTS_MS = 6_000L
+private const val SPOKEN_RESULTS_MS = 15_000L
 private val SCRIPT = checkNotNull(AppPlugin.APPROVALS.answersInfo)
 
 /** The plugin's `answer`: one call for all of [answers], the code on standard input. The plugin gives its tool 45 seconds for each. */

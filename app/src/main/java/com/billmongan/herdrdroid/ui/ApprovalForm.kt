@@ -7,15 +7,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -41,16 +40,16 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.password
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -58,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -92,15 +92,14 @@ internal fun ApprovalForm(vm: AppViewModel, place: String, rows: List<AskRow>, h
     /** Long commands that were on the screen from their first line to their last. */
     val read = remember { mutableStateMapOf<String, Boolean>() }
     val scroll = rememberScrollState()
-    val details = rememberScrollState()
     Column((if (maxHeight == null) Modifier else Modifier.heightIn(max = maxHeight).verticalScroll(scroll)).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("ask-form"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (results.isNotEmpty()) FormCard(null, announce = true) {
+        if (results.isNotEmpty()) FormCard(null) {
             Title(if (coding.isEmpty()) "What came of your answers" else "Done so far")
             results.forEach { r -> key(r.row.key) {
                 Text("${vm.waiting.chat.nameOf(r.row)}: ${inertLine(r.row.item.summary)}", color = Palette.Muted, fontSize = 13.sp)
                 Text(r.text, color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.polite().testTag("ask-result"))
             } }
-            if (coding.isEmpty() && !batch.settled(results)) TextButton(onClick = batch::closeResults, modifier = Modifier.testTag("ask-results-close")) { Text("Close") }
+            if (coding.isEmpty() && results.any { !it.done }) TextButton(onClick = batch::closeResults, modifier = Modifier.testTag("ask-results-close")) { Text("Close") }
         }
         held.forEach { h -> key(h.row.key) { FormCard(null) {
             Text(inertLine(h.row.item.summary), color = Palette.Ink, fontSize = 14.sp)
@@ -121,7 +120,7 @@ internal fun ApprovalForm(vm: AppViewModel, place: String, rows: List<AskRow>, h
                 LaunchedEffect(place, row?.noteKey) { batch.look(place, row) }
                 LaunchedEffect(row?.key) { if (maxHeight != null) scroll.scrollTo(0) }
                 if (row == null) ReviewPage(vm, asked) { batch.turn(place, asked, it) }
-                else key(row.key) { QuestionPage(vm, row, page, asked.size, read, details) { batch.choose(place, asked, row, it) } }
+                else key(row.key) { QuestionPage(vm, row, page, asked.size, read) { batch.choose(place, asked, row, it) } }
                 Steps(page, asked.size, batch.busy, { batch.turn(place, asked, it) }) {
                     val n = shown.size
                     val any = asked.any { batch.pickOf(it) != null }
@@ -143,18 +142,41 @@ internal fun ApprovalForm(vm: AppViewModel, place: String, rows: List<AskRow>, h
 
 /** [identity]: what a tap on it means now; a page that has just come takes no tap that was meant for the one before. */
 @Composable
-private fun FormCard(identity: Any?, announce: Boolean = false, content: @Composable ColumnScope.() -> Unit) = Surface(
+private fun FormCard(identity: Any?, content: @Composable () -> Unit) = Surface(
     shape = RoundedCornerShape(18.dp), color = Palette.Card, border = if (identity == null) BorderStroke(1.dp, Palette.Line) else BorderStroke(2.dp, Palette.Orange),
-    modifier = Modifier.fillMaxWidth().tapsOnlyAtRest(identity ?: Unit).let { if (announce) it.semantics { liveRegion = LiveRegionMode.Polite } else it },
-) { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content) }
+    modifier = Modifier.fillMaxWidth().tapsOnlyAtRest(identity ?: Unit),
+) { FitColumn(formRoom() - CARD_EDGES, content) }
+
+/** How tall the form may be, so that a question and its answers are on the screen at once. */
+@Composable
+internal fun formRoom(): Dp = (LocalConfiguration.current.screenHeightDp.dp - SCREEN_EDGES).coerceAtLeast(MIN_ROOM)
+
+/**
+ * A column in which the part tagged [DETAILS] gets the height that the others leave of [room], but never less than
+ * [MIN_DETAILS]; it scrolls inside that. Where the others are too tall for it, the column is taller than [room].
+ */
+@Composable
+private fun FitColumn(room: Dp, content: @Composable () -> Unit) = Layout(content, Modifier.fillMaxWidth().padding(16.dp)) { parts, limits ->
+    val free = limits.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity)
+    val gap = 8.dp.roundToPx()
+    val fixed = parts.map { if (it.layoutId == DETAILS) null else it.measure(free) }
+    val left = room.roundToPx() - fixed.sumOf { it?.height ?: 0 } - gap * (parts.size - 1)
+    val placed = parts.mapIndexed { i, part -> fixed[i] ?: part.measure(free.copy(maxHeight = maxOf(left, MIN_DETAILS.roundToPx()))) }
+    layout(limits.maxWidth, placed.sumOf { it.height } + gap * maxOf(placed.size - 1, 0)) {
+        var y = 0
+        placed.forEach { it.placeRelative(0, y); y += it.height + gap }
+    }
+}
 
 @Composable
 private fun Title(text: String) = Text(text, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }.testTag("ask-title"))
 
-/** One request as a question: the question first, then what it does and why, the recommendation, the command (which
- *  scrolls), and the three answers, which stay where they are. */
+/**
+ * One request as a question. The question comes first. Under it the details scroll: what it does, why it asks, what is
+ * recommended, and the command. The three answers stay where they are.
+ */
 @Composable
-private fun QuestionPage(vm: AppViewModel, row: AskRow, page: Int, of: Int, read: MutableMap<String, Boolean>, details: ScrollState, onPick: (AskPick) -> Unit) {
+private fun QuestionPage(vm: AppViewModel, row: AskRow, page: Int, of: Int, read: MutableMap<String, Boolean>, onPick: (AskPick) -> Unit) {
     val waiting = vm.waiting
     val item = row.item
     val name = waiting.chat.nameOf(row)
@@ -171,18 +193,25 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, page: Int, of: Int, read
     val terminal = hidden || item.cut && whole == null && note == ASK_NO_WHOLE
     var open by remember { mutableStateOf(false) }
     var again by remember { mutableStateOf(false) }
+    var below by remember { mutableStateOf(false) }
     fun show() { open = true; if (item.cut && whole == null) waiting.openWhole(row) }
     Title(if (of == 1) "Your approval" else "Question ${page + 1} of $of")
     WaitingHead(row.agentName, row.serverLabel, row.since, System.currentTimeMillis())
-    // 2.3.0: the question itself, first and large, naming the agent and the server.
-    Text("May $name run this once on ${row.serverLabel}?", color = Palette.Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-        modifier = Modifier.semantics { heading() }.testTag("ask-question"))
-    Text(inertLine(item.summary).ifBlank { "It asks to run a command." }, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.testTag("ask-summary"))
-    if (item.reason.isNotBlank()) Text("Why it asks: ${inertLine(item.reason)}", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-reason"))
-    RecommendLine(hint, item, name)
-    // Only the details scroll; the answers below stay put.
-    Column(Modifier.fillMaxWidth().heightIn(max = DETAILS_HEIGHT).verticalScroll(details).testTag("ask-details"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-note")) }
+    // An agent's name can come from the request itself, so it is kept short here.
+    Text("May ${if (name.length > NAME_MOST) name.take(NAME_MOST) + "…" else name} run this once on ${row.serverLabel}?", color = Palette.Ink, fontSize = 19.sp,
+        fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }.testTag("ask-question"))
+    if (below) Text("3 answers below", color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-answers-below"))
+    note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-note")) }
+    Column(Modifier.layoutId(DETAILS).fillMaxWidth().verticalScroll(rememberScrollState()).testTag("ask-details"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(inertLine(item.summary).ifBlank { "It asks to run a command." }, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.testTag("ask-summary"))
+        if (item.reason.isNotBlank()) Text("Why it asks: ${inertLine(item.reason)}", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-reason"))
+        Text(hint?.let { "Recommended: ${if (it.approve) "Approve" else "Deny"}. $suggested" } ?: NO_HINT, color = if (hint == null) Palette.Muted else Palette.Blue,
+            fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-recommend"))
+        if (hint != null) {
+            if (hint.odd) Text(ODD_HINT, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-odd"))
+            else if (hint.approve && pick == null) Text("Approve is suggested but not chosen for you here. Read the command and choose yourself.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-not-marked"))
+            Text(HINT_NOTE, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-note"))
+        }
         if (private) Text("The command is not shown, because the pane is private.", color = Palette.Muted, fontSize = 13.sp)
         else {
             val all = !long || open
@@ -194,54 +223,26 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, page: Int, of: Int, read
         WhereText(row, "ask-where")
         if (hidden) Text(ASK_MASKED, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-masked"))
         if (!waiting.fresh(row.serverId)) Text("Not connected. You can answer now; it goes out when the app is connected again.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-offline"))
-        if (again && read[row.key] != true) Text("Read the command to its end, then tap Approve.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-read-first"))
-        if (hint != null) {
-            if (hint.odd) Text(ODD_HINT, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-odd"))
-            else if (hint.approve && pick == null) Text("Approve is suggested but not chosen for you here. Read the command and choose yourself.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-not-marked"))
-            Text(HINT_NOTE, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-note"))
-        }
     }
-    AnswerRows(terminal, name, row, busy, pick, suggested, hint, onPick, onTerminal = { waiting.chat.openTerminal(row) },
-        onApprove = { if (!private && long && read[row.key] != true) { again = true; show() } else onPick(AskPick.YES) })
-}
-
-/** The line that says what the agent's own file recommends, and the words the recommended answer's button carries. */
-@Composable
-private fun RecommendLine(hint: AskHint?, item: AskItem, name: String) {
-    val text = hint?.let { "Recommended: ${if (it.approve) "Approve" else "Deny"}. ${suggestedText(it, item, name)}" }
-        ?: "No recommendation. Read the command and decide."
-    Text(text, color = if (hint == null) Palette.Muted else Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.testTag("ask-recommend"))
-}
-
-/**
- * The three answers, in a fixed part under the scrolling details. At a font scale where they do not fit, a line says
- * how many are below the fold.
- */
-@Composable
-private fun AnswerRows(
-    terminal: Boolean, name: String, row: AskRow, busy: Boolean, pick: AskPick?, suggested: String?, hint: AskHint?,
-    onPick: (AskPick) -> Unit, onTerminal: () -> Unit, onApprove: () -> Unit,
-) {
-    var below by remember { mutableStateOf(false) }
-    val view = LocalView.current
-    Column(Modifier.fillMaxWidth().onGloballyPositioned { below = it.boundsInWindow().bottom > view.height }.testTag("ask-answers"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (below) Text("3 answers below", color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-answers-below"))
+    if (again && read[row.key] != true) Text("Read the command to its end, then tap Approve.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-read-first"))
+    // Clipped by the screen or by what scrolls around the card: the line above says that they are there.
+    Column(Modifier.fillMaxWidth().onGloballyPositioned { below = it.boundsInWindow().height < it.size.height - 1f }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val yes = suggested.takeIf { hint?.approve == true }
-        if (terminal) AskChoice("Approve in a terminal", "It may run this once", false, !busy, "ask-terminal", "answer 1 of 3. Approve in a terminal for $name on ${row.serverLabel}", yes, onTerminal)
-        else AskChoice("Approve", "It may run this once", pick == AskPick.YES, !busy, "ask-approve", "answer 1 of 3. Approve for $name on ${row.serverLabel}", yes) {
-            onApprove()
+        val who = "$name on ${row.serverLabel}"
+        if (terminal) AskChoice("Approve in a terminal", "It may run this once", false, !busy, "ask-terminal", "answer 1 of 3. Approve in a terminal for $who", yes) { waiting.chat.openTerminal(row) }
+        // The answers no longer follow the command on the page, so any command, short or long, has to have been on the screen.
+        else AskChoice("Approve", "It may run this once", pick == AskPick.YES, !busy, "ask-approve", "answer 1 of 3. Approve for $who", yes) {
+            if (!private && read[row.key] != true) { again = true; if (long) show() } else onPick(AskPick.YES)
         }
-        AskChoice("Deny", "It is not run", pick == AskPick.NO, !busy, "ask-deny", "answer 2 of 3. Deny for $name on ${row.serverLabel}", suggested.takeIf { hint?.approve == false }) { onPick(AskPick.NO) }
-        AskChoice("Not now", "Nothing is sent. It asks again later", pick == AskPick.LATER, !busy, "ask-later", "answer 3 of 3. Not now for $name on ${row.serverLabel}") { onPick(AskPick.LATER) }
+        AskChoice("Deny", "It is not run", pick == AskPick.NO, !busy, "ask-deny", "answer 2 of 3. Deny for $who", suggested.takeIf { hint?.approve == false }) { onPick(AskPick.NO) }
+        AskChoice("Not now", "Nothing is sent. It asks again later", pick == AskPick.LATER, !busy, "ask-later", "answer 3 of 3. Not now for $who") { onPick(AskPick.LATER) }
     }
 }
 
 @Composable
 private fun AskChoice(label: String, under: String?, chosen: Boolean, enabled: Boolean, tag: String, spoken: String, hint: String? = null, onClick: () -> Unit) = OutlinedButton(
-    onClick = onClick, enabled = enabled, shape = RoundedCornerShape(14.dp), border = BorderStroke(if (chosen) 2.dp else 1.dp, if (chosen) Palette.Blue else Palette.Line),
-    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).semantics { selected = chosen; contentDescription = listOfNotNull(spoken, hint).joinToString(". ") }.testTag(tag),
+    onClick = onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), shape = RoundedCornerShape(14.dp), border = BorderStroke(if (chosen) 2.dp else 1.dp, if (chosen) Palette.Blue else Palette.Line),
+    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { selected = chosen; contentDescription = listOfNotNull(spoken, under, hint).joinToString(". ") }.testTag(tag),
 ) {
     Column(Modifier.weight(1f)) {
         Text(label, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -251,11 +252,17 @@ private fun AskChoice(label: String, under: String?, chosen: Boolean, enabled: B
     if (chosen) Text("✓", color = Palette.Blue, fontSize = 16.sp, fontWeight = FontWeight.Bold)
 }
 
-/** Who suggests an answer, as the file says it, and why. A yes from the one that asks is no second opinion. */
+/**
+ * Who suggests an answer, as the file says it, and why. A yes from the one that asks is no second opinion. What the file
+ * says stands in quotes, and it can't close them, so it can't pass for the app's own words.
+ */
 private fun suggestedText(hint: AskHint, item: AskItem, name: String): String {
     val own = listOf(item.pane, item.agent, item.tab, name).any { inertLine(it).equals(hint.by, ignoreCase = true) }
-    return "Suggested by ${if (own) "the agent that asks" else hint.by}: ${hint.reason}"
+    return "Suggested by ${if (own) "the agent that asks" else quoted(hint.by)}: ${quoted(hint.reason)}"
 }
+private fun quoted(theirs: String): String = "\u201C" + theirs.replace(QUOTES, "'") + "\u201D"
+private val QUOTES = Regex("[\"\u00AB\u00BB\u201C\u201D\u201E\u201F\u2033\u301D\u301E\u301F\uFF02]")
+private const val NO_HINT = "No recommendation. Read the command and decide."
 private const val HINT_NOTE = "A suggestion comes from a file on the server. The app can't check who wrote it."
 private const val ODD_HINT = "The suggestion has characters that can't be seen or that look like other ones. Read it closely."
 
@@ -366,4 +373,11 @@ private fun Modifier.onceSeen(identity: Any, onSeen: () -> Unit): Modifier {
 
 private const val CODE_DIGITS = 6
 private const val SHORT_LINES = 6
-private val DETAILS_HEIGHT = 150.dp
+private const val NAME_MOST = 40
+private const val DETAILS = "details"
+private val MIN_DETAILS = 96.dp
+/** The title bar, the message box and the system's bars, roughly. */
+private val SCREEN_EDGES = 160.dp
+private val MIN_ROOM = 320.dp
+/** The card's own padding and the space around it. */
+private val CARD_EDGES = 40.dp

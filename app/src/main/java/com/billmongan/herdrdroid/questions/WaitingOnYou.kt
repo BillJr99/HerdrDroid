@@ -324,6 +324,9 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     fun hidden(row: AskRow): Boolean = row.item.masked || row.key in masked
     fun noteOf(row: AskRow): String? = notes[row.noteKey]
     fun busy(row: AskRow): Boolean = deciding[row.key] == true
+    /** The requests that the queue took an answer of ours for, until the form has asked. */
+    private val taken = HashSet<String>()
+    fun took(row: AskRow): Boolean = taken.remove(row.key)
 
     /** Reads all of a shortened command, for exactly the request that is on screen. */
     fun openWhole(row: AskRow) {
@@ -437,6 +440,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         val by = if (exit != ALREADY_EXIT) null else
             try { parseAskList(client.askQueueList(connection, vm.approvalTool(row.serverId)).out)?.decided?.get(row.item.id) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         val mine = exit == 0 || again && by?.by == "app" && by.approved == approve
+        if (mine) taken += row.key
         val text = when {
             mine -> words ?: if (approve) APPROVED else DENIED
             exit == CHANGED_EXIT -> ASK_CHANGED

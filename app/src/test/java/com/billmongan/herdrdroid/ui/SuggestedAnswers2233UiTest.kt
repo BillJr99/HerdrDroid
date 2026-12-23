@@ -101,8 +101,8 @@ class SuggestedAnswers2233UiTest {
         a.suggest("Q-1", reason = "It only prints."); a.suggest("Q-2", "no", reason = "It is not needed.")
         show()
         rule.onNodeWithTag("ask-title").assertTextEquals("Review your answers")
-        rule.onNodeWithText("Suggested by helper: It only prints.", useUnmergedTree = true).assertExists()
-        rule.onNodeWithText("Suggested by helper: It is not needed.", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("Suggested by \u201Chelper\u201D: \u201CIt only prints.\u201D", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("Suggested by \u201Chelper\u201D: \u201CIt is not needed.\u201D", useUnmergedTree = true).assertExists()
         rule.onNodeWithTag("ask-suggest-note").assertExists()
         part("ask-review-command").assertTextEquals(command)
         val lines = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
@@ -122,7 +122,7 @@ class SuggestedAnswers2233UiTest {
         show()
         tap("ask-back")
         rule.onNodeWithTag("ask-approve").assertIsSelected()
-        part("ask-suggested").assertTextEquals("Suggested by helper: It only makes a file.")
+        part("ask-suggested").assertTextEquals("Suggested by \u201Chelper\u201D: \u201CIt only makes a file.\u201D")
         pictures("suggested-page")
         tap("ask-deny")
         part("ask-review-answer").assertTextEquals("Deny")
@@ -135,7 +135,7 @@ class SuggestedAnswers2233UiTest {
         a.ask("Q-1"); show()
         for (name in listOf("worker", "Claude", "tab")) {
             a.suggest("Q-1", by = name); look()
-            part("ask-suggested").assertTextEquals("Suggested by the agent that asks: It only makes a file.")
+            part("ask-suggested").assertTextEquals("Suggested by the agent that asks: \u201CIt only makes a file.\u201D")
         }
     }
 
@@ -144,7 +144,7 @@ class SuggestedAnswers2233UiTest {
         show()
         rule.onNodeWithTag("ask-title").assertTextEquals("Your approval")
         rule.onNodeWithTag("ask-approve").assertIsNotSelected()
-        part("ask-suggested").assertTextEquals("Suggested by helper: It only makes a file.")
+        part("ask-suggested").assertTextEquals("Suggested by \u201Chelper\u201D: \u201CIt only makes a file.\u201D")
         rule.onNodeWithTag("ask-not-marked").assertExists()
         pictures("suggested-long")
         tap("ask-approve")
@@ -167,13 +167,13 @@ class SuggestedAnswers2233UiTest {
         a.suggest("Q-2", by = "h\u0435lper", reason = "It is fine.")
         show()
         val text = part("ask-suggested").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].single()
-        assertEquals("written out", true, text.text.startsWith("Suggested by help\u2039U+202E\u203Aer: See https://example.com \u2039U+0007\u203Along long"))
+        assertEquals("written out", true, text.text.startsWith("Suggested by \u201Chelp\u2039U+202E\u203Aer\u201D: \u201CSee https://example.com \u2039U+0007\u203Along long"))
         assertEquals("cut: ${text.length}", true, text.length < 270 && text.text.endsWith("…"))
         assertEquals("no link", 0, text.getLinkAnnotations(0, text.length).size)
         rule.onNodeWithTag("ask-approve").assertIsNotSelected()
         rule.onNodeWithTag("ask-suggest-odd").assertExists()
         tap("ask-next")
-        part("ask-suggested").assertTextEquals("Suggested by h\u0435lper: It is fine.")
+        part("ask-suggested").assertTextEquals("Suggested by \u201Ch\u0435lper\u201D: \u201CIt is fine.\u201D")
         rule.onNodeWithTag("ask-approve").assertIsNotSelected()
         rule.onNodeWithTag("ask-suggest-odd").assertExists()
     }

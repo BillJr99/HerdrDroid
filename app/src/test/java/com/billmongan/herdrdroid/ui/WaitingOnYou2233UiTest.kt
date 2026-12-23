@@ -165,9 +165,9 @@ class WaitingOnYou2233UiTest {
         rule.onNodeWithTag("ask-undo").assertTextEquals("This can't be undone.")
         rule.onNodeWithText("Why it asks: The rules ask first.").assertIsDisplayed()
         rule.onNodeWithTag("ask-command").assertTextEquals("touch Q-1.txt")
-        rule.onNodeWithContentDescription("Approve for Claude on fixture-a").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Approve for Claude on fixture-a", substring = true).assertIsDisplayed()
         tap("ask-next")
-        rule.onNodeWithContentDescription("Deny for Claude on fixture-b").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Deny for Claude on fixture-b", substring = true).assertIsDisplayed()
         rule.onNodeWithTag("ask-summary").assertTextEquals("Makes Q-2.")
     }
 
@@ -201,7 +201,9 @@ class WaitingOnYou2233UiTest {
         results().assertCountEquals(3)
         for (text in listOf("Approved: Q-1, worker. Made up.", "Denied: Q-2, worker. Made up.", "Approved: Q-3, worker. Made up.")) rule.onNodeWithText(text).assertExists()
         picture("list-results")
-        tap("ask-results-close")
+        // 2.3.0: all of them went through, so there is nothing to close and it goes by itself.
+        rule.onNodeWithTag("ask-results-close").assertDoesNotExist()
+        rule.runOnUiThread { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(6)) }
         rule.onNodeWithText("Nothing is waiting").assertIsDisplayed()
     }
 
@@ -235,7 +237,7 @@ class WaitingOnYou2233UiTest {
         tap("ask-approve")
         title("Question 1 of 3")
         rule.onNodeWithTag("ask-command").assertTextEquals(long)
-        assertTrue("Approve is at its end", rule.onNodeWithTag("ask-approve").getUnclippedBoundsInRoot().top >= rule.onNodeWithTag("ask-command").getUnclippedBoundsInRoot().bottom)
+        assertTrue("Approve is under it", rule.onNodeWithTag("ask-approve").getUnclippedBoundsInRoot().top >= rule.onNodeWithTag("ask-details").getUnclippedBoundsInRoot().bottom)
         tap("ask-approve"); tap("ask-approve"); tap("ask-deny")
         // Between the choices and Send another request takes the second one's place.
         a.ask("Q-2", command = "touch new.txt", age = 500)
