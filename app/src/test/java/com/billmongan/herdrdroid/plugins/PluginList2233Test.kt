@@ -65,7 +65,7 @@ class PluginList2233Test {
         ".local", ".local/bin", ".local/bin/", ".local/bin/ask-queue", ".local/bin/hc", ".local/bin/herdr", ".local/bin/hermes", "bin", "bin/", "bin/ask-queue",
         ".local/share/muse/session-index.db", ".local/share/muse/sessions/", ".local/state", ".local/state/herdr-core/default/default.sock",
         ".local/state/herdrdroid/context-use.json", "agents", "agents/omp", "agents/tasks/pane-cooldown.json",
-        ".meta.json", ".session.lock", "manifest.json", "meta.json", "session.json", "session.lock", "waiting-on-user",
+        ".meta.json", ".session.lock", "manifest.json", "meta.json", "session.json", "session.lock", "needs-user", "waiting-on-user",
     )
     /** herdr's own socket and pane setup, which are only read, and the key line that the app asks a person to add. */
     private val readLines = listOf("herdr.sock", "agent-startup.", "authorized_keys")
