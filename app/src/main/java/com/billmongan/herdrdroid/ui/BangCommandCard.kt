@@ -52,6 +52,10 @@ import com.billmongan.herdrdroid.questions.dismissBangCard
 import com.billmongan.herdrdroid.questions.heldBangs
 import com.billmongan.herdrdroid.questions.readBangCards
 import com.billmongan.herdrdroid.questions.settleTakenBangs
+import com.billmongan.herdrdroid.questions.stopBangSteps
+import com.billmongan.herdrdroid.questions.ShellRun
+import com.billmongan.herdrdroid.questions.askShellRun
+import com.billmongan.herdrdroid.questions.confirmShellRun
 import com.billmongan.herdrdroid.questions.turnOver
 import com.billmongan.herdrdroid.questions.runBangCommand
 import kotlin.math.abs
@@ -68,12 +72,28 @@ internal fun bangCopyOnlyWhy(card: BangCard): String? = when {
 }
 
 /** The card's one line about how its run stands. */
-internal fun bangStateText(card: BangCard, run: BangRun): String = when (run.state) {
+internal fun bangStateText(card: BangCard, run: BangRun): String = if (card.several) severalStateText(card, run) else when (run.state) {
     BangState.READY -> run.note ?: if (card.composer) "Run sends it to ${card.agentName}, at once or as soon as ${card.agentName} can take it."
         else "Run opens a new Command tab for it."
     BangState.QUEUED -> "Queued. " + (run.note ?: "It runs as soon as ${card.agentName} can take it.")
     BangState.SENDING, BangState.RAN -> "Running…"
     BangState.MAYBE, BangState.FAILED -> run.note ?: "Not run."
+}
+
+/** 2.2.33: the same line for a card with several commands: how many went, what is next, and what was not confirmed. */
+private fun severalStateText(card: BangCard, run: BangRun): String {
+    val all = card.request.steps.size
+    val done = run.sent + run.unsure
+    val past = if (done == 0) "" else "${run.sent} of $all sent. " +
+        if (run.unsure > 0) "${run.unsure} not confirmed, not sent again. " else ""
+    return when (run.state) {
+        BangState.READY -> run.note ?: if (done > 0) past + "${all - done} not sent."
+            else "Run sends these $all commands to ${card.agentName}, one at a time, each when the one before is done."
+        BangState.QUEUED -> "${done + 1} of $all. " + (run.note ?: "It runs as soon as ${card.agentName} can take it.")
+        BangState.SENDING, BangState.RAN -> "Running ${done + 1} of $all…"
+        BangState.MAYBE -> past + "Not confirmed: command ${done + 1}. ${all - done - 1} after it not sent. Check the chat before you go on."
+        BangState.FAILED -> past + (run.note ?: "Not run.")
+    }
 }
 
 /**
@@ -140,14 +160,18 @@ internal fun BangCommandCard(
     modifier: Modifier = Modifier,
     onNewTab: () -> Unit = {},
     onMissed: () -> Unit = {},
+    onStop: () -> Unit = {},
+    shell: ShellRun? = null,
+    onShell: () -> Unit = {},
+    onCopyText: (String) -> Unit = {},
 ) {
-    if (run.state == BangState.RAN) return
+    if (run.state == BangState.RAN && shell == null) return
     val copyOnly = bangCopyOnlyWhy(card)
     var opened by remember(card.displayed) { mutableStateOf(false) }
     /** Lines below the edge of the box; null until it is laid out. */
     var more by remember(card.displayed) { mutableStateOf<Int?>(null) }
     val seen = opened || more == 0
-    val offersRun = run.state == BangState.READY || run.state == BangState.FAILED || run.state == BangState.MAYBE
+    val offersRun = shell?.running != true && (run.state == BangState.READY || run.state == BangState.FAILED || run.state == BangState.MAYBE)
     Surface(shape = RoundedCornerShape(14.dp), color = Palette.Card, border = BorderStroke(1.5.dp, Palette.Orange),
         modifier = modifier.fillMaxWidth().tapsOnlyAtRest(Triple(card.key, card.displayed, card.folder to offersRun)) { if (offersRun) onMissed() }.testTag("bang-card")) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -171,6 +195,7 @@ internal fun BangCommandCard(
             BangCommands.warning(card.request.command)?.let {
                 Text(it, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("bang-warning"))
             }
+            shell?.let { ShellResult(it, onCopyText) }
             if (copyOnly != null) Text(copyOnly, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("bang-copy-why"))
             else Text(bangStateText(card, run), fontSize = 13.sp, minLines = 2,
                 color = if (run.note != null && offersRun) Palette.OrangeInk else Palette.Muted, modifier = Modifier.testTag("bang-state"))
@@ -178,18 +203,26 @@ internal fun BangCommandCard(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (copyOnly == null) {
                     Button(onClick = onRun, enabled = offersRun && seen, modifier = Modifier.widthIn(min = 104.dp).testTag("bang-run")) {
+                        val rest = card.several && run.sent + run.unsure > 0
                         Text(when (run.state) {
-                            BangState.READY, BangState.FAILED -> "Run"
-                            BangState.MAYBE -> "Run again"
+                            BangState.READY, BangState.FAILED -> if (rest) "Run the rest" else "Run"
+                            BangState.MAYBE -> if (card.several) "Run the rest" else "Run again"
                             BangState.QUEUED -> "Queued"
                             BangState.SENDING, BangState.RAN -> "Running"
                         }, maxLines = 1)
                     }
                 }
+                // The user's own choice, never the first button and never taken for them.
+                if (copyOnly == null) OutlinedButton(onClick = onShell, enabled = offersRun && seen, modifier = Modifier.testTag("bang-shell")) {
+                    Text("Run in my shell")
+                }
                 OutlinedButton(onClick = onCopy, modifier = Modifier.testTag("bang-copy")) { Text("Copy") }
                 OutlinedButton(onClick = onDismiss, modifier = Modifier.testTag("bang-dismiss")) { Text("Dismiss") }
                 // The agent's own shell may be passed over for a new tab.
-                if (copyOnly == null && card.composer) TextButton(onClick = onNewTab, enabled = (offersRun || run.state == BangState.QUEUED) && seen,
+                if (card.several && (run.state == BangState.QUEUED || run.state == BangState.SENDING)) {
+                    OutlinedButton(onClick = onStop, modifier = Modifier.testTag("bang-stop")) { Text("Stop") }
+                }
+                if (copyOnly == null && card.composer && !card.several) TextButton(onClick = onNewTab, enabled = (offersRun || run.state == BangState.QUEUED) && seen,
                     modifier = Modifier.testTag("bang-new-tab")) { Text("Run now in a new tab") }
             }
         }
@@ -197,10 +230,10 @@ internal fun BangCommandCard(
 }
 
 /** Puts [card]'s command on the clipboard as the card shows it, exactly as the agent wrote it. */
-internal fun copyBangCommand(context: android.content.Context, card: BangCard) {
+internal fun copyBangCommand(context: android.content.Context, card: BangCard, text: String = card.displayed) {
     val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
     runCatching {
-        val clip = android.content.ClipData.newPlainText("Command", card.displayed)
+        val clip = android.content.ClipData.newPlainText("Command", text)
         if (android.os.Build.VERSION.SDK_INT >= 24) {
             clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
         }
@@ -219,7 +252,14 @@ internal fun BangCommandCardFor(vm: AppViewModel, card: BangCard, modifier: Modi
         onDismiss = { vm.dismissBangCard(card) },
         modifier = modifier,
         onNewTab = { vm.runBangCommand(card, newTab = true) },
-        onMissed = { vm.flashNote("The card moved as you tapped, so nothing happened. Tap again.") })
+        onMissed = { vm.flashNote("The card moved as you tapped, so nothing happened. Tap again.") },
+        onStop = { vm.stopBangSteps(card) },
+        shell = vm.bangCards.shells[card.key],
+        onShell = { vm.askShellRun(card) },
+        onCopyText = { text -> copyBangCommand(context, card, text); vm.flashNote("Copied the output.") })
+    vm.bangCards.shellAsk?.takeIf { it.card.key == card.key && !vm.locked }?.let { ask ->
+        ShellConfirm(ask, onRun = { vm.confirmShellRun(ask) }, onCancel = { vm.bangCards.shellAsk = null })
+    }
 }
 
 /** 2.2.33: the commands [agentName] has taken and runs by itself once its turn ends. The chat shows each one when it starts. */

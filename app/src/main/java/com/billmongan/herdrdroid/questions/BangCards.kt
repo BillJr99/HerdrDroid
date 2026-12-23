@@ -54,14 +54,18 @@ internal data class BangCard(
 
     val key = "$serverId|$paneId|" + sha256Hex(request.command.toByteArray())
     /** Runs in the agent's own "!" shell mode; everything else runs in a new Command tab. */
-    val composer: Boolean get() = request.sendText != null && BangCommands.runsInComposer(agent)
+    val composer: Boolean get() = request.typed != null && BangCommands.runsInComposer(agent)
     val valid: Boolean get() = BangCommands.valid(request.command)
-    val where: String get() = if (!valid) "Copy only" else if (composer) "$agentName's own shell (! in its input box)" else "a new Command tab"
+    val where: String get() = if (!valid) "Copy only" else if (composer) "$agentName's own shell (! in its input box${if (several) ", one at a time" else ""})" else "a new Command tab"
     val folder: String get() = Redact.text(pane.cwd)
     /** Two panes of one agent may work in the same folder, so the card names its own. */
     val source: String get() = Redact.text("Proposed by $paneId · ${pane.tabLabel.ifBlank { agentName }}")
     /** Exactly what runs: the one line typed into the input box, or the script for the Command tab. */
-    val displayed: String get() = if (composer) checkNotNull(request.sendText) else request.command
+    val displayed: String get() = if (composer) checkNotNull(request.typed).joinToString("\n") else script
+    /** 2.2.33: the script for a Command tab: the commands without blank lines, comments and prompt marks. */
+    val script: String get() = request.steps.joinToString("\n").ifEmpty { request.command }
+    /** 2.2.33: more than one command, each sent by itself. */
+    val several: Boolean get() = composer && request.steps.size > 1
 
     // The manual sheet shows the original input. Proposal cards show only this preview.
     val preview = BangCommands.shown(displayed)
@@ -77,17 +81,24 @@ internal data class BangCard(
 internal enum class BangState { READY, QUEUED, SENDING, RAN, MAYBE, FAILED }
 
 /**
+ * 2.2.33, for [several][BangCard.several] commands: [rows] holds each command's queue row (0 for none), and [sent] and
+ * [unsure] count those the agent took and those that may have run and are never sent again.
+ */
+/**
  * [rowId] is the command's row in the app's queue, which says how it stands until it left; [tab] is where a script runs.
  * 2.2.33: [askedAt] and [tries] are for a new Command tab that could not open yet: when you tapped, and how often it was tried.
  */
 internal data class BangRun(val state: BangState, val rowId: Long? = null, val note: String? = null, val tab: CommandTab? = null,
-    val askedAt: Long = 0, val tries: Int = 0) {
+    val askedAt: Long = 0, val tries: Int = 0, val rows: List<Long> = emptyList(), val sent: Int = 0, val unsure: Int = 0) {
     /** You tapped Run and the app has the rest to do: nothing waits for you. */
     val tapped: Boolean get() = state == BangState.QUEUED || state == BangState.SENDING || state == BangState.RAN
 }
 
 /** [load] and [save] keep the answered requests on the phone: one "<kind> <hash>" a line, no command. */
 internal class BangCardStore(load: () -> String? = { null }, private val save: (String) -> Unit = {}) {
+    /** 2.2.33: the "Run in my shell" confirmation that is up, and the runs and their output, by card key; neither is stored. */
+    var shellAsk by mutableStateOf<ShellAsk?>(null)
+    var shells by mutableStateOf<Map<String, ShellRun>>(emptyMap())
     /** The Command tab whose output is offered. */
     var output by mutableStateOf<CommandTab?>(null)
     /** Opens the Command tabs that wait, while any does (2.2.33). */
@@ -123,6 +134,18 @@ internal class BangCardStore(load: () -> String? = { null }, private val save: (
         save(marks.entries.joinToString("\n") { "${it.value.name} ${it.key}" })
     }
 
+    private fun stepHashes(c: BangCard, i: Int) = c.request.ids.ifEmpty { setOf(c.request.command) }.map { hash(c.serverId, c.pane, "$it\u0001$i") }
+
+    /** 2.2.33: command [i] of [c] was taken ([sure]) or may have run; either way it is not sent again. Ends the card with its last one. */
+    fun stepDone(c: BangCard, i: Int, sure: Boolean) {
+        stepHashes(c, i).forEach { marks.remove(it); marks[it] = if (sure) Kind.SETTLED else Kind.BEGUN }
+        while (marks.size > MAX_MARKS) marks.remove(marks.keys.first())
+        save(marks.entries.joinToString("\n") { "${it.value.name} ${it.key}" })
+    }
+
+    /** Null while command [i] of [c] is still to be sent; else whether it was surely taken. */
+    fun step(c: BangCard, i: Int): Boolean? = stepHashes(c, i).firstNotNullOfOrNull { marks[it] }?.let { it == Kind.SETTLED }
+
     fun settled(serverId: String, pane: Pane, id: String) = marks[hash(serverId, pane, id)] == Kind.SETTLED
     fun known(serverId: String, pane: Pane, id: String) = marks[hash(serverId, pane, id)] != null
     /** A run of [card] began and how it ended was never seen: the app was closed, or the link broke. */
@@ -139,7 +162,7 @@ internal class BangCardStore(load: () -> String? = { null }, private val save: (
         val fresh = found.map { BangCard(serverId, pane, it, now) }.filterNot(::isSettled)
             .map { c -> before[c.key]?.let { c.copy(seenAt = it.seenAt) } ?: c }
         val keys = fresh.map { it.key }.toSet()
-        val kept = before.values.filter { it.key !in keys && (it.key in runs || loaded != null && it.request.item != null && it.request.item !in loaded) }
+        val kept = before.values.filter { it.key !in keys && (it.key in runs || it.key in shells || loaded != null && it.request.item != null && it.request.item !in loaded) }
         val all = (kept + fresh).associateBy { it.key }
         val next = all.values.filter { it.key !in before } + mine.mapNotNull { m -> all[m.key]?.takeIf { m.key in before } }
         if (next == mine) return
@@ -155,19 +178,30 @@ internal class BangCardStore(load: () -> String? = { null }, private val save: (
         mark(card, Kind.SETTLED)
         cards = cards.filterNot { it.key == card.key }
         runs = runs - card.key
+        shells = shells - card.key
+        if (shellAsk?.card?.key == card.key) shellAsk = null
     }
 
     fun isSettled(card: BangCard): Boolean = hashes(card).any { marks[it] == Kind.SETTLED }
 
     fun put(card: BangCard, run: BangRun?) { runs = if (run == null) runs - card.key else runs + (card.key to run) }
 
-    private fun ofRow(id: Long) = runs.entries.firstOrNull { it.value.rowId == id }?.key?.let { k -> cards.firstOrNull { it.key == k } }
+    private fun ofRow(id: Long) = runs.entries.firstOrNull { it.value.rowId == id || id in it.value.rows }?.key?.let { k -> cards.firstOrNull { it.key == k } }
 
     /** The queue row [id] is about to be typed, so from here on a lost link means "it may have run". */
     fun beginRow(id: Long) { ofRow(id)?.let(::begin) }
     fun begin(card: BangCard) = mark(card, Kind.BEGUN)
     /** The row [id] went in ([ran]), or provably nothing of it was typed. */
-    fun endRow(id: Long, ran: Boolean): BangCard? = ofRow(id)?.also { end(it, ran) }
+    fun endRow(id: Long, ran: Boolean): BangCard? = ofRow(id)?.also { card ->
+        val i = runs[card.key]?.rows?.indexOf(id) ?: -1
+        if (i < 0) return@also end(card, ran)
+        if (!ran) {
+            if (card.request.steps.indices.none { step(card, it) != null }) end(card, ran = false)
+            return@also
+        }
+        stepDone(card, i, sure = true)
+        if (card.request.steps.indices.all { step(card, it) != null }) end(card, ran = true)
+    }
     fun end(card: BangCard, ran: Boolean, tab: CommandTab? = null) {
         mark(card, if (ran) Kind.SETTLED else Kind.OPEN)
         if (ran) put(card, BangRun(BangState.RAN, tab = tab))
@@ -200,7 +234,7 @@ internal fun AppViewModel.settleTakenBangs(serverId: String, pane: Pane, items: 
         val run = bangRun(card)
         if (run.state != BangState.MAYBE && run.state != BangState.READY) continue
         val uncertain = run.state == BangState.MAYBE || bangCards.begun(card)
-        if (!BangCommands.ranSince(items, card.request) && !(uncertain && held(card.request.sendText))) continue
+        if (!BangCommands.ranSince(items, card.request) && !(uncertain && held(card.request.one))) continue
         DiagLog.log("command", "taken ${pane.id} card")
         run.rowId?.let { leaveQueue(it) }
         bangCards.settle(card)
@@ -211,6 +245,7 @@ internal fun AppViewModel.settleTakenBangs(serverId: String, pane: Pane, items: 
         val ran = row.sentAt > 0 && items.any { it is UserItem && !it.sending && it.text.trim() == row.text && (times[it.key] ?: 0L) >= row.sentAt }
         if (!ran && !held(row.text)) continue
         DiagLog.log("command", "taken ${pane.id} row")
+        bangCards.endRow(row.id, ran = true)
         leaveQueue(row.id)
     }
 }
@@ -223,8 +258,8 @@ internal fun AppViewModel.heldBangs(paneId: String): List<String> =
  * 2.2.33: a card closes once its agent or its new Command tab has the command. Until then it says that the command runs or
  * waits, so a tap never leaves you guessing. No card shows either for what the agent holds already (typed at the computer, say).
  */
-internal fun AppViewModel.bangCardDismissed(card: BangCard): Boolean = bangRun(card).state == BangState.RAN ||
-    card.request.sendText?.let { c -> heldBangs(card.paneId).any { sameBang(it, c) } } == true
+internal fun AppViewModel.bangCardDismissed(card: BangCard): Boolean = bangRun(card).state == BangState.RAN && card.key !in bangCards.shells ||
+    card.request.one?.let { c -> heldBangs(card.paneId).any { sameBang(it, c) } } == true
 
 /**
  * The cards the Questions view shows: on the open server, for a pane that is still there with the same agent session,
@@ -263,11 +298,16 @@ internal fun AppViewModel.waitingBangCard(serverId: String, pane: Pane): Boolean
 
 /** How [card] stands now. While its row is in the queue, the row says it. */
 internal fun AppViewModel.bangRun(card: BangCard): BangRun {
-    val ready = BangRun(BangState.READY, note = if (bangCards.begun(card)) MAY_HAVE_RUN else null)
-    val run = bangCards.runs[card.key] ?: return ready
-    val now = if (run.rowId == null) run else {
-        val row = queued.firstOrNull { it.id == run.rowId } ?: return ready
-        run.copy(note = row.note, state = when {
+    val done = if (card.several) card.request.steps.indices.mapNotNull { bangCards.step(card, it) } else emptyList()
+    val sent = done.count { it }
+    val ready = BangRun(BangState.READY, note = if (done.isEmpty() && bangCards.begun(card)) MAY_HAVE_RUN else null,
+        sent = sent, unsure = done.size - sent)
+    val run = bangCards.runs[card.key]?.copy(sent = sent, unsure = done.size - sent) ?: return ready
+    // 2.2.33: several commands stand where the first of their waiting rows stands.
+    val rowId = if (run.rows.isEmpty()) run.rowId else run.rows.firstOrNull { id -> queued.any { it.id == id } } ?: return ready
+    val now = if (rowId == null) run else {
+        val row = queued.firstOrNull { it.id == rowId } ?: return ready
+        run.copy(rowId = rowId, note = row.note, state = when {
             row.inFlight() -> BangState.SENDING
             row.mayHaveSent -> BangState.MAYBE
             row.needsTap -> BangState.FAILED
@@ -302,6 +342,7 @@ internal fun AppViewModel.runBangCommand(card: BangCard, newTab: Boolean = false
     val live = pane(card.paneId)?.takeIf { card.sameOccupant(it) && !it.isProbe }
         ?: return flashNote("Not run: that pane is gone or holds another session now.")
     val now = bangRun(shown)
+    if (shown.several && !newTab) return runSteps(shown, live, now)
     when (now.state) {
         BangState.SENDING, BangState.RAN -> return
         BangState.QUEUED, BangState.FAILED, BangState.MAYBE -> {
@@ -314,11 +355,65 @@ internal fun AppViewModel.runBangCommand(card: BangCard, newTab: Boolean = false
     }
     if (shown.composer && !newTab) {
         // The row may go at once, so the card must know it first.
-        executeCommand(live, checkNotNull(shown.request.sendText)) { id -> bangCards.put(shown, BangRun(BangState.QUEUED, rowId = id)) }
+        executeCommand(live, shown.displayed) { id -> bangCards.put(shown, BangRun(BangState.QUEUED, rowId = id)) }
             ?: bangCards.put(shown, BangRun(BangState.FAILED, note = "Not sent: the app could not queue it for this pane."))
         return
     }
     openTab(shown, BangRun(BangState.QUEUED, askedAt = android.os.SystemClock.elapsedRealtime()))
+}
+
+/**
+ * 2.2.33: Run on a card with several commands. Each gets its own queue row, so it goes alone, in order, when the agent
+ * is done with the one before, and never over a draft or a question. A command that may have gone is passed over, never
+ * sent again; the next tap goes on with the rest.
+ */
+private fun AppViewModel.runSteps(card: BangCard, live: Pane, now: BangRun) {
+    val head = queued.firstOrNull { it.id == now.rowId }
+    when (now.state) {
+        BangState.SENDING, BangState.RAN, BangState.QUEUED -> return
+        BangState.MAYBE -> if (head != null) {
+            bangCards.stepDone(card, now.rows.indexOf(head.id), sure = false)
+            if (!cancelQueued(head)) return
+            if (card.request.steps.indices.all { bangCards.step(card, it) != null }) {
+                flashNote("One command was not confirmed. Check the chat before you run it again.")
+                return bangCards.settle(card)
+            }
+        }
+        BangState.FAILED, BangState.READY -> {}
+    }
+    val texts = checkNotNull(card.request.typed)
+    val used = HashSet<Long>()
+    // Rows that outlived the app, or a skipped one, are taken up again, never doubled.
+    val rows = texts.mapIndexed { i, text ->
+        if (bangCards.step(card, i) != null) 0L
+        else queued.firstOrNull {
+            it.id !in used && it.command && it.text == text && it.serverId == card.serverId && it.paneId == card.paneId
+        }?.id?.also { used += it } ?: 0L
+    }
+    if (used.isEmpty()) {
+        val todo = texts.indices.filter { bangCards.step(card, it) == null }
+        executeCommands(live, todo.map { texts[it] }) { ids ->
+            bangCards.put(card, BangRun(BangState.QUEUED, rows = texts.indices.map { i -> todo.indexOf(i).let { if (it < 0) 0L else ids[it] } }))
+        } ?: bangCards.put(card, BangRun(BangState.FAILED, note = "Not sent: the app could not queue these for this pane."))
+        return
+    }
+    bangCards.put(card, BangRun(BangState.QUEUED, rows = rows))
+    val first = queued.first { it.id in used }
+    if (first.mayHaveSent) return
+    releaseRows(used)
+    runRowAgain(first.id)
+}
+
+/** 2.2.33: Stop on a card with several commands: what has not gone does not go. One on its way can't be called back. */
+internal fun AppViewModel.stopBangSteps(card: BangCard) {
+    val run = bangCards.runs[card.key] ?: return
+    var late = false
+    for (row in queued.filter { it.id in run.rows }) {
+        if (row.mayHaveSent && !row.inFlight()) bangCards.stepDone(card, run.rows.indexOf(row.id), sure = false)
+        if (!cancelQueued(row)) late = true
+    }
+    if (late) flashNote("The command being sent may still run. The rest will not be sent.")
+    else bangCards.put(card, null)
 }
 
 /** How often a Command tab that provably did not start is tried, and how far apart (2.2.33). */
@@ -376,11 +471,17 @@ private fun AppViewModel.openWaitingTabs() {
     }
 }
 
+/** 2.2.33: [card]'s script without the commands that have gone already. */
+private fun AppViewModel.unsent(card: BangCard) =
+    card.request.steps.filterIndexed { i, _ -> bangCards.step(card, i) == null }.joinToString("\n").ifEmpty { card.script }
+
 /** Dismiss always closes the card (2.2.33). A command that still waits goes with it; one on its way can't be called back, and the app says so. */
 internal fun AppViewModel.dismissBangCard(card: BangCard) {
+    if (bangCards.shells[card.key]?.running == true) flashNote("The command in your shell goes on running.")
     val run = bangRun(card)
-    val row = queued.firstOrNull { it.id == run.rowId }
-    val late = if (row != null) !cancelQueued(row) else run.state == BangState.SENDING
+    val rows = queued.filter { it.id == run.rowId || it.id in run.rows }
+    var late = rows.isEmpty() && run.state == BangState.SENDING
+    for (row in rows) if (!cancelQueued(row)) late = true
     if (late) flashNote("The command was already on its way, so it may still run.")
     bangCards.settle(card)
 }
@@ -401,7 +502,7 @@ internal fun AppViewModel.runChosen(pane: Pane, request: BangRequest, onRefused:
     if (!card.runnable) return
     val open = openCard(pane, card)
     if (open != null && !open.masked && bangRun(open).state != BangState.RAN) { runBangCommand(open); return onStarted() }
-    if (card.composer) return if (executeCommand(pane, checkNotNull(request.sendText)) != null) onStarted()
+    if (card.composer) return if (executeCommands(pane, checkNotNull(request.typed)) != null) onStarted()
         else onRefused("Not run: the app could not queue it for this pane.")
     runInNewTab(card) { tab, sent, why ->
         when (sent) {
@@ -424,7 +525,7 @@ private fun AppViewModel.runInNewTab(card: BangCard, onDone: (CommandTab?, Boole
     if (client == null || connection == null || !current()) return onDone(null, false, "Not run: the app isn't connected to this pane. Tap Run once it is.")
     viewModelScope.launch {
         try {
-            val tab = client.runInCommandTab(card.serverId, card.pane, card.request.command, connection, tmpScriptBytes(), ::current)
+            val tab = client.runInCommandTab(card.serverId, card.pane, unsent(card), connection, tmpScriptBytes(), ::current)
             DiagLog.log("command", "${if (tab != null) "submitted" else "refused"} ${card.paneId} terminal")
             if (tab != null) onDone(tab, true, null) else onDone(null, false, "Not run: the pane or its folder changed, or the computer had no free channel. Check the card and tap Run again.")
         } catch (c: kotlinx.coroutines.CancellationException) {

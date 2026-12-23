@@ -220,9 +220,10 @@ class BangSend2215VmTest {
             assertTrue("nothing typed into the pane", writes().isEmpty() && bangs().isEmpty())
         }
         fixture("claude", claudeScreen()) {
-            val card = card("```\n! git status\n! git log -3\n```")
+            // A loop can't be one message, so the script goes to a tab whole.
+            val card = card("```\n! for f in a b\ndo ls\ndone\n```")
             assertEquals(BangState.RAN, run(card))
-            assertEquals("git status\ngit log -3", org.json.JSONObject(inputs.single().second).getString("command"))
+            assertEquals("for f in a b\ndo ls\ndone", org.json.JSONObject(inputs.single().second).getString("command"))
         }
     }
 
@@ -1232,7 +1233,10 @@ class BangSend2215VmTest {
         assertTrue(inputs.isEmpty())
     }
 
-    private class Fixture(agent: String, screen: String) : Herdr.Commands {
+    internal class Fixture(agent: String, screen: String) : Herdr.Commands {
+        /** Answers a command before the simulation does; [onRun] follows each command typed into the pane. */
+        var intercept: (String) -> ExecResult? = { null }
+        var onRun: () -> Unit = {}
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         private val server = Server(id = "bang", name = "Bang", host = "example.invalid", port = 1, user = "u", herdrPath = "herdr")
         private val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
@@ -1360,6 +1364,7 @@ class BangSend2215VmTest {
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             commands += command
+            intercept(command)?.let { return it }
             val data = when {
                 "'pane' 'get'" in command -> """{"result":{"pane":{"pane_id":"${pane.id}","workspace_id":"w1",
                     "tab_id":"tab","agent":"$paneAgent","agent_status":"$agentStatus",
@@ -1369,6 +1374,7 @@ class BangSend2215VmTest {
                 "'agent' 'prompt'" in command -> ""
                 "'pane' 'run'" in command || "'pane' 'send-keys'" in command || "'pane' 'send-text'" in command -> {
                     sim.write(command)
+                    if ("'pane' 'run'" in command) onRun()
                     if (bangBreaks && "'pane' 'send-text'" in command) throw java.io.IOException("broken pipe")
                     ""
                 }

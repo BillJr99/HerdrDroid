@@ -31,6 +31,12 @@ internal data class BangRequest(val command: String, val sendText: String?, val 
     val alone: Boolean = false,
 ) {
     val multiLine: Boolean get() = '\n' in command
+    /** 2.2.33: the commands in [command], in order (see [BangSplit]). */
+    val steps: List<String> by lazy { BangSplit.split(command) }
+    /** 2.2.33: what goes to the agent's input box, one "! " message per command; null when one of them can't be one line. */
+    val typed: List<String>? by lazy { steps.map { "! $it" }.takeIf { t -> t.isNotEmpty() && t.all(BangCommands::sendable) } }
+    /** The one message that runs it, when it is one command. */
+    val one: String? get() = if (steps.size > 1) sendText else typed?.singleOrNull() ?: sendText
 }
 
 internal object BangCommands {
@@ -82,7 +88,7 @@ internal object BangCommands {
             if (item is UserItem) {
                 if (AUTOMATIC.containsMatchIn(item.text)) return@forEachIndexed
                 turn = item.key
-                if (item.text.startsWith("! ")) live.values.filter { it.sendText == item.text.trim() || it.command == item.text.substring(2).trim() }
+                if (item.text.startsWith("! ")) live.values.filter { it.one == item.text.trim() || it.command == item.text.substring(2).trim() }
                     .forEach { live.remove(it.command); answered += it.command }
             }
             if (item !is TextItem) return@forEachIndexed
@@ -151,7 +157,7 @@ internal object BangCommands {
         if (request.item == null) return false
         val asked = items.indexOfLast { it.key == request.item }
         return items.drop(asked + 1).any { it is UserItem && !it.sending && it.text.startsWith("! ") &&
-            (it.text.trim() == request.sendText || it.text.substring(2).trim() == request.command) }
+            (it.text.trim() == request.one || it.text.substring(2).trim() == request.command) }
     }
 
     /** The requests in [items]' newest turn, each command once, in the order written. */
@@ -356,7 +362,7 @@ internal object BangCommands {
      * 2.2.20: [text] reads as another command or address than it is: a word that mixes Latin letters with Cyrillic, Greek
      * or the like, styled letters, or a host with any character that is not plain ASCII.
      */
-    private fun lookAlike(text: String): Boolean {
+    internal fun lookAlike(text: String): Boolean {
         if (text.all { it.code < 0x80 }) return false
         fun odd(s: String) = s.any { it.code >= 0x80 }
         return STYLED.containsMatchIn(text) ||

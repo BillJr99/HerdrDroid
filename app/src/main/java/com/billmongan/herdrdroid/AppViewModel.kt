@@ -12237,7 +12237,8 @@ class AppViewModel internal constructor(
             flashNote(QUEUED_OCCUPANT_CHANGED)
             return false
         }
-        queued = queued + QueuedPrompt(System.nanoTime(), serverId, paneId, text, now,
+        // Several rows are queued in one go, so the clock alone must not name them.
+        queued = queued + QueuedPrompt(maxOf(System.nanoTime(), (queued.maxOfOrNull { it.id } ?: 0) + 1), serverId, paneId, text, now,
             occupant = displayedPane?.takeIf { behindQuestion }, command = command)
         saveQueue()
         return true
@@ -12536,14 +12537,30 @@ class AppViewModel internal constructor(
      * Queues a shell command for this session. Returns the row ID or null on refusal.
      * Sends immediately unless [goesBehind] finds an earlier message.
      */
-    internal fun executeCommand(pane: Pane, text: String, onRow: (Long) -> Unit = {}): Long? {
+    internal fun executeCommand(pane: Pane, text: String, onRow: (Long) -> Unit = {}): Long? =
+        executeCommands(pane, listOf(text)) { onRow(it.single()) }
+
+    /** 2.2.33: one row per command, in order; only the first may go at once, the rest follow from the queue. */
+    internal fun executeCommands(pane: Pane, texts: List<String>, onRows: (List<Long>) -> Unit = {}): Long? {
         val ahead = goesBehind(pane)
-        if (!com.billmongan.herdrdroid.herdr.BangCommands.sendable(text.trim())) { flashNote(com.billmongan.herdrdroid.herdr.BangCommands.HIDDEN); return null }
-        if (!enqueue(pane.id, text.trim(), behindQuestion = true, displayedPane = pane, displayedServer = current?.id, command = true)) return null
-        val row = queued.last()
-        onRow(row.id)
+        if (!texts.all { com.billmongan.herdrdroid.herdr.BangCommands.sendable(it.trim()) }) { flashNote(com.billmongan.herdrdroid.herdr.BangCommands.HIDDEN); return null }
+        val ids = mutableListOf<Long>()
+        for (text in texts) {
+            if (!enqueue(pane.id, text.trim(), behindQuestion = true, displayedPane = pane, displayedServer = current?.id, command = true)) {
+                queued.filter { it.id in ids }.forEach(::cancelQueued)
+                return null
+            }
+            ids += queued.last().id
+        }
+        val row = queued.firstOrNull { it.id == ids.firstOrNull() } ?: return null
+        onRows(ids)
         if (!ahead) pane(pane.id)?.let { runQueuedCommand(row, it) }
         return row.id
+    }
+
+    /** 2.2.33: rows of one card that a restart left waiting for a tap; that tap was given. */
+    internal fun releaseRows(ids: Set<Long>) = ids.forEach { id ->
+        updateQueued(id) { if (it.mayHaveSent) it else it.copy(needsTap = false, note = null) }
     }
 
     /**
