@@ -143,7 +143,95 @@ class RenderAll2232Test {
             worse.joinToString { (a, most) -> "$a ${bad.count { it.split('\t')[1] == a }} > $most" } + "\n" + bad.take(100).joinToString("\n"), worse.isEmpty())
     }
 
+    /** One read of the open pane: what it shows, or null for a blank read. */
+    private class Read(val raw: String, val waits: Boolean, val fresh: Boolean = false)
+
+    /** [raw] with a message queued over its dialog: above the last full rule that is over the options. */
+    private fun queuedOver(raw: String): String? {
+        val rows = raw.split("\n")
+        val plain = rows.map { stripAnsi(it).trim() }
+        val option = plain.indexOfLast { Regex("""^\W*1[.)]\s.*""").matches(it) }.takeIf { it > 0 } ?: return null
+        val rule = (option downTo 0).firstOrNull { r -> plain[r].length >= 20 && plain[r].all { it in "─━═" } } ?: return null
+        return (rows.take(rule) + listOf("❯ and check the second folder too", "") + rows.drop(rule)).joinToString("\n")
+    }
+
+    /**
+     * 2.2.33: the same questions over time, in simulated scenes: a redraw in the middle, two questions back to back, a new
+     * size, rows scrolled off, a message queued over the dialog, another pane or a reconnect, and the end of the question.
+     * Counted for each scene: a card of another question, a card or keys late (over [LATE] reads of a quarter second) or
+     * never, and a card that stays or comes once the question is over.
+     */
+    @Test fun aQuestionStaysRightWhileTheScreenMoves() {
+        val lines = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val counts = java.util.concurrent.ConcurrentHashMap<Triple<String, String, String>, java.util.concurrent.atomic.AtomicInteger>()
+        val all = templates()
+        all.withIndex().toList().parallelStream().forEach { (i, t) ->
+            if (ScreenVariants.sideBySide(t.raw)) return@forEach
+            val next = (all.drop(i + 1) + all.take(i)).firstOrNull { it.agent == t.agent && labels(it.base) != labels(t.base) && !ScreenVariants.sideBySide(it.raw) }
+            for (w in widths) {
+                if (!ScreenVariants.canBe(t.raw, w)) continue
+                val a = ScreenVariants.atWidth(t.raw, w, twoColumns = t.agent == "freehand")
+                val rows = a.split("\n")
+                val a2 = widths.firstOrNull { it != w && it >= 60 && ScreenVariants.canBe(t.raw, it) }?.let { ScreenVariants.atWidth(t.raw, it, twoColumns = t.agent == "freehand") }
+                val b = next?.takeIf { ScreenVariants.canBe(it.raw, w) }?.let { ScreenVariants.atWidth(it.raw, w, twoColumns = it.agent == "freehand") }
+                val over = "The folder has two files.\n\nBoth are fine."
+                for (waits in listOf(true, false)) {
+                    fun r(s: String, fresh: Boolean = false) = Read(s, waits, fresh)
+                    // Each scene: what comes first, then the reads that must settle on the last one's question (null: on none).
+                    val scenes = buildMap<String, Triple<List<Read>, Read, String?>> {
+                        put("redraw", Triple(List(4) { r(a) } + r(rows.take(rows.size * 2 / 3).joinToString("\n")) + r(""), r(a), a))
+                        put("reconnect or pane switch", Triple(List(4) { r(a) } + r(a, fresh = true), r(a), a))
+                        if (a2 != null) put("resize", Triple(List(4) { r(a) }, r(a2), a2))
+                        if (b != null) put("back to back", Triple(List(4) { r(a) }, r(b), b))
+                        queuedOver(a)?.let { q -> put("message queued", Triple(List(4) { r(a) }, r(q), q)) }
+                        put("answered", Triple(List(4) { r(a) } + Read(over, waits), Read(over, false), null))
+                    }
+                    for ((scene, s) in scenes) {
+                        val o = runBlocking { played(t.agent, s.first, s.second, s.third) }
+                        counts.getOrPut(Triple(t.agent, scene, o.substringBefore(' '))) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
+                        if (!o.startsWith("ok")) lines += "$o\t${t.agent}\t$scene\twidth $w\t${if (waits) "waits" else "working"}\t${t.id}"
+                    }
+                }
+            }
+        }
+        counts.keys.map { it.first to it.second }.distinct().sortedBy { it.toString() }.forEach { (a, k) ->
+            println("LIFE\t$a\t$k\t" + counts.filterKeys { it.first == a && it.second == k }.entries.sortedBy { it.key.third }.joinToString(" ") { "${it.key.third}=${it.value.get()}" })
+        }
+        lines.sorted().forEach { println("SCENE\t$it") }
+        assertTrue("${lines.size} scenes went wrong:\n" + lines.sorted().take(100).joinToString("\n"), lines.isEmpty())
+    }
+
+    /** The reads [before], then [last] over and over: "ok", or what went wrong with the question that [want] shows. */
+    private suspend fun played(agent: String, before: List<Read>, last: Read, want: String?): String {
+        var confirm = QuestionConfirm()
+        val reads = QuestionReads()
+        val mine = want?.let { labels(card(it, agent, ChatFallback.effectiveBlocked(last.waits, it, agent), null)) }
+        suspend fun look(r: Read): Pair<QuestionState, List<String>> {
+            if (r.fresh) { confirm = QuestionConfirm(); reads.clear() }
+            val effective = ChatFallback.effectiveBlocked(r.waits, r.raw, agent)
+            val card = card(r.raw, agent, effective, null)
+            val parse = if (agent == "claude") sanitizeStyledLivePaneText(r.raw) else stripAnsi(r.raw)
+            val up = confirm.decide("m", card?.let { questionRead(parse, it, agent, null, effective, framed = agent == "pi") }).shows == CardShows.CARD
+            return reads.onRead("m", r.raw, agent, card, up, r.waits, mayWait = false) to (if (up) labels(card) else emptyList())
+        }
+        before.forEach { if (it.raw.isNotEmpty()) look(it) }
+        var n = 0
+        while (n < READS) {
+            n++
+            val (state, got) = look(last)
+            if (want == null) { if (state == QuestionState.NONE) return if (n <= 1) "ok" else "STAYS $n reads"; continue }
+            if (got.isNotEmpty() && got != mine) return "WRONG $got"
+            if (state == QuestionState.READ || state == QuestionState.FAILED) {
+                // The wait for more rows of a dialog with no last row is meant ([QuestionReads.SIGN_READS]).
+                return if (n <= LATE || state == QuestionState.FAILED && n <= QuestionReads.STATUS_READS) "ok ${state.name}" else "LATE $n reads"
+            }
+        }
+        return if (want == null) "STAYS" else "NOTHING"
+    }
+
     private companion object {
+        /** About a second. */
+        const val LATE = 4
         val AGENTS = setOf("claude", "codex", "grok", "pi", "omp", "opencode", "hermes", "agy", "muse", "kiro", "copilot", "freehand", "junie", "vibe")
         const val READS = 48
         /** Screens that are no open question: messages queued under a turn, background agents, old menus and the model list. */
