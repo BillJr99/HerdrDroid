@@ -151,6 +151,8 @@ class MultiRun2233Test {
         assertEquals(1, vm.bangCardsInPane(pane).size)
     }
 
+    private fun settle() = repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20)); Thread.sleep(5) }
+
     /** The reported case: on an Oh My Pi pane Run must start the command and close the card. */
     @Test fun anOmpCardRunsAndGoesAway() = fixture("omp") {
         val card = card("Please run `! make test`")

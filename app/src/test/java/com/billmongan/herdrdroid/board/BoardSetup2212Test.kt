@@ -59,6 +59,7 @@ class BoardSetup2212Test {
                     return ExecResult(0, JSONObject().put("ok", true).put("root", installedRoot).toString(), "")
                 }
                 assertTrue(command.endsWith(" '/home/user/.local/share/herdrdroid/plugins/board/board.py' info"))
+                assertTrue("only a file that the app shipped runs", "hashlib.sha256(text)" in command)
                 if (commands.size == 4) return ExecResult(1, "{}", "")
                 return ExecResult(0, JSONObject().put("ok", true).put("interface_version", 1)
                     .put("store_id", "new-store").toString(), "")

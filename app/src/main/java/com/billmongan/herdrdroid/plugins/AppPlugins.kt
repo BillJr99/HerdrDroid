@@ -185,9 +185,13 @@ __file__ = path
 exec(compile(text, path, "exec"))
 """
 
+/** How the app starts [script] in [root]: always through [pluginLauncher]. */
+internal fun Herdr.pluginCommand(root: String, script: String, command: String): String =
+    "HERDR_BIN_PATH=$herdr $PY -I -B -c ${shq(pluginLauncher(ShippedPlugins.of(script)))} ${shq(root.trimEnd('/') + "/" + script)} $command"
+
 /** One command of a plugin's script over the SSH session: JSON in, JSON out. Exit 2 with `ok` false is the plugin's own error. */
 internal suspend fun Herdr.callPlugin(root: String, script: String, command: String, body: JSONObject, connection: Any, name: String, seconds: Long = 20, optional: Boolean = false): JSONObject {
-    val shell = "HERDR_BIN_PATH=$herdr $PY -I -B -c ${shq(pluginLauncher(ShippedPlugins.of(script)))} ${shq(root.trimEnd('/') + "/" + script)} $command"
+    val shell = pluginCommand(root, script, command)
     val payload = body.toString().toByteArray(Charsets.UTF_8)
     val result = commands?.input(shell, payload, connection) ?: transport.execInputNow(shell, payload, seconds, connection, optional = optional)
     val reply = runCatching { JSONObject(result.out) }.getOrNull()
@@ -331,7 +335,8 @@ internal suspend fun installPlugin(
 
 /** Writes standard input to [file], which is taken away again when it is not the file with [sum]. */
 internal fun uploadCommand(file: String, sum: String): String =
-    "cat > $file && { h=\$(sha256sum < $file 2>/dev/null || shasum -a 256 < $file 2>/dev/null); [ \"\${h%% *}\" = $sum ]; } || " +
+    "cat > $file && { h=\$(sha256sum < $file 2>/dev/null || shasum -a 256 < $file 2>/dev/null || " +
+        "python3 -I -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())' < $file 2>/dev/null); [ \"\${h%% *}\" = $sum ]; } || " +
         "{ rm -f $file; echo 'The file did not arrive whole. Nothing was replaced.' >&2; exit 1; }"
 
 private suspend fun install(

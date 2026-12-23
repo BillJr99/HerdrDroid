@@ -101,7 +101,9 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         if (detectPrompt(text, blocked = false, agent = w.pane.agent) != null) return false
         val drawn = TextQuestion.onScreen(text, canonicalAgent(w.pane.agent.orEmpty())) ?: return false
         return sameQuestion(drawn.question, w.question.question) &&
-            (drawn.questions.size != w.question.questions.size || drawn.questions.indices.all { sameQuestion(drawn.questions[it], w.question.questions[it]) })
+            // The start of a long message can be above the screen, so it may show fewer questions, and never more.
+            drawn.questions.size <= w.question.questions.size &&
+            drawn.questions.zip(w.question.questions.takeLast(drawn.questions.size)).all { (a, b) -> sameQuestion(a, b) }
     }
 
     /**
