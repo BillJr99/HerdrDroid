@@ -21,9 +21,9 @@ name the app uses to find the plugin. Two plugins may not have the same `id` or 
 `name`; the repository check refuses that.
 
 Every file in the folder must be listed in the manifest. The only exceptions are
-`plugin.toml`, `README.md`, and a `tests/` folder, which the check skips. A file that is not
-listed is a finding, because a plugin that ships a file the manifest does not pin can change
-under a server that already installed it.
+`plugin.toml`, `README.md`, and the plugin's own tests folder, which the check skips. A file
+that is not listed is a finding, because a plugin that ships a file the manifest does not pin
+can change under a server that already installed it.
 
 ## The manifest
 

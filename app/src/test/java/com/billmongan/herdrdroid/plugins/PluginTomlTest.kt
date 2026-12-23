@@ -29,7 +29,8 @@ class PluginTomlTest {
         fields.putAll(over)
         return fields.map { (k, v) -> "$k = $v" }.joinToString("\n") +
             "\n\n[lifecycle]\ninstall = \"link\"\nupdate = \"relink\"\nremove = \"unlink\"\ncheck = \"info\"\n\n" +
-            "[[files]]\npath = \"demo.py\"\nsha256 = \"$sha\"\n"
+            "[[files]]\npath = \"demo.py\"\nsha256 = \"$sha\"\n\n" +
+            "[[leaves]]\npath = \".local/share/herdrdroid/plugins/demo\"\n"
     }
 
     private fun expectRefused(text: String, why: String): PluginTomlException {
