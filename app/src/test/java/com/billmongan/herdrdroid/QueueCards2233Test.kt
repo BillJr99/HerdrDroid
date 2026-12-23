@@ -329,7 +329,7 @@ class QueueCards2233Test {
 
     @Test fun aNewRequestAlertsLikeAQuestionAndNamesNoCommand() = rig {
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        vm.watching = true
+        state("watching", true)
         a.ask("Q-1", command = "secret-command --now", summary = "Runs the secret thing."); read()
         assertEquals("its chat is on screen", 0, shown().size)
         state("foreground", false)
@@ -349,7 +349,7 @@ class QueueCards2233Test {
 
     @Test fun whileLockedOnlyThatSomethingWaitsIsTold() = rig {
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        vm.watching = true
+        state("watching", true)
         state("foreground", false)
         state("locked", true)
         a.ask("Q-1"); read()

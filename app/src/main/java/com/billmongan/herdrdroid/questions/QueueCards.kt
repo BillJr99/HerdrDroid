@@ -28,6 +28,7 @@ internal fun alreadyText(d: AskDecided): String = "Already ${endedText(d)} Nothi
 private fun endedText(d: AskDecided): String = (if (d.approved) "approved" else "denied") + when (d.by) {
     "app" -> " in the app."
     "telegram" -> " from Telegram."
+        "code" -> " with a code."
     "shell" -> " in a terminal."
     else -> " somewhere else."
 }
