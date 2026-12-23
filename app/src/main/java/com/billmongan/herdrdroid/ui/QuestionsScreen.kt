@@ -178,7 +178,7 @@ fun QuestionsScreen(vm: AppViewModel) {
         CommandOutput(vm)
         OverChat(vm.notice, onDismiss = { vm.notice = null })
         val asks = vm.waiting.open().sortedWith(compareBy({ it.since }, { it.key }))
-        DisposableEffect(Unit) { onDispose { vm.waiting.batch.leave("list") } }
+        DisposableEffect(Unit) { vm.waiting.batch.enter("list"); onDispose { vm.waiting.batch.exit("list") } }
         Box(Modifier.weight(1f)) { QuestionsList(
             entries = vm.visibleInboxQuestions(), now = now,
             policyProposer = { sid -> vm.policyProposerFor(sid) },

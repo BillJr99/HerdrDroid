@@ -92,6 +92,20 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         unfold(folded.keys.toList())
         if (from == place && !busy) { stopCode(); results.clear() }
     }
+    /** The place that was just left, until it is sure that it stays so. */
+    private var leaving: Pair<String, Job>? = null
+    /** [place] is on the screen. */
+    fun enter(place: String) {
+        val (old, job) = leaving ?: return
+        leaving = null
+        job.cancel()
+        if (old != place) leave(old)
+    }
+    /** [place] is off the screen: left, unless it is back at once, as after a turn of the phone or a change of theme. */
+    fun exit(place: String) {
+        enter(place)
+        leaving = place to vm.viewModelScope.launch { delay(BACK_MS); leaving = null; leave(place) }
+    }
     /** [keys]: the requests there are. */
     internal fun tidy(keys: Set<String>) {
         picks.keys.filter { it !in keys }.forEach(picks::remove)
@@ -260,6 +274,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
 
 private const val REVIEW = "review"
 private const val WAIT_SECONDS = 50L
+private const val BACK_MS = 2_000L
 private val SCRIPT = checkNotNull(AppPlugin.APPROVALS.answersInfo)
 
 /** The plugin's `answer`: one call for all of [answers], the code on standard input. The plugin gives its tool 45 seconds for each. */
