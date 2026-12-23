@@ -49,13 +49,13 @@ internal class PluginChecks(private val vm: AppViewModel) {
      * The partial warning a dismissal hides, by plugin: the sorted ids of the servers that had
      * it when it was dismissed. Kept on the phone; the warning shows again when that set changes.
      */
-    private var dismissedPartials: MutableMap<String, List<String>> = runCatching {
+    private var dismissedPartials by mutableStateOf<MutableMap<String, List<String>>>(runCatching {
         JSONObject(prefs.getString("partial_dismissed", null) ?: "{}").let { o ->
             o.keys().asSequence().associateWith { k ->
                 o.getJSONArray(k).let { a -> (0 until a.length()).map { a.getString(it) } }
             }.toMutableMap()
         }
-    }.getOrDefault(mutableMapOf())
+    }.getOrDefault(mutableMapOf()))
 
     /** A plugin on some live servers but not on others: the warning, unless dismissed for this same set. */
     internal data class PartialWarning(val on: List<String>, val missing: List<String>)

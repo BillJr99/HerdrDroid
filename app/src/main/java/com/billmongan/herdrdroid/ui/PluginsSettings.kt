@@ -209,7 +209,8 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, havin
             }
         } }
         // The message pause shows once: when a server has the plugin, so it can be started here, and always while on.
-        if (plugin.settings.any { !it.perServer } && (having.isNotEmpty() || plugin.settings.any { !it.perServer && checks.on(server.id, it) })) {
+        // has() covers the on case and the fresh answer, which the snapshot in having() may not have seen yet.
+        if (plugin.settings.any { !it.perServer } && (having.isNotEmpty() || checks.has(server.id, plugin))) {
             Column(Modifier.testTag("plugin-setting-MESSAGE_PAUSE"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MessagePauseSettings(vm)
             }

@@ -38,6 +38,7 @@ class PluginLeftoverShellTest {
         try {
             val target = java.io.File(home, "real/approvals")
             assertTrue(target.mkdirs())
+            assertTrue(java.io.File(home, ".local/share/herdrdroid/plugins").mkdirs())
             java.io.File(target, "approvals.py").writeText("x")
             Files.createSymbolicLink(
                 java.io.File(home, ".local/share/herdrdroid/plugins/approvals").toPath(),
@@ -60,6 +61,7 @@ class PluginLeftoverShellTest {
         try {
             val real = java.io.File(home, "realdir/cogload")
             assertTrue(real.mkdirs())
+            assertTrue(java.io.File(home, ".local/share/herdrdroid").mkdirs())
             java.io.File(real, "typing.json").writeText("{}")
             Files.createSymbolicLink(
                 java.io.File(home, ".local/share/herdrdroid/plugins").toPath(),
