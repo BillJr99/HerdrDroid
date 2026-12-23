@@ -50,17 +50,26 @@ class HalfDrawnAsk2233Test {
         assertEquals(2, claudeAskFooterSpan(rows, 0))
         assertEquals(3, claudeAskFooterSpan(listOf("  enter to submit · ctrl+g to edit in", "  Vim · esc to", "  cancel"), 0))
         assertEquals(0, claudeAskFooterSpan(listOf("  enter to submit · ctrl+g to edit in", "  a menu"), 0))
+        // One column more and it wraps behind the dot.
+        assertEquals(2, claudeAskFooterSpan(listOf("  enter to submit · ctrl+g to edit in Vim ·", "  esc to cancel"), 0))
+        assertEquals(2, claudeAskFooterSpan(listOf("  enter to select ·", "  esc to cancel"), 0))
+        assertEquals(0, claudeAskFooterSpan(listOf("  enter to submit · ctrl+g to edit in Vim ·", "  a menu"), 0))
     }
 
     /** On a slow link the log may still have the question before, which ends in the same words. */
     @Test fun theTextOfAnEarlierQuestionIsNeverTaken() {
         val end = "which of the two should I take for the garden path?"
-        val screen = listOf("  │ $end", "  ❯ 1. Gravel", "       Loose stones.", "    2. Brick", "       Laid in sand.", "    3. Type something else", "",
+        fun screen(second: String) = listOf("  │ $end", "  ❯ 1. Gravel", "       Loose stones.", "    2. $second", "       Laid in sand.", "    3. Type something else", "",
             " ↑ 6 more lines", "  ↑/↓ to navigate · enter to select · esc to cancel").joinToString("\n")
         fun ask(vararg labels: String) = LoggedAsk(listOf(LoggedQuestion("Path", "The first part, " + "with many words ".repeat(20) + end, false, labels.toList(), labels.map { "" })))
-        fun text(ask: LoggedAsk): String = withLoggedAskReview(detectPrompt(screen, true, "claude", null)?.forCard(), screen, ask)
+        fun text(ask: LoggedAsk, second: String = "Brick"): String = withLoggedAskReview(detectPrompt(screen(second), true, "claude", null)?.forCard(), screen(second), ask)
             ?.forCard()?.shownParts()?.blocks.orEmpty().joinToString(" ") { it.text }
         assertTrue(text(ask("Gravel", "Brick")), "The first part" in text(ask("Gravel", "Brick")))
         assertTrue(text(ask("Oak", "Pine")), "The first part" !in text(ask("Oak", "Pine")))
+        // An option may begin with the name of the button, or be it.
+        for ((now, before) in listOf("Submit to the trial bed" to "Submit to the main bed", "Submit" to "Submit later")) {
+            assertTrue("$now, the same", "The first part" in text(ask("Gravel", now), now))
+            assertTrue("$now, was $before", "The first part" !in text(ask("Gravel", before), now))
+        }
     }
 }

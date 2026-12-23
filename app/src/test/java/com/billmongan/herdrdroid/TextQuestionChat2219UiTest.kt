@@ -117,6 +117,20 @@ class TextQuestionChat2219UiTest {
     @Test fun anAnsweredQuestionHasNoReplyCard() =
         chat("● $ask\n\n❯ yes\n\n$box", Status.IDLE, listOf(TextItem("t", ask), UserItem("u", "yes"))) { gone("text-question") }
 
+    /** 2.2.33: a message that asks "Do you want to allow ..." over Claude's empty box was taken for a dialog the app can't read. */
+    @Test fun aQuestionInTheMessageOfAPaneThatIsDoneIsNoDialog() {
+        val said = "Both beds are watered. Do you want to allow the timer to start again tomorrow, or is\n  one more dry day better for the roots?"
+        val screen = "● The garden plan is drawn.\n\n  - Paths: gravel on both sides.\n  - Shade: the pear tree covers the bench.\n\n  $said\n\n" +
+            "✻ Worked for 41s · 2 shells still running\n$box · 2 shells · ↓ to manage"
+        chat(screen, Status.DONE, listOf(UserItem("u", "Draw the plan"), TextItem("t", said.replace("\n  ", " ")))) { f ->
+            repeat(com.billmongan.herdrdroid.herdr.QuestionReads.SIGN_CAP + 1) { f.readSelectedPane() }
+            rule.waitForIdle()
+            for (tag in listOf("raw-answer", "card-title", "question-place")) gone(tag)
+            // Its answer is an ordinary message.
+            rule.onNodeWithTag("text-question").assertExists()
+        }
+    }
+
     private fun openAsk() = listOf(TextItem("t", "Let me ask."), ToolItem("k", "c", "AskUserQuestion", "AskUserQuestion", "other",
         capture("q3.json"), null, null, null, ToolState.RUNNING))
 

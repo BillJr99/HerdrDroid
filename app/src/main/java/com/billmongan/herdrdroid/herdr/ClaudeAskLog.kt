@@ -524,8 +524,10 @@ private fun withWholeText(card: Prompt, screen: String, ask: LoggedAsk?): Prompt
 
 /** Whether every option [card] shows is one of [q]'s, but for the row of a typed answer, Chat and the buttons. */
 private fun optionsOf(q: LoggedQuestion, card: Prompt): Boolean {
-    val live = card.choices.map { it.label.replace(CHECKBOX_LABEL, "") }
-        .filterNot { isClaudeTypeSomethingLabel(it) || it == "Chat about this" || it == "Next" || it.startsWith("Submit") }
+    // The button has no number; a numbered "Submit" is an option.
+    val live = card.choices.filterNot { it.keys == CLAUDE_CHECKBOX_ACTION || it.label in setOf("Submit", "Next") && it.keys.none(Char::isDigit) }
+        .map { it.label.replace(CHECKBOX_LABEL, "") }
+        .filterNot { isClaudeTypeSomethingLabel(it) || it == "Chat about this" }
         .map(::parseLiveTruncatedLabel)
     val found = live.count { (label, cut) -> q.labels.any { squash(it) == squash(label) || cut && squash(it).startsWith(squash(label)) } }
     // One row may hold what was typed instead of "Type something".

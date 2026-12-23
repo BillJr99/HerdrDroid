@@ -24,7 +24,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -98,21 +97,35 @@ internal object ChatFallback {
      * decides whether Chat offers the terminal's keys, never a card, so a false positive costs a panel, not a send.
      */
     fun promptLike(screen: String, agent: String?): Boolean =
-        com.billmongan.herdrdroid.herdr.hasRealDialogSignal(screen, agent) || looksLikePrompt(screen)
+        com.billmongan.herdrdroid.herdr.hasRealDialogSignal(screen, agent) || looksLikePrompt(screen) && !saidInMessage(screen, agent)
+
+    /**
+     * 2.2.33 (a pane that was done showed "Answer from the terminal"): over the agent's own empty input box, "Do you want to
+     * allow ..." is a sentence of its message, not a dialog. Claude draws a dialog in the place of its box, so there no hint
+     * counts; other agents may draw one over it, so there a key hint still does.
+     */
+    private fun saidInMessage(screen: String, agent: String?): Boolean =
+        com.billmongan.herdrdroid.herdr.paneBoxEmpty(screen, agent) &&
+            if (agent.equals("claude", true)) com.billmongan.herdrdroid.herdr.composerBoxStart(screen, agent) != null else !lastRowsHave(screen, KEY_HINT)
 
     /** Herdr's "waits for you", or a dialog hint on screen: the parsers read a dialog the same either way (2.2.19). */
     fun effectiveBlocked(blocked: Boolean, screen: String, agent: String?): Boolean = blocked || promptLike(screen, agent)
 
-    private val PROMPT_HINT = Regex(
+    private const val KEY_HINTS =
         """enter to (select|confirm|submit|continue)|esc to (cancel|close|go back|dismiss|reject)|space to (toggle|select)|""" +
-            """↑/↓|↑↓|\[y/n]|\(y/n\)|yes/no|allow once|always allow|don't ask again|press enter to|do you want to (proceed|continue|allow|make)|""" +
-            """would you like to proceed|ctrl\+g to edit|shift\+tab to approve|review your answers|submit answers""",
+            """↑/↓|↑↓|\[y/n]|\(y/n\)|press enter to|ctrl\+g to edit|shift\+tab to approve"""
+    private val KEY_HINT = Regex(KEY_HINTS, RegexOption.IGNORE_CASE)
+    private val PROMPT_HINT = Regex(
+        KEY_HINTS + """|yes/no|allow once|always allow|don't ask again|do you want to (proceed|continue|allow|make)|""" +
+            """would you like to proceed|review your answers|submit answers""",
         RegexOption.IGNORE_CASE,
     )
 
-    fun looksLikePrompt(screen: String): Boolean =
+    fun looksLikePrompt(screen: String): Boolean = lastRowsHave(screen, PROMPT_HINT)
+
+    private fun lastRowsHave(screen: String, hint: Regex): Boolean =
         stripAnsi(screen).replace("\r", "").lines().map { it.trim() }.filter { it.isNotEmpty() }.takeLast(PROMPT_TAIL_ROWS)
-            .any { PROMPT_HINT.containsMatchIn(it) }
+            .any { hint.containsMatchIn(it) }
 
     private const val PROMPT_TAIL_ROWS = 14
 
@@ -135,6 +148,7 @@ internal object ChatFallback {
         "Enter" to "enter", "Esc" to "esc", "Tab" to "tab", "Space" to "space", "y" to "y", "n" to "n")
 
     const val HOW = "Answer it here with the keys or text below; they go to the terminal as typed there."
+    const val OTHER_MENU = "The terminal shows another question than the one you began this for. Use it for this one, or clear it."
 
     /** The panel's first line: why it shows. */
     fun reason(prompt: Prompt?, armedNote: String?): String = when {
@@ -225,9 +239,13 @@ internal fun ChatRawAnswer(vm: AppViewModel, paneId: String, prompt: Prompt?, in
         onHide = if (note != null) ({ vm.disarmRawAnswer(paneId) }) else null,
         modifier = inUse.watchFinger,
         onTyping = { inUse.typing = it },
-        question = vm.paneText.takeIf { vm.paneTextPane == paneId && it.isNotBlank() },
+        question = { vm.paneText.takeIf { vm.paneTextPane == paneId && it.isNotBlank() } },
+        screenNow = { vm.terminalFrame(paneId)?.text },
     )
 }
+
+/** What [screen] asks, to tell one menu from another. */
+private fun menuOf(screen: String?): String? = screen?.let { menuRows(ChatFallback.snapshot(it)).joinToString("\n") }
 
 /** The live prompt region with tap-to-send keys and a text field that sends text then Enter. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -242,15 +260,23 @@ internal fun RawAnswerPanel(
     modifier: Modifier = Modifier,
     onTyping: (Boolean) -> Unit = {},
     /** The pane's latest read, which the cards are made from; [screen] is the last frame painted and may be older. */
-    question: String? = null,
+    question: () -> String? = { null },
+    /** [screen] as it is when Send is tapped. */
+    screenNow: () -> String? = { screen },
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     val rows = remember(screen) { screen?.let { ChatFallback.snapshot(it) } }
-    // 2.2.33: text kept while Terminal showed belongs to the menu it was typed for; for another question it is dropped.
+    // 2.2.33: text belongs to the menu it was begun under, on the painted screen and in the pane's latest read. Under
+    // another menu it stays, but goes out only once it is said to be for that one.
+    var typedOn by rememberSaveable { mutableStateOf("") }
     var typedFor by rememberSaveable { mutableStateOf("") }
-    val menu = remember(rows, question) { (question?.let { ChatFallback.snapshot(it) } ?: rows)?.let { menuRows(it).joinToString("\n") } }
-    var kept by remember { mutableStateOf(text.isNotEmpty()) }
-    LaunchedEffect(menu) { if (kept && menu != null && menu != typedFor) { kept = false; text = ""; onTyping(false) } }
+    val asked = question()
+    val onScreen = remember(screen) { menuOf(screen) }
+    val inRead = remember(asked) { menuOf(asked) }
+    fun bind() { typedOn = onScreen.orEmpty(); typedFor = inRead.orEmpty() }
+    fun forThis(screenMenu: String?, readMenu: String?) =
+        (screenMenu == null || screenMenu == typedOn) && (readMenu == null || typedFor.isEmpty() || readMenu == typedFor)
+    val otherMenu = text.isNotEmpty() && !forThis(onScreen, inRead)
     val ready = rows != null
     // 2.2.20: a menu that changed or keys that moved ignore taps for a moment; a running timer above them does not count.
     val guard = rememberPressGuard(rows?.let(::menuRows).orEmpty())
@@ -289,12 +315,21 @@ internal fun RawAnswerPanel(
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = text, onValueChange = { text = it; typedFor = menu.orEmpty(); kept = false; onTyping(it.isNotEmpty()) }, singleLine = true, enabled = ready,
+                    value = text, onValueChange = { if (text.isEmpty()) bind(); text = it; onTyping(it.isNotEmpty()) }, singleLine = true, enabled = ready,
                     placeholder = { Text("Type an answer") },
                     modifier = Modifier.weight(1f).testTag("raw-answer-text"),
                 )
-                Button(enabled = ready && text.isNotEmpty(), onClick = { val t = text; text = ""; onTyping(false); onText(t) },
-                    modifier = Modifier.testTag("raw-answer-send")) { Text("Send") }
+                Button(enabled = ready && text.isNotEmpty() && !otherMenu, onClick = {
+                    // The menu may have changed since this was drawn.
+                    if (forThis(menuOf(screenNow()), menuOf(question()))) { val t = text; text = ""; onTyping(false); onText(t) }
+                }, modifier = Modifier.testTag("raw-answer-send")) { Text("Send") }
+            }
+            if (otherMenu) {
+                Text(ChatFallback.OTHER_MENU, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("raw-answer-other-menu"))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(enabled = ready, onClick = { bind() }, modifier = Modifier.testTag("raw-answer-use-here")) { Text("Use it here") }
+                    TextButton(onClick = { text = ""; onTyping(false) }, modifier = Modifier.testTag("raw-answer-clear")) { Text("Clear") }
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 onShowTerminal?.let { TextButton(onClick = it, modifier = Modifier.testTag("raw-answer-terminal")) { Text("Open Terminal view") } }

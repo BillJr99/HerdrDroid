@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
 import android.app.Application
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -91,5 +92,47 @@ class RawAnswerPanel2219UiTest {
     @Test fun aPermissionScrolledPastItsOptionsStillOffersTheirNumbers() {
         val rows = listOf(" │ echo step 1", " ↓ 9 more lines", " tab to amend · esc to cancel")
         assertEquals(listOf("1", "2", "3"), ChatFallback.numberKeys(rows))
+    }
+
+    private val red = "Red or green?\n 1. Red\n 2. Green"
+    private val keep = "Keep the files?\n 1. Keep\n 2. Delete"
+
+    /** 2.2.33: the menu changes while an answer is being typed, with the panel open all the time. */
+    private fun begunForOneMenu(readFirst: Boolean) {
+        val screen = mutableStateOf(red)
+        val read = mutableStateOf(red)
+        val texts = mutableListOf<String>()
+        rule.setContent { RawAnswerPanel(screen.value, "why", onKey = {}, onText = { texts += it }, onShowTerminal = null, question = { read.value }) }
+        rule.onNodeWithTag("raw-answer-text").performTextInput("half")
+        rule.onNodeWithTag("raw-answer-send").assertIsEnabled()
+        rule.runOnIdle { (if (readFirst) read else screen).value = keep }
+        rule.onNodeWithTag("raw-answer-other-menu").assertExists()
+        rule.onNodeWithTag("raw-answer-send").assertIsNotEnabled()
+        // More typing does not make it an answer to this one.
+        rule.onNodeWithTag("raw-answer-text").performTextInput("more")
+        rule.onNodeWithTag("raw-answer-send").assertIsNotEnabled()
+        rule.runOnIdle { assertEquals(emptyList<String>(), texts) }
+        rule.onNodeWithTag("raw-answer-use-here").performClick()
+        rule.onNodeWithTag("raw-answer-other-menu").assertDoesNotExist()
+        rule.onNodeWithTag("raw-answer-send").assertIsEnabled().performClick()
+        rule.runOnIdle { assertEquals(1, texts.size) }
+    }
+
+    @Test fun anAnswerWaitsWhenThePaintedMenuChanges() = begunForOneMenu(readFirst = false)
+    @Test fun anAnswerWaitsWhenTheReadMenuChanges() = begunForOneMenu(readFirst = true)
+
+    /** 2.2.33: the menu changed after the panel was drawn, so Send still looks ready. */
+    @Test fun sendChecksTheMenuAgainWhenItIsTapped() {
+        val texts = mutableListOf<String>()
+        var now = red
+        rule.setContent { RawAnswerPanel(red, "why", onKey = {}, onText = { texts += it }, onShowTerminal = null, screenNow = { now }) }
+        rule.onNodeWithTag("raw-answer-text").performTextInput("half")
+        now = keep
+        rule.onNodeWithTag("raw-answer-send").assertIsEnabled().performClick()
+        rule.runOnIdle { assertEquals(emptyList<String>(), texts) }
+        rule.onNodeWithTag("raw-answer-text").assertTextContains("half")
+        now = red
+        rule.onNodeWithTag("raw-answer-send").performClick()
+        rule.runOnIdle { assertEquals(listOf("half"), texts) }
     }
 }

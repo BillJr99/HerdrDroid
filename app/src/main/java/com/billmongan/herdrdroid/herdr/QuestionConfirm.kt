@@ -186,7 +186,7 @@ internal val CHECKBOX_LABEL = Regex("""^\[[ xX✓✔]]\s+""")
 private fun halfDrawnAsk(rows: List<String>, first: Int, p: Prompt): Boolean {
     val labels = p.choices.map { it.label.replace(CHECKBOX_LABEL, "") }
     if (labels.any { l -> l.any { it in "┌┐└┘│├┤" } }) return true
-    if (rows.take(first).none(::claudeAskTab) || labels.any { it.startsWith("Submit answers") }) return false
+    if (rows.take(first).none(::claudeAskTab) || "Submit answers" in labels) return false
     return labels.none(::isClaudeTypeSomethingLabel) || labels.any { l -> rows.none { letters(l) in letters(it) } }
 }
 
@@ -466,15 +466,16 @@ internal fun claudeAskFooter(row: String): Boolean = row.trim().let { it ->
 
 internal fun claudeAskFooterSpan(rows: List<String>, index: Int): Int {
     if (index !in rows.indices) return 0
-    val first = rows[index].trim()
-    // 2.2.33: at 40 columns the row ends inside "ctrl+g to edit in Vim", before the dot. The joined rows are still checked whole.
+    // 2.2.33: at about 40 columns the row ends inside "ctrl+g to edit in Vim" or at the dot behind it, whose space was
+    // trimmed. The joined rows are still checked whole.
+    val first = rows[index].trim().let { if (it.endsWith("·")) "$it " else it }
     if (!CLAUDE_ASK_FOOTER_OPEN.containsMatchIn(first) && !CLAUDE_EDIT_FOOTER_OPEN.containsMatchIn(first)) return 0
     if (claudeAskFooter(first)) return 1
     var joined = first
     for (span in 2..3) {
         val next = rows.getOrNull(index + span - 1)?.trim() ?: break
         if (next.isEmpty()) break
-        joined = "$joined $next"
+        joined = "${joined.trimEnd()} $next"
         if (claudeAskFooter(joined)) return span
     }
     return 0

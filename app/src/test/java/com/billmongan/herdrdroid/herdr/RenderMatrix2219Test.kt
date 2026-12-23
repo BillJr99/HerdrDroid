@@ -164,6 +164,29 @@ class RenderMatrix2219Test {
         assertTrue(report + "\n" + failures.take(200).joinToString("\n"), failures.isEmpty())
     }
 
+    /** 2.2.33: herdr says done or idle, the input box is empty and no menu is drawn: no question, whatever the message says. */
+    @Test fun aMessageOverAnEmptyInputBoxIsNeverADialog() {
+        val said = listOf("Do you want to allow the timer to start again tomorrow morning at the usual time?", "Do you want to continue with the second bed?",
+            "Would you like to proceed with the next one?", "It asks yes/no each time. Should I pick always allow, or allow once?",
+            "Please review your answers first. Do you want to make a change?")
+        val rows = listOf("● The garden plan is drawn.", "", "  - Paths: gravel on both sides.", "  - Shade: the pear tree covers the bench.", "")
+        val under = listOf(emptyList(), listOf("  ✔ Update installed · /restart to apply"))
+        var cells = 0
+        val failures = mutableListOf<String>()
+        for (width in listOf(40, 60, 80, 94, 120, 200)) for (ask in said) for (notice in under) for (foot in listOf("  ⏵⏵ auto mode on", "  ⏵⏵ auto mode on · 2 shells · ↓ to manage")) {
+            cells++
+            val screen = (rows + drawn(ask, width).map { "  $it" } + "" + "✻ Worked for 41s · 2 shells still running" + notice +
+                "─".repeat(width) + "❯ " + "─".repeat(width) + foot).joinToString("\n") { it.take(width) }
+            val card = detectPrompt(screen, ChatFallback.effectiveBlocked(false, screen, "claude"), "claude", null)?.forCard()
+            val reads = QuestionReads()
+            val states = List(QuestionReads.CAP) { reads.onRead("m", screen, "claude", card, confirmed = false, waits = false, mayWait = true) }.toSet()
+            if (card != null || ChatFallback.promptLike(screen, "claude") || states != setOf(QuestionState.NONE)) failures += "$width \"$ask\": $states ${labels(card)}"
+        }
+        assertTrue("$cells cells, ${failures.size} failures\n" + failures.take(40).joinToString("\n"), failures.isEmpty())
+        // With no box under it the same words may be a dialog that is still being drawn.
+        assertTrue(ChatFallback.promptLike("● Ready.\n\n  Do you want to allow this?", "claude"))
+    }
+
     /** Claude and OpenCode log their question tool: while it is open Chat is answerable whatever the screen shows. */
     @Test fun aDialogOpenInTheLogIsAnswerableWithNoSignOfItOnScreen() = runBlocking {
         var cells = 0
