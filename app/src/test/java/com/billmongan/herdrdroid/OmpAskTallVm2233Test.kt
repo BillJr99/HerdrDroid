@@ -96,4 +96,51 @@ class OmpAskTallVm2233Test {
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(3))
         assertEquals(emptyList<String>(), s.keys)
     } }
+
+    private fun onTwo(sim: com.billmongan.herdrdroid.herdr.OmpTwoSim, body: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+        OmpAskWhole.learn(checkNotNull(OmpAskWhole.ofLog(com.billmongan.herdrdroid.herdr.OmpAskTwo2233Test.log)), fromLog = true)
+        val f = SuccessiveCardAnswerTest.Fixture("omp", sim.frame())
+        try {
+            f.foreground(true)
+            f.status(Status.NEEDS_YOU)
+            f.afterKeys = { sim.key(it) }
+            repeat(3) { f.readSelectedPane() }
+            f.sent.clear()
+            f.body()
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+    private fun two(vararg picks: Int?, height: Int = 18) = com.billmongan.herdrdroid.herdr.OmpAskTwo2233Test.sim(*picks, height = height)
+
+    @Test fun theAnsweredQuestionsAreSubmitted() { for (height in listOf(18, 14)) { fresh(); val s = two(0, 0, height = height); onTwo(s) {
+        val p = card()!!
+        vm.answerChoice("p1", p, p.choices.single { it.label == OmpAsk.SUBMIT_LABEL }, target = checkNotNull(vm.cardTarget("p1")))
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals("$height: $sent", listOf<Int?>(0, 0), s.submitted)
+        assertEquals(1, s.keys.count { it == "enter" })
+    } } }
+
+    @Test fun anAnswerIsChangedAndThenSubmitted() { val s = two(0, 0); onTwo(s) {
+        val p = card()!!
+        vm.answerChoice("p1", p, p.choices[1], target = checkNotNull(vm.cardTarget("p1")))
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf<Int?>(0, 1), s.picks)
+        assertNull(s.submitted)
+        repeat(3) { readSelectedPane() }
+        val q = card()!!
+        assertEquals("Submit all answers?", q.question)
+        vm.answerChoice("p1", q, q.choices.single { it.label == OmpAsk.SUBMIT_LABEL }, target = checkNotNull(vm.cardTarget("p1")))
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf<Int?>(0, 1), s.submitted)
+    } }
+
+    @Test fun answersThatChangeOnTheWayAreNotSubmitted() { val s = two(0, 0); onTwo(s) {
+        val p = card()!!
+        afterKeys = { s.key(it); s.picks[0] = 1; s.frame() }
+        vm.answerChoice("p1", p, p.choices.single { it.label == OmpAsk.SUBMIT_LABEL }, target = checkNotNull(vm.cardTarget("p1")))
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertNull(s.submitted)
+    } }
 }

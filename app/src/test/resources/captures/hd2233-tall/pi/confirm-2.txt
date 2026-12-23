@@ -1,0 +1,28 @@
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+
+ Run this shell command? (needs a person: rule 2: root on the host (a container bind mount
+ of a refused source, or of one another command in the line could change; docker --rm is not
+ rm))
+ docker run --rm -v /tmp:/t -w /t debian:bookworm-slim sh -c "apt-get install -y -qq
+ mini-tool >/dev/null 2>&1; export MTOOL_PLAIN_OUTPUT=0; for f in ex-fruits ex-sea ex-birds
+ ex-tree; do echo \"--- \$f\"; mtool \$f.txt; done" 2>&1 | tail -12
+ cat > /tmp/ex-settings.md <<'EOF'
+ basket 36 (two; three) and j
+
+ crate 38, 'limes' - #
+ bowl 39 (nuts (dry))
+     tray 40 (
+         shelf 41; #g
+     box 42 [plums, '
+         row 43: 'pe
+     basket 44 (two; three) and
+
+ crate 46, 'limes' - #9 and bowl 47 (nuts (d
+ tray 48 (red 'apples') and shelf 49; #green.
+
+ row 51: 'pears'
+ basket 52 (two; three) and jar 53 = "honey" and crate 54,.
+
+ bowl 55 (
+~/work/app (feature/meter)
