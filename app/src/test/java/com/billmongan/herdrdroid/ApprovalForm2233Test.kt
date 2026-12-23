@@ -29,20 +29,26 @@ class ApprovalForm2233Test {
     private fun AskRig.rows() = form.asked(vm.waiting.open().sortedBy { it.item.id })
     private fun AskRig.page() = form.page(place, rows())
     private fun AskRig.choose(vararg picks: AskPick) = picks.forEach { p -> rows().let { r -> form.choose(place, r, r[page()], p) } }
-    private fun AskRig.sendAll() { form.send(place, rows()); idle() }
+    /** The last choice sends by itself (2.3.0); this is the Send of a form that still shows its review. */
+    private fun AskRig.sendAll() {
+        idle()
+        if (form.resultsAt(place).isEmpty() && form.pendingAt(place).isEmpty()) form.send(place, rows())
+        idle()
+    }
     private fun AskRig.code(digits: String) { form.code(digits); idle() }
     private fun AskRig.texts() = form.resultsAt(place).map { it.text }
 
     @Test fun aChoiceGoesOnToTheNextRequestWithoutOneAndThenToTheReview() = rig {
-        a.ask("Q-1"); a.ask("Q-2"); a.ask("Q-3"); read()
+        a.ask("Q-1", undo = "no"); a.ask("Q-2"); a.ask("Q-3"); read()
         assertEquals(0, page())
         form.turn(place, rows(), 1)
         choose(YES); assertEquals(2, page())
         choose(NO); assertEquals("the one that was passed over", 0, page())
-        choose(LATER); assertEquals("the review", 3, page())
+        // A yes that can't be undone keeps the review.
+        choose(YES); assertEquals("the review", 3, page())
         form.turn(place, rows(), 1); choose(NO)
         assertEquals("changed from the review, and back to it", 3, page())
-        assertEquals(listOf(LATER, NO, NO), rows().map(form::pickOf))
+        assertEquals(listOf(YES, NO, NO), rows().map(form::pickOf))
         assertEquals("nothing went out", 0, a.decided.size)
         assertEquals("each place has its own page", 3, form.page("another", rows()))
     }

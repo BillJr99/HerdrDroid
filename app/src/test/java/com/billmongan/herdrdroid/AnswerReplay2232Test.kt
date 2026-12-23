@@ -102,7 +102,9 @@ class AnswerReplay2232Test {
             } catch (e: AssertionError) { return "still ${f.vm.heldAnswer("fixture", "p1")?.phase}, sent ${f.sent}" }
             f.vm.heldAnswer("fixture", "p1")?.let { return "${it.note} sent ${f.sent}" }
             val answers = f.sent.filter { (given is AnswerAct.Pick || !it.startsWith("text:")) && !isMove(it) }
-            return if (answers.size == 1) "" else "sent ${f.sent}"
+            // 2.3.0: after the last of several questions, a second enter submits them.
+            val submitted = card.shownParts().tabs.any { it.submit } && answers == listOf("enter", "enter")
+            return if (answers.size == 1 || submitted) "" else "sent ${f.sent}"
         } finally {
             f.vm.clearForTest()
             shadowOf(Looper.getMainLooper()).idle()
@@ -168,9 +170,10 @@ class AnswerReplay2232Test {
         val lines = mutableListOf<String>()
         for ((agent, set) in all.groupBy { it.agent }) {
             lines += "$agent " + Trouble.values().joinToString(", ") { t ->
-                val got = set.mapNotNull { c -> replay(agent, res(c.steps[0]), t,
+                val got = set.mapNotNull { c -> var entered = false
+                    replay(agent, res(c.steps[0]), t,
                     { p -> p.choices.singleOrNull { isTypedAnswerChoice(it.label) }?.let { AnswerAct.Typed(it, c.text) } },
-                    { k -> if (k == "enter") res(c.steps[3]) else if (k == "z" || "down" in k) res(c.steps[1]) else null },
+                    { k -> if (k == "enter") (if (entered) "Done." else res(c.steps[3])).also { entered = true } else if (k == "z" || "down" in k) res(c.steps[1]) else null },
                     { res(c.steps[2]) })?.let { c.name to it } }
                 got.filter { it.second.isNotEmpty() }.forEach { failed += "$agent $t ${it.first}: ${it.second}" }
                 "$t ${got.count { it.second.isEmpty() }}/${got.size}"
