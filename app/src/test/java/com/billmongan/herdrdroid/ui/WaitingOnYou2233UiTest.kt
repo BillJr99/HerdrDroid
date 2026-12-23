@@ -29,7 +29,6 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.AskRig
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
@@ -80,10 +79,9 @@ class WaitingOnYou2233UiTest {
         EntryState.READY, now - minutes * 60_000, prompt = Prompt("Which one for $id?", listOf(Choice("Red", "1", false), Choice("Blue", "2", false)), selected = "1"), target = Any())
 
     @Composable
-    private fun List_(asks: List<AskRow> = emptyList(), questions: List<QuestionEntry> = emptyList(), messages: List<StuckMessage> = emptyList(),
-                      problems: List<AppViewModel.ServerProblem> = emptyList()) =
+    private fun List_(asks: List<AskRow> = emptyList(), questions: List<QuestionEntry> = emptyList(), messages: List<StuckMessage> = emptyList()) =
         QuestionsList(questions, now, sending = { false }, onOpen = {}, onPress = { _, _ -> }, onChoice = { e, _, c -> events += "${e.source.pane.id}:${c.label}" },
-            onKey = { _, _, _ -> }, onType = { _, _, _ -> }, serverProblems = problems, onReconnect = { events += "reconnect:$it" },
+            onKey = { _, _, _ -> }, onType = { _, _, _ -> }, onReconnect = { events += "reconnect:$it" },
             asks = asks, askForm = if (asks.isEmpty()) null else { -> androidx.compose.material3.Text("the form") },
             messages = messages, onMessageOpen = { events += "chat:${it.paneId}" })
 
@@ -110,16 +108,9 @@ class WaitingOnYou2233UiTest {
         rule.runOnIdle { assertEquals(listOf("chat", "dismiss"), events) }
     }
 
-    @Test fun anEmptyListSaysSoAndAnOfflineServerIsOneQuietLineUnderIt() {
-        var problems by mutableStateOf(emptyList<AppViewModel.ServerProblem>())
-        rule.setContent { List_(problems = problems) }
+    @Test fun anEmptyListSaysSo() {
+        rule.setContent { List_() }
         rule.onNodeWithText("Nothing is waiting").assertIsDisplayed()
-        problems = listOf(AppViewModel.ServerProblem("desk", "Desk", "Connection refused"))
-        rule.waitForIdle()
-        rule.onNodeWithText("Nothing is waiting").assertIsDisplayed()
-        rule.onNodeWithText("Desk isn't connected").assertIsDisplayed()
-        rule.onNodeWithTag("server-reconnect").performClick()
-        rule.runOnIdle { assertEquals(listOf("reconnect:desk"), events) }
     }
 
     @Test fun aStuckMessageOpensItsChat() {

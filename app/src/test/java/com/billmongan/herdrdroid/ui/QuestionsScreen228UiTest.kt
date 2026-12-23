@@ -22,7 +22,6 @@ import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
-import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.EntryState
@@ -106,14 +105,6 @@ class QuestionsScreen228UiTest {
         rule.onNodeWithTag("question-why").assertDoesNotExist()
         rule.onNodeWithText("No").performClick()
         rule.runOnIdle { assertEquals(listOf("choice:3"), events) }
-    }
-
-    @Test fun aServerThatIsNotConnectedShowsItsReasonAndReconnect() {
-        rule.setContent { list(emptyList(), problems = listOf(AppViewModel.ServerProblem("desk", "Desk", "Connection refused"))) }
-        rule.onNodeWithText("Desk isn't connected").assertIsDisplayed()
-        rule.onNodeWithText("Connection refused").assertIsDisplayed()
-        rule.onNodeWithTag("server-reconnect").performClick()
-        rule.runOnIdle { assertEquals(listOf("reconnect:desk"), events) }
     }
 
     @Test fun anAnsweredEntrySaysSoWithNoButtons() {
@@ -355,7 +346,7 @@ class QuestionsScreen228UiTest {
     private val events = mutableListOf<String>()
 
     @androidx.compose.runtime.Composable
-    private fun list(entries: List<QuestionEntry>, problems: List<AppViewModel.ServerProblem> = emptyList(),
+    private fun list(entries: List<QuestionEntry>,
         carried: (QuestionEntry) -> String? = { null }) = Column {
         QuestionsList(
             entries, now, sending = { false },
@@ -365,7 +356,7 @@ class QuestionsScreen228UiTest {
             onKey = { _, _, k -> events += "key:$k" },
             onType = { _, _, c -> events += "type:${c?.keys}" },
             carriedAnswer = carried,
-            serverProblems = problems, onReconnect = { events += "reconnect:$it" },
+            onReconnect = { events += "reconnect:$it" },
         )
     }
 }

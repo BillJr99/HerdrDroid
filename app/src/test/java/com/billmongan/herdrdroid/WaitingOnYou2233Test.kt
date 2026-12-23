@@ -156,7 +156,6 @@ class WaitingOnYou2233Test {
         decide(gone)
         assertEquals(ASK_OFFLINE, said)
         assertEquals(emptyList<List<String>>(), b.decided)
-        assertEquals(listOf(b.server.id), vm.serverProblems().map { it.serverId })
         seed(error = null)
         assertEquals(2, read().size)
     }

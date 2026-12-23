@@ -6,6 +6,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -947,7 +948,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // 2.2.12 crash fix: the screen's body and its dialogs are composed in lambdas of their own
     // (AgentScreenColumn, AgentScreenPart) rather than inline, so no single dex method needs more than
     // 255 registers (tools/dex-register-check.sh; ART rejected the 2.2.12 AgentScreen at 261).
-    AgentScreenColumn(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().imePadding()) {
+    // 2.3.0: the sheet of what waits elsewhere lies over the chat, which stays as it is underneath.
+    val liveSession = if (live) hermesChat?.externalSession?.id else null
+    AgentScreenColumn(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().imePadding()
+        .then(if (vm.waitingSheet) Modifier.clearAndSetSemantics {} else Modifier), over = { WaitingSheet(vm, pane, liveSession) }) {
         // ---- Header: the agent, what it's doing, and its model -----------------------------
         // Tap the agent's name to switch to another agent on this server (no swipe: a sideways
         // drag on the header switched agents by accident).
@@ -1128,6 +1132,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
         }
         HorizontalDivider(color = Palette.Line)
+        OthersLine(vm, pane, liveSession)
         ServerBanners(vm)
         // 2.2.17: an agent that quit to a shell gets one-tap Restart at the top of its chat.
         vm.agentExitFor(paneId)?.let { exit ->
@@ -1863,8 +1868,11 @@ private fun TerminalSizeButton(maximized: Boolean, resize: (Boolean) -> Unit) {
 
 /** 2.2.12: [Column] with its content in a lambda of its own, not inlined into the caller's dex method. */
 @Composable
-private fun AgentScreenColumn(modifier: Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Column(modifier, content = content)
+private fun AgentScreenColumn(modifier: Modifier, over: @Composable () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Box {
+        Column(modifier, content = content)
+        over()
+    }
 }
 
 /** 2.2.12: composes [content] in a lambda of its own, not inlined into the caller's dex method. */
