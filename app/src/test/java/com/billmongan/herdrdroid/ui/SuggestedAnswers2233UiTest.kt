@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -95,26 +96,27 @@ class SuggestedAnswers2233UiTest {
         rest()
     }
 
-    @Test fun everySuggestedAnswerIsOnTheReviewWithItsCommandAndGoesWithOneTap() = chat {
+    @Test fun everySuggestedAnswerIsOnItsCardWithItsCommandAndSendsNothingByItself() = chat {
         val command = (1..7).joinToString("\n") { "echo line $it" }
         a.ask("Q-1", command = command, summary = "Prints seven lines.", age = 90); a.ask("Q-2", summary = "Makes a second file.")
         a.suggest("Q-1", reason = "It only prints."); a.suggest("Q-2", "no", reason = "It is not needed.")
         show()
-        rule.onNodeWithTag("ask-title").assertTextEquals("Review your answers")
-        rule.onNodeWithText("Suggested by \u201Chelper\u201D: \u201CIt only prints.\u201D", useUnmergedTree = true).assertExists()
-        rule.onNodeWithText("Suggested by \u201Chelper\u201D: \u201CIt is not needed.\u201D", useUnmergedTree = true).assertExists()
-        rule.onNodeWithTag("ask-suggest-note").assertExists()
-        part("ask-review-command").assertTextEquals(command)
+        rule.onNodeWithText("Recommended: Approve. Suggested by \u201Chelper\u201D: \u201CIt only prints.\u201D").assertExists()
+        rule.onNodeWithText("Recommended: Deny. Suggested by \u201Chelper\u201D: \u201CIt is not needed.\u201D").assertExists()
+        rule.onAllNodesWithTag("ask-suggest-note").assertCountEquals(2)
+        rule.onAllNodesWithTag("ask-command")[0].assertTextEquals(command)
         val lines = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-        part("ask-review-command").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(lines)
+        rule.onAllNodesWithTag("ask-command")[0].fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(lines)
         assertEquals("all of it, not its first lines", false, lines.single().hasVisualOverflow)
-        val where = rule.onAllNodesWithTag("ask-review-where", useUnmergedTree = true).assertCountEquals(2)
-        where[0].assertTextEquals("Folder /work/demo · Computer builder")
+        rule.onAllNodesWithTag("ask-where").assertCountEquals(2)[0].assertTextEquals("Folder /work/demo · Computer builder")
+        rule.onAllNodesWithText("Not sent yet. Tap it to send it", useUnmergedTree = true).assertCountEquals(2)
         assertEquals("nothing went out by itself", 0, a.decided.size)
         rule.onNodeWithTag("code-field").assertDoesNotExist()
         pictures("suggested-review")
-        tap("ask-send")
-        assertEquals(listOf("Q-1" to "approve", "Q-2" to "deny"), a.decided.map { it[0] to it[1] })
+        // The last card's marked answer.
+        rule.onAllNodesWithTag("ask-deny")[1].performScrollTo(); rest()
+        rule.onAllNodesWithTag("ask-deny")[1].performClick(); rest()
+        assertEquals("only what was tapped", listOf("Q-2" to "deny"), a.decided.map { it[0] to it[1] })
     }
 
     @Test fun theSuggestedChoiceIsMarkedAndCanBeChanged() = chat {
@@ -139,7 +141,6 @@ class SuggestedAnswers2233UiTest {
     @Test fun approveOnALongCommandIsNotMarkedAndStillOpensItFirst() = chat {
         a.ask("Q-1", command = (1..40).joinToString("\n") { "echo line $it" }); a.suggest("Q-1")
         show()
-        rule.onNodeWithTag("ask-title").assertTextEquals("Your approval")
         rule.onNodeWithTag("ask-approve").assertIsNotSelected()
         part("ask-suggested").assertTextEquals("Suggested by \u201Chelper\u201D")
         rule.onNodeWithTag("ask-not-marked").assertExists()
@@ -154,25 +155,21 @@ class SuggestedAnswers2233UiTest {
         a.ask("Q-1"); show()
         rule.onNodeWithTag("ask-approve").assertIsNotSelected()
         a.suggest("Q-1"); look()
-        rule.onNodeWithTag("ask-title").assertTextEquals("Your approval")
         rule.onNodeWithTag("ask-approve").assertIsSelected()
     }
 
     @Test fun oddTextInTheFileIsWrittenOutCutAndNamed() = chat {
-        a.ask("Q-1"); a.ask("Q-2")
+        a.ask("Q-1", age = 90); a.ask("Q-2")
         a.suggest("Q-1", by = "help\u202Eer", reason = "See https://example.com \u0007" + "long ".repeat(100))
         a.suggest("Q-2", by = "h\u0435lper", reason = "It is fine.")
         show()
-        val text = part("ask-recommend").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].single()
+        val text = rule.onAllNodesWithTag("ask-recommend", useUnmergedTree = true)[0].fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].single()
         assertEquals("written out", true, text.text.startsWith("Recommended: Approve. Suggested by \u201Chelp\u2039U+202E\u203Aer\u201D: \u201CSee https://example.com \u2039U+0007\u203Along long"))
         assertEquals("cut: ${text.length}", true, text.length < 300 && text.text.endsWith("…\u201D"))
         assertEquals("no link", 0, text.getLinkAnnotations(0, text.length).size)
-        rule.onNodeWithTag("ask-approve").assertIsNotSelected()
-        rule.onNodeWithTag("ask-suggest-odd").assertExists()
-        tap("ask-next")
-        part("ask-suggested").assertTextEquals("Suggested by \u201Ch\u0435lper\u201D")
-        rule.onNodeWithTag("ask-approve").assertIsNotSelected()
-        rule.onNodeWithTag("ask-suggest-odd").assertExists()
+        rule.onAllNodesWithTag("ask-suggested", useUnmergedTree = true)[1].assertTextEquals("Suggested by \u201Ch\u0435lper\u201D")
+        rule.onAllNodesWithTag("ask-suggest-odd").assertCountEquals(2)
+        for (at in 0..1) rule.onAllNodesWithTag("ask-approve")[at].assertIsNotSelected()
     }
 
     @Test fun hermesMarksItsOwnRecommendedChoiceAndSendsItOnlyOnATap() {

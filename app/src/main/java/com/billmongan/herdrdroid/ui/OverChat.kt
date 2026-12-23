@@ -40,6 +40,8 @@ internal fun Modifier.polite(): Modifier = semantics { liveRegion = LiveRegionMo
  */
 @Composable
 internal fun OverChat(notice: String?, onDismiss: () -> Unit, notes: List<String> = emptyList()) {
+    // 2.3.0: that something went through needs no tap: such a notice has no button and goes by itself.
+    val went = notice?.takeIf(::wentThrough)
     val shown = notice != null || notes.isNotEmpty()
     var keep by remember { mutableStateOf(false) }
     val size = remember { IntArray(1) }
@@ -57,8 +59,8 @@ internal fun OverChat(notice: String?, onDismiss: () -> Unit, notes: List<String
         layout(it.width, 0) { it.place(0, 0) }
     }) {
         if (shown) Column(Modifier.fillMaxWidth().testTag("over-chat")) {
-            notice?.let { ErrorBanner(it, onAction = onDismiss) }
-            notes.forEach {
+            if (went == null) notice?.let { ErrorBanner(it, onAction = onDismiss) }
+            (listOfNotNull(went) + notes).forEach {
                 Text(it, color = Palette.Muted, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth().background(Palette.Ground).padding(horizontal = 16.dp, vertical = 2.dp).polite())
             }
@@ -67,6 +69,10 @@ internal fun OverChat(notice: String?, onDismiss: () -> Unit, notes: List<String
         })
     }
 }
+
+/** "Sent 1 to Claude: Yes", "Answered.": nothing about it is left to be read or done. */
+internal fun wentThrough(notice: String): Boolean =
+    (notice.startsWith("Sent ") || notice == "Answered." || notice.startsWith("Answered: ")) && ", but " !in notice && "; check" !in notice
 
 /**
  * 2.2.20: which key buttons a question card offers beside its options. Claude's edit approval reads Shift+Tab as "Yes,

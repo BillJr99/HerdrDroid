@@ -10,6 +10,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
@@ -81,6 +84,10 @@ class WaitingLine230UiTest {
         try { rule.onNodeWithTag(tag).performScrollTo() } catch (_: AssertionError) { }
         rest(); rule.onNodeWithTag(tag).performClick(); rest()
     }
+    private fun tap(tag: String, at: Int) {
+        fun card() = rule.onAllNodesWithTag(tag).let { if (at < 0) it.onLast() else it[at] }
+        card().performScrollTo(); rest(); card().performClick(); rest()
+    }
     private fun pump(what: String, done: () -> Boolean) {
         val end = System.nanoTime() + 20_000_000_000L
         while (!done()) {
@@ -121,13 +128,14 @@ class WaitingLine230UiTest {
         tap("queue-others")
         assertEquals(Screen.Agent("p1"), vm.screen)
         rule.onNodeWithTag("waiting-sheet").assertIsDisplayed()
-        rule.onNodeWithTag("ask-title").assertTextEquals("Question 1 of 2")
-        rule.onNodeWithTag("ask-summary").assertTextEquals("Makes Q-1.")
-        tap("ask-approve"); tap("ask-deny")
+        // Both at once, the oldest first, as on the page.
+        rule.onNodeWithTag("questions-list").performScrollToNode(hasText("Makes Q-1.")); rest()
+        tap("ask-approve", 0)
+        rule.onNodeWithTag("questions-list").performScrollToNode(hasText("Makes Q-2.")); rest()
+        tap("ask-deny", -1)
         assertEquals(listOf("Q-1" to "approve"), a.decided.map { it[0] to it[1] })
         assertEquals(listOf("Q-2" to "deny"), b.decided.map { it[0] to it[1] })
         rule.onNodeWithTag("waiting-sheet").assertIsDisplayed()
-        gone("ask-results-close")
         pump("the answers that went through clear by themselves") { rule.onAllNodesWithText("Nothing else waits for you").fetchSemanticsNodes().isNotEmpty() }
         rest()
         rule.onNodeWithText("Nothing else waits for you").assertIsDisplayed()

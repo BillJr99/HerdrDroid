@@ -15,7 +15,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** 2.2.33: the steps of the approval form, without its drawing: which page is next, what goes out, and when a code is asked for. */
+/** The answers to the approval queue's requests, without their drawing: one tap sends, what goes together, and when a code is asked for. */
 @RunWith(AndroidJUnit4::class)
 class ApprovalForm2233Test {
     @get:Rule val idleMainLooper = IdleMainLooperRule()
@@ -26,50 +26,68 @@ class ApprovalForm2233Test {
         try { rig.test() } finally { rig.close() }
     }
     private val AskRig.form get() = vm.waiting.batch
-    private fun AskRig.rows() = form.asked(vm.waiting.open().sortedBy { it.item.id })
-    private fun AskRig.page() = form.page(place, rows())
-    private fun AskRig.choose(vararg picks: AskPick) = picks.forEach { p -> rows().let { r -> form.choose(place, r, r[page()], p) } }
-    /** The last choice sends by itself (2.3.0); this is the Send of a form that still shows its review. */
-    private fun AskRig.sendAll() {
-        idle()
-        if (form.resultsAt(place).isEmpty() && form.pendingAt(place).isEmpty()) form.send(place, rows())
-        idle()
-    }
+    private fun AskRig.rows() = vm.waiting.open().sortedBy { it.item.id }
+    /** A tap on each request in turn, the next one without a wait for the last. */
+    private fun AskRig.choose(vararg picks: AskPick) { rows().zip(picks.toList()).forEach { (r, p) -> form.choose(place, r, p) }; idle() }
+    private fun later(ms: Long) = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms))
+    private fun AskRig.sent() = a.decided.map { it[0] to it[1] }
     private fun AskRig.code(digits: String) { form.code(digits); idle() }
     private fun AskRig.texts() = form.resultsAt(place).map { it.text }
 
-    @Test fun aChoiceGoesOnToTheNextRequestWithoutOneAndThenToTheReview() = rig {
+    @Test fun eachTapSendsItsOwnAnswerAndAYesThatNeedsALookTakesTwo() = rig {
         a.ask("Q-1", undo = "no"); a.ask("Q-2"); a.ask("Q-3"); read()
-        assertEquals(0, page())
-        form.turn(place, rows(), 1)
-        choose(YES); assertEquals(2, page())
-        choose(NO); assertEquals("the one that was passed over", 0, page())
-        // A yes that can't be undone keeps the review.
-        choose(YES); assertEquals("the review", 3, page())
-        form.turn(place, rows(), 1); choose(NO)
-        assertEquals("changed from the review, and back to it", 3, page())
-        assertEquals(listOf(YES, NO, NO), rows().map(form::pickOf))
-        assertEquals("nothing went out", 0, a.decided.size)
-        assertEquals("each place has its own page", 3, form.page("another", rows()))
+        choose(YES)
+        assertEquals("nothing went out", 0 to rows()[0].key, a.decided.size to form.sure)
+        form.choose(place, rows()[1], YES); idle()
+        assertEquals(listOf("Q-2" to "approve"), sent())
+        assertNull("a tap on another card ends it", form.sure)
+        choose(YES); assertEquals(1, a.decided.size)
+        choose(YES)
+        assertEquals(listOf("Q-2" to "approve", "Q-1" to "approve"), sent())
+        choose(NO)
+        assertEquals("a no takes one", "Q-3" to "deny", sent().last())
+    }
+
+    /** One that changed stops only itself: the others were tapped on their own cards. */
+    @Test fun tapsWhileOneIsOnItsWayAllGoAndAChangedOneStopsOnlyItself() = rig {
+        a.ask("Q-1"); a.ask("Q-2", command = "touch one.txt"); b.ask("Q-3"); read()
+        val drawn = rows()
+        a.ask("Q-2", command = "touch two.txt")
+        drawn.forEach { form.choose(place, it, YES) }; idle()
+        assertEquals(listOf("Q-1") to listOf("Q-3"), a.decided.map { it[0] } to b.decided.map { it[0] })
+        assertEquals(listOf(ASK_CHANGED), form.resultsAt(place).filter { !it.done }.map { it.text })
+        assertNull(form.pickOf(row("Q-2")))
+    }
+
+    @Test fun whatWentClearsItselfAndWhatDidNotStaysUntilItIsAnsweredOrGone() = rig {
+        a.ask("Q-1"); a.ask("Q-2"); a.ask("Q-3"); a.exits["Q-2"] = 1; a.exits["Q-3"] = 1; read()
+        choose(YES, YES, YES)
+        assertEquals(3, texts().size)
+        later(20_000)
+        assertEquals("the two that did not go", listOf("Q-2", "Q-3"), form.resultsAt(place).map { it.row.item.id })
+        a.exits.remove("Q-2")
+        form.choose(place, row("Q-2"), YES); idle(); later(20_000)
+        assertEquals("answered again", listOf("Q-3"), form.resultsAt(place).map { it.row.item.id })
+        a.end("Q-3", "denied", "telegram"); read(); later(20_000)
+        assertEquals("its question is gone", emptyList<String>(), texts())
     }
 
     @Test fun notNowSendsNothingNeedsNoCodeAndIsAskedAgainOnTheNextOpen() = rig {
         a.ask("Q-1"); a.ask("Q-2"); a.decideExit = 5; read()
-        choose(LATER, LATER); sendAll()
+        choose(LATER, LATER)
         assertEquals(Triple(0, 0, 0), Triple(a.decided.size, a.answers.size, form.pending.size))
-        assertEquals(0 to 2, rows().size to form.putOff(vm.waiting.open()).size)
-        assertEquals("it still waits", 2, vm.waiting.open().size)
+        assertEquals("it still waits", listOf(true, true), rows().map(form::putOff))
         read()
-        assertEquals("a new reading of the list does not bring it back", 0, rows().size)
+        assertEquals("a new reading of the list does not bring it back", listOf(true, true), rows().map(form::putOff))
         form.askAgain(listOf(row("Q-1")))
-        assertEquals(listOf("Q-1"), rows().map { it.item.id })
+        assertEquals(listOf(false, true), rows().map(form::putOff))
         form.leave(place)
-        assertEquals(2, rows().size); assertEquals(listOf(null, null), rows().map(form::pickOf))
+        assertEquals(listOf(false, false), rows().map(form::putOff)); assertEquals(listOf(null, null), rows().map(form::pickOf))
     }
 
     @Test fun aServerThatNeedsNoCodeIsNotAskedForOne() = rig {
         a.ask("Q-1"); a.ask("Q-2"); read()
-        choose(YES, NO); sendAll()
+        choose(YES, NO)
         assertEquals(0 to 2, form.pending.size to a.decided.size)
         assertEquals(2, texts().size)
         assertEquals("another place does not show it", 0, form.resultsAt("another").size)
@@ -77,7 +95,7 @@ class ApprovalForm2233Test {
 
     @Test fun eachServerGetsItsOwnCodeAndAWrongOneKeepsEveryChoice() = rig {
         a.ask("Q-1"); a.ask("Q-2"); b.ask("Q-3"); a.decideExit = 5; b.decideExit = 5; b.code = "654321"; read()
-        choose(YES, NO, YES); sendAll()
+        choose(YES, NO, YES)
         assertEquals(listOf(a, a, b).map { it.server.id }, form.pendingAt(place).map { it.row.serverId })
         code("12345"); assertEquals("five digits are no code", 0, a.stdin.size)
         code("999999")
@@ -91,16 +109,16 @@ class ApprovalForm2233Test {
         code("654321")
         assertEquals(0 to 3, form.pending.size to texts().size)
         assertEquals(0, vm.waiting.open().size)
-        // Known for this connection: the next Send asks for the code at once.
-        a.ask("Q-4"); read(); choose(YES)
+        // Known for this connection: the next answer asks for the code at once.
+        a.ask("Q-4"); read()
         val tried = a.decided.size
-        sendAll()
+        choose(YES)
         assertEquals(tried to 1, a.decided.size to form.pending.size)
     }
 
     @Test fun leavingKeepsTheChoicesAndNotTheWaitForACode() = rig {
         a.ask("Q-1"); a.decideExit = 5; read()
-        choose(NO); sendAll(); code("999999")
+        choose(NO); code("999999")
         form.leave("another"); assertEquals(1, form.pending.size)
         form.leave(place)
         assertEquals(0, form.pending.size); assertNull(form.codeNote)
@@ -110,14 +128,13 @@ class ApprovalForm2233Test {
 
     /** A turn of the phone builds the screen anew; that is not leaving it. */
     @Test fun aScreenThatIsBuiltAnewKeepsTheWaitForACodeAndAnotherPlaceEndsIt() = rig {
-        fun later(ms: Long) = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms))
         a.ask("Q-1"); a.decideExit = 5; read()
-        form.enter(place); choose(NO); sendAll()
+        form.enter(place); choose(NO)
         form.exit(place); later(500); form.enter(place); later(5_000)
         assertEquals("the same place again", 1, form.pending.size)
         form.exit(place); form.enter("another")
         assertEquals("another place", 0, form.pending.size)
-        form.exit("another"); form.enter(place); sendAll(); assertEquals(1, form.pending.size)
+        form.exit("another"); form.enter(place); choose(NO); assertEquals(1, form.pending.size)
         form.exit(place); later(2_100)
         assertEquals("nowhere", 0, form.pending.size)
         assertEquals(NO, form.pickOf(row("Q-1")))
@@ -125,18 +142,32 @@ class ApprovalForm2233Test {
 
     @Test fun aRequestThatChangesWhileTheCodeIsTypedStopsAllOfThem() = rig {
         a.ask("Q-1"); a.ask("Q-2"); a.decideExit = 5; read()
-        choose(YES, YES); sendAll()
+        choose(YES, YES)
         a.ask("Q-2", command = "touch other.txt")
         code("123456")
         assertEquals("the code was not used", 0, a.stdin.size)
         assertEquals(listOf(ASK_HELD_BACK, ASK_CHANGED), texts())
         assertEquals(listOf(YES, null), rows().map(form::pickOf))
-        assertEquals("the page is at the changed one", 1, page())
+        assertEquals("a tap is needed for each", 0, form.pending.size)
+    }
+
+    /** An answer can be changed while the code is asked for, and a request that ends elsewhere asks for no code. */
+    @Test fun theAnswersThatWaitForTheCodeFollowTheTapsAndTheList() = rig {
+        a.ask("Q-1"); a.ask("Q-2"); a.decideExit = 5; read()
+        choose(YES, YES)
+        assertEquals(1, a.decided.size)
+        form.choose(place, row("Q-1"), NO); idle()
+        assertEquals(mapOf("Q-1" to false, "Q-2" to true), form.pending.associate { it.row.item.id to it.approve })
+        form.choose(place, row("Q-2"), LATER); idle()
+        assertEquals(listOf("Q-1"), form.pending.map { it.row.item.id })
+        a.end("Q-1", "denied", "telegram"); read()
+        assertEquals(0, form.pending.size)
+        assertEquals("nothing was sent with a code", 0, a.stdin.size)
     }
 
     @Test fun whileLockedTheFormHasNoResultsAndNoCodePage() = rig {
         a.ask("Q-1"); a.ask("Q-2"); a.decideExit = 5; read()
-        choose(YES, NO); sendAll()
+        choose(YES, NO)
         state("locked", true)
         assertEquals(0 to 0, form.pendingAt(place).size to form.resultsAt(place).size)
         assertEquals(emptyList<AskRow>(), vm.waiting.open())

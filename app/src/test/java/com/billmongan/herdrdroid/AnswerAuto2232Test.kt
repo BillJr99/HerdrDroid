@@ -144,6 +144,12 @@ class AnswerAuto2232Test {
         ends()
         assertEquals(AnswerPhase.DROPPED, held()?.phase)
         assertEquals(emptyList<String>(), sent)
+        // 2.3.0: the note stays while the agent waits, and goes by itself with the question.
+        val pane = checkNotNull(vm.pane("p1"))
+        vm.questionClosed("fixture", pane.copy(status = com.billmongan.herdrdroid.herdr.Status.NEEDS_YOU), "Done.")
+        assertNotNull(held())
+        vm.questionClosed("fixture", pane.copy(status = com.billmongan.herdrdroid.herdr.Status.WORKING), "Done.")
+        assertNull(held())
     }
 
     @Test fun aClosedQuestionGetsNoKeyAndNeverWaitsForAnother() = on("claude", menu) {

@@ -300,13 +300,14 @@ internal fun AppViewModel.answeredElsewhere(server: String, paneId: String) {
 
 /**
  * 2.2.32: a live read of [pane] showed [screen], with no question. Herdr must also say that the agent no longer waits, since
- * a redraw can hide a question for a moment. An answer that may have been sent was, so its note goes. A new tap on the same
+ * a redraw can hide a question for a moment. An answer that may have been sent was, so its note goes. 2.3.0: the note
+ * of one that was not sent goes too, for nothing is left to answer; not one with words you typed. A new tap on the same
  * card is still refused for as long as before ([recentAnswerAge]).
  */
 internal fun AppViewModel.questionClosed(server: String, pane: Pane, screen: String) {
     if (screen.isBlank() || pane.status == com.billmongan.herdrdroid.herdr.Status.NEEDS_YOU) return
     heldAnswer(server, pane.id)?.takeIf { it.phase == AnswerPhase.HELD }?.closed = true
-    heldAnswer(server, pane.id)?.takeIf { it.mayHaveGone && it.pane.sameCardOccupant(pane) }?.let(::forget)
+    heldAnswer(server, pane.id)?.takeIf { (it.mayHaveGone || it.phase == AnswerPhase.DROPPED && it.act !is AnswerAct.Typed) && it.pane.sameCardOccupant(pane) }?.let(::forget)
 }
 
 /** Takes a tapped answer. A new one replaces one that still waits; one being sent can't be changed. */

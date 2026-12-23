@@ -90,7 +90,7 @@ private fun AppViewModel.recommendedRequest(row: AskRow): Recommended? {
     val hint = waiting.hintOf(row) ?: return null
     val pick = if (hint.approve) AskPick.YES else AskPick.NO
     // [ApprovalBatch.pickOf] has the user's own choice first, and a yes only where the form may mark one.
-    if (hint.odd || batch.busy || waiting.busy(row) || batch.pickOf(row) != pick || batch.asked(listOf(row)).isEmpty()) return null
+    if (hint.odd || batch.busy || waiting.busy(row) || batch.pickOf(row) != pick || batch.putOff(row) || waiting.chat.heldFor(row) != null) return null
     val item = row.item
     if (hint.approve && (askConfirmWhy(item) != null || !item.approveCanBeMarked() || waiting.hidden(row))) return null
     return Recommended("ask:" + row.key, row.serverId, row.serverLabel, waiting.chat.nameOf(row),

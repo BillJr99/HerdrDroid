@@ -27,14 +27,13 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One marked request: [row] is what was on screen when it was marked. */
-/** [alone]: of "Answer as recommended", where a request that changed holds back only itself. */
+/** One marked request: [row] is what was on screen when it was marked. [alone]: of "Answer as recommended", where a request that changed holds back only itself. */
 internal data class AskAnswer(val row: AskRow, val approve: Boolean, val alone: Boolean = false)
 
-/** What became of one answer. [done]: the queue took it; anything else stays on the screen until it is closed. */
+/** What became of one answer. [done]: the queue took it. Nothing here waits for a tap: see [ApprovalBatch.over]. */
 internal data class AskResult(val row: AskRow, val approve: Boolean, val text: String, val done: Boolean = false)
 
-/** What the user chose for a request. [LATER]: nothing is sent, and it is asked again when the page is opened again. */
+/** An answer to a request. [LATER]: nothing is sent, and it is asked again when the page is opened again. */
 internal enum class AskPick { YES, NO, LATER }
 
 internal const val ASK_KEPT = "Not connected. Your answer is kept and goes out when the app is connected again, if the request is still the same."
@@ -43,23 +42,28 @@ internal const val ASK_ON_ITS_WAY = "An answer to it is already on its way."
 internal const val ASK_NO_CODE_WAY = "Nothing was decided. The queue on this computer takes no code from the app. The Approvals plugin can send one there; the Plugins screen has it."
 
 /**
- * 2.2.33: the requests of the approval queues as one form, the same in a chat and in the list: a choice for each, a
- * review, Send, and then, for each server that wants one, a code. The choices belong to the requests and not to a
- * screen, so they are there wherever the form is opened. Each is for the exact text that was on screen: a request that
- * changed has none. Right before anything goes out the lists are read again, and when a chosen request changed, nothing
- * is sent. A code is used for one call and kept nowhere. Nothing here is saved.
+ * The answers to the requests of the approval queues, the same in a chat and in the list. 2.3.0: every request is a card of
+ * its own, and one tap on an answer sends it. Where a server wants a code, the answers for it wait in [pending], so that
+ * one code sends all of them. Each answer is for the exact text that was on screen: right before anything goes out the
+ * lists are read again, and a request that changed gets no answer. A code is used for one call and kept nowhere. Nothing
+ * here is saved.
  */
 internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: WaitingOnYou) {
     /** By row key, which has the digest in it: another text under the same id has no choice. */
     private val picks = mutableStateMapOf<String, AskPick>()
-    /** Put off with Not now and sent: one line until the page is opened again. */
+    /** Put off with Not now: one line until the page is opened again. */
     private val folded = mutableStateMapOf<String, Boolean>()
-    /** The request each place is at (its note key), or [REVIEW]. */
-    private val at = mutableStateMapOf<String, String>()
+    /** The yes that was tapped once and needs a closer look ([askConfirmWhy]), by row key: the next tap on it sends it. */
+    var sure by mutableStateOf<String?>(null)
+        private set
+    /** Answers that were tapped and are being sent, by row key. */
+    private val sending = mutableStateMapOf<String, Boolean>()
+    /** Tapped while another answer was being sent: each group goes when that is over. */
+    private val next = ArrayDeque<List<AskAnswer>>()
     val results = mutableStateListOf<AskResult>()
     /** Commands that were on the screen from their first line to their last, by row key. A yes needs it, here and in [answerRecommended]. */
     val read = mutableStateMapOf<String, Boolean>()
-    /** Takes the results that went through off the screen after a while. */
+    /** Takes the results that are [over] off the screen after a while. */
     private var clearJob: Job? = null
     /** Answers that wait for a code, one server after the other. */
     var pending by mutableStateOf<List<AskAnswer>>(emptyList())
@@ -69,46 +73,56 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         private set
     var busy by mutableStateOf(false)
         private set
-    /** Where Send was tapped: only there the form says what came of it and asks for the code. An answer that waits for the connection has a line of its own. */
+    /** Where an answer was tapped: only there the page says what came of it and asks for the code. An answer that waits for the connection has a line of its own. */
     private var from by mutableStateOf<String?>(null)
     fun resultsAt(place: String): List<AskResult> = if (vm.locked || from != place) emptyList() else results.filter { it.text != ASK_KEPT }
+    /** The requests that [place] still says something of and that are not in [rows], the open ones there. */
+    fun leftOver(place: String, rows: List<AskRow>): List<AskRow> = resultsAt(place).map { it.row }.filter { r -> rows.none { it.noteKey == r.noteKey } }
     fun pendingAt(place: String): List<AskAnswer> = if (vm.locked || from != place) emptyList() else pending
-    fun closeResults() { clearJob?.cancel(); results.clear() }
+    /** The answer that went, or that has nothing left to be answered again: its request is gone, or the app keeps it. */
+    private fun over(r: AskResult): Boolean = r.done || r.text == ASK_KEPT || waiting.current(r.row) == null
 
     /** The user's own choice, or else what an agent suggests, where that may be marked. */
     fun pickOf(row: AskRow): AskPick? = picks[row.key] ?: suggested(row)
-    /** The mark is only a suggestion: the user has not touched this request. */
-    fun onlySuggested(row: AskRow): Boolean = row.key !in picks && suggested(row) != null
     private fun suggested(row: AskRow): AskPick? {
         val hint = waiting.hintOf(row) ?: return null
         return if (!hint.approve) AskPick.NO else if (!hint.odd && row.item.approveCanBeMarked() && !waiting.hidden(row)) AskPick.YES else null
     }
-    fun pick(row: AskRow, pick: AskPick) {
-        if (busy || pick == AskPick.YES && waiting.hidden(row)) return
-        stopCode()
-        picks[row.key] = pick
+    /** The answer to [row] is on its way, or waits for a code. */
+    fun onItsWay(row: AskRow): Boolean = row.key in sending || pending.any { it.row.key == row.key }
+    fun sending(row: AskRow): Boolean = row.key in sending
+
+    /** Put off with Not now. */
+    fun putOff(row: AskRow): Boolean = row.key in folded
+
+    /** One tap on an answer of [row]'s card at [place]: it goes at once, or with the code of its server. */
+    fun choose(place: String, row: AskRow, pick: AskPick) {
+        if (row.key in sending || pick == AskPick.YES && waiting.hidden(row)) return
+        val again = sure == row.key
+        sure = null
+        if (pick == AskPick.YES && !again && askConfirmWhy(row.item) != null) { sure = row.key; return }
+        if (pick != AskPick.LATER) return send(place, listOf(AskAnswer(row, pick == AskPick.YES)))
+        takeBack(listOf(row))
+        results.removeAll { it.row.noteKey == row.noteKey }
+        picks.remove(row.key)
+        folded[row.key] = true
     }
 
-    /** The answers chosen in [rows], which are the ones on screen. */
-    fun picked(rows: List<AskRow>): List<AskAnswer> = rows.mapNotNull { r -> pickOf(r)?.takeIf { it != AskPick.LATER }?.let { AskAnswer(r, it == AskPick.YES) } }
-
-    /** [rows] without those that were put off or whose answer waits for the connection. */
-    fun asked(rows: List<AskRow>): List<AskRow> = rows.filter { it.key !in folded && waiting.chat.heldFor(it) == null }
-    fun putOff(rows: List<AskRow>): List<AskRow> = rows.filter { it.key in folded }
-    /** [pick], and on to the next request without one, or to the review. */
-    fun choose(place: String, rows: List<AskRow>, row: AskRow, pick: AskPick) {
-        pick(row, pick)
-        // 2.3.0: one tap for each question, and the last one sends. Only what the user chose here goes that way, and a
-        // yes that wants a second look ([askConfirmWhy]) still gets the review.
-        if (rows.all { it.key in picks } && rows.none { picks[it.key] == AskPick.YES && askConfirmWhy(it.item) != null }) return send(place, rows)
-        val open = rows.indices.filter { pickOf(rows[it]) == null }
-        turn(place, rows, open.firstOrNull { it > rows.indexOf(row) } ?: open.firstOrNull() ?: rows.size)
+    /** The answers to [rows] no longer wait for a code. */
+    private fun takeBack(rows: List<AskRow>) {
+        val keys = rows.map { it.noteKey }.toSet()
+        val (out, stay) = pending.partition { it.row.noteKey in keys }
+        if (out.isEmpty()) return
+        pending = stay
+        if (stay.isEmpty()) codeNote = null
+        out.forEach { ends.remove(it.row.key)?.invoke(false) }
     }
+
     /** [place] was left: the choices stay, but not the wait for a code, and what was put off is asked again. */
     fun leave(place: String) {
         unfold(folded.keys.toList())
-        seen.remove(place)
-        if (from == place && !busy) { stopCode(); dropSeen() }
+        sure = null
+        if (from == place && !busy) { stopCode(); results.removeAll { over(it) } }
     }
     /** The place that was just left, until it is sure that it stays so. */
     private var leaving: Pair<String, Job>? = null
@@ -129,66 +143,49 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         picks.keys.filter { it !in keys }.forEach(picks::remove)
         read.keys.filter { it !in keys }.forEach(read::remove)
         folded.keys.filter { it !in keys }.forEach(folded::remove)
+        // No code for a request that is gone, and nothing more said of one whose question is gone.
+        if (!busy) takeBack(pending.map { it.row }.filter { it.key !in keys })
+        if (clearJob?.isActive != true) scheduleClear()
     }
 
     /** The user wants to answer them after all. */
     fun askAgain(rows: List<AskRow>) = unfold(rows.map { it.key })
-    private fun unfold(keys: List<String>) = keys.forEach { if (folded.remove(it) != null) picks.remove(it) }
-
-    /** The request each place shows without having been turned to it. */
-    private val seen = HashMap<String, String>()
-    /** [place] shows [row] now: a suggestion that comes later does not turn the page. */
-    fun look(place: String, row: AskRow?) { if (row == null) seen.remove(place) else seen[place] = row.noteKey }
-
-    /**
-     * Where [place] is in [rows]: a request, or their number for the review. At first, and when its request is gone, the
-     * first one without a choice. One request alone shows its question until the user chooses, also with a suggestion.
-     */
-    fun page(place: String, rows: List<AskRow>): Int {
-        val here = at[place]
-        if (here == REVIEW) return rows.size
-        return rows.indexOfFirst { it.noteKey == here }.takeIf { it >= 0 } ?: rows.indexOfFirst { it.noteKey == seen[place] && it.key !in picks }.takeIf { it >= 0 }
-            ?: rows.indexOfFirst { pickOf(it) == null || rows.size == 1 && it.key !in picks }.takeIf { it >= 0 } ?: rows.size
-    }
-    fun turn(place: String, rows: List<AskRow>, to: Int) { at[place] = rows.getOrNull(to)?.noteKey ?: REVIEW }
-
-    /** Sends what was chosen in [rows], each once. Where a server wants a code, its answers wait in [pending] for it. */
-    fun send(place: String, rows: List<AskRow>) {
-        if (busy) return
-        stopCode()
-        dropSeen()
-        from = place
-        at.remove(place)
-        seen.remove(place)
-        deliver(picked(rows), rows.filter { picks[it.key] == AskPick.LATER })
-    }
+    private fun unfold(keys: List<String>) = keys.forEach { folded.remove(it) }
 
     /** 2.3.0: told once for each request of [sendAlone] whether it went. */
     private val ends = HashMap<String, (Boolean) -> Unit>()
 
-    /** Sends [answers] as they were on screen, as one form does, but each on its own: [came] is called once for each. */
+    /** Sends [answers] as one tap of the user's, but each on its own: [came] is called once for each. */
     fun sendAlone(place: String, answers: List<AskAnswer>, came: (Boolean) -> Unit) {
         if (busy) return answers.forEach { came(false) }
-        stopCode()
-        dropSeen()
-        from = place
+        takeBack(answers.map { it.row })
         answers.forEach { ends[it.row.key] = came }
-        deliver(answers, emptyList())
+        send(place, answers)
     }
 
-    private fun deliver(chosen: List<AskAnswer>, later: List<AskRow>) {
+    /** Sends [answers], each once. Where a server wants a code, they wait in [pending] for it, with those that wait already. */
+    fun send(place: String, answers: List<AskAnswer>) {
+        val go = answers.filter { it.row.key !in sending }
+        if (go.isEmpty()) return
+        from = place
+        go.forEach { sending[it.row.key] = true; picks[it.row.key] = if (it.approve) AskPick.YES else AskPick.NO }
         // Answering a request again takes the place of what was said of it before.
-        results.removeAll { old -> chosen.any { it.row.noteKey == old.row.noteKey } }
-        if (chosen.isEmpty()) return later.forEach { folded[it.key] = true }
-        run {
+        results.removeAll { old -> go.any { it.row.noteKey == old.row.noteKey } }
+        next.add(go)
+        if (!busy) sendNext()
+    }
+
+    private fun sendNext() {
+        val chosen = next.removeFirstOrNull() ?: return
+        run(chosen) {
+            // One that is given again with the same choice, or another, is not in it twice.
+            pending = pending.filter { old -> chosen.none { it.row.noteKey == old.row.noteKey } }
             val answers = fit(chosen)
             if (answers.isEmpty()) return@run
-            later.forEach { folded[it.key] = true }
             val came = coroutineScope { answers.groupBy { it.row.serverId }.map { (server, some) -> async { sendTo(server, some) } }.awaitAll() }.flatten().associateBy { it.row.key }
             // In the order of the list, whichever server was first.
             keep(answers.mapNotNull { came[it.row.key] })
-            pending = answers.filter { it.row.key !in came }
-            scheduleClear()
+            pending = pending + answers.filter { it.row.key !in came }
         }
     }
 
@@ -198,7 +195,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         if (busy || !Regex("[0-9]{6}").matches(code)) return
         val some = pending.filter { it.row.serverId == server }
         codeNote = null
-        run {
+        run(some) {
             val go = fit(some)
             pending = pending - (some - go.toSet()).toSet()
             if (go.isEmpty()) return@run
@@ -209,31 +206,31 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
             else {
                 pending = pending - go.toSet()
                 keep(go.map { AskResult(it.row, it.approve, came[it.row.key] ?: ASK_ON_ITS_WAY, waiting.took(it.row)) })
-                scheduleClear()
             }
         }
     }
 
-    /** Back from the code to the choices, which stay. */
+    /** The code is not given: nothing is sent, and each card takes an answer again. */
     fun stopCode() {
         if (busy) return
-        val asked = pending.isNotEmpty()
-        pending.forEach { ends.remove(it.row.key)?.invoke(false) }
-        pending = emptyList()
-        codeNote = null
-        if (asked) scheduleClear()
+        takeBack(pending.map { it.row })
     }
-    /** The results that need no more reading. One that did not go through is not among them. */
-    private fun dropSeen() { results.removeAll { it.done || it.text == ASK_KEPT } }
 
-    private fun run(send: suspend () -> Unit) {
+    /** [send], and then what was tapped meanwhile. */
+    private fun run(answers: List<AskAnswer>, send: suspend () -> Unit) {
         busy = true
-        vm.viewModelScope.launch { try { send() } finally { busy = false } }
+        answers.forEach { sending[it.row.key] = true }
+        vm.viewModelScope.launch {
+            try { send() } finally { busy = false; answers.forEach { sending.remove(it.row.key) } }
+            scheduleClear()
+            sendNext()
+        }
     }
 
     /**
-     * Reads the lists as they are now and returns what may go out. When a chosen request changed, no answer of a form
-     * goes and no code is used; an answer that goes [AskAnswer.alone] is held back by its own change only. [results] say so.
+     * Reads the lists as they are now and returns what may go out. When one of several that go with one code changed, none
+     * of them goes and the code is not used; an answer that goes [AskAnswer.alone] is held back by its own change only.
+     * [results] say so.
      */
     private suspend fun fit(answers: List<AskAnswer>): List<AskAnswer> {
         val stale = waiting.recheck(answers.map { it.row to it.approve }).filterValues { it == ASK_CHANGED || it == ASK_GONE }
@@ -254,16 +251,16 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     }
 
     /**
-     * After a while the answers that went through are taken off; one that did not stays until he closes it. Not while a
-     * code is still asked for. A screen reader gets longer.
+     * After a while what is [over] is taken off by itself. An answer that did not go through stays on its card until it is
+     * given again or its question is gone. A screen reader gets longer.
      */
     private fun scheduleClear() {
         clearJob?.cancel()
-        if (pending.isNotEmpty() || results.none { it.done }) return
+        if (results.none { over(it) }) return
         val am = vm.getApplication<Application>().getSystemService(AccessibilityManager::class.java)
         var ms = if (am.isTouchExplorationEnabled) SPOKEN_RESULTS_MS else RESULTS_MS
         if (Build.VERSION.SDK_INT >= 29) ms = maxOf(ms, am.getRecommendedTimeoutMillis(ms.toInt(), AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS).toLong())
-        clearJob = vm.viewModelScope.launch { delay(ms); results.removeAll { it.done } }
+        clearJob = vm.viewModelScope.launch { delay(ms); results.removeAll { over(it) } }
     }
 
     /** What came of [answers]; those that need a code are not in it. */
@@ -358,7 +355,6 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     fun decline(server: String) { declinedNow = (declined() + server).also { prefs().edit().putStringSet("approvals_no", it).apply() } }
 }
 
-private const val REVIEW = "review"
 private const val WAIT_SECONDS = 50L
 private const val BACK_MS = 2_000L
 private const val RESULTS_MS = 6_000L

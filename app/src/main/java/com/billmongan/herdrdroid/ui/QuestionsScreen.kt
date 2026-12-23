@@ -13,11 +13,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
@@ -89,7 +92,7 @@ import kotlinx.coroutines.delay
  *
  * 2.2.33: it is the "Waiting on you" list now, over all servers: what stops an agent first, then the approval queues, the
  * messages that need a tap and the commands to run, the longest wait on top in each part ([waitingOrder]). An answered
- * row goes, and the next one takes its place.
+ * row goes, and the next one takes its place. 2.3.0: each request of a queue is a row of its own, so everything is there at once.
  */
 
 /** The drawer's "Waiting on you" item and its waiting count. */
@@ -135,7 +138,7 @@ internal fun needsReconnect(e: QuestionEntry): Boolean = e.state == EntryState.R
 fun QuestionsScreen(vm: AppViewModel) {
     val feed = vm.questionsFeed
     BackHandler(enabled = !vm.drawerOpen) { vm.goHome() }
-    Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.drawerOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "All agents", tint = Palette.Ink) }
             Text("Waiting on you", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
@@ -147,8 +150,8 @@ fun QuestionsScreen(vm: AppViewModel) {
 }
 
 /**
- * The list with its forms and dialogs, on the page and in the sheet over a chat ([WaitingSheet]). [place] is the approval
- * form's; [own], of the sheet, is left out.
+ * The list with its cards and dialogs, on the page and in the sheet over a chat ([WaitingSheet]). [place] is the approval
+ * answers'; [own], of the sheet, is left out.
  */
 @Composable
 internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatOwn?, listPlace: com.billmongan.herdrdroid.questions.WaitingPlace) {
@@ -173,8 +176,10 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
     CommandOutput(vm)
     OverChat(vm.notice, onDismiss = { vm.notice = null })
     fun mine(server: String, pane: String) = own?.pane(server, pane) == true
-    val asks = vm.waiting.open().filter { own == null || it.noteKey !in own.asks }.sortedWith(compareBy({ it.since }, { it.key }))
-    val held = vm.waiting.chat.allHeld().filter { own == null || it.row.noteKey !in own.asks }
+    val open = vm.waiting.open().filter { own == null || it.noteKey !in own.asks }
+    val held = vm.waiting.chat.allHeld().map { it.row }.filter { h -> (own == null || h.noteKey !in own.asks) && open.none { it.noteKey == h.noteKey } }
+    // Also those that are gone, for as long as the page says what came of them.
+    val asks = (open + held).let { it + vm.waiting.batch.leftOver(place, it) }
     DisposableEffect(Unit) { vm.waiting.batch.enter(place); onDispose { vm.waiting.batch.exit(place) } }
     // What the chat shows itself is left to the chat.
     val recommended = vm.recommendations(own?.let { o -> { server, pane, ask -> ask?.let { it in o.asks } ?: o.pane(server, pane) } })
@@ -260,8 +265,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         } },
         gatewaySince = vm.waiting::gatewaySince,
         asks = asks,
-        askForm = if (asks.isEmpty() && vm.waiting.batch.resultsAt(place).isEmpty() && held.isEmpty()) null
-            else { -> ApprovalForm(vm, place, asks, held) },
+        askCard = { row -> Box(Modifier.padding(horizontal = 12.dp)) { AskCard(vm, place, row, open = row in open) } },
         askOffer = {
             vm.waiting.chat.stalled().filterNot { own != null && it.serverId == own.serverId && it.item.namesPane(own.of) }
                 .forEach { r -> androidx.compose.runtime.key(r.key) { AskNudge(vm.waiting.chat, r) } }
@@ -276,6 +280,8 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         place = listPlace,
         nothingText = if (own == null) NOTHING_WAITS else "Nothing else waits for you",
     ) }
+    // Under the list, where it is in view whichever answer was tapped and moves no card.
+    Box(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) { AskCode(vm, place, open) }
     // Over a chat too: PaneAskCards leaves it to the sheet.
     AskTerminalHost(vm)
     vm.approveAllPending?.takeIf {
@@ -387,8 +393,8 @@ internal fun QuestionsList(
     gatewaySince: (com.billmongan.herdrdroid.hermes.GatewayPrompt) -> Long = { 0L },
     /** 2.2.33: requests in the servers' approval queues. */
     asks: List<AskRow> = emptyList(),
-    /** The form for [asks], in the place of the one that waits longest; also there while it says what came of the last ones. */
-    askForm: (@Composable () -> Unit)? = null,
+    /** The card of one of [asks]. */
+    askCard: @Composable (AskRow) -> Unit = {},
     /** Under the list: the Approvals plugin, for a server that has a queue and no plugin. */
     askOffer: (@Composable () -> Unit)? = null,
     /** 2.2.33: messages that nothing sends without you. */
@@ -406,7 +412,7 @@ internal fun QuestionsList(
     top: (@Composable () -> Unit)? = null,
     nothingText: String = NOTHING_WAITS,
 ) {
-    val nothing = entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && askForm == null && messages.isEmpty() && prose.isEmpty()
+    val nothing = entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && asks.isEmpty() && messages.isEmpty() && prose.isEmpty()
     if (nothing) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             NothingWaits(nothingText)
@@ -419,13 +425,12 @@ internal fun QuestionsList(
         gateway.mapTo(this) { Waiting.Gateway(it, gatewaySince(it)) }
         hermes.mapTo(this) { Waiting.Hermes(it) }
         prose.mapTo(this) { Waiting.Prose(it) }
-        if (askForm != null) asks.minByOrNull { it.since }?.let { add(Waiting.Approval(it)) }
+        asks.mapTo(this) { Waiting.Approval(it) }
         messages.mapTo(this) { Waiting.Message(it) }
         bang.mapTo(this) { Waiting.Command(it) }
     })
     val slots = buildList<Slot> {
         if (top != null) add(Slot("recommended") { top() })
-        if (askForm != null && asks.isEmpty()) add(Slot("asks") { askForm() })
         var lastHeader: String? = null
         rows.forEachIndexed { index, w ->
             val header = when (w) {
@@ -443,7 +448,7 @@ internal fun QuestionsList(
                         modifier = Modifier.padding(start = 16.dp, top = 8.dp).semantics { heading() })
                 })
             }
-            add(Slot(if (w is Waiting.Approval) "asks" else w.key) { when (w) {
+            add(Slot(w.key) { when (w) {
                 is Waiting.Question -> KeepGuard { w.entry.let { e -> entryScope(e) {
                     QuestionEntryCard(e, now, sending(e), whole = remember(e.prompt, e.state, e.readAt, now) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
                         carried = carriedAnswer(e),
@@ -463,7 +468,7 @@ internal fun QuestionsList(
                 is Waiting.Hermes -> hermesCard(w.card)
                 is Waiting.Prose -> ProseCard(w.wait, now, onOpen = { onProseOpen(w.wait) }, onDismiss = { onProseDismiss(w.wait) },
                     onSend = { onProseSend(w.wait, it) }, failed = proseFailed(w.wait))
-                is Waiting.Approval -> askForm?.invoke()
+                is Waiting.Approval -> askCard(w.row)
                 is Waiting.Message -> StuckMessageCard(w.message, now, onSend = if (w.message.queued != null) ({ onMessageSend(w.message) }) else null,
                     onOpen = { onMessageOpen(w.message) })
                 is Waiting.Command -> bangCard(w.card)
