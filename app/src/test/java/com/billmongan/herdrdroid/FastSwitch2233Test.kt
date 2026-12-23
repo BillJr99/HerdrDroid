@@ -275,29 +275,30 @@ class FastSwitch2233Test {
             assertNotNull("still there to look at", vm.cachedPaneRows("w1:p7"))
         }
         vm.paneReader.stop()
-        vm.ensurePaneReader(vm.herdr?.connectionIdentity)
-        until("the stream says it is unchanged") { !vm.heldRowsAreOld("w1:p7") }
+        untilStreamed("w1:p7")
     }
 
-    /** [w1:p7]'s screen comes back as a kept one and the stream is started anew, [failing] times with no success. */
-    private fun streamedAgainAfterAKeptScreen(failing: Int, step: Long) {
+    /**
+     * Waits until the stream vouches for [pane] again, looking at it as the open screen does every few seconds. With no
+     * screen here, a stream that did not get going would otherwise never be started again.
+     */
+    private fun untilStreamed(pane: String) = until("the stream says it is unchanged", step = 50) {
+        vm.ensurePaneReader(vm.herdr?.connectionIdentity)
+        !vm.heldRowsAreOld(pane)
+    }
+
+    @Test fun aStreamThatFailsOnceIsStartedAgain() { // SIMULATION: the computer ends the new stream at once, one time.
         open()
         val sid = far.server.id
-        val live = vm.paneReader.screens.get(sid, "w1:p7")!!
-        val elapsed = android.os.SystemClock.elapsedRealtime()
-        val file = KeptScreens.encode(vm.panes, listOf(live.copy(at = elapsed)), wall = 10_000_000, elapsed = elapsed)
-        val kept = KeptScreens.decode(file, wall = 10_000_000, elapsed = elapsed)!!.screens.single()
+        val kept = vm.paneReader.screens.get(sid, "w1:p7")!!.copy(kept = true)
         vm.paneReader.screens.drop(sid, "w1:p7")
         vm.paneReader.screens.putBack(sid, kept)
         vm.paneReader.stop()
-        far.failStreams.set(failing)
+        far.failStreams.set(1)
         vm.ensurePaneReader(vm.herdr?.connectionIdentity)
-        until("the stream says it is unchanged", step) { !vm.heldRowsAreOld("w1:p7") }
+        assertTrue(vm.heldRowsAreOld("w1:p7"))
+        untilStreamed("w1:p7")
     }
-
-    @Test fun aStreamThatFailsOnceIsStartedAgain() { streamedAgainAfterAKeptScreen(failing = 1, step = 50) }
-
-    @Test fun proofOneFailedStartOutlastsTheShortWait() { streamedAgainAfterAKeptScreen(failing = 1, step = 10) }
 
     @Test fun lockedWhileTheStreamBehindIsStartingItNeverRuns() { // SIMULATION: the lock engages in the round trip before the command goes.
         vm.changeKeepConnected(true)

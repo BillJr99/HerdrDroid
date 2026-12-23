@@ -458,6 +458,13 @@ def user_items(key, text, out, via=None):
     if m:
         out.append({"k": key, "t": "user", "text": "! " + m.group(1).strip()})
         return
+    # The same in Codex, which keeps the command and what it printed in one record.
+    m = re.match(r"<user_shell_command>\s*<command>\s*(.*?)\s*</command>\s*<result>(.*?)</result>", text, re.S)
+    if m:
+        out.append({"k": key, "t": "user", "text": "! " + m.group(1)})
+        body = m.group(2).partition("Output:")[2].strip()
+        out.append({"k": key + "o", "t": "note", "text": first_line(body, 200) if body else "(no output)"})
+        return
     if text.startswith("<bash-stdout>") or text.startswith("<bash-stderr>"):
         body = (re.sub(r"</?bash-std(out|err)>", "\n", text)).strip()
         moved = BASH_MOVED.search(body)

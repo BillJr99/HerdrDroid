@@ -123,33 +123,55 @@ internal class BangCardStore(load: () -> String? = { null }, private val save: (
     private fun hash(serverId: String, pane: Pane, id: String) =
         sha256Hex(listOf(serverId, pane.id, pane.sessionId ?: pane.terminalId, id).joinToString("\u0000").toByteArray())
 
-    /** A card made by hand has no place in a chat: its command stands for it. */
-    private fun hashes(c: BangCard) = c.request.ids.ifEmpty { setOf(c.request.command) }.map { hash(c.serverId, c.pane, it) }
-
-    private fun mark(c: BangCard, kind: Kind) {
-        val ids = hashes(c)
-        if (ids.all { marks[it] == kind }) return
-        ids.forEach { marks.remove(it); marks[it] = kind }
-        while (marks.size > MAX_MARKS) marks.remove(marks.keys.first())
-        save(marks.entries.joinToString("\n") { "${it.value.name} ${it.key}" })
+    /**
+     * 2.2.33: what is remembered of [id], moved to the end of the list each time it is read. Herdr may list a pane before
+     * it knows the session; a mark made then is taken over once by the session that gets its name, and by no later one.
+     */
+    private fun kind(serverId: String, pane: Pane, id: String): Kind? {
+        val key = hash(serverId, pane, id)
+        marks.remove(key)?.let { marks[key] = it; return it }
+        if (pane.sessionId == null || pane.terminalId == null) return null
+        val early = marks.remove(hash(serverId, pane.copy(sessionId = null), id)) ?: return null
+        marks[key] = early
+        persist()
+        return early
     }
 
-    private fun stepHashes(c: BangCard, i: Int) = c.request.ids.ifEmpty { setOf(c.request.command) }.map { hash(c.serverId, c.pane, "$it\u0001$i") }
+    /** A card made by hand has no place in a chat: its command stands for it. */
+    private fun ids(c: BangCard) = c.request.ids.ifEmpty { setOf(c.request.command) }
+    private fun hashes(c: BangCard) = ids(c).map { hash(c.serverId, c.pane, it) }
+    private fun kinds(c: BangCard) = ids(c).map { kind(c.serverId, c.pane, it) }
+
+    private fun persist() = save(marks.entries.joinToString("\n") { "${it.value.name} ${it.key}" })
+
+    /** Past [MAX_MARKS] the oldest go, those never answered first: an answer given is not lost to other chats' requests. */
+    private fun remember(keys: List<String>, kind: Kind) {
+        keys.forEach { marks.remove(it); marks[it] = kind }
+        val over = marks.size - MAX_MARKS
+        if (over > 0) marks.entries.filter { it.value == Kind.OPEN && it.key !in keys }.take(over).map { it.key }.forEach(marks::remove)
+        while (marks.size > MAX_MARKS) marks.remove(marks.keys.first())
+        persist()
+    }
+
+    private fun mark(c: BangCard, kind: Kind) {
+        if (kinds(c).all { it == kind }) return
+        remember(hashes(c), kind)
+    }
+
+    private fun stepIds(c: BangCard, i: Int) = ids(c).map { "$it\u0001$i" }
 
     /** 2.2.33: command [i] of [c] was taken ([sure]) or may have run; either way it is not sent again. Ends the card with its last one. */
     fun stepDone(c: BangCard, i: Int, sure: Boolean) {
-        stepHashes(c, i).forEach { marks.remove(it); marks[it] = if (sure) Kind.SETTLED else Kind.BEGUN }
-        while (marks.size > MAX_MARKS) marks.remove(marks.keys.first())
-        save(marks.entries.joinToString("\n") { "${it.value.name} ${it.key}" })
+        remember(stepIds(c, i).map { hash(c.serverId, c.pane, it) }, if (sure) Kind.SETTLED else Kind.BEGUN)
     }
 
     /** Null while command [i] of [c] is still to be sent; else whether it was surely taken. */
-    fun step(c: BangCard, i: Int): Boolean? = stepHashes(c, i).firstNotNullOfOrNull { marks[it] }?.let { it == Kind.SETTLED }
+    fun step(c: BangCard, i: Int): Boolean? = stepIds(c, i).map { kind(c.serverId, c.pane, it) }.firstNotNullOfOrNull { it }?.let { it == Kind.SETTLED }
 
-    fun settled(serverId: String, pane: Pane, id: String) = marks[hash(serverId, pane, id)] == Kind.SETTLED
-    fun known(serverId: String, pane: Pane, id: String) = marks[hash(serverId, pane, id)] != null
+    fun settled(serverId: String, pane: Pane, id: String) = kind(serverId, pane, id) == Kind.SETTLED
+    fun known(serverId: String, pane: Pane, id: String) = kind(serverId, pane, id) != null
     /** A run of [card] began and how it ended was never seen: the app was closed, or the link broke. */
-    fun begun(card: BangCard) = hashes(card).any { marks[it] == Kind.BEGUN }
+    fun begun(card: BangCard) = Kind.BEGUN in kinds(card)
 
     /**
      * The newest read of [pane]'s chat asks for [found]. They are the pane's cards now, without the answered ones; a card
@@ -170,7 +192,7 @@ internal class BangCardStore(load: () -> String? = { null }, private val save: (
         // Asked for again after it ran: a new request, with its own Run.
         val again = fresh.filter { runs[it.key]?.state == BangState.RAN }.map { it.key }
         runs = runs - (mine.map { it.key }.toSet() - all.keys) - again.toSet()
-        fresh.filter { c -> hashes(c).any { marks[it] == null } }.forEach { mark(it, if (begun(it)) Kind.BEGUN else Kind.OPEN) }
+        fresh.filter { c -> null in kinds(c) }.forEach { mark(it, if (begun(it)) Kind.BEGUN else Kind.OPEN) }
     }
 
     /** Dismissed: the card goes for good. */
@@ -182,7 +204,7 @@ internal class BangCardStore(load: () -> String? = { null }, private val save: (
         if (shellAsk?.card?.key == card.key) shellAsk = null
     }
 
-    fun isSettled(card: BangCard): Boolean = hashes(card).any { marks[it] == Kind.SETTLED }
+    fun isSettled(card: BangCard): Boolean = Kind.SETTLED in kinds(card)
 
     fun put(card: BangCard, run: BangRun?) { runs = if (run == null) runs - card.key else runs + (card.key to run) }
 
@@ -220,6 +242,30 @@ internal fun AppViewModel.readBangCards(serverId: String, pane: Pane, items: Lis
     val found = BangCommands.requests(items, { bangCards.settled(serverId, pane, it) }, { bangCards.known(serverId, pane, it) }, turnOver(pane))
         .filter { r -> recent(r) || r.ids.any { bangCards.known(serverId, pane, it) } }
     bangCards.seen(serverId, pane, found, System.currentTimeMillis(), items.mapTo(HashSet()) { it.key })
+    takeUpRows(serverId, pane)
+}
+
+/** The queue row that types [text] for [card]: its own command, in its pane, for the same agent; not one of [used]. */
+private fun AppViewModel.rowFor(card: BangCard, text: String, used: Set<Long>): Long? = queued.firstOrNull {
+    it.id !in used && it.command && it.text == text.trim() && it.serverId == card.serverId && it.paneId == card.paneId &&
+        (it.occupant ?: it.writtenFor)?.sameCardOccupant(card.pane) != false
+}?.id
+
+/**
+ * 2.2.33: the queue outlives the app and a tap does not. A card read again beside its rows is one thing with them: it says
+ * what they say, its Run sends those rows, and its Dismiss takes them back. Run never adds a second row.
+ */
+private fun AppViewModel.takeUpRows(serverId: String, pane: Pane) {
+    for (card in bangCards.cards.filter { it.serverId == serverId && it.paneId == pane.id && it.sameOccupant(pane) }) {
+        if (!card.composer || card.key in bangCards.runs) continue
+        val texts = if (card.several) checkNotNull(card.request.typed) else listOf(card.displayed)
+        val used = HashSet<Long>()
+        val rows = texts.mapIndexed { i, text ->
+            if (card.several && bangCards.step(card, i) != null) 0L else rowFor(card, text, used)?.also { used += it } ?: 0L
+        }
+        if (used.isEmpty()) continue
+        bangCards.put(card, if (card.several) BangRun(BangState.QUEUED, rows = rows) else BangRun(BangState.QUEUED, rowId = rows.single()))
+    }
 }
 
 /**
@@ -314,9 +360,14 @@ internal fun AppViewModel.bangRun(card: BangCard): BangRun {
             else -> BangState.QUEUED
         })
     }
-    if (now.state != BangState.QUEUED || !linkDown) return now
-    // A queue row outlives the app; a tap that waits for a new tab does not.
-    return now.copy(note = "It runs by itself once the app is connected again." + if (now.rowId == null) " If the app closes first, the card asks again." else "")
+    if (now.state != BangState.QUEUED) return now
+    // A row that waits for a tap holds every later row of its pane.
+    val before = now.rowId?.let { id -> queued.take(queued.indexOfFirst { it.id == id }.coerceAtLeast(0)) }.orEmpty()
+        .firstOrNull { it.serverId == card.serverId && it.paneId == card.paneId && it.stuck }
+    if (before != null) return now.copy(note = "Waits for your answer on the ${if (before.command) "command" else "message"} before it.")
+    if (!linkDown) return now
+    // Neither a tap that waits for a new tab nor a queued row runs on by itself after the app is closed.
+    return now.copy(note = "It runs by itself once the app is connected again. If the app closes first, the card asks again.")
 }
 
 private const val MAY_HAVE_RUN = "This may already have run. Check the chat before you run it again."
@@ -386,9 +437,7 @@ private fun AppViewModel.runSteps(card: BangCard, live: Pane, now: BangRun) {
     // Rows that outlived the app, or a skipped one, are taken up again, never doubled.
     val rows = texts.mapIndexed { i, text ->
         if (bangCards.step(card, i) != null) 0L
-        else queued.firstOrNull {
-            it.id !in used && it.command && it.text == text && it.serverId == card.serverId && it.paneId == card.paneId
-        }?.id?.also { used += it } ?: 0L
+        else rowFor(card, text, used)?.also { used += it } ?: 0L
     }
     if (used.isEmpty()) {
         val todo = texts.indices.filter { bangCards.step(card, it) == null }

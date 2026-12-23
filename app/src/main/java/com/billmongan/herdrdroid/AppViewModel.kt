@@ -12330,7 +12330,7 @@ class AppViewModel internal constructor(
             if (q.command) {
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (now - q.askedAt > QueuedPrompt.COMMAND_WAIT_MS)
-                    updateQueued(q.id) { it.copy(needsTap = true, note = "Not run: it waited for over an hour. Tap Send immediately to run it now.") }
+                    updateQueued(q.id) { it.copy(needsTap = true, note = "Not run: it waited for over an hour. Run it again if you still want it.") }
                 else if (q.tries == 0 || now - q.triedAt >= QueuedPrompt.COMMAND_RETRY_MS) runQueuedCommand(q, p)
                 continue
             }
