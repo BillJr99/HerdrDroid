@@ -3,18 +3,15 @@ package com.billmongan.herdrdroid.ui
 import android.content.Context
 import android.text.format.DateFormat
 import android.text.format.DateUtils
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Surface
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,7 +27,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,43 +65,45 @@ internal fun awayGapLine(gaps: List<AwayGap>, clock: (Long) -> String): String {
         else "Since $since, ${gaps.size} servers could not be read: ${gaps.joinToString { it.server }}"
 }
 
-/**
- * 2.2.33: what happened while the app was away. [needs] says whether a pane still waits, so a question answered
- * since the card was made is not shown as open.
- */
-@OptIn(ExperimentalLayoutApi::class)
+/** What there is to show of a summary: null for none. [needs] says whether a pane still waits, so a question answered since is not shown as open. */
+internal fun AwaySummary?.showing(needs: (AwayEvent) -> Boolean): AwaySummary? =
+    this?.copy(events = events.filter { it.kind != AwayKind.NEEDS_YOU || needs(it) })?.takeIf { it.events.isNotEmpty() || it.gaps.isNotEmpty() }
+
+/** 2.3.0: the "While you were away" window, opened from the drawer. [now] is what [showing] left. */
 @Composable
-internal fun AwayCard(summary: AwaySummary, needs: (AwayEvent) -> Boolean, onOpen: (AwayEvent) -> Unit, onDismiss: () -> Unit) {
+internal fun AwayWindow(now: AwaySummary?, onOpen: (AwayEvent) -> Unit, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        modifier = Modifier.testTag("away-window"),
+        title = { Text("While you were away", modifier = Modifier.semantics { heading() }) },
+        text = { if (now == null) Text("Nothing happened while you were away.") else AwayList(now, onOpen) },
+        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+    )
+}
+
+@Composable
+private fun AwayList(now: AwaySummary, onOpen: (AwayEvent) -> Unit) {
     val context = LocalContext.current
     val clock = { at: Long -> awayClock(context, at) }
-    var all by remember(summary.back) { mutableStateOf(false) }
-    val now = summary.copy(events = summary.events.filter { it.kind != AwayKind.NEEDS_YOU || needs(it) })
-    if (now.events.isEmpty() && now.gaps.isEmpty()) return
+    var all by remember(now.back) { mutableStateOf(false) }
     val rows = if (all) now.all() else now.short()
     val many = now.events.distinctBy { it.serverId }.size > 1
-    Surface(shape = RoundedCornerShape(14.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line),
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("away-card")) {
-        Column(Modifier.padding(12.dp)) {
-            Text("While you were away, since ${clock(summary.left)}", color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
-                modifier = Modifier.semantics { heading() })
-            rows.forEach { e ->
-                key(e.line) {
-                    val color = when (e.kind) {
-                        AwayKind.NEEDS_YOU -> Palette.OrangeInk
-                        AwayKind.FAILED, AwayKind.SEND_FAILED -> Palette.Red
-                        else -> Palette.Ink
-                    }
-                    Text(awayLine(e, many, clock), color = color, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth()
-                            .clickable(enabled = !e.closed, onClickLabel = "Open ${e.name}", role = Role.Button) { onOpen(e) }
-                            .heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).testTag("away-row"))
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        Text("Since ${clock(now.left)}", color = Palette.Muted, fontSize = 13.sp)
+        rows.forEach { e ->
+            key(e.line) {
+                val color = when (e.kind) {
+                    AwayKind.NEEDS_YOU -> Palette.OrangeInk
+                    AwayKind.FAILED, AwayKind.SEND_FAILED -> Palette.Red
+                    else -> Palette.Ink
                 }
-            }
-            if (now.gaps.isNotEmpty()) Text(awayGapLine(now.gaps, clock), color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = onDismiss) { Text("Dismiss") }
-                if (!all && rows.size < now.events.size) TextButton(onClick = { all = true }) { Text("Show all ${now.events.size}") }
+                Text(awayLine(e, many, clock), color = color, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable(enabled = !e.closed, onClickLabel = "Open ${e.name}", role = Role.Button) { onOpen(e) }
+                        .heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).testTag("away-row"))
             }
         }
+        if (now.gaps.isNotEmpty()) Text(awayGapLine(now.gaps, clock), color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
+        if (!all && rows.size < now.events.size) TextButton(onClick = { all = true }) { Text("Show all ${now.events.size}") }
     }
 }

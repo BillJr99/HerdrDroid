@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -114,14 +113,6 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     color = Palette.Muted, fontSize = 13.sp,
                 )
             }
-            Section("Plugins") {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { vm.screen = Screen.Plugins(Screen.Settings(back)) }.testTag("settings-plugins"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Open Plugins: agent messaging, what agents are told, Coordinator messages, and the programs on your servers", color = Palette.Blue, fontSize = 16.sp)
-                }
-            }
             Section("Questions and approvals") { ApprovalCodeSettings(vm) }
             LocalVoiceUi.current?.let { VoiceSettings(it, HandsFreeService.active, vm.appLock) }
             // Only the palettes for the look in use now (with System, whichever the phone shows).
@@ -187,6 +178,11 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                         "app is open, so it can sleep when you're away.",
                     color = Palette.Muted, fontSize = 13.sp,
                 )
+            }
+            Section("Notifications") {
+                Text("The app makes a sound only when an agent needs you or stops with an error, when a message or answer fails, " +
+                    "or when an agent you follow finishes. The rest waits in one silent notification. " +
+                    "Notification settings you changed in Android stay as they are.", color = Palette.Muted, fontSize = 13.sp)
             }
             Section("Quiet hours") { QuietHoursSetting() }
             Section("Connection") { KeepConnectedSetting(vm) }

@@ -23,7 +23,17 @@ class AnswerRecommendedQueue230Test {
         } finally { rig.close(); rig.a.home.deleteRecursively(); rig.b.home.deleteRecursively() }
     }
 
-    private fun AskRig.tap(drawn: List<com.billmongan.herdrdroid.questions.Recommended>) { vm.answerRecommended(drawn); idle() }
+    private fun AskRig.tap(drawn: List<com.billmongan.herdrdroid.questions.Recommended>) {
+        // The bar marks a command read once all of it was on the screen.
+        drawn.forEach { d -> d.mustRead?.let { vm.waiting.batch.read[it] = true } }
+        vm.answerRecommended(drawn); idle()
+    }
+
+    @Test fun aYesWhoseCommandWasNeverOnScreenIsNotSent() = rig {
+        vm.answerRecommended(vm.recommendations().picks); idle()
+        assertEquals(0, a.decided.size)
+        assertEquals(listOf("Q-2" to "deny"), b.decided.map { it[0] to it[1] })
+    }
 
     @Test fun theSuggestedAnswersGoTogether() = rig {
         val drawn = vm.recommendations()

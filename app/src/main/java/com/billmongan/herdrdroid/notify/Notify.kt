@@ -471,10 +471,6 @@ object Notify {
     fun channels(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        // 2.2.33: an install from before has this channel already, and is told once what changed.
-        val prefs = com.billmongan.herdrdroid.store.AppPrefs(ctx)
-        if (prefs.quietNote == null) prefs.quietNote = if (nm.getNotificationChannel(ATTENTION) != null)
-            com.billmongan.herdrdroid.ui.QUIET_NOTE_SHOW else com.billmongan.herdrdroid.ui.QUIET_NOTE_SEEN
         nm.createNotificationChannel(
             NotificationChannel(ATTENTION, "Agents that need you or finished", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "An agent is waiting on a question, or finished its work."

@@ -37,15 +37,21 @@ internal class Recommended(
     /** Everything that was drawn: a tap sends only what still has the same. */
     val stamp: List<Any?>,
     val entry: QuestionEntry? = null, val choice: Choice? = null, val row: AskRow? = null,
+    /** A queue yes: it goes only once its whole command was on the screen. */
+    val mustRead: String? = null,
 )
 
 /** [others]: how many waiting ones need their own answer. */
 internal class Recommendations(val picks: List<Recommended>, val others: Int)
 
-internal fun AppViewModel.recommendations(): Recommendations {
+/** Whether one tap may send [r] now: a yes to a queue request only once [ApprovalBatch.read] has it. */
+internal fun AppViewModel.readyToSend(r: Recommended): Boolean = r.mustRead == null || waiting.batch.read[r.mustRead] == true
+
+/** [leftOut]: by server, pane and approval note key (null for a pane's question), what the screen shows elsewhere. */
+internal fun AppViewModel.recommendations(leftOut: ((String, String, String?) -> Boolean)? = null): Recommendations {
     if (locked) return Recommendations(emptyList(), 0)
-    val questions = visibleInboxQuestions().filter { it.state == EntryState.READY && it.prompt != null }
-    val asks = waiting.open()
+    val questions = visibleInboxQuestions().filter { it.state == EntryState.READY && it.prompt != null && leftOut?.invoke(it.source.serverId, it.source.pane.id, null) != true }
+    val asks = waiting.open().filter { leftOut?.invoke(it.serverId, "", it.noteKey) != true }
     val picks = questions.mapNotNull { recommendedQuestion(it) } + asks.mapNotNull { recommendedRequest(it) }
     return Recommendations(picks, questions.size + asks.size - picks.size)
 }
@@ -74,11 +80,12 @@ private fun AppViewModel.recommendedRequest(row: AskRow): Recommended? {
     val pick = if (hint.approve) AskPick.YES else AskPick.NO
     // [ApprovalBatch.pickOf] has the user's own choice first, and a yes only where the form may mark one.
     if (hint.odd || batch.busy || waiting.busy(row) || batch.pickOf(row) != pick || batch.asked(listOf(row)).isEmpty()) return null
-    if (hint.approve && askConfirmWhy(row.item) != null) return null
     val item = row.item
+    if (hint.approve && (askConfirmWhy(item) != null || !item.approveCanBeMarked() || waiting.hidden(row))) return null
     return Recommended("ask:" + row.key, row.serverId, row.serverLabel, waiting.chat.nameOf(row),
         listOf(inertLine(item.summary), inert(item.command)).filter { it.isNotBlank() }.joinToString("\n"),
-        if (hint.approve) "Approve" else "Deny", hint.by, listOf(row.key, hint), row = row)
+        if (hint.approve) "Approve" else "Deny", hint.by, listOf(row.key, hint), row = row,
+        mustRead = row.key.takeIf { hint.approve })
 }
 
 /** The one line that says what came of the tap; it goes by itself. */
@@ -105,7 +112,8 @@ internal class RecommendedRun(private val scope: CoroutineScope) {
 }
 
 /** The tap: [drawn] is what was on screen. */
-internal fun AppViewModel.answerRecommended(drawn: List<Recommended>) {
+internal fun AppViewModel.answerRecommended(shown: List<Recommended>, place: String = "list") {
+    val drawn = shown.filter { readyToSend(it) }
     if (locked || drawn.isEmpty()) return
     val now = recommendations().picks.associateBy { it.key }
     val came = recommendedRun.start(drawn.size)
@@ -128,6 +136,6 @@ internal fun AppViewModel.answerRecommended(drawn: List<Recommended>) {
             }
         }
     }
-    if (requests.isNotEmpty()) waiting.batch.sendAlone("list", requests, came)
+    if (requests.isNotEmpty()) waiting.batch.sendAlone(place, requests, came)
     questionsFeed.poke()
 }

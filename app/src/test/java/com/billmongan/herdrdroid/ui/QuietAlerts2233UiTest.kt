@@ -39,7 +39,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** 2.2.33: quiet hours in Settings, the one-time note and the follow item, with labels and at a large font. */
+/** 2.2.33: quiet hours in Settings and the follow item, with labels and at a large font. */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w320dp-h640dp")
 class QuietAlerts2233UiTest {
@@ -77,18 +77,6 @@ class QuietAlerts2233UiTest {
         listOf("quiet-start", "quiet-end", "quiet-needs-you").forEach { rule.onNodeWithTag(it).performScrollTo().assertIsDisplayed() }
         rule.onNodeWithContentDescription("Still sound when an agent needs me").assertExists()
         rule.onNodeWithText("No day is chosen, so quiet hours never start.").performScrollTo().assertIsDisplayed()
-    }
-
-    @Test fun theNoteGoesForGood() {
-        prefs.quietNote = QUIET_NOTE_SHOW
-        rule.setContent {
-            val note = rememberQuietNote()
-            if (note.value) QuietNote(onSettings = {}, onSeen = { note.value = false })
-        }
-        rule.onNodeWithTag("quiet-note").assertIsDisplayed()
-        rule.onNodeWithText("OK").performClick()
-        rule.onNodeWithTag("quiet-note").assertDoesNotExist()
-        rule.runOnIdle { assertEquals(QUIET_NOTE_SEEN, prefs.quietNote) }
     }
 
     @Test fun anAgentIsFollowedFromItsMenuOnlyWhileAlertsAreOn() {
