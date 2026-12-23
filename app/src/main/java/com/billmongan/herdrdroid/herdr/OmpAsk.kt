@@ -20,7 +20,9 @@ object OmpAsk {
         /** Which question holds the highlight (0-based), when one does. */
         val openAt: Int? = null,
         /** 2.2.32: where every chosen answer of each question sits; a checkbox question can have several, its [answers] one per line. */
-        val picksAt: List<List<Int>> = answerAt.map { listOfNotNull(it) }) {
+        val picksAt: List<List<Int>> = answerAt.map { listOfNotNull(it) },
+        /** 2.2.33: the box is taller than its place on the screen; [part] while only the rows on it are known ([OmpAskWhole]). */
+        val tall: Boolean = false, val part: Boolean = false) {
         val hasAllQuestions: Boolean get() = total > 0 && questions.size == total && answered in 0..total
         val allAnswered: Boolean get() = hasAllQuestions && answered == total
         /**
@@ -471,7 +473,7 @@ object OmpAsk {
 
     private fun promptCore(plain: String): Prompt? {
         val box = box(plain)
-        if (box?.scrolled == true) return OmpAskWhole.of(box)?.let(::promptOf)?.takeIf { it.selected != null }?.copy(ompTall = true) ?: partOf(box)
+        if (box?.scrolled == true) return OmpAskWhole.of(box)?.let(::promptOf)?.takeIf { it.selected != null }?.let { it.copy(ompAsk = it.ompAsk!!.copy(tall = true)) } ?: partOf(box)
         val d = parse(plain)
         val focusUnknown = d?.focusVisible == false
         val rows = box?.rows.orEmpty().filter(String::isNotBlank)
@@ -507,10 +509,10 @@ object OmpAsk {
         }
         val picks = rows.indices.filter { rows[it].picked }
         val state = State(listOf(heading), box.answered ?: 0, box.total, focus == null && box.rows.any { it.trim() == "❯ Submit" },
-            listOf(picks.joinToString("\n") { clean(rows[it].text) }.ifEmpty { null }), listOf(picks.firstOrNull()), 0.takeIf { focus != null }, listOf(picks))
+            listOf(picks.joinToString("\n") { clean(rows[it].text) }.ifEmpty { null }), listOf(picks.firstOrNull()), 0.takeIf { focus != null }, listOf(picks), tall = true, part = true)
         return Prompt(heading, choices, selected = focus?.let { (it + 1).toString() }, multi = rows.firstOrNull()?.box == true,
             parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, heading)) + texts.dropLast(1).map { QBlock(QKind.TEXT, it) }),
-            ompAsk = state, ompTall = true, ompPart = true)
+            ompAsk = state)
     }
 
     private fun promptOf(d: Dialog): Prompt {
