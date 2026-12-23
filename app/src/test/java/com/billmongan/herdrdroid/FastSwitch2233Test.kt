@@ -49,7 +49,8 @@ class FastSwitch2233Test {
     // Behind, a stream whose link dropped starts again at the next look, a minute later: those waits take 50 ms a step.
     /** What the app and the made-up computer were doing, for a test that waited in vain. */
     private fun state() = "screen ${vm.screen}, link ${vm.link}, connecting ${vm.connecting}, error ${vm.error}, panes ${vm.panes.size}, " +
-        "held ${vm.paneReader.screens.known(far.server.id).size}, stream ${vm.paneReader.connection != null}\n" +
+        "held ${vm.paneReader.screens.known(far.server.id).size}, stream ${vm.paneReader.connection != null}, " +
+        "retry in ${vm.paneReader.retryAt - android.os.SystemClock.elapsedRealtime()} ms, refused ${vm.paneReader.refused != null}\n" +
         far.commands.takeLast(15).joinToString("\n") { it.takeLast(120) } + "\n" + DiagLog.text().lines().takeLast(40).joinToString("\n")
     private fun open(v: AppViewModel = vm) {
         v.connect(far.server, "fixture", remember = false, openAgent = true)
@@ -277,6 +278,26 @@ class FastSwitch2233Test {
         vm.ensurePaneReader(vm.herdr?.connectionIdentity)
         until("the stream says it is unchanged") { !vm.heldRowsAreOld("w1:p7") }
     }
+
+    /** [w1:p7]'s screen comes back as a kept one and the stream is started anew, [failing] times with no success. */
+    private fun streamedAgainAfterAKeptScreen(failing: Int, step: Long) {
+        open()
+        val sid = far.server.id
+        val live = vm.paneReader.screens.get(sid, "w1:p7")!!
+        val elapsed = android.os.SystemClock.elapsedRealtime()
+        val file = KeptScreens.encode(vm.panes, listOf(live.copy(at = elapsed)), wall = 10_000_000, elapsed = elapsed)
+        val kept = KeptScreens.decode(file, wall = 10_000_000, elapsed = elapsed)!!.screens.single()
+        vm.paneReader.screens.drop(sid, "w1:p7")
+        vm.paneReader.screens.putBack(sid, kept)
+        vm.paneReader.stop()
+        far.failStreams.set(failing)
+        vm.ensurePaneReader(vm.herdr?.connectionIdentity)
+        until("the stream says it is unchanged", step) { !vm.heldRowsAreOld("w1:p7") }
+    }
+
+    @Test fun aStreamThatFailsOnceIsStartedAgain() { streamedAgainAfterAKeptScreen(failing = 1, step = 50) }
+
+    @Test fun proofOneFailedStartOutlastsTheShortWait() { streamedAgainAfterAKeptScreen(failing = 1, step = 10) }
 
     @Test fun lockedWhileTheStreamBehindIsStartingItNeverRuns() { // SIMULATION: the lock engages in the round trip before the command goes.
         vm.changeKeepConnected(true)

@@ -99,6 +99,9 @@ internal class SlowHerdr(private val rttMs: Long, count: Int = 10) : AutoCloseab
         }
     }
 
+    /** How many of the next pane streams end at once with an error, as one does that never got going. */
+    val failStreams = java.util.concurrent.atomic.AtomicInteger()
+
     private inner class Run(private val command: String) : Command {
         private lateinit var out: OutputStream
         private lateinit var exit: ExitCallback
@@ -125,7 +128,7 @@ internal class SlowHerdr(private val rttMs: Long, count: Int = 10) : AutoCloseab
             when {
                 "@@detect" in command -> say("@@detect 1 1 0 0 \n")
                 "'--version'" in command || command.endsWith("--version") -> say("herdr 0\n")
-                "__panes__" in command -> return stream()
+                "__panes__" in command -> return if (failStreams.getAndDecrement() > 0) 1 else stream()
                 "__follow__" in command -> return follow()
                 "transcript.py" in command && "\"pane\":\"" in command -> say(log(paneOf(command)) + "\n")
                 "'agent' 'wait'" in command || " agent wait " in command -> return waitForStatus()
