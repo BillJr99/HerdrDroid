@@ -280,7 +280,7 @@ class WaitingOnYou2233Test {
         // One of them changes between the look and the send.
         a.items.getValue("Q-2").put("digest", AskSide.digestOf("other"))
         val came = send(*picks, codes = mapOf(a.server.id to "123456"))
-        assertEquals("in the tool's own words", listOf("Approved: Q-1, worker. Made up.", ASK_CHANGED), came)
+        assertEquals(listOf(WaitingOnYou.APPROVED, ASK_CHANGED), came)
         assertEquals(listOf("000000\n", "123456\n"), a.stdin)
         assertFalse("the code is in no command line", a.answers.flatten().any { "123456" in it })
         assertEquals(1, a.decided.size)
