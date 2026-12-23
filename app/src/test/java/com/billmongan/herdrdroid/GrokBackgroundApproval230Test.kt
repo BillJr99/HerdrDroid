@@ -5,6 +5,7 @@ import com.billmongan.herdrdroid.herdr.approveAllAsk
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.forPhone
 import com.billmongan.herdrdroid.herdr.menuKeys
+import com.billmongan.herdrdroid.herdr.movesThenConfirms
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull

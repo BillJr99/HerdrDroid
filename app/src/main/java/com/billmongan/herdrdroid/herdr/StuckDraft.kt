@@ -183,5 +183,5 @@ internal fun needsYouFallbackCard(
     if (status != Status.NEEDS_YOU || suppressed) return null
     if (codexActivityViewport?.let { hasCodexInputActivity(it) || codexHooksBrowserPassive(it) } == true) return null
     if (visibleScreen != null && agentId != null && isStuckComposerDraft(visibleScreen, agentId)) return null
-    return terminalReviewFallback(agent, visibleScreen)
+    return unreadWaitingCard(agent, agentId, visibleScreen)
 }

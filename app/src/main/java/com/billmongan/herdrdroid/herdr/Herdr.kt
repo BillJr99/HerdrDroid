@@ -578,6 +578,21 @@ class Herdr internal constructor(
     }
 
     /**
+     * 2.3.0: [press] on Grok's screen only: the computer reads the live screen in the same command and types nothing
+     * unless the occupant is the same and the screen still has what the key needs ([GrokDashboard]).
+     */
+    internal suspend fun sendGrokKey(paneId: String, press: GrokKey, occupant: String, connection: Any, permit: WritePermit): Boolean {
+        if (core) return false
+        val rules = JSONObject().put("need", org.json.JSONArray(press.need)).put("not", org.json.JSONArray(press.not)).toString()
+        val command = occupantCheckCommand(paneId, occupant) + " && $PY -c ${shq(GROK_SCREEN_CHECK)} $herdr ${shq(paneId)} ${shq(rules)}" +
+            " && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", "send-keys", paneId, press.key)
+        val result = runWriteResult(command, connection, permit)
+        if (result.exit == 0) return true
+        if (result.exit == -2 || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK }) throw DeliveryUncertain("The key may have gone through.")
+        return false
+    }
+
+    /**
      * 2.2.8 (Codex's re-review 2): the occupant-only check, on the computer, in the same command as a
      * write: its occupant digest must still be [occupant] ([cardOccupantDigest]), wherever the pane is
      * scrolled, or the command exits [OCCUPANT_CHANGED_EXIT] before anything is typed.
@@ -2271,6 +2286,8 @@ data class Prompt(
      * says so and offers Show terminal; it sends nothing (see [withNeedsYouCard]).
      */
     internal val unreadQuestion: Boolean = false,
+    /** 2.3.0: Grok is blocked and the screen asks nothing: the card offers "Show it" ([GrokDashboard]). */
+    internal val grokElsewhere: Boolean = false,
     /**
      * 2.2.2: the question is on screen but not yet confirmed (a complete dialog, read the same twice):
      * a neutral card with no options and no keys, only Show terminal (see [readingQuestionCard]).
@@ -2422,7 +2439,7 @@ internal fun withNeedsYouCard(
 
 /** [withNeedsYouCard]'s card: no options and no keys, only the way to the terminal. */
 internal fun unreadQuestionCard(agent: String): Prompt = Prompt(
-    "$agent is waiting for you, but the app couldn't read the question from its screen.",
+    "$agent waits for you, but the app can't read the question",
     emptyList(), terminalReview = true, unreadQuestion = true,
 )
 

@@ -33,10 +33,12 @@ internal fun answersItself(p: Prompt?): Boolean =
  * dialog's own last row (its key hints) is drawn, since nothing more can come; more when it is not.
  * Memory only. Any agent's fallback card can use it.
  */
-internal class QuestionReads {
+internal class QuestionReads(private val now: () -> Long = System::currentTimeMillis) {
     /** [reads]: every read since this question came up, however its rows changed. */
     private class Seen(var rows: List<String>, var reads: Int = 0) { var same = 1; var failed = false; var gaveUp = false }
     private val panes = HashMap<String, Seen>()
+    /** 2.3.0: since when herdr has said a pane waits with no card parsed. */
+    private val silent = HashMap<String, Long>()
 
     /**
      * One read of the pane [key]: its [screen], the [card] parsed from it and whether that card is [confirmed].
@@ -48,6 +50,8 @@ internal class QuestionReads {
         waits: Boolean, logged: Boolean = false, whole: Boolean = wholeDialog(screen, agent),
         mayWait: Boolean = false): QuestionState {
         if (confirmed && answersItself(card)) { forget(key); return QuestionState.READ }
+        // 2.3.0: a screen that keeps changing under a blocked pane (another Grok session at work) still fails in time.
+        val silentFor = if (waits && card == null) now() - silent.getOrPut(key) { now() } else { silent.remove(key); 0L }
         val sign = card != null || ChatFallback.promptLike(screen, agent)
         // An agent at work draws "esc to cancel" in its own working row: such a hint alone proves no question, so it
         // can't have failed either. A dialog's own marks do.
@@ -70,14 +74,14 @@ internal class QuestionReads {
             !logged && paneBoxEmpty(screen, agent) -> STALE_READS
             else -> STATUS_READS
         }
-        if (s.same >= need) s.failed = true
+        if (s.same >= need || silentFor >= UNREAD_AFTER_MS) s.failed = true
         return if (s.failed) QuestionState.FAILED else QuestionState.READING
     }
 
-    fun forget(key: String) { panes.remove(key) }
+    fun forget(key: String) { panes.remove(key); silent.remove(key) }
 
     /** A reconnect: every pane is read afresh. */
-    fun clear() = panes.clear()
+    fun clear() { panes.clear(); silent.clear() }
 
     companion object {
         /** About a quarter of a second apart on the fast reads, so a whole unreadable dialog has its fallback after one gap. */
