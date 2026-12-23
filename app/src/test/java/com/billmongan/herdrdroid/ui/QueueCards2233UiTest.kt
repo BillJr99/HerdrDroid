@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -86,18 +87,25 @@ class QueueCards2233UiTest {
     }
     /** A card takes a tap only once it stands still. */
     private fun rest() { rule.mainClock.advanceTimeBy(600); rule.waitForIdle() }
-    private fun tap(tag: String) { rest(); rule.onNodeWithTag(tag).performClick(); rule.waitForIdle() }
+    private fun tap(tag: String) {
+        // Below the fold, or a node that has nothing to scroll in.
+        try { rule.onNodeWithTag(tag).performScrollTo() } catch (_: AssertionError) { }
+        rest(); rule.onNodeWithTag(tag).performClick(); rule.waitForIdle()
+    }
     private fun gone(tag: String) = rule.onNodeWithTag(tag).assertDoesNotExist()
     private val record = RoborazziOptions(taskType = RoborazziTaskType.Record)
-    private fun pictures(name: String, dialog: Boolean = false) {
-        for ((d, s) in listOf(false to 1f, true to 1f, false to 2f)) {
+    /** Another theme builds the screen anew, as in the app: [again] brings back what was open or chosen on it. */
+    private fun pictures(name: String, dialog: Boolean = false, again: () -> Unit = {}) {
+        for ((d, s) in listOf(false to 1f, false to 2f, true to 1f)) {
+            val anew = dark != d
             rule.runOnIdle { dark = d; scale = s }
             rest()
+            if (anew) { again(); rest() }
             val path = "build/reports/tests/queue-cards/$name${if (d) "-dark" else ""}${if (s > 1f) "-large" else ""}.png"
             if (dialog) captureScreenRoboImage(path, roborazziOptions = record) else rule.onNodeWithTag("phone").captureRoboImage(path, roborazziOptions = record)
         }
         rule.runOnIdle { dark = false; scale = 1f }
-        rest()
+        rest(); again(); rest()
     }
 
     @Test fun aCardSaysWhoWhatWhyWhereAndShowsTheCommand() = chat {
@@ -129,7 +137,7 @@ class QueueCards2233UiTest {
         tap("queue-approve")
         assertEquals(0, a.decided.size)
         rule.onNodeWithTag("queue-why").assertTextEquals("It can't be undone. Claude may run it once. Nothing is sent until you confirm.")
-        pictures("second-look", dialog = true)
+        pictures("second-look", dialog = true) { tap("queue-approve") }
         tap("queue-dialog-close")
         assertEquals(0, a.decided.size)
         tap("queue-approve"); tap("queue-dialog-approve")
@@ -149,7 +157,7 @@ class QueueCards2233UiTest {
         tap("queue-dialog-close")
         tap("queue-all")
         rule.onNodeWithTag("queue-dialog-approve").assertTextEquals("Approve")
-        pictures("whole", dialog = true)
+        pictures("whole", dialog = true) { tap("queue-all") }
         // A long command needs its second look here as well.
         tap("queue-dialog-approve")
         assertEquals(0, a.decided.size)
@@ -165,14 +173,14 @@ class QueueCards2233UiTest {
         gone("queue-approve-all"); gone("queue-deny-all")
         pictures("several")
         // The cards, and then the long command, are scrolled through.
-        repeat(8) { rule.onAllNodesWithTag("queue-command")[1].performScrollTo().performTouchInput { swipeUp(durationMillis = 600) }; rest() }
+        repeat(16) { rule.onAllNodesWithTag("queue-command-box")[1].performScrollTo().performTouchInput { swipeUp(durationMillis = 600) }; rest() }
         rule.runOnIdle { assertEquals(listOf(true, true), vm.waiting.chat.rows(a.server.id, a.pane()).take(2).map(vm.waiting.chat::seen)) }
         rule.onAllNodesWithTag("queue-deny")[2].performScrollTo(); rest()
         rule.onAllNodesWithTag("queue-command")[2].performScrollTo(); rest()
         pictures("several-read")
         tap("queue-approve-all")
         assertEquals("one of them can't be undone", 0, a.decided.size)
-        pictures("several-confirm", dialog = true)
+        pictures("several-confirm", dialog = true) { tap("queue-approve-all") }
         val digests = vm.waiting.chat.rows(a.server.id, a.pane()).map { listOf(it.item.id, it.item.digest) }
         tap("queue-all-confirm")
         assertEquals(digests, a.decided.map { listOf(it[0], it[3]) })
@@ -214,10 +222,11 @@ class QueueCards2233UiTest {
         assertEquals(listOf("deny"), a.decided.map { it[1] })
     }
 
-    @Test fun aHiddenPartIsApprovedInATerminalByTyping() = chat {
+    // A text field in a wider dialog never comes to rest under Robolectric (robolectric#8460), as in NewTmpPane2217UiTest.
+    @Test @Config(qualifiers = "w320dp-h900dp-xhdpi") fun aHiddenPartIsApprovedInATerminalByTyping() = chat {
         a.ask("Q-1", command = "login --token=[masked]", undo = "no"); a.items.getValue("Q-1").put("masked", true); show()
         gone("queue-approve")
-        rule.onNodeWithTag("queue-deny").assertIsDisplayed()
+        rule.onNodeWithTag("queue-deny").performScrollTo().assertIsDisplayed()
         pictures("masked")
         tap("queue-terminal")
         rule.onNodeWithTag("queue-terminal-send").assertIsNotEnabled()
@@ -281,13 +290,13 @@ class QueueCards2233UiTest {
         gone("code-yes-Q-2")
         rule.onNodeWithTag("code-masked-Q-2").assertExists()
         assertEquals("the tap that asked for the code", false, vm.waiting.chosen(row("Q-1")))
-        rule.onNodeWithTag("code-yes-Q-1").performScrollTo(); tap("code-yes-Q-1")
-        rule.onNodeWithTag("code-no-Q-2").performScrollTo(); tap("code-no-Q-2")
+        val choose = { tap("code-yes-Q-1"); tap("code-no-Q-2") }
+        choose()
         rule.onNodeWithTag("code-send").assertIsNotEnabled()
         rule.onNodeWithTag("code-field").performTextInput("99 99a9")
         rule.onNodeWithTag("code-send").assertIsNotEnabled()
         rule.onNodeWithTag("code-field").performTextInput("9")
-        pictures("code-ready")
+        pictures("code-ready") { choose(); rule.onNodeWithTag("code-field").performTextInput("999999") }
         tap("code-send")
         if (rule.onAllNodesWithTag("queue-all-confirm").fetchSemanticsNodes().isNotEmpty()) tap("queue-all-confirm")
         look(); rest()
@@ -295,7 +304,7 @@ class QueueCards2233UiTest {
         rule.onNodeWithTag("code-note").assertIsDisplayed()
         rule.onNodeWithText("999999", substring = true).assertDoesNotExist()
         rule.onNodeWithTag("code-send").assertIsNotEnabled()
-        pictures("code-refused")
+        pictures("code-refused", again = choose)
         rule.onNodeWithTag("code-field").performTextInput("123456")
         tap("code-send")
         if (rule.onAllNodesWithTag("queue-all-confirm").fetchSemanticsNodes().isNotEmpty()) tap("queue-all-confirm")
@@ -308,11 +317,15 @@ class QueueCards2233UiTest {
 
     @Test fun whatCannotBeUndoneIsAskedOnceMoreBeforeTheCodeGoes() = chat {
         a.ask("Q-1", undo = "no"); show(); locked()
-        rule.onNodeWithTag("code-yes-Q-1").performScrollTo(); tap("code-yes-Q-1")
-        rule.onNodeWithTag("code-field").performTextInput("123456")
-        tap("code-send")
+        val send = {
+            tap("code-yes-Q-1")
+            rule.onNodeWithTag("code-field").performTextInput("123456")
+            // The keyboard's Done is the same as Send.
+            rule.onNodeWithTag("code-field").performImeAction(); rule.waitForIdle()
+        }
+        send()
         assertEquals(0, a.stdin.size)
-        pictures("code-confirm", dialog = true)
+        pictures("code-confirm", dialog = true, again = send)
         tap("queue-all-confirm"); look()
         assertEquals(listOf("123456\n"), a.stdin)
     }
@@ -392,7 +405,7 @@ class QueueCards2233UiTest {
         rule.onNodeWithTag("phone").captureRoboImage("build/reports/tests/queue-cards/code-narrow-large.png", roborazziOptions = record)
         for (tag in listOf("code-field", "code-send")) {
             val b = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
-            assertTrue("$tag $b", b.left >= 0.dp && b.bottom <= 720.dp && b.bottom - b.top >= 40.dp)
+            assertTrue("$tag $b", b.left >= 0.dp && b.bottom <= 700.dp && b.bottom - b.top >= 40.dp)
         }
     }
 

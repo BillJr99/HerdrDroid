@@ -97,7 +97,7 @@ private fun AskCommandBox(text: String, height: Dp, identity: Any, onSeen: () ->
     val shown = remember(text) { inert(text) }
     val scroll = rememberScrollState()
     Surface(shape = RoundedCornerShape(8.dp), color = Palette.Code, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.heightIn(max = height).verticalScroll(scroll)) {
+        Column(Modifier.heightIn(max = height).testTag("queue-command-box").verticalScroll(scroll)) {
             Text(commandText(shown), color = Palette.Ink, fontSize = 13.sp, fontFamily = Fonts.Mono,
                 modifier = Modifier.padding(8.dp).testTag("queue-command").onceSeen(identity, onSeen))
         }
@@ -249,12 +249,13 @@ internal fun AskTerminalHost(vm: AppViewModel) {
     chat.terminal?.takeIf { !vm.locked }?.let { t -> AskTerminalDialog(t, t.row.serverLabel, onType = { chat.type(t, it) }, onClose = chat::closeTerminal) }
 }
 
-/** Six digits from the user's authenticator. The caller holds [code] in plain memory and clears it as it sends. */
+/** Six digits from the user's authenticator. The caller holds [code] in plain memory and clears it as it sends. [onDone]: the keyboard's own Done key. */
 @Composable
-internal fun CodeField(code: String, onCode: (String) -> Unit, enabled: Boolean = true, focus: FocusRequester = remember { FocusRequester() }) = OutlinedTextField(
+internal fun CodeField(code: String, onCode: (String) -> Unit, enabled: Boolean = true, focus: FocusRequester = remember { FocusRequester() }, onDone: () -> Unit = {}) = OutlinedTextField(
     code, { onCode(it.filter { c -> c in '0'..'9' }.take(6)) }, enabled = enabled, singleLine = true,
-    label = { Text("Code from your authenticator") }, supportingText = { Text("6 digits. It works once, for about a minute.") },
-    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+    label = { Text("6-digit code") }, supportingText = { Text("From your authenticator app") },
+    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { onDone() }),
     modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("code-field"),
 )
 
@@ -282,12 +283,19 @@ internal fun AskCodeCard(rows: List<AskRow>, name: (AskRow) -> String, state: (A
     val picks = rows.mapNotNull { r -> choices[r.key]?.let { r to it } }.filter { (r, yes) -> !yes || state(r).let { !it.masked && (it.whole != null || r.item.command.isBlank()) } }
     LaunchedEffect(rows) { if (asked?.any { it.first !in rows } == true) asked = null }
     fun send(p: List<Pair<AskRow, Boolean>>) { val c = code; code = ""; asked = null; onSend(p, c) }
+    val ready = !busy && code.length == 6 && picks.isNotEmpty()
+    /** One that can't be undone, or was not read to its end, gets a second look. */
+    fun go() {
+        if (!ready) return
+        if (picks.any { (r, yes) -> yes && chosen(r) != true && (askConfirmWhy(r.item) != null || r.key !in seen && r.item.command.isNotBlank()) }) asked = picks else send(picks)
+    }
     Surface(shape = RoundedCornerShape(14.dp), color = Palette.Card, border = BorderStroke(1.5.dp, Palette.Orange),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).tapsOnlyAtRest(rows.map { it.key }).testTag("code-card")) {
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).heightIn(max = CARDS_HEIGHT).tapsOnlyAtRest(rows.map { it.key }).testTag("code-card")) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(if (rows.size == 1) "Answer this request with a code" else "Answer these ${rows.size} requests with a code", color = Palette.OrangeInk, fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
-            Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()).testTag("code-rows"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // The requests scroll; the field and Send under them stay in view, with large text and the keyboard too.
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).testTag("code-rows"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(if (rows.size == 1) "Answer this request with a code" else "Answer these ${rows.size} requests with a code", color = Palette.OrangeInk, fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
                 rows.forEach { r -> key(r.key) {
                     val s = state(r)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -312,11 +320,8 @@ internal fun AskCodeCard(rows: List<AskRow>, name: (AskRow) -> String, state: (A
                 } }
             }
             note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("code-note")) }
-            CodeField(code, { code = it }, enabled = !busy, focus = field)
-            Button(onClick = {
-                // One that can't be undone, or was not read to its end, gets a second look.
-                if (picks.any { (r, yes) -> yes && chosen(r) != true && (askConfirmWhy(r.item) != null || r.key !in seen && r.item.command.isNotBlank()) }) asked = picks else send(picks)
-            }, enabled = !busy && code.length == 6 && picks.isNotEmpty(), modifier = Modifier.testTag("code-send")) {
+            CodeField(code, { code = it }, enabled = !busy, focus = field, onDone = ::go)
+            Button(onClick = ::go, enabled = ready, modifier = Modifier.testTag("code-send")) {
                 Text(if (busy) "Sending…" else if (picks.isEmpty()) "Send" else "Send ${picks.size} ${if (picks.size == 1) "answer" else "answers"}")
             }
         }
@@ -381,9 +386,8 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
 
     val openList = { vm.screen = Screen.Questions }
     val withCode = waiting.needsCode(server)
-    // With the keyboard open there is less room: the field with the focus is scrolled to.
-    if (withCode) { if (rows.isNotEmpty()) Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) { AskCodeCardFor(vm, server, rows) } }
-    else Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+    if (withCode) { if (rows.isNotEmpty()) AskCodeCardFor(vm, server, rows) }
+    else Column(Modifier.heightIn(max = CARDS_HEIGHT).verticalScroll(rememberScrollState())) {
         rows.forEach { r -> key(r.key) {
             ChatAskCard(r, chat.nameOf(r), state(r), now, compact = rows.size > 1, onSeen = { if (!chat.seen(r)) chat.markSeen(r) },
                 onApprove = { approve(r) }, onDeny = { chat.tap(r, false) }, onShowAll = { page = r to false },
@@ -425,5 +429,6 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
 private fun AskLine(text: String, tag: String, onClick: () -> Unit) = Text(text, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
     modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 24.dp, vertical = 14.dp).testTag(tag))
 
+private val CARDS_HEIGHT = 520.dp
 private const val LONG_COMMAND = 400
 private const val LONG_LINES = 8
