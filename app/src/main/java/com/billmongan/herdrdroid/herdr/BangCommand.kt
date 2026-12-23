@@ -62,7 +62,7 @@ internal object BangCommands {
     private val AGAIN = Regex("""(?i)\b(?:again|once more|one more time|retry|re-?run|this time)\b""")
 
     /** The agent takes back what it asked for earlier. */
-    private val TAKEN_BACK = Regex("""(?i)\bnever ?mind (?:that|this|it|running (?:it|that|this)|(?:that|this|the)(?: last| previous| earlier)? command)\s*(?:[.,;:!\u2013\u2014]|$)|\bnever ?mind\s*(?:[.;:!\u2013\u2014]|$)|\bno (?:longer )?need to run\b(?=\s*(?:(?:that|it|this|them|the (?:\w+ )?command)\b|`|[.!,;]|$))|\bno longer need (?:you )?to run\b|\b(?:do not|don't) run (?:that|it)(?: command)?(?: any ?more| now)?[.,;:!]|\bignore (?:that|the (?:last|previous|earlier)) command\b|\brun this instead\b|\binstead,? (?:please )?run\b""")
+    private val TAKEN_BACK = Regex("""(?i)\bnever ?mind (?:that|this|it|running (?:it|that|this)|(?:that|this|the)(?: last| previous| earlier)? command)\s*(?:[.,;:!\u2013\u2014]|$)|\bnever ?mind\s*(?:[.;:!\u2013\u2014]|$)|\bnever ?mind\s*,\s*I\b|\bno (?:longer )?need to run\b(?=\s*(?:(?:that|it|this|them|the (?:\w+ )?command)\b|`|[.!,;]|$))|\bno longer need (?:you )?to run\b|\b(?:do not|don't) run (?:that|it)(?: command)?(?: any ?more| now)?[.,;:!]|\bignore (?:that|the (?:last|previous|earlier)) command\b|\brun this instead\b|\binstead,? (?:please )?run\b""")
 
     /**
      * 2.2.20: what the agent still asks the user to run, each command once, in the order first asked: the requests since
@@ -249,7 +249,7 @@ internal object BangCommands {
     /** Words that only talk about a command: a report, the agent's own offer, or how to answer later. */
     private val ASKING = Regex("""(?i)\b(?:run|execute|type|paste|enter|please)\b""")
     private val ABOUT_LEAD = Regex("""(?i)\b(?:cards? for|where|tests? covers?|covers?|fixed|handles?|supports?|mentions?|about)\b[^.;!?]*$""")
-    private val ABOUT_TAIL = Regex("""(?i)^\s*(?:is what|is how|is the|was|ran|runs|now (?:closes|works|runs)|closes|works|fails|failed)\b""")
+    private val ABOUT_TAIL = Regex("""(?i)^\s*(?:is what|is how|is the|was|ran|runs|now (?:closes|works|runs)|closes|works|fails|failed|prints?|printed|shows?|showed)\b""")
     private val OFFERS = Regex("""(?i)\b(?:want me to|shall I|should I|may I|can I|I['\u2019]?m (?:about|going) to|I am (?:about|going) to|I['\u2019]ll|I will)\s+(?:now |then |just |first )?(?:run|execute)\b""")
     private val LATER = Regex("""(?i)\bfor (?:example|instance)\b|\be\.g\.|\b(?:after (?:that|this)|afterwards|later|from then on|in future|next time|in place of|with your own)\b""")
     private val PLEASE = Regex("""(?i)\bplease\b""")
@@ -494,8 +494,6 @@ internal object BangCommands {
         var own = false
         /** Under words about another time ("After that, you can:"), a span shows how, and asks for nothing now. */
         var afterwards = false
-        /** Spans in a sentence that does not order them: with a block to run, the block is the request. */
-        val asides = HashSet<String>()
         var i = 0
         while (i < lines.size) {
             val raw = lines[i]
@@ -527,7 +525,9 @@ internal object BangCommands {
                     body += lines[j].drop(minOf(indent, lines[j].length - lines[j].trimStart(' ').length)); j++
                 }
                 val lang = open.groupValues[2].trim().substringBefore(' ').lowercase()
-                val bang = if (lang in BANG_BLOCKS) fromBlock(body) else null
+                val unasked = !anyBare && !followsAsk && !before.trimEnd().endsWith(':') &&
+                    body.firstOrNull { it.isNotBlank() && !it.trimStart().startsWith("#") }?.trimStart()?.let(TIGHT::matches) == true
+                val bang = if (lang in BANG_BLOCKS && !unasked) fromBlock(body) else null
                 val after = lines.drop(j + 1).firstOrNull { it.isNotBlank() }.orEmpty()
                 if (bang != null) { if (!reported(before) && !optional) out += bang }
                 else if (j < lines.size && lang in SHELL && !own && !optional && (followsAsk || asksFor(before, after, body))) {
@@ -561,10 +561,7 @@ internal object BangCommands {
                     val tight = !m.groupValues[2].trim().startsWith("! ")
                     !notOrder(lead) && (anyBare || !offeredOnly(lead) && !(optional && line.substring(0, m.range.first).isBlank()) &&
                         !afterwards && !only(lead, line.substring(m.range.last + 1)) && (!tight || lead.isBlank() || ASKING.containsMatchIn(lead)))
-                }?.let {
-                    if (!alone && !ORDERS.containsMatchIn(orderText(leadIn(line, m.range.first))) && !PLEASE.containsMatchIn(leadIn(line, m.range.first))) asides += it.command
-                    out += it.copy(alone = alone)
-                }
+                }?.let { out += it.copy(alone = alone) }
             }
             if (line.isNotBlank()) {
                 before = line
@@ -574,7 +571,6 @@ internal object BangCommands {
             }
             i++
         }
-        if (!anyBare && out.any { it.fenced }) out.removeAll { !it.fenced && it.command in asides }
         val alone = out.filter { it.alone }.mapTo(HashSet()) { it.command }
         return out.distinctBy { it.command }.map { if (it.command in alone) it.copy(alone = true) else it }
     }

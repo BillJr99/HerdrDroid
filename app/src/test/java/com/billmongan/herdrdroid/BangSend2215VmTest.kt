@@ -532,7 +532,7 @@ class BangSend2215VmTest {
         assertEquals(listOf(card), vm.bangCardsShown())
         assertEquals(listOf(card), vm.bangCardsInPane(pane))
         assertEquals(1, writes().size)
-        assertTrue(vm.bangRun(card).note.orEmpty().contains("may have gone"))
+        assertTrue(vm.bangRun(card).note.orEmpty().contains("Checking whether"))
         assertNull(vm.notice)
         // Neither the queue nor a new read of the same turn runs it again.
         runExit = 0

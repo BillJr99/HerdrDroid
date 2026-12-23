@@ -164,7 +164,9 @@ class CardBreakCommands2233Test {
     /** What the command prints may begin with its own name (simulated screens). */
     @Test fun outputThatRepeatsTheCommandNameStillCountsAsSent() {
         val wrong = listOf("grok", "agy", "muse", "opencode").filterNot { agent ->
-            bangCommandShown("  ! make test\n  make: *** No rule to make target 'test'.  Stop.\n\n❯ \n", "make test", agent)
+            // OpenCode has no prompt mark: its empty box is read by its shape.
+            val box = if (agent == "opencode") javaClass.getResource("/screens/opencode/run-as-command-2219/idle.ansi")!!.readText() else "❯ \n"
+            bangCommandShown("  ! make test\n  make: *** No rule to make target 'test'.  Stop.\n\n$box", "make test", agent)
         }
         assertEquals(emptyList<String>(), wrong)
     }

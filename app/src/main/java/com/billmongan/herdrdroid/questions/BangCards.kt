@@ -296,7 +296,10 @@ internal fun AppViewModel.settleTakenBangs(serverId: String, pane: Pane, items: 
         val uncertain = run.state == BangState.MAYBE || bangCards.begun(card)
         val row = queued.firstOrNull { it.id == run.rowId }?.takeIf { it.sentAt > 0 }
         val at = row?.let(::typedAt) ?: -1
-        val ran = if (row != null) at >= 0 else BangCommands.ranSince(items, card.request)
+        // An entry the log gives no time counts by its place, after the request.
+        val ran = at >= 0 || BangCommands.ranSince(if (row == null) items else items.filter {
+            it.key == card.request.item || (times[it.key] ?: Long.MAX_VALUE) >= row.sentAt - CLOCK_SLACK_MS
+        }, card.request)
         if (!ran && !(uncertain && held(card.request.one))) continue
         DiagLog.log("command", "taken ${pane.id} card")
         run.rowId?.let { leaveQueue(it) }
