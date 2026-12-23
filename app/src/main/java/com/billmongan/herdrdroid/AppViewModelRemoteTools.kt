@@ -914,11 +914,7 @@ internal suspend fun AppViewModel.deliverPaneRead(
             if (com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(viewport, fresh.agent)) return true
             // 2.2.7: a blank Oh My Pi or Copilot box is empty for a prompt, which clears it first.
             val line = com.billmongan.herdrdroid.herdr.inputLineOf(viewport, fresh.agent, menuWrite = true)
-            if (line != "" || com.billmongan.herdrdroid.herdr.composerDraftOf(viewport, fresh.agent) != null) {
-                // 2.3.0: the app's own automatic message on its way is not a draft, so nothing is held for it.
-                if (com.billmongan.herdrdroid.herdr.automaticNoticeOnItsWay(viewport, fresh.agent)) return false
-                return true
-            }
+            if (line != "" || com.billmongan.herdrdroid.herdr.composerDraftOf(viewport, fresh.agent) != null) return true
             return holdReasonForPaneRead(fresh.id, viewport) != null
         }
         override suspend fun send(fresh: Pane, text: String, permit: WritePermit) =
@@ -1234,11 +1230,7 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String, cards: Boo
             if (com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(viewport, fresh.agent)) return true
             // 2.2.7: a blank Oh My Pi or Copilot box is empty for a prompt, which clears it first.
             val line = com.billmongan.herdrdroid.herdr.inputLineOf(viewport, fresh.agent, menuWrite = true)
-            if (line != "" || com.billmongan.herdrdroid.herdr.composerDraftOf(viewport, fresh.agent) != null) {
-                // 2.3.0: the app's own automatic message on its way is not a draft, so nothing is held for it.
-                if (com.billmongan.herdrdroid.herdr.automaticNoticeOnItsWay(viewport, fresh.agent)) return false
-                return true
-            }
+            if (line != "" || com.billmongan.herdrdroid.herdr.composerDraftOf(viewport, fresh.agent) != null) return true
             return holdReasonForPaneRead(fresh.id, viewport) != null
         }
         override suspend fun send(fresh: Pane, text: String, permit: WritePermit) =
@@ -1279,8 +1271,6 @@ internal suspend fun AppViewModel.sendVoiceMessageImpl(target: VoiceTarget, text
             // 2.2.7: a blank Oh My Pi or Copilot box is empty for a prompt, which clears it first.
             val line = com.billmongan.herdrdroid.herdr.inputLineOf(viewport, fresh.agent, menuWrite = true)
             if (!line.isNullOrEmpty() || com.billmongan.herdrdroid.herdr.composerDraftOf(viewport, fresh.agent) != null) {
-                // 2.3.0: the app's own automatic message on its way is not a draft, so nothing is held for it.
-                if (com.billmongan.herdrdroid.herdr.automaticNoticeOnItsWay(viewport, fresh.agent)) return false
                 draftSeen = true
                 return true
             }

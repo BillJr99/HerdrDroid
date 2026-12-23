@@ -48,6 +48,9 @@ internal fun clearableDraft(agent: String?, draft: ComposerDraft): Boolean {
  */
 private val AUTOMATIC_NOTICE = Regex("""^\[FROM:[^\]]+\] """)
 internal const val AUTOMATIC_NOTICE_MS = 20_000L
+
+/** A seen notice is forgotten this long after its window, so the map cannot grow without bound. */
+private const val AUTOMATIC_NOTICE_PRUNE_MS = 10 * 60_000L
 internal const val AUTOMATIC_NOTICE_STILL = "An automatic message is still in this box"
 
 /** The clock behind the notice window, so a test can move it without sleeping. */
@@ -65,6 +68,7 @@ internal fun isAutomaticNotice(text: String?): Boolean = text != null && AUTOMAT
  */
 internal fun automaticNoticeWaiting(text: String?, now: Long = automaticNoticeClock()): Boolean {
     if (text == null || !isAutomaticNotice(text)) return false
+    automaticNoticeAt.entries.removeIf { now - it.value >= AUTOMATIC_NOTICE_PRUNE_MS }
     val at = automaticNoticeAt[text] ?: now.also { automaticNoticeAt[text] = it }
     return now - at < AUTOMATIC_NOTICE_MS
 }
@@ -72,10 +76,6 @@ internal fun automaticNoticeWaiting(text: String?, now: Long = automaticNoticeCl
 /** The automatic message [screen] holds in [agent]'s box, if any, without judging its window. */
 internal fun automaticNoticeIn(screen: String, agent: String?): String? =
     paneDraftRead(screen, agent)?.text?.takeIf(::isAutomaticNotice)
-
-/** True when [screen] holds an automatic message in [agent]'s box that is still inside its window. */
-internal fun automaticNoticeOnItsWay(screen: String, agent: String?): Boolean =
-    automaticNoticeWaiting(automaticNoticeIn(screen, agent))
 
 /** Test seam: forget every recorded sighting. */
 internal fun automaticNoticeReset() = automaticNoticeAt.clear()

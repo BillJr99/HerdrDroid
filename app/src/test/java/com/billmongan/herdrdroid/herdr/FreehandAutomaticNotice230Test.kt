@@ -37,7 +37,8 @@ class FreehandAutomaticNotice230Test {
     fun aFreshNoticeIsNotADraft() {
         automaticNoticeClock = { now }
         assertNull(paneDraftOf(typed(notice), "freehand"))
-        assertTrue("no hold while the automatic message is on its way", automaticNoticeOnItsWay(typed(notice), "freehand"))
+        assertEquals(notice, automaticNoticeIn(typed(notice), "freehand"))
+        assertTrue("the notice is on its way", automaticNoticeWaiting(notice))
     }
 
     @Test
@@ -48,7 +49,7 @@ class FreehandAutomaticNotice230Test {
         val draft = paneDraftOf(typed(notice), "freehand")
         assertNotNull(draft)
         assertTrue("the card says an automatic message is still in the box", draft!!.automaticNotice)
-        assertFalse("the window has passed", automaticNoticeOnItsWay(typed(notice), "freehand"))
+        assertFalse("the window has passed", automaticNoticeWaiting(notice))
     }
 
     @Test
