@@ -509,9 +509,13 @@ class Herdr internal constructor(
         if (core) return null
         // A fresh mark: a screen that happens to hold the constant mark or a forged record cannot be mistaken for the split.
         val mark = "$CARD_READ_MARK-${java.util.UUID.randomUUID()}"
-        val out = runCatching {
+        val out = try {
             runNow(visibleSnapshot(id, ansi = true) + " && echo $mark && " + cmd("pane", "get", id), timeoutSeconds, connection)
-        }.getOrElse { return null }
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            return null
+        }
         val at = out.indexOf("$mark\n").takeIf { it >= 0 } ?: return null
         val pane = runCatching { guardedPane(id, out.substring(at + mark.length + 1)) }.getOrNull()?.first ?: return null
         // The record is read after the screen, so a pane reused between the two is the record's, not the screen's.
