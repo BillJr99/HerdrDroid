@@ -1361,6 +1361,27 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.3.0
+
+- **The approval card asks a plain question first.** Which agent, which server, and may it run this once. The recommended answer, who recommends it and why, and the command are under it. Approve, Deny and Not now stay in place, and each says what it does.
+- **One tap for each question.** Answering the last of several questions also sends them all.
+- **Answer all as recommended.** With two or more recommendations, **Waiting on you** shows each request with the answer it would get. One button sends them. A yes to a command still waits until you have seen the whole command.
+- **The coordinator recommends.** The app can ask your coordinator which answer it recommends for a request in the approval queue. You can turn this off for each server on the Plugins screen.
+- **Run as me.** A command card can run its command with your own login, for a tool that accepts only you. It asks for your 6-digit code. It is off until you turn it on for a server.
+- **Plugins.** Each plugin now has the same format, and its own settings appear when it is installed. You can install, update and remove a plugin on each server, see when only some servers have it, and remove the files it left. A guide in the repository says how to add one.
+- **What waits in other chats** is one line under the chat's title. Tap it to answer in a sheet over the chat, then go on where you were.
+- **While you were away** is a window you open from the menu, with a dot when there is something new.
+- **Grok can ask in a session that is not on screen.** The card says so, and **Show it** takes you to that session.
+- **A blocked agent is never silent.** When an agent waits and the app can't read its question, a card says so after about five seconds.
+- "The question may be new" no longer asks you to start over. If the request is the same, your answer goes. If it did change, your choice stays marked and one tap sends it.
+- A Yes to one file change is never used for the next one.
+- pi: a command that pushed Yes and No off a small screen now gets its card.
+- Grok: its approval shows as a whole card with plain Yes and No first. A command that Grok cut short can't be approved until all of it was shown.
+- Notes with nothing left to do, such as "the question is gone", clear by themselves.
+- An automatic message between agents is no longer shown as your draft while it is on its way, and your own message waits for it, so the two are never sent as one.
+- OpenCode's own hints are no longer taken for something you typed.
+- Menu: Servers has lost its dots, Notifications moved to Settings, Plugins has its own screen only, and Waiting on you no longer lists servers that are not connected.
+
 ### 2.2.33
 
 - The home-screen widget covers every server: how many agents wait on you, work or are held by a usage limit, and which one has waited longest. Tap it to open **Waiting on you**. See [Home-screen widget](#widget).
