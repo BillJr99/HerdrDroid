@@ -644,7 +644,7 @@ class BangSend2215VmTest {
         link(Link.CONNECTED)
         vm.sendQueuedNow(vm.queued.single())
         repeat(6) { if (vm.queued.single().note == null) connected(1) }
-        assertEquals("Claude Code is asking a question. The command runs once it is answered.", vm.queued.single().note)
+        assertEquals("Claude is asking a question. The command runs once it is answered.", vm.queued.single().note)
         assertTrue(writes().isEmpty() && bangs().isEmpty())
     }
 
