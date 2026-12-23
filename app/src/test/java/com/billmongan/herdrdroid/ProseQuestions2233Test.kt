@@ -67,6 +67,9 @@ class ProseQuestions2233Test {
         "Can you send me the name of the rose by the gate?" to emptyList(),
         "What should I call the new bed? My suggestion is \"North\"." to emptyList(),
         "The timer is set to six. OK to switch the pump on?" to listOf("Yes", "No"),
+        // 2.2.33: the last sentence of a long paragraph, plain or in bold, wrapped on a narrow screen.
+        "I dug the three beds, raked out the stones, mixed in the compost from the far heap and watered everything twice before noon. Should I plant the beans along the north fence now?" to listOf("Yes", "No"),
+        "The beds are dug, raked and watered, and the compost from the far heap is mixed in. **Should I plant the beans along the north fence now?**" to listOf("Yes", "No"),
     )
 
     /** Ends without a question that waits for you. */
@@ -237,6 +240,65 @@ class ProseQuestions2233Test {
         list(listOf(pane()))
         assertNull(vm.sessions().single().asks)
         assertEquals(0, vm.openQuestionCount())
+    }
+
+    @Test fun anAnswerFromTheListGoesOnceAndTheCardGoesAtOnce() = away(listOf(pane())) { vm, _, _ ->
+        runBlocking { vm.prose.read(server.id, pane(), screen("claude", question, 80)) }
+        val w = vm.prose.open().single()
+        val sent = mutableListOf<String>()
+        val gate = kotlinx.coroutines.CompletableDeferred<String?>()
+        vm.prose.deliver = { _, text, _ -> sent += text; gate.await() }
+        vm.prose.answer(w, "Yes")
+        vm.prose.answer(w, "Yes")
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(listOf("Yes"), sent)
+        assertTrue(vm.prose.open().isEmpty())
+        assertNull(vm.sessions().single().asks)
+        gate.complete("it is working on a turn")
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals("Not sent: it is working on a turn. Your answer: Yes", vm.prose.failed(vm.prose.open().single()))
+        vm.prose.deliver = { _, text, _ -> sent += text; null }
+        vm.prose.answer(vm.prose.open().single(), "No")
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(listOf("Yes", "No"), sent)
+        assertTrue(vm.prose.open().isEmpty())
+        // The same screen read again is the message already answered.
+        runBlocking { vm.prose.read(server.id, pane(), screen("claude", question, 80)) }
+        assertTrue(vm.prose.open().isEmpty())
+    }
+
+    @Test fun anAnswerNeedsTheSameQuestionStillOnTheScreen() = away(listOf(pane())) { vm, _, _ ->
+        runBlocking { vm.prose.read(server.id, pane(), screen("claude", question, 80)) }
+        val w = vm.prose.open().single()
+        assertTrue(vm.prose.stillAsks(w, screen("claude", question, 60)))
+        assertFalse(vm.prose.stillAsks(w, screen("claude", "The beans are in.", 80)))
+        assertFalse(vm.prose.stillAsks(w, screen("claude", "The shed is painted. Should I hang the door now?", 80)))
+    }
+
+    @Test fun anAnswerThatMayHaveArrivedIsNotCalledUnsent() = away(listOf(pane())) { vm, _, _ ->
+        runBlocking { vm.prose.read(server.id, pane(), screen("claude", question, 80)) }
+        vm.prose.deliver = { _, _, _ -> ProseQuestions.UNSURE }
+        vm.prose.answer(vm.prose.open().single(), "Yes")
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals("Not sure it arrived. Check the chat before you send it again. Your answer: Yes", vm.prose.failed(vm.prose.open().single()))
+    }
+
+    /** A shell still running under an agent at its prompt shows the pane as working; its question still waits. */
+    @Test fun backgroundWorkDoesNotHideTheQuestion() = away(emptyList()) { vm, _, list ->
+        val busy = pane(status = Status.WORKING).copy(backgroundBusy = true)
+        list(listOf(busy))
+        runBlocking { vm.prose.read(server.id, busy, screen("claude", question, 80)) }
+        list(listOf(busy))
+        assertEquals("Waiting on you: Want me to plant the beans now?", vm.sessions().single().asks)
+        assertEquals(1, vm.prose.open().size)
+        list(listOf(pane(status = Status.WORKING)))
+        assertNull(vm.sessions().single().asks)
+    }
+
+    @Test fun aBackgroundNoticeUnderTheMessageDoesNotHideIt() {
+        val rows = listOf("● The beds are dug. Want me to plant the beans now?", "", "● Background command \"count the trays\" completed (exit code 0)", "",
+            "✻ Baked for 4s", "", "─".repeat(70), "❯ ", "─".repeat(70), "  ⏵⏵ auto mode on")
+        assertNotNull(TextQuestion.onScreen(rows.joinToString("\n"), "claude"))
     }
 
     @Test fun itIsReadOnceForAFinishedTurnAndNotAgain() = away(emptyList()) { vm, far, list ->

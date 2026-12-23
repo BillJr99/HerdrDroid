@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.herdr
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -187,5 +188,41 @@ class QuotaPercent2218Test {
         // omp tmp3: ompUsage prefixes the provider, and no omp window is known to be called "current session";
         // a wider rule would drop real windows such as "Weekly current session", so this one is accepted as counted.
         assertEquals(96, planPercent(reading("anthropic Current session" to 96.0, "anthropic Weekly" to 70.0)))
+    }
+
+    /** 2.2.33 (the user, 2026-12-23): the plan has a 5-hour limit; Claude calls it "Current session" and says when it resets. */
+    private val fiveHour = """
+   Current session
+   ███████████████████████████████████████████████▌   96% used
+   Resets 12:19pm (America/New_York)
+
+   Current week (all models)
+   ▌                                                  1% used
+   Resets Dec 24, 2:59am (America/New_York)
+"""
+
+    @Test fun claudesSessionRowWithAResetIsTheFiveHourLimit() {
+        val now = java.time.ZonedDateTime.of(2026, 12, 23, 8, 30, 0, 0, java.time.ZoneId.systemDefault())
+        val r = QuotaReading(now.toInstant().toEpochMilli(), parseQuota(fiveHour))
+        assertEquals(96, planPercent(r))
+        assertEquals("5h", quotaWindowName(r.plan!!.label))
+        assertTrue(quotaHeldLabel(r, now)!!.contains("12:19"))
+    }
+
+    @Test fun theFiveHourLimitIsGoneAfterItsResetAndTheWeekStays() {
+        val seen = java.time.ZonedDateTime.of(2026, 12, 23, 8, 30, 0, 0, java.time.ZoneId.systemDefault())
+        val r = QuotaReading(seen.toInstant().toEpochMilli(), parseQuota(fiveHour))
+        assertEquals(1, planPercent(r.current(seen.plusHours(8).toInstant().toEpochMilli())))
+    }
+
+    @Test fun aFullWeekStillWinsOverTheFiveHourLimit() {
+        val r = QuotaReading(0L, listOf(QuotaItem("Current session", 20.0, "12:19pm"), QuotaItem("Current week (all models)", 60.0, "Dec 24, 2:59am")))
+        assertEquals(60, planPercent(r))
+        assertEquals("week", quotaWindowName(r.plan!!.label))
+    }
+
+    @Test fun anotherAgentsThisSessionRowNeverCounts() {
+        val r = QuotaReading(0L, listOf(QuotaItem("This session", 95.0, "12:19pm"), QuotaItem("Weekly", 30.0, null)))
+        assertEquals(30, planPercent(r))
     }
 }
