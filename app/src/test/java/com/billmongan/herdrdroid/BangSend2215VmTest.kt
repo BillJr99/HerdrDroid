@@ -1232,7 +1232,7 @@ class BangSend2215VmTest {
         assertTrue(inputs.isEmpty())
     }
 
-    private class Fixture(agent: String, screen: String) : Herdr.Commands {
+    internal class Fixture(agent: String, screen: String) : Herdr.Commands {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         private val server = Server(id = "bang", name = "Bang", host = "example.invalid", port = 1, user = "u", herdrPath = "herdr")
         private val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
