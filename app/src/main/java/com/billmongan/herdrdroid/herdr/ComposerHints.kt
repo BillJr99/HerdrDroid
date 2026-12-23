@@ -13,6 +13,8 @@ internal val COMPOSER_HINTS: Map<String, Set<String>> = mapOf(
     "claude" to setOf(
         "Press up to edit queued messages",
         "Press up to edit queued messages, Enter to send them immediately",
+        // 2.1.356 (from its program).
+        "Press up to edit queued messages, Enter to send them now",
         "Press up to select a queued message to edit, or Enter to send them now",
         "Press up to select a queued message, then Enter to edit it",
         "describe a task for a new session",
@@ -60,3 +62,40 @@ internal val STYLED_HINTS: Map<String, Set<String>> = mapOf(
         "Set a reminder or schedule a recurring task",
     ),
 )
+
+/** The start of one of Claude's `Try "..."` examples, cut before its closing quote. */
+private val CLAUDE_TRY_CUT = Regex("""^Try "(?:fix |how do|refactor |write a test |edit |create a util)[^"]*$""")
+
+/**
+ * 2.2.33: Claude Code never wraps a hint wider than its box: it cuts it at the right edge and puts "…" last ("Press up to
+ * edit queued…" in 26 columns, captured from 2.1.356). For a read without styles, [typed] is such a cut hint only when the
+ * row it is on ([row]) ends where the rule [above] it ends; the same words anywhere else in the box are typing.
+ */
+private fun cutClaudeHint(agent: String?, typed: String, row: String, above: String?): Boolean {
+    if (!agent.equals("claude", true) || !typed.endsWith('\u2026')) return false
+    val edge = above?.trimEnd().orEmpty()
+    if (edge.isEmpty() || edge.last() !in "\u2500\u2501\u2550" || row.trimEnd().length !in edge.length - 2..edge.length) return false
+    val said = typed.dropLast(1).trimEnd()
+    return said.length >= 8 && (COMPOSER_HINTS["claude"].orEmpty().any { it.length > said.length && it.startsWith(said) } || CLAUDE_TRY_CUT.matches(said))
+}
+
+/** Whether [typed], alone in [agent]'s box on a read without styles, is that agent's own hint, whole or cut at the box's edge. */
+internal fun plainHint(agent: String?, typed: String, row: String, above: String?): Boolean =
+    isComposerHint(agent, typed) || cutClaudeHint(agent, typed, row, above)
+
+/**
+ * 2.2.33 (the user: running a "!" command "puts something generic like press up to edit" in the box): an agent draws the
+ * hint of its empty box behind the "!" of its shell mode too. True when [typed], the text behind the "!" on the only row of
+ * the box, is that hint: by its style when [raw] has styles, else by its words. [above] is the row over [raw].
+ */
+internal fun shellModeHint(agent: String?, typed: String, raw: String, above: String?): Boolean {
+    if (typed.isEmpty()) return false
+    if (!raw.contains('\u001B')) return plainHint(agent, typed, raw, above?.let(::stripAnsi))
+    val chars = styledChars(raw)
+    val plain = chars.joinToString("") { it.ch.toString() }
+    val start = plain.indexOf(typed, plain.indexOf('!') + 1)
+    if (start < 0) return false
+    val key = agent?.lowercase()
+    return chars.subList(start, start + typed.length).all { it.ch.isWhitespace() || placeholderStyled(agent, it) } &&
+        (key == "claude" || key == "grok" || isPlaceholderPhrase(agent, typed))
+}

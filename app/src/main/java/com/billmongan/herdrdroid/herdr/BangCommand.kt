@@ -571,11 +571,16 @@ private val BOX_EDGE = Regex("""^[\s\u00A0]*[╭╰├└┌]?[─━═]{4,}"""
  */
 internal fun shellModeText(screen: String, agent: String?): String? {
     if (isOpenCode(agent)) return openCodeShellText(screen)
-    val rows = withoutClaudeAgentList(stripAnsi(screen).lines().map { it.replace("\r", "") })
+    val raw = withoutClaudeAgentList(screen.lines().map { it.replace("\r", "") })
+    val rows = raw.map(::stripAnsi)
     val close = rows.indexOfLast { BOX_EDGE.containsMatchIn(it) }
     val open = (close - 1 downTo 0).firstOrNull { BOX_EDGE.containsMatchIn(rows[it]) } ?: return null
     val typed = rows.subList(open + 1, close).map { it.trim().trim('\u2502', '\u2503').trim() }.filter { it.isNotEmpty() }.joinToString("\n")
-    return if (typed.startsWith("!")) typed.drop(1).trim() else null
+    if (!typed.startsWith("!")) return null
+    val text = typed.drop(1).trim()
+    // 2.2.33: the agent's own hint behind the "!" is not typed text.
+    val only = (open + 1 until close).singleOrNull { rows[it].isNotBlank() }
+    return if (only != null && shellModeHint(agent, text, raw[only], raw[only - 1])) "" else text
 }
 
 /**

@@ -289,7 +289,7 @@ object Reflow {
             }
             .filter { it.isNotEmpty() }
             // An empty box's own hint ("describe a task for a new session") is not text either.
-            .filterNot { (boxAt != null || (hermes && footerAt < raw.size)) && isComposerHint(agent, it) }
+            .filterNot { (boxAt != null || (hermes && footerAt < raw.size)) && isComposerHint(agent, it.removePrefix("!").trim()) }
 
         val width = body.maxOfOrNull { it.length }?.coerceAtLeast(20) ?: 80
         // Grok's box rows and status row sit left of its text; they don't set the margin.
