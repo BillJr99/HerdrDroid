@@ -8,7 +8,7 @@ plugins {
 }
 
 // The plugins that the Plugins screen installs on a server. PluginList2233Test checks this list against the app's own.
-val appPlugins = listOf("herdr-plugin/board", "herdr-plugin/cogload", "herdr-plugin/hermes-telegram", "herdr-plugin/approvals", "hermes-plugin/herdr-bridge")
+val appPlugins = listOf("plugins/board", "plugins/cogload", "plugins/hermes-telegram", "plugins/approvals", "plugins/herdr-bridge")
 val pluginAssets = layout.buildDirectory.dir("generated/pluginAssets")
 val bundlePlugins by tasks.registering(Sync::class) {
     appPlugins.forEach { path ->
@@ -18,7 +18,7 @@ val bundlePlugins by tasks.registering(Sync::class) {
         }
     }
     // Every version of the program files that this repository ever had: an old copy on a server is told from a changed one.
-    from(rootProject.file("herdr-plugin/shipped.sha256"))
+    from(rootProject.file("plugins/shipped.sha256"))
     into(pluginAssets)
 }
 tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(bundlePlugins) }

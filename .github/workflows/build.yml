@@ -170,11 +170,11 @@ jobs:
           python3 -I tools/pane-stream/test_pane_stream.py
 
       - name: Hermes Telegram plugin tests
-        working-directory: herdr-plugin/hermes-telegram/tests
+        working-directory: plugins/hermes-telegram/tests
         run: python3 -I -m unittest discover -s . -p 'test_*.py'
 
       - name: Approvals plugin tests
-        working-directory: herdr-plugin/approvals/tests
+        working-directory: plugins/approvals/tests
         run: python3 -I -m unittest discover -s . -p 'test_*.py'
 
       - name: Reference code tool tests
@@ -285,11 +285,11 @@ jobs:
           python3 -I tools/transcript-tests/test_bg_task_viewer.py
 
       - name: Hermes Telegram plugin tests
-        working-directory: herdr-plugin/hermes-telegram/tests
+        working-directory: plugins/hermes-telegram/tests
         run: python3 -I -m unittest discover -s . -p 'test_*.py'
 
       - name: Approvals plugin tests
-        working-directory: herdr-plugin/approvals/tests
+        working-directory: plugins/approvals/tests
         run: python3 -I -m unittest discover -s . -p 'test_*.py'
 
       - name: Reference code tool tests

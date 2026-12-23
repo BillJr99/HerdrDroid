@@ -95,7 +95,7 @@ The error codes are `code_needed`, `code_refused`, `bad_request`, `no_tool`,
 ## Tests
 
 ```sh
-cd herdr-plugin/approvals/tests && python3 -I -B -m unittest discover -s . -p 'test_*.py'
+cd plugins/approvals/tests && python3 -I -B -m unittest discover -s . -p 'test_*.py'
 ```
 
 The tests use an invented approval tool in a temporary folder. They need only the standard library.
