@@ -131,6 +131,124 @@ class TextQuestionChat2219UiTest {
         }
     }
 
+    // ---- 2.2.33: a finished message whose last paragraph asks. Invented text, in the shape of a pane that showed no card.
+
+    private val gardenAsk = "The bird bath is a separate matter and still waits for you. Do you want to allow the helper to run the one " +
+        "check that counts the stones along the north path and tells you only the number?"
+    private val shedAsk = "Is it fine to start the paid delivery of the gravel once the shed door is painted and dry, with the second " +
+        "load held back until Friday?"
+
+    private fun gardenMessage(ask: String) = "The watering plan is written but not tried yet. The pump is still running.\n\n" +
+        "- **Budget:** the plan refuses any hose longer than ten metres for the three beds together. It stops before the total could pass that.\n" +
+        "- **Safeguards:** it won't water the same bed twice. It also stops early if the first two beds stay dry.\n" +
+        "- **One place for the numbers:** the beds, the hours and the expected use sit in one small list.\n\n" +
+        "A timer will wake me when the pump ends. Then I'll try the plan with no water at all.\n\n$ask"
+
+    /** [message] as Claude draws it at [width], with the turn's end row, its update notice and an empty box under it. */
+    private fun gardenScreen(message: String, width: Int, above: String = ""): String {
+        fun wrap(t: String, first: String, rest: String): List<String> {
+            val out = mutableListOf<String>()
+            var row = first
+            for (w in t.replace("**", "").split(" ")) row = if (row.isBlank() || row == first) row + w else if (row.length + w.length + 1 > width) { out += row; rest + w } else "$row $w"
+            return out + row
+        }
+        var top = true
+        val said = message.split("\n").flatMap { l ->
+            when {
+                l.isEmpty() -> listOf("")
+                l.startsWith("- ") -> wrap(l.drop(2), "  - ", "    ")
+                else -> wrap(l, if (top) "● " else "  ", "  ").also { top = false }
+            }
+        }
+        val rule = "─".repeat(width)
+        return (listOfNotNull(above.ifEmpty { null }) + said + "     " + "✻ Baked for 46s · done 3:05 AM · 4 shells still running".take(width) +
+            "✔ Update installed · /restart to apply".padStart(width).take(width.coerceAtLeast(38)) + rule + "❯ " + rule + "  ⏵⏵ auto mode on · 4 shells · ↓ to manage").joinToString("\n")
+    }
+
+    private fun sayItAgain(f: SuccessiveCardAnswerTest.Fixture) {
+        repeat(com.billmongan.herdrdroid.herdr.QuestionReads.SIGN_CAP + 1) { f.readSelectedPane() }
+        rule.waitForIdle()
+    }
+
+    private fun onlyAReplyCard(why: String) {
+        for (tag in listOf("raw-answer", "card-title", "question-place")) gone(tag)
+        assertEquals(why, 1, rule.onAllNodesWithTag("text-question").fetchSemanticsNodes().size)
+        rule.onAllNodesWithText("Yes").onFirst().assertExists()
+        rule.onAllNodesWithText("No").onFirst().assertExists()
+    }
+
+    private fun closing(ask: String, status: Status, log: (String) -> List<Item>, mode: TranscriptMode = TranscriptMode.ON) {
+        val message = gardenMessage(ask)
+        chat(gardenScreen(message, 94), status, log(message), mode) { f ->
+            sayItAgain(f)
+            onlyAReplyCard("$status $mode")
+            // The whole of it can be read, whatever gave it.
+            rule.onAllNodesWithText(ask.substringAfterLast(". ").take(40), substring = true).onFirst().assertExists()
+        }
+    }
+
+    private fun logged(message: String) = listOf(UserItem("u", "Go on"), TextItem("t", message))
+
+    @Test fun aLongMessageThatEndsByAskingHasAReplyCard() = closing(gardenAsk, Status.DONE, ::logged)
+    @Test fun aLongMessageThatEndsByAskingInOtherWordsHasAReplyCard() = closing(shedAsk, Status.DONE, ::logged)
+    @Test fun aClosingQuestionOnAPaneWithNoLogHasAReplyCard() = closing(gardenAsk, Status.DONE, { emptyList() }, TranscriptMode.OFF)
+    @Test fun aClosingQuestionTheLogDoesNotHaveYetHasAReplyCard() = closing(shedAsk, Status.DONE, { listOf(UserItem("u", "Go on")) })
+
+    /** Shells still run, so herdr says working for a while after the message ended. */
+    @Test fun aClosingQuestionIsShownWhenTheStatusEndsLate() {
+        val message = gardenMessage(gardenAsk)
+        chat(gardenScreen(message, 94), Status.WORKING, logged(message)) { f ->
+            rule.runOnUiThread { f.status(Status.DONE) }
+            sayItAgain(f)
+            onlyAReplyCard("done")
+        }
+    }
+
+    /** Your answer to the question before went out just before this one came, and the log never matched it. */
+    @Test fun aClosingQuestionSecondsAfterAnAnswerHasAReplyCard() = beside(later = true)
+
+    @Test fun aClosingQuestionWhoseAnswerIsOnItsWayHasNoReplyCard() = beside(later = false)
+
+    private fun beside(later: Boolean) {
+        val message = gardenMessage(gardenAsk)
+        chat(gardenScreen(message, 94), Status.DONE, logged(message)) { f ->
+            val now = System.currentTimeMillis()
+            rule.runOnUiThread {
+                f.vm.set("pendingSends", listOf(AppViewModel.PendingSend(1, "p1", "yes, that one", if (later) now - 5_000 else now, 0, false, serverId = f.vm.current?.id)))
+                f.vm.set("transcriptLogTimes", mapOf("t" to if (later) now else now - 5_000))
+            }
+            rule.waitForIdle()
+            // One sent after the question is its answer on the way: no card.
+            assertEquals("question later: $later", if (later) 1 else 0, rule.onAllNodesWithTag("text-question").fetchSemanticsNodes().size)
+        }
+    }
+
+    /** A screen that could not be read just now says nothing against a question the log has, on a pane that is done. */
+    @Test fun aClosingQuestionStaysWhenOneScreenReadFails() {
+        val message = gardenMessage(gardenAsk)
+        chat(gardenScreen(message, 94), Status.DONE, logged(message)) { f ->
+            f.readFails = true
+            f.readSelectedPane()
+            rule.waitForIdle()
+            rule.onNodeWithTag("text-question").assertExists()
+        }
+    }
+
+    /** Answered at the computer, or at work again: nothing to answer, whatever is still on the screen. */
+    @Test fun anAnsweredClosingQuestionHasNoReplyCard() {
+        val message = gardenMessage(gardenAsk)
+        val rule94 = "─".repeat(94)
+        val answered = gardenScreen(message, 94).substringBefore("     \n✻") + "\n❯ yes, go on\n\n"
+        chat(answered + "$rule94\n❯ \n$rule94\n  ⏵⏵ auto mode on", Status.DONE, logged(message) + UserItem("v", "yes, go on")) { f -> sayItAgain(f); gone("text-question") }
+    }
+
+    @Test fun aClosingQuestionOfAnAgentAtWorkAgainHasNoReplyCard() {
+        val message = gardenMessage(gardenAsk)
+        val rule94 = "─".repeat(94)
+        val working = gardenScreen(message, 94).substringBefore("     \n✻") + "\n✻ Ebbing… (43s · ↓ 6.4k tokens)\n$rule94\n❯ \n$rule94\n  ⏵⏵ auto mode on · esc to interrupt"
+        chat(working, Status.WORKING, logged(message) + ToolItem("k", "c", "Bash", "Bash", "execute", "{}", null, null, null, ToolState.RUNNING)) { f -> sayItAgain(f); gone("text-question") }
+    }
+
     private fun openAsk() = listOf(TextItem("t", "Let me ask."), ToolItem("k", "c", "AskUserQuestion", "AskUserQuestion", "other",
         capture("q3.json"), null, null, null, ToolState.RUNNING))
 

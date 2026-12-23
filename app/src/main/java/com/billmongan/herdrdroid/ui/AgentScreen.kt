@@ -844,7 +844,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         PaneBangCards(vm, paneId, pane, questionOpen = prompt != null, bangPlaces)
         // 2.2.19: a question asked in the agent's message, with no dialog on the pane (its own composable, as below).
         if (!live && TextQuestion.allowed(questionCard, promptLike, rawAnswerWanted) && !usageBlocksInput &&
-            !backgroundDrawer && vm.paneReadProblem == null && openingPreview == null && !waitingForHermes)
+            !backgroundDrawer && openingPreview == null && !waitingForHermes &&
+            // 2.2.33: a done pane has no dialog, so one failed screen read says nothing against a question in its log.
+            (vm.paneReadProblem == null || structured && (status == Status.DONE || status == Status.IDLE)))
             PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText) { readScreen(paneId) }
         if (rawAnswerWanted)
             ChatRawAnswer(vm, paneId, prompt, fallbackInUse) { hermesLive = false; fullTerminal = true; termFollow = true }
