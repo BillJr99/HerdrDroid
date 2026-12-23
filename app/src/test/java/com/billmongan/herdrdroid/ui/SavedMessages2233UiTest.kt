@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -15,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -143,15 +147,104 @@ class SavedMessages2233UiTest {
     private fun composer(text: String, box: String = "", answering: Boolean = false, folder: String = "/srv"): Pair<List<String>, Int> {
         val v = rule.runOnUiThread { AppViewModel(ApplicationProvider.getApplicationContext<Application>()) }.also { vm = it }
         rule.runOnUiThread { v.savedMessages.all.forEach { v.savedMessages.delete(it.id) }; v.savedMessages.save(SavedMessage(text, id = "m")) }
+        val pane = Pane("p1", "t", "w", "claude", Status.IDLE, "", folder)
+        rule.runOnUiThread { v.panes = listOf(pane) }
         val inserted = mutableListOf<String>()
         var sends = 0
         rule.setContent {
-            SavedMessagesDialog(v, Pane("p1", "t", "w", "claude", Status.IDLE, "", folder), box, { inserted += it },
+            SavedMessagesDialog(v, pane, box, { inserted += it },
                 if (answering) null else ({ sends++ }), {})
         }
         rule.onNodeWithTag("saved-m").performTouchInput { longClick() }
         rule.waitForIdle()
         return inserted to sends
+    }
+
+    /** Fills in a held message's blank after [change] to the pane it was picked for. */
+    private fun fillInAfter(change: (Pane) -> Pane): List<String> {
+        val v = rule.runOnUiThread { AppViewModel(ApplicationProvider.getApplicationContext<Application>()) }.also { vm = it }
+        val pane = Pane("p1", "t", "w", "claude", Status.IDLE, "", "/srv", terminalId = "one")
+        fun panes(p: Pane) = rule.runOnUiThread { v.panes = listOf(p) }
+        panes(pane)
+        rule.runOnUiThread { v.savedMessages.all.forEach { v.savedMessages.delete(it.id) }; v.savedMessages.save(SavedMessage("Read {{file}}", id = "m", agent = "claude")) }
+        val did = mutableListOf<String>()
+        rule.setContent { SavedMessagesDialog(v, v.pane("p1"), "", { did += it }, { did += "sent" }, { did += "closed" }) }
+        rule.onNodeWithTag("saved-m").performTouchInput { longClick() }
+        rule.onNodeWithText("file").performTextInput("a.kt")
+        panes(change(pane))
+        rule.onNodeWithText("Send").performClick()
+        rule.waitForIdle()
+        return did
+    }
+
+    @Test fun aFillInIsNotUsedForTheAgentThatCameAfter() = assertEquals(listOf("closed"), fillInAfter { it.copy(agent = "codex") })
+    @Test fun norForANewOneOfTheSameKind() = assertEquals(listOf("closed"), fillInAfter { it.copy(terminalId = "two") })
+    @Test fun theSameAgentStillGetsItWhenItsStatusChanges() =
+        assertEquals(listOf("Read a.kt", "closed", "sent"), fillInAfter { it.copy(status = Status.WORKING) })
+
+    @Test fun aListDrawnForAnotherAgentIsNotUsed() {
+        add("Go on"); add("Read {{file}}")
+        var now = "A"
+        var replaced = 0
+        // The screen was not drawn again after the change, so the list is still A's.
+        rule.setContent {
+            SavedMessagesList(store, emptyList(), "claude", "srv", "", {}, drawnFor = "A", target = { now }, onReplaced = { replaced++ }) { t, send -> used += t to send }
+        }
+        now = "B"
+        rule.onNodeWithTag("saved-Go on").performClick()
+        rule.onNodeWithTag("saved-Go on").performTouchInput { longClick() }
+        rule.onNodeWithTag("saved-Read {{file}}").performClick()
+        rule.runOnIdle { assertEquals(3, replaced); assertTrue(used.isEmpty()) }
+        rule.onNodeWithText("Insert").assertDoesNotExist()
+    }
+
+    @Test fun aPressThatBeganForAnotherAgentIsDropped() {
+        add("Go on")
+        var now by mutableStateOf("A")
+        rule.setContent {
+            SavedMessagesList(store, emptyList(), "claude", "srv", "", {}, drawnFor = now, target = { now }) { t, send -> used += t to send }
+        }
+        rule.onNodeWithTag("saved-Go on").performTouchInput { down(center) }
+        rule.runOnIdle { now = "B" }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(2_000)
+        rule.runOnIdle { assertTrue("$used", used.isEmpty()) }
+        rule.onNodeWithTag("saved-Go on").performTouchInput { up() }
+        rule.runOnIdle { assertTrue("$used", used.isEmpty()) }
+        rule.onNodeWithTag("saved-Go on").performClick()
+        rule.runOnIdle { assertEquals(listOf("Go on" to false), used) }
+    }
+
+    @Test fun anOldLongNameStaysUnlessItIsChanged() {
+        val long = "n".repeat(SavedMessages.MAX_NAME + 50)
+        store.save(SavedMessage("Go on", long, id = "m"))
+        var open by mutableStateOf(true)
+        rule.setContent { if (open) SavedMessageEditor(store, store.all.single(), emptyList()) { open = false } }
+        rule.onNodeWithTag("saved-name-kept").assertExists()
+        rule.onNodeWithTag("saved-text").performTextReplacement("Go on now")
+        rule.onNodeWithText("Save").performClick()
+        rule.runOnIdle { assertEquals("Go on now" to long, store.all.single().let { it.text to it.name }); open = true }
+        rule.onNodeWithTag("saved-name").performScrollTo().performTextReplacement("Short")
+        rule.onNodeWithTag("saved-name-kept").assertDoesNotExist()
+        rule.onNodeWithText("Save").performClick()
+        rule.runOnIdle { assertEquals("Short", store.all.single().name) }
+    }
+
+    @Test fun theEditorTakesNoMoreThanItsLimits() {
+        rule.setContent { SavedMessageEditor(store, SavedMessage("Go on", id = "new"), emptyList()) {} }
+        rule.onNodeWithTag("saved-text").performTextReplacement("x".repeat(SavedMessages.MAX + 1))
+        rule.onNodeWithText(SavedMessages.TOO_LONG).assertExists()
+        rule.onNodeWithTag("saved-name").performScrollTo().performTextReplacement("x".repeat(SavedMessages.MAX_NAME + 1))
+        rule.onNodeWithText(SavedMessages.NAME_TOO_LONG).assertExists()
+        rule.onNodeWithText("Save").performClick()
+        rule.runOnIdle { assertEquals("Go on" to "Go on", store.all.single().let { it.name to it.text }) }
+    }
+
+    @Test fun aLongerBoxIsCutAndTheEditorSaysSo() {
+        rule.setContent { SavedMessageEditor(store, SavedMessage("word ".repeat(5_000), id = "new"), emptyList()) {} }
+        rule.onNodeWithText(SavedMessages.CUT).assertExists()
+        rule.onNodeWithText("Save").performClick()
+        rule.runOnIdle { assertTrue(store.all.single().text.length in 19_990..SavedMessages.MAX) }
     }
 
     @Test fun aHeldMessageGoesThroughTheBoxsOwnSend() = assertEquals(listOf("Look in /srv") to 1, composer("Look in {folder}"))

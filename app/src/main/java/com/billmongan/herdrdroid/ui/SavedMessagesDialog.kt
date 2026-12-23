@@ -45,9 +45,13 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.SavedMessage
 import com.billmongan.herdrdroid.SavedMessages
 import com.billmongan.herdrdroid.herdr.INSTALLED_AGENT_NAMES
+import com.billmongan.herdrdroid.herdr.Occupant
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.canonicalAgent
 import com.billmongan.herdrdroid.herdr.isTypedBangCommand
+
+/** Shown when the pane's agent was replaced while a fill-in was being typed. */
+internal const val SAVED_FOR_ANOTHER = "Another agent is in this pane now, so the saved message was not used."
 
 internal const val SAVED_MESSAGES_ITEM = "Saved messages"
 
@@ -94,8 +98,14 @@ internal fun SavedMessagesDialog(vm: AppViewModel, pane: Pane?, box: String, onI
             if (send && held == null) onSend?.invoke()
             held?.let(vm::flashNote)
         },
+        drawnFor = recipient(vm, pane),
+        target = { recipient(vm, pane?.let { vm.pane(it.id) }) },
+        onReplaced = { onDismiss(); vm.flashNote(SAVED_FOR_ANOTHER) },
     )
 }
+
+/** Who gets a message: the open server, the pane and the agent session in it. */
+private fun recipient(vm: AppViewModel, pane: Pane?): Any = listOf(vm.current?.id, pane?.id, pane?.let { Occupant.of(it) })
 
 /** Settings' entry for the saved messages of every agent and server. */
 @Composable
@@ -109,34 +119,40 @@ internal fun SavedMessagesSetting(vm: AppViewModel) {
 
 /**
  * The saved messages. With [onUse], a tap puts one in the box and a long press sends it, and only those for [agent] and
- * [server] show; without it (Settings) all of them show and a tap edits.
+ * [server] show; without it (Settings) all of them show and a tap edits. The list is drawn for the recipient [drawnFor].
+ * Once [target], the recipient now, is another one, no message is used ([onReplaced]).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun SavedMessagesList(
     store: SavedMessages, servers: List<Pair<String, String>>, agent: String?, server: String?, box: String, onDismiss: () -> Unit,
-    fill: (SavedMessage, Map<String, String>) -> String = { m, _ -> m.text }, onUse: ((String, Boolean) -> Unit)? = null,
+    fill: (SavedMessage, Map<String, String>) -> String = { m, _ -> m.text },
+    drawnFor: Any? = null, target: () -> Any? = { drawnFor }, onReplaced: () -> Unit = {}, onUse: ((String, Boolean) -> Unit)? = null,
 ) {
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
-    var filling by remember { mutableStateOf<Pair<SavedMessage, Boolean>?>(null) }
+    var filling by remember { mutableStateOf<Triple<SavedMessage, Boolean, Any?>?>(null) }
     val shown = if (onUse == null) store.all else store.all.filter { it.fits(agent, server) }
     editing?.let { id ->
         SavedMessageEditor(store, store.all.firstOrNull { it.id == id } ?: SavedMessage(box, id = NEW), servers) { editing = null }
         return
     }
-    filling?.let { (m, send) ->
+    filling?.let { (m, send, picked) ->
         val values = remember(m) { mutableStateMapOf<String, String>() }
         FieldDialog(
             onDismissRequest = { filling = null },
             title = { Text(m.name) },
             text = { m.blanks.forEach { b -> OutlinedTextField(values[b] ?: "", { values[b] = it }, label = { Text(b) }, modifier = Modifier.fillMaxWidth()) } },
-            confirmButton = { TextButton(onClick = { filling = null; onUse?.invoke(fill(m, values), send) }) { Text(if (send) "Send" else "Insert") } },
+            confirmButton = { TextButton(onClick = { filling = null; if (target() == picked) onUse?.invoke(fill(m, values), send) else onReplaced() }) { Text(if (send) "Send" else "Insert") } },
             dismissButton = { TextButton(onClick = { filling = null }) { Text("Cancel") } },
         )
         return
     }
     fun use(m: SavedMessage, send: Boolean) {
-        if (m.blanks.isEmpty()) onUse?.invoke(fill(m, emptyMap()), send) else filling = m to send
+        when {
+            target() != drawnFor -> onReplaced()
+            m.blanks.isEmpty() -> onUse?.invoke(fill(m, emptyMap()), send)
+            else -> filling = Triple(m, send, drawnFor)
+        }
     }
     val close = { store.forgetDeleted(); onDismiss() }
     FieldDialog(
@@ -154,7 +170,8 @@ internal fun SavedMessagesList(
                     TextButton(onClick = store::undo) { Text("Undo") }
                 }
             }
-            shown.forEachIndexed { i, m -> key(m.id) {
+            // Keyed by who it is for too, so a press that began for one recipient ends when another takes its place.
+            shown.forEachIndexed { i, m -> key(drawnFor, m.id) {
                 Surface(shape = RoundedCornerShape(12.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line), modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(
@@ -198,22 +215,28 @@ private fun SavedMessageMenu(m: SavedMessage, onEdit: () -> Unit, onDelete: () -
     }
 }
 
-/** Writes or changes one message; [start] with the id [NEW] is a new one. A secret is refused here, with the reason. */
+/**
+ * Writes or changes one message; [start] with the id [NEW] is a new one. A secret is refused here, with the reason. The
+ * fields take no more than their limits, because Android stops an app that keeps too much text over a restart.
+ */
 @Composable
 internal fun SavedMessageEditor(store: SavedMessages, start: SavedMessage, servers: List<Pair<String, String>>, onDone: () -> Unit) {
     val new = start.id == NEW
-    var name by rememberSaveable { mutableStateOf(if (new) "" else start.name) }
-    var text by rememberSaveable { mutableStateOf(start.text) }
+    var name by rememberSaveable { mutableStateOf(if (new) "" else start.name.take(SavedMessages.MAX_NAME)) }
+    var text by rememberSaveable { mutableStateOf(start.text.take(SavedMessages.MAX)) }
+    // An old name can be longer than the field holds: it stays whole unless the user changes it.
+    var renamed by rememberSaveable { mutableStateOf(new) }
     var agent by rememberSaveable { mutableStateOf(start.agent) }
     var server by rememberSaveable { mutableStateOf(start.server) }
-    var problem by rememberSaveable { mutableStateOf<String?>(null) }
+    var problem by rememberSaveable { mutableStateOf(SavedMessages.CUT.takeIf { start.text.length > SavedMessages.MAX }) }
     FieldDialog(
         onDismissRequest = onDone,
         title = { Text(if (new) "New saved message" else "Edit saved message") },
         text = {
             problem?.let { Text(it, Modifier.testTag("saved-problem").semantics { liveRegion = LiveRegionMode.Assertive }, color = Palette.OrangeInk, fontSize = 14.sp) }
-            OutlinedTextField(text, { text = it; problem = null }, label = { Text("Message") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth().testTag("saved-text"))
-            OutlinedTextField(name, { name = it; problem = null }, label = { Text("Name (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("saved-name"))
+            OutlinedTextField(text, { if (it.length > SavedMessages.MAX) problem = SavedMessages.TOO_LONG else { text = it; problem = null } }, label = { Text("Message") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth().testTag("saved-text"))
+            OutlinedTextField(name, { if (it.length > SavedMessages.MAX_NAME) problem = SavedMessages.NAME_TOO_LONG else { renamed = renamed || it != name; name = it; problem = null } }, label = { Text("Name (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("saved-name"))
+            if (!renamed && start.name.length > SavedMessages.MAX_NAME) Text(SavedMessages.NAME_KEPT, Modifier.testTag("saved-name-kept"), color = Palette.OrangeInk, fontSize = 13.sp)
             Text("{agent}, {folder} and {date} are filled in when you use the message. Write {{file}}, or any other words in double braces, for a blank to fill in each time.",
                 color = Palette.Muted, fontSize = 12.5.sp)
             Choices("Agent", "Any agent", (INSTALLED_AGENT_NAMES.map(::canonicalAgent) + listOfNotNull(agent)).distinct().map { it to it }, agent) { agent = it }
@@ -222,7 +245,7 @@ internal fun SavedMessageEditor(store: SavedMessages, start: SavedMessage, serve
         },
         confirmButton = {
             TextButton(enabled = text.isNotBlank(), onClick = {
-                val m = SavedMessage(text, name, agent, server)
+                val m = SavedMessage(text, if (renamed) name else start.name, agent, server)
                 problem = store.save(if (new) m else m.copy(id = start.id))
                 if (problem == null) onDone()
             }) { Text("Save") }
