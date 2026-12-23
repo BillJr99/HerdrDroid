@@ -119,7 +119,7 @@ Taken on an Android emulator against a demo computer ("demo-box") running herdr 
 - **Pi and OpenCode approvals (2.2.20).** Chat recognizes Pi’s selector when the navigation hint wraps across two or three lines. OpenCode can show commands taller than 60 rows when the permission panel is intact. A clipped OpenCode command still requires terminal review; for pi, see the prompt taller than its pane below. Opening a card sends no input.
 - **Long questions and approvals answer in Chat without forcing Terminal (2.2.16).** Questions and command approvals taller than the terminal viewport no longer force you into Terminal view or say that part of the prompt is "above what the app can read" or "above what the app can see". When a question's header or opening lines scrolled above the visible viewport, the app fetches recent scrollback (`herdr pane read --source recent`) automatically (and for Claude Code also reconstructs full pending `tool_use` commands, including long Bash commands beyond the previous 4000-character preview cap, and `AskUserQuestion` dialogs from the session JSONL when the live screen tail matches); tall command blocks scroll cleanly inside the card while all answer buttons stay live in Chat. When neither scrollback nor the log holds the start of the text while options remain visible, the card shows what is visible with `"Question text continues above."` and keeps the visible answer buttons in Chat under the usual screen-verification checks.
 - **Background a Claude task (2.2.13, best effort).** On a Claude pane, **Background it (Ctrl+B)** can be tapped (since 2.2.20 it is grey otherwise, so nothing takes its place) only while Claude's latest screen shows exactly one running task, an empty input box (a muted suggestion counts as empty) and no question or dialog, and the app reads the screen again just before sending. Each tap sends one key, never a second one when the screen redraws, and the computer repeats those checks right before it. The app cannot bind the key to one particular task (herdr has no compare-and-send, and Claude has no move call), so if Claude's screen changes in the instant between that check and the key, the key reaches whatever Claude shows then. The app therefore never says a task moved: it says "Sent Ctrl+B; check the pane", then what the next reads show ("Claude now shows N background tasks" only when the footer count went up from a known number, otherwise "No change seen yet"). When the buttons are grey, the reason is shown. Send now no longer presses Ctrl+B for Claude.
-- **Hermes chat (2.2.12).** Wrapped replies, quoted lines and pipe tables stay in the transcript. The composer border, its shortcuts and approval hints stay outside the message. The optional [Hermes Telegram pane](herdr-plugin/hermes-telegram/README.md) lets you follow and reply to a selected messaging session. Install the [Hermes bridge](hermes-plugin/herdr-bridge/README.md) to answer that session's approvals and questions. A standing approval asks for confirmation.
+- **Hermes chat (2.2.12).** Wrapped replies, quoted lines and pipe tables stay in the transcript. The composer border, its shortcuts and approval hints stay outside the message. The optional [Hermes Telegram pane](plugins/hermes-telegram/README.md) lets you follow and reply to a selected messaging session. Install the [Hermes bridge](plugins/herdr-bridge/README.md) to answer that session's approvals and questions. A standing approval asks for confirmation.
 - **Following Terminal (2.2.12).** Terminal follows new output at the bottom. Scroll back to keep your place while reading. Opening Terminal, a new dialog or a keypress can resume following. When the live dialog has a verified highlight, Terminal brings the selected row into view.
 - **Hermes sessions (2.2.12).** The Hermes **Sessions** list checks a session again before switching. Since 2.2.20 its rows stay in place while it is open: one that has gone turns grey, and one that starts later shows the next time you open the list. Open **Gateway conversations** from that menu or from the Hermes title menu to read Telegram and other external conversations. Those conversations update while open. Where Hermes can attach to that exact conversation, reply from the app through its existing gateway connection. If the original service has moved on to a new conversation, replies to the old conversation may only appear in the app. Run slash commands in the original service. **This pane** returns to the terminal session.
 - **Hermes reply receipts (2.2.12).** Each send has one submission ID. The receipt confirms whether Hermes queued or accepted that turn on the selected conversation. On the original connection, **Retry** checks the receipt or reuses the same submission ID. If the connection closes, check the original conversation before sending again. The app never resends automatically.
@@ -452,7 +452,7 @@ Agents finish, lists refresh and questions get answered elsewhere while your fin
 
 ### Board
 
-HerdrDroid checks each connected server for the [Herdr Board plugin](herdr-plugin/board/README.md).
+HerdrDroid checks each connected server for the [Herdr Board plugin](plugins/board/README.md).
 When it finds the plugin, that server has its own Board view and appears in **All**. The drawer
 shows **Board** when at least one server provides a board or offers to set one up.
 
@@ -512,7 +512,7 @@ are not imported.
   available. Writes stay queued and resume after the board is thawed, while the Board is open
   or when you next refresh.
 
-From the repository root on each server, run `herdr plugin link ./herdr-plugin/board`. On a running server, run `herdr plugin action invoke initialize --plugin herdrdroid.board`, then check for the enabled entry in `herdr plugin list --json`.
+From the repository root on each server, run `herdr plugin link ./plugins/board`. On a running server, run `herdr plugin action invoke initialize --plugin herdrdroid.board`, then check for the enabled entry in `herdr plugin list --json`.
 
 Board reads and edits use the existing SSH connection and do not use a model or type
 anything into an agent pane.
@@ -570,7 +570,7 @@ cd "$HOME/.herdrdroid" || exit 1
 ) 9>>coordinator.json.lock
 ```
 
-- **Install or update the coordinator plugin.** When the coordinator plugin is missing or disabled on the open server, the screen shows **Install coordinator plugin**. Tapping it opens a confirmation dialog naming the target server, user and per-user install folder (`~/.local/share/herdrdroid/plugins/cogload`), then uploads the plugin files bundled inside the APK over SSH, runs `herdr plugin link` (enabling the plugin if needed, and invoking its `initialize` action if declared), and verifies with `herdr plugin list --json` and an `info` handshake. It shows step-by-step progress, exact server errors and **Retry** on failure, uses no `sudo`, deletes nothing, and writes only inside its own plugin folder. When the installed version differs from the app's bundled version, the screen shows **Update plugin** with the same confirmation and verification flow. You can still link manually from the repository root with `herdr plugin link ./herdr-plugin/cogload` if you prefer.
+- **Install or update the coordinator plugin.** When the coordinator plugin is missing or disabled on the open server, the screen shows **Install coordinator plugin**. Tapping it opens a confirmation dialog naming the target server, user and per-user install folder (`~/.local/share/herdrdroid/plugins/cogload`), then uploads the plugin files bundled inside the APK over SSH, runs `herdr plugin link` (enabling the plugin if needed, and invoking its `initialize` action if declared), and verifies with `herdr plugin list --json` and an `info` handshake. It shows step-by-step progress, exact server errors and **Retry** on failure, uses no `sudo`, deletes nothing, and writes only inside its own plugin folder. When the installed version differs from the app's bundled version, the screen shows **Update plugin** with the same confirmation and verification flow. You can still link manually from the repository root with `herdr plugin link ./plugins/cogload` if you prefer.
 - <a id="coordinator-pause"></a>**Pause messages for 15 minutes.** On the **Plugins** screen, under **Coordinator**, the button holds server nudges and automatic kickoffs for 15 minutes from the tap. It shows once a server has the Coordinator plugin, and during any pause. During the pause, it says **Resume messages now** with the end time. When the pause ends, the Pause button returns even if the screen stays open. If you had turned on the old Quiet switch, messages stay paused until you tap **Resume messages now**. Tapping either button leaves the typing timer alone. Typing anywhere in the app also holds them for about 20 seconds after your last keypress so nothing lands over text you are still writing. The Coordinator screen no longer carries this control.
 - **Status.** A summary counted from the board cached on the phone: how many cards need you, are doing, blocked, waiting (and how many are ready because every dependency is done), in review and done, with up to five titles waiting on you. No plugin call or model call is needed.
 - **Needs you.** Cards marked as needing you (waiting on you, a decision or menu pending, or a next step naming you), followed by what finished since you last looked. **Mark seen** moves that mark to now so finished items clear.
@@ -579,7 +579,7 @@ cd "$HOME/.herdrdroid" || exit 1
 - **Decisions.** Recent entries from the server's decisions log (time, quoted words, rule, section and card); entries that look like secrets are omitted.
 - **To coordinator.** Type a message and tap **Send**. The app checks the recipient on the current server before sending.
 
-A server tool the plugin calls that is not installed yet shows as unavailable for that section while the rest still works, and the `herdr-core` backend is flagged as unsupported for Herdr plugins. The plugin's own README in `herdr-plugin/cogload/README.md` documents its wire commands and `gate`.
+A server tool the plugin calls that is not installed yet shows as unavailable for that section while the rest still works, and the `herdr-core` backend is flagged as unsupported for Herdr plugins. The plugin's own README in `plugins/cogload/README.md` documents its wire commands and `gate`.
 
 ### Staying connected
 
@@ -624,11 +624,11 @@ A plugin is a small program that runs on your server and adds something to the a
 
 | Plugin | What it does | What it needs | In the app, and its settings | [By hand](#install-by-hand) |
 |---|---|---|---|---|
-| **Board** ([README](herdr-plugin/board/README.md)) | Keeps the server's task board, with its history, and lets the app show and edit it | herdr, Python 3, Git | The Board page. No setting | `install_plugin board && herdr plugin action invoke initialize --plugin herdrdroid.board` |
-| **Coordinator** ([README](herdr-plugin/cogload/README.md)) | Gives the Coordinator screen the health of your agents, the message queue and recent decisions | herdr, Python 3 | The Coordinator screen. [**Pause messages for 15 minutes**](#coordinator-pause) | `install_plugin cogload` |
-| **Hermes Telegram** ([README](herdr-plugin/hermes-telegram/README.md)) | Adds a herdr tab where you read and answer Hermes's Telegram conversations | herdr, Python 3, Hermes | The Hermes Telegram tab. No setting | `install_plugin hermes-telegram` |
-| **Approvals** ([README](herdr-plugin/approvals/README.md)) | Tells the app at once when a request comes to the server's approval queue or leaves it, and sends your answers with a code where the app can't do that itself. It also lets the app tell agents how to ask you, and that needs no queue | herdr, Python 3 | The Waiting on you list. Turns on [**Tell agents how you answer**](#telling-agents-how-you-answer) for that server | `install_plugin approvals` |
-| **Hermes bridge** ([README](hermes-plugin/herdr-bridge/README.md)) | Lets herdr and the app answer the approvals and questions that Hermes asks in Telegram | Hermes | Answer buttons on what Hermes asks in Telegram. No setting | [these lines](#the-hermes-bridge-by-hand) |
+| **Board** ([README](plugins/board/README.md)) | Keeps the server's task board, with its history, and lets the app show and edit it | herdr, Python 3, Git | The Board page. No setting | `install_plugin board && herdr plugin action invoke initialize --plugin herdrdroid.board` |
+| **Coordinator** ([README](plugins/cogload/README.md)) | Gives the Coordinator screen the health of your agents, the message queue and recent decisions | herdr, Python 3 | The Coordinator screen. [**Pause messages for 15 minutes**](#coordinator-pause) | `install_plugin cogload` |
+| **Hermes Telegram** ([README](plugins/hermes-telegram/README.md)) | Adds a herdr tab where you read and answer Hermes's Telegram conversations | herdr, Python 3, Hermes | The Hermes Telegram tab. No setting | `install_plugin hermes-telegram` |
+| **Approvals** ([README](plugins/approvals/README.md)) | Tells the app at once when a request comes to the server's approval queue or leaves it, and sends your answers with a code where the app can't do that itself. It also lets the app tell agents how to ask you, and that needs no queue | herdr, Python 3 | The Waiting on you list. Turns on [**Tell agents how you answer**](#telling-agents-how-you-answer) for that server | `install_plugin approvals` |
+| **Hermes bridge** ([README](plugins/herdr-bridge/README.md)) | Lets herdr and the app answer the approvals and questions that Hermes asks in Telegram | Hermes | Answer buttons on what Hermes asks in Telegram. No setting | [these lines](#the-hermes-bridge-by-hand) |
 
 The first four run in herdr 0.9.5 or newer. The Hermes bridge runs in Hermes. A server that uses `herdr-core` can't run the herdr plugins.
 
@@ -684,7 +684,7 @@ print(*[p["plugin_root"] for p in json.load(sys.stdin)["result"]["plugins"] if p
 install_plugin() {
   from=$(linked "$1") || { echo "The plugin list could not be read."; return 1; }
   if [ -n "$from" ] && [ "$from" != "$plugins/$1" ]; then echo "$1 is linked from $from and was left alone."; return 1; fi
-  mkdir -p "$plugins/$1" && cp "herdr-plugin/$1"/*.py "herdr-plugin/$1"/*.toml "herdr-plugin/$1/README.md" "$plugins/$1/" &&
+  mkdir -p "$plugins/$1" && cp "plugins/$1"/*.py "plugins/$1"/*.toml "plugins/$1/README.md" "$plugins/$1/" &&
     herdr plugin link "$plugins/$1"
 }
 ```
@@ -707,7 +707,7 @@ The command for each plugin is in the last column of [the table above](#plugins)
 bridge=~/.hermes/plugins/herdr-bridge
 if [ -L "$bridge" ]; then echo "herdr-bridge is a link to a folder of your own and was left alone."
 else
-  mkdir -p "$bridge" && cp hermes-plugin/herdr-bridge/*.py hermes-plugin/herdr-bridge/plugin.yaml hermes-plugin/herdr-bridge/README.md "$bridge/" &&
+  mkdir -p "$bridge" && cp plugins/herdr-bridge/*.py plugins/herdr-bridge/plugin.yaml plugins/herdr-bridge/README.md "$bridge/" &&
     hermes plugins validate "$bridge" && hermes plugins enable --no-allow-tool-override herdr-bridge
 fi
 ```
@@ -1365,7 +1365,7 @@ To keep a new test class safe:
 - The Board plugin (1.2.0) lists large boards faster and accepts the old column name "todo" as "backlog".
 - Agents can get a short notice that asks them to use their question tool for every question to you, and says how you answer approvals. Installing the Approvals plugin turns it on for that server. The plugin can be installed on a server without an approval queue too. The Plugins screen has a switch for each such server and the text. See [Telling agents how you answer](#telling-agents-how-you-answer).
 - This README lists [every file that the app and its plugins save on a server](#what-herdrdroid-saves-on-your-server), and the Plugins screen links to it.
-- The new [Approvals plugin](herdr-plugin/approvals/README.md) tells the app at once when a request comes to an approval queue.
+- The new [Approvals plugin](plugins/approvals/README.md) tells the app at once when a request comes to an approval queue.
 - The plugins look for server tools under generic names first: `user-ask-queue` for the approval queue, and `user-pane-health`, `user-pane-send.py` and `user-kanban.py` for the Coordinator. Tools that you installed under another prefix still work.
 - A proposal with several commands now runs as separate `!` commands, one after the other, each when the one before is done.
 - A waiting command has **Cancel**, and a `console` block runs its `$` lines only.
@@ -1788,7 +1788,7 @@ Each release's APK is in `release/`, and the git history has the details.
 | `app/src/main/java/.../ui/` | The screens: servers, settings, all agents, one agent, files, the Hermes chat, and Coordinator |
 | `app/src/main/java/.../cogload/Cogload.kt` | Coordinator replies: health, queue, needs-you, decisions, the typing hold, and the board summary |
 | `app/src/main/java/.../plugins/` | The list of plugins the app ships, the check of what a server has, and the installer |
-| `herdr-plugin/`, `hermes-plugin/` | The [plugins](#plugins) for herdr and for Hermes, each with its own README and tests |
+| `plugins/`, `plugins/` | The [plugins](#plugins) for herdr and for Hermes, each with its own README and tests |
 | `app/src/test/` | Unit tests and the screen library |
 | `app/src/main/res/font/`, `app/src/main/assets/licenses/` | The bundled fonts (Inter, Source Serif 4, JetBrains Mono) and their SIL Open Font License texts |
 | `build-in-docker.sh` | The containerised build |

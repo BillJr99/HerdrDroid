@@ -1,0 +1,34 @@
+id = "herdrdroid.cogload"
+name = "Coordinator"
+version = "1.0.0"
+runs = "herdr"
+description = "Gives the Coordinator screen the health of your agents, the message queue and recent decisions."
+min_herdr_version = "0.9.5"
+needs = ["python3"]
+shows = "the Coordinator screen"
+answers = "cogload.py"
+home = ".local/share/herdrdroid/plugins/cogload"
+
+[lifecycle]
+install = "link"
+update = "relink"
+remove = "unlink"
+check = "info"
+
+[[files]]
+path = "cogload.py"
+sha256 = "9de67e3b7f30abd724cdefcd4d7f260f4e2252e8984e19a7bb3caa0c43166b51"
+
+[[files]]
+path = "herdr-plugin.toml"
+sha256 = "9b152740542a1497afc56f73f7cee10f4b1ed6757262120ec45a8617fa1dd930"
+
+[[files]]
+path = "README.md"
+sha256 = "247e19340c614daf249cb7e8883951607baec0088f62403619c638e4d9449fc1"
+
+[[leaves]]
+path = ".local/share/herdrdroid/plugins/cogload"
+
+[[leaves]]
+path = ".local/state/herdr/plugins/herdrdroid.cogload/typing.json"

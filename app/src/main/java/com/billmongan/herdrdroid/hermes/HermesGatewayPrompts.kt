@@ -20,7 +20,7 @@ import java.util.UUID
  * keeps that idle pane from looking stuck. Before this, nothing read those prompts at all: the gateway's
  * "waiting" row for the messaging session only ever counted as "some other conversation waits".
  *
- * This reads them the way the herdr "Hermes Telegram" pane does (herdr-plugin/hermes-telegram,
+ * This reads them the way the herdr "Hermes Telegram" pane does (plugins/hermes-telegram,
  * hermes_telegram.py, reviewed for 2.2.10): session.active_list says which conversation waits; a
  * session.resume of exactly that session, without its transcript, gives the pending prompts with their
  * prompt id and execution generation (the snapshot is the only source of prompt state); session.detach

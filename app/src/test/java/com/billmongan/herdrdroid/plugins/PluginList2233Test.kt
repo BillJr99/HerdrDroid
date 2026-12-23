@@ -122,9 +122,9 @@ class PluginList2233Test {
     }
 
     @Test fun everyVersionOfTheProgramFilesIsInTheListOfShippedOnes() {
-        val shipped = File(repo, "herdr-plugin/shipped.sha256").readLines()
+        val shipped = File(repo, "plugins/shipped.sha256").readLines()
         val missing = AppPlugin.entries.flatMap { p -> p.program.map { "${sha256(File(repo, "${p.source}/$it").readBytes())} ${p.key}/$it" } } - shipped.toSet()
-        assertEquals("add these lines to herdr-plugin/shipped.sha256", emptyList<String>(), missing)
+        assertEquals("add these lines to plugins/shipped.sha256", emptyList<String>(), missing)
         assertEquals(shipped.distinct(), shipped)
     }
 
@@ -139,10 +139,10 @@ class PluginList2233Test {
     }
 
     @Test fun theHashesAreReadFromARealFolder() {
-        val roots = mapOf(AppPlugin.BOARD to File(repo, "herdr-plugin/board").path, AppPlugin.COGLOAD to "/no/such/folder")
+        val roots = mapOf(AppPlugin.BOARD to File(repo, "plugins/board").path, AppPlugin.COGLOAD to "/no/such/folder")
         val run = ProcessBuilder("sh", "-c", pluginHashCommand(roots)).start()
         val got = parseHashes(run.inputStream.bufferedReader().readText())
-        assertEquals(mapOf(AppPlugin.BOARD to AppPlugin.BOARD.program.associateWith { sha256(File(repo, "herdr-plugin/board/$it").readBytes()) }), got)
+        assertEquals(mapOf(AppPlugin.BOARD to AppPlugin.BOARD.program.associateWith { sha256(File(repo, "plugins/board/$it").readBytes()) }), got)
     }
 
     private fun run(vararg command: String, input: String = ""): Pair<Int, String> {

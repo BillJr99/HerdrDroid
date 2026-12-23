@@ -7,7 +7,7 @@ import java.io.File
 import java.nio.file.Files
 
 /**
- * 2.2.12 CI hygiene checks across `app/`, `README.md`, `docs/`, `herdr-plugin/`, and `hermes-plugin/`:
+ * 2.2.12 CI hygiene checks across `app/`, `README.md`, `docs/`, `plugins/`, and `plugins/`:
  * fails on workstation/host names, local 10-subnet addresses, personal email addresses,
  * personal script prefixes, and em dashes outside the explicit reason-documented allow-list.
  */
@@ -67,8 +67,8 @@ class CiHygiene2212Test {
 
         private val SKIP_RELATIVE_DIRS = setOf(
             "app/build",
-            "herdr-plugin/__pycache__",
-            "herdr-plugin/.pytest_cache",
+            "plugins/__pycache__",
+            "plugins/.pytest_cache",
         )
 
         private val SKIP_DIR_NAMES = setOf(
@@ -270,8 +270,8 @@ class CiHygiene2212Test {
                 if (name.endsWith(".md")) f.writeText("readme addr 10." + "0.0.19\n") else f.mkdirs()
             }
             File(tempRoot, "docs/sample.md").writeText("docs user@gm" + "ail.com\n")
-            File(tempRoot, "herdr-plugin/note.txt").writeText("plugin ${'b'}ill-kanban and punctuation\u2014dash\n")
-            File(tempRoot, "hermes-plugin/note.txt").writeText("return \"b\" + \"ill-\" + tail\n")
+            File(tempRoot, "plugins/note.txt").writeText("plugin ${'b'}ill-kanban and punctuation\u2014dash\n")
+            File(tempRoot, "plugins/note.txt").writeText("return \"b\" + \"ill-\" + tail\n")
             File(tempRoot, "app/src/bad.txt").apply { parentFile.mkdirs() }.writeText(
                 listOf(
                     "edge-" + "A" + "WS-account",
@@ -297,8 +297,8 @@ class CiHygiene2212Test {
             assertTrue(problems.count { it.startsWith("[em-dash]") } == 2)
             assertTrue(problems.any { "] README.md:" in it })
             assertTrue(problems.any { "] docs/sample.md:" in it })
-            assertTrue(problems.any { "] herdr-plugin/note.txt:" in it })
-            assertTrue(problems.any { "] hermes-plugin/note.txt:" in it })
+            assertTrue(problems.any { "] plugins/note.txt:" in it })
+            assertTrue(problems.any { "] plugins/note.txt:" in it })
             assertTrue(problems.any { "] app/src/bad.txt:" in it })
         } finally {
             tempRoot.deleteRecursively()
@@ -311,8 +311,8 @@ class CiHygiene2212Test {
             File(tempRoot, "README.md").writeText("clean readme\n")
             File(tempRoot, "app/src/clean.txt").apply { parentFile.mkdirs() }.writeText("clean app\n")
             File(tempRoot, "docs").mkdirs() // empty dir
-            File(tempRoot, "herdr-plugin/__pycache__/ignored.txt").apply { parentFile.mkdirs() }.writeText("ignored\n")
-            File(tempRoot, "herdr-plugin/binary.png").writeBytes(byteArrayOf(0, 1, 2, 3))
+            File(tempRoot, "plugins/__pycache__/ignored.txt").apply { parentFile.mkdirs() }.writeText("ignored\n")
+            File(tempRoot, "plugins/binary.png").writeBytes(byteArrayOf(0, 1, 2, 3))
             val allow = File(tempRoot, ALLOWLIST_FILE).apply {
                 parentFile.mkdirs()
                 writeText("# empty allowlist\n")
@@ -330,8 +330,8 @@ class CiHygiene2212Test {
         try {
             File(tempRoot, "README.md").writeText("clean readme\n")
             File(tempRoot, "docs/sample.md").apply { parentFile.mkdirs() }.writeText("clean docs\n")
-            File(tempRoot, "herdr-plugin/note.txt").apply { parentFile.mkdirs() }.writeText("clean plugin\n")
-            File(tempRoot, "hermes-plugin/note.txt").apply { parentFile.mkdirs() }.writeText("clean plugin\n")
+            File(tempRoot, "plugins/note.txt").apply { parentFile.mkdirs() }.writeText("clean plugin\n")
+            File(tempRoot, "plugins/note.txt").apply { parentFile.mkdirs() }.writeText("clean plugin\n")
             val fixture = File(tempRoot, "app/src/test/fixture.txt").apply {
                 parentFile.mkdirs()
                 writeText("upstream text\u2014dash and mini" + "pc\n")

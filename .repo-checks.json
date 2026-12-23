@@ -163,50 +163,50 @@
     },
     {
       "paths": [
-        "herdr-plugin/board/README.md"
+        "plugins/board/README.md"
       ],
       "rules": [
         "readme-path"
       ],
       "lines": [
-        "59e15aec55e2f6e7",
-        "e1de0e80ec545db5"
+        "69f6aadbf2371dc5",
+        "9bc0edb995187724"
       ],
       "reason": "refs/heads/ and .receipts/ are paths inside the board's own git store at run time, not repository paths"
     },
     {
       "paths": [
-        "herdr-plugin/board/board.py"
+        "plugins/board/board.py"
       ],
       "rules": [
         "private-pattern"
       ],
       "lines": [
-        "aa62bc9c1a523d6a"
+        "a85cbf5f3a3ac067"
       ],
       "reason": "the board plugin's commit author name, the same public name as the licence"
     },
     {
       "paths": [
-        "herdr-plugin/hermes-telegram/README.md"
+        "plugins/hermes-telegram/README.md"
       ],
       "rules": [
         "readme-path"
       ],
       "lines": [
-        "9e67c7777a66b09c"
+        "9213af4d0521106f"
       ],
       "reason": "tests/fakes/fake_llm_provider.py is a file in the Hermes agent's repository, which the live check runs against"
     },
     {
       "paths": [
-        "herdr-plugin/hermes-telegram/tests/test_hermes_telegram.py"
+        "plugins/hermes-telegram/tests/test_hermes_telegram.py"
       ],
       "rules": [
         "ip"
       ],
       "lines": [
-        "579dc5ee43d8ecc4"
+        "b41eafcaad379fde"
       ],
       "reason": "a made-up private address in a Hermes Telegram test fixture, not a real host"
     },
@@ -249,31 +249,135 @@
     }
   ],
   "loop_key_exceptions": [
-    {"file": "QuestionsScreen.kt", "loop": "rows.forEachIndexed { index, w", "reason": "builds the list's items, each with its own key; they are drawn by items(slots, key = ...) below it"},
-    {"file": "AgentScreen.kt", "loop": "efforts.forEach", "reason": "a fixed list: no row ever goes or moves"},
-    {"file": "AgentScreen.kt", "loop": "shown.forEach { m", "reason": "changes only when the user types in the search box above it"},
-    {"file": "AgentScreen.kt", "loop": "parts.tabs.forEachIndexed", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
-    {"file": "AgentScreen.kt", "loop": "shownChoices(allRows", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
-    {"file": "AgentScreen.kt", "loop": "segs.forEachIndexed", "reason": "a fixed list: no row ever goes or moves"},
-    {"file": "Attachments.kt", "loop": "paths.forEach", "reason": "read from one finished message: the list does not change while it is shown"},
-    {"file": "BoardScreen.kt", "loop": "plus(boardStatuses).forEach", "reason": "a fixed list: no row ever goes or moves"},
-    {"file": "BoardScreen.kt", "loop": "boardStatuses.forEach { state", "reason": "a fixed list: no row ever goes or moves"},
-    {"file": "BoxCopy.kt", "loop": "boxes.forEach", "reason": "read from one finished message: the list does not change while it is shown"},
-    {"file": "ChatTranscript.kt", "loop": "boxes.forEach", "reason": "read from one finished message: the list does not change while it is shown"},
-    {"file": "HermesChatScreen.kt", "loop": "choices.forEachIndexed", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
-    {"file": "HermesChatScreen.kt", "loop": "c.questions.forEach", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
-    {"file": "HermesChatScreen.kt", "loop": "q.choices.forEach", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
-    {"file": "HermesExternalPrompt.kt", "loop": "in approvalLabels", "reason": "a fixed list: no row ever goes or moves"},
-    {"file": "HermesExternalPrompt.kt", "loop": "in choices.distinct()", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
-    {"file": "HermesGatewayCard.kt", "loop": "p.allowedChoices.forEachIndexed", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
-    {"file": "HermesGatewayCard.kt", "loop": "offered.forEach", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"},
-    {"file": "PaneControlDialogs.kt", "loop": "spec.levels.forEach", "reason": "a fixed list: no row ever goes or moves"},
-    {"file": "SettingsScreen.kt", "loop": "ThemeMode.entries", "reason": "a fixed list: no row ever goes or moves"},
-    {"file": "SettingsScreen.kt", "loop": "LightPalette.entries", "reason": "a fixed list: no row ever goes or moves"},
-    {"file": "SettingsScreen.kt", "loop": "DarkPalette.entries", "reason": "a fixed list: no row ever goes or moves"},
-    {"file": "SettingsScreen.kt", "loop": "ReadingFont.entries", "reason": "a fixed list: no row ever goes or moves"},
-    {"file": "SettingsScreen.kt", "loop": "routes.forEach", "reason": "a fixed list: no row ever goes or moves"},
-    {"file": "TabsScreen.kt", "loop": "Filter.entries", "reason": "a fixed list: no row ever goes or moves"},
-    {"file": "TextQuestion.kt", "loop": "q.choices.forEachIndexed", "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"}
+    {
+      "file": "QuestionsScreen.kt",
+      "loop": "rows.forEachIndexed { index, w",
+      "reason": "builds the list's items, each with its own key; they are drawn by items(slots, key = ...) below it"
+    },
+    {
+      "file": "AgentScreen.kt",
+      "loop": "efforts.forEach",
+      "reason": "a fixed list: no row ever goes or moves"
+    },
+    {
+      "file": "AgentScreen.kt",
+      "loop": "shown.forEach { m",
+      "reason": "changes only when the user types in the search box above it"
+    },
+    {
+      "file": "AgentScreen.kt",
+      "loop": "parts.tabs.forEachIndexed",
+      "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"
+    },
+    {
+      "file": "AgentScreen.kt",
+      "loop": "shownChoices(allRows",
+      "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"
+    },
+    {
+      "file": "AgentScreen.kt",
+      "loop": "segs.forEachIndexed",
+      "reason": "a fixed list: no row ever goes or moves"
+    },
+    {
+      "file": "Attachments.kt",
+      "loop": "paths.forEach",
+      "reason": "read from one finished message: the list does not change while it is shown"
+    },
+    {
+      "file": "BoardScreen.kt",
+      "loop": "plus(boardStatuses).forEach",
+      "reason": "a fixed list: no row ever goes or moves"
+    },
+    {
+      "file": "BoardScreen.kt",
+      "loop": "boardStatuses.forEach { state",
+      "reason": "a fixed list: no row ever goes or moves"
+    },
+    {
+      "file": "BoxCopy.kt",
+      "loop": "boxes.forEach",
+      "reason": "read from one finished message: the list does not change while it is shown"
+    },
+    {
+      "file": "ChatTranscript.kt",
+      "loop": "boxes.forEach",
+      "reason": "read from one finished message: the list does not change while it is shown"
+    },
+    {
+      "file": "HermesChatScreen.kt",
+      "loop": "choices.forEachIndexed",
+      "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"
+    },
+    {
+      "file": "HermesChatScreen.kt",
+      "loop": "c.questions.forEach",
+      "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"
+    },
+    {
+      "file": "HermesChatScreen.kt",
+      "loop": "q.choices.forEach",
+      "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"
+    },
+    {
+      "file": "HermesExternalPrompt.kt",
+      "loop": "in approvalLabels",
+      "reason": "a fixed list: no row ever goes or moves"
+    },
+    {
+      "file": "HermesExternalPrompt.kt",
+      "loop": "in choices.distinct()",
+      "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"
+    },
+    {
+      "file": "HermesGatewayCard.kt",
+      "loop": "p.allowedChoices.forEachIndexed",
+      "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"
+    },
+    {
+      "file": "HermesGatewayCard.kt",
+      "loop": "offered.forEach",
+      "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"
+    },
+    {
+      "file": "PaneControlDialogs.kt",
+      "loop": "spec.levels.forEach",
+      "reason": "a fixed list: no row ever goes or moves"
+    },
+    {
+      "file": "SettingsScreen.kt",
+      "loop": "ThemeMode.entries",
+      "reason": "a fixed list: no row ever goes or moves"
+    },
+    {
+      "file": "SettingsScreen.kt",
+      "loop": "LightPalette.entries",
+      "reason": "a fixed list: no row ever goes or moves"
+    },
+    {
+      "file": "SettingsScreen.kt",
+      "loop": "DarkPalette.entries",
+      "reason": "a fixed list: no row ever goes or moves"
+    },
+    {
+      "file": "SettingsScreen.kt",
+      "loop": "ReadingFont.entries",
+      "reason": "a fixed list: no row ever goes or moves"
+    },
+    {
+      "file": "SettingsScreen.kt",
+      "loop": "routes.forEach",
+      "reason": "a fixed list: no row ever goes or moves"
+    },
+    {
+      "file": "TabsScreen.kt",
+      "loop": "Filter.entries",
+      "reason": "a fixed list: no row ever goes or moves"
+    },
+    {
+      "file": "TextQuestion.kt",
+      "loop": "q.choices.forEachIndexed",
+      "reason": "the choices of one question, inside a card that belongs to that question: they do not change while it is asked"
+    }
   ]
 }

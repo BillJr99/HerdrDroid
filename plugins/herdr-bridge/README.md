@@ -70,7 +70,7 @@ by hand, run `hermes plugins list`.
 
 ```sh
 mkdir -p ~/.hermes/plugins
-cp -r hermes-plugin/herdr-bridge ~/.hermes/plugins/herdr-bridge
+cp -r plugins/herdr-bridge ~/.hermes/plugins/herdr-bridge
 hermes plugins validate ~/.hermes/plugins/herdr-bridge
 hermes plugins enable herdr-bridge
 ```
@@ -135,7 +135,7 @@ described above.
 ## Tests
 
 ```sh
-python3 -B -m unittest discover -s hermes-plugin/herdr-bridge/tests
+python3 -B -m unittest discover -s plugins/herdr-bridge/tests
 ```
 
 The tests use fake hook payloads and a fake `ctx`. They need only the standard library.

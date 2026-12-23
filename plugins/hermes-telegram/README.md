@@ -6,7 +6,7 @@ other platforms). In it you can:
 - list the sessions;
 - attach to one as a viewer and follow its transcript live;
 - reply into that exact session;
-- with the [herdr-bridge](../../hermes-plugin/herdr-bridge/README.md) Hermes plugin present,
+- with the [herdr-bridge](../../plugins/herdr-bridge/README.md) Hermes plugin present,
   answer its approvals and clarify questions.
 
 HerdrDroid shows the tab like any other terminal pane, so you can also use it from the phone.
@@ -171,7 +171,7 @@ herdr-bridge plugin adds the note in the chat ("Approved once from herdr").
 ## Install
 
 ```sh
-herdr plugin link ./herdr-plugin/hermes-telegram
+herdr plugin link ./plugins/hermes-telegram
 herdr plugin action invoke open --plugin herdrdroid.hermes-telegram
 ```
 
@@ -240,7 +240,7 @@ No real credentials were involved. That run confirmed:
 ## Tests
 
 ```sh
-python3 -B -m unittest discover -s herdr-plugin/hermes-telegram/tests
+python3 -B -m unittest discover -s plugins/hermes-telegram/tests
 ```
 
 The tests drive the pane with fake gateway frames and a fake loopback WebSocket gateway. They cover
