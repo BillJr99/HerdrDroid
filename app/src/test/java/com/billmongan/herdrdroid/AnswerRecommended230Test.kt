@@ -2,7 +2,20 @@ package com.billmongan.herdrdroid
 
 import android.app.Application
 import android.os.Looper
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.MutableState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -15,7 +28,9 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.QuestionEntry
 import com.billmongan.herdrdroid.questions.answerRecommended
+import com.billmongan.herdrdroid.questions.readyToSend
 import com.billmongan.herdrdroid.questions.recommendations
+import com.billmongan.herdrdroid.questions.seenWhole
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -142,7 +157,8 @@ private class RecRig(val agent: String, frame: String, secondFrame: String = fra
 /** 2.3.0: "Answer N as recommended" on Waiting on you. Two agents on two servers ask the same question. */
 @RunWith(AndroidJUnit4::class)
 class AnswerRecommended230Test {
-    @get:Rule val idleMainLooper = IdleMainLooperRule()
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
 
     private val menu = checkNotNull(javaClass.getResource("/screens/claude/captured-2.1.332-single-longq/longq-60.visible.txt")).readText()
 
@@ -151,6 +167,37 @@ class AnswerRecommended230Test {
         // The agent goes on once it has its answer.
         for (side in listOf(r.a, r.b)) side.onKeys = { if ("enter" in it) side.frame = "Done." }
         try { r.read(); r.test() } finally { r.close() }
+    }
+
+    /** As the bar does once a whole question was on the screen. */
+    private fun RecRig.answer(drawn: List<com.billmongan.herdrdroid.questions.Recommended>) { drawn.forEach { vm.seenWhole(it) }; vm.answerRecommended(drawn) }
+
+    @Test fun aQuestionThatWasNotWhollyOnTheScreenIsNotSent() = rig {
+        val drawn = vm.recommendations().picks
+        assertTrue("what the choice does is part of it", drawn.all { !it.effect.isNullOrBlank() })
+        vm.answerRecommended(drawn)
+        settleBoth()
+        assertEquals(emptyList<String>(), a.sent + b.sent)
+        vm.seenWhole(drawn.first { it.serverId == a.server.id })
+        vm.answerRecommended(drawn)
+        settleBoth()
+        assertTrue(a.sent.isNotEmpty())
+        assertEquals(emptyList<String>(), b.sent)
+    }
+
+    @Test fun theBarCountsAQuestionOnceItsEndWasReached() = rig {
+        rule.setContent {
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.width(360.dp).height(300.dp).testTag("list")) {
+                item { com.billmongan.herdrdroid.ui.RecommendedBar(vm, vm.recommendations(), "list") }
+            }
+        }
+        rule.waitForIdle()
+        val drawn = vm.recommendations().picks
+        assertEquals("the second is below the screen", 0, drawn.takeLast(1).count { vm.readyToSend(it) })
+        repeat(40) { rule.onNodeWithTag("list").performTouchInput { swipe(Offset(centerX, bottom - 20f), Offset(centerX, bottom - 120f), 400) }; rule.waitForIdle() }
+        assertTrue(drawn.all { vm.readyToSend(it) })
+        rule.onNodeWithTag("answer-recommended").assertIsDisplayed().assertIsEnabled()
+        rule.onNodeWithText("Answer 2 as recommended").assertExists()
     }
 
     /** The line about the tap, once every answer of it is known to have gone or not. */
@@ -168,7 +215,7 @@ class AnswerRecommended230Test {
         assertEquals(2, drawn.picks.size)
         assertEquals(0, drawn.others)
         assertTrue(drawn.picks.all { "(Recommended)" in it.answer && it.by == "claude".replaceFirstChar(Char::uppercase) })
-        vm.answerRecommended(drawn.picks)
+        answer(drawn.picks)
         settleBoth()
         assertTrue("${a.sent}", a.sent.isNotEmpty())
         assertEquals(a.sent, b.sent)
@@ -181,7 +228,7 @@ class AnswerRecommended230Test {
         b.frame = menu.replace("(Recommended)", "(Recommended) today")
         vm.questionsFeed.reread(entry(b)!!.key)
         read()
-        vm.answerRecommended(drawn)
+        answer(drawn)
         settleBoth()
         assertTrue(a.sent.isNotEmpty())
         assertEquals(emptyList<String>(), b.sent)
@@ -192,7 +239,7 @@ class AnswerRecommended230Test {
         val drawn = vm.recommendations().picks
         state("locked", true)
         assertEquals(0, vm.recommendations().picks.size)
-        vm.answerRecommended(drawn)
+        answer(drawn)
         settleBoth()
         assertEquals(emptyList<String>(), a.sent + b.sent)
     }

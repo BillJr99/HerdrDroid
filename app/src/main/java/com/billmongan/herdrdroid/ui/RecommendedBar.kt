@@ -21,8 +21,9 @@ import com.billmongan.herdrdroid.questions.Recommendations
 import com.billmongan.herdrdroid.questions.answerRecommended
 import com.billmongan.herdrdroid.questions.inertLine
 import com.billmongan.herdrdroid.questions.readyToSend
+import com.billmongan.herdrdroid.questions.seenWhole
 
-/** 2.3.0: the top of Waiting on you: what one tap would send, each with who recommends it, and what came of the last. */
+/** 2.3.0: the top of Waiting on you: what one tap would send, each with who recommends it, the button under them, and what came of the last tap. */
 @Composable
 internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String) = Column(
     Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -33,25 +34,32 @@ internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String)
     // A list that just changed takes no tap that was meant for the one before.
     Surface(shape = RoundedCornerShape(16.dp), color = Palette.Card, modifier = Modifier.fillMaxWidth().tapsOnlyAtRest(ready.map { it.stamp })) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            r.picks.forEach { p ->
+                Column(Modifier.fillMaxWidth().testTag("recommended-row")) {
+                    Text("${p.agent} on ${p.server}", color = Palette.Muted, fontSize = 12.sp)
+                    // An answer goes only with all that it is about on screen, as in the form.
+                    val seen = if (p.mustRead == null) Modifier else Modifier.onceSeen(p.mustRead) { vm.seenWhole(p) }
+                    if (p.row != null && p.mustRead != null) {
+                        Text(inertLine(p.row.item.summary), color = Palette.Ink, fontSize = 13.sp)
+                        CommandText(p.row.item.command, Int.MAX_VALUE, seen, tag = "recommended-command")
+                    } else Column(seen.testTag("recommended-question")) {
+                        Text(p.about, color = Palette.Ink, fontSize = 13.sp)
+                        p.effect?.let { Text("${p.answer}: $it", color = Palette.Muted, fontSize = 13.sp) }
+                    }
+                    if (!vm.readyToSend(p)) Text("Scroll to the end of this to include it.", color = Palette.OrangeInk, fontSize = 13.sp)
+                    // Any agent can write into the coordinator's folder, so the name stands alone here.
+                    val source = if (p.hint != null && p.row != null) suggestedText(p.hint.copy(coordinator = false), p.row.item, p.agent)
+                        else "recommended by ${p.by}"
+                    Text("${p.answer} · $source", color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            // A name in a suggestion is only what its file says.
+            if (r.picks.any { it.hint != null }) Text(HINT_NOTE, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("recommended-note"))
+            // Under them all, where reading ends.
             Button(onClick = { vm.answerRecommended(ready, place) }, enabled = ready.isNotEmpty(), shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("answer-recommended")) {
                 Text("Answer ${ready.size} as recommended", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            }
-            r.picks.forEach { p ->
-                Column(Modifier.fillMaxWidth().testTag("recommended-row")) {
-                    Text("${p.agent} on ${p.server}", color = Palette.Muted, fontSize = 12.sp)
-                    // A yes goes with the whole command on screen, as in the form.
-                    if (p.mustRead == null) Text(p.about, color = Palette.Ink, fontSize = 13.sp)
-                    else {
-                        Text(inertLine(p.row!!.item.summary), color = Palette.Ink, fontSize = 13.sp)
-                        CommandText(p.row.item.command, Int.MAX_VALUE, Modifier.onceSeen(p.mustRead) { vm.waiting.batch.read[p.mustRead] = true }, tag = "recommended-command")
-                        if (!vm.readyToSend(p)) Text("Scroll to the end of this command to include it.", color = Palette.OrangeInk, fontSize = 13.sp)
-                    }
-                    val source = if (p.hint != null && p.row != null) suggestedText(p.hint, p.row.item, p.agent)
-                        else "recommended by ${p.by}"
-                    Text("${p.answer} · $source", color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                }
             }
             if (r.others > 0) Text(if (r.others == 1) "1 needs your own answer" else "${r.others} need your own answer",
                 color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("recommended-others"))

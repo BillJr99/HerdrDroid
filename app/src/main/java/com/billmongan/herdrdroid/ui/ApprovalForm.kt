@@ -284,7 +284,7 @@ internal fun suggestedText(hint: AskHint, item: AskItem, name: String): String =
 private fun quoted(theirs: String): String = "\u201C" + theirs.replace(QUOTES, "'") + "\u201D"
 private val QUOTES = Regex("[\"\u00AB\u00BB\u201C\u201D\u201E\u201F\u2033\u301D\u301E\u301F\uFF02]")
 private const val NO_HINT = "No recommendation. Read the command and decide."
-private const val HINT_NOTE = "A suggestion comes from a file on the server. The app can't check who wrote it."
+internal const val HINT_NOTE = "A suggestion comes from a file on the server. The app can't check who wrote it."
 private const val ODD_HINT = "The suggestion has characters that can't be seen or that look like other ones. Read it closely."
 
 @Composable

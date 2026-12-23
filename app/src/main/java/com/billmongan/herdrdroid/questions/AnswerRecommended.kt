@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.questions
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.billmongan.herdrdroid.AnswerAct
@@ -37,16 +38,21 @@ internal class Recommended(
     /** Everything that was drawn: a tap sends only what still has the same. */
     val stamp: List<Any?>,
     val entry: QuestionEntry? = null, val choice: Choice? = null, val row: AskRow? = null,
-    /** A queue yes: it goes only once its whole command was on the screen. */
+    /** A queue yes goes only once its whole command was on the screen, a pane's answer once its question and [effect] were. */
     val mustRead: String? = null,
+    /** What the choice says it does, when it says so. */
+    val effect: String? = null,
     val hint: AskHint? = null,
 )
 
 /** [others]: how many waiting ones need their own answer. */
 internal class Recommendations(val picks: List<Recommended>, val others: Int)
 
-/** Whether one tap may send [r] now: a yes to a queue request only once [ApprovalBatch.read] has it. */
-internal fun AppViewModel.readyToSend(r: Recommended): Boolean = r.mustRead == null || waiting.batch.read[r.mustRead] == true
+private fun AppViewModel.seenOf(r: Recommended) = if (r.row != null) waiting.batch.read else recommendedRun.seen
+
+/** Whether one tap may send [r] now: only what was on the screen from its first line to its last. */
+internal fun AppViewModel.readyToSend(r: Recommended): Boolean = r.mustRead == null || seenOf(r)[r.mustRead] == true
+internal fun AppViewModel.seenWhole(r: Recommended) { r.mustRead?.let { seenOf(r)[it] = true } }
 
 /** [leftOut]: by server, pane and approval note key (null for a pane's question), what the screen shows elsewhere. */
 internal fun AppViewModel.recommendations(leftOut: ((String, String, String?) -> Boolean)? = null): Recommendations {
@@ -71,8 +77,12 @@ private fun AppViewModel.recommendedQuestion(e: QuestionEntry): Recommended? {
     val pane = e.source.pane
     val server = e.source.serverId
     if (answerInFlight(server, pane.id) || heldAnswer(server, pane.id).let { it != null && it.phase != AnswerPhase.DROPPED }) return null
-    return Recommended(e.key, server, e.source.serverLabel, sessionName(pane), p.parts?.command?.takeIf { it.isNotBlank() } ?: p.question,
-        c.label, pane.agentName, listOf(p, c, e.generation, pane.agent, pane.terminalId, pane.sessionId), entry = e, choice = c)
+    val about = listOfNotNull(p.question, p.parts?.command?.takeIf { it !in p.question }).filter { it.isNotBlank() }.joinToString("\n")
+    val effect = c.description?.takeIf { it.isNotBlank() }
+    return Recommended(e.key, server, e.source.serverLabel, sessionName(pane), about,
+        c.label, pane.agentName, listOf(p, c, e.generation, pane.agent, pane.terminalId, pane.sessionId), entry = e, choice = c,
+        // The words themselves, so that another question in the same pane is not taken for read.
+        mustRead = listOf(e.key, e.generation, about, c.label, effect).joinToString("\n"), effect = effect)
 }
 
 private fun AppViewModel.recommendedRequest(row: AskRow): Recommended? {
@@ -93,6 +103,8 @@ private fun AppViewModel.recommendedRequest(row: AskRow): Recommended? {
 internal class RecommendedRun(private val scope: CoroutineScope) {
     var line by mutableStateOf<String?>(null)
         private set
+    /** The pane questions whose whole text was on the screen, by [Recommended.mustRead]. */
+    val seen = mutableStateMapOf<String, Boolean>()
 
     /** For [of] answers: call the result once for each, with whether it went. */
     fun start(of: Int): (Boolean) -> Unit {
