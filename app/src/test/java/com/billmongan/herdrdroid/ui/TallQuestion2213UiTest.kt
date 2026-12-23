@@ -125,7 +125,10 @@ class TallQuestion2213UiTest {
         rule.onNodeWithTag("card-body-scroll").assertExists()
         rule.onNodeWithText("Line 120 of a very long question", substring = true).assertExists()
         rule.onNodeWithText("Line 1 of a very long question", substring = true).assertExists()
-        rule.onNodeWithText("Yes", substring = true).performScrollTo().assertIsDisplayed().performClick()
+        // 2.3.0: a Yes or No may approve something, so the first tap on one that was never read goes to its start.
+        rule.onNodeWithText("Yes").performScrollTo().assertIsDisplayed().performClick()
+        rule.runOnIdle { assertEquals(emptyList<String>(), picked) }
+        rule.onNodeWithText("Yes").performScrollTo().assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(listOf("1"), picked) }
     }
 }
