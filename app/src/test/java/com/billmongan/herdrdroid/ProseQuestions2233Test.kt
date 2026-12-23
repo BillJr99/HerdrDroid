@@ -282,7 +282,7 @@ class ProseQuestions2233Test {
         val w = vm.prose.open().single()
         assertTrue(vm.prose.stillAsks(w, screen("claude", "Should I delete $end", 60)))
         assertFalse(vm.prose.stillAsks(w, screen("claude", "Should I keep $end", 80)))
-        assertFalse("one more question than the card had", vm.prose.stillAsks(w, screen("claude", "Which bed is first?\n\nShould I delete $end", 80)))
+        assertFalse("one more question than the card had", vm.prose.stillAsks(w, screen("claude", "Should I pick the beans?\n\nShould I delete $end", 80)))
     }
 
     @Test fun anAnswerThatMayHaveArrivedIsNotCalledUnsent() = away(listOf(pane())) { vm, _, _ ->
