@@ -1203,6 +1203,7 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String, cards: Boo
     val held = NoticeDelivery(NoticeOutcome.HELD)
     if (!s.current) {
         val route = promptRelay.bind(s.server.id, s.pane) ?: return held
+        if (advice != null && !com.billmongan.herdrdroid.questions.adviceReady(route.pane, true)) return held
         // 2.2.15: an agent out of usage, or with a question open, is told nothing (its screen is read first).
         val screen = try { route.port.viewport(route.pane.id, route.connection) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         // Fail closed: a screen that can't be read is not known to be free of a limit or a question.

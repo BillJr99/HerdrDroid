@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.cogload.CogloadPrefs
+import com.billmongan.herdrdroid.cogload.TypingHold
 import com.billmongan.herdrdroid.cogload.coordinatorTab
 import com.billmongan.herdrdroid.cogload.readCoordinator
 import com.billmongan.herdrdroid.herdr.Pane
@@ -52,6 +54,7 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
 
     fun tend(server: String) {
         fun enabled() = vm.agentMessagingForeground && !vm.locked && vm.coordinatorAdviceEnabled(server) &&
+            !CogloadPrefs.quiet(vm.getApplication()) && !TypingHold.held(System.currentTimeMillis()) &&
             vm.waiting.fresh(server)
         if (!enabled() || jobs[server]?.isActive == true) return
         fun open() = vm.waiting.open().filter { it.serverId == server && !vm.waiting.busy(it) }
