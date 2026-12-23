@@ -214,6 +214,14 @@ class BoardTest(unittest.TestCase):
                                 text=True, check=True).stdout
         self.assertEqual(json.loads(stored)["status"], "backlog")
 
+    def test_a_client_that_still_writes_todo_gets_backlog(self):
+        self.create()
+        self.assertEqual("backlog", self.call("move", by="editor", id="sample", status="todo")["card"]["status"])
+        self.assertEqual(["sample"], [card["id"] for card in self.call("list", status=["todo"])["cards"]])
+        stored = subprocess.run(["git", "-C", str(self.root), "show", "HEAD:cards/sample.json"], capture_output=True,
+                                text=True, check=True).stdout
+        self.assertEqual("backlog", json.loads(stored)["status"])
+
     def test_pre_1_1_0_store_with_waiting_on_bill_is_served_and_not_rewritten(self):
         head = self.write_old_status_card()
         info = self.call("info")
