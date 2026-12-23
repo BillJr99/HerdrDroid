@@ -239,6 +239,15 @@ internal fun AskTerminalHost(vm: AppViewModel) {
     chat.terminal?.takeIf { !vm.locked }?.let { t -> AskTerminalDialog(t, t.row.serverLabel, onType = { chat.type(t, it) }, onClose = chat::closeTerminal) }
 }
 
+/** Six digits from the user's authenticator. The caller holds [code] in plain memory and clears it as it sends. */
+@Composable
+internal fun CodeField(code: String, onCode: (String) -> Unit, enabled: Boolean = true) = OutlinedTextField(
+    code, { onCode(it.filter { c -> c in '0'..'9' }.take(6)) }, enabled = enabled, singleLine = true,
+    label = { Text("Code from your authenticator") }, supportingText = { Text("6 digits. It works once, for about a minute.") },
+    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+    modifier = Modifier.fillMaxWidth().testTag("code-field"),
+)
+
 /** "2 more requests wait in other chats". */
 internal fun othersText(n: Int): String = if (n == 1) "1 more request waits in another chat" else "$n more requests wait in other chats"
 
@@ -252,6 +261,7 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
     AskTerminalHost(vm)
     val server = vm.current?.id ?: return
     if (pane == null) return
+    PanePrintedQueue(vm, server, pane)
     val waiting = vm.waiting
     val chat = waiting.chat
     val all = chat.rows(server, pane)

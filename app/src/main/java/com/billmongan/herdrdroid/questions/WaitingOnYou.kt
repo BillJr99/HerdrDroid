@@ -252,6 +252,10 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     fun fresh(serverId: String): Boolean =
         vm.serverLive(serverId) && reads[serverId]?.let { it.ok && it.connection === vm.clientFor(serverId)?.connectionIdentity } == true
 
+    /** This server's queue was asked on this connection and never gave a list. */
+    fun unreadable(serverId: String): Boolean = vm.serverLive(serverId) && rows[serverId] == null &&
+        reads[serverId]?.let { !it.ok && it.connection === vm.clientFor(serverId)?.connectionIdentity } == true
+
     /** The requests to decide, without those a card on a pane's screen already asks: one that surely is that pane's. */
     fun open(): List<AskRow> = listed().filter { fresh(it.serverId) }
 

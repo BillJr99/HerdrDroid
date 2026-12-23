@@ -262,6 +262,49 @@ class QueueCards2233UiTest {
         for (tag in listOf("queue-card", "queue-others", "queue-done", "queue-behind")) gone(tag)
     }
 
+    // ---- the list that was printed in the chat ----
+
+    private fun ask(n: Int, partial: Boolean = false, masked: Boolean = false) = com.billmongan.herdrdroid.questions.PrintedAsk(n, "Q-a$n", "helper", "4 min",
+        "Deletes local tag $n.", "The rules ask first.", if (masked) "login --token=[masked]" else "git tag -d v0.0.$n", "/work/demo", partial, masked)
+    private var printed by mutableStateOf(com.billmongan.herdrdroid.questions.PrintedQueue("k", "demo-ask-queue", listOf(ask(1), ask(2, partial = true), ask(3, masked = true))))
+
+    @Test fun aPrintedListIsAnsweredWithOneCode() {
+        val sent = mutableListOf<String>()
+        val read = mutableListOf<Int>()
+        rule.setContent {
+            HerdrTheme(dark = dark) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                    Box(Modifier.width(360.dp).height(720.dp).background(Palette.Ground).testTag("phone")) {
+                        PrintedQueueCard(printed, androidx.compose.runtime.remember { com.billmongan.herdrdroid.questions.PrintedSend() }, { read += it.number }, { sent += it }, {}, {})
+                    }
+                }
+            }
+        }
+        rule.onNodeWithTag("printed-send").assertIsNotEnabled()
+        pictures("printed")
+        rule.onNodeWithTag("printed-yes-1").performScrollTo().performClick()
+        gone("printed-yes-2"); gone("printed-yes-3")
+        rule.onNodeWithTag("printed-read-2").performScrollTo().performClick()
+        assertEquals(listOf(2), read)
+        rule.onNodeWithTag("printed-no-3").performScrollTo().performClick()
+        rule.onNodeWithTag("printed-send").assertIsNotEnabled()
+        rule.onNodeWithTag("code-field").performTextInput("12345")
+        rule.onNodeWithTag("printed-send").assertIsNotEnabled()
+        rule.onNodeWithTag("code-field").performTextInput("6")
+        pictures("printed-ready")
+        rule.onNodeWithTag("printed-send").performClick()
+        assertEquals(listOf("! demo-ask-queue answer 123456 yes 1 no 3"), sent)
+        rule.onNodeWithTag("printed-send").assertIsNotEnabled()
+        rule.onNodeWithText("123456", substring = true).assertDoesNotExist()
+        rule.runOnIdle { printed = printed.copy(outcomes = mapOf(1 to "Approved.", 3 to "Denied."), said = mapOf(2 to "2 was printed only in part."), answers = 1) }
+        rule.onAllNodesWithTag("printed-outcome").assertCountEquals(2)
+        rule.onNodeWithTag("printed-said").assertExists()
+        pictures("printed-answered")
+        rule.runOnIdle { printed = printed.copy(refusal = "the code was not accepted: it is wrong, too old or already used. Nothing changed.", answers = 2) }
+        rule.onNodeWithTag("printed-refusal").assertIsDisplayed()
+        assertEquals("nothing goes again by itself", 1, sent.size)
+    }
+
     @Test @Config(qualifiers = "w320dp-h700dp-xhdpi") fun largeTextOnANarrowPhoneKeepsTheButtonsInReach() = chat {
         a.ask("Q-1", undo = "unknown"); scale = 2f; show()
         for (tag in listOf("queue-approve", "queue-deny")) {

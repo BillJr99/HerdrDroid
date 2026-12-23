@@ -24,6 +24,7 @@ import com.billmongan.herdrdroid.questions.readBangCards
 import com.billmongan.herdrdroid.questions.runBangCommand
 import com.billmongan.herdrdroid.questions.runChosen
 import com.billmongan.herdrdroid.questions.runTypedBangCommand
+import com.billmongan.herdrdroid.questions.sendPrintedAnswer
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -290,6 +291,38 @@ class BangSend2215VmTest {
         assertTrue(writes().isEmpty() && vm.queued.isEmpty())
         assertEquals(BangState.RAN, run(now))
         assertTrue(writes().single().contains("'make new'"))
+    }
+
+    /** 2.2.33: an answer line with a one-time code goes the same guarded way, once, and stays nowhere in the app. */
+    @Test fun anAnswerWithACodeGoesOnceAndIsKeptNowhere() = fixture("claude", claudeScreen()) {
+        val log = com.billmongan.herdrdroid.diag.DiagLog
+        log.clear()
+        val line = "! demo-ask-queue answer 123456 yes 1 no 2"
+        fun kept() = vm.queued.size + vm.pendingSends.size
+        val state = com.billmongan.herdrdroid.questions.PrintedSend()
+        vm.sendPrintedAnswer(pane, line, state)
+        vm.sendPrintedAnswer(pane, line, state)
+        connected()
+        assertTrue(writes().single().contains("'pane' 'run' 'p1' 'demo-ask-queue answer 123456 yes 1 no 2'"))
+        assertEquals("Sent. What the tool says shows here.", state.note)
+        assertFalse(state.busy)
+        assertEquals(0, kept())
+        assertFalse("123456" in log.text() + vm.notice.orEmpty())
+    }
+
+    @Test fun anAnswerWithACodeNeverWaitsForABusyAgentOrADraft() = fixture("claude", claudeScreen() + " · esc to interrupt") {
+        val line = "! demo-ask-queue answer 123456 yes 1"
+        val state = com.billmongan.herdrdroid.questions.PrintedSend()
+        vm.sendPrintedAnswer(pane, line, state)
+        connected()
+        assertTrue(state.note.orEmpty(), state.note.orEmpty().startsWith("Nothing was sent: Claude is busy."))
+        viewport = claudeScreen("half a message")
+        vm.sendPrintedAnswer(pane, line, state)
+        connected()
+        assertTrue(state.note.orEmpty(), "input box" in state.note.orEmpty())
+        viewport = claudeScreen()
+        connected(6)
+        assertTrue("it is never sent later by itself", writes().isEmpty() && vm.queued.isEmpty())
     }
 
     @Test fun compactBangUsesTheSameCommandRoute() = fixture("claude", claudeScreen()) {

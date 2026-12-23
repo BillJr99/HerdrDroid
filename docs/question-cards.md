@@ -122,6 +122,12 @@ A request shows as a card in the chat of the pane that filed it, above the messa
 
 The terminal is a program of its own over the app's SSH connection, not the agent's pane. It runs `ask-queue show ID --digest D`, asks for yes or no, and passes on only what you type.
 
+### A list that you ran in the chat
+
+If the server gives the app no list, the app can use one that you print yourself. Send `! ask-queue` in the chat, or tap **Run** on the card that an agent's message with that line gets. The app reads the output record of your own command in the agent's log. The same text in an agent's message is never used. If the number of requests doesn't match the tool's own count, the card offers nothing and asks you to run the list again.
+
+**Send** builds one line, for example `! ask-queue answer CODE yes 1 3 no 4`, with your six digits in it. It goes into the agent's own `!` mode with the usual checks, and only when the agent is idle and its input box is empty. The app keeps no copy of the line, and it masks the code where the line shows in the chat or in a diagnostic log. The agent's own log and screen on the computer do have it, but the tool takes each code only once. After the answer, each request shows what the tool said. The card goes after an hour, or when the app restarts; run the list again then.
+
 ### Alerts for requests
 
 A new request raises the same alert as a question when its chat is not in front of you. The alert says who asks and how many commands wait. It never shows a command and has no answer buttons. On the lock screen it says only that an approval is waiting.

@@ -41,6 +41,17 @@ class ClaudeQuestions(unittest.TestCase):
             '! make b', 'Moved to the background (ID b9) and still running.', '! make c', 'done'])
         self.assertTrue(items[7]['text'].startswith('it says: '))
 
+    def test_an_approval_queues_output_is_kept_whole_and_its_code_is_not(self):
+        # 2.2.33: only the output record of the user's own "!" command carries the list; the code of an answer is masked.
+        listed = '[3]  Q-aa01  helper  4 min ago\n  Deletes a tag.\n    git tag -d v1\n\n1 waiting for you.'
+        out = lambda text: self.user('<bash-stdout>%s</bash-stdout><bash-stderr></bash-stderr>' % text)
+        items = self.read([self.user('<bash-input>demo-ask-queue</bash-input>'), out(listed),
+                           self.user('<bash-input>demo-ask-queue answer 123456 yes 3</bash-input>'), out('3 approved: Q-aa01, helper. Deletes a tag.'),
+                           self.user('<bash-input>ls</bash-input>'), out('a\nb'), self.user(listed),
+                           {'type': 'assistant', 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': listed}]}}])
+        self.assertEqual([i.get('queue') for i in items], [None, listed, None, '3 approved: Q-aa01, helper. Deletes a tag.', None, None, None, None])
+        self.assertNotIn('123456', json.dumps(items))
+
     MOVED = ('<bash-stdout>Command did not complete within its 120s timeout and was moved to the background (ID: %s). '
              'Output is being written to: /tmp/x</bash-stdout><bash-stderr></bash-stderr>')
 
