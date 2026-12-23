@@ -44,6 +44,19 @@ class NeedsYouLatency214Test {
         assertEquals(10_000L, NeedsYouCadence.pauseAfter(woke = false, elapsedMs = 50, waitMs = wait))
     }
 
+    /** 2.2.33. SIMULATION: the pane stream sees an agent ask while any list read, applied or not, is on its way. */
+    @Test fun aListReadThatBeganBeforeATurnDoesNotTakeItBack() = runBlocking {
+        val f = Fake()
+        f.status["x1"] = "working"
+        f.status["x2"] = "working"
+        f.duringList = { f.client.turned("x1", Status.NEEDS_YOU) }
+        f.client.panes()
+        assertEquals(mapOf("x1" to Status.NEEDS_YOU, "x2" to Status.WORKING), f.client.herdrStates)
+        f.duringList = {}
+        f.client.panes()
+        assertEquals("a list read that began after it is newer", Status.WORKING, f.client.herdrStates["x1"])
+    }
+
     // ---- the wait itself --------------------------------------------------------------------------
 
     @Test fun waitsUseHerdrsOwnStatusSoAPromotedOrBusyPaneDoesNotWakeAtOnce() = runBlocking {
@@ -278,6 +291,8 @@ class NeedsYouLatency214Test {
         var waitExit = 0
         var waitCostMs = 0L
         val commands = mutableListOf<String>()
+        /** What happens on the phone while a list read is on its way back. */
+        var duringList = {}
 
         fun kind(command: String) = when {
             "agent wait" in command -> "wait"
@@ -295,7 +310,7 @@ class NeedsYouLatency214Test {
             commands += command
             return when (kind(command)) {
                 "wait" -> { clock.t += waitCostMs; ExecResult(if (waitOut.isEmpty() && waitExit == 0) 1 else waitExit, waitOut, "") }
-                "list" -> ExecResult(0, """{"result":{"panes":[${status.entries.joinToString(",") { (id, st) ->
+                "list" -> ExecResult(0.also { duringList() }, """{"result":{"panes":[${status.entries.joinToString(",") { (id, st) ->
                     """{"pane_id":"$id","workspace_id":"w1","tab_id":"t-$id","agent":"${agentOf(id)}","agent_status":"$st","cwd":"/fixture","terminal_id":"term-$id","scroll":{"offset_from_bottom":0}}"""
                 }}]}}
 @@herdrdroid-tabs@@

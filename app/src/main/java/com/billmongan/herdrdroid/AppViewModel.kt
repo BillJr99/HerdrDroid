@@ -2362,7 +2362,7 @@ class AppViewModel internal constructor(
             val before = panes.associateBy { it.id }
             val seenServer = current?.id
             val complete = snapshot.complete && readConnection != null && client?.connectionIdentity === readConnection
-            val fresh = publishForegroundInventory(seenServer, paneReader.newest(seenServer, fresh0, begun, client), complete)
+            val fresh = publishForegroundInventory(seenServer, paneReader.newest(seenServer, fresh0, begun), complete)
             if (complete && seenServer != null) coordinatorSync.refresh(seenServer)
             paneListRead.value = PaneListRead(sequence, begun)
             // 2.2.17: a pane whose status changed loses its Draft flag (a working pane has no

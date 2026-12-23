@@ -231,8 +231,14 @@ class Herdr internal constructor(
         private set
 
     /** 2.2.33: the pane stream saw herdr give [pane] another status since that read. */
-    internal fun turned(pane: String, status: Status) = synchronized(statesLock) { herdrStates = herdrStates + (pane to status) }
+    internal fun turned(pane: String, status: Status) = synchronized(statesLock) {
+        turns[pane] = ++turnCount to status
+        herdrStates = herdrStates + (pane to status)
+    }
     private val statesLock = Any()
+    private var turnCount = 0L
+    /** The last turn of each pane, numbered in the order they were seen: a list read that began before one doesn't take it back. */
+    private val turns = HashMap<String, Pair<Long, Status>>()
 
     /** The last pane list read, for a follow-up read on the same connection. */
     @Volatile var panes0Cache: List<Pane> = emptyList()
@@ -287,6 +293,7 @@ class Herdr internal constructor(
             lastListCounts = PaneListCounts(panes.size, panes.size)
             return PaneSnapshot(panes, complete = false)
         }
+        val turnsBefore = synchronized(statesLock) { turnCount }
         val read = tuiPaneList(withHolds = true)
         lastListCounts = PaneListCounts(read.raw, read.panes.size)
         val list = read.panes
@@ -297,7 +304,9 @@ class Herdr internal constructor(
         // Claude's sessions list with a session awaiting input counts as needing you too.
         // 2.1.2: herdr skips screen detection for OpenCode and calls a pane with a permission dialog
         // done or idle, so those panes are read in the same round trip and marked for display only.
-        synchronized(statesLock) { herdrStates = list.associate { it.id to it.status } }
+        synchronized(statesLock) {
+            herdrStates = list.associate { p -> p.id to (turns[p.id]?.takeIf { it.first > turnsBefore }?.second ?: p.status) }
+        }
         // 2.2.0: an OpenCode pane herdr calls blocked is read too, to tell a real dialog from a stale block.
         val askable = screenAskable(list) + list.filter { isOpenCode(it.agent) && it.status == Status.NEEDS_YOU } +
             updateReadable(list)

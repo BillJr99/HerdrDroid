@@ -113,10 +113,9 @@ internal class PaneReader {
 
     fun noteTurn(server: String, s: PaneScreen) { turned["$server|${s.pane}"] = Triple(s.at, s.terminal, s.listedStatus) }
 
-    /** [panes] from a list read that began at [begun], with the statuses the stream saw turn after that; [h]'s own statuses, which that read set back, too. */
-    fun newest(server: String?, panes: List<Pane>, begun: Long, h: com.billmongan.herdrdroid.herdr.Herdr? = null): List<Pane> = panes.map { p ->
+    /** [panes] from a list read that began at [begun], with the statuses the stream saw turn after that. */
+    fun newest(server: String?, panes: List<Pane>, begun: Long): List<Pane> = panes.map { p ->
         val t = turned["$server|${p.id}"]?.takeIf { it.first > begun && it.second == p.terminalId.orEmpty() }
-        if (t != null) h?.turned(p.id, t.third)
         if (t == null || t.third == p.sendStatus) p else p.copy(status = t.third, screenNeedsYouFrom = null)
     }
 
