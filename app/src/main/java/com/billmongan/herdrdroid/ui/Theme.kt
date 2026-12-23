@@ -329,6 +329,7 @@ fun AgentTile(initial: String, status: Status, size: Int = 44, chatDraft: Boolea
             fontWeight = FontWeight.Bold,
             // The tile has a fixed size, so its letter does not grow with the text.
             fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 0.4).dp.toSp() },
+            lineHeight = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 0.6).dp.toSp() },
         )
     }
 }
