@@ -177,8 +177,10 @@ internal class CrossServerNotifier(
     private val retryGapMs: Long = 120_000,
     private val hourMs: Long = 3_600_000,
 ) {
-    data class Candidate(val server: String, val pane: Pane, val text: String, val hold: Boolean) {
-        val key get() = "$server|${pane.id}"
+    data class Candidate(val server: String, val pane: Pane, val text: String, val hold: Boolean,
+        /** Which notice it is: "" for cross-server messaging. */
+        val kind: String = "") {
+        val key get() = "$kind$server|${pane.id}"
         val session get() = pane.sessionId ?: pane.terminalId.orEmpty()
         val fingerprint get() = fingerprint(text)
     }

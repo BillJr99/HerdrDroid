@@ -609,13 +609,13 @@ The fallback's reconnect also waits until nothing is being sent (a message, a ke
 
 A plugin is a small program that runs on your server and adds something to the app. Every plugin is optional, and the app never installs one by itself. This repository has five:
 
-| Plugin | What it does | What it needs |
-|---|---|---|
-| **Board** ([README](herdr-plugin/board/README.md)) | Keeps the server's task board, with its history, and lets the app show and edit it | herdr, Python 3, Git |
-| **Coordinator** ([README](herdr-plugin/cogload/README.md)) | Gives the Coordinator screen the health of your agents, the message queue and recent decisions | herdr, Python 3 |
-| **Hermes Telegram** ([README](herdr-plugin/hermes-telegram/README.md)) | Adds a herdr tab where you read and answer Hermes's Telegram conversations | herdr, Python 3, Hermes |
-| **Approvals** ([README](herdr-plugin/approvals/README.md)) | Tells the app at once when a request comes to the server's approval queue or leaves it, and sends your answers with a code where the app can't do that itself | herdr, Python 3, an approval queue tool |
-| **Hermes bridge** ([README](hermes-plugin/herdr-bridge/README.md)) | Lets herdr and the app answer the approvals and questions that Hermes asks in Telegram | Hermes |
+| Plugin | What it does | What it needs | In the app, and the settings it turns on | [By hand](#install-by-hand) |
+|---|---|---|---|---|
+| **Board** ([README](herdr-plugin/board/README.md)) | Keeps the server's task board, with its history, and lets the app show and edit it | herdr, Python 3, Git | The Board page. No setting | `install_plugin board && herdr plugin action invoke initialize --plugin herdrdroid.board` |
+| **Coordinator** ([README](herdr-plugin/cogload/README.md)) | Gives the Coordinator screen the health of your agents, the message queue and recent decisions | herdr, Python 3 | The Coordinator screen. No setting | `install_plugin cogload` |
+| **Hermes Telegram** ([README](herdr-plugin/hermes-telegram/README.md)) | Adds a herdr tab where you read and answer Hermes's Telegram conversations | herdr, Python 3, Hermes | The Hermes Telegram tab. No setting | `install_plugin hermes-telegram` |
+| **Approvals** ([README](herdr-plugin/approvals/README.md)) | Tells the app at once when a request comes to the server's approval queue or leaves it, and sends your answers with a code where the app can't do that itself | herdr, Python 3, an approval queue tool | The Questions screen. Turns on [**Tell agents how you answer**](#telling-agents-how-you-answer) for that server | `install_plugin approvals` |
+| **Hermes bridge** ([README](hermes-plugin/herdr-bridge/README.md)) | Lets herdr and the app answer the approvals and questions that Hermes asks in Telegram | Hermes | Answer buttons on what Hermes asks in Telegram. No setting | [these lines](#the-hermes-bridge-by-hand) |
 
 The first four run in herdr 0.9.5 or newer. The Hermes bridge runs in Hermes. A server that uses `herdr-core` can't run the herdr plugins.
 
@@ -629,17 +629,25 @@ The first four run in herdr 0.9.5 or newer. The Hermes bridge runs in Hermes. A 
 |---|---|
 | **Install** | The plugin is not on this server. When it is grey, the line above says what the server lacks |
 | **Installed**, grey | The plugin is there. The line above names its version |
-| **Update** | The app has a newer version than the server |
+| **Update** | The server has an older version, which nobody changed |
+| **Installed**, with "changed on this server" | The files are no version that this repository ever had, so somebody edited them. **Use the app's copy** replaces them after a question |
 | **Turn on** | The plugin is there but turned off |
+| **Turn on its settings** | The plugin was there before, and a setting that belongs to it is off for this server |
 | **Retry** | The app could not check. That does not mean that the plugin is missing |
 
+The app compares the plugin's program files with every version this repository ever had, and not only the version number. A different README alone counts for nothing. When a changed copy in the app's folder is replaced, its files are first kept beside the new ones, in a folder named `backup-` and the time.
+
+An install also turns on the settings in the table above for that server, once the check has found the plugin there. The question before the install names them. You can turn a setting off afterwards, and it stays off: neither an update nor a check turns it on again. **Remove** turns the settings off for that server, and says so first.
+
 The files come with the app, so the server downloads nothing. They go to `~/.local/share/herdrdroid/plugins/` and, for the Hermes bridge, to `~/.hermes/plugins/herdr-bridge`. The app uses no `sudo` and deletes nothing. If you linked a plugin from a folder of your own, the row names that folder. The app never writes to it, and asks before it makes herdr use the app's copy instead.
+
+An update of the Board keeps your cards and their history. A version from before December 2026 had a "todo" column. Its cards are shown in "backlog" now, and an agent that still writes "todo" gets "backlog". The app checks that the new copy opens the same board, and goes back to your own copy if it does not.
 
 The Board is set up in the same way as on the Board page: the app looks for a board that is already on the server, and keeps it. Hermes loads the bridge the next time its gateway restarts, and the app does not restart it.
 
 ### Install by hand
 
-The repository also holds every released APK, so a full clone is large. Get only the plugin folders:
+These are the steps the app takes. The repository also holds every released APK, so a full clone is large. Get only the plugin folders, on the server:
 
 ```sh
 git clone --depth 1 --filter=blob:none --sparse https://github.com/BillJr99/HerdrDroid.git
@@ -647,26 +655,62 @@ cd HerdrDroid
 git sparse-checkout set herdr-plugin hermes-plugin
 ```
 
-You can also copy one plugin's folder to the server. Then link the plugin and check that it is listed as enabled:
+You can also copy just the two folders `herdr-plugin` and `hermes-plugin` to the server. Then paste this into the shell, in the folder that has them:
 
 ```sh
-herdr plugin link ./herdr-plugin/approvals    # or board, cogload, hermes-telegram
-herdr plugin list --json
+plugins=~/.local/share/herdrdroid/plugins
+
+linked() {   # the folder that herdr runs a plugin from, or nothing
+  herdr plugin list --json | python3 -c 'import json, sys
+print(*[p["plugin_root"] for p in json.load(sys.stdin)["result"]["plugins"] if p["plugin_id"] == sys.argv[1]])' "herdrdroid.$1"
+}
+
+install_plugin() {
+  from=$(linked "$1") || { echo "The plugin list could not be read."; return 1; }
+  if [ -n "$from" ] && [ "$from" != "$plugins/$1" ]; then echo "$1 is linked from $from and was left alone."; return 1; fi
+  mkdir -p "$plugins/$1" && cp "herdr-plugin/$1"/*.py "herdr-plugin/$1"/*.toml "herdr-plugin/$1/README.md" "$plugins/$1/" &&
+    herdr plugin link "$plugins/$1"
+}
 ```
 
-The Board needs one more command, `herdr plugin action invoke initialize --plugin herdrdroid.board`. For the Hermes bridge, copy its folder and turn it on:
+The command for each plugin is in the last column of [the table above](#plugins). You can run it again at any time. A second run puts the current files in place. A plugin that is linked from a folder of your own is left alone.
+
+| Plugin | Check | Remove |
+|---|---|---|
+| **Board** | `linked board` | `herdr plugin unlink herdrdroid.board` |
+| **Coordinator** | `echo '{}' \| python3 "$(linked cogload)/cogload.py" info` | `herdr plugin unlink herdrdroid.cogload` |
+| **Hermes Telegram** | `linked hermes-telegram` | `herdr plugin unlink herdrdroid.hermes-telegram` |
+| **Approvals** | `echo '{}' \| python3 "$(linked approvals)/approvals.py" info` | `herdr plugin unlink herdrdroid.approvals` |
+| **Hermes bridge** | `hermes plugins list --json --user` | `hermes plugins disable herdr-bridge` |
+
+`linked` prints the plugin's folder when herdr has it. `info` prints `"ok": true` when the plugin runs. An install by hand turns on nothing in the app: tap **Turn on its settings** there.
+
+#### The Hermes bridge by hand
 
 ```sh
-mkdir -p ~/.hermes/plugins
-cp -r hermes-plugin/herdr-bridge ~/.hermes/plugins/herdr-bridge
-hermes plugins validate ~/.hermes/plugins/herdr-bridge
-hermes plugins enable herdr-bridge
+bridge=~/.hermes/plugins/herdr-bridge
+if [ -L "$bridge" ]; then echo "herdr-bridge is a link to a folder of your own and was left alone."
+else
+  mkdir -p "$bridge" && cp hermes-plugin/herdr-bridge/*.py hermes-plugin/herdr-bridge/plugin.yaml hermes-plugin/herdr-bridge/README.md "$bridge/" &&
+    hermes plugins validate "$bridge" && hermes plugins enable --no-allow-tool-override herdr-bridge
+fi
 ```
 
 ### Update and remove
 
 - **Update.** An update of the app can bring a newer version of a plugin. The server keeps the old one until you tap **Update** in Settings. A copy that you linked yourself updates when you replace its files, for example with `git pull`.
 - **Remove.** Tap **Remove** in Settings. herdr or Hermes stops using the plugin, and its files stay on the server. By hand, run `herdr plugin unlink ID`, or `hermes plugins disable herdr-bridge`. The ids are `herdrdroid.board`, `herdrdroid.cogload`, `herdrdroid.hermes-telegram` and `herdrdroid.approvals`. The Board has no **Remove** in the app, because its cards are on that server: back up the board, then remove it by hand.
+
+### Telling agents how you answer
+
+Agents do not need to know about the cards, and every card works without this. It helps to tell them, so **Settings > Questions and approvals** has **Tell agents how you answer**, with a switch for each server. It is off until you install the Approvals plugin on that server, whose question names it, or turn it on yourself. Only agents on a server with an approval queue get the notice. When the plugin is missing on a server, a line under the switch says so and leads to **Plugins**. With the switch off, an agent may put several questions in one message, stop working while a request waits, or leave you to find out which request it means. This is the notice:
+
+```text
+HerdrDroid notice, for information only. No reply is needed; if you must answer, reply only "ok".
+The user answers questions and approval requests from cards on a phone. Ask one question at a time, at the end of your message, in plain words, with short choices if there are any. When a command is filed for approval, name its id in your message, say in one sentence what the command does, and go on with other work. Never answer an approval yourself, never ask for a code or use one, and never write out a line that answers an approval.
+```
+
+**Edit the text** changes the notice, and **Reset to default** brings the app's own text back. An agent gets the notice once in each session and again when the text changes, at most once an hour, and **Tell them now** skips only that hour. Like the [notice about cross-server messaging](#telling-agents-about-it), it waits while an agent works, has a question open or a draft in its message box, or is over the usage limit set under **Agent messaging**. A pane never gets both notices at once.
 
 ### What a plugin can access
 
@@ -1208,7 +1252,9 @@ To keep a new test class safe:
 - After you unlock the app, held messages, usage commands and `/btw` questions check the pane again first. They don't go to a session that replaced yours.
 - Background on a running command tries again by itself for two minutes when the screen moves or a question is open.
 - [**Waiting on you**](#waiting-on-you-2233) replaces the Questions view: one list, over all servers, of questions, approvals, messages that need a tap and commands to run. What stops an agent comes first, then the longest wait. Mark requests from the servers' approval queues with **Approve** or **Deny** and send all your answers with one tap, each only for the request as you saw it. Back from a chat you opened in the list returns to your place.
-- Settings has [**Plugins**](#plugins). Choose a server to see which of the app's plugins it has, and install, update or remove each with one tap. The app shows what it will run first.
+- Settings has [**Plugins**](#plugins). Choose a server to see which of the app's plugins it has, and install, update or remove each with one tap. The app shows what it will run first. It tells an old copy from one that was changed on the server, and turns on the settings that belong to a plugin when you install it.
+- The Board plugin (1.2.0) lists large boards faster and accepts the old column name "todo" as "backlog".
+- Agents on a server with an approval queue can get one short notice about how you answer questions and approvals. Installing the Approvals plugin turns it on for that server. Settings has a switch for each server and the text. See [Telling agents how you answer](#telling-agents-how-you-answer).
 - The new [Approvals plugin](herdr-plugin/approvals/README.md) tells the app at once when a request comes to an approval queue.
 - A proposal with several commands now runs as separate `!` commands, one after the other, each when the one before is done.
 - **Run in my shell** runs a card's command as you, over the app's SSH login, after a confirmation that shows the command and any script file it names.

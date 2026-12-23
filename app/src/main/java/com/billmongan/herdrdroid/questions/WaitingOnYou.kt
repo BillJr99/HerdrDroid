@@ -9,6 +9,7 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.updateNoticeLoop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -203,6 +204,8 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         notes.keys.filter { it !in ids }.forEach(notes::remove)
         chat.afterRound(keys)
         batch.tend()
+        // The notice about approvals has a use once a server turns out to have a queue.
+        vm.updateNoticeLoop()
         // Against what was last told: a request can also run out between two reads.
         if (open().size != com.billmongan.herdrdroid.notify.WaitingTileState.queued) vm.refreshWaitingSummaryAndTile()
     }

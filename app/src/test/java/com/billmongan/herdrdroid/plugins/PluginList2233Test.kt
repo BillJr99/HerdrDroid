@@ -47,7 +47,11 @@ class PluginList2233Test {
             assertTrue(p.key, "| **${p.label}** ([README](${p.source}/README.md)) |" in section)
             assertTrue("what ${p.key} can access", "- **${p.label}** " in section.substringAfter("### What a plugin can access"))
             assertTrue("how ${p.key} is removed by hand", p.id in section)
+            val row = section.lines().first { it.startsWith("| **${p.label}** ([README]") }
+            for (setting in p.settings) assertTrue("${p.key} turns on ${setting.label}", setting.label in row)
+            assertEquals(p.key, p.settings.isEmpty(), "No setting" in row)
         }
+        assertTrue("the notice is there word for word", com.billmongan.herdrdroid.herdr.ApprovalNotice.DEFAULT in section)
     }
 
     @Test fun olderIsJudgedByNumber() {
@@ -67,10 +71,40 @@ class PluginList2233Test {
     @Test fun theConfirmationNamesTheServerTheFilesAndTheCommands() {
         for (p in AppPlugin.entries) {
             val text = pluginConfirmation(p, PluginAct.INSTALL, PluginState.Absent(), "Desk", "dev", "1.0.0")
-            for (part in p.files + listOf("Desk", "as dev", p.folder, if (p.host == PluginHost.HERDR) "herdr plugin link ${p.folder}" else "hermes plugins enable"))
+            for (part in p.settings.map { "This also turns on, for Desk: ${it.label}. ${it.does}" } + p.files + listOf("Desk", "as dev", p.folder, if (p.host == PluginHost.HERDR) "herdr plugin link ${p.folder}" else "hermes plugins enable"))
                 assertTrue("$part in $text", part in text)
         }
         val own = pluginConfirmation(AppPlugin.APPROVALS, PluginAct.UPDATE, PluginState.Installed("0.9.0", true, own = "/work/mine", newer = "1.0.0"), "Desk", "dev", "1.0.0")
         assertTrue(own, "your own copy now, in /work/mine" in own)
+        assertFalse("an update turns on nothing", "turns on" in own)
+        val changed = PluginState.Installed("1.0.0", true, newer = "1.2.0", changed = true)
+        val board = pluginConfirmation(AppPlugin.BOARD, PluginAct.UPDATE, changed, "Desk", "dev", "1.2.0")
+        for (part in listOf("was changed on Desk", "keeps the changed files in a folder named backup", "still writes \"todo\" gets \"backlog\"")) assertTrue(board, part in board)
+        assertFalse("no backup of a folder that is not written to", "named backup" in pluginConfirmation(AppPlugin.BOARD, PluginAct.UPDATE, changed.copy(own = "/work/mine"), "Desk", "dev", "1.2.0"))
+        assertTrue("This also turns off, for Desk: Tell agents how you answer." in pluginConfirmation(AppPlugin.APPROVALS, PluginAct.REMOVE, changed, "Desk", "dev", "1.0.0"))
+    }
+
+    @Test fun everyVersionOfTheProgramFilesIsInTheListOfShippedOnes() {
+        val shipped = File(repo, "herdr-plugin/shipped.sha256").readLines()
+        val missing = AppPlugin.entries.flatMap { p -> p.program.map { "${sha256(File(repo, "${p.source}/$it").readBytes())} ${p.key}/$it" } } - shipped.toSet()
+        assertEquals("add these lines to herdr-plugin/shipped.sha256", emptyList<String>(), missing)
+        assertEquals(shipped.distinct(), shipped)
+    }
+
+    @Test fun aCopyIsTheAppsAnOldOneOrChanged() {
+        val copy = PluginCopy("2.0.0", mapOf("a.py" to "a2", "m.toml" to "m2"), setOf("a1 a.py", "a2 a.py", "m1 m.toml", "m2 m.toml"))
+        assertEquals(PluginFiles.SAME, compareFiles(copy.hashes, copy))
+        assertEquals(PluginFiles.OLD, compareFiles(mapOf("a.py" to "a1", "m.toml" to "m2"), copy))
+        assertEquals("a file is missing", PluginFiles.OLD, compareFiles(mapOf("a.py" to "a2"), copy))
+        assertEquals(PluginFiles.CHANGED, compareFiles(mapOf("a.py" to "mine", "m.toml" to "m2"), copy))
+        assertEquals("another file's hash is no version of this one", PluginFiles.CHANGED, compareFiles(mapOf("a.py" to "m1", "m.toml" to "m2"), copy))
+        assertNull(compareFiles(emptyMap(), copy)); assertNull(compareFiles(copy.hashes, null))
+    }
+
+    @Test fun theHashesAreReadFromARealFolder() {
+        val roots = mapOf(AppPlugin.BOARD to File(repo, "herdr-plugin/board").path, AppPlugin.COGLOAD to "/no/such/folder")
+        val run = ProcessBuilder("sh", "-c", pluginHashCommand(roots)).start()
+        val got = parseHashes(run.inputStream.bufferedReader().readText())
+        assertEquals(mapOf(AppPlugin.BOARD to AppPlugin.BOARD.program.associateWith { sha256(File(repo, "herdr-plugin/board/$it").readBytes()) }), got)
     }
 }

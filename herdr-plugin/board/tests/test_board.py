@@ -123,9 +123,9 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(self.call("info")["counts"]["waiting-on-user"], 1)
         listed = self.call("list", status=["waiting-on-user"])["cards"]
         self.assertEqual([card["id"] for card in listed], ["sample"])
-        self.call("move", ok=False, by="editor", id="sample", status="waiting-on-bill")
-        self.call("list", ok=False, status=["waiting-on-bill"])
-        self.call("create", ok=False, by="editor", card={"id": "old", "title": "Old", "status": "waiting-on-bill"})
+        self.call("move", ok=False, by="editor", id="sample", status="nowhere")
+        self.call("list", ok=False, status=["nowhere"])
+        self.call("list", ok=False, status=[["done"]])
 
     def test_statuses_are_the_board_states(self):
         # Bill, 2026-12-04: the board has no todo column and one waiting-on-user status.
@@ -136,10 +136,46 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(MODULE.LEGACY_STATUSES, {"waiting-on-bill": "waiting-on-user", "todo": "backlog"})
         self.assertEqual(MODULE.status_label("todo"), "Backlog")
         self.assertEqual(len({MODULE.status_label(key) for key in MODULE.STATUSES}), len(MODULE.STATUSES))
+
+    def test_a_client_that_still_writes_an_old_status_gets_the_current_one(self):
         self.create()
-        self.call("move", ok=False, by="editor", id="sample", status="todo")
-        self.call("list", ok=False, status=["todo"])
-        self.call("create", ok=False, by="editor", card={"id": "old", "title": "Old", "status": "todo"})
+        for old, current in MODULE.LEGACY_STATUSES.items():
+            with self.subTest(old=old):
+                self.assertEqual(self.call("move", by="editor", id="sample", status=old)["card"]["status"], current)
+                self.assertEqual(self.call("update", by="editor", id="sample", set={"status": old})["card"]["status"], current)
+                made = self.call("create", by="editor", card={"id": f"new-{current}", "title": "New", "status": old})
+                self.assertEqual(made["card"]["status"], current)
+                self.assertEqual({card["status"] for card in self.call("list", status=[old])["cards"]}, {current})
+                stored = subprocess.run(["git", "-C", str(self.root), "show", f"HEAD:cards/new-{current}.json"],
+                                        capture_output=True, text=True, check=True).stdout
+                self.assertEqual(json.loads(stored)["status"], current)
+
+    def test_the_revision_cache_gives_what_the_whole_history_gives(self):
+        def ask():
+            return self.call("list", include_removed=True)["cards"], self.call("get", id="sample")["card"]["rev"]
+        cache = self.root / MODULE.REV_CACHE
+        self.create(); self.create("other"); self.create("gone")
+        self.call("move", by="editor", id="gone", status="done")
+        first = ask()
+        self.assertTrue(cache.is_file())
+        self.call("note", by="editor", id="sample", text="more")
+        self.call("remove", by="editor", id="gone", receipt="0" * 64)
+        warm = ask()
+        self.assertNotEqual(first, warm)
+        self.assertEqual([card["id"] for card in warm[0] if card.get("removed")], ["gone"])
+        cache.unlink()
+        self.assertEqual(ask(), warm)
+        for broken in (b"{", b"[]", b'{"rev": "%s", "latest": {}, "removed": {}}' % (b"0" * 40)):
+            cache.write_bytes(broken)
+            self.assertEqual(ask(), warm)
+
+    def test_one_card_and_a_list_without_revisions(self):
+        self.create()
+        whole = self.call("get", id="sample")
+        self.assertEqual(self.call("get", id="sample", card_only=True)["card"], whole["card"])
+        self.call("get", ok=False, id="nothing", card_only=True)
+        self.assertNotIn("rev", {k: v for k, v in self.call("list", include_revisions=False)["cards"][0].items() if v is not None})
+        self.call("list", ok=False, include_revisions=False, include_removed=True)
 
     def write_old_status_card(self, ident="old", status="waiting-on-bill"):
         """A card an older plugin wrote: committed straight into git with a retired status."""

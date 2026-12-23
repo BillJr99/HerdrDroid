@@ -5,6 +5,8 @@ import android.os.Looper
 import androidx.compose.runtime.MutableState
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
+import com.billmongan.herdrdroid.plugins.AppPlugin
+import com.billmongan.herdrdroid.plugins.PluginFiles
 import com.billmongan.herdrdroid.fleet.Fleet
 import com.billmongan.herdrdroid.fleet.FleetState
 import com.billmongan.herdrdroid.herdr.Backend
@@ -152,7 +154,10 @@ internal class AskSide(id: String) : Herdr.Commands {
 
 /** herdr's and Hermes's plugin commands on a made-up server. */
 internal class FakePlugins {
-    class Entry(var version: String, var enabled: Boolean, var root: String)
+    /** [files]: what its files are. Null: the app's for the app's version, else an older version of them. */
+    class Entry(var version: String, var enabled: Boolean, var root: String, var files: PluginFiles? = null)
+    /** Whether the hashes of the files can be read. */
+    var hashWorks = true
     val herdr = LinkedHashMap<String, Entry>()
     /** Null: `hermes plugins list` fails. */
     var hermes: String? = "[]"
@@ -167,6 +172,19 @@ internal class FakePlugins {
     /** Answers a plugin's own script: its command and the request. */
     var script: (String, JSONObject) -> JSONObject? = { command, _ -> if (command == "info") JSONObject().put("ok", true) else null }
 
+    private fun asset(name: String) = ApplicationProvider.getApplicationContext<Application>().assets.open(name).use { it.readBytes() }
+    private fun hashes(p: AppPlugin): String {
+        val now = p.program.associateWith { com.billmongan.herdrdroid.plugins.sha256(asset("${p.asset}/$it")) }
+        val shipped = asset("shipped.sha256").toString(Charsets.UTF_8).lines().filter { "${p.key}/" in it }.map { it.substringBefore(' ') to it.substringAfter('/') }
+        val e = herdr[p.id]
+        val same = e == null || e.version == com.billmongan.herdrdroid.plugins.manifestVersion(asset("${p.asset}/${p.manifest}").toString(Charsets.UTF_8))
+        return when (e?.files ?: if (same) PluginFiles.SAME else PluginFiles.OLD) {
+            PluginFiles.SAME -> now
+            PluginFiles.OLD -> now.mapValues { (name, hash) -> shipped.firstOrNull { it.second == name && it.first != hash }?.first ?: hash }
+            PluginFiles.CHANGED -> now.mapValues { "0".repeat(64) }
+        }.map { "${it.value}  ${it.key}" }.joinToString("\n")
+    }
+
     suspend fun immediate(command: String): ExecResult? = when {
         "'plugin' 'list'" in command -> {
             val open = gate; gate = null; open?.await()
@@ -177,19 +195,22 @@ internal class FakePlugins {
         "plugins list --json" in command -> hermes?.let { ExecResult(0, it, "") } ?: ExecResult(1, "", "broken")
         "probe-done" in command -> if (probeWorks) ExecResult(0, (there + "probe-done").joinToString("\n"), "") else ExecResult(1, "", "")
         " plugin link " in command -> { ran += command; linkError?.let { ExecResult(1, "", it) } ?: run {
-            val key = command.substringAfterLast('/').trim('"')
+            val key = command.substringAfterLast('/').trim('"', '\'')
             val text = uploaded.getValue("$key/herdr-plugin.toml").toString(Charsets.UTF_8)
-            herdr[Regex("""^id = "(.+)"""", RegexOption.MULTILINE).find(text)!!.groupValues[1]] = Entry(com.billmongan.herdrdroid.plugins.manifestVersion(text)!!, true, "/home/dev/.local/share/herdrdroid/plugins/$key")
+            val source = if (" plugin link \"" in command) "/home/dev/.local/share/herdrdroid/plugins/$key" else command.substringAfter(" plugin link ").trim('\'')
+            herdr[Regex("""^id = "(.+)"""", RegexOption.MULTILINE).find(text)!!.groupValues[1]] = Entry(com.billmongan.herdrdroid.plugins.manifestVersion(text)!!, true, source)
             ExecResult(0, "{}", "")
         } }
         "'plugin' 'unlink'" in command -> { ran += command; herdr.remove(command.substringAfterLast(' ').trim('\'')); ExecResult(0, "{}", "") }
         "'plugin' 'enable'" in command -> { ran += command; herdr[command.substringAfterLast(' ').trim('\'')]?.enabled = true; ExecResult(0, "{}", "") }
+        "hash-done" in command -> if (!hashWorks) ExecResult(1, "", "") else ExecResult(0, AppPlugin.entries.filter { "echo @${it.key};" in command }.joinToString("\n") { p -> "@${p.key}\n" + hashes(p) }, "")
         " plugins " in command -> {
             ran += command
             if (" enable " in command) hermes = """[{"name":"herdr-bridge","status":"enabled","version":"${com.billmongan.herdrdroid.plugins.manifestVersion(uploaded.getValue("herdr-bridge/plugin.yaml").toString(Charsets.UTF_8))}"}]"""
             if (" disable " in command) hermes = """[{"name":"herdr-bridge","status":"disabled","version":"1.0.0"}]"""
             ExecResult(0, "", "")
         }
+        "backup-" in command -> { ran += command; ExecResult(0, "", "") }
         "mkdir -p" in command -> { ran += command; ExecResult(0, "", "") }
         else -> null
     }
@@ -208,7 +229,7 @@ internal class FakePlugins {
 
 /** The open server [a] and a watched server [b] in one view model. */
 internal class AskRig(val a: AskSide = AskSide("fixture-a"), val b: AskSide = AskSide("fixture-b")) {
-    val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+    val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>()).apply { noticeLoopAllowed = false }
 
     private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
     @Suppress("UNCHECKED_CAST")

@@ -17,6 +17,8 @@ val bundlePlugins by tasks.registering(Sync::class) {
             into(path.substringAfterLast('/') + "-plugin")
         }
     }
+    // Every version of the program files that this repository ever had: an old copy on a server is told from a changed one.
+    from(rootProject.file("herdr-plugin/shipped.sha256"))
     into(pluginAssets)
 }
 tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(bundlePlugins) }

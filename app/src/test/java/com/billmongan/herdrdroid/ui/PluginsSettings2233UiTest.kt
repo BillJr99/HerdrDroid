@@ -67,9 +67,12 @@ class PluginsSettings2233UiTest {
         assertEquals(PluginButton("Working…", false), pluginButton(p, PluginState.Absent(), PluginWork("Uploading", running = true)))
         val own = installed.copy(own = "/work/mine", newer = "1.1.0")
         assertEquals(PluginAct.UPDATE, pluginButton(p, own, null).act)
-        assertEquals("a Board of one's own is left alone", PluginButton("Installed", false), pluginButton(AppPlugin.BOARD, own, null))
+        assertEquals("an old Board in another folder too", PluginAct.UPDATE, pluginButton(AppPlugin.BOARD, own, null).act)
+        val changed = own.copy(changed = true)
+        assertEquals("a changed copy is never offered an update there", PluginButton("Installed", false), pluginButton(AppPlugin.BOARD, changed, null))
+        assertTrue(checkNotNull(pluginStateText(AppPlugin.BOARD, changed)).startsWith("Installed, changed on this server."))
         assertEquals(PluginButton("Installed", false), pluginButton(AppPlugin.HERDR_BRIDGE, own, null))
-        assertTrue("Update that folder yourself" in checkNotNull(pluginStateText(AppPlugin.BOARD, own)))
+        assertTrue("Update that folder yourself" in checkNotNull(pluginStateText(AppPlugin.HERDR_BRIDGE, own)))
         assertTrue(checkNotNull(pluginStateText(p, PluginState.Unknown("why"))).startsWith("Could not check"))
     }
 
@@ -88,6 +91,36 @@ class PluginsSettings2233UiTest {
         rule.onNodeWithTag("plugin-remove-approvals").assertExists()
     }
 
+    @Test fun aPluginThatWasThereAlreadyOffersItsSettingsAndTurnsThemOnOnlyAfterTheQuestion() = screen {
+        a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("1.0.0", true, "/work/mine")
+        a.plugins.herdr["herdrdroid.cogload"] = FakePlugins.Entry("1.0.0", true, "/work/other")
+        rule.runOnUiThread { vm.pluginChecks.check(a.server.id) }
+        settled()
+        rule.onNodeWithTag("plugin-settings-on-cogload").assertDoesNotExist()
+        assertEquals(emptySet<String>(), vm.approvalNoticeServers)
+        rule.onNodeWithTag("plugin-settings-on-approvals").performScrollTo().performClick()
+        rule.onNodeWithTag("plugin-confirm-text").assertTextContains("sends each agent there one short notice", substring = true)
+        assertEquals(emptySet<String>(), vm.approvalNoticeServers)
+        rule.onNodeWithTag("plugin-confirm").performClick()
+        rule.waitForIdle()
+        assertEquals(setOf(a.server.id), vm.approvalNoticeServers)
+        rule.onNodeWithTag("plugin-settings-on-approvals").assertDoesNotExist()
+        rule.onNodeWithTag("plugin-setting-APPROVAL_NOTICE").assertTextContains("on for", substring = true)
+    }
+
+    @Test fun aSettingSaysThatItsPluginIsMissingAndLeadsToTheList() {
+        val rig = AskRig(); rig.a.plugins.listWorks = true; rig.b.plugins.listWorks = true; rig.b.plugins.there = setOf("python3")
+        var opened = 0
+        rule.setContent { Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) { ApprovalNoticeSettings(rig.vm) { opened++ } } }
+        try {
+            rig.settled(); rig.settled(rig.b.server.id)
+            rule.onNodeWithTag("plugin-missing-approvals-${rig.a.server.id}").assertExists()
+            rule.onNodeWithTag("plugin-missing-approvals-${rig.b.server.id}").assertTextContains("Needs an approval queue", substring = true)
+            rule.onNodeWithTag("plugin-missing-open-approvals-${rig.b.server.id}").performScrollTo().performClick()
+            assertEquals(1, opened); assertEquals(rig.b.server.id, rig.vm.pluginChecks.chosen)
+        } finally { rule.runOnUiThread { rig.close() } }
+    }
+
     @Test fun theMenuShowsTheChosenServersOwnState() = screen {
         a.plugins.herdr["herdrdroid.cogload"] = FakePlugins.Entry("1.0.0", true, "/home/dev/.local/share/herdrdroid/plugins/cogload")
         rule.runOnUiThread { vm.pluginChecks.check(a.server.id) }
@@ -100,10 +133,10 @@ class PluginsSettings2233UiTest {
     }
 
     @Test @Config(qualifiers = "w320dp-h480dp") fun aSmallScreenWithLargeTextKeepsEveryButtonOnScreen() = screen(font = 2f) {
-        a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("0.1.0", true, "/home/dev/.local/share/herdrdroid/plugins/approvals")
+        a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("0.1.0", true, "/home/dev/.local/share/herdrdroid/plugins/approvals", com.billmongan.herdrdroid.plugins.PluginFiles.CHANGED)
         rule.runOnUiThread { vm.pluginChecks.check(a.server.id) }
         settled()
-        for (tag in AppPlugin.entries.map { "plugin-button-${it.key}" } + "plugin-remove-approvals" + "plugins-server") {
+        for (tag in AppPlugin.entries.map { "plugin-button-${it.key}" } + "plugin-remove-approvals" + "plugin-replace-approvals" + "plugin-settings-on-approvals" + "plugins-server") {
             val b = rule.onNodeWithTag(tag).performScrollTo().getUnclippedBoundsInRoot()
             assertTrue("$tag $b", b.left >= 0.dp && b.right <= 320.dp && b.bottom - b.top >= 40.dp)
         }

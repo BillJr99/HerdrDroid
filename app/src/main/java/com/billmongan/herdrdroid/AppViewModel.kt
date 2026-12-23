@@ -363,6 +363,24 @@ class AppViewModel internal constructor(
         updateNoticeLoop()
     }
 
+    /** 2.2.33: "Tell agents how you answer", the servers where it is on. Installing the Approvals plugin turns it on. */
+    var approvalNoticeServers by mutableStateOf(prefs.approvalNoticeServers)
+        private set
+    var approvalNoticeText by mutableStateOf(com.billmongan.herdrdroid.herdr.ApprovalNotice.clean(prefs.approvalNoticeText))
+        private set
+
+    fun changeApprovalNotice(server: String, on: Boolean) {
+        approvalNoticeServers = if (on) approvalNoticeServers + server else approvalNoticeServers - server
+        prefs.approvalNoticeServers = approvalNoticeServers
+        updateNoticeLoop()
+    }
+
+    /** The default's own text is not kept, so that a later app's default counts. */
+    fun changeApprovalNoticeText(text: String) {
+        approvalNoticeText = com.billmongan.herdrdroid.herdr.ApprovalNotice.clean(text)
+        prefs.approvalNoticeText = approvalNoticeText.takeIf { it != com.billmongan.herdrdroid.herdr.ApprovalNotice.DEFAULT }.orEmpty()
+    }
+
     /**
      * 2.2.19: "Ask before
      * delivering agent messages". Off by default: a checked agent message is delivered without a
@@ -7489,6 +7507,8 @@ class AppViewModel internal constructor(
 
     /** "Tell agents now": the next tick ignores the hourly limit for every agent, and only that. */
     fun tellAgentsNow() = tellAgentsNowImpl()
+    /** The same for the notice about questions and approvals. */
+    fun tellApprovalNoticeNow() = tellAgentsNowImpl(cards = true)
 
     /**
      * An agent as text other agents receive name it: its session name and the server's
@@ -7520,6 +7540,10 @@ class AppViewModel internal constructor(
 
     /** The last pass's summary per server id, for Settings. */
     var noticeSummary by mutableStateOf<Map<String, NoticeSummary>>(emptyMap())
+        internal set
+
+    /** 2.2.33: the same for the notice about questions and approvals. */
+    var approvalNoticeSummary by mutableStateOf<Map<String, NoticeSummary>>(emptyMap())
         internal set
 
     /** 2.2.15: "include limited panes" for the next pass; off by default, never saved. */

@@ -1,7 +1,10 @@
 package com.billmongan.herdrdroid.plugins
 
 import android.app.Application
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.cogload.cogloadSession
@@ -28,19 +31,35 @@ internal class PluginChecks(private val vm: AppViewModel) {
     private val work = mutableStateMapOf<Pair<String, AppPlugin>, PluginWork>()
     /** Counts the looks at each server: only the newest one's answer counts. */
     private val looks = HashMap<String, Int>()
-    private var versions: Map<AppPlugin, String?>? = null
+    private var copies: Map<AppPlugin, PluginCopy>? = null
+    /** The server that the Plugins section shows. */
+    var chosen by mutableStateOf<String?>(null)
 
     fun state(server: String, plugin: AppPlugin): PluginState = states[server]?.get(plugin) ?: PluginState.Checking
     fun work(server: String, plugin: AppPlugin): PluginWork? = work[server to plugin]
     /** The version of the copy in this app, once it has been read. */
-    fun bundled(plugin: AppPlugin): String? = versions?.get(plugin)
+    fun bundled(plugin: AppPlugin): String? = copies?.get(plugin)?.version
 
     private fun asset(plugin: AppPlugin, name: String): ByteArray =
         vm.getApplication<Application>().assets.open("${plugin.asset}/$name").use { it.readBytes() }
 
-    private suspend fun versions(): Map<AppPlugin, String?> = versions ?: withContext(Dispatchers.IO) {
-        AppPlugin.entries.associateWith { p -> runCatching { manifestVersion(asset(p, p.manifest).toString(Charsets.UTF_8)) }.getOrNull() }
-    }.also { versions = it }
+    private suspend fun copies(): Map<AppPlugin, PluginCopy> = copies ?: withContext(Dispatchers.IO) {
+        val shipped = runCatching { vm.getApplication<Application>().assets.open("shipped.sha256").use { it.readBytes() }.toString(Charsets.UTF_8).lines() }.getOrDefault(emptyList())
+        AppPlugin.entries.associateWith { p -> runCatching {
+            PluginCopy(manifestVersion(asset(p, p.manifest).toString(Charsets.UTF_8)), p.program.associateWith { sha256(asset(p, it)) },
+                shipped.filter { "${p.key}/" in it }.map { it.replace("${p.key}/", "") }.toSet())
+        }.getOrElse { PluginCopy(null) } }
+    }.also { copies = it }
+
+    /** Whether [setting] is on for [server]. */
+    fun on(server: String, setting: PluginSetting): Boolean = when (setting) {
+        PluginSetting.APPROVAL_NOTICE -> server in vm.approvalNoticeServers
+    }
+
+    /** Turns the settings of [plugin] on or off for [server], and gives the names of those that this changed. */
+    fun turn(server: String, plugin: AppPlugin, on: Boolean): List<String> = plugin.settings.filter { on(server, it) != on }.onEach {
+        when (it) { PluginSetting.APPROVAL_NOTICE -> vm.changeApprovalNotice(server, on) }
+    }.map { it.label }
 
     /** Looks at [server] now. */
     fun check(server: String): Deferred<Map<AppPlugin, PluginState>> {
@@ -53,7 +72,7 @@ internal class PluginChecks(private val vm: AppViewModel) {
         show(if (connection == null) unknown(OFFLINE) else emptyMap())
         return vm.viewModelScope.async {
             if (client == null || connection == null) return@async unknown(OFFLINE)
-            val got = try { client.readPlugins(connection, versions()) } catch (e: CancellationException) { throw e }
+            val got = try { client.readPlugins(connection, copies()) } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { unknown(e.message ?: "The check did not go through.") }
             show(if (vm.clientFor(server) === client && client.connectionIdentity === connection) got else unknown("The connection changed during the check."))
         }
@@ -66,14 +85,15 @@ internal class PluginChecks(private val vm: AppViewModel) {
         val client = vm.clientFor(server)
         val connection = client?.connectionIdentity?.takeIf { vm.serverLive(server) }
         if (client == null || connection == null) { work[key] = PluginWork(OFFLINE, failed = true); return }
+        val had = state(server, plugin) as? PluginState.Installed
         work[key] = PluginWork("Starting...", running = true)
         vm.viewModelScope.launch {
             val error = try {
                 if (act == PluginAct.INSTALL || act == PluginAct.UPDATE) {
                     val files = withContext(Dispatchers.IO) { plugin.files.associateWith { asset(plugin, it) } }
-                    val r = installPlugin(plugin, client, connection, files, versions()[plugin],
+                    val r = installPlugin(plugin, client, connection, files, copies()[plugin]?.version,
                         stillCurrent = { vm.clientFor(server) === client && client.connectionIdentity === connection },
-                        onProgress = { work[key] = PluginWork(it, running = true) })
+                        onProgress = { work[key] = PluginWork(it, running = true) }, had = had.takeIf { act == PluginAct.UPDATE })
                     (r as? PluginInstallResult.Failure)?.let { "${it.step}: ${it.message}" }
                 } else switchPlugin(plugin, act, client, connection)
             } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: "The server did not answer." }
@@ -91,7 +111,11 @@ internal class PluginChecks(private val vm: AppViewModel) {
                     PluginAct.UPDATE -> "Updated and checked."
                     PluginAct.ENABLE -> "Turned on."
                     PluginAct.REMOVE -> "Removed."
-                } + if (plugin.host == PluginHost.HERMES) " Hermes loads this at its next restart." else "")
+                } + (when (act) {
+                    PluginAct.INSTALL -> turn(server, plugin, true).joinToString("") { " Turned on: $it." }
+                    PluginAct.REMOVE -> turn(server, plugin, false).joinToString("") { " Turned off: $it." }
+                    else -> ""
+                }) + if (plugin.host == PluginHost.HERMES) " Hermes loads this at its next restart." else "")
             }
         }
     }

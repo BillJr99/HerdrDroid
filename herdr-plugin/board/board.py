@@ -20,12 +20,12 @@ import uuid
 
 PLUGIN_ID = "herdrdroid.board"
 SETUP_NONCE_FILE = ".board-setup-nonce"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 AUTHOR_NAME = "William Mongan"
 AUTHOR_EMAIL = "1581249+BillJr99@users.noreply.github.com"
 STATUSES = ("backlog", "doing", "review", "waiting", "waiting-on-user", "blocked", "done")
-# Stores written by older plugins hold these statuses. Each is read as the current one and never written; a card
-# is normalized when it is next edited, so serving an old store rewrites nothing.
+# Stores written by older plugins hold these statuses, and older clients still send them. Each is taken as the
+# current one and never written; a card is normalized when it is next edited, so serving an old store rewrites nothing.
 LEGACY_STATUSES = {"waiting-on-bill": "waiting-on-user", "todo": "backlog"}
 # What a person sees for each status key. The keys above stay the stored and API values.
 STATUS_LABELS = {"waiting": "Waiting", "waiting-on-user": "Needs User", "blocked": "Blocked"}
@@ -39,6 +39,7 @@ def status_label(key):
 CARD_ID = re.compile(r"[a-z0-9][a-z0-9.-]{0,79}")
 REVISION = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 OPAQUE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
+REV_CACHE = ".rev-cache.json"
 CARD_FILE = re.compile(r"cards/([a-z0-9][a-z0-9.-]{0,79})\.json")
 STRING_FIELDS = ("title", "owner", "requested", "next", "goal", "state", "resume_notes")
 LIST_FIELDS = ("links", "depends_on", "waiting_on")
@@ -130,12 +131,13 @@ def apply_fields(card, fields):
                 string(entry, 4096) if key == "links" else card_id(entry)
             require(len(value) == len(set(value)), "List entries must be unique.")
         elif key == "status":
-            require(value in STATUSES, "Unknown card status.")
+            require(isinstance(value, str) and LEGACY_STATUSES.get(value, value) in STATUSES, "Unknown card status.")
         elif key == "extra":
             require(isinstance(value, dict), "Extra fields must be an object.")
         elif key == "notes":
             validate_notes(value)
     card.update(fields)
+    card["status"] = LEGACY_STATUSES.get(card["status"], card["status"])
     require(bool(card["title"].strip()), "A title is required.")
     if card["status"] != "waiting":
         if fields.get("waiting_on"):
@@ -150,12 +152,13 @@ class Board:
     def __init__(self, root):
         self.root = root
         self.rev = None
+        self.read_only = False
 
-    def git(self, *args, data=None, optional=False, env=None):
+    def git(self, *args, data=None, optional=False, env=None, timeout=15):
         result = subprocess.run(
             ["git", "-C", str(self.root), "-c", "core.hooksPath=/dev/null", *args],
             input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
-            env=git_environment() | (env or {}), timeout=15,
+            env=git_environment() | (env or {}), timeout=timeout,
         )
         if result.returncode:
             if optional:
@@ -196,6 +199,7 @@ class Board:
         write, which repairs it as usual."""
         if self.root.is_symlink() or not (self.root / ".git").is_dir() or not (self.root / ".board-id").is_file():
             raise Failure("store_error", "The adopted Board store could not be verified.")
+        self.read_only = True
         try:
             descriptor = os.open(self.root / ".board.lock", os.O_RDONLY | os.O_NOFOLLOW)
         except FileNotFoundError:
@@ -291,6 +295,8 @@ class Board:
         data = self.blob(path, revision)
         if data is None:
             return None
+        if revision == self.rev:
+            return data | {"rev": self.path_revision(path)}
         changed = self.git("log", "-1", "--format=%H", revision, "--", path)
         return data | {"rev": changed.decode().strip()}
 
@@ -303,6 +309,51 @@ class Board:
             if (match := CARD_FILE.fullmatch(name))
         ]
 
+    def revision_index(self):
+        """Per card: newest commit touching it, and its newest deletion as [commit, path, next older touch].
+
+        Kept in REV_CACHE, so that only the commits after the cached head are scanned. An adopted store is only read,
+        and gets no such file."""
+        cache = self.root / REV_CACHE
+        latest, deleted, base = {}, {}, None
+        try:
+            saved = json.loads(cache.read_bytes())
+            if (isinstance(saved["latest"], dict) and isinstance(saved["removed"], dict)
+                    and REVISION.fullmatch(saved["rev"])):
+                if saved["rev"] == self.rev or self.git(
+                        "merge-base", "--is-ancestor", saved["rev"], self.rev, optional=True) is not None:
+                    latest, deleted, base = saved["latest"], saved["removed"], saved["rev"]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        if base != self.rev:
+            scope = f"{base}..{self.rev}" if base else self.rev
+            raw = self.git("log", "--format=%H", "--name-status", "--no-renames", scope, "--", "cards/",
+                           timeout=15 if base else 300)  # a cold full scan may exceed 15 s once
+            fresh, gone, commit = {}, {}, None
+            for row in raw.decode().splitlines():
+                if REVISION.fullmatch(row):
+                    commit = row
+                    continue
+                status, _, path = row.partition("\t")
+                match = CARD_FILE.fullmatch(path)
+                if not match or not commit:
+                    continue
+                ident = match[1]
+                if ident in gone and len(gone[ident]) == 2:
+                    gone[ident].append(commit)
+                if status == "D" and ident not in gone:
+                    gone[ident] = [commit, path]
+                fresh.setdefault(ident, commit)
+            for ident, entry in gone.items():
+                if len(entry) == 2:
+                    entry.append(latest.get(ident))
+            latest = latest | fresh
+            deleted = gone | {key: value for key, value in deleted.items() if key not in gone}
+            if not self.read_only:
+                with contextlib.suppress(OSError):
+                    atomic_write(cache, json.dumps({"rev": self.rev, "latest": latest, "removed": deleted}).encode())
+        return latest, deleted
+
     def card_snapshots(self, ids=None, *, include_removed=False, with_revs=True, since=None):
         ids = self.card_ids() if ids is None else ids
         if not self.rev:
@@ -310,9 +361,8 @@ class Board:
         locations = {ident: (self.rev, self.path(ident)) for ident in ids}
         revisions = {}
         removed = set()
-        if with_revs and (ids or include_removed):
-            scope = f"{since}..{self.rev}" if since else self.rev
-            raw = self.git("log", "--format=%H", "--name-status", "--no-renames", scope, "--", "cards/")
+        if with_revs and (ids or include_removed) and since:
+            raw = self.git("log", "--format=%H", "--name-status", "--no-renames", f"{since}..{self.rev}", "--", "cards/")
             active = set(ids)
             commit = None
             for row in raw.decode().splitlines():
@@ -329,6 +379,19 @@ class Board:
                 elif include_removed and status == "D":
                     removed.add(ident)
                     locations[ident] = (commit + "^", path)
+        elif with_revs and (ids or include_removed):
+            latest, deleted = self.revision_index()
+            for ident in ids:
+                if ident in latest:
+                    revisions[ident] = latest[ident]
+            if include_removed:
+                active = set(ids)
+                for ident, (commit, path, before) in deleted.items():
+                    if ident not in active:
+                        removed.add(ident)
+                        locations[ident] = (commit + "^", path)
+                        if before:
+                            revisions[ident] = before
         cards = []
         for ident, data in zip(locations, self.blobs(list(locations.values())), strict=True):
             if data is None:
@@ -523,6 +586,9 @@ class Board:
         return (self.root / ".board-freeze").exists()
 
     def path_revision(self, path):
+        match = CARD_FILE.fullmatch(path)
+        if match and self.rev:
+            return self.revision_index()[0].get(match[1], "")
         raw = self.git("log", "-1", "--format=%H", self.rev, "--", path)
         return raw.decode().strip()
 
@@ -550,12 +616,17 @@ class Board:
         owner = data.get("owner")
         query = string(data.get("text", "")).casefold()
         include_removed = data.get("include_removed", False)
-        require(isinstance(statuses, list) and all(value in STATUSES for value in statuses), "Invalid status filter.")
+        include_revisions = data.get("include_revisions", True)
+        require(isinstance(statuses, list) and all(isinstance(value, str) for value in statuses), "Invalid status filter.")
+        statuses = [LEGACY_STATUSES.get(value, value) for value in statuses]
+        require(all(value in STATUSES for value in statuses), "Invalid status filter.")
         require(isinstance(include_removed, bool), "include_removed must be a boolean.")
+        require(isinstance(include_revisions, bool), "include_revisions must be a boolean.")
+        require(include_revisions or not include_removed, "Removed cards require revisions.")
         if owner is not None:
             owner = string(owner).casefold()
         cap, offset = pagination(data, self.rev)
-        cards = self.card_snapshots(include_removed=include_removed)
+        cards = self.card_snapshots(include_removed=include_removed, with_revs=include_revisions)
         matched = sorted((
             summary(card) for card in cards
             if card["status"] in statuses and (owner is None or card.get("owner", "").casefold() == owner)
@@ -586,6 +657,13 @@ class Board:
             return self.list_cards(data)
         if command == "get":
             ident = card_id(data.get("id"))
+            card_only = data.get("card_only", False)
+            require(isinstance(card_only, bool), "card_only must be a boolean.")
+            if card_only:
+                current = self.card(ident)
+                if current is None:
+                    raise Failure("not_found", "The card does not exist.")
+                return {"card": current}
             history_limit = limit(data.get("history_limit", 30), 100)
             cards = self.card_snapshots()
             current = next((card for card in cards if card["id"] == ident), None)
@@ -810,7 +888,8 @@ def main(argv=None):
     except Failure as exc:
         print(json.dumps(exc.response))
         return 3 if exc.response["error"]["code"] == "conflict" else 2
-    except (ValueError, TypeError, KeyError, OSError, RecursionError, subprocess.SubprocessError):
+    except (ValueError, TypeError, KeyError, OSError, RecursionError, subprocess.SubprocessError) as exc:
+        print(f"board: {args.command} failed: {type(exc).__name__}", file=sys.stderr)
         print(json.dumps({"ok": False, "error": {"code": "invalid_or_unavailable", "message": "The board request could not be completed."}}))
         return 2
     print(json.dumps(result, ensure_ascii=False))

@@ -8,6 +8,8 @@ import com.billmongan.herdrdroid.*
 import android.app.Application
 import android.os.Looper
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -15,8 +17,11 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -475,6 +480,79 @@ class CrossServerNoticeDeliveryTest {
         rule.onNodeWithText("Tell agents now").assertIsNotEnabled()
     }
 
+    // ---- 2.2.33: the notice about questions and approvals ----
+
+    private fun readQueues() = runBlocking { vm.waiting.round() }
+    private fun toldCards(e: Endpoint) = e.writes.count { "answers questions and approval requests" in it }
+
+    @Test fun onlyAgentsOnAServerWithAQueueAreToldAboutApprovalsAndOnce() {
+        vm.changeApprovalNotice("server1", true)
+        readQueues(); tick()
+        assertTrue("no queue, no notice", laptop.writes.isEmpty() && server1.writes.isEmpty())
+        server1.queue = true
+        server1.status["w2:p5"] = "working"; watch()
+        server1.connection = Any()
+        readQueues(); tick()
+        assertEquals(0, laptop.writes.size)
+        assertEquals("not in the middle of a turn", listOf("w2:p9"), server1.writes.map { it.substringAfter("'prompt' '").substringBefore("'") })
+        server1.status["w2:p5"] = "idle"; watch()
+        repeat(3) { tick() }
+        assertEquals(2, server1.writes.size); assertEquals(2, toldCards(server1))
+        // Another text is told once, after the hour or with the button.
+        vm.changeApprovalNoticeText("My own words\u202E.")
+        tick()
+        assertEquals(2, server1.writes.size)
+        vm.tellApprovalNoticeNow(); shadowOf(Looper.getMainLooper()).idle(); tick()
+        assertEquals(4, server1.writes.size)
+        assertTrue(server1.writes.last(), "My own words." in server1.writes.last())
+        vm.changeApprovalNotice("server1", false); vm.changeApprovalNoticeText(""); now += 2 * 3_600_000
+        tick()
+        assertEquals(4, server1.writes.size)
+        assertEquals(ApprovalNotice.DEFAULT, vm.approvalNoticeText)
+        assertEquals("", AppPrefs(app).approvalNoticeText)
+    }
+
+    @Test fun aPaneGetsOneOfTheTwoNoticesInAPass() {
+        server1.queue = true; readQueues()
+        tick()
+        assertEquals("off until it is turned on for that server", 0, server1.writes.size)
+        vm.changeApprovalNotice("server1", true)
+        vm.changeAgentMessaging(true)
+        tick()
+        assertEquals(2, server1.writes.size); assertEquals(0, toldCards(server1))
+        tick()
+        assertEquals(4, server1.writes.size); assertEquals(2, toldCards(server1))
+        tick()
+        assertEquals(4, server1.writes.size); assertEquals(1, laptop.writes.size)
+    }
+
+    @Test fun theApprovalNoticeWaitsForADraftAndAQuestion() {
+        server1.queue = true
+        vm.changeApprovalNotice("server1", true)
+        server1.screen["w2:p9"] = "\u276f half typed"
+        server1.screen["w2:p5"] = "Do you want to proceed?\n\u276f 1. Yes\n  2. No\n"
+        readQueues(); tick()
+        assertEquals(emptyList<String>(), server1.writes)
+        assertEquals(1, checkNotNull(vm.approvalNoticeSummary["server1"]).waiting.size)
+    }
+
+    @Test fun theApprovalNoticesTextIsEditedAndResetInSettings() {
+        rule.setContent { Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) { ApprovalNoticeSettings(vm) } }
+        rule.onNodeWithTag("approval-notice-server1").performScrollTo().assertIsOff().performClick().assertIsOn()
+        rule.onNodeWithTag("approval-notice-reset").assertDoesNotExist()
+        rule.onNodeWithTag("approval-notice-edit").performScrollTo().performClick()
+        rule.onNodeWithTag("approval-notice-field").performTextReplacement("Ask one thing at a time.")
+        assertEquals("not before Save", ApprovalNotice.DEFAULT, vm.approvalNoticeText)
+        rule.onNodeWithTag("approval-notice-save").performScrollTo().performClick()
+        assertEquals("Ask one thing at a time.", AppPrefs(app).approvalNoticeText)
+        rule.onNodeWithTag("approval-notice-reset").performScrollTo().performClick()
+        assertEquals(ApprovalNotice.DEFAULT, vm.approvalNoticeText)
+        assertEquals(setOf("server1"), AppPrefs(app).approvalNoticeServers)
+        rule.onNodeWithTag("approval-notice-server1").performScrollTo().performClick()
+        assertEquals(emptySet<String>(), AppPrefs(app).approvalNoticeServers)
+        assertTrue(ApprovalNotice.DEFAULT.length <= CrossServerNotice.MAX_CHARS)
+    }
+
     private data class Row(val id: String, val tab: String, val label: String, val agent: String, val session: String,
         val log: String? = null)
 
@@ -492,6 +570,7 @@ class CrossServerNoticeDeliveryTest {
         val promptResult = mutableMapOf<String, ExecResult>()
         val noticeHistory = mutableMapOf<String, String>()
         val noticeReads = mutableListOf<String>()
+        var queue = false
 
         private fun json(r: Row) = """{"pane_id":"${r.id}","workspace_id":"${r.id.substringBefore(':', "w1")}","tab_id":"${r.tab}","agent":"${r.agent}","agent_session":{"agent":"${r.agent}","kind":"${if (r.log == null) "id" else "path"}","source":"herdr:${r.agent}","value":"${r.log ?: r.session}"},"agent_status":"${status[r.id] ?: "idle"}","cwd":"/fixture","terminal_id":"term-${r.id}","scroll":{"offset_from_bottom":0}}"""
         private fun tabs() = rows.joinToString(",") { """{"tab_id":"${it.tab}","label":"${it.label}"}""" }
@@ -519,6 +598,7 @@ class CrossServerNoticeDeliveryTest {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             val id = rows.firstOrNull { "'${it.id}'" in command }?.id
             return when {
+                " ask-queue " in command && "'list'" in command -> if (queue) ExecResult(0, """{"v":1,"now":1,"items":[]}""", "") else ExecResult(127, "", "")
                 "'pane' 'get'" in command && id != null ->
                     ExecResult(0, """{"result":{"pane":${json(rows.single { it.id == id })}}}""", "")
                 "'agent' 'prompt'" in command -> { writes += command; id?.let(promptResult::get) ?: ExecResult(0, "", "") }
