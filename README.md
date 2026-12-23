@@ -18,6 +18,7 @@ HerdrDroid is for people who already run agents under herdr on a computer they c
   - [Coordinator](#coordinator)
   - [Staying connected](#staying-connected)
 - [Plugins](#plugins)
+- [What HerdrDroid saves on your server](#what-herdrdroid-saves-on-your-server)
 - [Cross-server messages between agents](#cross-server-messages-between-agents)
   - [Reading a pane on another server](#reading-a-pane-on-another-server)
 - [Voice Control and Bluetooth](#voice-control-and-bluetooth)
@@ -722,6 +723,59 @@ A plugin runs as your own user on the server, with that user's rights. This is w
 - **Approvals** starts the server's approval tool. It decides nothing by itself: every answer needs a code from your authenticator, which only that tool checks. It keeps no code and never prints a request.
 - **Hermes bridge** runs inside the Hermes gateway. It lets herdr and the app answer there, and writes a short note in the chat after each such answer. It never answers by itself.
 
+## What HerdrDroid saves on your server
+
+The app needs nothing installed on the server, but it does save some files there, and so do its plugins. All of them belong to your own user, under your home folder, apart from one short-lived copy in the temporary folder. The app deletes none of them for you, except where the table says so.
+
+A plugin's **state folder** is `~/.local/state/herdr/plugins/` and the plugin's id, or the same under `$XDG_STATE_HOME`. herdr gives it to the plugin. Its **settings folder** is the one that `herdr plugin config-dir` prints for the plugin's id.
+
+### Files the app writes over SSH
+
+| What | Path | What is inside | When it is made | Size and clean-up | Private? | If you delete it |
+|---|---|---|---|---|---|---|
+| Coordinator choice | `~/.herdrdroid/coordinator.json`, with the lock `~/.herdrdroid/coordinator.json.lock` | The coordinator's name and pane, the fallback order and the hand-off limit | When the app first connects to the server, and when you change a setting. A server tool may write it too | A few KB. Replaced in place | Names of your agents | Safe. The app makes a new one, and you choose again |
+| Uploads and attachments | `~/.herdrdroid/inbox/` | Files you attach, long messages sent as a file, saved reports and pane captures. `.part` is an upload that was cut off, `.failed` one that arrived wrong | When you send one of these | As large as what you send. Never cleaned up | Yes, whatever you sent | Safe once no agent needs the file. A message that names it then points at nothing |
+| Secrets you send | `~/.herdrdroid/secrets/` | The secret, readable only by your user. `.part` and `.failed` as above | When you use **Send a secret** | At most 5 MB each. Never cleaned up | Yes, very | Safe once the agent has used it |
+| Files you send to a folder, and new folders | The folder you pick | What you sent | When you use **Files**, or start an agent in a folder that does not exist | Never cleaned up | Whatever you sent | It is your own file |
+| Recycle bin | `~/scratch/herdrdroid-recycled-` and the date | Files you moved away in **Files** | When you tap **Move to ~/scratch** | As large as what you moved. Never cleaned up | Whatever was in them | Those files are gone for good |
+| List of temporary agent tabs | `~/agents/tasks/tmp-panes.tsv`, with the lock `~/agents/tasks/tmp-panes.tsv.lock` | One line for each temporary tab: its name, tab, owner and card | When you open a temporary agent. Only a server with a pane setup file offers that | One short line for each tab, removed when the app closes the tab | Names of agents and cards | Safe when no temporary tab is open. Otherwise the app no longer knows those tabs as temporary |
+| Junie project cache | `~/.cache/herdrdroid/junie-projects.json` | Which folder belongs to which Junie project | When you open the chat of a Junie pane | A few KB | Folder names | Safe. It is built again |
+| Copy of an Antigravity chat | `hd-agy-` and random letters, in the temporary folder (`$TMPDIR`, else `/tmp`) | A copy of the chat's database, so that the original is never opened for writing | While the app reads that chat | As large as the chat. Deleted after the read. A copy left by a read that was cut off is deleted at a later read, once it is an hour old | Yes, the chat | Safe |
+
+The scripts that read chats, usage and screens run from memory and are not saved. The app saves no usage reading on the server.
+
+**Agent notices** (about cross-server messages and about [how you answer](#telling-agents-how-you-answer)) are messages, so the app saves no file for them. The agent keeps them in its own chat history, like every other message.
+
+### Files the plugins write
+
+| What | Path | What is inside | When it is made | Size and clean-up | Private? | If you delete it |
+|---|---|---|---|---|---|---|
+| Plugin programs | `~/.local/share/herdrdroid/plugins/board`, `~/.local/share/herdrdroid/plugins/cogload`, `~/.local/share/herdrdroid/plugins/hermes-telegram`, `~/.local/share/herdrdroid/plugins/approvals` and, for the Hermes bridge, `~/.hermes/plugins/herdr-bridge` | The plugin's program, its manifest and its README. A folder named `backup-` and the time holds changed files that you replaced | When you install or update a plugin. The app writes them | Under 1 MB for each plugin. An update replaces the files. A backup stays until you delete it | No | Remove the plugin first. Then it is safe, and you can install it again |
+| <a id="saves-board"></a>Board | `~/.local/state/herdr/plugins/herdrdroid.board/` | **The board itself, which is a Git repository**: every card and note and their whole history in `.git`, a readable copy in `cards`, and in `.receipts` which requests were already carried out. Beside them are `.board-id` (the board's identity), `.board.lock`, `.board-mirror`, `.rev-cache.json` (which commit changed each card) and, while the board is held still, `.board-freeze` | When the Board is set up, and at every change of a card | Grows with every change. Nothing is dropped | Yes, your tasks | **Not safe. All cards and their history are lost.** Only `.rev-cache.json` is safe, because it is built again. Folders named `.board-write-` or `.transaction-` and random letters are left by a write that was cut off |
+| Board setup | In the Board's settings folder: `board-state.json` and `herdrdroid-setup-archive`. In the plugin folder: `.board-setup-nonce` or `.board-setup-adopt`. Beside it: `~/.local/share/herdrdroid/plugins/.board-setup.lock`, `~/.local/share/herdrdroid/plugins/.board-setup-retry` and, after a setup that was cut off, `.board-stage-` and random letters | Where the board is, and proof that the app set it up | When the Board is set up. The app's setup and the plugin write them | A few KB. The archive keeps what an earlier, failed setup left | Folder names | Not while you use the Board, because it could not find its cards. The cards themselves stay |
+| <a id="saves-cogload"></a>Coordinator | `~/.local/state/herdr/plugins/herdrdroid.cogload/typing.json` | Whether you are typing, and since when | When you type in the app, or pause messages | Under 1 KB. Replaced in place | No | Safe. It is made again |
+| <a id="saves-hermes-telegram"></a>Hermes Telegram | In `~/.local/state/herdr/plugins/herdrdroid.hermes-telegram/`: `answers.log`, `errors.log`, `last-chat.json` and `closed-by-user`. Started without herdr, it uses `~/.local/state/herdr-hermes-telegram` | When you answered from the tab, without the command or the answer. Where an error happened. The id of the last conversation. Whether you closed the tab | When you use the tab | One line for each answer or error. The two logs are never cleaned up | An id, and no text of a message | Safe. The tab opens without the last conversation |
+| <a id="saves-approvals"></a>Approvals | None. It reads an optional `config.json` that you write yourself in its settings folder | Nothing | Never | Nothing | No | The requests and answers belong to your approval tool, which has its own store |
+| <a id="saves-herdr-bridge"></a>Hermes bridge | None. Hermes notes in its own settings that the plugin is on | Nothing. Its marks are in memory for a short time | Never | Nothing | No | Hermes keeps the conversations in its own store |
+
+herdr also keeps its own list of linked plugins and a log of the plugin commands it ran.
+
+### Remove everything by hand
+
+Take the plugins out first, with the command for each under [Install by hand](#install-by-hand). A plugin that you remove leaves its program folder and its state folder on the server, and the Board leaves all its cards. These commands delete the rest. Look into `inbox` and `secrets` before you run them, and leave out the last two lines if you want to keep your board:
+
+```sh
+rm -r ~/.herdrdroid ~/.cache/herdrdroid ~/.local/share/herdrdroid
+rm -r ~/.hermes/plugins/herdr-bridge
+rm -r ~/.local/state/herdr/plugins/herdrdroid.cogload ~/.local/state/herdr/plugins/herdrdroid.hermes-telegram
+rm -r "$(herdr plugin config-dir herdrdroid.board)"
+rm -r ~/.local/state/herdr/plugins/herdrdroid.board    # the board: every card and its history
+```
+
+The app makes `coordinator.json` again the next time it connects, so remove the server from the app first. `~/agents/tasks` and `~/scratch` may hold things that are not the app's, so they are not in the list.
+
+**Only on the phone:** your list of servers, its keys and passwords (encrypted), the app's settings, drafts and queued messages, saved messages, the kept copies of chats and screens, usage history and reports.
+
 ## Cross-server messages between agents
 
 An agent on one server can pass a message to an agent on another server through the phone. Since 2.2.19 the phone checks each message and delivers it without asking you; turn on **Ask before delivering agent messages** to approve each one with **Yes** again. The feature needs no host installation and no changes to Herdr, SSH or agent configuration.
@@ -931,7 +985,7 @@ From 2.1.4, HerdrDroid can update itself. In **Settings**, under **Updates**, **
 - **The fingerprint window.** The Keystore keys for saved secrets and kept chats can be used only for 4 hours after you prove who you are (a strong fingerprint or face unlock, or the screen lock). Unlocking the app counts, and so does unlocking the phone. After the window, the app asks you to unlock when it opens, and alerts say "Unlock HerdrDroid to read" instead of the question.
 - **Host key pinning.** A server's host key is pinned the first time you connect, and a changed key stops the connection.
 - **No data is lost to a locked or damaged file.** A kept file that can't be opened now (the phone locked, a read error) is left where it is; one that is damaged for certain is moved to an `unreadable` folder, not deleted. Moving data to new keys or new file names writes the new copy, reads it back, and only then removes the old one.
-- **What the app writes on the computer.** Only what you ask for: a file you send from the phone (an attachment, long text sent as a file, or a pane-read capture) goes to `~/.herdrdroid/inbox` (or a folder you pick), so the agent can read it; a secret you send goes to `~/.herdrdroid/secrets` (see [Send a secret](#send-a-secret)); **Move to ~/scratch** (in Files) moves a file to `~/scratch/herdrdroid-recycled-<date>` instead of deleting it; and starting an agent in a new folder creates that folder. Nothing else is written there, and the app's reader script runs from memory.
+- **What the app writes on the computer.** Mostly what you ask for: a file you send from the phone (an attachment, long text sent as a file, or a pane-read capture) goes to `~/.herdrdroid/inbox` (or a folder you pick), so the agent can read it; a secret you send goes to `~/.herdrdroid/secrets` (see [Send a secret](#send-a-secret)); **Move to ~/scratch** (in Files) moves a file to `~/scratch/herdrdroid-recycled-<date>` instead of deleting it; and starting an agent in a new folder creates that folder. Besides those, the app keeps the coordinator choice and a few small files there, and a plugin you install writes its own. [What HerdrDroid saves on your server](#what-herdrdroid-saves-on-your-server) lists every path. The app's reader script runs from memory.
 - **What a login can do.** A password login is a full shell for that user. The app only runs `herdr` commands and its reader, but anyone who can use your unlocked phone and this app can type into every pane. Keep the phone locked, and prefer servers on your own network or a VPN.
 - **No telemetry.** The app talks only to the servers you add, and to GitHub for the update check (see [Updates](#updates)), which sends nothing about you or your servers.
 
@@ -1255,6 +1309,7 @@ To keep a new test class safe:
 - Settings has [**Plugins**](#plugins). Choose a server to see which of the app's plugins it has, and install, update or remove each with one tap. The app shows what it will run first. It tells an old copy from one that was changed on the server, and turns on the settings that belong to a plugin when you install it.
 - The Board plugin (1.2.0) lists large boards faster and accepts the old column name "todo" as "backlog".
 - Agents on a server with an approval queue can get one short notice about how you answer questions and approvals. Installing the Approvals plugin turns it on for that server. Settings has a switch for each server and the text. See [Telling agents how you answer](#telling-agents-how-you-answer).
+- This README lists [every file that the app and its plugins save on a server](#what-herdrdroid-saves-on-your-server), and Settings, Plugins links to it.
 - The new [Approvals plugin](herdr-plugin/approvals/README.md) tells the app at once when a request comes to an approval queue.
 - A proposal with several commands now runs as separate `!` commands, one after the other, each when the one before is done.
 - **Run in my shell** runs a card's command as you, over the app's SSH login, after a confirmation that shows the command and any script file it names.

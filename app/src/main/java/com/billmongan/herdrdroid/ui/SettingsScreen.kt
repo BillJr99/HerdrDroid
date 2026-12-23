@@ -58,6 +58,7 @@ import com.billmongan.herdrdroid.diag.DiagLog
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.QuotaItem
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.ago
 import com.billmongan.herdrdroid.herdr.shortLabel

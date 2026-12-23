@@ -67,6 +67,8 @@ internal enum class AppPlugin(
     /** The files that decide which version a copy is: all but the README. */
     val program: List<String> get() = files - "README.md"
     val manifest: String get() = if (host == PluginHost.HERDR) "herdr-plugin.toml" else "plugin.yaml"
+    /** The README's row about what it writes on a server. */
+    val savesLink: String get() = "https://github.com/BillJr99/HerdrDroid#saves-$key"
     val asset: String get() = "$key-plugin"
     /** The only folder on a server that the app writes to, under the home folder. */
     val home: String get() = if (host == PluginHost.HERDR) ".local/share/herdrdroid/plugins/$key" else ".hermes/plugins/$key"

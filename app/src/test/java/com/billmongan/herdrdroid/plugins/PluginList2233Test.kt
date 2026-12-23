@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.plugins
 
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
 import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -7,6 +9,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -15,6 +18,8 @@ import org.robolectric.RuntimeEnvironment
 /** 2.2.33: the app's plugin list is the repository's: every folder is in it, in the APK and in the README. */
 @RunWith(RobolectricTestRunner::class)
 class PluginList2233Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+
     private val repo = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").isFile }
     private fun manifest(p: AppPlugin) = File(repo, "${p.source}/${p.manifest}").readText()
 
@@ -52,6 +57,38 @@ class PluginList2233Test {
             assertEquals(p.key, p.settings.isEmpty(), "No setting" in row)
         }
         assertTrue("the notice is there word for word", com.billmongan.herdrdroid.herdr.ApprovalNotice.DEFAULT in section)
+    }
+
+    /** Paths in the code that are only read, or belong to another program. A path that the app or a plugin writes goes in the README. */
+    private val onlyRead = setOf(
+        ".claude/sessions/", ".freehand", ".omp/agent", ".kiro/sessions/cli/", ".hermes/scripts/subscription_quota_entrypoint.py",
+        ".local", ".local/bin", ".local/bin/", ".local/bin/ask-queue", ".local/bin/hc", ".local/bin/herdr", ".local/bin/hermes", "bin", "bin/", "bin/ask-queue",
+        ".local/share/muse/session-index.db", ".local/share/muse/sessions/", ".local/state", ".local/state/herdr-core/default/default.sock",
+        ".local/state/herdrdroid/context-use.json", "agents", "agents/omp", "agents/tasks/pane-cooldown.json",
+        ".meta.json", ".session.lock", "manifest.json", "meta.json", "session.json", "session.lock", "waiting-on-user",
+    )
+    /** herdr's own socket and pane setup, which are only read, and the key line that the app asks a person to add. */
+    private val readLines = listOf("herdr.sock", "agent-startup.", "authorized_keys")
+
+    @Test fun everyServerPathInTheCodeIsInTheReadmeOrOnlyRead() {
+        val section = File(repo, "README.md").readText().substringAfter("\n## What HerdrDroid saves on your server\n").substringBefore("\n## ")
+        val home = listOf(
+            Regex("""(?:~/|HOME/|HOME\\?"/|home\(\)(?:\.resolve\(\))? ?/ ?["']|HOME / ["']|home\.resolve\(\) / ["'])(\.?[A-Za-z][\w./-]*)"""),
+            Regex("""["'](\.[a-z][a-z-]*/[\w./-]+)["']"""),
+        )
+        val stateFile = Regex("""["'](\.?[a-z][a-z-]*(?:\.(?:json|log|lock|tsv)|-user)|\.board[a-z.-]*|\.rev-cache\.json)["']""")
+        val code = File(repo, "app/src/main/java").walk().filter { it.extension == "kt" } + File(repo, "app/src/main/assets").walk().filter { it.extension == "py" } +
+            AppPlugin.entries.asSequence().flatMap { p -> p.program.asSequence().filter { it.endsWith(".py") }.map { File(repo, "${p.source}/$it") } }
+        val missing = sortedMapOf<String, String>()
+        for (file in code) for (line in file.readLines().map { it.trim() }) {
+            if (listOf("//", "*", "/*", "#").any(line::startsWith) || readLines.any(line::contains)) continue
+            for (pattern in if (file.extension == "py") home + stateFile else home) for (hit in pattern.findAll(line)) {
+                val path = hit.groupValues[1]
+                if (path !in onlyRead && path.trimEnd('.') !in section) missing[path] = file.name
+            }
+        }
+        assertEquals("write these in the README's section, or add them to onlyRead", emptyMap<String, String>(), missing.toMap())
+        for (p in AppPlugin.entries) assertTrue(p.key, "<a id=\"${p.savesLink.substringAfter('#')}\"></a>" in section)
     }
 
     @Test fun olderIsJudgedByNumber() {

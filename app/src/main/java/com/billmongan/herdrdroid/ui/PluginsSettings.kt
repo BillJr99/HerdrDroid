@@ -127,6 +127,7 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, toSet
     val button = pluginButton(plugin, state, work)
     val setup = if (plugin == AppPlugin.BOARD && button.enabled && (button.act == PluginAct.INSTALL || button.act == PluginAct.ENABLE)) vm.boardSetupRow(server) else null
     var asking by remember { mutableStateOf<PluginAct?>(null) }
+    val uris = androidx.compose.ui.platform.LocalUriHandler.current
     var askingSettings by remember { mutableStateOf(false) }
     val works = state is PluginState.Installed && state.enabled
     var wasRunning by remember { mutableStateOf(false) }
@@ -136,15 +137,16 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, toSet
         Text(plugin.does, color = Palette.Ink, fontSize = 14.sp)
         Text("Needs ${plugin.needsText}.", color = Palette.Muted, fontSize = 13.sp)
         Text("In the app: ${plugin.shows}." + if (plugin.settings.isEmpty()) " It has no switch of its own." else "", color = Palette.Muted, fontSize = 13.sp)
-        plugin.settings.forEach { s ->
+        plugin.settings.forEach { s -> key(s) {
             TextButton(onClick = { toSetting(s) }, modifier = Modifier.testTag("plugin-setting-${s.name}")) {
                 Text("${s.label}: ${if (checks.on(server.id, s)) "on" else "off"} for ${server.label}")
             }
-        }
+        } }
         (if (setup != null && !setup.actionable) setup.kind.label else pluginStateText(plugin, state))?.let {
             Text(it, color = if (state is PluginState.Unknown) Palette.OrangeInk else Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("plugin-state-${plugin.key}"))
         }
         work?.let { Text(it.text, color = if (it.failed) Palette.Red else Palette.Blue, fontSize = 13.sp, modifier = Modifier.polite().testTag("plugin-work-${plugin.key}")) }
+        TextButton(onClick = { runCatching { uris.openUri(plugin.savesLink) } }, modifier = Modifier.testTag("plugin-saves-${plugin.key}")) { Text("What this saves on the server") }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (works && plugin.settings.any { !checks.on(server.id, it) }) TextButton(onClick = { askingSettings = true },
                 modifier = Modifier.testTag("plugin-settings-on-${plugin.key}")) { Text("Turn on its settings") }
