@@ -63,7 +63,8 @@ class FreehandAutomaticNoticeHold230Test {
         assertEquals(VOICE_QUEUED, runBlocking { vm.sendVoiceMessage(target, "after the notice", { true }) })
         assertTrue("nothing typed while the notice is on its way: $sent", sent.isEmpty())
         frame = empty
-        assertEquals("Message sent.", runBlocking { vm.sendVoiceMessage(target, "after the notice", { true }) })
+        // The queued message goes by itself once the box is empty, and the notice is not part of it.
+        drainWithTime { sent.isNotEmpty() }
         assertEquals(listOf("prompt:after the notice"), sent)
     }
 }
