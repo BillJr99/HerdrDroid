@@ -145,8 +145,8 @@ class WaitingLine230UiTest {
     }
 
     @Test fun aQuestionOfAnotherAgentAndOfAnotherServerAreInTheSheetAndAnsweredThere() {
-        val rig = QuestionsAllServers2215Test.Rig("claude",
-            "Bash command\n\n  touch a.txt\n\nDo you want to proceed?\n\u276F 1. Yes\n  2. No\n\nEsc to cancel")
+        val rig = QuestionsAllServers2215Test.Rig("codex",
+            "Would you like to run the following command?\n\$ echo alpha\n\u203A 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\nPress enter to confirm or esc to cancel")
         try {
             rule.runOnUiThread {
                 rig.state("panes", listOf(rig.a.pane(), Pane("p9", "tab9", "w1", "claude", Status.IDLE, "", "/fixture", terminalId = "t9")))
@@ -158,10 +158,10 @@ class WaitingLine230UiTest {
             tap("queue-others")
             // One round of the list here, as the page's tests do: the made-up computers answer at once.
             rig.read(); rest()
-            rule.onAllNodesWithText("Yes").assertCountEquals(2)
+            rule.onAllNodesWithText("Yes, proceed", substring = true).assertCountEquals(2)
             // The open server's comes first: both have waited the same, and the list's order is fixed.
-            rule.onAllNodesWithText("Yes")[0].performScrollTo(); rest()
-            rule.onAllNodesWithText("Yes")[0].performClick(); rest()
+            rule.onAllNodesWithText("Yes, proceed", substring = true)[0].performScrollTo(); rest()
+            rule.onAllNodesWithText("Yes, proceed", substring = true)[0].performClick(); rest()
             rule.waitUntil(10_000) { rig.a.sent.isNotEmpty() || rig.b.sent.isNotEmpty() }
             assertEquals("one answer, to one server", 1, listOf(rig.a, rig.b).count { it.sent.isNotEmpty() })
         } finally { rule.runOnUiThread { rig.vm.questionsFeed.hide() } }
