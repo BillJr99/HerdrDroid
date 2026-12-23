@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.board.BoardEndpoint
 import com.billmongan.herdrdroid.board.BoardFailure
 import com.billmongan.herdrdroid.board.BoardProbeRetry
@@ -952,9 +953,13 @@ internal fun AppViewModel.notePaneReadFrames(owner: CardTarget?, recent: String)
         trusted = { f -> !fromLog || (logged && com.billmongan.herdrdroid.herdr.replyHasReadFrame(items, f)) })
 }
 
-/** Whether the cross-server notice may go now, or with [cards] the one about questions and approvals (to [server]). */
+/**
+ * Whether the cross-server notice may go now, or with [cards] the one about questions and approvals (to [server]): that one
+ * belongs to the Approvals plugin, and its text depends on whether the server has a queue.
+ */
 private fun AppViewModel.noticeActive(cards: Boolean, server: String? = null) = agentMessagingForeground && !locked &&
-    if (cards) servers.any { (server == null || it.id == server) && it.id in approvalNoticeServers && waiting.fresh(it.id) } else agentMessagingEnabled && crossServerNotice
+    if (cards) servers.any { (server == null || it.id == server) && it.id in approvalNoticeServers &&
+        pluginChecks.has(it.id, com.billmongan.herdrdroid.plugins.AppPlugin.APPROVALS) && waiting.hasQueue(it.id) != null } else agentMessagingEnabled && crossServerNotice
 private fun AppViewModel.anyNoticeActive() = noticeActive(false) || noticeActive(true)
 
 /**
@@ -1062,15 +1067,16 @@ internal fun AppViewModel.noticeCandidatesImpl(): List<Pair<Session, com.billmon
         val hold = !idleForRelay(raw) ||
             !promptTurnClear(s.server.id, s.pane.id) ||
             com.billmongan.herdrdroid.herdr.CrossServerNotice.quotaSkips(noticeQuota(s), crossServerNoticeQuota)
-        return s to com.billmongan.herdrdroid.herdr.CrossServerNotifier.Candidate(s.server.id, s.pane, text, hold, kind)
+        return s to com.billmongan.herdrdroid.herdr.CrossServerNotifier.Candidate(s.server.id, s.pane, text, hold, kind,
+            (if (kind.isEmpty()) crossServerNoticeHours else approvalNoticeHours) * 3_600_000L)
     }
     val messaging = if (!noticeActive(false)) emptyList() else all.mapNotNull { s ->
         val others = all.filter { it.server.id != s.server.id }
             .map(::agentFacingName)
         com.billmongan.herdrdroid.herdr.CrossServerNotice.text(others, askBeforeAgentMessages)?.let { candidate(s, it, "") }
     }
-    val cards = if (!noticeActive(true)) emptyList() else all.filter { noticeActive(true, it.server.id) }
-        .map { candidate(it, approvalNoticeText, com.billmongan.herdrdroid.herdr.ApprovalNotice.KIND) }
+    val cards = if (!noticeActive(true)) emptyList() else all.filter { noticeActive(true, it.server.id) && paneIsPrivate(it.server.id, it.pane) != true }
+        .map { candidate(it, com.billmongan.herdrdroid.herdr.ApprovalNotice.forServer(approvalNoticeText, waiting.hasQueue(it.server.id) == true), com.billmongan.herdrdroid.herdr.ApprovalNotice.KIND) }
     return messaging + cards
 }
 
@@ -1127,8 +1133,8 @@ internal suspend fun AppViewModel.noticeTickImpl() {
                 }
                 NoticeOutcome.HELD -> Unit
                 NoticeOutcome.REFUSED -> if (notifier.refused(c, forced)) noteSendProblem(s.server.id, s.pane.id,
-                    "${if (cards) "The notice about approvals" else "Cross-server notice"} was not sent to ${agentFacingName(s)}: ${result.why}. " +
-                        "Tap Tell agents now in Settings to try again.")
+                    "${if (cards) "The notice about questions and approvals" else "Cross-server notice"} was not sent to ${agentFacingName(s)}: ${result.why}. " +
+                        "Tap ${if (cards) "Tell them now" else "Tell agents now"} in Plugins to try again.")
             }
         }
     } finally {

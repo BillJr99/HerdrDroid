@@ -48,7 +48,7 @@ class PluginChecks2233Test {
         assertEquals(PluginState.Installed("0.9.0", true, newer = "1.0.0"), state(AppPlugin.COGLOAD))
         assertEquals("linked from a folder of one's own is installed too",
             PluginState.Installed("1.0.0", false, own = "/work/clone/herdr-plugin/hermes-telegram"), state(AppPlugin.HERMES_TELEGRAM))
-        assertEquals(PluginState.Absent(PluginNeed.QUEUE.why), state(AppPlugin.APPROVALS))
+        assertEquals("it can be installed without a queue", null, (state(AppPlugin.APPROVALS) as PluginState.Absent).missing)
         assertEquals(PluginState.Absent(PluginNeed.HERMES.why), state(AppPlugin.HERDR_BRIDGE))
     }
 
@@ -64,11 +64,18 @@ class PluginChecks2233Test {
         assertEquals(listOf("/work/tracker", "/work/policy", "/home/dev/board"), a.plugins.herdr.values.take(3).map { it.root })
     }
 
+    @Test fun approvalsIsInstalledOnAServerWithoutAQueueAndTurnsItsReminderOn() = rig {
+        a.hasTool = false; a.plugins.there = setOf("python3")
+        check()
+        assertFalse(run(AppPlugin.APPROVALS, PluginAct.INSTALL).failed)
+        assertTrue(state(AppPlugin.APPROVALS) is PluginState.Installed); assertTrue(told())
+    }
+
     @Test fun aServerWithoutHermesOrAQueueSaysWhatEachPluginLacks() = rig {
         a.plugins.there = setOf("python3", "git"); a.plugins.hermes = null
         check()
         for (p in listOf(AppPlugin.HERMES_TELEGRAM, AppPlugin.HERDR_BRIDGE)) assertTrue((state(p) as PluginState.Absent).missing!!.startsWith("Needs Hermes"))
-        assertTrue((state(AppPlugin.APPROVALS) as PluginState.Absent).missing!!.startsWith("Needs an approval queue"))
+        assertEquals(null, (state(AppPlugin.APPROVALS) as PluginState.Absent).missing)
     }
 
     @Test fun aPartThatCannotBeReadLeavesTheOthersAndIsNeverNotInstalled() = rig {
@@ -101,6 +108,17 @@ class PluginChecks2233Test {
         val got = Herdr(side.ssh, "/fixture/herdr", Backend.CORE, null, side).readPlugins(side.connection!!, emptyMap())
         for (p in AppPlugin.entries.filter { it.host == PluginHost.HERDR }) assertTrue((got[p] as PluginState.Absent).missing!!.contains("herdr-core"))
         assertEquals(PluginState.Absent(), got[AppPlugin.HERDR_BRIDGE])
+    }
+
+    @Test fun whatAServerHadIsKeptWhileItCantBeAskedAndAfterARestart() = rig {
+        assertEquals("never looked", null, vm.pluginChecks.known(a.server.id, AppPlugin.APPROVALS))
+        a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("1.0.0", true, ours + "approvals")
+        check()
+        a.plugins.listWorks = false; check()
+        assertTrue(state(AppPlugin.APPROVALS) is PluginState.Unknown)
+        assertEquals(true, vm.pluginChecks.known(a.server.id, AppPlugin.APPROVALS)); assertEquals(false, vm.pluginChecks.known(a.server.id, AppPlugin.COGLOAD))
+        val again = PluginChecks(vm)
+        assertEquals(true, again.known(a.server.id, AppPlugin.APPROVALS)); assertEquals(null, again.known(b.server.id, AppPlugin.APPROVALS))
     }
 
     @Test fun anotherServersAnswerIsNeverShown() = rig {

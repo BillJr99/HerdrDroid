@@ -378,6 +378,14 @@ class AppViewModel internal constructor(
         updateNoticeLoop()
     }
 
+    /** 2.2.33: how often each notice may be repeated in one session, in hours; 0: once. */
+    var crossServerNoticeHours by mutableStateOf(prefs.crossServerNoticeHours)
+        private set
+    var approvalNoticeHours by mutableStateOf(prefs.approvalNoticeHours)
+        private set
+    fun changeCrossServerNoticeHours(hours: Int) { crossServerNoticeHours = hours; prefs.crossServerNoticeHours = hours }
+    fun changeApprovalNoticeHours(hours: Int) { approvalNoticeHours = hours; prefs.approvalNoticeHours = hours }
+
     /** 2.2.33: what the user calls a server's approval tool ("queue|id") and code tool ("code|id"), where it isn't the usual name. */
     private var toolNames by mutableStateOf(prefs.toolNames)
     /** Blank: the app looks for the usual names. */
@@ -999,9 +1007,9 @@ class AppViewModel internal constructor(
         servers = store.all().sortedBy { it.label.lowercase() }
     }
 
-    /** The server list and the screens opened from it: a server's form, and Settings. */
-    private fun inServersFlow(s: Screen) =
-        s == Screen.Servers || s is Screen.EditServer || (s is Screen.Settings && s.back == Screen.Servers)
+    /** The server list and the screens opened from it: a server's form, and Settings with its line to Plugins. */
+    private fun inServersFlow(s: Screen): Boolean =
+        s == Screen.Servers || s is Screen.EditServer || (s is Screen.Settings && s.back == Screen.Servers) || (s is Screen.Plugins && inServersFlow(s.back))
 
     /** Opens the server list (the drawer's "Servers…"), remembering where Back returns to. */
     fun openServers() {

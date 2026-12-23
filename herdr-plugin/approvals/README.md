@@ -2,12 +2,16 @@
 
 This plugin connects HerdrDroid to a server's approval queue: a tool on the server where an agent
 files a command that needs your yes or no, and then goes on with other work. The plugin does two
-things for the app:
+things for the queue:
 
 - It tells the app that the queue changed, so a new request shows at once. Without the plugin the
   app reads the queue every few seconds while you look at it, and once a minute otherwise.
 - It sends several answers at once with one code from your authenticator, on a server where the app
   cannot give the queue tool a code itself.
+
+It also turns on a notice in the app, **Tell agents how you answer**. The app then tells each agent on
+that server to use its question tool when it asks you something. This part works on a server without
+an approval queue too. There it is all that the plugin gives you.
 
 The app does not need the plugin to show requests or to answer them. It reads the queue and sends
 your answers over its own SSH login wherever that works.
@@ -31,11 +35,11 @@ plugin therefore proves nothing about who made it. For that reason:
 
 - herdr 0.9.5 or newer
 - Python 3, standard library only
-- an approval tool, as described below
+- an approval tool, as described below, for everything about approval requests
 
 ## Install, update and remove
 
-In the app, open **Settings**, **Plugins**, choose the server and tap **Install** in the
+In the app, open **Plugins** in the menu, choose the server and tap **Install** in the
 **Approvals** row. The app shows what it will run and asks once. After an update of the app, the
 button says **Update** when the app has a newer copy. **Remove** unlinks the plugin and leaves its
 files on the server.

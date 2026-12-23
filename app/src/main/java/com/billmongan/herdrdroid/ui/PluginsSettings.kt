@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -51,7 +52,6 @@ import com.billmongan.herdrdroid.plugins.PluginState
 import com.billmongan.herdrdroid.plugins.PluginWork
 import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.plugins.pluginConfirmation
-import com.billmongan.herdrdroid.plugins.turnsOn
 import com.billmongan.herdrdroid.store.Server
 
 /** The one button of a plugin's row. [act] null and [enabled]: look again. */
@@ -70,47 +70,62 @@ internal fun pluginButton(plugin: AppPlugin, state: PluginState, work: PluginWor
     else -> PluginButton("Checking…", false)
 }
 
-/** What the check found, in words, or null when the button says it all. */
-internal fun pluginStateText(plugin: AppPlugin, state: PluginState): String? = when (state) {
-    PluginState.Checking -> null
-    is PluginState.Unknown -> "Could not check. ${state.why}"
-    is PluginState.Absent -> state.missing ?: "Not installed."
+/** What the check found, in words. [known]: whether the plugin was there when the server last answered. */
+internal fun pluginStateText(plugin: AppPlugin, state: PluginState, known: Boolean? = null): String = when (state) {
+    PluginState.Checking -> if (known == true) "It was there at the last look." else "Looking on the server."
+    is PluginState.Unknown -> listOfNotNull("Could not check. ${state.why}", when (known) { true -> "It was there at the last look."; false -> "It was not there at the last look."; null -> null }).joinToString(" ")
+    is PluginState.Absent -> state.missing ?: listOfNotNull("Not installed.", state.less).joinToString(" ")
     is PluginState.Installed -> listOfNotNull(
         "Installed, changed on this server.".takeIf { state.changed },
         (state.version?.let { "Version $it" } ?: "Installed") + (if (state.enabled) "." else ", turned off."),
         state.newer?.let { if (it == state.version && !state.changed) "This app has a newer copy of it." else "This app has version $it." },
         state.own?.let { "It is your own copy, in $it." + if (state.newer != null && !replaceable(plugin, state)) " Update that folder yourself." else "" },
+        state.less,
     ).joinToString(" ")
 }
 
-/** 2.2.33, Settings: every plugin of this app on one chosen server, each with what the server has and one button. [toSetting] goes to a switch. */
+/**
+ * 2.2.33: every plugin of this app on one chosen server, each with what the server has, one button, and under it the
+ * plugin's own settings for the servers that have it. What shows of those stays as it was when the page opened: a look that
+ * ends meanwhile adds only what was never known, and the user's own install or removal changes them at once.
+ */
 @Composable
-internal fun PluginsSettings(vm: AppViewModel, toSetting: (PluginSetting) -> Unit = {}) {
+internal fun PluginsSettings(vm: AppViewModel) {
     val checks = vm.pluginChecks
     val chosen = checks.chosen ?: vm.current?.id
     val server = vm.servers.firstOrNull { it.id == chosen } ?: vm.servers.firstOrNull()
     if (server == null) { Text("Add a server first.", color = Palette.Muted, fontSize = 13.sp); return }
     val live = vm.serverLive(server.id)
     LaunchedEffect(server.id, live) { checks.check(server.id); vm.discoverBoard(server.id) }
+    val others = vm.servers.map { it.id }.filter { it != server.id && vm.serverLive(it) }
+    LaunchedEffect(others) { others.filter { checks.state(it, AppPlugin.APPROVALS) == PluginState.Checking }.forEach { checks.check(it) } }
+    val opened = remember { vm.servers.flatMap { s -> AppPlugin.entries.map { p -> (s.id to p) to Triple(checks.known(s.id, p), checks.has(s.id, p), checks.work(s.id, p)) } }.toMap() }
+    fun shows(id: String, p: AppPlugin): Boolean {
+        val (known, had, before) = opened[id to p] ?: Triple(null, false, null)
+        val work = checks.work(id, p)
+        if (work != null && work !== before && !work.running && !work.failed) return checks.has(id, p)
+        return had || known == null && checks.has(id, p)
+    }
     Text("Small programs that run on a server and add to the app. The app brings them along; nothing is installed until you say so.", color = Palette.Muted, fontSize = 13.sp)
-    ServerMenu(vm.servers, server) { checks.chosen = it }
-    AppPlugin.entries.forEach { p -> key(server.id, p) { PluginRow(vm, server, p, toSetting) } }
+    ChoiceMenu("Server: ${server.label}", "Choose a server", "plugins-server", vm.servers.map { it.id to it.label }) { checks.chosen = it }
+    AppPlugin.entries.forEach { p -> key(server.id, p) { PluginRow(vm, server, p, vm.servers.filter { shows(it.id, p) }) } }
 }
 
+/** One line that shows the choice and opens the others; [choices] are id and text. */
 @Composable
-private fun ServerMenu(servers: List<Server>, selected: Server, onServer: (String) -> Unit) {
+internal fun ChoiceMenu(text: String, description: String, tag: String, choices: List<Pair<String, String>>, enabled: Boolean = true, onChoice: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
         Surface(color = Palette.Card, shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, Palette.Line),
-            modifier = Modifier.fillMaxWidth().clickable(role = Role.DropdownList) { open = true }.testTag("plugins-server")) {
+            modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.DropdownList) { open = true }.testTag(tag)) {
             Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Server: ${selected.label}", color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Choose a server", tint = Palette.Muted)
+                Text(text, color = if (enabled) Palette.Ink else Palette.Muted, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = description, tint = Palette.Muted)
             }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            servers.forEach { s -> key(s.id) {
-                DropdownMenuItem(text = { Text(s.label) }, onClick = { open = false; onServer(s.id) }, modifier = Modifier.testTag("plugins-server-${s.id}"))
+            choices.forEach { (id, label) -> key(id) {
+                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; onChoice(id) }, modifier = Modifier.testTag("$tag-$id"))
             } }
         }
     }
@@ -118,7 +133,7 @@ private fun ServerMenu(servers: List<Server>, selected: Server, onServer: (Strin
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, toSetting: (PluginSetting) -> Unit) {
+private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, having: List<Server>) {
     val checks = vm.pluginChecks
     val state = checks.state(server.id, plugin)
     // The Board's first setup looks for an existing board, so it stays the Board's own.
@@ -128,28 +143,19 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, toSet
     val setup = if (plugin == AppPlugin.BOARD && button.enabled && (button.act == PluginAct.INSTALL || button.act == PluginAct.ENABLE)) vm.boardSetupRow(server) else null
     var asking by remember { mutableStateOf<PluginAct?>(null) }
     val uris = androidx.compose.ui.platform.LocalUriHandler.current
-    var askingSettings by remember { mutableStateOf(false) }
-    val works = state is PluginState.Installed && state.enabled
     var wasRunning by remember { mutableStateOf(false) }
     LaunchedEffect(status?.running) { if (status?.running == true) wasRunning = true else if (wasRunning) { wasRunning = false; checks.check(server.id) } }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("plugin-${plugin.key}"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(plugin.label, color = Palette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(plugin.label, color = Palette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
         Text(plugin.does, color = Palette.Ink, fontSize = 14.sp)
         Text("Needs ${plugin.needsText}.", color = Palette.Muted, fontSize = 13.sp)
-        Text("In the app: ${plugin.shows}." + if (plugin.settings.isEmpty()) " It has no switch of its own." else "", color = Palette.Muted, fontSize = 13.sp)
-        plugin.settings.forEach { s -> key(s) {
-            TextButton(onClick = { toSetting(s) }, modifier = Modifier.testTag("plugin-setting-${s.name}")) {
-                Text("${s.label}: ${if (checks.on(server.id, s)) "on" else "off"} for ${server.label}")
-            }
-        } }
-        (if (setup != null && !setup.actionable) setup.kind.label else pluginStateText(plugin, state))?.let {
+        Text("In the app: ${plugin.shows}." + if (plugin.settings.isEmpty()) " It has no settings." else "", color = Palette.Muted, fontSize = 13.sp)
+        (if (setup != null && !setup.actionable) setup.kind.label else pluginStateText(plugin, state, checks.known(server.id, plugin))).let {
             Text(it, color = if (state is PluginState.Unknown) Palette.OrangeInk else Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("plugin-state-${plugin.key}"))
         }
         work?.let { Text(it.text, color = if (it.failed) Palette.Red else Palette.Blue, fontSize = 13.sp, modifier = Modifier.polite().testTag("plugin-work-${plugin.key}")) }
         TextButton(onClick = { runCatching { uris.openUri(plugin.savesLink) } }, modifier = Modifier.testTag("plugin-saves-${plugin.key}")) { Text("What this saves on the server") }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (works && plugin.settings.any { !checks.on(server.id, it) }) TextButton(onClick = { askingSettings = true },
-                modifier = Modifier.testTag("plugin-settings-on-${plugin.key}")) { Text("Turn on its settings") }
             if (state is PluginState.Installed && state.changed && replaceable(plugin, state) && work?.running != true) TextButton(onClick = { asking = PluginAct.UPDATE },
                 modifier = Modifier.testTag("plugin-replace-${plugin.key}")) { Text("Use the app's copy") }
             Button(onClick = { if (button.act == null) { vm.reconnectServer(server.id); checks.check(server.id) } else asking = button.act },
@@ -159,24 +165,18 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, toSet
                 TextButton(onClick = { asking = PluginAct.REMOVE }, modifier = Modifier.testTag("plugin-remove-${plugin.key}")
                     .semantics { contentDescription = "Remove: ${plugin.label} on ${server.label}" }) { Text("Remove") }
         }
+        if (having.isNotEmpty()) plugin.settings.forEach { s -> key(s) {
+            Column(Modifier.testTag("plugin-setting-${s.name}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (s) { PluginSetting.APPROVAL_NOTICE -> ApprovalNoticeSettings(vm, having); PluginSetting.MESSAGE_PAUSE -> MessagePauseSettings(vm) }
+            }
+        } }
     }
-    if (askingSettings) PluginConfirm("Turn on its settings", "Turn on", turnsOn(plugin, server.label).orEmpty(),
-        onConfirm = { askingSettings = false; checks.turn(server.id, plugin, true) }, onDismiss = { askingSettings = false })
     asking?.let { act ->
         if (plugin == AppPlugin.BOARD && act != PluginAct.UPDATE) { if (setup != null) PluginConfirm(setup.kind.action ?: act.label, act.label, boardSetupConfirmation(setup.kind, server.label, server.user),
             onConfirm = { asking = null; vm.confirmBoardSetup(setup) }, onDismiss = { asking = null }) }
         else PluginConfirm("${act.label}: ${plugin.label}", act.label, pluginConfirmation(plugin, act, state, server.label, server.user, checks.bundled(plugin)),
             onConfirm = { asking = null; checks.run(server.id, plugin, act) }, onDismiss = { asking = null })
     }
-}
-
-/** Under a setting: [plugin] is not on [server], and the way to the list that installs it. Nothing while that is not known. */
-@Composable
-internal fun PluginMissing(vm: AppViewModel, server: Server, plugin: AppPlugin, toPlugins: () -> Unit) {
-    val state = vm.pluginChecks.state(server.id, plugin) as? PluginState.Absent ?: return
-    Text("The ${plugin.label} plugin is not on ${server.label}." + (state.missing?.let { " $it" } ?: ""), color = Palette.Muted, fontSize = 13.sp,
-        modifier = Modifier.testTag("plugin-missing-${plugin.key}-${server.id}"))
-    TextButton(onClick = { vm.pluginChecks.chosen = server.id; toPlugins() }, modifier = Modifier.testTag("plugin-missing-open-${plugin.key}-${server.id}")) { Text("Open Plugins") }
 }
 
 /** The one question before a plugin is changed: all of what will run. */

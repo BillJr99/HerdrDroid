@@ -264,10 +264,18 @@ class AppPrefs(context: Context) {
         get() = prefs.getInt("crossServerNoticeQuota", 95)
         set(v) = prefs.edit().putInt("crossServerNoticeQuota", v).apply()
 
-    /** 2.2.33: tell agents on a server with an approval queue how questions and approvals are answered here. On by default. */
+    /** 2.2.33: the servers whose agents are told how to ask questions and how approvals are answered. */
     var approvalNoticeServers: Set<String>
         get() = prefs.getStringSet("approvalNoticeServers", null)?.toSet().orEmpty()
         set(v) = prefs.edit().putStringSet("approvalNoticeServers", v).apply()
+
+    /** 2.2.33: hours until a notice may be repeated in one session, 0 for once: messaging, and questions and approvals. */
+    var crossServerNoticeHours: Int
+        get() = prefs.getInt("crossServerNoticeHours", 0)
+        set(v) = prefs.edit().putInt("crossServerNoticeHours", v).apply()
+    var approvalNoticeHours: Int
+        get() = prefs.getInt("approvalNoticeHours", 0)
+        set(v) = prefs.edit().putInt("approvalNoticeHours", v).apply()
 
     /** 2.2.33: the names that the user gave the approval and code tools, by kind and server. */
     var toolNames: Map<String, String>

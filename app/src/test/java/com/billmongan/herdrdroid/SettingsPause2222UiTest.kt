@@ -1,6 +1,10 @@
 package com.billmongan.herdrdroid
 
 import android.app.Application
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -11,7 +15,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.cogload.CogloadPrefs
 import com.billmongan.herdrdroid.cogload.TypingHold
 import com.billmongan.herdrdroid.cogload.quietPost
-import com.billmongan.herdrdroid.ui.SettingsScreen
+import com.billmongan.herdrdroid.ui.MessagePauseSettings
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,7 +40,7 @@ class SettingsPause2222UiTest {
         val v = rule.runOnUiThread {
             AppViewModel(app).also { it.holdReconnectForTest() }
         }.also { vm = it }
-        rule.setContent { SettingsScreen(v, Screen.Home) }
+        rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { MessagePauseSettings(v) } }
     }
 
     @Test fun thePauseButtonOffersPauseAgainWhenThePauseEndsWhileSettingsStaysOpen() {
