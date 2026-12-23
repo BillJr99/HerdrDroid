@@ -729,3 +729,4 @@ captures/hd230-pi/phone-long-80	REVIEW	pi asks for an answer; part of its prompt
 captures/hd230-pi/wide-20	REVIEW	pi asks for an answer; part of its prompt is off screen
 captures/hd230-pi/wide-3	CARD	Run this shell command? (needs the user:	Yes | No
 captures/hd230-pi/wide-80	REVIEW	pi asks for an answer; part of its prompt is off screen
+captures/hd230-claude-draft/empty-box-ansi	NONE			not a question: a running turn with an empty input box
