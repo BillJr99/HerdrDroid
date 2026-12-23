@@ -789,7 +789,7 @@ private fun QuestionEntryCardContent(
                     // 2.2.20: with no link the answers stay: one tapped now waits and goes by itself.
                     val offline = needsReconnect(e) && !p.terminalReview && !p.clipped && !p.readingQuestion
                     if (why != null) {
-                        Text(if (!offline) why else if (!canWait(p)) "${e.source.serverLabel} isn't connected right now. Answering this question needs the connection."
+                        Text(if (!offline) why else if (!canWait(p)) "${e.source.serverLabel} isn't connected right now. The app will check the question when it reconnects. You may need to tap again."
                             else "${e.source.serverLabel} isn't connected right now. An answer you give waits here and goes when it is.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("question-why"))
                         if (onReconnect != null) OutlinedButton(onClick = onReconnect, modifier = Modifier.testTag("question-reconnect")) { Text("Reconnect") }
                         OutlinedButton(onClick = onOpen) { Text("Open pane") }

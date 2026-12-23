@@ -205,10 +205,9 @@ internal fun AppViewModel.giveCardAnswer(paneId: String, drawn: Pane?, prompt: P
     giveAnswer(HeldAnswer(server, drawn ?: paneOn(server, paneId) ?: return flash(ANSWER_NO_LINK), prompt, act, label))
 }
 
-/** Whether an answer to [p] given while [server] is away can wait for it: not to a question nothing could prove later. */
+/** Whether the card has enough context to promise an offline answer without relying on a short-lived tap. */
 internal fun AppViewModel.canWaitForLink(server: String, paneId: String, p: Prompt): Boolean =
-    isMenu(p) || p.choices.any { it.label.lowercase() in DENIALS || it.label.lowercase() in ONE_TIME } ||
-        com.billmongan.herdrdroid.herdr.tellsApart(cardCache.get(server, paneId, null)?.let { rowsAboveAsk(it.screen, p) })
+    isMenu(p) || com.billmongan.herdrdroid.herdr.tellsApart(cardCache.get(server, paneId, null)?.let { rowsAboveAsk(it.screen, p) })
 
 /** A question that approves nothing: the same words and choices asked again take the same answer. */
 internal fun isMenu(p: Prompt): Boolean = p.claudeAsk || p.compactAsk != null || p.codexQuestion || p.copilotAsk || p.grokAsk || p.museAsk ||
