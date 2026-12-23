@@ -740,7 +740,7 @@ internal fun bangCommandShown(screen: String, command: String, agent: String?): 
     // The entry runs to the agent's reply ("⎿ ...") or the box, read without the breaks, so a wrapped command is the
     // same text as one on a single row.
     val entry = flat.subList(last, flat.size)
-        .takeWhileIndexed { i -> !rows[last + i].contains("\u23be") }
+        .takeWhileIndexed { i -> !rows[last + i].contains("\u23bf") }
     return entry.joinToString("").contains(wanted.replace(" ", ""))
 }
 
