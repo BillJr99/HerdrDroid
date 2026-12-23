@@ -132,6 +132,15 @@ class PluginsSettings2233UiTest {
         rule.onNodeWithTag("plugin-version-approvals").performScrollTo().assertTextEquals("Version 1.0.0 in this app.")
     }
 
+    @Test fun aPauseCanBeStartedFromTheRow() = screen {
+        a.plugins.herdr["herdrdroid.cogload"] = FakePlugins.Entry("1.0.0", true, "/home/dev/.local/share/herdrdroid/plugins/cogload")
+        rule.runOnUiThread { vm.pluginChecks.check(a.server.id) }
+        settled()
+        rule.onNodeWithTag("plugin-setting-MESSAGE_PAUSE").performScrollTo().assertExists()
+        rule.onNodeWithTag("settings-pause-messages").performClick()
+        rule.onNodeWithTag("settings-resume-messages").assertExists()
+    }
+
     @Test fun savesListsTheManifestPaths() = screen {
         settled()
         rule.onNodeWithTag("plugin-saves-approvals").performScrollTo().performClick()

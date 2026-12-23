@@ -358,6 +358,44 @@ class PluginChecks2233Test {
         assertTrue(w.text, w.failed && "doesn't show the change" in w.text)
     }
 
+    // ---- slice B, round 2: a fresh look before deleting leftovers ----
+
+    @Test fun leftoversRefuseWhenThePluginIsBack() = rig {
+        run(AppPlugin.APPROVALS, PluginAct.INSTALL); run(AppPlugin.APPROVALS, PluginAct.REMOVE)
+        seedLeftovers(".local/share/herdrdroid/plugins/approvals")
+        a.plugins.herdr[AppPlugin.APPROVALS.id] = FakePlugins.Entry("1.0.0", true, ours + "approvals")
+        val w = leftovers(AppPlugin.APPROVALS)
+        assertTrue(w.text, w.failed && "Still installed" in w.text)
+        assertEquals(1, a.plugins.leftoverPresent.size)
+    }
+
+    @Test fun leftoversFailWhenTheCheckCannotConfirm() = rig {
+        run(AppPlugin.APPROVALS, PluginAct.INSTALL); run(AppPlugin.APPROVALS, PluginAct.REMOVE)
+        seedLeftovers(".local/share/herdrdroid/plugins/approvals")
+        a.plugins.listWorks = false
+        val w = leftovers(AppPlugin.APPROVALS)
+        assertTrue(w.text, w.failed)
+        assertEquals(1, a.plugins.leftoverPresent.size)
+    }
+
+    // ---- slice B, round 2: the dismissal uses last known answers ----
+
+    @Test fun dismissalUsesLastKnownAnswers() = rig {
+        a.plugins.herdr[AppPlugin.APPROVALS.id] = FakePlugins.Entry("1.0.0", true, ours + "approvals")
+        b.plugins.herdr[AppPlugin.APPROVALS.id] = FakePlugins.Entry("1.0.0", true, ours + "approvals")
+        check(); check(b)
+        assertEquals(null, warn(AppPlugin.APPROVALS))
+        seed("unreachable")
+        vm.pluginChecks.dismissPartial(AppPlugin.APPROVALS)
+        seed(null)
+        b.plugins.herdr.remove(AppPlugin.APPROVALS.id)
+        check(b)
+        // b lost it while it was away: the set changed, so the warning shows.
+        assertEquals(PluginChecks.PartialWarning(listOf(a.server.label), listOf(b.server.label)), warn(AppPlugin.APPROVALS))
+        vm.pluginChecks.dismissPartial(AppPlugin.APPROVALS)
+        assertEquals(null, warn(AppPlugin.APPROVALS))
+    }
+
     @Test fun aFailedInstallShowsTheServersWordsAndIsNotInstalled() = rig {
         a.plugins.linkError = "plugin server is not running"
         val work = run(AppPlugin.APPROVALS, PluginAct.INSTALL)
