@@ -90,14 +90,12 @@ internal data class QuestionRead(val prompt: Prompt, val topped: Boolean, val co
  * parser already proved from a verified live read (pi's question).
  */
 internal fun questionRead(text: String, p: Prompt, agent: String?, version: String?, blocked: Boolean, framed: Boolean = false): QuestionRead {
-    @Suppress("NAME_SHADOWING") val text = trimRowEnds(text)
     // 2.2.33: OpenCode's form with no key hint row runs off the terminal, or is still being drawn: it counts as such.
     if (p.openCodeQuestionFrame != null && p.shownParts().blocks.any { it.text == OPENCODE_BELOW_SCREEN_NOTE })
         return QuestionRead(p, topped = true, complete = false)
     if (!needsConfirmation(p) || selfFramed(p) || framed) return QuestionRead(p, topped = true, complete = true)
     // 2.2.19: the rows [detectPrompt] drops or redraws (status notices, the agent list, the permission hint row).
-    @Suppress("NAME_SHADOWING") val text = if (!agent.equals("claude", true) || isVerifiedTallAsk(text)) text
-        else claudeDialogText(text)
+    @Suppress("NAME_SHADOWING") val text = trimRowEnds(text).let { t -> if (!agent.equals("claude", true) || isVerifiedTallAsk(t)) t else claudeDialogText(t) }
     val plain = stripAnsi(text)
     if (p.claudeAsk && (claudeGutteredTabAsk(plain, styled = text) == p || claudeGutteredVisibleAsk(plain, styled = text) == p ||
             // 2.2.33: a typed answer stands where its row's label was, so [dialogRead] never found the row.
