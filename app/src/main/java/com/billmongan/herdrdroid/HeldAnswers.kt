@@ -239,15 +239,17 @@ private fun HeldAnswer.fitsReplacement(live: Prompt): Boolean {
 internal fun changesFiles(p: Prompt): Boolean {
     val parts = p.parts
     val command = parts?.command?.trim().orEmpty()
-    // Its asking line only: a shell command in the text may well hold such a word.
+    // Its asking line and its title only: a command, and what an agent says around it, may well hold such a word.
     return p.question.lines().any { it.trim().endsWith("?") && FILE_CHANGE.containsMatchIn(it) } ||
-        parts?.blocks.orEmpty().any { it.kind == com.billmongan.herdrdroid.herdr.QKind.HEADING && FILE_CHANGE.containsMatchIn(it.text) } ||
-        // Only a path, or no command at all: what is approved is not in the card unless a command line says it.
-        command.isNotEmpty() && ONLY_A_PATH.matches(command) ||
-        command.isEmpty() && parts?.details.orEmpty().any(FILE_CHANGE::containsMatchIn)
+        parts?.blocks.orEmpty().any { it.kind != com.billmongan.herdrdroid.herdr.QKind.COMMAND && FILE_CHANGE_TITLE.containsMatchIn(it.text) } ||
+        // Only a path: the change to it is not in the card.
+        ONLY_A_PATH.matches(command)
 }
 
 private val FILE_CHANGE = Regex("""\b(edits?|editing|writ(e|es|ing)|creat(e|es|ing|ion)|overwrit(e|es|ing)|patch(es)?|modif(y|ies|ying)|sav(e|es|ing)|replac(e|es|ing)|updat(e|es|ing)|appl(y|ies|ying)|changes?)\b""", RegexOption.IGNORE_CASE)
+/** "Edit file", "Create file src/a.py", "Description: Apply proposed file edits", or a question in the text that asks for a change. */
+private val FILE_CHANGE_TITLE = Regex("""^\s*(description:\s*)?(edit|write|create|overwrite|update|modify|apply|patch)(\s+\w+)?\s+(file|edits?|patch|changes)\b|\b(make|apply) (this|these|the following) (edits?|changes?)\b""",
+    setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
 private val ONLY_A_PATH = Regex("""(~|\.{1,2})?/\S+|\S+\.[A-Za-z0-9]{1,8}""")
 
 /** Distinguish a redraw from a later request. A new request never starts a second send. */

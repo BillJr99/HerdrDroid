@@ -251,6 +251,7 @@ class SlowTap2232Test {
 
     /** 2.3.0 audit: Codex shows only the path of an edit, so two edits of one file read alike. A Yes must not follow. */
     @Test fun aYesForOneFileEditNeverAnswersAnother() = run(asks()) {
+        assertEquals("a shell command says all of it", false, changesFiles(card()))
         val source = CardMatrix2215.sources().single { it.id == "screens/codex/captured-2026-11-14/edit-approval" }
         liveAgent = source.agent
         status(Status.NEEDS_YOU)
@@ -268,7 +269,16 @@ class SlowTap2232Test {
         }
         assertEquals("a Yes", false, sends(shown.choices.single { it.label.startsWith("Yes, proceed") }))
         assertEquals("a No approves nothing", true, sends(shown.choices.single { it.label.startsWith("No, and tell Codex") }))
-        assertEquals("a shell command says all of it", false, changesFiles(card()))
+    }
+
+    /** Every captured approval: one that asks for a change to a file is known as such, a command never is. */
+    @Test fun onlyFileChangesCountAsSuch() {
+        val seen = CardMatrix2215.sources().mapNotNull { s -> kotlinx.coroutines.runBlocking { CardMatrix2215.card(s) }?.takeIf { !isMenu(it) && it.parts != null }?.let { s.id to it } }
+        val edits = seen.filter { (_, p) -> Regex("(?i)(make|to) (this|the following) edits?|Do you want to edit |Allow changes in this file|Allow creation of this file").containsMatchIn(p.question) }
+        val commands = seen.filter { (_, p) -> Regex("(?i)run (the following|this) command|Do you want to run this").containsMatchIn(p.question) && p.parts?.command.orEmpty().let { ' ' in it } }
+        check(edits.isNotEmpty() && commands.size > 5) { "${edits.size} ${commands.size}" }
+        assertEquals(emptyList<String>(), edits.filterNot { changesFiles(it.second) }.map { it.first })
+        assertEquals(emptyList<String>(), commands.filter { changesFiles(it.second) }.map { it.first })
     }
 
     private val words = "it was a separate allotment, because the shop's plan changed for a week"
