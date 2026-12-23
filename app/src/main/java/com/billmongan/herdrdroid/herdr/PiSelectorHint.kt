@@ -43,7 +43,8 @@ private fun piBareOptions(rows: List<String>): Int? {
     val pair = rows[no - 1].trimEnd() to rows[no].trimEnd()
     if (pair != (" → Yes" to "   No") && pair != ("   Yes" to " → No")) return null
     val under = rows.drop(no + 1).filter { it.isNotBlank() }.let { r ->
-        if (r.firstOrNull()?.let { PI_SELECT_FOOTER.matches(it.trim()) } == true) r.drop(1) else r
+        // 2.3.0: the hint, whole or cut at its end (a narrow pane wraps it and pi clips the rest).
+        if (r.firstOrNull()?.trim()?.startsWith("↑↓") == true) r.drop(1) else r
     }
     val first = under.firstOrNull() ?: return null
     if (first[0] != '~' && first[0] != '/') return null
@@ -65,11 +66,11 @@ internal fun restorePiHint(screen: String): String {
  * through (seen live, 1.10.0). A command that uses them to draw a rule at column 0 cannot be told from
  * the dialog's own.
  */
-internal fun piCutPrompt(plain: String): Prompt? {
+internal fun piCutPrompt(plain: String, blocked: Boolean = false): Prompt? {
     val rows = joinPiHint(plain).lines()
     piClippedBelow(rows)?.let { return piReview(rows, rows.lastIndex, it) }
     val hint = piLiveSelectHint(plain)
-    var last = if (hint >= 0) hint - 1 else piBareOptions(rows) ?: return null
+    var last = if (hint >= 0) hint - 1 else piBareOptions(rows) ?: return if (blocked) piClippedUnfooted(rows) else null
     while (last >= 0 && (rows[last].isBlank() || PI_SCROLL_ROW.matches(rows[last]))) last--
     var first = last
     while (first > 0 && rows[first - 1].isNotBlank()) first--
@@ -85,6 +86,25 @@ private fun piReview(rows: List<String>, last: Int, shown: List<String>): Prompt
     val text = shown.joinToString("\n") { it.removePrefix(" ").trimEnd() }.trim('\n')
     return Prompt(title, emptyList(), region = rows.take(last + 1), terminalReview = true,
         parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, title), QBlock(QKind.COMMAND, text))))
+}
+
+/**
+ * 2.3.0 (the user: pi's approval was open for over a minute and the app showed no card): a command taller than a
+ * small pane takes pi's footer off the screen with the choices (seen live, 1.10.0, at 44x22). With no footer to
+ * prove the dialog by, this needs herdr to say that pi waits ([blocked]; pi's gates report it): the last rule on
+ * the screen then opens a dialog (spacer row, padded title holding "?") that runs to the bottom edge.
+ */
+private fun piClippedUnfooted(rows: List<String>): Prompt? {
+    val bottom = rows.indexOfLast { it.isNotBlank() }
+    val top = rows.indexOfLast { PI_TOP_RULE.matches(it) }
+    if (top < 0 || rows.getOrNull(top + 1)?.isNotBlank() != false) return null
+    val dialog = rows.subList(top + 1, bottom + 1)
+    if (dialog.any { it.isNotBlank() && !it.startsWith(" ") }) return null
+    if (dialog.filter { it.isNotBlank() }.take(4).none { '?' in it }) return null
+    val hint = dialog.indexOfLast { it.trimStart().startsWith("↑↓") }
+    val shown = (if (hint > 0 && dialog[hint - 1].isBlank()) dialog.take(hint) else dialog)
+        .dropLastWhile { it.isBlank() || it.trim().removePrefix("→ ") in setOf("Yes", "No") }
+    return piReview(rows, bottom, shown)
 }
 
 /**

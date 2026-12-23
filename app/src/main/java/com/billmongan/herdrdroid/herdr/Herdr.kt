@@ -6019,7 +6019,7 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     rebuiltClippedDialog(text, blocked, agent, version)?.let { return it }
     val unstyled = stripAnsi(text).let { if (isOpenCode(agent)) openCodeGettingStartedColumn(it) else it }
     if (agent.equals("codex", true)) CodexQueuedQuestion.detect(unstyled)?.let { return it }
-    if (agent.equals("pi", true)) piCutPrompt(unstyled)?.let { return it }
+    if (agent.equals("pi", true)) piCutPrompt(unstyled, blocked)?.let { return it }
     val queueRows = if (agent.equals("codex", true)) codexFollowUpRows(unstyled) else emptySet()
     val plain = when {
         agent.equals("pi", true) -> joinPiHint(unstyled)
