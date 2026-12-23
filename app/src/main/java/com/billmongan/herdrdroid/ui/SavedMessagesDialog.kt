@@ -170,7 +170,8 @@ internal fun SavedMessagesList(
                     TextButton(onClick = store::undo) { Text("Undo") }
                 }
             }
-            shown.forEachIndexed { i, m -> key(m.id) {
+            // Keyed by who it is for too, so a press that began for one recipient ends when another takes its place.
+            shown.forEachIndexed { i, m -> key(drawnFor, m.id) {
                 Surface(shape = RoundedCornerShape(12.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line), modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(
