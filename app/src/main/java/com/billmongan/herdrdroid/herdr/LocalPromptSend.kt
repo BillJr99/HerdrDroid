@@ -15,6 +15,8 @@ internal class LocalPromptSend(private val dispatch: PaneDispatch, private val g
         suspend fun pane(id: String): Pane?
         /** The pane's visible screen, or null when it can't be read. */
         suspend fun viewport(id: String): String?
+        /** 2.3.0: [viewport] as [blocked] judges it ([Herdr.withoutProvenSuggestion]). */
+        suspend fun settled(fresh: Pane, viewport: String, allowed: () -> Boolean): String = viewport
         /** A draft, question, queued message or other reason not to type into [fresh]. */
         fun blocked(fresh: Pane, viewport: String): Boolean
         /** One agent prompt that the transport starts only while [permit] is open. */
@@ -78,9 +80,11 @@ internal class LocalPromptSend(private val dispatch: PaneDispatch, private val g
             if (!valid()) return refused(stop(null))
             val fresh = port.pane(expected.pane)
             if (!valid() || fresh == null || !ready(fresh) && !screenDecides(fresh)) return refused(stop(fresh))
-            val visible = port.viewport(expected.pane)
+            val read = port.viewport(expected.pane)
             if (!valid()) return refused(stop(null))
-            if (visible.isNullOrBlank()) return refused(Stop.NO_SCREEN)
+            if (read.isNullOrBlank()) return refused(Stop.NO_SCREEN)
+            val visible = port.settled(fresh, read, ::valid)
+            if (!valid()) return refused(stop(null))
             if (port.blocked(fresh, visible)) return refused(Stop.BLOCKED)
             // Behind a "!", empty or not, the agent's shell would run the text.
             if (shellModeText(visible, fresh.agent) != null) return refused(Stop.SHELL)
