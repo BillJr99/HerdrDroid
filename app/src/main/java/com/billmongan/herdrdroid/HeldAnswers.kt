@@ -244,14 +244,18 @@ private fun HeldAnswer.fitsReplacement(live: Prompt): Boolean {
 internal fun changesFiles(p: Prompt): Boolean {
     val parts = p.parts
     val command = parts?.command?.trim().orEmpty()
-    // Its asking line and its title only: a command, and what an agent says around it, may well hold such a word.
-    return p.question.lines().any { it.trim().endsWith("?") && FILE_CHANGE.containsMatchIn(it) } ||
-        parts?.blocks.orEmpty().any { it.kind != com.billmongan.herdrdroid.herdr.QKind.COMMAND && FILE_CHANGE_TITLE.containsMatchIn(it.text) } ||
+    // What it asks and its title only: a command, a rule or a reason beside it may well hold such a word, and the
+    // question can hold all of the prompt in one line.
+    return FILE_CHANGE_ASK.containsMatchIn(p.question) ||
+        // "Create timestamp file" can be the title of a command, which the card shows whole.
+        !RUNS_A_COMMAND.containsMatchIn(p.question) && parts?.blocks.orEmpty().any { it.kind != com.billmongan.herdrdroid.herdr.QKind.COMMAND && FILE_CHANGE_TITLE.containsMatchIn(it.text) } ||
         // Only a path: the change to it is not in the card.
         ONLY_A_PATH.matches(command)
 }
 
-private val FILE_CHANGE = Regex("""\b(edits?|editing|writ(e|es|ing)|creat(e|es|ing|ion)|overwrit(e|es|ing)|patch(es)?|modif(y|ies|ying)|sav(e|es|ing)|replac(e|es|ing)|updat(e|es|ing)|appl(y|ies|ying)|changes?)\b""", RegexOption.IGNORE_CASE)
+/** "Do you want to make this edit to a.txt?", "Allow changes in this file?": the change is within a few words of the asking. */
+private val FILE_CHANGE_ASK = Regex("""\b(do you want|would you like|allow|may i|can i|shall i|should i|is it ok|ok)(\s+[\w'"]+){0,4}?\s+(edits?|editing|writ(e|ing)|creat(e|ing|ion)|overwrit(e|ing)|patch(es)?|modify(ing)?|sav(e|ing)|replac(e|ing)|updat(e|es|ing)|apply(ing)?|changes?)\b[^?]*\?""", RegexOption.IGNORE_CASE)
+private val RUNS_A_COMMAND = Regex("""^\s*bash command\b|\brun(ning)? (this|the following) command\?""", RegexOption.IGNORE_CASE)
 /** "Edit file", "Create file src/a.py", "Description: Apply proposed file edits", or a question in the text that asks for a change. */
 private val FILE_CHANGE_TITLE = Regex("""^\s*(description:\s*)?(edit|write|create|overwrite|update|modify|apply|patch)(\s+\w+)?\s+(file|edits?|patch|changes)\b|\b(make|apply) (this|these|the following) (edits?|changes?)\b""",
     setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
