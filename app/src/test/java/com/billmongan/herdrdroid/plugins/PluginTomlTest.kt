@@ -45,14 +45,20 @@ class PluginTomlTest {
 
     @Test fun aSecondIdOrTitleIsRefused() {
         val sha = "0".repeat(64)
-        val leaves = "[[leaves]]\npath = \".local/share/herdrdroid/plugins/demo\"\n"
-        val a = parsePluginToml("plugins/a/plugin.toml", goodToml(sha) + leaves)
-        val b = parsePluginToml("plugins/b/plugin.toml", goodToml(sha) + leaves)
+
+        fun forKey(key: String, id: String = "herdrdroid.demo", name: String = "Demo"): PluginSpec {
+            val home = ".local/share/herdrdroid/plugins/$key"
+            val text = goodToml(sha, mapOf("id" to "\"$id\"", "name" to "\"$name\"", "home" to "\"$home\"")) +
+                "[[leaves]]\npath = \"$home\"\n"
+            return parsePluginToml("plugins/$key/plugin.toml", text)
+        }
+        val a = forKey("a")
+        val b = forKey("b")
         assertEquals(null, duplicatePlugin(a, a))  // the same manifest is itself, not a second one
-        assertEquals(null, duplicatePlugin(a, b.copy(id = "herdrdroid.other", name = "Other")))
+        assertEquals(null, duplicatePlugin(a, forKey("b", "herdrdroid.other", "Other")))
         val clashId = duplicatePlugin(a, b)
         assertTrue("no clash named: $clashId", clashId!!.contains("herdrdroid.demo"))
-        val clashName = duplicatePlugin(a, b.copy(id = "herdrdroid.other"))
+        val clashName = duplicatePlugin(a, forKey("b", "herdrdroid.other"))
         assertTrue("no clash named: $clashName", clashName!!.contains("Demo"))
     }
 
