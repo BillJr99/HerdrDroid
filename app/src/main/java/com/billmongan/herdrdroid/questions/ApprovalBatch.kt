@@ -98,6 +98,9 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     /** [pick], and on to the next request without one, or to the review. */
     fun choose(place: String, rows: List<AskRow>, row: AskRow, pick: AskPick) {
         pick(row, pick)
+        // 2.3.0: one tap for each question, and the last one sends. Only what the user chose here goes that way, and a
+        // yes that wants a second look ([askConfirmWhy]) still gets the review.
+        if (rows.all { it.key in picks } && rows.none { picks[it.key] == AskPick.YES && askConfirmWhy(it.item) != null }) return send(place, rows)
         val open = rows.indices.filter { pickOf(rows[it]) == null }
         turn(place, rows, open.firstOrNull { it > rows.indexOf(row) } ?: open.firstOrNull() ?: rows.size)
     }

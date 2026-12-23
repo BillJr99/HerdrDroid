@@ -125,9 +125,6 @@ class SuggestedAnswers2233UiTest {
         part("ask-suggested").assertTextEquals("Suggested by \u201Chelper\u201D")
         pictures("suggested-page")
         tap("ask-deny")
-        part("ask-review-answer").assertTextEquals("Deny")
-        rule.onNodeWithText("Suggested by", substring = true, useUnmergedTree = true).assertDoesNotExist()
-        tap("ask-send")
         assertEquals(listOf("Q-1" to "deny"), a.decided.map { it[0] to it[1] })
     }
 

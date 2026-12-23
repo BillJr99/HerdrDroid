@@ -123,7 +123,7 @@ class WaitingLine230UiTest {
         rule.onNodeWithTag("waiting-sheet").assertIsDisplayed()
         rule.onNodeWithTag("ask-title").assertTextEquals("Question 1 of 2")
         rule.onNodeWithTag("ask-summary").assertTextEquals("Makes Q-1.")
-        tap("ask-approve"); tap("ask-deny"); tap("ask-send")
+        tap("ask-approve"); tap("ask-deny")
         assertEquals(listOf("Q-1" to "approve"), a.decided.map { it[0] to it[1] })
         assertEquals(listOf("Q-2" to "deny"), b.decided.map { it[0] to it[1] })
         rule.onNodeWithTag("waiting-sheet").assertIsDisplayed()

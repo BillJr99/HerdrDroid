@@ -124,7 +124,7 @@ class QueueCards2233UiTest {
     private fun review(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true)
     private fun title() = rule.onNodeWithTag("ask-title")
 
-    @Test fun aRequestIsAQuestionWithThreeChoicesAndThenAReview() = chat {
+    @Test fun aRequestIsAQuestionWithThreeChoicesAndOneTapAnswersIt() = chat {
         a.ask("Q-1", command = "git tag -d v0.0.1", summary = "Deletes a local tag.", age = 240)
         show()
         title().assertTextEquals("Your approval")
@@ -136,12 +136,7 @@ class QueueCards2233UiTest {
         rule.onNodeWithTag("ask-where").assertTextEquals("Folder /work/demo · Computer builder")
         for (words in listOf("Approve", "Deny", "Not now")) rule.onNodeWithText(words).assertExists()
         pictures("one")
-        choose("approve")
-        assertEquals("a choice sends nothing", 0, a.decided.size)
-        review("ask-review-answer").assertTextEquals("Approve")
-        review("ask-review-command").assertTextEquals("git tag -d v0.0.1")
-        pictures("review-one")
-        sendAll()
+        choose("approve"); rest()
         assertEquals(listOf("Q-1" to "approve"), a.decided.map { it[0] to it[1] })
         rule.onNodeWithTag("ask-result").assertTextEquals("Approved. The agent can run it once.")
         gone("ask-approve")
@@ -158,8 +153,7 @@ class QueueCards2233UiTest {
         assertEquals(0, a.decided.size)
         // Back changes the answer, and nothing went out in between.
         tap("ask-back"); choose("deny")
-        gone("ask-why")
-        sendAll()
+        rest()
         assertEquals("deny", a.decided.single()[1])
     }
 
@@ -220,9 +214,7 @@ class QueueCards2233UiTest {
 
     @Test fun notNowSendsNothingAndAsksForNoCode() = chat {
         a.ask("Q-1"); a.ask("Q-2"); a.decideExit = 5; show()
-        choose("later"); choose("later")
-        rule.onNodeWithTag("ask-send").assertTextEquals("Done")
-        sendAll()
+        choose("later"); choose("later"); rest()
         gone("code-field")
         assertEquals(0 to 0, a.decided.size to a.answers.size)
         rule.onAllNodesWithTag("ask-put-off").assertCountEquals(2)
@@ -246,7 +238,7 @@ class QueueCards2233UiTest {
         a.ask("Q-1"); show()
         rule.runOnIdle { state("link", Link.OFFLINE) }; look()
         rule.onNodeWithTag("ask-offline").assertExists()
-        choose("approve"); sendAll()
+        choose("approve"); rest()
         rule.onNodeWithTag("ask-held").assertIsDisplayed()
         gone("ask-approve"); gone("ask-deny")
         pictures("kept")
@@ -254,7 +246,7 @@ class QueueCards2233UiTest {
         rule.runOnIdle { a.connection = Any(); state("link", Link.CONNECTED) }
         look(); look(); rest()
         assertEquals("taken back, so nothing went out by itself", 0, a.decided.size)
-        tap("ask-back"); choose("deny"); sendAll()
+        tap("ask-back"); choose("deny"); rest()
         assertEquals(listOf("deny"), a.decided.map { it[1] })
     }
 
@@ -329,9 +321,7 @@ class QueueCards2233UiTest {
             title().assertTextEquals("Question 1 of 2")
             nothingToTypeOrFillIn()
         }
-        choose("approve"); choose("deny")
-        gone("code-field")
-        sendAll()
+        choose("approve"); choose("deny"); rest()
         assertEquals("one try found out that a code is needed", 1, a.decided.size)
         title().assertTextEquals("Code for fixture-a")
         rule.onNodeWithTag("code-for").assertTextEquals("Type the 6 digits from your authenticator app. They send your 2 answers to fixture-a.")
@@ -374,7 +364,7 @@ class QueueCards2233UiTest {
 
     @Test fun aRequestAnsweredElsewhereWhileTheCodeIsTypedSaysSo() = chat {
         a.ask("Q-1"); a.decideExit = 5; show()
-        choose("approve"); sendAll()
+        choose("approve"); rest()
         a.end("Q-1", "denied", "telegram")
         code("123456")
         assertEquals("the code was not used up", emptyList<String>(), a.stdin)
