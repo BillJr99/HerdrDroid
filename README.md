@@ -1387,7 +1387,7 @@ To keep a new test class safe:
 - Notes with nothing left to do, such as "the question is gone", clear by themselves.
 - An automatic message between agents is no longer shown as your draft while it is on its way, and your own message waits for it, so the two are never sent as one.
 - OpenCode's own hints are no longer taken for something you typed.
-- Oh My Pi's own suggestion in an empty box no longer holds your message. The app first makes sure that nothing is typed there, and a real draft still waits as before.
+- Oh My Pi's own suggestion in an empty box no longer holds your message. The app first makes sure that nothing is typed there, and a real draft still waits as before. It does that with one test letter that it deletes again. If it can't confirm that the letter is gone, your message waits and says so.
 - Menu: Servers has lost its dots, Notifications moved to Settings, Plugins has its own screen only, and Waiting on you no longer lists servers that are not connected.
 
 ### 2.2.33

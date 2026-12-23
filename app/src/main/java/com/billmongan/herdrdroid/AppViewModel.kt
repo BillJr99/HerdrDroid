@@ -5594,13 +5594,13 @@ class AppViewModel internal constructor(
         if (com.billmongan.herdrdroid.herdr.automaticNoticeIn(screen, agent) != null) return AUTOMATIC_HOLD
         // A draft of several lines can hide the one-row input line (2.1.0): it is still typing.
         val now = inputLineOf(screen, agent, menuWrite)
-            ?: return (com.billmongan.herdrdroid.herdr.composerDraftOf(screen, agent) ?: com.billmongan.herdrdroid.herdr.shellModeDraft(screen, agent))?.let { DRAFT_HOLD }
+            ?: return (com.billmongan.herdrdroid.herdr.composerDraftOf(screen, agent) ?: com.billmongan.herdrdroid.herdr.shellModeDraft(screen, agent))?.let { draftHold(paneId, null) }
         // The row taken for the input line is the highlighted option of a menu (Kiro's unnumbered
         // approval card, "❯ Yes, single permission"): a question, not text typed at the computer.
         // Still not typed into, but said as it is (1.4.1, from a code review).
         if (now.isNotEmpty() && com.billmongan.herdrdroid.herdr.detectUnnumberedMenu(com.billmongan.herdrdroid.herdr.forPhone(screen))?.choices?.any { it.label.trim() == now } == true)
             return "a question is open in it (\"${now.take(40)}\"); answer it first"
-        if (now.isNotEmpty()) return DRAFT_HOLD
+        if (now.isNotEmpty()) return draftHold(paneId, now)
         // Rows typed under an empty first row (2.1.0), as the voice and relay sends judge it.
         if (com.billmongan.herdrdroid.herdr.composerDraftOf(screen, agent) != null) return DRAFT_HOLD
         val at = typedAt[ck(paneId)]
@@ -5610,6 +5610,9 @@ class AppViewModel internal constructor(
 
     /** Why a send waits for a draft at the computer (2.1.0): the chat's draft card shows it, with Send draft and Clear draft. */
     private val DRAFT_HOLD = "a draft is typed in its input box at the computer (the chat's Draft in the pane card can send or clear it)"
+
+    /** [DRAFT_HOLD], and that the app's own test letter may be in the box with it (2.3.0). */
+    private fun draftHold(paneId: String, box: String?) = DRAFT_HOLD + (herdr?.probeLetterNote(paneId, box)?.let { ". $it" } ?: "")
 
     /** 2.3.0: why a send waits for an automatic message the app typed, which is on its way in the box. */
     private val AUTOMATIC_HOLD = "an automatic message is on its way in this pane"

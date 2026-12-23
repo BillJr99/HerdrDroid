@@ -73,7 +73,7 @@ class OmpSuggestionVm230Test {
         rig.set("stuck", "1")
         fixture(rig) { vm ->
             vm.sendMessage(checkNotNull(vm.pane("w1:p1")), "hello there")
-            until { vm.pendingSends.any { it.waiting && it.held != null } }
+            until { vm.pendingSends.any { it.waiting && vm.isPaneDraftHold(it.held) } }
             val why = vm.pendingSends.single().held.orEmpty()
             assertTrue(why, "may still be in the box" in why)
             assertTrue("the draft card still offers to clear it", vm.isPaneDraftHold(why))
